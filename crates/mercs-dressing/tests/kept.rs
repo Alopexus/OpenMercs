@@ -5,6 +5,9 @@
 //! form the client draws by default, `Form::NestedFull`: level 0 at every
 //! level.
 
+mod support;
+use support::native;
+
 use std::sync::OnceLock;
 
 use mercs_dressing::biome::Biome;
@@ -210,8 +213,16 @@ fn the_kept_forms_have_their_own_folders_and_pinned_fingerprints() {
         // level and half the size (the burnt forest's, the control).
         // Version 8: both biomes' grass tufts fanned out (ADR 0206
         // section 6); no control.
-        ("desert", "11d9ccb495cdec02", "ad277fb3e3e4bb03"),
-        ("burnt_forest", "4e9635c30dadc59b", "fc5130c105f6b47f"),
+        (
+            "desert",
+            native("11d9ccb495cdec02", "21f1eafb4335f54a"),
+            native("ad277fb3e3e4bb03", "141255b5d6ad53fc"),
+        ),
+        (
+            "burnt_forest",
+            native("4e9635c30dadc59b", "754ed5331d533f21"),
+            native("fc5130c105f6b47f", "340e7c77eabcba45"),
+        ),
     ];
     for (b, k, f) in pinned {
         let row = found.iter().find(|r| r.0 == b).unwrap();

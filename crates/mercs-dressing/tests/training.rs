@@ -2,6 +2,9 @@
 //! `mercs_dressing::training`): with its lever off the four maps and every
 //! other scatter as before, to the bit; the takes' kinds; the levels nested.
 
+mod support;
+use support::native;
+
 use mercs_dressing::biome::Biome;
 use mercs_dressing::props::{self, Form, Kind};
 use mercs_dressing::scatter::{Area, Layer, LibraryKey, Placement, Scatter, Settings};
@@ -57,13 +60,33 @@ fn take(scene: &str, choice: Choice) -> Vec<Placement> {
 #[test]
 fn every_map_scatters_as_before_with_the_lever_off() {
     let pinned: [(&str, usize, &str); 8] = [
-        ("tra1scn1", 5_434, "08b770b63a602551"),
-        ("tra2scn1", 5_542, "af1d5634705a60c8"),
-        ("tra3scn1", 6_038, "679eae734b01a09b"),
-        ("tra4scn1", 6_425, "8ea85eda14478b4a"),
+        (
+            "tra1scn1",
+            5_434,
+            native("08b770b63a602551", "0486cd1947cce341"),
+        ),
+        (
+            "tra2scn1",
+            5_542,
+            native("af1d5634705a60c8", "1f83a72d36061ad6"),
+        ),
+        (
+            "tra3scn1",
+            6_038,
+            native("679eae734b01a09b", "83e0cd055b2fb280"),
+        ),
+        (
+            "tra4scn1",
+            6_425,
+            native("8ea85eda14478b4a", "bcfe6e34cdd6574f"),
+        ),
         ("sig2scn1", 5_506, "e76d7ceb3112906a"),
         ("lut3scn1", 5_848, "3fe78a969027e61e"),
-        ("mou1scn1", 5_893, "6834edc25ab02721"),
+        (
+            "mou1scn1",
+            5_893,
+            native("6834edc25ab02721", "607528449c0cb3cc"),
+        ),
         ("gra4scn1", 4_518, "882c026ce85dfaa9"),
     ];
     let mut got = Vec::new();
@@ -84,10 +107,26 @@ fn every_map_scatters_as_before_with_the_lever_off() {
 #[test]
 fn the_default_take_is_r4_as_pinned() {
     let pinned: [(&str, usize, &str); 4] = [
-        ("tra1scn1", 6_817, "f46d286cb482bb59"),
-        ("tra2scn1", 6_856, "bb189ea35039d066"),
-        ("tra3scn1", 7_358, "b78160a81d21c084"),
-        ("tra4scn1", 7_867, "d98f8bedbcecbc12"),
+        (
+            "tra1scn1",
+            6_817,
+            native("f46d286cb482bb59", "a4ab6ce23a4d7b9a"),
+        ),
+        (
+            "tra2scn1",
+            6_856,
+            native("bb189ea35039d066", "18d05a663ad1dff7"),
+        ),
+        (
+            "tra3scn1",
+            7_358,
+            native("b78160a81d21c084", "eb8afaf13fac7779"),
+        ),
+        (
+            "tra4scn1",
+            7_867,
+            native("d98f8bedbcecbc12", "7e2ae0d8b126754d"),
+        ),
     ];
     let unset = mercs_dressing::training::choice_under(None)
         .unwrap()

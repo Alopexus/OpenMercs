@@ -2,6 +2,9 @@
 //! level keeps to its triangle budget, every mesh is well formed and stands
 //! on the ground, and the package is what the remade Mechs' reader takes.
 
+mod support;
+use support::native;
+
 use std::sync::OnceLock;
 
 use mercs_dressing::biome::Biome;
@@ -99,11 +102,14 @@ fn the_fingerprints_are_pinned() {
     assert_eq!(props::GENERATOR_VERSION, 8);
     assert_eq!(props::SEED_VERSION, 1);
     let pinned = [
-        ("desert", "c65fccc2b4f82516"),
-        ("ice", "a746d56c4b6de22b"),
-        ("grassland", "1596677eb92ff101"),
-        ("rock", "b50f43ec88776bac"),
-        ("burnt_forest", "e8e9a767162ceffb"),
+        ("desert", native("c65fccc2b4f82516", "1b1fb111d907776d")),
+        ("ice", native("a746d56c4b6de22b", "986cda3dead4241b")),
+        ("grassland", native("1596677eb92ff101", "478c36ef5c224afd")),
+        ("rock", native("b50f43ec88776bac", "34e1f67a58dcb2ac")),
+        (
+            "burnt_forest",
+            native("e8e9a767162ceffb", "43a5b1a2277fe628"),
+        ),
     ];
     for ((b, f), (pb, pf)) in found.iter().zip(pinned) {
         assert_eq!((*b, f.as_str()), (pb, pf));

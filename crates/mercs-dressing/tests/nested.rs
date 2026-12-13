@@ -2,6 +2,9 @@
 //! subset of the finer one, every level but the last carrying morph targets
 //! that land on the next, and the legacy library left byte for byte.
 
+mod support;
+use support::native;
+
 use std::sync::OnceLock;
 
 use mercs_dressing::biome::Biome;
@@ -219,11 +222,14 @@ fn the_nested_package_carries_its_targets_and_its_fingerprints_are_pinned() {
         // section 11; every other biome's, the control). Version 8: every
         // biome's grass tufts fanned out and the grassland's fans lower
         // (ADR 0206 section 6); every biome moved, no control.
-        ("desert", "7167fbe18a7bccfd"),
-        ("ice", "cc72a2ca45737d5b"),
-        ("grassland", "8c3ca12753a055cd"),
-        ("rock", "488e7adfc5625eb6"),
-        ("burnt_forest", "c5379f588e13589e"),
+        ("desert", native("7167fbe18a7bccfd", "7255d88926f78b11")),
+        ("ice", native("cc72a2ca45737d5b", "e8f309c0bc4f92d1")),
+        ("grassland", native("8c3ca12753a055cd", "91e18bd6303dde9a")),
+        ("rock", native("488e7adfc5625eb6", "68d518c4110ae3bb")),
+        (
+            "burnt_forest",
+            native("c5379f588e13589e", "31fd8d2ed5bcd644"),
+        ),
     ];
     for ((b, f), (pb, pf)) in found.iter().zip(pinned) {
         assert_eq!((*b, f.as_str()), (pb, pf));
