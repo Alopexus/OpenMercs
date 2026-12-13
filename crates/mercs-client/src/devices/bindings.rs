@@ -1008,10 +1008,12 @@ impl Source {
 /// (`\bind-stick.json`): what `$folder\bind-stick.json` becomes when
 /// `$folder` is empty.
 fn looks_cut(path: &std::path::Path) -> bool {
+    // The setting may contain a Windows path even on a Unix host.
     let text = path.to_string_lossy();
-    (text.starts_with('\\') || text.starts_with('/'))
-        && !text.starts_with("\\\\")
-        && path.components().count() <= 2
+    let Some(file) = text.strip_prefix(['\\', '/']) else {
+        return false;
+    };
+    !file.is_empty() && !file.contains(['\\', '/'])
 }
 
 /// **The client's first lines on the devices' bindings** ([`Source`]): on

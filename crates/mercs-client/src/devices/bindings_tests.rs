@@ -531,6 +531,12 @@ fn a_missing_lever_file_says_so_and_names_an_empty_variable() {
     };
     assert!(!elsewhere.line().contains("variable"));
     assert!(!looks_cut(std::path::Path::new(r"\server\share\bind.json")));
+    assert!(!looks_cut(std::path::Path::new(
+        r"\\server\share\bind.json"
+    )));
+    assert!(!looks_cut(std::path::Path::new("/profile/bind.json")));
+    assert!(!looks_cut(std::path::Path::new(r"\profile/bind.json")));
+    assert!(looks_cut(std::path::Path::new("/bind.json")));
     assert!(
         Source::Controls { count: 0 }
             .line()
