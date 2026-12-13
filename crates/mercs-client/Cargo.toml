@@ -38,7 +38,9 @@ gilrs = "0.11"
 # subsystems alone (no video, audio or anything else of SDL's), pinned to
 # a release a month old (SDL 3.4.18), as the trial built it. One line: the
 # architecture test reads this file a line at a time.
-sdl3-sys = { version = "=0.7.2", optional = true, default-features = false, features = ["build-from-source-static", "no-default-subsystems", "sdl-joystick", "sdl-hidapi"] }
+# winit owns the windows. Tell SDL that a build without X11 or Wayland
+# is intentional when only the controller subsystems are enabled.
+sdl3-sys = { version = "=0.7.2", optional = true, default-features = false, features = ["build-from-source-static", "no-default-subsystems", "sdl-joystick", "sdl-hidapi", "sdl-unix-console-build"] }
 mercs-app = { path = "../mercs-app" }
 mercs-assets = { path = "../mercs-assets" }
 mercs-audio = { path = "../mercs-audio" }
