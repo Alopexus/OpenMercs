@@ -1,0 +1,42 @@
+// The OpenMercs master server: a Worker in front of one registry Durable
+// Object. No account id here on purpose: the owner adds his own when he
+// deploys (README.md, "Deploying").
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "openmercs-master",
+  "main": "src/index.ts",
+  // The newest date the pinned local runtime (workerd 1.20261023) supports.
+  "compatibility_date": "2026-10-23",
+  "send_metrics": false,
+  "workers_dev": false,
+  "preview_urls": false,
+  // The owner's domain (2026-11-01, question M1): the list cache needs a
+  // custom domain. Deploying needs the zone openmercs.com on the account.
+  "routes": [{ "pattern": "master.openmercs.com", "custom_domain": true }],
+  "durable_objects": {
+    "bindings": [{ "name": "REGISTRY", "class_name": "Registry" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Registry"] }],
+  // The bug-report relay's store (src/reports.ts). The bucket is the owner's
+  // to create (`wrangler r2 bucket create`); `wrangler dev` keeps a local one.
+  "r2_buckets": [{ "binding": "REPORTS", "bucket_name": "openmercs-reports" }],
+  "vars": {
+    // Seconds a colo serves the server list from its cache before asking
+    // the registry again. 0 turns the cache off.
+    "LIST_CACHE_SECONDS": "5",
+    // The report relay's tracker: "owner/name" of the repository. Empty
+    // (the default) turns the relay off. The token is a secret,
+    // GITHUB_TOKEN (README.md, "Reports"); neither is set here.
+    "REPORT_REPO": "",
+    "GITHUB_API": "https://api.github.com"
+  },
+  // ADMIN_TOKEN, the ban list's bearer token, is a secret:
+  // `npx wrangler secret put ADMIN_TOKEN`. Without it the admin routes 404.
+  "secrets": { "required": ["ADMIN_TOKEN"] },
+  "observability": {
+    "enabled": false,
+    "head_sampling_rate": 0,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}

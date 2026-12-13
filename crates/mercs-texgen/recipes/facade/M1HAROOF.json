@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "key": "bfd91f10084429ff892a220e49c82d43cdc03dea261e05b0461756886ee86aa3",
+  "names": ["M1HAROOF"],
+  "family": "facade",
+  "kind": "",
+  "material": "standing-seam steel roof, red-brown and rusting (17.5 by 21.7 m a repeat)",
+  "seed": 2151,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#473c38",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"streaks": {"scale": [44, 7], "octaves": 4, "contrast": 1.2}},
+    "colours": ["#211b19", "#443935", "#74625b"],
+    "roughness": 0.5
+  },
+  "layers": [
+    {"name": "seams", "mode": "blend", "pattern": {"courses": {"rows": 0, "columns": 35, "joint": 0.00023, "bevel": 0.00057}}, "height": 0.6, "regions": ["wall"]},
+    {"name": "seam shadow", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.2, "to": 0.0}, "colours": ["#14100f"], "opacity": 0.7, "regions": ["wall"]},
+    {"name": "rust", "mode": "blend", "pattern": {"fbm": {"scale": 44, "octaves": 5, "warp": 0.02, "contrast": 1.8}}, "mask": {"pattern": {"fbm": {"scale": 9, "octaves": 4}}, "from": 0.55, "to": 0.7}, "colours": ["#6b3a22", "#8a4e2a"], "opacity": 0.6, "roughness": 0.9, "metal": 0.0, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [146, 11], "octaves": 4, "contrast": 2.2}}, "colours": ["#292220"], "opacity": 0.3, "roughness": 0.9, "regions": ["wall"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 7, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#171312"], "opacity": 0.21, "regions": ["wall"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#221d1b", "#3b312d", "#584a44", "#7a6760"], "height": 0.0, "shade": 0.3}
+    ]
+  }
+}

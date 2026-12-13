@@ -1,0 +1,17 @@
+{
+  "jog": {
+    "stride": 1.0,
+    "run_stride": 1.8,
+    "stretch": 0.68,
+    "run_duty": 0.36,
+    "run_lift": 1.24
+  },
+  "bound": {
+    "stride": 1.0,
+    "run_stride": 2.1,
+    "stretch": 0.78,
+    "run_duty": 0.26,
+    "run_lift": 1.6,
+    "run_bob": 0.84
+  }
+}

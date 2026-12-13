@@ -1,0 +1,42 @@
+{
+  "about": "sig2scn1, sig3scn1 and sig4scn1's canyon and crash furrow made anew (docs/world-assets/terrain-anew.md, 'sig2scn1's canyon'), each to the owner's answers of 2026-12-06. The canyon is a closed basin: an outer ring of four sheets joined end to end, TL1SIGCA, CF, CG and CH (42 km of face looking in), and four free-standing mesas, TL1SIGCB, CC, CD and CE, hollow rings in the archive. All eight by sig1scn1's mesa kind (the same rock, SIG1CLIF; his word there 'somewhere between A and B would be ideal, perhaps some of each would be the right choice for variety'; here 'Happy to follow your choice on this': the styles mixed, CD fine, CE bold, the rest standard). The mesas' tops: 'Yes close each over it's top as level rock, as the trials have done' (a group's `lid`; bare, no props). Behind the outer ring a tableland about 365 m deep whose plain back dives under the relief, as on the mcc maps: 'Yes' (a group's `tableland`; the four sheets one group by `join`, their borders at the CA-CG seams a centimetre apart). A way up to a top: 'By jump only'. TL1WHAMO is a crash furrow, a V of two ridges with the wreck V_BCRSHD in its crook: 'Furrow', by the mountain kind with dow2scn1's berm's settings (the accepted berm of another crash site), its summit brought to the original's 26 m; the ground under the wreck never over the original's (`under`, with a `reach`: the wreck lies against faces of 85 degrees, where a hold to a centimetre cannot be meshed). Each mesh's budget in proportion to its foot line (TL1SIGCC's 12,000 corners for 3.1 km); the ring on a 2 m grid (its box is 10 by 9.7 km).",
+  "version": 1,
+  "seed": "sig2 anew",
+  "scenes": ["sig2scn1", "sig3scn1", "sig4scn1"],
+  "reference_scene": "sig2scn1",
+  "join": [["TL1SIGCA", "TL1SIGCF", "TL1SIGCG", "TL1SIGCH"]],
+  "kind": "mesa",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mesa": {
+    "standard": {},
+    "fine": {"rim_wander": 16.0, "rim_wavelength": 120.0, "flute_amp": 6.0, "flute_wavelength": 30.0, "plateau_sigma": 9.0,
+             "bed_spacing": 24.0, "bench_share": 0.45},
+    "bold": {"rim_wander": 34.0, "rim_wavelength": 170.0, "flute_amp": 10.0, "flute_wavelength": 42.0, "plateau_sigma": 5.0,
+             "bed_spacing": 34.0, "bench_share": 0.55}
+  },
+  "mountain": {
+    "standard": {},
+    "small": {"outline_sigma": 5.0, "outline_inset": 3.0, "mass_sigma": 6.0, "peak_radius": 15.0, "foot": 10.0,
+              "ridge_amp": 0.25, "ridge_wavelength": 60.0, "ridge2_amp": 0.08, "ridge2_wavelength": 22.0, "warp": 15.0,
+              "swell_amp": 0.08, "swell_wavelength": 120.0, "drops_per_node": 3.0, "rain_radius": 1.5, "rain_capacity": 3.0,
+              "rough_amp": 0.25, "rough_wavelength": 4.0, "spur_width": 5.0, "spur_fall": 6.0, "crag_radius": 30.0, "soften": 0.7}
+  },
+  "mesh": {
+    "mesa": {"standard": {"cell": 1.0, "spacing": 7.0, "tolerance": 0.5, "max_points": 12000, "per_sheet": true, "coarse": 28.0}},
+    "mountain": {"standard": {"cell": 0.5, "spacing": 3.0, "tolerance": 0.2, "max_points": 16000, "per_sheet": true, "coarse": 10.0}}
+  },
+  "groups": {
+    "TL1SIGCC": {"kind": "mesa", "style": "standard", "lid": true, "dressing": "bare"},
+    "TL1SIGCD": {"kind": "mesa", "style": "fine", "lid": true, "dressing": "bare", "mesh": {"max_points": 27000}},
+    "TL1SIGCE": {"kind": "mesa", "style": "bold", "lid": true, "dressing": "bare", "mesh": {"max_points": 32000}},
+    "TL1SIGCB": {"kind": "mesa", "style": "standard", "lid": true, "dressing": "bare", "mesh": {"max_points": 53000}},
+    "TL1SIGCA": {"kind": "mesa", "style": "standard", "tableland": {}, "dressing": "bare",
+                 "mesh": {"cell": 2.0, "max_points": 41000}},
+    "TL1WHAMO": {"kind": "mountain", "style": "small", "under": {"clear": 1.0, "fall": 3.0, "drop": 0.3, "reach": 1.5},
+                 "mesh": {"max_points": 24000}, "params": {"summit": 1.08, "outline_inset": 1.0, "foot": 6.0}}
+  }
+}

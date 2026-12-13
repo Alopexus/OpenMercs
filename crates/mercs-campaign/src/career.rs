@@ -1,0 +1,554 @@
+//! The career's four lifetimes as four types.
+//!
+//! [The career state specification](../../../docs/behavior/campaign-career-state.md)
+//! finds four lifetimes mixed in the original's one `0x2E63`-byte record
+//! and says a new engine should not inherit the mixture. So:
+//!
+//! - [`Career`] is the **durable** state, which persists across every
+//!   contract: the balance, the identity issuer, the hangar, both personnel
+//!   collections, the inventory, the named-scenario completion flags, free
+//!   play, the roster limit, and the five expense rates the new-career
+//!   initialiser writes once;
+//! - [`Contract`] is the **current contract**, replaced wholesale when a
+//!   campaign definition loads: the awards and objective rates, the period
+//!   multiplier, the successor lists, the texts, the scenario, and the
+//!   offered half, which the progression specification establishes is the
+//!   definition's and not the player's;
+//! - [`Launch`] is what **crosses to the simulation** for one mission, and
+//!   is rebuilt from the other two rather than persisted;
+//! - the original's screen ids and refresh flags get **no type at all**;
+//!   where a career resumes is a phase of the contract.
+//!
+//! Records the original keeps as two families with three different meanings
+//! for adjacency are kept here as what they are: an owned Mech is one
+//! [`Mech`] (the original's A record; its mirror is derivable and not
+//! kept), the two personnel collections are [`Person`] and [`Support`]
+//! (independent, never paired, per
+//! [the personnel specification](../../../docs/behavior/campaign-personnel.md)),
+//! and the inventory is one collection of [`Item`]s whose class says which
+//! of the original's two arrays each would have been in.
+//!
+//! **Numbers here are the specification's.** The capacities, the rates and
+//! the starting balance each cite the section they come from, and each has
+//! a test. Nothing in this module moves money or a record: those rules are
+//! milestone 2's, as functions over these types.
+
+use mercs_formats::mek::MekConfig;
+
+use crate::ruleset::Ruleset;
+
+/// A record identity, allocated from the career's one counter across the
+/// hangar and both personnel collections. Identities are unique across all
+/// three and dense in none of them.
+pub type Identity = i32;
+
+/// The two career modes the original's main menu names, which are its shell
+/// modes 0 and 1. Instant action, shell mode 2, has no career.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// *Mercenary*: the linear novice mode. Starts with a zero balance,
+    /// bulk-hires the whole offered roster, and commits lab work free.
+    Mercenary,
+    /// *Mercenary Commander*: the career, with finances and a choice of
+    /// contracts. Starts with the first definition's `contract_award_a`.
+    MercenaryCommander,
+}
+
+impl Mode {
+    /// The original's `shell_mode` value at career `+0x23BB`.
+    #[must_use]
+    pub fn shell_mode(self) -> i32 {
+        match self {
+            Self::Mercenary => 0,
+            Self::MercenaryCommander => 1,
+        }
+    }
+
+    #[must_use]
+    pub fn from_shell_mode(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(Self::Mercenary),
+            1 => Some(Self::MercenaryCommander),
+            _ => None,
+        }
+    }
+}
+
+/// The five expense rates the new-career initialiser writes, in career
+/// mode only, each with exactly one writer (career state, *New-career
+/// initialization*). The reading of the five as distinct cost categories
+/// is `probable`; the values are `confirmed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExpenseRates {
+    /// Per owned Mech, career `+0x23A3`.
+    pub per_mech_a: i32,
+    /// Per owned Mech, the second family, career `+0x23A7`.
+    pub per_mech_b: i32,
+    pub flat_a: i32,
+    pub flat_b: i32,
+    pub flat_c: i32,
+}
+
+impl ExpenseRates {
+    /// The initialiser's defaults.
+    pub const NEW_CAREER: Self = Self {
+        per_mech_a: 10_000,
+        per_mech_b: 2_000,
+        flat_a: 1_000,
+        flat_b: 500,
+        flat_c: 720,
+    };
+}
+
+/// The roster size limit at career start; raised to 4 elsewhere, and what
+/// it bounds beyond the family B toggle is open (career state, *Remaining
+/// unknowns*).
+pub const ROSTER_SIZE_LIMIT_INITIAL: i32 = 3;
+/// The named-scenario table's size, one completion flag each.
+pub const NAMED_SCENARIOS: usize = 23;
+/// The hangar's capacity: a purchase is refused when the count *equals*
+/// this, an equality and not a bound (lab transactions, *Mech bay*).
+pub const HANGAR_CAPACITY: usize = 12;
+/// Hired crew, family A: hire admitted while the count is below this.
+pub const CREW_CAPACITY: usize = 8;
+/// Family B: hire admitted while the count is below this.
+pub const SUPPORT_CAPACITY: usize = 1;
+/// The dropship's carrying capacity in critical slots (lab transactions,
+/// *Equipment store*).
+pub const DROPSHIP_CAPACITY_SLOTS: i32 = 200;
+/// The attribute block's width, exported to the simulation as eight `i16`.
+pub const ATTRIBUTE_SLOTS: usize = 8;
+
+/// The durable career.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Career {
+    pub records: crate::records::CareerRecords,
+    pub deployment: crate::deployment::Deployment,
+    /// Optional player-authored company insignia, outside the compatibility rules.
+    pub crest: Option<crate::crest::CompanyCrest>,
+    /// Each owned Mech's livery where the player chose one (ADR 0043), by
+    /// identity. See [`crate::livery`].
+    pub liveries: std::collections::BTreeMap<Identity, crate::livery::Livery>,
+    /// The co-operative campaign's players (ADR 0222), empty in single
+    /// player; saved in the `COOP` chunk only when it holds one.
+    pub coop: crate::coop::CoopRoster,
+    pub pending_salvage: Vec<crate::salvage::Recovery>,
+    pub mode: Mode,
+    /// The save slot's display name, career `+0x0002`.
+    pub slot_name: String,
+    /// The player's company or unit, career `+0x0102`.
+    pub unit_name: String,
+    /// Signed and never clamped: the periodic expense can drive it negative.
+    pub balance: i32,
+    /// The identity issuer, career `+0x015E`: monotonic, never reused, one
+    /// counter for the hangar and both personnel collections. Persisted as
+    /// a value in its own right and never reconstructed from the records.
+    pub identifier_counter: Identity,
+    pub expense_rates: ExpenseRates,
+    pub roster_size_limit: i32,
+    /// Owned Mechs, at most [`HANGAR_CAPACITY`] by the bay's gate.
+    pub hangar: Vec<Mech>,
+    /// Personnel family A: hired crew and the player's own record.
+    pub crew: Vec<Person>,
+    /// Personnel family B, whose gameplay noun is still open.
+    pub support: Vec<Support>,
+    /// Owned inventory, both of the original's class-split arrays.
+    pub inventory: Vec<Item>,
+    /// One flag per entry of the 23-entry named-scenario table.
+    pub named_scenario_completion: [bool; NAMED_SCENARIOS],
+    pub free_play_unlocked: bool,
+    /// Set by two of the four selector cases after a debrief.
+    pub terminated: bool,
+}
+
+impl Career {
+    /// A new career, as the initialiser at `0x1006CBB4` makes one: the
+    /// five rates and the roster limit, the starting balance by mode, and
+    /// the player's own record, created at `0x1005B744` with every
+    /// attribute at `-1` and no salary, which is what makes the player
+    /// deploy with the default vector and cost nothing.
+    ///
+    /// `first_award_a` is the first definition's `contract_award_a`, which
+    /// seeds the balance in career mode and nothing in novice mode.
+    #[must_use]
+    pub fn new(
+        mode: Mode,
+        slot_name: &str,
+        unit_name: &str,
+        player_name: &str,
+        first_award_a: i32,
+    ) -> Self {
+        let mut career = Self {
+            records: Default::default(),
+            deployment: Default::default(),
+            crest: None,
+            liveries: Default::default(),
+            coop: Default::default(),
+            pending_salvage: Vec::new(),
+            mode,
+            slot_name: slot_name.to_owned(),
+            unit_name: unit_name.to_owned(),
+            balance: match mode {
+                Mode::Mercenary => 0,
+                Mode::MercenaryCommander => first_award_a,
+            },
+            identifier_counter: 0,
+            expense_rates: ExpenseRates::NEW_CAREER,
+            roster_size_limit: ROSTER_SIZE_LIMIT_INITIAL,
+            hangar: Vec::new(),
+            crew: Vec::new(),
+            support: Vec::new(),
+            inventory: Vec::new(),
+            named_scenario_completion: [false; NAMED_SCENARIOS],
+            free_play_unlocked: false,
+            terminated: false,
+        };
+        let identity = career.allocate_identity();
+        career.crew.push(Person {
+            resource: None,
+            name: player_name.to_owned(),
+            identity: Some(identity),
+            assigned_mech: None,
+            attributes: [-1; ATTRIBUTE_SLOTS],
+            salary: 0,
+            text_a: String::new(),
+            text_b: String::new(),
+            biography: String::new(),
+            is_player: true,
+        });
+        career
+    }
+
+    /// The allocator at `0x10048D73`: returns the counter and post-increments
+    /// it. Never decreases; released identities are never reused.
+    pub fn allocate_identity(&mut self) -> Identity {
+        let identity = self.identifier_counter;
+        self.identifier_counter += 1;
+        identity
+    }
+
+    /// The player's own record, looked up by its marker and never by
+    /// position, as the two lookups at `0x1004A254` and `0x1004A2B4` do.
+    #[must_use]
+    pub fn player(&self) -> Option<&Person> {
+        self.crew.iter().find(|person| person.is_player)
+    }
+}
+
+/// One owned or offered Mech: the original's live A record, with the
+/// mirror it regenerates at every commit left derivable rather than kept.
+///
+/// The configuration is the archive's own [`MekConfig`]; whether the
+/// original's `0x9D3` record shares its critical-slot namespace is research
+/// item R3 of the plan and milestone 2's first question.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mech {
+    /// `None` while offered; allocated when bought, or when the novice
+    /// mode issues it.
+    pub identity: Option<Identity>,
+    /// The chassis catalog key, primary `+0x99C`.
+    pub chassis_key: String,
+    /// The unit designation, primary `+0x9A3`.
+    pub designation: String,
+    /// The unit's era year, primary `+0x9C3`, which the era matrix values
+    /// against the career's year.
+    pub era_year: i32,
+    /// The technology-base flag, primary `+0x9CF`, of which only bits 0
+    /// and 1 are meaningful.
+    pub technology_base: i32,
+    /// The crew record's identity assigned to this Mech, matched against
+    /// the person's own identity and never resolved by position.
+    pub assigned_crew: Option<Identity>,
+    /// The lab's pending-change flag, primary `+0x9CC`.
+    pub pending_change: bool,
+    /// Primary `+0x994`: set by the lab's accept (`0x10011C64`,
+    /// `0x10018E95`) and cleared by the `MEK` builder, and nothing else
+    /// writes it. The novice mode keeps a Mech across its reset and its
+    /// issue only while this is set.
+    pub lab_committed: bool,
+    pub config: MekConfig,
+    /// Accepted front/rear/internal repair targets, captured before damage.
+    /// Old saves use the archive fallback; component targets are below.
+    pub repair_levels: Option<[[i32; 3]; 8]>,
+    /// Accepted component layout retained across losses for repair/refit.
+    pub repair_config: Option<MekConfig>,
+}
+
+/// Personnel family A: a crew member, or the player's own record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    /// The authored archive resource this record was built from, when it
+    /// was; the player's record has none, and an imported one may not.
+    pub resource: Option<String>,
+    pub name: String,
+    /// `None` while offered; allocated at hire.
+    pub identity: Option<Identity>,
+    /// The Mech this person crews, by the Mech's identity; cleared at hire
+    /// and by a sale.
+    pub assigned_mech: Option<Identity>,
+    /// The eight slots exported to the simulation; a negative slot takes
+    /// the default table's value at deploy.
+    pub attributes: [i16; ATTRIBUTE_SLOTS],
+    /// Per expense period, summed at settlement; the player's is zero and
+    /// exempt anyway.
+    pub salary: i32,
+    pub text_a: String,
+    pub text_b: String,
+    pub biography: String,
+    /// The marker at `+0x2064`, written once on the player's own record and
+    /// used as the lookup key for it.
+    pub is_player: bool,
+}
+
+/// Personnel family B: an independent collection, never a pair with A.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Support {
+    pub resource: Option<String>,
+    pub name: String,
+    pub identity: Option<Identity>,
+    /// Per expense period, summed unconditionally.
+    pub salary: i32,
+    /// The roster screen's selection toggle, `+0x2C`.
+    pub selected: bool,
+    pub attributes: [i16; ATTRIBUTE_SLOTS],
+    pub text: String,
+    /// The five-character chassis key the cleanup builds a generated file
+    /// name from.
+    pub chassis_key: String,
+    /// The removal flag, `+0x5D`: the record is freed at cleanup when set.
+    pub removal: bool,
+    pub biography: String,
+}
+
+/// An inventory record's class, which namespaces its catalog index and
+/// selects which of the original's two arrays it lived in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemClass {
+    Weapon,
+    Ammunition,
+    Equipment,
+}
+
+impl ItemClass {
+    /// The original's class byte at inventory `+0x08`.
+    #[must_use]
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Weapon => 0,
+            Self::Ammunition => 1,
+            Self::Equipment => 2,
+        }
+    }
+
+    #[must_use]
+    pub fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Weapon),
+            1 => Some(Self::Ammunition),
+            2 => Some(Self::Equipment),
+            _ => None,
+        }
+    }
+}
+
+/// One inventory record, owned or offered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub class: ItemClass,
+    /// The catalog index within the class's own namespace.
+    pub catalog_index: i32,
+    /// The stored currency value every pricing path reads, set when the
+    /// record is created and never rewritten, not even by repair.
+    pub value: i32,
+    /// The installed handle, `+0x0A`, cleared when a weapon is sold.
+    pub installed: Option<i32>,
+    /// The needs-repair indicator for weapons and equipment; ammunition
+    /// never tests it.
+    pub damaged: bool,
+}
+
+/// The offered half: contract-scoped, rebuilt by every definition, and
+/// discarded with it. A record the player took has already moved out.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Offered {
+    pub mechs: Vec<Mech>,
+    pub crew: Vec<Person>,
+    pub support: Vec<Support>,
+    pub items: Vec<Item>,
+}
+
+/// One contract offer: a successor definition as it stands, with the
+/// faction its header names. Random offers retain a complete generated mission
+/// so the board, departure and a reloaded flight use the same resources.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub generated: Option<crate::random_contract::Generated>,
+    pub generation_error: Option<String>,
+    pub definition: String,
+    pub faction: String,
+    pub random: bool,
+    pub launchable: bool,
+}
+
+/// The current contract: everything a campaign definition writes, plus
+/// where the career stands within it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contract {
+    pub generated: Option<crate::random_contract::Generated>,
+    /// The definition's archive resource name.
+    pub definition: String,
+    /// Declared by every definition; there is no advancing calendar.
+    pub campaign_year: i32,
+    /// Career `+0x0126`, populated from the header chunk with no recovered
+    /// consumer; carried as it is.
+    pub header_scalar: i32,
+    pub award_a: i32,
+    pub award_b: i32,
+    /// The award per successful objective of kinds 1, 2 and 4; the third is
+    /// also the per-confirmed-kill rate.
+    pub objective_rates: [i32; 3],
+    pub expense_period_multiplier: i32,
+    /// Observed 0 through 4; chooses which definition loads after a debrief.
+    pub campaign_type_selector: i32,
+    /// The scene resource the contract's mission launches.
+    pub scenario: String,
+    pub presentation_names: [String; 6],
+    /// At most ten each, of resource names.
+    pub success_successors: Vec<String>,
+    pub failure_successors: Vec<String>,
+    pub news_text: String,
+    pub body_text: String,
+    pub offered: Offered,
+    /// The offers generated for this contract, as values rather than seeds.
+    pub offers: Vec<Offer>,
+    pub chosen_offer: Option<usize>,
+    /// The original's `+0x239D`: between contracts, with the board open.
+    /// Set at career start and by the selector cases that end a contract.
+    pub board_open: bool,
+    /// A mission has been launched and its result not yet settled. A save
+    /// is never taken in this state.
+    pub mission_pending: bool,
+    /// The flag at `+0x239C` that selects the successor list.
+    pub last_mission_success: bool,
+}
+
+/// One lance slot of a launch: a Mech and the person crewing it, with the
+/// attribute block as the deploy chain leaves it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LanceSlot {
+    pub mech: Mech,
+    pub person: Option<Identity>,
+    /// **The pilot's name**, for the target readout's own pilot line.
+    ///
+    /// The identity above resolves against the career and the simulation has
+    /// no career, so the name has to cross the seam with the launch rather
+    /// than be looked up on the far side. An authored actor gets the same
+    /// string from its spawn record's `+0x4C`; see
+    /// `mercs_assets::mission_runtime::AssemblyReport::actor_pilots`.
+    pub person_name: String,
+    pub attributes: [i16; ATTRIBUTE_SLOTS],
+    /// **What the Mech wears when it is drawn remade** (ADR 0043): its
+    /// scheme's name and its number, the defaults filled in, and its
+    /// windscreen's coating where one was chosen. It crosses with the launch
+    /// as the pilot's name does. `None` for a Mech the career does not own.
+    pub livery: Option<(String, u8, Option<String>)>,
+}
+
+/// What crosses to the simulation for one mission. Rebuilt from the career
+/// and the contract at launch; never persisted. Its construction, the deploy
+/// chain and the star index are milestone 3's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Launch {
+    pub generated: Option<crate::random_contract::Generated>,
+    pub crest: Option<crate::crest::CompanyCrest>,
+    pub scene: String,
+    pub player: LanceSlot,
+    /// Up to three lance mates.
+    pub lance: Vec<LanceSlot>,
+    /// Which star the result block will describe.
+    pub star_index: i32,
+    pub ruleset: Ruleset,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_career_starts_with_the_initialisers_rates_and_limit() {
+        let career = Career::new(Mode::MercenaryCommander, "slot", "unit", "pilot", 250_000);
+        assert_eq!(career.expense_rates, ExpenseRates::NEW_CAREER);
+        assert_eq!(career.expense_rates.per_mech_a, 10_000);
+        assert_eq!(career.expense_rates.per_mech_b, 2_000);
+        assert_eq!(career.expense_rates.flat_a, 1_000);
+        assert_eq!(career.expense_rates.flat_b, 500);
+        assert_eq!(career.expense_rates.flat_c, 720);
+        assert_eq!(career.roster_size_limit, 3);
+        assert!(career.named_scenario_completion.iter().all(|done| !done));
+        assert!(!career.free_play_unlocked && !career.terminated);
+    }
+
+    /// Mode 0 sets the balance to zero; mode 1 to the first definition's
+    /// `contract_award_a`.
+    #[test]
+    fn the_starting_balance_follows_the_mode() {
+        assert_eq!(
+            Career::new(Mode::Mercenary, "s", "u", "p", 250_000).balance,
+            0
+        );
+        assert_eq!(
+            Career::new(Mode::MercenaryCommander, "s", "u", "p", 250_000).balance,
+            250_000
+        );
+    }
+
+    /// The player's record: every slot `-1`, no salary, the marker set, and
+    /// the first identity the counter issues.
+    #[test]
+    fn the_players_own_record_is_created_with_the_career() {
+        let career = Career::new(Mode::MercenaryCommander, "s", "u", "Natasha", 0);
+        let player = career.player().expect("the player's record");
+        assert_eq!(player.name, "Natasha");
+        assert_eq!(player.attributes, [-1; 8]);
+        assert_eq!(player.salary, 0);
+        assert!(player.is_player);
+        assert_eq!(player.identity, Some(0));
+        assert_eq!(player.assigned_mech, None);
+        assert_eq!(career.identifier_counter, 1);
+    }
+
+    /// One counter, post-incremented, never reused.
+    #[test]
+    fn identities_are_issued_in_order_and_never_reused() {
+        let mut career = Career::new(Mode::Mercenary, "s", "u", "p", 0);
+        assert_eq!(career.allocate_identity(), 1);
+        assert_eq!(career.allocate_identity(), 2);
+        career.crew.clear();
+        assert_eq!(career.allocate_identity(), 3);
+    }
+
+    #[test]
+    fn the_modes_and_classes_round_trip_their_codes() {
+        for mode in [Mode::Mercenary, Mode::MercenaryCommander] {
+            assert_eq!(Mode::from_shell_mode(mode.shell_mode()), Some(mode));
+        }
+        assert_eq!(Mode::from_shell_mode(2), None);
+        for class in [
+            ItemClass::Weapon,
+            ItemClass::Ammunition,
+            ItemClass::Equipment,
+        ] {
+            assert_eq!(ItemClass::from_code(class.code()), Some(class));
+        }
+        assert_eq!(ItemClass::from_code(3), None);
+    }
+
+    #[test]
+    fn the_capacities_are_the_specifications() {
+        assert_eq!(HANGAR_CAPACITY, 12);
+        assert_eq!(CREW_CAPACITY, 8);
+        assert_eq!(SUPPORT_CAPACITY, 1);
+        assert_eq!(DROPSHIP_CAPACITY_SLOTS, 200);
+        assert_eq!(NAMED_SCENARIOS, 23);
+    }
+}

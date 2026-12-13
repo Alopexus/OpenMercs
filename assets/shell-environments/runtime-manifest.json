@@ -1,0 +1,1223 @@
+{
+  "version": 2,
+  "status": "validated runtime candidate; full campaign integration is a separate stage",
+  "source_policy": "Only procedurally authored derivatives. No original images, video, audio, extracted frames or live Mech textures. Original SMK identifiers resolve locally at runtime.",
+  "next_plan": "docs/PLAN_SHELL_SCENES_AND_DEPLOYMENT.md",
+  "scenes": {
+    "dropship": {
+      "triangles": 86462,
+      "vertices": 80861,
+      "material_batches": 5,
+      "lights": 7,
+      "actions": 3,
+      "outward_solid_repairs": 560,
+      "files": 34,
+      "source_sha256": "8a4ea7d8cfc360f7bbf71718040c95f74af9d1fe22ed6fc890d1c292c53fa3c3",
+      "interchange_reimport": {
+        "scene": "dropship",
+        "reimported_mesh_objects": 5,
+        "triangles": 86462,
+        "images": 15,
+        "materials": 5,
+        "finite": true,
+        "external_image_dependencies": 0,
+        "scope": "GLB geometry/PBR frame-one interchange; sampled actions, HDR illumination, flat screen flipbooks and LUT are native sidecars"
+      },
+      "package_bytes": 357578083
+    },
+    "mechbay": {
+      "triangles": 322510,
+      "vertices": 320610,
+      "material_batches": 7,
+      "lights": 79,
+      "actions": 19,
+      "outward_solid_repairs": 3071,
+      "files": 45,
+      "source_sha256": "5104623fbf04b0f33b933f38d0dd1b575bcb0c903fd637d47d42bd7d60bc80d7",
+      "interchange_reimport": {
+        "scene": "mechbay",
+        "reimported_mesh_objects": 7,
+        "triangles": 322510,
+        "images": 21,
+        "materials": 7,
+        "finite": true,
+        "external_image_dependencies": 0,
+        "scope": "GLB geometry/PBR frame-one interchange; sampled actions, HDR illumination, flat screen flipbooks and LUT are native sidecars"
+      },
+      "package_bytes": 423755445
+    },
+    "office": {
+      "triangles": 195486,
+      "vertices": 192249,
+      "material_batches": 9,
+      "lights": 27,
+      "actions": 8,
+      "outward_solid_repairs": 1331,
+      "files": 54,
+      "source_sha256": "e56b515a6835d60680b416d972b0cd80b2d8b3c422f60d25bfa9324e6ad15d20",
+      "interchange_reimport": {
+        "scene": "office",
+        "reimported_mesh_objects": 9,
+        "triangles": 195486,
+        "images": 27,
+        "materials": 9,
+        "finite": true,
+        "external_image_dependencies": 0,
+        "scope": "GLB geometry/PBR frame-one interchange; sampled actions, HDR illumination, flat screen flipbooks and LUT are native sidecars"
+      },
+      "package_bytes": 371655572
+    },
+    "spaceport": {
+      "triangles": 252176,
+      "vertices": 246402,
+      "material_batches": 9,
+      "lights": 41,
+      "actions": 14,
+      "outward_solid_repairs": 2366,
+      "files": 92,
+      "source_sha256": "70258020caf548f6fccc5e6e303e4a6d41234ff5f873eda65dd8f283514a332a",
+      "interchange_reimport": {
+        "scene": "spaceport",
+        "reimported_mesh_objects": 9,
+        "triangles": 252726,
+        "images": 27,
+        "materials": 9,
+        "finite": true,
+        "external_image_dependencies": 0,
+        "scope": "GLB geometry/PBR frame-one interchange; sampled actions, HDR illumination, flat screen flipbooks and LUT are native sidecars"
+      },
+      "package_bytes": 378936894
+    }
+  },
+  "actions": {
+    "ambient_loop": 37,
+    "one_shot_hold": 7
+  },
+  "files": [
+    {
+      "path": "dropship/runtime/display-lut.png",
+      "bytes": 160006,
+      "sha256": "58dda89cb637558ef4d6160b5f6c93381798ddf610f33690e94d3c64f107de9e"
+    },
+    {
+      "path": "dropship/runtime/dropship.glb",
+      "bytes": 40168020,
+      "sha256": "df02c32e06afb09243069d5fd8709a70bfb0539fc7558e5f7a14fc79f14cd462"
+    },
+    {
+      "path": "dropship/runtime/floor-far-base.png",
+      "bytes": 4731878,
+      "sha256": "857135d6ac3fccd42b5d80fe7c2893e34a6f803024a3c7afb69c406b8315c071"
+    },
+    {
+      "path": "dropship/runtime/floor-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1d3bf43c10e4fbab47c855a7fee414fb03bb0f6dc13a9bbf0a9c5f54a517b052"
+    },
+    {
+      "path": "dropship/runtime/floor-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "114ec678c5404eddc47f141e96f2f5fce482bb99cc237ba5c58553a87fc1867e"
+    },
+    {
+      "path": "dropship/runtime/floor-far-normal.png",
+      "bytes": 454533,
+      "sha256": "085f34515e302c259e77d314516f83707069fd5617fddd60355502c8adf90454"
+    },
+    {
+      "path": "dropship/runtime/floor-far-orm.png",
+      "bytes": 4008800,
+      "sha256": "2616006a1583352b8b20a4593a8237fbfc5e7de118927a815927706353e68f13"
+    },
+    {
+      "path": "dropship/runtime/floor-far.swm",
+      "bytes": 132060,
+      "sha256": "5be5850051f213aa6f4e60ca426ea5b3c4bc32cc42bdd003e5deef9dc77a5f1b"
+    },
+    {
+      "path": "dropship/runtime/floor-near-base.png",
+      "bytes": 5001893,
+      "sha256": "2804b418ceef3fe7b31ca7dee5efc4f11bbbd83e1545e4dff3a9d2f028f933cf"
+    },
+    {
+      "path": "dropship/runtime/floor-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1d3bf43c10e4fbab47c855a7fee414fb03bb0f6dc13a9bbf0a9c5f54a517b052"
+    },
+    {
+      "path": "dropship/runtime/floor-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "eb3f1402786bda4b35ec54b36416a00d77272d33546385a23e2e945b763c61c6"
+    },
+    {
+      "path": "dropship/runtime/floor-near-normal.png",
+      "bytes": 392072,
+      "sha256": "652a1f4f714d3b76c9ad200a01eb50bf8dd726ec650922cdd653400fbcedae58"
+    },
+    {
+      "path": "dropship/runtime/floor-near-orm.png",
+      "bytes": 4099925,
+      "sha256": "9ffbd9b0b7400a8a0bdc243f84852408f360035d07dd7d035781dd0943442ad1"
+    },
+    {
+      "path": "dropship/runtime/floor-near.swm",
+      "bytes": 220092,
+      "sha256": "5beedc5a1d5b901d168f5bbaf809505f25b7fc6d4d97e3bdc6e8cb8dd97dc7e3"
+    },
+    {
+      "path": "dropship/runtime/lighting.json",
+      "bytes": 1249,
+      "sha256": "1a647c4c70d183598caabd887ae4bfa0a85d9e3926751931766d7ab3eb23da43"
+    },
+    {
+      "path": "dropship/runtime/reflection.probe",
+      "bytes": 4194296,
+      "sha256": "31d2d8e932e3f4d4d38a0f151e82065e9ce4a25e0cf6377e557a609564e564ad"
+    },
+    {
+      "path": "dropship/runtime/room-far-base.png",
+      "bytes": 4349375,
+      "sha256": "5bed23caf613247f364bb41026b610e4aba23267587756b7a3f955f9dc612665"
+    },
+    {
+      "path": "dropship/runtime/room-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "46ceb05cc7abeb9c46720e025676a64baae53c1eff1a7410f986fe17f92cc759"
+    },
+    {
+      "path": "dropship/runtime/room-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "4edfdaa7a0c9cba986dfaa43a1e5f3fdbd34b8c3c1d7cf12a0d728c44d79c4f1"
+    },
+    {
+      "path": "dropship/runtime/room-far-normal.png",
+      "bytes": 861766,
+      "sha256": "dd86a66759775366bc0aef6d468945d1da83753fa938d7647f1b9a1d038cba3a"
+    },
+    {
+      "path": "dropship/runtime/room-far-orm.png",
+      "bytes": 4742675,
+      "sha256": "906be5d51dd8686297b749173e1454a97f93085bd584519978a83dee71ac8410"
+    },
+    {
+      "path": "dropship/runtime/room-far.swm",
+      "bytes": 1188028,
+      "sha256": "5eb981fcbe4cc65a821e1c2bb1376d589314623dd664c57fcc0015cf1122c571"
+    },
+    {
+      "path": "dropship/runtime/room-near-base.png",
+      "bytes": 3589202,
+      "sha256": "eba601142a54238cd284d9e029cd47e389bf3c1f45f44926e1d6aad4fd3b1b9a"
+    },
+    {
+      "path": "dropship/runtime/room-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "db728ba381881daee1c6559f10f53e2888d41796c67906a363b66dcbe1f8e737"
+    },
+    {
+      "path": "dropship/runtime/room-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "aab0ef40f8ed71b6ea439510c01f64cab738af5b0e24529fc34ec581fe17d122"
+    },
+    {
+      "path": "dropship/runtime/room-near-normal.png",
+      "bytes": 1166489,
+      "sha256": "51d2d77ad0ef0ac1f86ec979157fdc687e24c9b2e1602e9b5258c759a2778203"
+    },
+    {
+      "path": "dropship/runtime/room-near-orm.png",
+      "bytes": 3638185,
+      "sha256": "666ae77b7d15fd8ce177c6b562dd815bf9c8babce0d0869ac904e4f6770196ad"
+    },
+    {
+      "path": "dropship/runtime/room-near.swm",
+      "bytes": 3701952,
+      "sha256": "48d0d1aa067455ca18a0556bd8128d4b50f96b2ae9d7851ed1c66df6102a390f"
+    },
+    {
+      "path": "dropship/runtime/scene.json",
+      "bytes": 225264,
+      "sha256": "ae424d3cfab9005280da6476f41ca6fa30ddbecc736c269a6b4e5e83ddf05e8a"
+    },
+    {
+      "path": "dropship/runtime/video-ship-base.png",
+      "bytes": 5802,
+      "sha256": "3fc2644351968a22df15f3fafb3c3bf8edbb108a9bb128f2ad405057cd31b242"
+    },
+    {
+      "path": "dropship/runtime/video-ship-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "f79765aebaecc82d86e78e0eb89e3d2420e957c064581e0b3704f12fb4e6d11b"
+    },
+    {
+      "path": "dropship/runtime/video-ship-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "dropship/runtime/video-ship-orm.png",
+      "bytes": 5799,
+      "sha256": "a3a6ffdf26d9a9ab854bfd52e7f5e398a31c207aa17e65ce05d192ea493629d1"
+    },
+    {
+      "path": "dropship/runtime/video-ship.swm",
+      "bytes": 244,
+      "sha256": "4343e53e023b36bbf1c38f23af86f8a4bd12938ad14c7357d0775912e3daf031"
+    },
+    {
+      "path": "mechbay/runtime/display-lut.png",
+      "bytes": 160006,
+      "sha256": "58dda89cb637558ef4d6160b5f6c93381798ddf610f33690e94d3c64f107de9e"
+    },
+    {
+      "path": "mechbay/runtime/floor-far-base.png",
+      "bytes": 4191343,
+      "sha256": "8d43710979ce16552e798c5a339f512f6e0011cb4438db5cf319b7bac5527818"
+    },
+    {
+      "path": "mechbay/runtime/floor-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1db65165bd7da537bbeca2c1290f0fb2b46057fd60f4754c48f60755fa60dd26"
+    },
+    {
+      "path": "mechbay/runtime/floor-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "245a89fd9528ad3cc12df08bcfa842998b4d13e9bf1d262ca402b629399dcbe8"
+    },
+    {
+      "path": "mechbay/runtime/floor-far-normal.png",
+      "bytes": 553202,
+      "sha256": "031d9c6fa5f29368a75665972b9ee3a7ba8a59472392763452d591cb12c6db7f"
+    },
+    {
+      "path": "mechbay/runtime/floor-far-orm.png",
+      "bytes": 2896160,
+      "sha256": "2230701be33df4dedb2379534aa936fc363376c8ae8afc93179ac52d4765e380"
+    },
+    {
+      "path": "mechbay/runtime/floor-far.swm",
+      "bytes": 2321196,
+      "sha256": "036b9b7992c6b141eee4236aba673d4d7a2674945bce1eb5cae01b0a8451ab1b"
+    },
+    {
+      "path": "mechbay/runtime/floor-near-base.png",
+      "bytes": 2686768,
+      "sha256": "941b9c423f43cc13c10d38976d22a6ac6f26386c52ddc5ad66a0b2b17adf0331"
+    },
+    {
+      "path": "mechbay/runtime/floor-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "c29c19f6759fdac30574c94d7218232098f56479e85610b7c5c5d7a88a93f6a9"
+    },
+    {
+      "path": "mechbay/runtime/floor-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "75e08f4ed96812b9b3bb3d15d9e2b8e59672ad39ee588441343557a560c04738"
+    },
+    {
+      "path": "mechbay/runtime/floor-near-normal.png",
+      "bytes": 566710,
+      "sha256": "2f9bb2a11f7ae458fb03064c254e8d9c0c8712df2da082111ef2549a5045689b"
+    },
+    {
+      "path": "mechbay/runtime/floor-near-orm.png",
+      "bytes": 1896117,
+      "sha256": "aea8f45a01a0e0da3b0ec86e4887068bffd57f0d480354e30fdd60f136e5de54"
+    },
+    {
+      "path": "mechbay/runtime/floor-near.swm",
+      "bytes": 3620844,
+      "sha256": "0af4113ea276d3d0d0fdb9e82c3f6541bffcd1c74332e8c5b92589830b90221f"
+    },
+    {
+      "path": "mechbay/runtime/glass-no-shadow-base.png",
+      "bytes": 6617,
+      "sha256": "981da884be69f173a450bc0812c9014ae4d29b1e8acb8d0df7f2226543f12b2f"
+    },
+    {
+      "path": "mechbay/runtime/glass-no-shadow-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "5960c168f4f2b3b67423d7594c7f1cfb3af0ef89ed658708e5b03c73c25079e1"
+    },
+    {
+      "path": "mechbay/runtime/glass-no-shadow-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "mechbay/runtime/glass-no-shadow-orm.png",
+      "bytes": 6611,
+      "sha256": "627e7b53a7c02bd7a2b7b292aa4b9b0a827cdbabae0e76b708ed3e421e51977b"
+    },
+    {
+      "path": "mechbay/runtime/glass-no-shadow.swm",
+      "bytes": 1404,
+      "sha256": "0b0bcd7b5353d595fe828d1e95fd697201bc304e10e806b2a9c9991d815bedfd"
+    },
+    {
+      "path": "mechbay/runtime/lighting.json",
+      "bytes": 1235,
+      "sha256": "682933f1ee99d65202b5ad34075779ee72be127fedb76cd9b1a716d6b23569ea"
+    },
+    {
+      "path": "mechbay/runtime/mechbay.glb",
+      "bytes": 35892404,
+      "sha256": "9c3be1214058f1bc2e71a72a1947df961b8b15f70cfcc1b9f959abc00bf69f57"
+    },
+    {
+      "path": "mechbay/runtime/reflection.probe",
+      "bytes": 4194296,
+      "sha256": "167bee228c58669cde41e1218ed2a9e45bd7e601f72ff74a1e7475bb929a3209"
+    },
+    {
+      "path": "mechbay/runtime/room-far-base.png",
+      "bytes": 2448016,
+      "sha256": "d925862ab2ae704ea473e39672870385f9eb6a73e62d16bc96544457bf6f1116"
+    },
+    {
+      "path": "mechbay/runtime/room-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "7078eafe83f09df7cffa5363031fabffc6cf1ddfa5c9546f4d73b8acf4307581"
+    },
+    {
+      "path": "mechbay/runtime/room-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "b7e3695c749ff6d7a3e2112798339aad368479abcc1980dc0f6876e1a58bec8e"
+    },
+    {
+      "path": "mechbay/runtime/room-far-normal.png",
+      "bytes": 472185,
+      "sha256": "c8d33ea1a4d4dd6f1b34822dd9e42b8fdb63471109ea2269a1e4936026ab79fd"
+    },
+    {
+      "path": "mechbay/runtime/room-far-orm.png",
+      "bytes": 1829693,
+      "sha256": "b7dfdb1608866555cc0664b4865a32f2ae08caac7afa4b23d2b78d822e876ffd"
+    },
+    {
+      "path": "mechbay/runtime/room-far.swm",
+      "bytes": 8176004,
+      "sha256": "6c44c9f56a8205697490619889ed4bb977f292dbcc1f41c45526aecd4210c79d"
+    },
+    {
+      "path": "mechbay/runtime/room-near-base.png",
+      "bytes": 2404731,
+      "sha256": "58b4a84c41ee0735fd94e2b745607b073b24be39091416fd36e2f0f09910551d"
+    },
+    {
+      "path": "mechbay/runtime/room-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "6acc23fe768dd2027d604ae4e267bfb328b335ac931d6df6c49baafe7140dfc3"
+    },
+    {
+      "path": "mechbay/runtime/room-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "9cb8890da094c92f48190220828728aea58dcf12891f39d1c39bc9d2f7504399"
+    },
+    {
+      "path": "mechbay/runtime/room-near-no-shadow-base.png",
+      "bytes": 80846,
+      "sha256": "41300ddc8b3402fab1644f370929ae5d19acdb32ed0f549962fa2a0999f36052"
+    },
+    {
+      "path": "mechbay/runtime/room-near-no-shadow-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "480e80f717ad55440e8d90da53ac2d8c76f87e698edf0ab4dd7ef2f042ec2578"
+    },
+    {
+      "path": "mechbay/runtime/room-near-no-shadow-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "ef3764fee592f61da5e58f5b856aa815710921b9c49848b47081481cce5f5bf2"
+    },
+    {
+      "path": "mechbay/runtime/room-near-no-shadow-normal.png",
+      "bytes": 78293,
+      "sha256": "1db59978d5023aa7c490688c060ee9631d5c7295913381d7c6ffdbfc6c48190f"
+    },
+    {
+      "path": "mechbay/runtime/room-near-no-shadow-orm.png",
+      "bytes": 81089,
+      "sha256": "7b9012ba6a428a5ac796a31b421801b5e90d72bba958b6e1fd5c5f0eb7d71c16"
+    },
+    {
+      "path": "mechbay/runtime/room-near-no-shadow.swm",
+      "bytes": 1404,
+      "sha256": "8a4642380a805dcffbf4bc820dac3d84402e0efbba7a55befe40264249fd3ab0"
+    },
+    {
+      "path": "mechbay/runtime/room-near-normal.png",
+      "bytes": 544052,
+      "sha256": "f48ae1f2942e102728b763a0aeb464768391dae0ef3fcd78a926b1cdfa9664a4"
+    },
+    {
+      "path": "mechbay/runtime/room-near-orm.png",
+      "bytes": 1575541,
+      "sha256": "ff8ec88e28b1ec7990b3689b38452a636de9440264fe797fe2fa5114c73b5e93"
+    },
+    {
+      "path": "mechbay/runtime/room-near.swm",
+      "bytes": 6420828,
+      "sha256": "d79830b3f258614657ff436f742aab977cacfb968c877270761b4876a6532030"
+    },
+    {
+      "path": "mechbay/runtime/scene.json",
+      "bytes": 885689,
+      "sha256": "bd12ca2a3e8f993657ce448955473f0fc5d1025aa1e35fa433e59f2b0c00c88b"
+    },
+    {
+      "path": "mechbay/runtime/video-mbay-base.png",
+      "bytes": 5802,
+      "sha256": "3fc2644351968a22df15f3fafb3c3bf8edbb108a9bb128f2ad405057cd31b242"
+    },
+    {
+      "path": "mechbay/runtime/video-mbay-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "f79765aebaecc82d86e78e0eb89e3d2420e957c064581e0b3704f12fb4e6d11b"
+    },
+    {
+      "path": "mechbay/runtime/video-mbay-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "mechbay/runtime/video-mbay-orm.png",
+      "bytes": 5799,
+      "sha256": "a3a6ffdf26d9a9ab854bfd52e7f5e398a31c207aa17e65ce05d192ea493629d1"
+    },
+    {
+      "path": "mechbay/runtime/video-mbay.swm",
+      "bytes": 244,
+      "sha256": "dd6c124efe089e14d0688650d0944ae5f02a2c8c41eb101a5c7d7e7d22c31b62"
+    },
+    {
+      "path": "office/runtime/display-lut.png",
+      "bytes": 160006,
+      "sha256": "58dda89cb637558ef4d6160b5f6c93381798ddf610f33690e94d3c64f107de9e"
+    },
+    {
+      "path": "office/runtime/floor-far-base.png",
+      "bytes": 5451016,
+      "sha256": "10c7c778bc20c65dd282e382167e081bc2af39be0a5afae409f44a6e02ead69c"
+    },
+    {
+      "path": "office/runtime/floor-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1d3bf43c10e4fbab47c855a7fee414fb03bb0f6dc13a9bbf0a9c5f54a517b052"
+    },
+    {
+      "path": "office/runtime/floor-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "2cfe9ac57445430fad96da0f79f2799b5e677379f051f149aa3d4d943ec2b7b8"
+    },
+    {
+      "path": "office/runtime/floor-far-normal.png",
+      "bytes": 357163,
+      "sha256": "75f1fdbf2075d02901d4122a52662d0e96960dc5152a2d8b30bb3a2753248390"
+    },
+    {
+      "path": "office/runtime/floor-far-orm.png",
+      "bytes": 3988625,
+      "sha256": "b0fb830d65d3ede3bc5375aef8600bdd4aa963519dbefb13a606a775d689ffb3"
+    },
+    {
+      "path": "office/runtime/floor-far.swm",
+      "bytes": 326988,
+      "sha256": "f8750670627d5ec55377e28b0a45c3022cbec475f1b2a44d873009b4874c225e"
+    },
+    {
+      "path": "office/runtime/floor-near-base.png",
+      "bytes": 4937145,
+      "sha256": "9a42d27ddcc7e278039fd2496da6c08c50105205e96c1e2a8f897ffec6661ec9"
+    },
+    {
+      "path": "office/runtime/floor-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1d3bf43c10e4fbab47c855a7fee414fb03bb0f6dc13a9bbf0a9c5f54a517b052"
+    },
+    {
+      "path": "office/runtime/floor-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "a653b98cf5bed0fe895e2b2cf4149ca615b9d53df4e7e4364b59b791800c903e"
+    },
+    {
+      "path": "office/runtime/floor-near-normal.png",
+      "bytes": 591682,
+      "sha256": "ec4f76d4c7fa92834d5b84240ac6a97eb45c7c9fe0e97deb44dbea63f99ac667"
+    },
+    {
+      "path": "office/runtime/floor-near-orm.png",
+      "bytes": 4082518,
+      "sha256": "bca6215f928d36b1d080ceac014fb4d7af4192eea8c901f71bcffa16f3c7e9df"
+    },
+    {
+      "path": "office/runtime/floor-near.swm",
+      "bytes": 565932,
+      "sha256": "4f2c7c6091deb672cade191bc004661f5c86db66329edb5469e9956f6027477b"
+    },
+    {
+      "path": "office/runtime/glass-base.png",
+      "bytes": 7432,
+      "sha256": "590613e2550d2ec2c505bd905771e0cbd54b9d4586ed49c38931799ce9f36117"
+    },
+    {
+      "path": "office/runtime/glass-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "10b04c7eed0e9ec35459501fdffedbe6c10a6d3dd76924797f03c21a2b9a09e3"
+    },
+    {
+      "path": "office/runtime/glass-normal.png",
+      "bytes": 8092,
+      "sha256": "75de4fdb1bcc7b95fc13cbba7581be621828d060062f07f5f17822bb8b1e9bdb"
+    },
+    {
+      "path": "office/runtime/glass-orm.png",
+      "bytes": 7478,
+      "sha256": "aaa218068b2551a142a613d7ee877d5f3681090b139e6fdd9d4698a136895f31"
+    },
+    {
+      "path": "office/runtime/glass.swm",
+      "bytes": 6476,
+      "sha256": "3dbd8597741a9d8cfb6ccc4729c31f112d772132352ea4444346572519eb6bd5"
+    },
+    {
+      "path": "office/runtime/lighting.json",
+      "bytes": 1280,
+      "sha256": "d879fc91ff338c98b451514266cd8a17bd7b413120c5239f5265c99b99b0cedf"
+    },
+    {
+      "path": "office/runtime/moving-0-base.png",
+      "bytes": 376062,
+      "sha256": "331d32add22801165ff1f918dee67e6d8da0adf17625e9e729e6bd80333ac751"
+    },
+    {
+      "path": "office/runtime/moving-0-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "5960c168f4f2b3b67423d7594c7f1cfb3af0ef89ed658708e5b03c73c25079e1"
+    },
+    {
+      "path": "office/runtime/moving-0-normal.png",
+      "bytes": 101961,
+      "sha256": "334b9711fe0c08be533af976d3a5ad2966ed806575c88309cf8cf9fddfbf7ad1"
+    },
+    {
+      "path": "office/runtime/moving-0-orm.png",
+      "bytes": 340304,
+      "sha256": "f819733d0c6fc70e8e6ff8fc4e4f67b9126b73a02080176a59702edfb42b796a"
+    },
+    {
+      "path": "office/runtime/moving-0.swm",
+      "bytes": 380156,
+      "sha256": "5c3755f0a2c949c4e28abaa2fb6290ca90abfc0b99d53ef6dd297097f37685ec"
+    },
+    {
+      "path": "office/runtime/moving-2-base.png",
+      "bytes": 366370,
+      "sha256": "cb320374a8e3903184dfa1a5f8a420ceb1937e362b9f394e543c146221c51c01"
+    },
+    {
+      "path": "office/runtime/moving-2-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "5960c168f4f2b3b67423d7594c7f1cfb3af0ef89ed658708e5b03c73c25079e1"
+    },
+    {
+      "path": "office/runtime/moving-2-normal.png",
+      "bytes": 117722,
+      "sha256": "2eaee99f9f4d8451aa61972945ffa5e4357ea113b32127245182f67da6e29f65"
+    },
+    {
+      "path": "office/runtime/moving-2-orm.png",
+      "bytes": 336515,
+      "sha256": "59dcd215ed95c130b0bf5eb23939d28b1294201705cc44a6dd6ceb21d1a31541"
+    },
+    {
+      "path": "office/runtime/moving-2.swm",
+      "bytes": 380156,
+      "sha256": "4e16c1d54b64c7e4fe8a31b15260bb80604ba637377d5968da373f2812b8955b"
+    },
+    {
+      "path": "office/runtime/moving-3-base.png",
+      "bytes": 9189,
+      "sha256": "54de80c7f79bfb8a8ef73daccfb101e3cf86d955207450f32530855d817aa311"
+    },
+    {
+      "path": "office/runtime/moving-3-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "b8041028fd88b43e9a99940ed86d51190e977b4f9e73ac063de53a57b72a8c7b"
+    },
+    {
+      "path": "office/runtime/moving-3-normal.png",
+      "bytes": 17624,
+      "sha256": "7f92cdf9bbae724d673bb83822cdb41a9570b839fdf8ffcd347b245bb4868b59"
+    },
+    {
+      "path": "office/runtime/moving-3-orm.png",
+      "bytes": 9201,
+      "sha256": "e9cbb0847c6bff80574492b8f2134ce923eedcd15dbb46b841104ad788bec336"
+    },
+    {
+      "path": "office/runtime/moving-3.swm",
+      "bytes": 61004,
+      "sha256": "64ef986ccd0c3e27717dc38413d7c988b595f02abb78633f19ea9bd90c609c75"
+    },
+    {
+      "path": "office/runtime/office.glb",
+      "bytes": 41940524,
+      "sha256": "e6420b82661185caee666e4808081c0734d89683b7e4cfa7a5d551fbb360379e"
+    },
+    {
+      "path": "office/runtime/reflection.probe",
+      "bytes": 4194296,
+      "sha256": "0b1d1584402ac3b3f3382fae34066569f2af51c643d536887a3230979ebf2e56"
+    },
+    {
+      "path": "office/runtime/room-far-base.png",
+      "bytes": 2680715,
+      "sha256": "b21994692f7a6a31b443adeac28caedde1a531b158b103185621634c67c75716"
+    },
+    {
+      "path": "office/runtime/room-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1bc0ccf4e372b54c63d16d9b33b7978ee629542ef1a7a680f1dd383c076fc41b"
+    },
+    {
+      "path": "office/runtime/room-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "e6d3d1cbb5d25984fe5d344d96e2bf425682d0a7f282320bb23479aec289de5a"
+    },
+    {
+      "path": "office/runtime/room-far-normal.png",
+      "bytes": 712149,
+      "sha256": "2ffb2993d7641162a6be53a1d0a97875adaf11a8c1b71b587d46b5b0d787a68d"
+    },
+    {
+      "path": "office/runtime/room-far-orm.png",
+      "bytes": 2012596,
+      "sha256": "6070249216efd01ef816a84cf011269f3aa77747843e31cff262986e7181cf45"
+    },
+    {
+      "path": "office/runtime/room-far.swm",
+      "bytes": 4592808,
+      "sha256": "5ff01786376eab397137525af3e660969f3ae4a8c2e24dd678ae6fe7dcacfea6"
+    },
+    {
+      "path": "office/runtime/room-near-base.png",
+      "bytes": 3212874,
+      "sha256": "cb4fb1c8e14e52a74718ad763a7cb4ea9283e9be6e4caae58dcefd355c48c8e7"
+    },
+    {
+      "path": "office/runtime/room-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "ed48ab8c6b59c06a62024f82d299814c1fb4c97ed039c9889eecb45a356d9d32"
+    },
+    {
+      "path": "office/runtime/room-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "a30efed5f4d43fb776e4fd6423e9fb37a4e9541d09a895e496ea6b8ae5159d51"
+    },
+    {
+      "path": "office/runtime/room-near-normal.png",
+      "bytes": 1015085,
+      "sha256": "faab580b34aedc328be103c835a95af84ea8f16fd89cbc82acc752aac4b4ab5b"
+    },
+    {
+      "path": "office/runtime/room-near-orm.png",
+      "bytes": 2842974,
+      "sha256": "ab8145864cbb351b64465bbeaf7c4f32a9a31ee2f0c361c308f44b1ebc877392"
+    },
+    {
+      "path": "office/runtime/room-near.swm",
+      "bytes": 6029124,
+      "sha256": "edff7a77baaf4d46ef028a073df1bae79216b67a3da2dc9800ec72fb7271ab75"
+    },
+    {
+      "path": "office/runtime/scene.json",
+      "bytes": 495367,
+      "sha256": "f93adc461df53bfce69a2db49671691ea5e81090c7a3fc63542f8dd2c33f2280"
+    },
+    {
+      "path": "office/runtime/video-offlogo-base.png",
+      "bytes": 5802,
+      "sha256": "3fc2644351968a22df15f3fafb3c3bf8edbb108a9bb128f2ad405057cd31b242"
+    },
+    {
+      "path": "office/runtime/video-offlogo-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "f79765aebaecc82d86e78e0eb89e3d2420e957c064581e0b3704f12fb4e6d11b"
+    },
+    {
+      "path": "office/runtime/video-offlogo-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "office/runtime/video-offlogo-orm.png",
+      "bytes": 5799,
+      "sha256": "a3a6ffdf26d9a9ab854bfd52e7f5e398a31c207aa17e65ce05d192ea493629d1"
+    },
+    {
+      "path": "office/runtime/video-offlogo.swm",
+      "bytes": 244,
+      "sha256": "f2250871e728ff89863b131b2050aa9983903712a164c9eb0612fa2a1723b5ea"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-01.rgba16f",
+      "bytes": 561160,
+      "sha256": "3b19f02fd7a8a1e7cad0af58e9d5627b882e38c1d2ccec6dc64b309825d2b5a8"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-02.rgba16f",
+      "bytes": 561160,
+      "sha256": "5c53e9f301367a2b432ef3e54d273ad1d2b78a8d09cf56da8231cde7eb2fc59b"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-03.rgba16f",
+      "bytes": 561160,
+      "sha256": "9709fe9e2684714072cfa9b7f5d31d743e62ba88446e3c8cd76142b15842a535"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-04.rgba16f",
+      "bytes": 561160,
+      "sha256": "1382a20baeabadee5988e1f85b743faa2fb0d6be564e68016379f7f676de8f51"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-05.rgba16f",
+      "bytes": 561160,
+      "sha256": "89edcbf1826fc6b2f6c12df22c855158b3287bbd618a842149a3c7dd45322c7d"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-06.rgba16f",
+      "bytes": 561160,
+      "sha256": "8da6b3568646803a560ce99c2e81b60e37fd4ee742e03d088aea7e397aaf9163"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-07.rgba16f",
+      "bytes": 561160,
+      "sha256": "94fc3bf66dfeaf6bcb1a8369936d0301e48b1c321b56b4a46703614d9567ef30"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-08.rgba16f",
+      "bytes": 561160,
+      "sha256": "16b1d45d3c0b9cd753fbfc98fa759568b43fa15ee0fa8c6b8671dd6a4cc02000"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-09.rgba16f",
+      "bytes": 561160,
+      "sha256": "49d2db0b6d5ac9fb90cd25bc930c08e27eb8b1c77d8e971d9e2fe4d1717264e2"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-10.rgba16f",
+      "bytes": 561160,
+      "sha256": "024fd21de18dbc2ac4f8a6efdf7b03d314180d548a8131dafab906277b70086b"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-11.rgba16f",
+      "bytes": 561160,
+      "sha256": "1669e9b207fde097d230137a8397430709a4c1676a38d683b59567566dfdfc58"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-12.rgba16f",
+      "bytes": 561160,
+      "sha256": "2479a5af96a52b08471bc20f1c1dbb4df74e25df2bd034cb7db023e7602b01f8"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-13.rgba16f",
+      "bytes": 561160,
+      "sha256": "9a9313f8828a6faa7fc81bbc567998a031703a73d54ff358530ef09fbef4918f"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-14.rgba16f",
+      "bytes": 561160,
+      "sha256": "5568f14e05a0855673a9137052dcd6adba5aac7e8ac8aad90b0513302289b0d3"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-15.rgba16f",
+      "bytes": 561160,
+      "sha256": "d586a988d1879a47d566ba32809f713c6ce71ecbe21b0cacdfea3f134d6febc5"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-16.rgba16f",
+      "bytes": 561160,
+      "sha256": "e8ab92fd5685e724c209967fabdbf31984bbc50cdb3c2e18bb8cacf69dc6c75f"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-17.rgba16f",
+      "bytes": 561160,
+      "sha256": "05a85a60be88143351552e7b42d7d7fa0b824a0c5844fb6c6798f9dad17bd462"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-18.rgba16f",
+      "bytes": 561160,
+      "sha256": "25ca6022464559cd3f7c33a01fcda13785862c2fea02893d1813dfb28124dedc"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-19.rgba16f",
+      "bytes": 561160,
+      "sha256": "a60eb046cea9d56c858038cd42dcec408da9b12ff41d29008ecf4d5e89dc0b95"
+    },
+    {
+      "path": "spaceport/runtime/comstar-left-20.rgba16f",
+      "bytes": 561160,
+      "sha256": "bdc4a83ee76541a7c7359433ee4eaa98d121c64b7c46c64a9cd4585cbd01d9ae"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-01.rgba16f",
+      "bytes": 714760,
+      "sha256": "dc5364332780cfbd29e7baa062701a4747a6bed93047421aed958f9134e187b4"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-02.rgba16f",
+      "bytes": 714760,
+      "sha256": "60d1fca011d1e5555a259842c146a66daa0d97ecd468ac86a80500aff00e9d54"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-03.rgba16f",
+      "bytes": 714760,
+      "sha256": "c112ab0bab56179edf3a71f2c318c140f604c77730bc9cc495c819000e95ae40"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-04.rgba16f",
+      "bytes": 714760,
+      "sha256": "8cf567f2fa19f448a45a81140e7cb16cbf69fd52facd5899a6b68097e7acef0f"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-05.rgba16f",
+      "bytes": 714760,
+      "sha256": "53fa4e4d83932e4dfa87be6b193c3b2ca799b99881488853645abb7531015713"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-06.rgba16f",
+      "bytes": 714760,
+      "sha256": "92f64b5ee9f118e09b2ea65372a4bff30b9d6f560afdb44405f40c784e484606"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-07.rgba16f",
+      "bytes": 714760,
+      "sha256": "20c9bcdb25de726946ddfb9e77bcc6e72df74ebbad86d59f62316d92d587fdb9"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-08.rgba16f",
+      "bytes": 714760,
+      "sha256": "aac6c8d93d2aa9c41774bbc3832bcbee0c67d3e8c50680548d4e69b70f7210bd"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-09.rgba16f",
+      "bytes": 714760,
+      "sha256": "64cdc3556e0fd2e106d6c1d9e8f0080bad992f4857261bb64371538e693c8e1e"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-10.rgba16f",
+      "bytes": 714760,
+      "sha256": "755eb2c83f09cd64146ac3eb05a116ec9259efa2a2bb3dc94477ca7c729304b3"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-11.rgba16f",
+      "bytes": 714760,
+      "sha256": "a3bbc93bd4b903a567a9095fa4c19dc9f7036dc4b739b5ec6bf7f4e38971c032"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-12.rgba16f",
+      "bytes": 714760,
+      "sha256": "2cecc3ac9c3181304efce7a4a6ff7b346e775fe65ab35243fee4bb531ad0c57c"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-13.rgba16f",
+      "bytes": 714760,
+      "sha256": "3e3c1232bdf4e465a47fc2f3e08b6c165482a189349a0d5bfed3599f80ba0559"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-14.rgba16f",
+      "bytes": 714760,
+      "sha256": "469bb6946fecf6a2b18dee73e8234259404307f6fe320514a89e185f92f471ad"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-15.rgba16f",
+      "bytes": 714760,
+      "sha256": "e3486010b02a571fac0a8d77b07c8d4e8d41ce4187b015d2be65100f1fe9aef8"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-16.rgba16f",
+      "bytes": 714760,
+      "sha256": "a3d11c978297a8873c705ec58b42371c123f49fab715540bfa3b5be2979db863"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-17.rgba16f",
+      "bytes": 714760,
+      "sha256": "90b210062781915478b07590e1c168a001f97bf85f0361a71110a0fe6952cc60"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-18.rgba16f",
+      "bytes": 714760,
+      "sha256": "df7925b76dd6dcc201f24990c5612b7aeb38cc348f0698933fbd99b8d31d6273"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-19.rgba16f",
+      "bytes": 714760,
+      "sha256": "9ad6f57ea95431b74f229bcbb544f251fd6ffef00552e5b6019675e0c8251a1f"
+    },
+    {
+      "path": "spaceport/runtime/comstar-right-20.rgba16f",
+      "bytes": 714760,
+      "sha256": "5e846948d0e7c30ca7b3e920030386a86ace33ed34adba4001bd2dfafc173dcd"
+    },
+    {
+      "path": "spaceport/runtime/display-lut.png",
+      "bytes": 160006,
+      "sha256": "58dda89cb637558ef4d6160b5f6c93381798ddf610f33690e94d3c64f107de9e"
+    },
+    {
+      "path": "spaceport/runtime/floor-far-base.png",
+      "bytes": 3385471,
+      "sha256": "737d109e802c3910cd2815993842d9fd600b715fc38dcb875c1bbd4d40a5785d"
+    },
+    {
+      "path": "spaceport/runtime/floor-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1d3bf43c10e4fbab47c855a7fee414fb03bb0f6dc13a9bbf0a9c5f54a517b052"
+    },
+    {
+      "path": "spaceport/runtime/floor-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "be48752d7d588c203d4994290414af720d986f6f253eb0f1fe6254211fa4877b"
+    },
+    {
+      "path": "spaceport/runtime/floor-far-normal.png",
+      "bytes": 661849,
+      "sha256": "272507dcdec6188c325261855edecccb391f1f596f990b7de1604f5a3aa6ae78"
+    },
+    {
+      "path": "spaceport/runtime/floor-far-orm.png",
+      "bytes": 1805681,
+      "sha256": "568abd2c2e8005637acf9d56f81cfcd0dbb7f745926bf6753cd080a609ef6420"
+    },
+    {
+      "path": "spaceport/runtime/floor-far.swm",
+      "bytes": 1786860,
+      "sha256": "f8187d43f35f6e95b0751f556157de7bb1d693a0c7d6f3195564ff58b8e540a4"
+    },
+    {
+      "path": "spaceport/runtime/floor-near-base.png",
+      "bytes": 3303798,
+      "sha256": "d1494b31d6c971d492777bc5d13174f2c9bf3db2178823a66e837289aecc4b60"
+    },
+    {
+      "path": "spaceport/runtime/floor-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1d3bf43c10e4fbab47c855a7fee414fb03bb0f6dc13a9bbf0a9c5f54a517b052"
+    },
+    {
+      "path": "spaceport/runtime/floor-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "18bf1c92fc6690368504c5b435d12f502652db8b7483f6333d4452043e926c21"
+    },
+    {
+      "path": "spaceport/runtime/floor-near-normal.png",
+      "bytes": 569502,
+      "sha256": "c495f6953f2950e0ad440c35fd205a23a4f4c1c65be70a99b9c1afd744e726e9"
+    },
+    {
+      "path": "spaceport/runtime/floor-near-orm.png",
+      "bytes": 1622713,
+      "sha256": "0a264c07c2906216b3cf86836c284ca11401bbd67bf18192e714f7958b5bf364"
+    },
+    {
+      "path": "spaceport/runtime/floor-near.swm",
+      "bytes": 2242284,
+      "sha256": "6e8fe37f80bebd13eaab7de3f0ee944fe8087c896c87bad1114f34bf5b38c00e"
+    },
+    {
+      "path": "spaceport/runtime/glass-base.png",
+      "bytes": 6680,
+      "sha256": "2b6efca82ddb78048b2a7be1856f01d4ce1179276234eca9dccccb131a295b6a"
+    },
+    {
+      "path": "spaceport/runtime/glass-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "5960c168f4f2b3b67423d7594c7f1cfb3af0ef89ed658708e5b03c73c25079e1"
+    },
+    {
+      "path": "spaceport/runtime/glass-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "spaceport/runtime/glass-orm.png",
+      "bytes": 6675,
+      "sha256": "c7f7f4319e9a58e9120bf38b91dba545432f1e1a293beadfa531084c15f13cc9"
+    },
+    {
+      "path": "spaceport/runtime/glass.swm",
+      "bytes": 1404,
+      "sha256": "e24abcc27f25dd7552180a46c388355e45c17d76f53b2cfc12972d519b7c6fb6"
+    },
+    {
+      "path": "spaceport/runtime/lighting.json",
+      "bytes": 1246,
+      "sha256": "277e36cdb75ed78d32335fd6b8645d7b2fc0baf76cc1ebd597afa084d904ec9d"
+    },
+    {
+      "path": "spaceport/runtime/moving-0-base.png",
+      "bytes": 299206,
+      "sha256": "d4b8637b21312184a1e1c0d187e86e27c16fb5d67904ee3bebe16d898ba1f13c"
+    },
+    {
+      "path": "spaceport/runtime/moving-0-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "5960c168f4f2b3b67423d7594c7f1cfb3af0ef89ed658708e5b03c73c25079e1"
+    },
+    {
+      "path": "spaceport/runtime/moving-0-normal.png",
+      "bytes": 70455,
+      "sha256": "a031722441e34992b21d19fb78517fc84236645371c0feff9c63c9883770932e"
+    },
+    {
+      "path": "spaceport/runtime/moving-0-orm.png",
+      "bytes": 280319,
+      "sha256": "77c26c121bc9319e55577d12f4ee5264421e7d60ff936c8b0d3c19762d69e2d8"
+    },
+    {
+      "path": "spaceport/runtime/moving-0.swm",
+      "bytes": 269700,
+      "sha256": "a42ea41f8e118600739e1db503b05476188c8419846f7b152fae9a9a24e639d2"
+    },
+    {
+      "path": "spaceport/runtime/moving-3-base.png",
+      "bytes": 287567,
+      "sha256": "7fcf9b05876d1677f132160c71aa5558f34047474f6670e19c5564dccb2757ee"
+    },
+    {
+      "path": "spaceport/runtime/moving-3-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "5960c168f4f2b3b67423d7594c7f1cfb3af0ef89ed658708e5b03c73c25079e1"
+    },
+    {
+      "path": "spaceport/runtime/moving-3-normal.png",
+      "bytes": 69889,
+      "sha256": "2a00040cba9d84b042f6fe4aeff6fce3af2ce61e56d633d9cbaf808ed1817be6"
+    },
+    {
+      "path": "spaceport/runtime/moving-3-orm.png",
+      "bytes": 269445,
+      "sha256": "5a28ab0a66a2943db4d02446ca4b39afd7897388a9b730a9c54e0f1dc8a39cdb"
+    },
+    {
+      "path": "spaceport/runtime/moving-3.swm",
+      "bytes": 269700,
+      "sha256": "eaacaed7e5f9e24debfb6160ebb8e53830ecef03e90c8f94321a70199d155fb7"
+    },
+    {
+      "path": "spaceport/runtime/reflection.probe",
+      "bytes": 4194296,
+      "sha256": "4b3c698b6193c0c72f66a63edbfab3dada283e4fb36b1aca16be4a6a0bcc9068"
+    },
+    {
+      "path": "spaceport/runtime/room-far-base.png",
+      "bytes": 1849771,
+      "sha256": "86a61d7e8eb1fb9d74a2e4a8a6617ec76953ad523367ea3b17a40086ec1d5baf"
+    },
+    {
+      "path": "spaceport/runtime/room-far-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "1381bb4973207f193d23e37cc04ed949ff836ad06f04720a09abe1a14d69dbab"
+    },
+    {
+      "path": "spaceport/runtime/room-far-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "04f1ce1884a9b7d17edf07e873ce4434ccf4bf99052ec9afcb60ef3d641e8fa6"
+    },
+    {
+      "path": "spaceport/runtime/room-far-normal.png",
+      "bytes": 631081,
+      "sha256": "36996904c998354fb0cdc794ee3d1f95589ad73089698b7fb4b8bfb78e373036"
+    },
+    {
+      "path": "spaceport/runtime/room-far-orm.png",
+      "bytes": 1374485,
+      "sha256": "86e6e66996dfdd653a75131c4f20d78832df4bea7a5bdce5a2f5a6bd176a7614"
+    },
+    {
+      "path": "spaceport/runtime/room-far.swm",
+      "bytes": 7441916,
+      "sha256": "0162baebcc762ad6b99db871305a8d763999d2ac2b5a0ae92910b07b4f168203"
+    },
+    {
+      "path": "spaceport/runtime/room-near-base.png",
+      "bytes": 2653745,
+      "sha256": "751a2c0e310faea97e76d07d6a7097b02111b11e9bad81b3e9471b5fd3276071"
+    },
+    {
+      "path": "spaceport/runtime/room-near-emission.rgba16f",
+      "bytes": 33554440,
+      "sha256": "ded249ef712e43a601ca7982011f67812ac3b1963048e5b35269df3d5e6974ea"
+    },
+    {
+      "path": "spaceport/runtime/room-near-light.rgba16f",
+      "bytes": 33554440,
+      "sha256": "c619360d106705673a02db0d8e3ca5b76437a044d176898ec650e480408cfe92"
+    },
+    {
+      "path": "spaceport/runtime/room-near-normal.png",
+      "bytes": 743632,
+      "sha256": "e4290352f248545f13c15f08a7a99b2a66bfa0ef08219bef2fe269abbcbd6bd4"
+    },
+    {
+      "path": "spaceport/runtime/room-near-orm.png",
+      "bytes": 1804424,
+      "sha256": "bf65f7c812dff7a6c7a729d0f234365308c193bcb8cf6440ad8a6707f7448b92"
+    },
+    {
+      "path": "spaceport/runtime/room-near.swm",
+      "bytes": 3826772,
+      "sha256": "e8dfcd106bf1458d4cbb8b031eb959073923cc021726f34cc5986df4a13d1f5b"
+    },
+    {
+      "path": "spaceport/runtime/scene.json",
+      "bytes": 610024,
+      "sha256": "b4dd937b62d09712278d9124c05a1460ccdefd2ee423965b74213e8cac8a77df"
+    },
+    {
+      "path": "spaceport/runtime/screen-left-no-shadow-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "e9abc27f7b91a00d067f4d1290589e56dec9cfa0fdce90dc920ea75252a48556"
+    },
+    {
+      "path": "spaceport/runtime/screen-left-no-shadow-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "spaceport/runtime/screen-left-no-shadow-orm.png",
+      "bytes": 21966,
+      "sha256": "451dd7e62d4e9dc929c43d2cb23efa5fc49b1a0c45efe88e1d6837be44189775"
+    },
+    {
+      "path": "spaceport/runtime/screen-left-no-shadow.swm",
+      "bytes": 244,
+      "sha256": "654ce9003c9ae4ce5e3fb7d1faa667bff9476f3a3ef074283b22610f151a63f2"
+    },
+    {
+      "path": "spaceport/runtime/screen-right-no-shadow-emission.rgba16f",
+      "bytes": 2097160,
+      "sha256": "0b67827c52593caa14a9a6d6decb605d2c2f7381d1837d6f2f05fedc08e5a1fe"
+    },
+    {
+      "path": "spaceport/runtime/screen-right-no-shadow-normal.png",
+      "bytes": 5798,
+      "sha256": "8d573e99980ccec7a795d007a19df99c8a8fabc311fa6dd4ca248a4c7345f9a4"
+    },
+    {
+      "path": "spaceport/runtime/screen-right-no-shadow-orm.png",
+      "bytes": 22350,
+      "sha256": "f64474ff62aa683ccce4d14f79c1873a679c3a77c85007816de3658fcec5740f"
+    },
+    {
+      "path": "spaceport/runtime/screen-right-no-shadow.swm",
+      "bytes": 244,
+      "sha256": "ef33ee38d07c038055d8d69dd95e9d46ccd710af35d756eea77e71e795514748"
+    },
+    {
+      "path": "spaceport/runtime/spaceport.glb",
+      "bytes": 31934380,
+      "sha256": "cccf7db3c7e1c599668934c41729044d2acb77305c8fbbefc8326ebf1453b499"
+    }
+  ]
+}

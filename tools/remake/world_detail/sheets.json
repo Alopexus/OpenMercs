@@ -1,0 +1,34 @@
+{
+  "about": "W3s's terrain-sheet detail recipes (docs/world-assets/sheets.md). Every length is in metres. 'refine' sets how finely a sheet is tessellated before the detail: no edge longer than 'edge', and none rising more than 'rise', both growing by one more of themselves per 'over' metres above 'near' (a wall's foot is seen from close by, its top from far off). Every detail is carved inward, along the original surface's own normal, so the remake stays on or behind the original's faces; the weight falls to zero at the sheet's border (every open edge and everything on the floor), so the border is the original's to the bit. 'strata' are horizontal beds (tilted by 'dip', metres per metre in x and in Blender's y) of 'base' to 'base' + 'spread' metres, a share 'soft_share' of them recessed by up to 'depth'; 'gullies' are near-vertical erosion channels 'across' metres apart and up to 'depth' deep, deeper toward the top by 'top_gain'; 'bulk' is broad recesses 'across' metres wide, up to 'depth' deep; 'rough' is fine unevenness. 'seed' names the noise: sheets sharing a seed share their beds, so the canyon's walls carry one set of strata.",
+  "version": 1,
+  "defaults": {
+    "style": "cliff",
+    "seed": "sig1 canyon",
+    "refine": {"edge": 10.0, "rise": 3.5, "near": 40.0, "over": 80.0},
+    "border_falloff": 16.0,
+    "strata": {"base": 8.0, "spread": 10.0, "soft_share": 0.45, "depth": 3.5, "edge": 2.0, "dip": [0.0035, 0.0015]},
+    "gullies": {"across": 45.0, "stretch": 4.0, "depth": 12.0, "top_gain": 0.5},
+    "bulk": {"across": 90.0, "stretch": 1.5, "depth": 7.0},
+    "rough": {"across": 10.0, "depth": 1.5},
+    "smooth_angle": 30.0
+  },
+  "sheets": [
+    {"poly": "TL1SIGCA", "rank": 251},
+    {"poly": "TL1SIGCB", "rank": 252},
+    {"poly": "TL1SIGCC", "rank": 253},
+    {"poly": "TL1SIGCD", "rank": 254},
+    {"poly": "TL1SIGCE", "rank": 255},
+    {"poly": "TL1SIGCF", "rank": 256},
+    {"poly": "TL1SIGCG", "rank": 257},
+    {"poly": "TL1SIGCH", "rank": 258},
+    {
+      "poly": "TL1WHAMO", "rank": 259, "style": "hill", "seed": "sig1 hill",
+      "refine": {"edge": 6.0, "rise": 2.5},
+      "border_falloff": 8.0,
+      "strata": {"base": 2.5, "spread": 3.0, "soft_share": 0.4, "depth": 0.8, "edge": 1.0, "dip": [0.002, 0.0]},
+      "gullies": {"across": 18.0, "stretch": 2.0, "depth": 2.0, "top_gain": 0.3},
+      "bulk": {"across": 40.0, "stretch": 1.0, "depth": 1.5},
+      "rough": {"across": 6.0, "depth": 0.6}
+    }
+  ]
+}

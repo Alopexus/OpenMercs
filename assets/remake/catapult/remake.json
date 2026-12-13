@@ -1,0 +1,156 @@
+{
+ "format": "mercs-remake-package/1",
+ "chassis": "catapult",
+ "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
+ "triangles": 40012,
+ "parts": {
+  "CP1DECLL": {
+   "node": 65551,
+   "triangles": 0,
+   "drawn": false
+  },
+  "CP1DECLR": {
+   "node": 65550,
+   "triangles": 0,
+   "drawn": false
+  },
+  "CP1LFTOE": {
+   "node": 65542,
+   "triangles": 656,
+   "drawn": true
+  },
+  "CP1LLLEG": {
+   "node": 65541,
+   "triangles": 5004,
+   "drawn": true
+  },
+  "CP1LRTOE": {
+   "node": 65543,
+   "triangles": 908,
+   "drawn": true
+  },
+  "CP1LULEG": {
+   "node": 65540,
+   "triangles": 3936,
+   "drawn": true
+  },
+  "CP1RFTOE": {
+   "node": 65546,
+   "triangles": 656,
+   "drawn": true
+  },
+  "CP1RLLEG": {
+   "node": 65545,
+   "triangles": 5004,
+   "drawn": true
+  },
+  "CP1RRTOE": {
+   "node": 65547,
+   "triangles": 908,
+   "drawn": true
+  },
+  "CP1RULEG": {
+   "node": 65544,
+   "triangles": 3936,
+   "drawn": true
+  },
+  "CP1WINSH": {
+   "node": 65549,
+   "triangles": 302,
+   "drawn": true
+  },
+  "CP1_HEAD": {
+   "node": 65548,
+   "triangles": 10584,
+   "drawn": true
+  },
+  "CP1_HIPS": {
+   "node": 65537,
+   "triangles": 1486,
+   "drawn": true
+  },
+  "CP1_LARM": {
+   "node": 65560,
+   "triangles": 3316,
+   "drawn": true
+  },
+  "CP1_RARM": {
+   "node": 65558,
+   "triangles": 3316,
+   "drawn": true
+  }
+ },
+ "moved_nodes": {},
+ "maps": {
+  "albedo.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ],
+  "camo.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "number.png": [
+   2048,
+   2048
+  ],
+  "insignia.png": [
+   2048,
+   2048
+  ]
+ },
+ "rig_check": {
+  "watched": {
+   "fire origin centre_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin head": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "the eye": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   }
+  },
+  "limit": 10.0,
+  "forced": false
+ }
+}

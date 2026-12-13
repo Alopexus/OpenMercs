@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "key": "bca23f460369c6cc24069d7dcbc5f5f0462e23ae546502e1efab02de388b28c1",
+  "names": ["M1HAWALL"],
+  "family": "facade",
+  "kind": "",
+  "material": "grey concrete wall panel with a slot window (17.4 by 19.7 m a repeat)",
+  "seed": 2152,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#514e49",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 14, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#252421", "#57554f", "#5f5c57"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 870, "octaves": 2, "contrast": 1.5}}, "colours": ["#4a4843", "#615f58"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 290, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#1a1917"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [145, 10], "octaves": 4, "contrast": 2.2}}, "colours": ["#32312d"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 7, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#1a1917"], "opacity": 0.245, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 580, "octaves": 3, "contrast": 1.6}}, "colours": ["#56534d", "#6f6c64"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 580, "octaves": 3, "contrast": 1.6}}, "colours": ["#151414", "#1c1a19"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#191817", "#3f3d39", "#53504a", "#5c5a54", "#706d66"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#66635c", "height": 0.45, "shade": 0.25, "areas": [[0, 5, 64, 7], [0, 10, 64, 14], [0, 22, 64, 23], [0, 56, 64, 57], [7, 0, 9, 64], [62, 0, 63, 64]]},
+      {"name": "groove", "keys": [], "paint": "#3e3d38", "height": -0.25, "shade": 0.2, "areas": [[0, 4, 64, 5], [0, 8, 64, 9], [0, 54, 64, 55], [4, 0, 7, 64], [59, 0, 61, 64]]}
+    ]
+  }
+}

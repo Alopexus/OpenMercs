@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "8967bd8dce7dba70c2677a57a5d1cf49e5bd957a7eb01bd30d7787bd852d32c8",
+  "names": ["DOW1GRO1"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "dark dried mud: curled polygonal plates parted by deep cracks, finer cracks within, dust in the gaps",
+  "seed": 2358,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#493930",
+  "spread": 19.3,
+  "relief": 0.004,
+  "occlusion": {"radius": 0.003, "strength": 4.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 8, "octaves": 5}},
+    "colours": ["#17110d", "#1d1611"],
+    "height": 0.0,
+    "roughness": 0.95
+  },
+  "layers": [
+    {"name": "plates", "mode": "blend", "seed": 1, "pattern": {"cells": {"scale": 20, "jitter": 0.95, "warp": 0.015, "output": "plates", "width": 0.16, "wander": 0.6}}, "colours": ["#44342c", "#4b3a31", "#59473e", "#635046"], "height": 1.0, "roughness": 0.9},
+    {"name": "split plates", "mode": "carve", "pattern": {"cells": {"scale": 40, "warp": 0.0075, "output": "edges", "width": 0.07200000000000001, "wander": 0.7}}, "mask": {"pattern": {"fbm": {"scale": 6, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#19130e"], "opacity": 0.85, "height": 0.7},
+    {"name": "plate surface", "mode": "blend", "pattern": {"fbm": {"scale": 80, "octaves": 4}}, "mask": {"from": 0.2, "to": 0.6}, "colours": ["#40312a", "#5c4940"], "opacity": 0.35, "height": 0.15},
+    {"name": "fine cracks", "mode": "carve", "pattern": {"cells": {"scale": 80, "warp": 0.0037, "output": "edges", "width": 0.05, "wander": 0.7}}, "mask": {"from": 0.5, "to": 0.9}, "colours": ["#1d1611"], "opacity": 0.5, "height": 0.3},
+    {"name": "dust", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 4, "warp": 0.03}}, "mask": {"pattern": {"fbm": {"scale": 6, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#5c4940"], "opacity": 0.4, "roughness": 0.97}
+  ]
+}

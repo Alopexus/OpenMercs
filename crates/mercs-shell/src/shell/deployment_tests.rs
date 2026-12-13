@@ -1,0 +1,592 @@
+use super::tests::{NoSource, bay};
+use super::*;
+use mercs_formats::campaign::{Definition, Header};
+use std::cell::Cell;
+
+pub(super) fn fixture() -> Shell {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut s = bay(100_000_000, 2);
+    s.buy_mech(0);
+    let id = s.career.as_ref().unwrap().hangar[0].identity.unwrap();
+    s.assign(0, id);
+    s.contract.as_mut().unwrap().definition = "ROOT".into();
+    let root = std::env::temp_dir().join(format!(
+        "mercs-deployment-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    // A run whose process id an earlier run had (they repeat, after a
+    // reboot most of all) finds that run's folder still there; a test that
+    // writes a file in the store's place then meets a directory and Windows
+    // refuses it ("Access is denied"). Start from nothing.
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_file(&root);
+    s.store = SaveStore::new(root);
+    s
+}
+struct Source {
+    reads: Cell<usize>,
+}
+impl ResourceSource for Source {
+    fn definition(&self, name: &str) -> Option<Definition> {
+        if name == "MISSING" {
+            return None;
+        }
+        self.reads.set(self.reads.get() + 1);
+        Some(Definition {
+            header: Some(Header {
+                campaign_type_selector: 2,
+                campaign_year: 3050,
+                scalar_126: 0,
+                scenario: "test".into(),
+                presentation_names: Default::default(),
+                award_a: 500,
+                award_b: 0,
+                expense_period_multiplier: 1,
+                objective_rates: [0; 3],
+            }),
+            ..Default::default()
+        })
+    }
+    fn mek(&self, _: &str) -> Option<MekConfig> {
+        None
+    }
+    fn person(&self, _: &str) -> Option<progression::AuthoredPerson> {
+        None
+    }
+}
+fn depart(s: &mut Shell) {
+    s.accept_offer(&NoSource);
+    assert_eq!(s.screen, Screen::Departure);
+    assert!(
+        matches!(s.depart(&NoSource), Effect::Saved(_)),
+        "{:?}",
+        s.notice
+    );
+    assert_eq!(s.screen, Screen::Takeoff);
+}
+#[test]
+fn departure_saves_once_and_interrupted_video_resumes_committed() {
+    let mut s = fixture();
+    let before = s.career.clone();
+    s.accept_offer(&NoSource);
+    assert_eq!(s.career, before, "review does not commit");
+    assert!(!s.store.path_of(AUTOSAVE).exists());
+    assert!(matches!(s.depart(&NoSource), Effect::Saved(_)));
+    let committed = s.career.clone();
+    s.depart(&NoSource);
+    s.finish_takeoff();
+    s.finish_takeoff();
+    assert_eq!(s.career, committed);
+    assert_eq!(s.screen, Screen::Bridge);
+    let file = s.store.load(AUTOSAVE).unwrap();
+    let mut resumed = Shell::new(s.store.clone());
+    resumed.install(file);
+    resumed.screen = Screen::Bridge;
+    assert!(resumed.deployed());
+    resumed.accept_offer(&NoSource);
+    assert_eq!(resumed.screen, Screen::Briefing);
+    resumed.stand_down();
+    assert!(resumed.deployed());
+    assert_eq!(
+        resumed.career.as_ref().unwrap().balance,
+        before.unwrap().balance
+    );
+}
+#[test]
+fn failed_save_and_stale_departure_leave_port_records_untouched() {
+    let mut s = fixture();
+    let blocker = s.store.root().to_path_buf();
+    std::fs::write(&blocker, b"not a directory").unwrap();
+    let before = (s.career.clone(), s.contract.clone());
+    s.accept_offer(&NoSource);
+    s.depart(&NoSource);
+    assert_eq!((s.career.clone(), s.contract.clone()), before);
+    assert_eq!(s.screen, Screen::Departure);
+    assert!(s.notice.as_ref().unwrap().contains("save failed"));
+    std::fs::remove_file(blocker).unwrap();
+    s.contract.as_mut().unwrap().definition = "CHANGED".into();
+    s.depart(&NoSource);
+    assert!(!s.deployed());
+}
+#[test]
+fn selected_offer_does_not_replace_market_until_departure() {
+    let mut s = fixture();
+    let c = s.contract.as_mut().unwrap();
+    c.board_open = true;
+    c.offers = vec![Offer {
+        generated: None,
+        generation_error: None,
+        definition: "NEXT".into(),
+        faction: String::new(),
+        random: false,
+        launchable: true,
+    }];
+    let source = Source {
+        reads: Cell::new(0),
+    };
+    let old = s.contract.clone();
+    s.select_offer(0);
+    s.accept_offer(&source);
+    assert_eq!(s.contract, old);
+    assert_eq!(source.reads.get(), 0);
+    assert!(matches!(s.depart(&source), Effect::Saved(_)));
+    assert_eq!(source.reads.get(), 1);
+    s.depart(&source);
+    assert_eq!(source.reads.get(), 1);
+    assert_eq!(
+        s.career.as_ref().unwrap().deployment.root.as_deref(),
+        Some("NEXT")
+    );
+}
+#[test]
+fn stale_market_hiring_release_and_lab_events_are_atomic() {
+    let mut s = fixture();
+    let item = mercs_campaign::career::Item {
+        class: mercs_campaign::career::ItemClass::Equipment,
+        catalog_index: 8,
+        value: 1,
+        installed: None,
+        damaged: false,
+    };
+    s.contract
+        .as_mut()
+        .unwrap()
+        .offered
+        .items
+        .push(item.clone());
+    s.career.as_mut().unwrap().inventory.push(item.clone());
+    let key = StockKey { index: 0, item };
+    depart(&mut s);
+    s.finish_takeoff();
+    s.select_tab(Tab::MechLab);
+    let before = (s.career.clone(), s.contract.clone());
+    for a in [StockAction::Buy, StockAction::Sell, StockAction::Repair] {
+        s.transact_stock(a, &key);
+    }
+    s.buy_mech(0);
+    s.sell_mech(1);
+    s.hire_crew(0);
+    s.hire_support(0);
+    s.release_crew(0);
+    s.release_support(0);
+    s.buy_lab_refit(0);
+    s.lab_armour(0, lab::ArmourSide::Front, 1);
+    s.lab_armour_allowance(1);
+    s.lab_movement(5);
+    s.lab_engine_type(true);
+    s.lab_place(0, 0);
+    s.lab_remove(0, 0);
+    s.lab_assign_refit(0);
+    s.accept_mechlab();
+    assert_eq!((s.career.clone(), s.contract.clone()), before);
+    let view = s.mechlab_view(&NoSource);
+    assert!(view.accept_refusal.is_some() && view.refit_offers.is_empty());
+    assert!(view.inventory.iter().all(|i| !i.draggable));
+    let inventory = s.store_view();
+    assert!(inventory.read_only && inventory.offered.is_empty() && inventory.quotes.is_empty());
+    let roster = s.personnel_view(&NoSource);
+    assert!(!roster.can_hire && !roster.can_release && roster.offered_crew.is_empty());
+    let hangar = s.hangar_view(&NoSource);
+    assert!(!hangar.market_available && !hangar.can_sell && hangar.for_sale.is_empty());
+    assert_eq!(s.tab_label(Tab::Store), "INVENTORY");
+    let mech = s.career.as_ref().unwrap().hangar[0].identity.unwrap();
+    s.unassign(0);
+    s.assign(0, mech);
+    assert_eq!(
+        s.career.as_ref().unwrap().player().unwrap().assigned_mech,
+        Some(mech)
+    );
+    assert!(s.service_refusal(Service::Repair).is_none());
+    s.career.as_mut().unwrap().mode = Mode::Mercenary;
+    assert!(
+        s.service_refusal(Service::Customise).is_none(),
+        "linear MechLab remains available"
+    );
+}
+#[test]
+fn success_and_failure_successors_preserve_deployment_until_terminal_result() {
+    for success in [false, true] {
+        let mut s = fixture();
+        depart(&mut s);
+        s.finish_takeoff();
+        let identity = s.career.as_ref().unwrap().deployment.clone();
+        let c = s.contract.as_mut().unwrap();
+        c.campaign_type_selector = 1;
+        c.success_successors = vec!["SUCCESS".into()];
+        c.failure_successors = vec!["FAILURE".into()];
+        c.last_mission_success = success;
+        s.career.as_mut().unwrap().deployment.result = Some(success);
+        let balance = s.career.as_ref().unwrap().balance;
+        let source = Source {
+            reads: Cell::new(0),
+        };
+        assert!(matches!(s.continue_from_debrief(&source), Effect::Saved(_)));
+        assert!(s.deployed());
+        assert_eq!(s.career.as_ref().unwrap().deployment.root, identity.root);
+        assert_eq!(
+            s.career.as_ref().unwrap().deployment.serial,
+            identity.serial
+        );
+        assert_eq!(
+            s.contract.as_ref().unwrap().definition,
+            if success { "SUCCESS" } else { "FAILURE" }
+        );
+        let file = s.store.load(AUTOSAVE).unwrap();
+        s.install(file);
+        assert!(!s.progression_pending());
+        s.career.as_mut().unwrap().deployment.result = Some(success);
+        assert!(matches!(s.continue_from_debrief(&source), Effect::Saved(_)));
+        assert!(!s.deployed());
+        assert_eq!(s.tab_label(Tab::Bridge), "STARPORT");
+        assert_eq!(
+            s.career.as_ref().unwrap().balance,
+            balance,
+            "progression does not settle twice"
+        );
+        assert!(
+            !s.store
+                .load(AUTOSAVE)
+                .unwrap()
+                .career
+                .deployment
+                .is_deployed()
+        );
+    }
+}
+#[test]
+fn failed_successor_load_preserves_pending_result_and_contract_lock() {
+    let mut s = fixture();
+    depart(&mut s);
+    s.contract.as_mut().unwrap().success_successors = vec!["MISSING".into()];
+    s.career.as_mut().unwrap().deployment.result = Some(true);
+    let before = (s.career.clone(), s.contract.clone());
+    s.continue_from_debrief(&NoSource);
+    assert_eq!((s.career.clone(), s.contract.clone()), before);
+    assert!(s.deployed() && s.progression_pending());
+}
+
+#[test]
+fn settled_result_is_not_reapplied_after_reload_and_salvage_keeps_the_lock() {
+    let mut s = fixture();
+    depart(&mut s);
+    s.finish_takeoff();
+    s.contract.as_mut().unwrap().campaign_type_selector = 2;
+    assert!(matches!(s.launch(), Effect::Launch(_)));
+    let result = || MissionReturn {
+        launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
+        pilots: Vec::new(),
+        result: MissionResult {
+            tag: *b"MRES",
+            outcome_code: mercs_sim::result::OUTCOME_SUCCESS,
+            unknown_08: -1,
+            unknown_0c: -1,
+            objectives: vec![],
+        },
+        handoff: CareerHandoff {
+            status: 1,
+            kills_first: 0,
+            kills_second: 0,
+        },
+        damage: vec![],
+        recovery: vec![],
+    };
+    assert!(matches!(s.mission_returned(result()), Effect::Saved(_)));
+    let file = s.store.load(AUTOSAVE).unwrap();
+    let before = file.career.clone();
+    s.install(file);
+    s.screen = Screen::Bridge;
+    s.mission_returned(result());
+    assert_eq!(s.career.as_ref().unwrap(), &before);
+    assert_eq!(s.launch(), Effect::None);
+    s.career
+        .as_mut()
+        .unwrap()
+        .pending_salvage
+        .push(salvage::Recovery {
+            chassis: "MISSING".into(),
+            label: String::new(),
+            sections: [[1; 3]; 8],
+            rolls: [99; 96],
+            gift: false,
+        });
+    s.continue_from_debrief(&NoSource);
+    assert!(s.deployed() && s.progression_pending());
+}
+
+/// **The ruleset a mission launched under moves no pay and no score**
+/// (the client's X1): the owner's rule is that the launch's preset drives
+/// them, and a restart as the other preset carries the launch's into the
+/// return; no settlement formula reads a preset today, so the same result
+/// launched under Classic or Enhanced settles the same career.
+#[test]
+fn the_launch_ruleset_moves_no_pay_or_score() {
+    let settle = |launched_under: Ruleset| {
+        let mut s = fixture();
+        depart(&mut s);
+        s.finish_takeoff();
+        s.contract.as_mut().unwrap().campaign_type_selector = 2;
+        assert!(matches!(s.launch(), Effect::Launch(_)));
+        let returned = MissionReturn {
+            launched_under,
+            pilots: Vec::new(),
+            result: MissionResult {
+                tag: *b"MRES",
+                outcome_code: mercs_sim::result::OUTCOME_SUCCESS,
+                unknown_08: -1,
+                unknown_0c: -1,
+                objectives: vec![],
+            },
+            handoff: CareerHandoff {
+                status: 1,
+                kills_first: 2,
+                kills_second: 1,
+            },
+            damage: vec![],
+            recovery: vec![],
+        };
+        let before = s.career.as_ref().unwrap().balance;
+        assert!(matches!(s.mission_returned(returned), Effect::Saved(_)));
+        let career = s.career.clone().unwrap();
+        assert_eq!(career.records.missions_flown, 1);
+        (career, before)
+    };
+    let (enhanced, paid_from) = settle(Ruleset::ENHANCED);
+    let (classic, _) = settle(Ruleset::CLASSIC);
+    assert_eq!(classic.balance, enhanced.balance);
+    assert_eq!(classic.records, enhanced.records);
+    assert_eq!(classic.hangar, enhanced.hangar);
+    assert_ne!(enhanced.balance, paid_from, "the result is paid at all");
+}
+
+#[test]
+fn ending_and_linear_reset_do_not_open_commander_markets() {
+    let mut s = fixture();
+    depart(&mut s);
+    s.contract.as_mut().unwrap().failure_successors = vec![progression::DEATH.into()];
+    s.career.as_mut().unwrap().deployment.result = Some(false);
+    assert!(matches!(
+        s.continue_from_debrief(&NoSource),
+        Effect::Saved(_)
+    ));
+    assert_eq!(s.screen, Screen::Ending);
+    assert!(s.career.as_ref().unwrap().terminated);
+    s.open_saves();
+    assert!(matches!(s.load_selected(), Effect::Loaded(_)));
+    assert_eq!(s.screen, Screen::Ending);
+    assert_eq!(s.launch(), Effect::None);
+    // The linear reset keeps what the lab committed (`+0x994`), not what
+    // flew: both Mechs launched, one of them committed.
+    let mut s = fixture();
+    depart(&mut s);
+    s.career.as_mut().unwrap().mode = Mode::Mercenary;
+    s.contract.as_mut().unwrap().campaign_type_selector = 2;
+    s.contract.as_mut().unwrap().success_successors = vec!["NEXT".into()];
+    let c = s.career.as_mut().unwrap();
+    c.deployment.result = Some(true);
+    c.hangar[0].lab_committed = true;
+    let committed = c.hangar[0].identity;
+    let mut flown = c.hangar[0].clone();
+    flown.identity = Some(c.allocate_identity());
+    flown.assigned_crew = None;
+    flown.lab_committed = false;
+    c.hangar.push(flown);
+    c.deployment.launched = c.hangar.iter().filter_map(|m| m.identity).collect();
+    let file = SaveFile::new(c.clone(), s.ruleset, s.contract.clone());
+    s.install(file);
+    let source = Source {
+        reads: Cell::new(0),
+    };
+    assert!(matches!(s.continue_from_debrief(&source), Effect::Saved(_)));
+    assert!(s.deployed());
+    let career = s.career.as_ref().unwrap();
+    assert_eq!(career.hangar.len(), 1);
+    assert_eq!(career.hangar[0].identity, committed);
+    assert_eq!(career.player().unwrap().assigned_mech, None);
+    assert_eq!(s.contract.as_ref().unwrap().definition, "NEXT");
+}
+
+/// A linear departure is the dropship's `C016`: it loads the first success
+/// successor rather than the held definition, and issues that definition's
+/// lists, replacing every Mech the lab has not committed.
+#[test]
+fn a_linear_departure_loads_the_successor_and_issues_it() {
+    let mut s = fixture();
+    let c = s.career.as_mut().unwrap();
+    c.mode = Mode::Mercenary;
+    let dropped = c.hangar[0].identity;
+    let contract = s.contract.as_mut().unwrap();
+    contract.definition = "NOVICE".into();
+    contract.board_open = false;
+    contract.last_mission_success = true;
+    contract.success_successors = vec!["Novice1".into()];
+    let source = Source {
+        reads: Cell::new(0),
+    };
+    s.accept_offer(&source);
+    assert_eq!(s.screen, Screen::Departure);
+    assert_eq!(s.departure_view(&source).definition, "Novice1");
+    assert!(
+        matches!(s.depart(&source), Effect::Saved(_)),
+        "{:?}",
+        s.notice
+    );
+    assert_eq!(source.reads.get(), 1);
+    let career = s.career.as_ref().unwrap();
+    assert_eq!(s.contract.as_ref().unwrap().definition, "Novice1");
+    assert!(s.contract.as_ref().unwrap().last_mission_success);
+    assert!(career.hangar.iter().all(|m| m.identity != dropped));
+    assert_eq!(career.player().unwrap().assigned_mech, None);
+    assert_eq!(career.deployment.root.as_deref(), Some("Novice1"));
+
+    // With nothing to load, the linear mode refuses rather than flying the
+    // held definition.
+    let mut s = fixture();
+    s.career.as_mut().unwrap().mode = Mode::Mercenary;
+    s.contract.as_mut().unwrap().success_successors.clear();
+    s.contract.as_mut().unwrap().last_mission_success = true;
+    s.accept_offer(&source);
+    assert_ne!(s.screen, Screen::Departure);
+    assert!(s.notice.is_some());
+}
+
+#[test]
+fn saved_random_offer_survives_departure_failure_reload_and_launch() {
+    let mut s = fixture();
+    let generated = mercs_campaign::random_contract::Generated {
+        seed: 123,
+        year: 3048,
+        faction: "TEST".into(),
+        briefing: "Synthetic mission".into(),
+        resources: std::collections::BTreeMap::from([(
+            "ran1scn1".into(),
+            vec![b'B', b'W', b'D', 0, 12, 0, 0, 0, 0, 0, 0, 0],
+        )]),
+    };
+    let c = s.contract.as_mut().unwrap();
+    c.board_open = true;
+    c.offers = vec![Offer {
+        definition: "RAN1CAM1".into(),
+        faction: "TEST".into(),
+        random: true,
+        launchable: true,
+        generated: Some(generated.clone()),
+        generation_error: None,
+    }];
+    let mut other = c.offers[0].clone();
+    other.generated.as_mut().unwrap().seed = 456;
+    c.offers.push(other);
+    let source = Source {
+        reads: Cell::new(0),
+    };
+    let bytes = mercs_campaign::save::encode(&SaveFile::new(
+        s.career.clone().unwrap(),
+        s.ruleset,
+        s.contract.clone(),
+    ));
+    let saved = mercs_campaign::save::decode(&bytes).unwrap();
+    assert_eq!(saved.contract, s.contract);
+    s.install(saved);
+    s.accept_offer(&source);
+    // Same definition name, different reviewed generated mission.
+    s.select_offer(1);
+    s.depart(&source);
+    assert!(!s.deployed());
+    assert!(s.notice.as_ref().unwrap().contains("changed"));
+    s.select_offer(0);
+    let blocker = s.store.root().to_path_buf();
+    std::fs::write(&blocker, b"blocked").unwrap();
+    let before = (s.career.clone(), s.contract.clone());
+    s.depart(&source);
+    assert_eq!((s.career.clone(), s.contract.clone()), before);
+    std::fs::remove_file(blocker).unwrap();
+    assert!(
+        matches!(s.depart(&source), Effect::Saved(_)),
+        "{:?}",
+        s.notice
+    );
+    assert_eq!(
+        s.contract.as_ref().unwrap().generated,
+        Some(generated.clone())
+    );
+    assert_eq!(s.contract.as_ref().unwrap().campaign_year, 3048);
+    assert_eq!(s.contract.as_ref().unwrap().award_a, 500);
+    let file = s.store.load(AUTOSAVE).unwrap();
+    s.install(file);
+    s.accept_offer(&source);
+    let View::Briefing(view) = s.view(&source) else {
+        panic!("briefing")
+    };
+    assert_eq!(view.orders.as_deref(), Some("Synthetic mission"));
+    let Effect::Launch(launch) = s.launch() else {
+        panic!("{:?}", s.notice)
+    };
+    assert_eq!(launch.generated, Some(generated));
+    assert_eq!(launch.scene, "ran1scn1");
+}
+
+/// The briefing's two pages: the orders first, the journal on the toggle,
+/// the names filled in, and the orders again on the next briefing.
+#[test]
+fn the_briefing_carries_its_orders_and_its_journal() {
+    struct Briefed;
+    impl ResourceSource for Briefed {
+        fn briefing_orders(&self, _: &str) -> Option<String> {
+            Some(
+                concat!(
+                    r"\cTO \m DROPSHIP\nTarget:\t\tGOTO NAV ALPHA\n\s\n",
+                    r"\cMechWarrior's Campaign Journal\n\tMay 3, 3045\n\tSigned, \p.\n"
+                )
+                .into(),
+            )
+        }
+        fn definition(&self, name: &str) -> Option<Definition> {
+            Source {
+                reads: Cell::new(0),
+            }
+            .definition(name)
+        }
+        fn mek(&self, _: &str) -> Option<MekConfig> {
+            None
+        }
+        fn person(&self, _: &str) -> Option<progression::AuthoredPerson> {
+            None
+        }
+    }
+    let mut s = fixture();
+    depart(&mut s);
+    s.finish_takeoff();
+    s.accept_offer(&Briefed);
+    assert_eq!(s.screen, Screen::Briefing);
+    let company = s.career.as_ref().unwrap().unit_name.clone();
+    let player = s.career.as_ref().unwrap().player().unwrap().name.clone();
+    let View::Briefing(view) = s.view(&Briefed) else {
+        panic!("briefing")
+    };
+    assert!(!view.journal_open);
+    assert_eq!(
+        view.orders_page,
+        vec![
+            Block::Heading(format!("TO {company} DROPSHIP")),
+            Block::Objective {
+                kind: ObjectiveKind::Target,
+                text: "GOTO NAV ALPHA".into()
+            },
+        ]
+    );
+    assert_eq!(
+        view.journal.as_deref().unwrap()[2],
+        Block::Paragraph(format!("Signed, {player}."))
+    );
+    s.briefing_page(true);
+    let View::Briefing(view) = s.view(&Briefed) else {
+        panic!("briefing")
+    };
+    assert!(view.journal_open);
+    s.stand_down();
+    s.accept_offer(&Briefed);
+    let View::Briefing(view) = s.view(&Briefed) else {
+        panic!("briefing")
+    };
+    assert!(!view.journal_open, "a briefing opens on its orders");
+}

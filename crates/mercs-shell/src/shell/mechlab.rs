@@ -1,0 +1,919 @@
+//! The frozen MechLab display contract. No toolkit, drawing, or durable writes.
+
+use super::mechlab_equipment::{critical_weapon, weapon_category, weapon_label};
+use super::*;
+use mercs_campaign::coop::LabEdit;
+use mercs_formats::mek::{CriticalSlotCode, decode_critical_slot};
+
+pub const COST_NOTE: &str = "Front/rear transfers within a section are free. Clearing an occupied critical within its count costs 50,000; clearing beyond the count is free.";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CriticalLine {
+    pub slot: usize,
+    pub code: u16,
+    pub label: String,
+    pub category: LabCategory,
+    pub active: bool,
+    pub changed: bool,
+    pub remove_refusal: Option<&'static str>,
+}
+
+/// The wear a section shows when only its equipment was hit: enough to
+/// read as damaged, well short of a section that has lost its armour.
+const CRITICALS_ONLY_WEAR: u8 = 48;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabSection {
+    pub index: usize,
+    pub name: &'static str,
+    pub front: i32,
+    pub rear: i32,
+    pub internal: i32,
+    pub baseline_front: i32,
+    pub baseline_rear: i32,
+    /// The owned section's condition on entry, using the repair screen's
+    /// authored reference. Moving armour in this draft is not battle damage.
+    pub damaged: bool,
+    pub destroyed: bool,
+    /// How worn the owned section looks on the model, against the same
+    /// reference ([`super::section_wear`]). A section damaged only in its
+    /// criticals shows a light wear rather than none.
+    pub wear: u8,
+    pub criticals: Vec<CriticalLine>,
+    pub armour_max: i32,
+    pub armour_refusals: [Option<&'static str>; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabInventoryLine {
+    pub index: usize,
+    pub label: String,
+    pub detail: String,
+    pub category: LabCategory,
+    pub draggable: bool,
+    /// Trial edits supply the same refusal and allocation as the real action.
+    pub section_refusals: [Option<&'static str>; 8],
+    pub destinations: Vec<(usize, usize)>,
+    pub slots: i32,
+    pub place_refusal: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabRefitOffer {
+    pub index: usize,
+    pub label: &'static str,
+    pub price: i32,
+    pub refusal: Option<&'static str>,
+}
+
+fn refit_name(index: i32) -> Option<&'static str> {
+    match index {
+        3 => Some("Upgrade heat sinks"),
+        4 => Some("Downgrade heat sinks"),
+        7 => Some("Ferro-fibrous armour"),
+        8 => Some("Endo steel"),
+        _ => None,
+    }
+}
+
+fn kit_refusal(why: lab::Refusal) -> &'static str {
+    match why {
+        lab::Refusal::Unaffordable { .. } => "The balance will not cover this kit.",
+        lab::Refusal::OverCapacity { .. } => "The dropship cannot hold this kit.",
+        _ => "This kit is no longer offered.",
+    }
+}
+
+/// All figures use the engine's units: hundredths of a ton and signed C-bills.
+/// The acceptance outcome is the single authority for the button and its reason.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MechLabView {
+    pub edit_refusal: Option<&'static str>,
+    /// The owned-Mech list is showing; the lab opens once one is chosen.
+    pub choosing: bool,
+    pub mechs: Vec<MechLine>,
+    pub selected: usize,
+    pub focus: Option<MechLine>,
+    pub sections: Vec<LabSection>,
+    pub selected_section: usize,
+    pub tonnage_terms: Vec<(&'static str, i32)>,
+    pub consumed: i32,
+    pub capacity: i32,
+    pub remaining: i32,
+    pub engine_rating: i32,
+    pub movement: i32,
+    pub alternate_engine: bool,
+    pub balance: i32,
+    pub shows_balance: bool,
+    /// The expression's figure, even in linear mode, whose actual charge is zero.
+    pub preview_cost: i32,
+    pub charge: i32,
+    pub balance_after: i32,
+    pub pending: bool,
+    pub accept: lab::Accept,
+    pub accept_refusal: Option<&'static str>,
+    pub cost_note: &'static str,
+    pub inventory: Vec<LabInventoryLine>,
+    pub armour_allowance: i32,
+    pub armour_points: i32,
+    pub armour_points_allowed: i32,
+    pub allowance_refusals: [Option<&'static str>; 2],
+    pub movement_refusals: [Option<&'static str>; 2],
+    pub engine_refusal: Option<&'static str>,
+    pub double_heat_sinks: bool,
+    pub distribution: Option<lab::DistributedRefit>,
+    pub assignment_refusal: Option<&'static str>,
+    pub refit_offers: Vec<LabRefitOffer>,
+}
+
+impl Default for MechLabView {
+    fn default() -> Self {
+        Self {
+            edit_refusal: None,
+            choosing: false,
+            mechs: Vec::new(),
+            selected: 0,
+            focus: None,
+            sections: Vec::new(),
+            selected_section: 0,
+            tonnage_terms: Vec::new(),
+            consumed: 0,
+            capacity: 0,
+            remaining: 0,
+            engine_rating: 0,
+            movement: 0,
+            alternate_engine: false,
+            balance: 0,
+            shows_balance: false,
+            preview_cost: 0,
+            charge: 0,
+            balance_after: 0,
+            pending: false,
+            accept: lab::Accept::NothingPending,
+            accept_refusal: Some("There is no owned Mech to customise."),
+            cost_note: COST_NOTE,
+            inventory: Vec::new(),
+            armour_allowance: 0,
+            armour_points: 0,
+            armour_points_allowed: 0,
+            allowance_refusals: [None; 2],
+            movement_refusals: [None; 2],
+            engine_refusal: None,
+            double_heat_sinks: false,
+            distribution: None,
+            assignment_refusal: None,
+            refit_offers: Vec::new(),
+        }
+    }
+}
+
+pub(super) fn critical_label(code: u16, config: &MekConfig) -> String {
+    match decode_critical_slot(code) {
+        CriticalSlotCode::Empty => "Empty".into(),
+        CriticalSlotCode::InstalledEquipment {
+            family: Some(family),
+            ..
+        } => family.label().replace('_', " "),
+        CriticalSlotCode::Weapon { weapon_class, .. } => weapon_label(usize::from(weapon_class)),
+        CriticalSlotCode::Ammunition { .. } => critical_weapon(code, config).map_or_else(
+            || format!("Ammo {code}"),
+            |i| format!("{} ammo", weapon_label(i)),
+        ),
+        _ => format!("Equipment {code}"),
+    }
+}
+
+impl Shell {
+    /// Build the lab before any screen is drawn. The working record is a session
+    /// value; until editing starts this is the owned configuration itself.
+    #[must_use]
+    pub fn mechlab_view(&self, source: &impl ResourceSource) -> MechLabView {
+        let mut view = self.build_mechlab_view(
+            source,
+            self.lab_working.as_ref().map(|d| &d.mech),
+            self.lab_section,
+        );
+        view.choosing = self.lab_choosing;
+        if let Some(draft) = &self.lab_working {
+            view.double_heat_sinks = lab::has_double_heat_sinks(&draft.mech.config);
+            view.engine_refusal = draft
+                .clone()
+                .set_alternate_engine(!view.alternate_engine)
+                .err()
+                .map(lab::EditRefusal::message);
+            view.distribution = draft.distribution;
+            if draft.distribution.is_some() {
+                view.accept_refusal = Some(lab::EditRefusal::IncompleteRefit.message());
+                view.assignment_refusal = draft
+                    .clone()
+                    .assign_refit(view.selected_section)
+                    .err()
+                    .map(lab::EditRefusal::message);
+            }
+            view.armour_allowance = draft.armour_allowance;
+            view.armour_points = draft.armour_points();
+            view.armour_points_allowed = draft.armour_points_allowed();
+            for (index, delta) in [-1, 1].into_iter().enumerate() {
+                view.allowance_refusals[index] = draft
+                    .clone()
+                    .adjust_armour_allowance(delta)
+                    .err()
+                    .map(lab::EditRefusal::message);
+                view.movement_refusals[index] = draft
+                    .clone()
+                    .set_movement(draft.mech.config.movement + delta)
+                    .err()
+                    .map(lab::EditRefusal::message);
+            }
+            for section in &mut view.sections {
+                for (index, (side, delta)) in [
+                    (lab::ArmourSide::Front, -1),
+                    (lab::ArmourSide::Front, 1),
+                    (lab::ArmourSide::Rear, -1),
+                    (lab::ArmourSide::Rear, 1),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    section.armour_refusals[index] = draft
+                        .clone()
+                        .adjust_armour(section.index, side, delta)
+                        .err()
+                        .map(lab::EditRefusal::message);
+                }
+                for critical in &mut section.criticals {
+                    critical.remove_refusal = draft
+                        .clone()
+                        .remove_critical(section.index, critical.slot)
+                        .err()
+                        .map(lab::EditRefusal::message);
+                }
+            }
+            view.inventory = draft
+                .inventory
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    let label = match item.class {
+                        mercs_campaign::career::ItemClass::Weapon
+                        | mercs_campaign::career::ItemClass::Ammunition => {
+                            let name = weapon_label(item.catalog_index as usize);
+                            format!(
+                                "{name}{}",
+                                if item.class == mercs_campaign::career::ItemClass::Ammunition {
+                                    " ammo"
+                                } else {
+                                    ""
+                                }
+                            )
+                        }
+                        mercs_campaign::career::ItemClass::Equipment => match item.catalog_index {
+                            1 => "Single heat sink",
+                            2 => "Double heat sink",
+                            3 => "Upgrade heat sinks",
+                            4 => "Downgrade heat sinks",
+                            5 => "CASE",
+                            6 => "Jump jet",
+                            7 => "Ferro-fibrous armour",
+                            8 => "Endo steel",
+                            10 => "MASC",
+                            _ => "Refit action",
+                        }
+                        .into(),
+                    };
+                    let mut destinations = Vec::new();
+                    let section_refusals = std::array::from_fn(|section| {
+                        let mut preview = draft.clone();
+                        let result = preview.place_critical(index, section);
+                        if section == view.selected_section && result.is_ok() {
+                            for (section, (after, before)) in preview
+                                .mech
+                                .config
+                                .pieces
+                                .iter()
+                                .zip(&draft.mech.config.pieces)
+                                .enumerate()
+                            {
+                                for (slot, (&a, &b)) in after
+                                    .active_critical_slots()
+                                    .iter()
+                                    .zip(before.active_critical_slots())
+                                    .enumerate()
+                                {
+                                    if a != 0 && a != b {
+                                        destinations.push((section, slot));
+                                    }
+                                }
+                            }
+                        }
+                        result.err().map(lab::EditRefusal::message)
+                    });
+                    LabInventoryLine {
+                        index,
+                        label,
+                        detail: match item.class {
+                            mercs_campaign::career::ItemClass::Weapon
+                            | mercs_campaign::career::ItemClass::Ammunition => {
+                                mercs_campaign::catalog::SHELL_WEAPONS
+                                    .get(item.catalog_index as usize)
+                                    .map_or_else(String::new, |row| {
+                                        let ammo = item.class
+                                            == mercs_campaign::career::ItemClass::Ammunition;
+                                        format!(
+                                            "{} · {} crit · {:.2} T",
+                                            if row.technology_base == 0 {
+                                                "Clan"
+                                            } else {
+                                                "Inner Sphere"
+                                            },
+                                            if ammo { 1 } else { row.critical_slots },
+                                            if ammo { 1.0 } else { row.mass as f32 / 100.0 }
+                                        )
+                                    })
+                            }
+                            mercs_campaign::career::ItemClass::Equipment => String::new(),
+                        },
+                        category: if item.class == mercs_campaign::career::ItemClass::Equipment {
+                            LabCategory::Equipment
+                        } else {
+                            weapon_category(item.catalog_index as usize)
+                        },
+                        draggable: item.class != mercs_campaign::career::ItemClass::Equipment
+                            || matches!(item.catalog_index, 1 | 2 | 5 | 6 | 10),
+                        section_refusals,
+                        destinations,
+                        slots: lab::slot_cost(item),
+                        place_refusal: section_refusals[view.selected_section],
+                    }
+                })
+                .collect();
+        }
+        if let (Some(career), Some(contract)) = (&self.career, &self.contract) {
+            if career.mode == Mode::MercenaryCommander {
+                for (index, item) in contract.offered.items.iter().enumerate() {
+                    if item.class != mercs_campaign::career::ItemClass::Equipment {
+                        continue;
+                    }
+                    let Some(label) = refit_name(item.catalog_index) else {
+                        continue;
+                    };
+                    let refusal = if view.pending {
+                        Some("Accept or discard the current work before buying a kit.")
+                    } else {
+                        lab::store_buy(&mut career.clone(), &mut contract.offered.clone(), index)
+                            .err()
+                            .map(kit_refusal)
+                    };
+                    view.refit_offers.push(LabRefitOffer {
+                        index,
+                        label,
+                        price: item.value,
+                        refusal,
+                    });
+                }
+            }
+        }
+        if let Some(reason) = self.service_refusal(Service::Customise) {
+            view.edit_refusal = Some(reason);
+            view.accept_refusal = Some(reason);
+            view.allowance_refusals = [Some(reason); 2];
+            view.movement_refusals = [Some(reason); 2];
+            view.engine_refusal = Some(reason);
+            view.assignment_refusal = Some(reason);
+            for section in &mut view.sections {
+                section.armour_refusals = [Some(reason); 4];
+                for critical in &mut section.criticals {
+                    critical.remove_refusal = Some(reason);
+                }
+            }
+            for item in &mut view.inventory {
+                item.draggable = false;
+                item.section_refusals = [Some(reason); 8];
+                item.place_refusal = Some(reason);
+                item.destinations.clear();
+            }
+        }
+        if self.service_refusal(Service::EquipmentMarket).is_some() {
+            view.refit_offers.clear();
+        }
+        view
+    }
+
+    fn build_mechlab_view(
+        &self,
+        source: &impl ResourceSource,
+        working: Option<&Mech>,
+        section: usize,
+    ) -> MechLabView {
+        let Some(career) = &self.career else {
+            return MechLabView::default();
+        };
+        let mut view = MechLabView {
+            mechs: career
+                .hangar
+                .iter()
+                .map(|m| self.mech_line(m, source))
+                .collect(),
+            selected: self
+                .selection
+                .mech
+                .min(career.hangar.len().saturating_sub(1)),
+            balance: career.balance,
+            shows_balance: career.mode == Mode::MercenaryCommander,
+            balance_after: career.balance,
+            ..MechLabView::default()
+        };
+        let Some(baseline) = career.hangar.get(view.selected) else {
+            return view;
+        };
+        let working = working.unwrap_or(baseline);
+        let config = &working.config;
+        let reference = super::repair::reference(baseline, source);
+        view.focus = Some(self.mech_line(working, source));
+        if career.mode == Mode::Mercenary {
+            view.cost_note = "Mercenary mode: customisation is free. Tonnage limits still apply.";
+        }
+        view.sections = config
+            .pieces
+            .iter()
+            .take(8)
+            .enumerate()
+            .map(|(index, piece)| {
+                let before = baseline.config.pieces.get(index);
+                let authored = reference.as_ref().and_then(|m| m.pieces.get(index));
+                LabSection {
+                    index,
+                    name: SECTION_NAMES[index],
+                    front: piece.armor,
+                    rear: piece.rear_armor,
+                    internal: piece.internal,
+                    baseline_front: before.map_or(0, |p| p.armor),
+                    baseline_rear: before.map_or(0, |p| p.rear_armor),
+                    damaged: before.zip(authored).is_some_and(|(p, r)| {
+                        p.armor < r.armor
+                            || p.rear_armor < r.rear_armor
+                            || p.internal < r.internal
+                            || p.active_critical_slots()
+                                .iter()
+                                .zip(r.active_critical_slots().iter().copied())
+                                .any(|(&live, wanted)| wanted != 0 && live != wanted)
+                    }),
+                    destroyed: before
+                        .is_some_and(|p| p.internal <= 0 && p.armor <= 0 && p.rear_armor <= 0),
+                    wear: before.zip(authored).map_or(0, |(p, r)| {
+                        let destroyed = p.internal <= 0 && p.armor <= 0 && p.rear_armor <= 0;
+                        let wear = super::section_wear(
+                            [p.armor, p.rear_armor, p.internal],
+                            [r.armor, r.rear_armor, r.internal],
+                            destroyed,
+                        );
+                        let lost_equipment = p
+                            .active_critical_slots()
+                            .iter()
+                            .zip(r.active_critical_slots().iter().copied())
+                            .any(|(&live, wanted)| wanted != 0 && live != wanted);
+                        if lost_equipment {
+                            wear.max(CRITICALS_ONLY_WEAR)
+                        } else {
+                            wear
+                        }
+                    }),
+                    criticals: piece
+                        .critical_slots
+                        .iter()
+                        .enumerate()
+                        .map(|(slot, &code)| CriticalLine {
+                            slot,
+                            code,
+                            label: if code == 0
+                                && before.is_some_and(|p| p.critical_slots[slot] == 0)
+                                && authored.is_some_and(|p| p.critical_slots[slot] != 0)
+                            {
+                                format!(
+                                    "Lost {} (repair)",
+                                    critical_label(
+                                        authored.unwrap().critical_slots[slot],
+                                        reference.as_ref().unwrap()
+                                    )
+                                )
+                            } else {
+                                critical_label(code, config)
+                            },
+                            category: critical_weapon(code, config)
+                                .map_or(LabCategory::Equipment, weapon_category),
+                            active: slot < piece.active_critical_slots().len(),
+                            changed: before.is_none_or(|p| p.critical_slots[slot] != code),
+                            remove_refusal: None,
+                        })
+                        .collect(),
+                    armour_max: lab::armour_ceiling(config.tonnage, index).unwrap_or(0),
+                    armour_refusals: [None; 4],
+                }
+            })
+            .collect();
+        view.selected_section = section.min(view.sections.len().saturating_sub(1));
+        let tonnage = lab::tonnage(config, working.technology_base);
+        view.tonnage_terms = tonnage.terms().to_vec();
+        view.consumed = tonnage.consumed();
+        view.capacity = config.tonnage.wrapping_mul(100);
+        view.remaining = view.capacity.wrapping_sub(view.consumed);
+        view.engine_rating = lab::engine_rating(config);
+        view.movement = config.movement;
+        view.alternate_engine = lab::has_alternate_engine(config);
+        view.pending = working.pending_change;
+        view.preview_cost = lab::customisation_cost(config, &baseline.config);
+        view.accept = lab::accept(
+            config,
+            &baseline.config,
+            view.pending,
+            view.consumed,
+            career.balance,
+            career.mode,
+        );
+        view.charge = match view.accept {
+            lab::Accept::Committed { cost } | lab::Accept::Unaffordable { cost } => cost,
+            _ if career.mode == Mode::MercenaryCommander => view.preview_cost,
+            _ => 0,
+        };
+        view.balance_after = view.balance.wrapping_sub(view.charge);
+        view.accept_refusal = match view.accept {
+            lab::Accept::OverTonnage => {
+                Some("Over chassis tonnage. Remove weight before accepting.")
+            }
+            lab::Accept::Unaffordable { .. } => {
+                Some("The balance will not cover this work. Undo or keep editing.")
+            }
+            _ => None,
+        };
+        view
+    }
+}
+
+impl Shell {
+    pub(super) fn begin_mechlab(&mut self) {
+        if self.lab_working.is_some() {
+            return;
+        }
+        if let Some(career) = &self.career {
+            self.selection.mech = self
+                .selection
+                .mech
+                .min(career.hangar.len().saturating_sub(1));
+            if let Some(mech) = career.hangar.get(self.selection.mech) {
+                self.lab_edits.clear();
+                self.lab_working =
+                    Some(lab::WorkingCopy::new(mech, &career.inventory, career.mode));
+                self.lab_working.as_mut().unwrap().trim_cursor = self.lab_trim_cursor;
+                self.lab_working.as_mut().unwrap().classic_engine_overwrite =
+                    std::env::var("MERCS_ENGINE_REFIT").is_ok_and(|v| v == "classic");
+            }
+        }
+    }
+
+    pub(super) fn lab_blocks_navigation(&mut self) -> bool {
+        if self.repair_blocks_navigation() {
+            return true;
+        }
+        if self
+            .lab_working
+            .as_ref()
+            .is_some_and(|d| d.mech.pending_change)
+        {
+            self.notice = Some(
+                "Accept the MechLab work or discard it before leaving. Your edits are still here."
+                    .into(),
+            );
+            true
+        } else {
+            self.lab_working = None;
+            false
+        }
+    }
+
+    pub fn select_lab_section(&mut self, section: usize) -> Effect {
+        self.lab_section = section.min(7);
+        Effect::None
+    }
+
+    /// **An edit on the working copy**, recorded when it is made (the
+    /// record a co-op Mechlab sends: C12f).
+    fn mutate_lab(&mut self, edit: mercs_campaign::coop::LabEdit) -> Effect {
+        if !self.require_service(Service::Customise) {
+            return Effect::None;
+        }
+        if self.screen != Screen::MechLab {
+            return self.refuse("Open the MechLab first.");
+        }
+        self.begin_mechlab();
+        let Some(working) = &mut self.lab_working else {
+            return self.refuse("There is no owned Mech to customise.");
+        };
+        match edit.apply(working) {
+            Ok(()) => {
+                self.lab_edits.push(edit);
+                self.lab_trim_cursor = working.trim_cursor;
+                self.notice = None;
+                Effect::None
+            }
+            Err(why) => self.refuse(why.message()),
+        }
+    }
+
+    pub fn lab_armour(&mut self, section: usize, side: lab::ArmourSide, delta: i32) -> Effect {
+        self.mutate_lab(LabEdit::Armour {
+            section,
+            side,
+            delta,
+        })
+    }
+    pub fn lab_armour_allowance(&mut self, delta: i32) -> Effect {
+        self.mutate_lab(LabEdit::ArmourAllowance { delta })
+    }
+    pub fn lab_movement(&mut self, movement: i32) -> Effect {
+        self.mutate_lab(LabEdit::Movement { movement })
+    }
+    pub fn lab_remove(&mut self, section: usize, slot: usize) -> Effect {
+        self.mutate_lab(LabEdit::Remove { section, slot })
+    }
+    pub fn lab_place(&mut self, inventory: usize, section: usize) -> Effect {
+        self.mutate_lab(LabEdit::Place {
+            inventory_index: inventory,
+            section,
+        })
+    }
+    pub fn lab_assign_refit(&mut self, section: usize) -> Effect {
+        self.mutate_lab(LabEdit::AssignRefit { section })
+    }
+    pub fn lab_engine_type(&mut self, alternate: bool) -> Effect {
+        self.mutate_lab(LabEdit::AlternateEngine { alternate })
+    }
+
+    /// A kit purchase is a store transaction, completed before starting a refit.
+    /// It cannot spend funds or change stock underneath an existing draft.
+    pub fn buy_lab_refit(&mut self, index: usize) -> Effect {
+        if !self.require_service(Service::EquipmentMarket) {
+            return Effect::None;
+        }
+        if self.screen != Screen::MechLab {
+            return self.refuse("Open the MechLab first.");
+        }
+        if self.lab_blocks_navigation() {
+            return Effect::None;
+        }
+        let (Some(career), Some(contract)) = (&mut self.career, &mut self.contract) else {
+            return self.refuse("No contract is open.");
+        };
+        if career.mode != Mode::MercenaryCommander {
+            return self.refuse("Kit purchases are unavailable in Mercenary mode.");
+        }
+        if !contract.offered.items.get(index).is_some_and(|i| {
+            i.class == mercs_campaign::career::ItemClass::Equipment
+                && refit_name(i.catalog_index).is_some()
+        }) {
+            return self.refuse("This refit kit is not offered.");
+        }
+        match lab::store_buy(career, &mut contract.offered, index) {
+            Ok(receipt) => {
+                self.lab_working = None;
+                self.begin_mechlab();
+                self.notice = Some(format!(
+                    "Refit kit purchased: {} C-bills. Fitting is charged separately on accept.",
+                    -receipt.balance_delta
+                ));
+                Effect::None
+            }
+            Err(why) => self.refuse(kit_refusal(why)),
+        }
+    }
+
+    /// Back to the lab's owned-Mech list. Pending work refuses, as leaving
+    /// the lab does; otherwise the untouched working copy is rebuilt.
+    pub fn return_to_lab_list(&mut self) -> Effect {
+        if self.lab_blocks_navigation() {
+            return Effect::None;
+        }
+        self.lab_choosing = true;
+        self.begin_mechlab();
+        Effect::None
+    }
+
+    /// Choose a Mech from the lab's list and open it for refit.
+    pub fn choose_lab_mech(&mut self, index: usize) -> Effect {
+        let effect = self.select_mech(index);
+        if self.screen == Screen::MechLab && self.selection.mech == index {
+            self.lab_choosing = false;
+        }
+        effect
+    }
+
+    /// The hangar's VIEW IN MECHLAB: the selected owned Mech's lab, without
+    /// the list. The tab's own gates and refusals apply.
+    pub fn view_in_mechlab(&mut self, index: usize) -> Effect {
+        let effect = self.select_mech(index);
+        if self.selection.mech != index {
+            return effect;
+        }
+        let effect = self.select_tab(Tab::MechLab);
+        if self.screen == Screen::MechLab {
+            self.lab_choosing = false;
+        }
+        effect
+    }
+
+    /// DISCARD & RETURN: the working copy goes, pending edits and all, and
+    /// the lab returns to its owned-Mech list, the tab's own top level, with
+    /// an untouched copy rebuilt as [`Self::return_to_lab_list`] leaves it.
+    /// That list is the owner's call (2026-09-24); it used to leave for the
+    /// Starport. Called from anywhere but the lab, it still does.
+    pub fn discard_mechlab(&mut self) -> Effect {
+        self.lab_working = None;
+        self.notice = None;
+        if self.screen == Screen::MechLab {
+            self.lab_choosing = true;
+            self.begin_mechlab();
+        } else {
+            self.screen = Screen::Bridge;
+        }
+        Effect::None
+    }
+
+    /// The ACCEPT button is the confirmation. On either veto the draft stays
+    /// intact; DISCARD supplies the unaffordable gate's undo-and-leave choice.
+    pub fn accept_mechlab(&mut self) -> Effect {
+        if !self.require_service(Service::Customise) {
+            return Effect::None;
+        }
+        if self.coop_lab.is_some() {
+            return self.accept_coop_lab();
+        }
+        let (Some(career), Some(draft)) = (&mut self.career, &self.lab_working) else {
+            return self.refuse("There is no working Mech.");
+        };
+        if draft.distribution.is_some() {
+            return self.refuse(lab::EditRefusal::IncompleteRefit.message());
+        }
+        let Some(owned) = career.hangar.get_mut(self.selection.mech) else {
+            return self.refuse("The working Mech is no longer owned.");
+        };
+        if owned.identity != draft.mech.identity {
+            return self.refuse("The selected Mech changed. Discard this working copy.");
+        }
+        let decision = lab::commit(owned, &draft.mech, &mut career.balance, career.mode);
+        match decision {
+            lab::Accept::Committed { cost } => {
+                career.inventory.clone_from(&draft.inventory);
+                self.lab_working = None;
+                self.screen = Screen::Bridge;
+                if career.mode == Mode::MercenaryCommander {
+                    self.notice = Some(format!("Customisation accepted: {cost} C-bills."));
+                }
+                Effect::None
+            }
+            // Nothing to take: leave as a committed accept does.
+            lab::Accept::NothingPending => {
+                self.lab_working = None;
+                self.notice = None;
+                self.screen = Screen::Bridge;
+                Effect::None
+            }
+            lab::Accept::OverTonnage => {
+                self.refuse("Over chassis tonnage. Remove weight before accepting.")
+            }
+            lab::Accept::Unaffordable { .. } => self.refuse(
+                "The balance will not cover this work. Discard to undo and leave, or keep editing.",
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{NoSource, bay};
+    use super::*;
+
+    #[test]
+    fn the_tab_opens_the_owned_list_and_the_hangar_opens_the_lab_directly() {
+        let mut shell = bay(20_000_000, 2);
+        shell.buy_mech(0);
+        shell.buy_mech(0);
+        assert_eq!(shell.career.as_ref().unwrap().hangar.len(), 2);
+        let before = shell.career.clone();
+
+        shell.select_tab(Tab::MechLab);
+        assert_eq!(shell.screen, Screen::MechLab);
+        assert!(shell.mechlab_view(&NoSource).choosing);
+        shell.choose_lab_mech(1);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(!view.choosing);
+        assert_eq!(view.selected, 1);
+
+        // Pending work keeps the lab open, from its button and from the tab.
+        shell.lab_working.as_mut().unwrap().mech.pending_change = true;
+        shell.return_to_lab_list();
+        assert!(!shell.mechlab_view(&NoSource).choosing);
+        assert!(shell.notice.is_some());
+        shell.select_tab(Tab::MechLab);
+        assert!(!shell.mechlab_view(&NoSource).choosing);
+        shell.lab_working.as_mut().unwrap().mech.pending_change = false;
+        shell.select_tab(Tab::MechLab);
+        assert!(shell.mechlab_view(&NoSource).choosing);
+        assert!(shell.lab_working.is_some(), "the list keeps a working copy");
+
+        shell.select_tab(Tab::Hangar);
+        shell.view_in_mechlab(0);
+        assert_eq!(shell.screen, Screen::MechLab);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(!view.choosing);
+        assert_eq!(view.selected, 0);
+        assert_eq!(shell.career, before, "choosing never transacts");
+    }
+
+    /// **DISCARD & RETURN goes back to the lab's owned list**, not the
+    /// Starport (the owner, 2026-09-24), with the edits gone and nothing
+    /// transacted, from a Mech chosen in the lab or opened from the hangar.
+    #[test]
+    fn discard_returns_to_the_owned_list_with_the_edits_gone() {
+        let mut shell = bay(20_000_000, 2);
+        shell.buy_mech(0);
+        shell.buy_mech(0);
+        let before = shell.career.clone();
+
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(1);
+        shell.lab_working.as_mut().unwrap().mech.pending_change = true;
+        shell.discard_mechlab();
+        assert_eq!(shell.screen, Screen::MechLab);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.choosing, "the owned list");
+        assert!(
+            !shell.lab_working.as_ref().unwrap().mech.pending_change,
+            "an untouched copy"
+        );
+        assert_eq!(shell.career, before);
+
+        shell.select_tab(Tab::Hangar);
+        shell.view_in_mechlab(0);
+        shell.discard_mechlab();
+        assert_eq!(shell.screen, Screen::MechLab);
+        assert!(shell.mechlab_view(&NoSource).choosing);
+        assert_eq!(shell.career, before);
+    }
+
+    #[test]
+    fn empty_lab_is_display_ready_and_never_offers_accept() {
+        let shell = bay(123, 0);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.focus.is_none() && view.accept_refusal.is_some());
+        assert_eq!((view.balance, view.balance_after), (123, 123));
+    }
+
+    #[test]
+    fn lab_view_is_pure_and_shows_the_gate_in_its_recovered_order() {
+        let mut shell = bay(20_000_000, 1);
+        shell.buy_mech(0);
+        shell.career.as_mut().unwrap().hangar[0].config.pieces = vec![
+            mercs_formats::mek::MekPiece {
+                armor: 10,
+                rear_armor: 0,
+                internal: 5,
+                critical_slots: [0; 12],
+                critical_slot_count: 12,
+                location_metadata: 0,
+            };
+            8
+        ];
+        let baseline = shell.career.as_ref().unwrap().hangar[0].clone();
+        let mut working = baseline.clone();
+        working.pending_change = true;
+        working.config.pieces[0].armor += 2;
+        let view = shell.build_mechlab_view(&NoSource, Some(&working), 999);
+        assert_eq!(view.preview_cost, 1250);
+        assert_eq!(view.tonnage_terms.len(), 11);
+        assert_eq!(
+            view.tonnage_terms.iter().map(|t| t.1).sum::<i32>(),
+            view.consumed
+        );
+        assert_eq!(view.selected_section, 7);
+        assert_eq!(shell.career.as_ref().unwrap().hangar[0], baseline);
+        shell.career.as_mut().unwrap().balance = 0;
+        working.config.pieces[0].armor = 10000;
+        assert_eq!(
+            shell
+                .build_mechlab_view(&NoSource, Some(&working), 0)
+                .accept,
+            lab::Accept::OverTonnage
+        );
+        working.config.pieces[0].armor = baseline.config.pieces[0].armor + 2;
+        assert_eq!(
+            shell
+                .build_mechlab_view(&NoSource, Some(&working), 0)
+                .accept,
+            lab::Accept::Unaffordable { cost: 1250 }
+        );
+        shell.career.as_mut().unwrap().mode = Mode::Mercenary;
+        let view = shell.build_mechlab_view(&NoSource, Some(&working), 0);
+        assert_eq!(view.preview_cost, 1250);
+        assert_eq!((view.charge, view.balance_after), (0, 0));
+        assert!(!view.shows_balance);
+    }
+}

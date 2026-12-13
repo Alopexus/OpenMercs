@@ -1,0 +1,130 @@
+{
+ "about": "iva1scn1's three table mountains made anew (the survey wr3-survey-iva.md: not ridges but three free-standing mountains, each a dead-level cap on a skirt that runs down to the floor all round, placed in iva1scn1 only). TL1IVAMA (cap 245.45 m in four level parts, 7.3 ha; a skirt 68% past 40 degrees) and TL1IVAMB (cap 352.36 m, 58.5 ha; a skirt 72% past 40) by the mountain kind, style crags; TL1IVAMC (cap 269.19 m, 76.6 ha; a skirt 81% at 20 to 40 degrees) style standard: the owner's standing decision 'Mountains, ranges: the mountain kind, crags where the faces are steep'. Each cap held a level top at the original's height (hold_above 0.998, its edge wandering), the nearest accepted look being a top held level (mcc2's rise, wol's slabs): the top drawn in (hold_inset, build.py) so the hold eases out over level ground, and nothing over it with the caps once more (held_capped, mountain.py), so the rim rounds over into the skirt and each cap is walked to from the floor under 40 degrees. The ranges' styles with the ridges a small share (a share of a 250 to 350 m height outweighs a level top), no crags by height (a table top is walked), each summit lifted (1.2, 1.2, 1.15) so the kind meets the top, the kept way up 12 m wide under 35 degrees. MA on a 1 m cell, MB and MC on 1.5 m; budgets under half the October carve's 505,890 triangles. Lane iva1's trial f1 of the world remake's third night (2026-12-06); a look for the owner to pick, not a default.",
+ "version": 1,
+ "seed": "iva1 anew",
+ "scenes": [
+  "iva1scn1"
+ ],
+ "reference_scene": "iva1scn1",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "mountain": {
+  "standard": {
+   "outline_sigma": 16.0,
+   "outline_inset": 8.0,
+   "mass_sigma": 14.0,
+   "mass_contrast": 0.7,
+   "crag_above": 0.58,
+   "ridge_amp": 0.1,
+   "ridge_octaves": 6,
+   "ridge_sharp": 2.4,
+   "ridge2_amp": 0.04,
+   "drops_per_node": 4.0,
+   "rain_radius": 2.0,
+   "rain_capacity": 6.0,
+   "rain_erode": 0.4,
+   "rain_lifetime": 90,
+   "scree_rounds": 60,
+   "cliff_slope": 55.0,
+   "cliff_cap": 64.0,
+   "foot": 28.0,
+   "foot_wander": 0.6,
+   "soften": 0.7,
+   "swell_amp": 0.04
+  },
+  "crags": {
+   "mass_sigma": 17.0,
+   "ridge_amp": 0.12,
+   "ridge_sharp": 2.6,
+   "ridge2_amp": 0.06,
+   "drops_per_node": 3.0,
+   "cliff_slope": 60.0,
+   "cliff_cap": 68.0,
+   "strata_amp": 0.5,
+   "rough_amp": 0.6,
+   "foot": 24.0
+  }
+ },
+ "mesh": {
+  "mountain": {
+   "standard": {
+    "cell": 3.0,
+    "spacing": 7.0,
+    "tolerance": 0.25,
+    "max_points": 15000,
+    "per_sheet": true,
+    "coarse": 28.0
+   }
+  }
+ },
+ "groups": {
+  "TL1IVAMA": {
+   "style": "crags",
+   "hold_above": 0.998,
+   "hold_wander": 3.0,
+   "mesh": {
+    "max_points": 15000,
+    "cell": 1.0
+   },
+   "params": {
+    "summit": 1.2,
+    "spur_top": 1.0,
+    "spur_width": 12.0,
+    "spur_cap": 35.0,
+    "spur_slope": 32.0,
+    "held_capped": true,
+    "crag_above": 1.0
+   },
+   "hold_fall": 8.0,
+   "hold_inset": 10.0
+  },
+  "TL1IVAMB": {
+   "style": "crags",
+   "hold_above": 0.998,
+   "hold_wander": 5.0,
+   "mesh": {
+    "max_points": 45000,
+    "cell": 1.5
+   },
+   "params": {
+    "summit": 1.2,
+    "spur_top": 1.0,
+    "spur_width": 12.0,
+    "spur_cap": 35.0,
+    "spur_slope": 32.0,
+    "held_capped": true,
+    "crag_above": 1.0
+   },
+   "hold_fall": 12.0,
+   "hold_inset": 18.0
+  },
+  "TL1IVAMC": {
+   "style": "standard",
+   "hold_above": 0.998,
+   "hold_wander": 5.0,
+   "mesh": {
+    "max_points": 55000,
+    "cell": 1.5
+   },
+   "params": {
+    "summit": 1.15,
+    "spur_top": 1.0,
+    "spur_width": 12.0,
+    "spur_cap": 35.0,
+    "spur_slope": 32.0,
+    "held_capped": true,
+    "crag_above": 1.0
+   },
+   "hold_fall": 12.0,
+   "hold_inset": 18.0
+  }
+ }
+}

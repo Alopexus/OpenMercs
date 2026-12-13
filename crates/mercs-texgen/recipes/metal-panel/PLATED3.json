@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "key": "864aa137e99d7b22adb9fb28dcbf04e82202ed68f5338592a0bf4bece9afeab6",
+  "names": ["PLATED3"],
+  "family": "metal-panel",
+  "material": "grey and blue camouflage painted armour plate: two raised rails with a ladder of grooves between, a welded edge seam and rivets, the paint chipped to bare steel along the edges, grime in the seams",
+  "seed": 2185,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#546068",
+  "spread": 15.5,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.35},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 6, "warp": 0.05, "contrast": 0.9}},
+    "colours": ["#4c5058", "#5e6670", "#727a84"],
+    "height": 0.05,
+    "roughness": 0.55
+  },
+  "layers": [
+    {"name": "camouflage band", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [2, 7], "octaves": 5, "warp": 0.06, "warp_scale": 3}}, "from": 0.61, "to": 0.622}, "colours": ["#2a7aac"], "opacity": 0.92, "seed": 21},
+    {"name": "camouflage band", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [2, 7], "octaves": 5, "warp": 0.06, "warp_scale": 3}}, "from": 0.609, "to": 0.621}, "colours": ["#6a5a48"], "opacity": 0.92, "seed": 22},
+    {"name": "paint mottle", "mode": "blend", "pattern": {"fbm": {"scale": 6, "octaves": 5, "contrast": 1.4}}, "colours": ["#000000", "#ffffff"], "opacity": 0.1},
+    {"name": "panel seam", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00391, "shapes": [
+      {"line": [-0.03125, 0.00937, 1.03125, 0.00937], "width": 0.00781},
+      {"line": [0.00937, -0.03125, 0.00937, 1.03125], "width": 0.00781}
+    ]}}, "colours": ["#2c2822"], "opacity": 0.7, "height": 0.5},
+    {"name": "grooves", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00781, "shapes": [
+      {"line": [0.04688, 0.5, 0.35938, 0.5], "width": 0.01875, "round": 0.00937},
+      {"line": [0.65625, 0.5, 0.96875, 0.5], "width": 0.01875, "round": 0.00937},
+      {"line": [0.35938, 0.08594, 0.65625, 0.08594], "width": 0.02031, "round": 0.01016},
+      {"line": [0.38281, 0.20312, 0.63281, 0.20312], "width": 0.02031, "round": 0.01016},
+      {"line": [0.40625, 0.32031, 0.60156, 0.32031], "width": 0.02031, "round": 0.01016},
+      {"line": [0.4375, 0.42969, 0.57031, 0.42969], "width": 0.02031, "round": 0.01016},
+      {"line": [0.4375, 0.53125, 0.57031, 0.53125], "width": 0.02031, "round": 0.01016},
+      {"line": [0.42188, 0.63281, 0.59375, 0.63281], "width": 0.02031, "round": 0.01016},
+      {"line": [0.39062, 0.74219, 0.625, 0.74219], "width": 0.02031, "round": 0.01016},
+      {"line": [0.35938, 0.85938, 0.65625, 0.85938], "width": 0.02031, "round": 0.01016}
+    ]}}, "colours": ["#2c2822"], "opacity": 0.55, "height": 0.6},
+    {"name": "raised ribs", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.01094, "shapes": [
+      {"rect": [0.16406, 0.14844, 0.25, 0.89062], "width": 0.02187, "round": 0.01562},
+      {"rect": [0.75781, 0.14844, 0.84375, 0.89062], "width": 0.02187, "round": 0.01562}
+    ]}}, "height": 0.7},
+    {"name": "rivets", "mode": "stack", "pattern": {"shapes": {"profile": "round", "width": 0.00547, "shapes": [
+      {"dots": [0.04688, 0.03438, 0.95312, 0.03438], "count": 16, "radius": [0.00547, 0.00547]},
+      {"dots": [0.04688, 0.98438, 0.95312, 0.98438], "count": 16, "radius": [0.00547, 0.00547]},
+      {"dots": [0.03438, 0.04688, 0.03438, 0.95312], "count": 16, "radius": [0.00547, 0.00547]},
+      {"dots": [0.98438, 0.04688, 0.98438, 0.95312], "count": 16, "radius": [0.00547, 0.00547]}
+    ]}}, "colours": ["#6b727b"], "height": 0.5, "roughness": 0.5},
+    {"name": "chipped edges", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"shapes": {"profile": "edge", "width": 0.01406, "shapes": [
+      {"line": [-0.03125, 0.00937, 1.03125, 0.00937], "width": 0.00781},
+      {"line": [0.00937, -0.03125, 0.00937, 1.03125], "width": 0.00781},
+      {"line": [0.04688, 0.5, 0.35938, 0.5], "width": 0.01875, "round": 0.00937},
+      {"line": [0.65625, 0.5, 0.96875, 0.5], "width": 0.01875, "round": 0.00937},
+      {"line": [0.35938, 0.08594, 0.65625, 0.08594], "width": 0.02031, "round": 0.01016},
+      {"line": [0.38281, 0.20312, 0.63281, 0.20312], "width": 0.02031, "round": 0.01016},
+      {"line": [0.40625, 0.32031, 0.60156, 0.32031], "width": 0.02031, "round": 0.01016},
+      {"line": [0.4375, 0.42969, 0.57031, 0.42969], "width": 0.02031, "round": 0.01016},
+      {"line": [0.4375, 0.53125, 0.57031, 0.53125], "width": 0.02031, "round": 0.01016},
+      {"line": [0.42188, 0.63281, 0.59375, 0.63281], "width": 0.02031, "round": 0.01016},
+      {"line": [0.39062, 0.74219, 0.625, 0.74219], "width": 0.02031, "round": 0.01016},
+      {"line": [0.35938, 0.85938, 0.65625, 0.85938], "width": 0.02031, "round": 0.01016},
+      {"rect": [0.16406, 0.14844, 0.25, 0.89062], "width": 0.02187, "round": 0.01562},
+      {"rect": [0.75781, 0.14844, 0.84375, 0.89062], "width": 0.02187, "round": 0.01562}
+    ]}}, "from": 0.35, "to": 0.75, "and": {"pattern": {"fbm": {"scale": 24, "octaves": 5, "contrast": 1.3}}, "from": 0.68, "to": 0.72}}, "colours": ["#9aa0a6"], "opacity": 0.9, "roughness": 0.3, "metal": 1.0},
+    {"name": "scuffs", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"fbm": {"scale": 10, "octaves": 6, "contrast": 1.5}}, "from": 0.82, "to": 0.86}, "colours": ["#767d86"], "opacity": 0.5, "roughness": 0.4, "metal": 0.5},
+    {"name": "scratches", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [220, 9], "octaves": 2, "contrast": 2.5}}, "from": 0.955, "to": 0.975, "and": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.58, "to": 0.68}}, "colours": ["#9aa0a6"], "opacity": 0.5, "roughness": 0.3, "metal": 1.0},
+    {"name": "grime in the seams", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.04, "to": -0.3}, "colours": ["#2c2822"], "opacity": 0.55, "roughness": 0.85},
+    {"name": "grime runs", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [28, 2], "octaves": 4, "warp": 0.01, "warp_scale": 4}}, "from": 0.58, "to": 0.8, "and": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.6}}, "colours": ["#2c2822"], "opacity": 0.3, "roughness": 0.8}
+  ]
+}

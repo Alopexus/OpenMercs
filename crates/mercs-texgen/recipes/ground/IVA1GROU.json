@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "key": "ee889eb7a028b8032be481f9b660fd116fac3ea9563d412b293c34761b228986",
+  "names": ["IVA1GROU"],
+  "family": "ground",
+  "kind": "snow-ice",
+  "material": "wind-packed snow: soft drifts and shallow sastrugi, a fine crust, faint blue in the hollows",
+  "seed": 2387,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#eaf3ff",
+  "spread": 3.9,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.006, "strength": 1.5, "tint": 0.25},
+  "base": {
+    "pattern": {"fbm": {"scale": 3, "octaves": 6, "warp": 0.05}},
+    "colours": ["#d8e1f2", "#eaf4ff", "#f1f9ff"],
+    "height": 1.5,
+    "roughness": 0.75
+  },
+  "layers": [
+    {"name": "sastrugi", "mode": "blend", "pattern": {"ripples": {"wave": [9, 22], "crest": 0.8, "warp": 0.03, "warp_scale": 4}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.45, "to": 0.65}, "colours": ["#e3edff", "#f8fcff"], "opacity": 0.3, "height": 0.4},
+    {"name": "crust", "mode": "blend", "pattern": {"fbm": {"scale": 300, "octaves": 3, "contrast": 1.5}}, "colours": ["#e3edff", "#ffffff"], "opacity": 0.35, "height": 0.04, "roughness": 0.65}
+  ]
+}

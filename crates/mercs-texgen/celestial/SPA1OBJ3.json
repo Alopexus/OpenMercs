@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "SPA1OBJ3",
+  "key": "40717c16af3575a5f109f3449407cfbc2662e3f056012081839ed0b58ebf8cff",
+  "material": "a banded brown planet with a grey moon before it and a small violet planet, in a violet haze (circles fitted to the outlines; the moon drawn round on the sky, P12)",
+  "seed": 51103,
+  "bodies": [
+    { "name": "the brown planet", "centre": [41.8, 50.5], "radii": [32.5, 32.5] },
+    { "name": "its moon", "centre": [42.0, 27.5], "radii": [18.3, 18.3], "light": 1.5, "round": true },
+    {
+      "name": "the violet planet",
+      "centre": [102.5, 94.5],
+      "radii": [22.0, 22.0],
+      "atmosphere": { "colour": [175, 150, 240], "width": 0.05, "strength": 0.45 }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "key": "443e7ff7aaa3fb4c9e10a215bf12739cda2c173461f21dd99e2f79c133593ce1",
+  "names": ["M1COROOF"],
+  "family": "facade",
+  "kind": "",
+  "material": "weathered cedar shingle roof (14.2 by 14.2 m a repeat)",
+  "seed": 2148,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#62594c",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 28, "octaves": 3}},
+    "colours": ["#28231a", "#433b2b"],
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "shingles", "mode": "stack", "pattern": {"courses": {"rows": 81, "columns": 57, "joint": 0.00028, "bond": "third", "bevel": 0.00085, "warp": 0.0008}}, "colours": ["#433b2b", "#63594c", "#80776e"], "height": 0.6, "roughness": 0.85, "regions": ["wall"]},
+    {"name": "grain", "mode": "blend", "pattern": {"streaks": {"scale": [47, 1024], "octaves": 3, "contrast": 1.5}}, "mask": {"from": 0.3, "to": 0.5}, "colours": ["#393225", "#867d74"], "opacity": 0.4, "height": 0.08, "regions": ["wall"]},
+    {"name": "lichen", "mode": "blend", "pattern": {"fbm": {"scale": 24, "octaves": 5, "warp": 0.02, "contrast": 1.8}}, "mask": {"pattern": {"fbm": {"scale": 7, "octaves": 3}}, "from": 0.55, "to": 0.7}, "colours": ["#5f6a48"], "opacity": 0.25, "regions": ["wall"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#453d2e", "#63594b", "#7e746b"], "height": 0.0, "shade": 0.3}
+    ]
+  }
+}

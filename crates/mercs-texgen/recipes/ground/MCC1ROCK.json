@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "6c7960638cccfa73051d5dbb0153b19e9e21e91744e11da349d3186ad37f19d0",
+  "names": ["MCC1ROCK", "MED1GRO3"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "cracked sandy rock: weathered ochre sandstone with dark fine fissures",
+  "seed": 2162,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#846c42",
+  "spread": 29.5,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 8, "gain": 0.55, "warp": 0.06, "contrast": 1.3}},
+    "colours": ["#4d3914", "#5b4317", "#866f45", "#a79064"],
+    "height": 1.0,
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "strata", "mode": "blend", "pattern": {"ridged": {"scale": 5, "octaves": 6, "warp": 0.08, "contrast": 1.2}}, "colours": ["#5b4317", "#968054"], "opacity": 0.25, "height": 0.6},
+    {"name": "fractures", "mode": "carve", "pattern": {"cells": {"scale": 5, "warp": 0.05, "output": "edges", "width": 0.03, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#32250d"], "opacity": 0.9, "height": 0.6},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 128, "octaves": 4, "contrast": 1.6}}, "colours": ["#564016", "#968054"], "opacity": 0.35, "height": 0.12},
+    {"name": "dark grains", "mode": "stack", "pattern": {"pebbles": {"grid": 300, "per_cell": 2, "coverage": 0.5, "radius": [0.2, 0.45], "aspect": [0.4, 0.9], "roughness": 0.25}}, "colours": ["#402f10", "#5b4317"], "opacity": 0.85, "height": 0.08, "roughness": 0.8},
+    {"name": "flecks", "mode": "stack", "pattern": {"pebbles": {"grid": 300, "per_cell": 1, "coverage": 0.25, "radius": [0.2, 0.4], "aspect": [0.4, 0.9], "roughness": 0.25}}, "colours": ["#a2906c", "#beb092"], "opacity": 0.85, "height": 0.06, "roughness": 0.5}
+  ]
+}

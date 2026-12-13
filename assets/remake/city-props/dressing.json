@@ -1,0 +1,2357 @@
+{
+ "format": "mercs-dressing-urban/1",
+ "generator": "tools/blender_city/package_props.py",
+ "axes": "archive units (one unit a centimetre), y up; each prop's foot at the origin, its front along +x",
+ "model": "props.glb",
+ "drawn_only": "no colliders: nothing in the simulation reads a prop (ADR 0050)",
+ "attributes": {
+  "_SWAY": "0: a street prop is rigid"
+ },
+ "tint": "a tinted prop's paint is baked neutral; the game sets its colour per copy",
+ "materials": {
+  "car": {
+   "albedo": "car_albedo.png",
+   "normal": "car_normal.png",
+   "orm": "car_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "hovercar": {
+   "albedo": "hovercar_albedo.png",
+   "normal": "hovercar_normal.png",
+   "orm": "hovercar_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "compact": {
+   "albedo": "compact_albedo.png",
+   "normal": "compact_normal.png",
+   "orm": "compact_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "pickup": {
+   "albedo": "pickup_albedo.png",
+   "normal": "pickup_normal.png",
+   "orm": "pickup_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "executive": {
+   "albedo": "executive_albedo.png",
+   "normal": "executive_normal.png",
+   "orm": "executive_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "mpv": {
+   "albedo": "mpv_albedo.png",
+   "normal": "mpv_normal.png",
+   "orm": "mpv_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "van": {
+   "albedo": "van_albedo.png",
+   "normal": "van_normal.png",
+   "orm": "van_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "lamp": {
+   "albedo": "lamp_albedo.png",
+   "normal": "lamp_normal.png",
+   "orm": "lamp_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "tree": {
+   "albedo": "tree_albedo.png",
+   "normal": "tree_normal.png",
+   "orm": "tree_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "fence": {
+   "albedo": "fence_albedo.png",
+   "normal": "fence_normal.png",
+   "orm": "fence_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "chainlink": {
+   "albedo": "chainlink_albedo.png",
+   "normal": "chainlink_normal.png",
+   "orm": "chainlink_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "cutout 0.5",
+   "two_sided": true,
+   "tiles": true
+  },
+  "container": {
+   "albedo": "container_albedo.png",
+   "normal": "container_normal.png",
+   "orm": "container_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "wheel-stop": {
+   "albedo": "wheel-stop_albedo.png",
+   "normal": "wheel-stop_normal.png",
+   "orm": "wheel-stop_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "hydrant": {
+   "albedo": "hydrant_albedo.png",
+   "normal": "hydrant_normal.png",
+   "orm": "hydrant_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "bin": {
+   "albedo": "bin_albedo.png",
+   "normal": "bin_normal.png",
+   "orm": "bin_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "bench": {
+   "albedo": "bench_albedo.png",
+   "normal": "bench_normal.png",
+   "orm": "bench_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "planter": {
+   "albedo": "planter_albedo.png",
+   "normal": "planter_normal.png",
+   "orm": "planter_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "bollard": {
+   "albedo": "bollard_albedo.png",
+   "normal": "bollard_normal.png",
+   "orm": "bollard_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "sign": {
+   "albedo": "sign_albedo.png",
+   "normal": "sign_normal.png",
+   "orm": "sign_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "tank": {
+   "albedo": "tank_albedo.png",
+   "normal": "tank_normal.png",
+   "orm": "tank_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "pipe-rack": {
+   "albedo": "pipe-rack_albedo.png",
+   "normal": "pipe-rack_normal.png",
+   "orm": "pipe-rack_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "crate": {
+   "albedo": "crate_albedo.png",
+   "normal": "crate_normal.png",
+   "orm": "crate_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "cabin": {
+   "albedo": "cabin_albedo.png",
+   "normal": "cabin_normal.png",
+   "orm": "cabin_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "barrier": {
+   "albedo": "barrier_albedo.png",
+   "normal": "barrier_normal.png",
+   "orm": "barrier_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "sandbags": {
+   "albedo": "sandbags_albedo.png",
+   "normal": "sandbags_normal.png",
+   "orm": "sandbags_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "truck": {
+   "albedo": "truck_albedo.png",
+   "normal": "truck_normal.png",
+   "orm": "truck_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "tent": {
+   "albedo": "tent_albedo.png",
+   "normal": "tent_normal.png",
+   "orm": "tent_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "fountain": {
+   "albedo": "fountain_albedo.png",
+   "normal": "fountain_normal.png",
+   "orm": "fountain_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  }
+ },
+ "props": [
+  {
+   "name": "car",
+   "kind": "car",
+   "design": "car",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 1.775,
+   "radius_m": 2.405,
+   "bounds_units": [
+    [
+     -233.0,
+     0.0,
+     -97.1
+    ],
+    [
+     240.5,
+     177.5,
+     97.1
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1246,
+     "nodes": [
+      {
+       "node": "car.lod0.car",
+       "material": "car",
+       "triangles": 1246
+      }
+     ]
+    },
+    {
+     "triangles": 558,
+     "nodes": [
+      {
+       "node": "car.lod1.car",
+       "material": "car",
+       "triangles": 558
+      }
+     ]
+    },
+    {
+     "triangles": 310,
+     "nodes": [
+      {
+       "node": "car.lod2.car",
+       "material": "car",
+       "triangles": 310
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "car-wreck",
+   "kind": "car",
+   "design": "car",
+   "wreck": true,
+   "wreck_of": "car",
+   "tinted": true,
+   "height_m": 1.013,
+   "radius_m": 2.41,
+   "bounds_units": [
+    [
+     -232.6,
+     -2.4,
+     -101.4
+    ],
+    [
+     241.0,
+     101.3,
+     99.9
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1234,
+     "nodes": [
+      {
+       "node": "car-wreck.lod0.car",
+       "material": "car",
+       "triangles": 1234
+      }
+     ]
+    },
+    {
+     "triangles": 554,
+     "nodes": [
+      {
+       "node": "car-wreck.lod1.car",
+       "material": "car",
+       "triangles": 554
+      }
+     ]
+    },
+    {
+     "triangles": 308,
+     "nodes": [
+      {
+       "node": "car-wreck.lod2.car",
+       "material": "car",
+       "triangles": 308
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hovercar",
+   "kind": "car",
+   "design": "hovercar",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 1.775,
+   "radius_m": 2.405,
+   "bounds_units": [
+    [
+     -233.0,
+     0.0,
+     -101.0
+    ],
+    [
+     240.5,
+     177.5,
+     101.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 636,
+     "nodes": [
+      {
+       "node": "hovercar.lod0.hovercar",
+       "material": "hovercar",
+       "triangles": 636
+      }
+     ]
+    },
+    {
+     "triangles": 286,
+     "nodes": [
+      {
+       "node": "hovercar.lod1.hovercar",
+       "material": "hovercar",
+       "triangles": 286
+      }
+     ]
+    },
+    {
+     "triangles": 158,
+     "nodes": [
+      {
+       "node": "hovercar.lod2.hovercar",
+       "material": "hovercar",
+       "triangles": 158
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hovercar-wreck",
+   "kind": "car",
+   "design": "hovercar",
+   "wreck": true,
+   "wreck_of": "hovercar",
+   "tinted": true,
+   "height_m": 1.013,
+   "radius_m": 2.41,
+   "bounds_units": [
+    [
+     -234.8,
+     -2.6,
+     -105.5
+    ],
+    [
+     241.0,
+     101.3,
+     104.9
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 624,
+     "nodes": [
+      {
+       "node": "hovercar-wreck.lod0.hovercar",
+       "material": "hovercar",
+       "triangles": 624
+      }
+     ]
+    },
+    {
+     "triangles": 280,
+     "nodes": [
+      {
+       "node": "hovercar-wreck.lod1.hovercar",
+       "material": "hovercar",
+       "triangles": 280
+      }
+     ]
+    },
+    {
+     "triangles": 156,
+     "nodes": [
+      {
+       "node": "hovercar-wreck.lod2.hovercar",
+       "material": "hovercar",
+       "triangles": 156
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compact",
+   "kind": "car",
+   "design": "compact",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 1.48,
+   "radius_m": 1.825,
+   "bounds_units": [
+    [
+     -181.0,
+     0.0,
+     -86.9
+    ],
+    [
+     182.5,
+     148.0,
+     86.9
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1184,
+     "nodes": [
+      {
+       "node": "compact.lod0.compact",
+       "material": "compact",
+       "triangles": 1184
+      }
+     ]
+    },
+    {
+     "triangles": 527,
+     "nodes": [
+      {
+       "node": "compact.lod1.compact",
+       "material": "compact",
+       "triangles": 527
+      }
+     ]
+    },
+    {
+     "triangles": 293,
+     "nodes": [
+      {
+       "node": "compact.lod2.compact",
+       "material": "compact",
+       "triangles": 293
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compact-wreck",
+   "kind": "car",
+   "design": "compact",
+   "wreck": true,
+   "wreck_of": "compact",
+   "tinted": true,
+   "height_m": 0.915,
+   "radius_m": 1.836,
+   "bounds_units": [
+    [
+     -181.1,
+     -2.2,
+     -91.7
+    ],
+    [
+     183.6,
+     91.5,
+     89.8
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1172,
+     "nodes": [
+      {
+       "node": "compact-wreck.lod0.compact",
+       "material": "compact",
+       "triangles": 1172
+      }
+     ]
+    },
+    {
+     "triangles": 522,
+     "nodes": [
+      {
+       "node": "compact-wreck.lod1.compact",
+       "material": "compact",
+       "triangles": 522
+      }
+     ]
+    },
+    {
+     "triangles": 289,
+     "nodes": [
+      {
+       "node": "compact-wreck.lod2.compact",
+       "material": "compact",
+       "triangles": 289
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pickup",
+   "kind": "car",
+   "design": "pickup",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 1.82,
+   "radius_m": 2.63,
+   "bounds_units": [
+    [
+     -263.0,
+     0.0,
+     -101.9
+    ],
+    [
+     253.5,
+     182.0,
+     101.9
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1160,
+     "nodes": [
+      {
+       "node": "pickup.lod0.pickup",
+       "material": "pickup",
+       "triangles": 1160
+      }
+     ]
+    },
+    {
+     "triangles": 516,
+     "nodes": [
+      {
+       "node": "pickup.lod1.pickup",
+       "material": "pickup",
+       "triangles": 516
+      }
+     ]
+    },
+    {
+     "triangles": 286,
+     "nodes": [
+      {
+       "node": "pickup.lod2.pickup",
+       "material": "pickup",
+       "triangles": 286
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pickup-wreck",
+   "kind": "car",
+   "design": "pickup",
+   "wreck": true,
+   "wreck_of": "pickup",
+   "tinted": true,
+   "height_m": 1.192,
+   "radius_m": 2.641,
+   "bounds_units": [
+    [
+     -264.1,
+     -2.5,
+     -106.1
+    ],
+    [
+     253.8,
+     119.2,
+     104.8
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1148,
+     "nodes": [
+      {
+       "node": "pickup-wreck.lod0.pickup",
+       "material": "pickup",
+       "triangles": 1148
+      }
+     ]
+    },
+    {
+     "triangles": 512,
+     "nodes": [
+      {
+       "node": "pickup-wreck.lod1.pickup",
+       "material": "pickup",
+       "triangles": 512
+      }
+     ]
+    },
+    {
+     "triangles": 283,
+     "nodes": [
+      {
+       "node": "pickup-wreck.lod2.pickup",
+       "material": "pickup",
+       "triangles": 283
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "executive",
+   "kind": "car",
+   "design": "executive",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 1.28,
+   "radius_m": 2.65,
+   "bounds_units": [
+    [
+     -265.0,
+     -4.0,
+     -107.5
+    ],
+    [
+     260.5,
+     128.0,
+     107.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1304,
+     "nodes": [
+      {
+       "node": "executive.lod0.executive",
+       "material": "executive",
+       "triangles": 1304
+      }
+     ]
+    },
+    {
+     "triangles": 585,
+     "nodes": [
+      {
+       "node": "executive.lod1.executive",
+       "material": "executive",
+       "triangles": 585
+      }
+     ]
+    },
+    {
+     "triangles": 325,
+     "nodes": [
+      {
+       "node": "executive.lod2.executive",
+       "material": "executive",
+       "triangles": 325
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "executive-wreck",
+   "kind": "car",
+   "design": "executive",
+   "wreck": true,
+   "wreck_of": "executive",
+   "tinted": true,
+   "height_m": 0.792,
+   "radius_m": 2.651,
+   "bounds_units": [
+    [
+     -265.1,
+     -6.8,
+     -113.1
+    ],
+    [
+     260.7,
+     79.2,
+     112.1
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1292,
+     "nodes": [
+      {
+       "node": "executive-wreck.lod0.executive",
+       "material": "executive",
+       "triangles": 1292
+      }
+     ]
+    },
+    {
+     "triangles": 580,
+     "nodes": [
+      {
+       "node": "executive-wreck.lod1.executive",
+       "material": "executive",
+       "triangles": 580
+      }
+     ]
+    },
+    {
+     "triangles": 321,
+     "nodes": [
+      {
+       "node": "executive-wreck.lod2.executive",
+       "material": "executive",
+       "triangles": 321
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mpv",
+   "kind": "car",
+   "design": "mpv",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 1.92,
+   "radius_m": 2.35,
+   "bounds_units": [
+    [
+     -235.0,
+     0.0,
+     -99.4
+    ],
+    [
+     234.5,
+     192.0,
+     99.4
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1164,
+     "nodes": [
+      {
+       "node": "mpv.lod0.mpv",
+       "material": "mpv",
+       "triangles": 1164
+      }
+     ]
+    },
+    {
+     "triangles": 520,
+     "nodes": [
+      {
+       "node": "mpv.lod1.mpv",
+       "material": "mpv",
+       "triangles": 520
+      }
+     ]
+    },
+    {
+     "triangles": 288,
+     "nodes": [
+      {
+       "node": "mpv.lod2.mpv",
+       "material": "mpv",
+       "triangles": 288
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mpv-wreck",
+   "kind": "car",
+   "design": "mpv",
+   "wreck": true,
+   "wreck_of": "mpv",
+   "tinted": true,
+   "height_m": 1.166,
+   "radius_m": 2.351,
+   "bounds_units": [
+    [
+     -235.1,
+     -2.5,
+     -104.8
+    ],
+    [
+     235.1,
+     116.6,
+     103.1
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1152,
+     "nodes": [
+      {
+       "node": "mpv-wreck.lod0.mpv",
+       "material": "mpv",
+       "triangles": 1152
+      }
+     ]
+    },
+    {
+     "triangles": 514,
+     "nodes": [
+      {
+       "node": "mpv-wreck.lod1.mpv",
+       "material": "mpv",
+       "triangles": 514
+      }
+     ]
+    },
+    {
+     "triangles": 285,
+     "nodes": [
+      {
+       "node": "mpv-wreck.lod2.mpv",
+       "material": "mpv",
+       "triangles": 285
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "van",
+   "kind": "van",
+   "design": "van",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 3.36,
+   "radius_m": 3.4,
+   "bounds_units": [
+    [
+     -313.0,
+     0.0,
+     -146.5
+    ],
+    [
+     340.0,
+     336.0,
+     146.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1792,
+     "nodes": [
+      {
+       "node": "van.lod0.van",
+       "material": "van",
+       "triangles": 1792
+      }
+     ]
+    },
+    {
+     "triangles": 804,
+     "nodes": [
+      {
+       "node": "van.lod1.van",
+       "material": "van",
+       "triangles": 804
+      }
+     ]
+    },
+    {
+     "triangles": 446,
+     "nodes": [
+      {
+       "node": "van.lod2.van",
+       "material": "van",
+       "triangles": 446
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "van-wreck",
+   "kind": "van",
+   "design": "van",
+   "wreck": true,
+   "wreck_of": "van",
+   "tinted": true,
+   "height_m": 2.129,
+   "radius_m": 3.403,
+   "bounds_units": [
+    [
+     -318.4,
+     -2.7,
+     -152.0
+    ],
+    [
+     340.3,
+     212.9,
+     147.1
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1780,
+     "nodes": [
+      {
+       "node": "van-wreck.lod0.van",
+       "material": "van",
+       "triangles": 1780
+      }
+     ]
+    },
+    {
+     "triangles": 800,
+     "nodes": [
+      {
+       "node": "van-wreck.lod1.van",
+       "material": "van",
+       "triangles": 800
+      }
+     ]
+    },
+    {
+     "triangles": 444,
+     "nodes": [
+      {
+       "node": "van-wreck.lod2.van",
+       "material": "van",
+       "triangles": 444
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lamp",
+   "kind": "lamp",
+   "design": "lamp",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 8.69,
+   "radius_m": 2.575,
+   "bounds_units": [
+    [
+     -25.0,
+     0.0,
+     -25.0
+    ],
+    [
+     257.5,
+     869.0,
+     25.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 344,
+     "nodes": [
+      {
+       "node": "lamp.lod0.lamp",
+       "material": "lamp",
+       "triangles": 344
+      }
+     ]
+    },
+    {
+     "triangles": 154,
+     "nodes": [
+      {
+       "node": "lamp.lod1.lamp",
+       "material": "lamp",
+       "triangles": 154
+      }
+     ]
+    },
+    {
+     "triangles": 86,
+     "nodes": [
+      {
+       "node": "lamp.lod2.lamp",
+       "material": "lamp",
+       "triangles": 86
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tree",
+   "kind": "tree",
+   "design": "tree",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 6.543,
+   "radius_m": 2.069,
+   "bounds_units": [
+    [
+     -206.9,
+     0.0,
+     -126.5
+    ],
+    [
+     181.1,
+     654.3,
+     158.2
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 800,
+     "nodes": [
+      {
+       "node": "tree.lod0.tree",
+       "material": "tree",
+       "triangles": 800
+      }
+     ]
+    },
+    {
+     "triangles": 360,
+     "nodes": [
+      {
+       "node": "tree.lod1.tree",
+       "material": "tree",
+       "triangles": 360
+      }
+     ]
+    },
+    {
+     "triangles": 200,
+     "nodes": [
+      {
+       "node": "tree.lod2.tree",
+       "material": "tree",
+       "triangles": 200
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fence",
+   "kind": "fence",
+   "design": "fence",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.5,
+   "radius_m": 1.54,
+   "bounds_units": [
+    [
+     -154.0,
+     0.0,
+     -4.0
+    ],
+    [
+     154.0,
+     250.0,
+     4.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 106,
+     "nodes": [
+      {
+       "node": "fence.lod0.fence",
+       "material": "fence",
+       "triangles": 104
+      },
+      {
+       "node": "fence.lod0.chainlink",
+       "material": "chainlink",
+       "triangles": 2
+      }
+     ]
+    },
+    {
+     "triangles": 48,
+     "nodes": [
+      {
+       "node": "fence.lod1.fence",
+       "material": "fence",
+       "triangles": 46
+      },
+      {
+       "node": "fence.lod1.chainlink",
+       "material": "chainlink",
+       "triangles": 2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "container",
+   "kind": "container",
+   "design": "container",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": true,
+   "height_m": 2.59,
+   "radius_m": 3.03,
+   "bounds_units": [
+    [
+     -303.0,
+     0.0,
+     -122.0
+    ],
+    [
+     303.0,
+     259.0,
+     122.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 656,
+     "nodes": [
+      {
+       "node": "container.lod0.container",
+       "material": "container",
+       "triangles": 656
+      }
+     ]
+    },
+    {
+     "triangles": 294,
+     "nodes": [
+      {
+       "node": "container.lod1.container",
+       "material": "container",
+       "triangles": 294
+      }
+     ]
+    },
+    {
+     "triangles": 164,
+     "nodes": [
+      {
+       "node": "container.lod2.container",
+       "material": "container",
+       "triangles": 164
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "container-wreck",
+   "kind": "container",
+   "design": "container",
+   "wreck": true,
+   "wreck_of": "container",
+   "tinted": true,
+   "height_m": 1.744,
+   "radius_m": 3.103,
+   "bounds_units": [
+    [
+     -310.3,
+     -3.3,
+     -131.3
+    ],
+    [
+     306.8,
+     174.4,
+     126.6
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 656,
+     "nodes": [
+      {
+       "node": "container-wreck.lod0.container",
+       "material": "container",
+       "triangles": 656
+      }
+     ]
+    },
+    {
+     "triangles": 295,
+     "nodes": [
+      {
+       "node": "container-wreck.lod1.container",
+       "material": "container",
+       "triangles": 295
+      }
+     ]
+    },
+    {
+     "triangles": 164,
+     "nodes": [
+      {
+       "node": "container-wreck.lod2.container",
+       "material": "container",
+       "triangles": 164
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "wheel-stop",
+   "kind": "wheel-stop",
+   "design": "wheel-stop",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.115,
+   "radius_m": 0.9,
+   "bounds_units": [
+    [
+     -9.5,
+     -0.1,
+     -90.0
+    ],
+    [
+     9.5,
+     11.5,
+     90.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 132,
+     "nodes": [
+      {
+       "node": "wheel-stop.lod0.wheel-stop",
+       "material": "wheel-stop",
+       "triangles": 132
+      }
+     ]
+    },
+    {
+     "triangles": 58,
+     "nodes": [
+      {
+       "node": "wheel-stop.lod1.wheel-stop",
+       "material": "wheel-stop",
+       "triangles": 58
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hydrant",
+   "kind": "hydrant",
+   "design": "hydrant",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.78,
+   "radius_m": 0.24,
+   "bounds_units": [
+    [
+     -20.0,
+     0.0,
+     -23.0
+    ],
+    [
+     24.0,
+     78.0,
+     23.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 284,
+     "nodes": [
+      {
+       "node": "hydrant.lod0.hydrant",
+       "material": "hydrant",
+       "triangles": 284
+      }
+     ]
+    },
+    {
+     "triangles": 126,
+     "nodes": [
+      {
+       "node": "hydrant.lod1.hydrant",
+       "material": "hydrant",
+       "triangles": 126
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bin",
+   "kind": "bin",
+   "design": "bin",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.998,
+   "radius_m": 0.35,
+   "bounds_units": [
+    [
+     -35.0,
+     0.0,
+     -35.0
+    ],
+    [
+     35.0,
+     99.8,
+     35.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 352,
+     "nodes": [
+      {
+       "node": "bin.lod0.bin",
+       "material": "bin",
+       "triangles": 352
+      }
+     ]
+    },
+    {
+     "triangles": 158,
+     "nodes": [
+      {
+       "node": "bin.lod1.bin",
+       "material": "bin",
+       "triangles": 158
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bench",
+   "kind": "bench",
+   "design": "bench",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.842,
+   "radius_m": 0.975,
+   "bounds_units": [
+    [
+     -32.0,
+     0.0,
+     -97.5
+    ],
+    [
+     27.9,
+     84.2,
+     97.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1028,
+     "nodes": [
+      {
+       "node": "bench.lod0.bench",
+       "material": "bench",
+       "triangles": 1028
+      }
+     ]
+    },
+    {
+     "triangles": 462,
+     "nodes": [
+      {
+       "node": "bench.lod1.bench",
+       "material": "bench",
+       "triangles": 462
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "planter",
+   "kind": "planter",
+   "design": "planter",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.07,
+   "radius_m": 0.7,
+   "bounds_units": [
+    [
+     -70.0,
+     0.0,
+     -70.0
+    ],
+    [
+     70.0,
+     107.0,
+     70.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 520,
+     "nodes": [
+      {
+       "node": "planter.lod0.planter",
+       "material": "planter",
+       "triangles": 520
+      }
+     ]
+    },
+    {
+     "triangles": 234,
+     "nodes": [
+      {
+       "node": "planter.lod1.planter",
+       "material": "planter",
+       "triangles": 234
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bollard",
+   "kind": "bollard",
+   "design": "bollard",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.0,
+   "radius_m": 0.103,
+   "bounds_units": [
+    [
+     -9.8,
+     0.0,
+     -10.3
+    ],
+    [
+     9.8,
+     100.0,
+     10.3
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 108,
+     "nodes": [
+      {
+       "node": "bollard.lod0.bollard",
+       "material": "bollard",
+       "triangles": 108
+      }
+     ]
+    },
+    {
+     "triangles": 48,
+     "nodes": [
+      {
+       "node": "bollard.lod1.bollard",
+       "material": "bollard",
+       "triangles": 48
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sign",
+   "kind": "sign",
+   "design": "sign",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 3.3,
+   "radius_m": 0.75,
+   "bounds_units": [
+    [
+     -15.0,
+     0.0,
+     -45.0
+    ],
+    [
+     75.0,
+     330.0,
+     45.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 252,
+     "nodes": [
+      {
+       "node": "sign.lod0.sign",
+       "material": "sign",
+       "triangles": 252
+      }
+     ]
+    },
+    {
+     "triangles": 112,
+     "nodes": [
+      {
+       "node": "sign.lod1.sign",
+       "material": "sign",
+       "triangles": 112
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tank",
+   "kind": "tank",
+   "design": "tank",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 5.2,
+   "radius_m": 3.4,
+   "bounds_units": [
+    [
+     -235.0,
+     0.0,
+     -235.0
+    ],
+    [
+     340.0,
+     520.0,
+     235.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 612,
+     "nodes": [
+      {
+       "node": "tank.lod0.tank",
+       "material": "tank",
+       "triangles": 612
+      }
+     ]
+    },
+    {
+     "triangles": 274,
+     "nodes": [
+      {
+       "node": "tank.lod1.tank",
+       "material": "tank",
+       "triangles": 274
+      }
+     ]
+    },
+    {
+     "triangles": 152,
+     "nodes": [
+      {
+       "node": "tank.lod2.tank",
+       "material": "tank",
+       "triangles": 152
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tank-wreck",
+   "kind": "tank",
+   "design": "tank",
+   "wreck": true,
+   "wreck_of": "tank",
+   "tinted": false,
+   "height_m": 3.163,
+   "radius_m": 3.406,
+   "bounds_units": [
+    [
+     -235.3,
+     -6.3,
+     -245.7
+    ],
+    [
+     340.6,
+     316.3,
+     245.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 612,
+     "nodes": [
+      {
+       "node": "tank-wreck.lod0.tank",
+       "material": "tank",
+       "triangles": 612
+      }
+     ]
+    },
+    {
+     "triangles": 274,
+     "nodes": [
+      {
+       "node": "tank-wreck.lod1.tank",
+       "material": "tank",
+       "triangles": 274
+      }
+     ]
+    },
+    {
+     "triangles": 152,
+     "nodes": [
+      {
+       "node": "tank-wreck.lod2.tank",
+       "material": "tank",
+       "triangles": 152
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "pipe-rack",
+   "kind": "pipe-rack",
+   "design": "pipe-rack",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 3.49,
+   "radius_m": 3.1,
+   "bounds_units": [
+    [
+     -310.0,
+     0.0,
+     -100.0
+    ],
+    [
+     310.0,
+     349.0,
+     100.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 272,
+     "nodes": [
+      {
+       "node": "pipe-rack.lod0.pipe-rack",
+       "material": "pipe-rack",
+       "triangles": 272
+      }
+     ]
+    },
+    {
+     "triangles": 122,
+     "nodes": [
+      {
+       "node": "pipe-rack.lod1.pipe-rack",
+       "material": "pipe-rack",
+       "triangles": 122
+      }
+     ]
+    },
+    {
+     "triangles": 68,
+     "nodes": [
+      {
+       "node": "pipe-rack.lod2.pipe-rack",
+       "material": "pipe-rack",
+       "triangles": 68
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "crate",
+   "kind": "crate",
+   "design": "crate",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.4,
+   "radius_m": 1.235,
+   "bounds_units": [
+    [
+     -123.5,
+     0.0,
+     -62.0
+    ],
+    [
+     123.5,
+     240.0,
+     57.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 312,
+     "nodes": [
+      {
+       "node": "crate.lod0.crate",
+       "material": "crate",
+       "triangles": 312
+      }
+     ]
+    },
+    {
+     "triangles": 140,
+     "nodes": [
+      {
+       "node": "crate.lod1.crate",
+       "material": "crate",
+       "triangles": 140
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cabin",
+   "kind": "cabin",
+   "design": "cabin",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.77,
+   "radius_m": 3.025,
+   "bounds_units": [
+    [
+     -127.5,
+     0.0,
+     -302.5
+    ],
+    [
+     185.0,
+     277.0,
+     302.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 428,
+     "nodes": [
+      {
+       "node": "cabin.lod0.cabin",
+       "material": "cabin",
+       "triangles": 428
+      }
+     ]
+    },
+    {
+     "triangles": 192,
+     "nodes": [
+      {
+       "node": "cabin.lod1.cabin",
+       "material": "cabin",
+       "triangles": 192
+      }
+     ]
+    },
+    {
+     "triangles": 106,
+     "nodes": [
+      {
+       "node": "cabin.lod2.cabin",
+       "material": "cabin",
+       "triangles": 106
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cabin-wreck",
+   "kind": "cabin",
+   "design": "cabin",
+   "wreck": true,
+   "wreck_of": "cabin",
+   "tinted": false,
+   "height_m": 1.562,
+   "radius_m": 3.164,
+   "bounds_units": [
+    [
+     -134.0,
+     -8.2,
+     -316.4
+    ],
+    [
+     185.3,
+     156.2,
+     316.4
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 416,
+     "nodes": [
+      {
+       "node": "cabin-wreck.lod0.cabin",
+       "material": "cabin",
+       "triangles": 416
+      }
+     ]
+    },
+    {
+     "triangles": 186,
+     "nodes": [
+      {
+       "node": "cabin-wreck.lod1.cabin",
+       "material": "cabin",
+       "triangles": 186
+      }
+     ]
+    },
+    {
+     "triangles": 104,
+     "nodes": [
+      {
+       "node": "cabin-wreck.lod2.cabin",
+       "material": "cabin",
+       "triangles": 104
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "barrier",
+   "kind": "barrier",
+   "design": "barrier",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.81,
+   "radius_m": 2.0,
+   "bounds_units": [
+    [
+     -200.0,
+     0.0,
+     -31.0
+    ],
+    [
+     200.0,
+     81.0,
+     31.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 180,
+     "nodes": [
+      {
+       "node": "barrier.lod0.barrier",
+       "material": "barrier",
+       "triangles": 180
+      }
+     ]
+    },
+    {
+     "triangles": 80,
+     "nodes": [
+      {
+       "node": "barrier.lod1.barrier",
+       "material": "barrier",
+       "triangles": 80
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sandbags",
+   "kind": "sandbags",
+   "design": "sandbags",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.875,
+   "radius_m": 1.51,
+   "bounds_units": [
+    [
+     -150.2,
+     0.5,
+     -22.5
+    ],
+    [
+     151.0,
+     87.5,
+     26.8
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1012,
+     "nodes": [
+      {
+       "node": "sandbags.lod0.sandbags",
+       "material": "sandbags",
+       "triangles": 1012
+      }
+     ]
+    },
+    {
+     "triangles": 454,
+     "nodes": [
+      {
+       "node": "sandbags.lod1.sandbags",
+       "material": "sandbags",
+       "triangles": 454
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "truck",
+   "kind": "truck",
+   "design": "truck",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 3.2,
+   "radius_m": 3.97,
+   "bounds_units": [
+    [
+     -370.0,
+     0.0,
+     -130.5
+    ],
+    [
+     397.0,
+     320.0,
+     130.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1748,
+     "nodes": [
+      {
+       "node": "truck.lod0.truck",
+       "material": "truck",
+       "triangles": 1748
+      }
+     ]
+    },
+    {
+     "triangles": 786,
+     "nodes": [
+      {
+       "node": "truck.lod1.truck",
+       "material": "truck",
+       "triangles": 786
+      }
+     ]
+    },
+    {
+     "triangles": 436,
+     "nodes": [
+      {
+       "node": "truck.lod2.truck",
+       "material": "truck",
+       "triangles": 436
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "truck-wreck",
+   "kind": "truck",
+   "design": "truck",
+   "wreck": true,
+   "wreck_of": "truck",
+   "tinted": false,
+   "height_m": 2.201,
+   "radius_m": 3.978,
+   "bounds_units": [
+    [
+     -372.0,
+     -3.0,
+     -138.1
+    ],
+    [
+     397.8,
+     220.1,
+     133.2
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1738,
+     "nodes": [
+      {
+       "node": "truck-wreck.lod0.truck",
+       "material": "truck",
+       "triangles": 1738
+      }
+     ]
+    },
+    {
+     "triangles": 780,
+     "nodes": [
+      {
+       "node": "truck-wreck.lod1.truck",
+       "material": "truck",
+       "triangles": 780
+      }
+     ]
+    },
+    {
+     "triangles": 432,
+     "nodes": [
+      {
+       "node": "truck-wreck.lod2.truck",
+       "material": "truck",
+       "triangles": 432
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tent",
+   "kind": "tent",
+   "design": "tent",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.689,
+   "radius_m": 2.617,
+   "bounds_units": [
+    [
+     -261.7,
+     0.0,
+     -232.0
+    ],
+    [
+     261.7,
+     268.9,
+     232.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 228,
+     "nodes": [
+      {
+       "node": "tent.lod0.tent",
+       "material": "tent",
+       "triangles": 228
+      }
+     ]
+    },
+    {
+     "triangles": 102,
+     "nodes": [
+      {
+       "node": "tent.lod1.tent",
+       "material": "tent",
+       "triangles": 102
+      }
+     ]
+    },
+    {
+     "triangles": 56,
+     "nodes": [
+      {
+       "node": "tent.lod2.tent",
+       "material": "tent",
+       "triangles": 56
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "tent-wreck",
+   "kind": "tent",
+   "design": "tent",
+   "wreck": true,
+   "wreck_of": "tent",
+   "tinted": false,
+   "height_m": 1.103,
+   "radius_m": 2.618,
+   "bounds_units": [
+    [
+     -261.8,
+     -6.5,
+     -251.6
+    ],
+    [
+     261.7,
+     110.3,
+     251.6
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 228,
+     "nodes": [
+      {
+       "node": "tent-wreck.lod0.tent",
+       "material": "tent",
+       "triangles": 228
+      }
+     ]
+    },
+    {
+     "triangles": 100,
+     "nodes": [
+      {
+       "node": "tent-wreck.lod1.tent",
+       "material": "tent",
+       "triangles": 100
+      }
+     ]
+    },
+    {
+     "triangles": 56,
+     "nodes": [
+      {
+       "node": "tent-wreck.lod2.tent",
+       "material": "tent",
+       "triangles": 56
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fountain",
+   "kind": "fountain",
+   "design": "fountain",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.6,
+   "radius_m": 3.1,
+   "bounds_units": [
+    [
+     -310.0,
+     0.0,
+     -310.0
+    ],
+    [
+     310.0,
+     260.0,
+     310.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 228,
+     "nodes": [
+      {
+       "node": "fountain.lod0.fountain",
+       "material": "fountain",
+       "triangles": 228
+      }
+     ]
+    },
+    {
+     "triangles": 102,
+     "nodes": [
+      {
+       "node": "fountain.lod1.fountain",
+       "material": "fountain",
+       "triangles": 102
+      }
+     ]
+    },
+    {
+     "triangles": 56,
+     "nodes": [
+      {
+       "node": "fountain.lod2.fountain",
+       "material": "fountain",
+       "triangles": 56
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "5f87595e70b10b1f4947d3473a9aca1a77660ae9eea43041e9a3acbc28e965ba",
+  "names": ["RUBBLE"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "dark rubble: broken concrete and stone blocks with grit and soot, on structures and wrecks",
+  "seed": 2221,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#333024",
+  "spread": 28.1,
+  "relief": 0.005,
+  "occlusion": {"radius": 0.003, "strength": 4.0, "tint": 0.6},
+  "base": {
+    "pattern": {"fbm": {"scale": 6, "octaves": 6, "warp": 0.03}},
+    "colours": ["#0c0b06", "#111009", "#2d291b"],
+    "height": 0.3,
+    "roughness": 0.93
+  },
+  "layers": [
+    {"name": "chips", "mode": "stack", "pattern": {"pebbles": {"grid": 90, "per_cell": 3, "coverage": 0.8, "radius": [0.3, 0.6], "aspect": [0.45, 0.9], "roughness": 0.3}}, "colours": ["#0f0e08", "#2d291b", "#5e5849"], "height": 0.6, "roughness": 0.85},
+    {"name": "debris", "mode": "stack", "pattern": {"pebbles": {"grid": 30, "per_cell": 2, "coverage": 0.75, "radius": [0.3, 0.6], "aspect": [0.45, 0.9], "roughness": 0.3}}, "colours": ["#111009", "#2d291b", "#767062"], "height": 1.2, "roughness": 0.8},
+    {"name": "blocks", "mode": "stack", "pattern": {"pebbles": {"grid": 10, "per_cell": 1, "coverage": 0.35, "radius": [0.25, 0.45], "aspect": [0.4, 0.8], "roughness": 0.25}}, "colours": ["#242116", "#464032"], "height": 2.0, "roughness": 0.8},
+    {"name": "soot", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 5, "warp": 0.05}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 4}}, "from": 0.55, "to": 0.7}, "colours": ["#0a0a05"], "opacity": 0.35}
+  ]
+}

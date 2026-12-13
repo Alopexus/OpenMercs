@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "key": "5369699a162343490bd481381a06c49dff060fc9ac551cdd84a84b563b501f39",
+  "names": ["FLOOR3"],
+  "family": "facade",
+  "kind": "",
+  "material": "white enamelled wall panels with a light fitting and a run of conduit (7.7 by 6.1 m a repeat)",
+  "seed": 2140,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#d0d0d0",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 9, "octaves": 6, "warp": 0.02, "contrast": 1.2}},
+    "colours": ["#cdccca", "#d7d7d9", "#dddddf"],
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "render", "mode": "blend", "pattern": {"fbm": {"scale": 257, "octaves": 3, "contrast": 1.8}}, "colours": ["#c2c2c3", "#e8e8ea"], "opacity": 0.4, "height": 0.12, "regions": ["wall"]},
+    {"name": "patches", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 4, "warp": 0.03, "contrast": 2.0}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.5, "to": 0.65}, "colours": ["#e6e6e8"], "opacity": 0.25, "height": 0.05, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [64, 3], "octaves": 4, "contrast": 2.2}}, "colours": ["#acacab"], "opacity": 0.25, "roughness": 0.9, "regions": ["wall", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 3, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 2, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#908f8d"], "opacity": 0.175, "regions": ["wall", "groove"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 257, "octaves": 3, "contrast": 1.6}}, "colours": ["#b3b3b3", "#e8e8e8"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]},
+    {"name": "metal brushing", "mode": "blend", "pattern": {"streaks": {"scale": [770, 12], "octaves": 3, "contrast": 1.5}}, "colours": ["#bebebe", "#e8e8e8"], "opacity": 0.4, "regions": ["metal"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#aaaca8", "#c2c1bc", "#d3d3d3", "#dadbdd"], "height": 0.0, "shade": 0.3},
+      {"name": "groove", "keys": [], "paint": "#c0bdb7", "height": -0.25, "shade": 0.2, "areas": [[25, 0, 26, 64], [0, 31, 64, 32]]},
+      {"name": "pane", "keys": [], "paint": "#d1d5d6", "height": -0.45, "roughness": 0.15, "shade": 0.4, "areas": [[21, 25, 31, 38]]},
+      {"name": "metal", "keys": [], "paint": "#b1b2b0", "height": 0.1, "roughness": 0.45, "metal": 0.6, "shade": 0.3, "areas": [[50, 0, 52, 64], [54, 0, 56, 64], [57, 0, 59, 64], [60, 0, 63, 64]]}
+    ]
+  }
+}

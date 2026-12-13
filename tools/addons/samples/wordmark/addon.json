@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "studio.example.wordmark",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "visual"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "title.tint",
+      "path": "ice.json",
+      "sha256": "902cc8ea04f8abba815e5dfc9ea87d590994912f36f85cb79415ca675fc393b8"
+    }
+  ]
+}

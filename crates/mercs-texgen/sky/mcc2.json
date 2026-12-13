@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "mcc2",
+  "scenes": [
+    "mcc2scn1"
+  ],
+  "key": "e4ceb2720d04fcbda3c4b72b74c5f0d875a670c2434ec4e09fe3d33ef71fe670",
+  "material": "ring: dark crags with sunlit tops, night navy haze; cloud: soft grey cloud layer; moon: blue-green planet and small reddish moon; stars over a night fill",
+  "seed": 60511,
+  "look": {
+    "stars": 0.7
+  }
+}

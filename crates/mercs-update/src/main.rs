@@ -1,0 +1,1062 @@
+//! Versioned desktop installs. Switch a small pointer, never overwrite a running image.
+//! A package is an ordered stream split into individually verified release assets.
+use ring::signature::{ED25519, UnparsedPublicKey};
+use semver::Version;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    env,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode},
+    time::{SystemTime, UNIX_EPOCH},
+};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+fn require(ok: bool, msg: &str) -> Result<()> {
+    if ok { Ok(()) } else { Err(msg.into()) }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    schema: u32,
+    channel: String,
+    version: String,
+    revision: String,
+    build: String,
+    target: String,
+    minimum_launcher: String,
+    rules: u16,
+    protocol: u16,
+    master: u16,
+    sdk: u16,
+    content: String,
+    sequence: u64,
+    key_id: String,
+    rollback: String,
+    files: Vec<Entry>,
+    parts: Vec<Part>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    path: String,
+    size: u64,
+    sha256: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    name: String,
+    size: u64,
+    sha256: String,
+}
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(deny_unknown_fields)]
+struct State {
+    active: String,
+    previous: Option<String>,
+    high: u64,
+    pending: bool,
+}
+fn target() -> Result<&'static str> {
+    match (env::consts::OS, env::consts::ARCH) {
+        ("windows", "x86_64") => Ok("windows-x64"),
+        ("macos", "aarch64") => Ok("macos-arm64"),
+        ("linux", "x86_64") => Ok("linux-x64"),
+        _ => Err("unsupported target".into()),
+    }
+}
+fn channel() -> &'static str {
+    option_env!("OPENMERCS_CHANNEL").unwrap_or("local")
+}
+
+// Build-time only. An offline rehearsal never looks up the public feed.
+fn repository() -> &'static str {
+    option_env!("OPENMERCS_REPOSITORY").unwrap_or("Alopexus/OpenMercs")
+}
+
+const TRUSTED_KEYS: &str = match option_env!("OPENMERCS_UPDATE_KEYS") {
+    Some(keys) => keys,
+    None => "",
+};
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn valid_hex(s: &str, len: usize) -> bool {
+    s.len() == len
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+fn safe_path(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() < 240
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || " ._-+(),@/'".contains(c))
+        && s.split('/').all(|p| {
+            let stem = p
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_uppercase();
+            !p.is_empty()
+                && !p.ends_with([' ', '.'])
+                && !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                && !(stem.len() == 4
+                    && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                    && stem.as_bytes()[3].is_ascii_digit())
+        })
+}
+fn clean(p: &Path) -> Result<()> {
+    let m = fs::symlink_metadata(p)?;
+    require(!m.is_symlink(), "link in install")?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        require(m.file_attributes() & 1024 == 0, "reparse point in install")?;
+    }
+    Ok(())
+}
+fn checked(root: &Path, s: &str) -> Result<PathBuf> {
+    require(safe_path(s), "unsafe file name")?;
+    let mut p = root.to_owned();
+    for part in s.split('/') {
+        p.push(part);
+        clean(&p)?;
+    }
+    Ok(p)
+}
+fn verify_signature(data: &[u8], sig: &[u8], keys: &str) -> Result<Manifest> {
+    require(
+        data.len() <= 16 * 1024 * 1024 && sig.len() == 64,
+        "manifest size",
+    )?;
+    for key in keys.split(',').filter(|s| valid_hex(s, 64)) {
+        let bytes = (0..64)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&key[i..i + 2], 16))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if UnparsedPublicKey::new(&ED25519, &bytes)
+            .verify(data, sig)
+            .is_ok()
+        {
+            let m: Manifest = serde_json::from_slice(data)?;
+            require(m.key_id == hash(&bytes)[..16], "key identity")?;
+            return Ok(m);
+        }
+    }
+    Err("untrusted release signature or no configured key".into())
+}
+fn manifest(dir: &Path) -> Result<Manifest> {
+    let m = verify_signature(
+        &fs::read(checked(dir, "release.json")?)?,
+        &fs::read(checked(dir, "release.sig")?)?,
+        TRUSTED_KEYS,
+    )?;
+    require(
+        m.schema == 1
+            && m.channel == channel()
+            && m.target == target()?
+            && m.rollback == "previous-healthy",
+        "channel, format or platform mismatch",
+    )?;
+    require(
+        valid_hex(&m.revision, 40)
+            && m.build == m.revision[..10]
+            && m.rules > 0
+            && m.protocol > 0
+            && m.master == 1
+            && m.sdk == 1
+            && valid_hex(&m.content, 64),
+        "release identity",
+    )?;
+    require(
+        Version::parse(&m.minimum_launcher)? <= Version::parse(env!("CARGO_PKG_VERSION"))?,
+        "newer setup required",
+    )?;
+    let version = Version::parse(&m.version)?;
+    require(
+        version.build.is_empty()
+            && (version.pre.is_empty()
+                || version
+                    .pre
+                    .as_str()
+                    .strip_prefix("rc.")
+                    .is_some_and(|n| n.parse::<u32>().is_ok())),
+        "bad release version",
+    )?;
+    let mut names = BTreeSet::new();
+    let mut total = 0u64;
+    for f in &m.files {
+        require(
+            safe_path(&f.path) && names.insert(f.path.to_lowercase()) && valid_hex(&f.sha256, 64),
+            "unsafe, duplicate or invalid entry",
+        )?;
+        total = total.checked_add(f.size).ok_or("overflow")?;
+    }
+    for name in ["client", "server", "bot", "launcher", "update"] {
+        require(
+            names.contains(&format!("mercs-{name}{}", env::consts::EXE_SUFFIX)),
+            "incomplete release",
+        )?;
+    }
+    require(
+        names.contains("version.txt") && total <= 64 << 30 && m.parts.len() <= 1024,
+        "release bounds",
+    )?;
+    for (i, p) in m.parts.iter().enumerate() {
+        require(
+            p.name == format!("{}-{i:04}.pack", m.target)
+                && p.size > 0
+                && p.size < 2 << 30
+                && valid_hex(&p.sha256, 64),
+            "invalid part",
+        )?;
+        total = total.checked_sub(p.size).ok_or("unexpected bytes")?;
+    }
+    require(total == 0, "incomplete parts")?;
+    Ok(m)
+}
+fn transfer(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    n: u64,
+    expected: &str,
+    whole: &mut Sha256,
+) -> Result<()> {
+    let mut left = n;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 65536];
+    while left > 0 {
+        let take = left.min(buf.len() as u64) as usize;
+        reader.read_exact(&mut buf[..take])?;
+        h.update(&buf[..take]);
+        whole.update(&buf[..take]);
+        writer.write_all(&buf[..take])?;
+        left -= take as u64;
+    }
+    require(
+        format!("{:x}", h.finalize()) == expected,
+        "file digest mismatch",
+    )
+}
+fn verify_file(dir: &Path, e: &Entry, whole: &mut Sha256) -> Result<()> {
+    let mut f = File::open(checked(dir, &e.path)?)?;
+    require(f.metadata()?.len() == e.size, "installed size changed")?;
+    transfer(&mut f, &mut io::sink(), e.size, &e.sha256, whole)
+}
+fn verify(dir: &Path, m: &Manifest) -> Result<()> {
+    let mut whole = Sha256::new();
+    for e in &m.files {
+        verify_file(dir, e, &mut whole).map_err(|error| {
+            format!(
+                "Cannot verify {}. Run Repair from the original setup folder. ({error})",
+                e.path
+            )
+        })?;
+    }
+    require(
+        format!("{:x}", whole.finalize()) == m.content
+            && fs::read_to_string(dir.join("version.txt"))? == m.version,
+        "installed content identity",
+    )
+}
+fn network(file: &Path, url: &str, max: u64) -> Result<()> {
+    let local = channel() == "local" && url.starts_with("http://127.0.0.1:");
+    require(local || url.starts_with("https://"), "HTTPS required")?;
+    let curl = if cfg!(windows) {
+        PathBuf::from(env::var_os("SystemRoot").ok_or("SystemRoot")?).join("System32/curl.exe")
+    } else {
+        PathBuf::from("/usr/bin/curl")
+    };
+    let mut cmd = Command::new(curl);
+    cmd.args([
+        "-q",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--connect-timeout",
+        "5",
+        "--max-time",
+        "300",
+        "--max-filesize",
+        &max.to_string(),
+        "--proto",
+        if local { "=http" } else { "=https" },
+    ]);
+    if !local {
+        cmd.args(["--location", "--max-redirs", "4", "--proto-redir", "=https"]);
+    } else {
+        cmd.args(["--noproxy", "*"]);
+    }
+    require(
+        cmd.arg("--output")
+            .arg(file)
+            .arg("--url")
+            .arg(url)
+            .status()?
+            .success()
+            && fs::metadata(file)?.len() <= max,
+        "download failed or oversized",
+    )
+}
+enum Feed {
+    Folder(PathBuf),
+    Assets(serde_json::Value),
+}
+impl Feed {
+    fn discover(dir: &Path) -> Result<Self> {
+        let endpoint = if channel() == "local" {
+            let url =
+                env::var("OPENMERCS_FIXTURE").map_err(|_| "offline, no local release fixture")?;
+            require(
+                url.strip_prefix("http://127.0.0.1:")
+                    .is_some_and(|p| p.parse::<u16>().is_ok()),
+                "fixture must use loopback",
+            )?;
+            format!("{url}/repos/local/openmercs/releases/latest")
+        } else {
+            let repo = repository();
+            require(
+                repo.split('/').count() == 2
+                    && repo.split('/').all(|s| {
+                        !s.is_empty()
+                            && s.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                    }),
+                "repository",
+            )?;
+            match channel() {
+                "stable" => format!("https://api.github.com/repos/{repo}/releases/latest"),
+                "preview" => format!("https://api.github.com/repos/{repo}/releases?per_page=30"),
+                _ => return Err("unconfigured channel".into()),
+            }
+        };
+        let path = dir.join("discovery.json");
+        network(&path, &endpoint, 2 << 20)?;
+        let json: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
+        let json = if channel() == "preview" {
+            json.as_array()
+                .ok_or("expected releases")?
+                .iter()
+                .filter(|r| r["draft"] == false && r["prerelease"] == true)
+                .filter_map(|r| {
+                    let v = Version::parse(r["tag_name"].as_str()?.strip_prefix('v')?).ok()?;
+                    v.pre.as_str().starts_with("rc.").then_some((v, r))
+                })
+                .max_by(|a, b| a.0.cmp(&b.0))
+                .map(|(_, r)| r.clone())
+                .ok_or("no published candidate")?
+        } else {
+            json
+        };
+        require(
+            json["draft"] == false && json["assets"].is_array(),
+            "release is unavailable",
+        )?;
+        Ok(Self::Assets(json))
+    }
+    fn get(&self, name: &str, to: &Path, max: u64) -> Result<()> {
+        require(safe_path(name) && !name.contains('/'), "bad asset")?;
+        match self {
+            Self::Folder(root) => {
+                let file = checked(root, name)?;
+                require(fs::metadata(&file)?.len() <= max, "oversized asset")?;
+                fs::copy(file, to)?;
+            }
+            Self::Assets(j) => {
+                let mut found = j["assets"]
+                    .as_array()
+                    .ok_or("assets")?
+                    .iter()
+                    .filter(|a| a["name"] == name);
+                let url = found
+                    .next()
+                    .and_then(|a| a["browser_download_url"].as_str())
+                    .ok_or("missing release asset")?;
+                require(found.next().is_none(), "duplicate asset")?;
+                if channel() == "local" {
+                    require(
+                        url.starts_with(&(env::var("OPENMERCS_FIXTURE")? + "/")),
+                        "fixture escaped loopback",
+                    )?;
+                }
+                network(to, url, max)?;
+            }
+        }
+        Ok(())
+    }
+    fn fetch(&self, dir: &Path) -> Result<Manifest> {
+        self.get(
+            &format!("{}.json", target()?),
+            &dir.join("release.json"),
+            16 << 20,
+        )?;
+        self.get(&format!("{}.sig", target()?), &dir.join("release.sig"), 64)?;
+        let m = manifest(dir)?;
+        if let Self::Assets(json) = self {
+            require(
+                json["tag_name"] == format!("v{}", m.version),
+                "release tag mismatch",
+            )?;
+        }
+        Ok(m)
+    }
+}
+fn expand(feed: &Feed, dir: &Path, m: &Manifest) -> Result<()> {
+    let mut index = 0;
+    let mut offset = 0;
+    let mut whole = Sha256::new();
+    let mut input = None;
+    for (i, p) in m.parts.iter().enumerate() {
+        let file = dir.join(format!(".part-{i}"));
+        feed.get(&p.name, &file, p.size)?;
+        let mut src = File::open(&file)?;
+        require(src.metadata()?.len() == p.size, "part length")?;
+        transfer(
+            &mut src,
+            &mut io::sink(),
+            p.size,
+            &p.sha256,
+            &mut Sha256::new(),
+        )?;
+        drop(src);
+        let mut src = File::open(&file)?;
+        let mut left = p.size;
+        while index < m.files.len() && (left > 0 || m.files[index].size == 0) {
+            let e = &m.files[index];
+            let path = dir.join(&e.path);
+            if input.is_none() {
+                fs::create_dir_all(path.parent().ok_or("bad path")?)?;
+                input = Some(File::create_new(&path)?);
+            }
+            let n = (e.size - offset).min(left);
+            require(
+                io::copy(
+                    &mut Read::by_ref(&mut src).take(n),
+                    input.as_mut().ok_or("output")?,
+                )? == n,
+                "short part",
+            )?;
+            offset += n;
+            left -= n;
+            if offset == e.size {
+                input.take().ok_or("output")?.sync_all()?;
+                let mut f = File::open(&path)?;
+                transfer(&mut f, &mut io::sink(), e.size, &e.sha256, &mut whole)?;
+                #[cfg(unix)]
+                if e.path.starts_with("mercs-") && !e.path.contains('/') {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+                }
+                index += 1;
+                offset = 0;
+            }
+        }
+        drop(src);
+        fs::remove_file(file)?;
+    }
+    require(
+        index == m.files.len()
+            && format!("{:x}", whole.finalize()) == m.content
+            && fs::read_to_string(dir.join("version.txt"))? == m.version,
+        "assembled content mismatch",
+    )
+}
+fn unique() -> Result<String> {
+    Ok(format!(
+        "slot-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    ))
+}
+fn save(root: &Path, state: &State) -> Result<()> {
+    let tmp = root.join(unique()?);
+    let mut f = File::create_new(&tmp)?;
+    f.write_all(&serde_json::to_vec(state)?)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(tmp, root.join("current.json"))?;
+    Ok(())
+}
+fn slot(root: &Path, name: &str) -> Result<PathBuf> {
+    let dir = owned_path(root, name)?;
+    require(dir.is_dir(), "missing installation slot")?;
+    Ok(dir)
+}
+fn newer(new: &Manifest, old: &Manifest, high: u64) -> Result<bool> {
+    if new.sequence == old.sequence && new.content == old.content && new.revision == old.revision {
+        return Ok(false);
+    }
+    require(
+        new.sequence > high && Version::parse(&new.version)? > Version::parse(&old.version)?,
+        "replayed or downgraded release",
+    )?;
+    Ok(true)
+}
+fn program(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("mercs-{name}{}", env::consts::EXE_SUFFIX))
+}
+// The live state is a tiny replaceable pointer. Retain the four-field format
+// so an rc.0 bootstrap can still start or roll back a later installation.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Journal {
+    #[serde(default)]
+    owned: BTreeSet<String>,
+    staged: Option<(String, String, String)>, // base, slot, signed manifest hash
+    attempted: Option<String>,
+    repair_source: Option<PathBuf>,
+    #[serde(default)]
+    removing: bool,
+}
+const JOURNAL: &str = "install-inventory.json";
+const REMOVED: &str = ".openmercs-removed";
+const MARK: &[u8] = b"OpenMercs review 1";
+fn write_record(root: &Path, name: &str, data: &impl Serialize) -> Result<()> {
+    let tmp = root.join(unique()?);
+    let mut f = File::create_new(&tmp)?;
+    f.write_all(&serde_json::to_vec(data)?)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(tmp, root.join(name))?;
+    Ok(())
+}
+fn read_record<T: serde::de::DeserializeOwned>(root: &Path, name: &str) -> Result<T> {
+    Ok(serde_json::from_slice(&fs::read(checked(root, name)?)?)?)
+}
+fn lease(dir: &Path, name: &str, writer: bool) -> Result<File> {
+    let path = dir.join(name);
+    let mut options = OpenOptions::new();
+    options.write(true);
+    if writer {
+        options.create_new(true);
+    } else {
+        if path.try_exists()? {
+            clean(&path)?;
+        }
+        options.create(true).truncate(false);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0);
+        // Only a brand-new file created by this process is ever
+        // delete-on-close. A pre-existing lock or symlink fails closed.
+        if writer {
+            options.custom_flags(0x04000000).access_mode(0x40010000);
+        }
+    }
+    let file = options.open(&path).map_err(|e| {
+        format!("Close the game, launcher and server before retrying ({name}: {e})")
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" {
+            fn flock(fd: i32, operation: i32) -> i32;
+        }
+        // SAFETY: valid descriptor and non-blocking exclusive advisory lock.
+        require(
+            unsafe { flock(file.as_raw_fd(), 6) } == 0,
+            "installation is busy",
+        )?;
+    }
+    Ok(file)
+}
+fn exclusive(dir: &Path, launcher: bool) -> Result<Vec<File>> {
+    let mut held = vec![
+        lease(dir, "game.lock", false)?,
+        lease(dir, "host.lock", false)?,
+    ];
+    if launcher {
+        held.push(lease(dir, "launcher.lock", false)?);
+    }
+    Ok(held)
+}
+fn remove_if_present(p: &Path) -> Result<()> {
+    match fs::remove_file(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => Ok(other?),
+    }
+}
+fn manifest_id(dir: &Path) -> Result<String> {
+    Ok(hash(&fs::read(checked(dir, "release.json")?)?))
+}
+fn owned_path(root: &Path, name: &str) -> Result<PathBuf> {
+    let mut segments = name.split('-');
+    require(
+        segments.next() == Some("slot")
+            && segments
+                .next()
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some()
+            && segments
+                .next()
+                .and_then(|n| n.parse::<u128>().ok())
+                .is_some()
+            && segments.next().is_none(),
+        "invalid slot name",
+    )?;
+    let dir = root.join(name);
+    if dir.try_exists()? {
+        clean(&dir)?;
+    }
+    Ok(dir)
+}
+// Only a verified release manifest authorizes removal. Unlisted or changed
+// player files are left alone, including on a retry after interruption.
+fn retire(root: &Path, name: &str) -> Result<()> {
+    let dir = owned_path(root, name)?;
+    if !dir.try_exists()? {
+        return Ok(());
+    }
+    let held = exclusive(&dir, true)?;
+    if dir.join("release.json").is_file() && dir.join("release.sig").is_file() {
+        let m = manifest(&dir)?;
+        let mut parents = BTreeSet::new();
+        for file in &m.files {
+            let path = dir.join(&file.path);
+            if path.try_exists()? {
+                let path = checked(&dir, &file.path)?;
+                let mut f = File::open(&path)?;
+                if f.metadata()?.len() == file.size
+                    && transfer(
+                        &mut f,
+                        &mut io::sink(),
+                        file.size,
+                        &file.sha256,
+                        &mut Sha256::new(),
+                    )
+                    .is_ok()
+                {
+                    drop(f);
+                    fs::remove_file(path)?;
+                } else {
+                    println!("Preserved modified file {}", file.path);
+                }
+            }
+            let mut parent = path.parent();
+            while let Some(p) = parent.filter(|p| *p != dir) {
+                parents.insert(p.to_path_buf());
+                parent = p.parent();
+            }
+        }
+        for parent in parents.iter().rev() {
+            if parent.try_exists()? {
+                let rel = parent
+                    .strip_prefix(&dir)?
+                    .to_str()
+                    .ok_or("invalid folder")?
+                    .replace('\\', "/");
+                let _ = fs::remove_dir(checked(&dir, &rel)?);
+            }
+        }
+        fs::remove_file(dir.join("release.json"))?;
+    }
+    remove_if_present(&dir.join("release.sig"))?;
+    remove_if_present(&dir.join("discovery.json"))?;
+    drop(held);
+    for lock in ["game.lock", "host.lock", "launcher.lock"] {
+        let p = dir.join(lock);
+        if p.metadata().is_ok_and(|m| m.len() == 0) {
+            remove_if_present(&p)?;
+        }
+    }
+    let _ = fs::remove_dir(dir);
+    Ok(())
+}
+struct Pending(PathBuf, bool);
+impl Pending {
+    fn create(root: &Path) -> Result<Self> {
+        let p = root.join(unique()?);
+        fs::create_dir(&p)?;
+        Ok(Self(p, true))
+    }
+}
+impl Drop for Pending {
+    fn drop(&mut self) {
+        // This unique, never-published staging directory was created by us.
+        if self.1 && clean(&self.0).is_ok() {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
+fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    let root = parent.join(
+        dest.file_name()
+            .ok_or("choose a new installation directory")?,
+    );
+    let mut work = Pending::create(&parent)?;
+    let feed = Feed::Folder(source.canonicalize()?);
+    let dir = Pending::create(&work.0)?;
+    let m = feed.fetch(&dir.0)?;
+    expand(&feed, &dir.0, &m)?;
+    let name = dir
+        .0
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("slot")?
+        .to_owned();
+    let mut journal = Journal::default();
+    journal.owned.insert(name.clone());
+    if let Feed::Folder(src) = feed {
+        journal.repair_source = Some(src);
+    }
+    let state = State {
+        active: name.clone(),
+        high: m.sequence,
+        ..State::default()
+    };
+    let mut dir = dir;
+    if root.try_exists()? {
+        clean(&root)?;
+        require(
+            fs::read(checked(&root, REMOVED)?)? == MARK && !root.join("current.json").exists(),
+            "choose a new destination",
+        )?;
+        let _writer = lease(&root, "writer.lock", true)?;
+        #[cfg(not(windows))]
+        let _cleanup = Cleanup(root.join("writer.lock"));
+        let helper = program(&root, "update");
+        if helper.try_exists()? {
+            clean(&helper)?;
+            require(
+                fs::read(&helper)? == fs::read(program(&dir.0, "update"))?,
+                "old setup differs; choose a new folder",
+            )?;
+        } else {
+            fs::copy(program(&dir.0, "update"), helper)?;
+        }
+        fs::rename(&dir.0, root.join(&name))?;
+        dir.1 = false;
+        write_record(&root, JOURNAL, &journal)?;
+        save(&root, &state)?;
+        remove_if_present(&root.join(REMOVED))?;
+    } else {
+        fs::copy(program(&dir.0, "update"), program(&work.0, "update"))?;
+        write_record(&work.0, JOURNAL, &journal)?;
+        save(&work.0, &state)?;
+        fs::rename(&work.0, &root)?;
+        dir.1 = false;
+        work.1 = false;
+    }
+    println!("Installed {} to {}", m.version, root.display());
+    Ok(0)
+}
+fn restore(root: &Path, state: &mut State) -> Result<()> {
+    let prev = state.previous.take().ok_or("no previous installation")?;
+    let dir = slot(root, &prev)?;
+    verify(&dir, &manifest(&dir)?)?;
+    state.active = prev;
+    state.pending = false;
+    save(root, state)?;
+    println!("Restored previous installation");
+    Ok(())
+}
+fn run() -> Result<u8> {
+    let mut args = env::args_os().skip(1);
+    let action=args.next().ok_or("install SOURCE DEST | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove")?;
+    let op = action.to_str().ok_or("command")?;
+    if op == "--release-info" {
+        // Only public key IDs are reported, never keys or credentials.
+        let key_ids: Vec<_> = TRUSTED_KEYS
+            .split(',')
+            .filter(|s| valid_hex(s, 64))
+            .map(|s| {
+                let bytes: Vec<_> = (0..64)
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                    .collect();
+                hash(&bytes)[..16].to_owned()
+            })
+            .collect();
+        let feed = (channel() != "local").then(repository);
+        println!(
+            "{}",
+            serde_json::json!({
+                "build": option_env!("MERCS_BUILD_ID").unwrap_or("nogit"),
+                "version": env!("CARGO_PKG_VERSION"),
+                "channel": channel(), "repository": feed, "key_ids":key_ids,
+            })
+        );
+        return Ok(0);
+    }
+    if op == "--build-id" {
+        println!(
+            "mercs-update build {}",
+            option_env!("MERCS_BUILD_ID").unwrap_or("nogit")
+        );
+        return Ok(0);
+    }
+    if op == "install" {
+        return install(
+            args.next().ok_or("missing source")?.into(),
+            args.next().ok_or("missing destination")?.into(),
+        );
+    }
+    let exe = env::current_exe()?;
+    let home = exe.parent().ok_or("missing folder")?;
+    let root = if home.join("current.json").is_file() {
+        home
+    } else {
+        home.parent().ok_or("installation")?
+    };
+    clean(root)?;
+    let initial: State = read_record(root, "current.json")?;
+    let location = owned_path(root, &initial.active)?;
+    require(
+        (home == root || home == location) && program(root, "update").is_file(),
+        "run from the active installation",
+    )?;
+    let writer = lease(root, "writer.lock", true)?;
+    #[cfg(not(windows))]
+    let cleanup = Cleanup(root.join("writer.lock"));
+    let mut state: State = read_record(root, "current.json")?;
+    require(
+        state.active == initial.active,
+        "active installation changed",
+    )?;
+    let mut journal: Journal = if root.join(JOURNAL).try_exists()? {
+        read_record(root, JOURNAL)?
+    } else {
+        Journal::default()
+    };
+    journal.owned.insert(state.active.clone());
+    journal.owned.extend(state.previous.iter().cloned());
+    if op == "remove" {
+        require(home == root, "run remove from the installed bootstrap")?;
+        // Preflight all leases before the first removal. Record the plan
+        // first so an interrupted operation can be repeated idempotently.
+        for name in &journal.owned {
+            let p = owned_path(root, name)?;
+            if p.try_exists()? {
+                drop(exclusive(&p, true)?);
+            }
+        }
+        journal.removing = true;
+        write_record(root, JOURNAL, &journal)?;
+        for name in &journal.owned {
+            retire(root, name)?;
+        }
+        let marker = root.join(REMOVED);
+        if !marker.try_exists()? {
+            File::create_new(&marker)?.write_all(MARK)?;
+        }
+        require(fs::read(checked(root, REMOVED)?)? == MARK, "unknown marker")?;
+        remove_if_present(&root.join(JOURNAL))?;
+        fs::remove_file(root.join("current.json"))?;
+        println!("Removed verified program files. User changes, setup and bootstrap retained.");
+        return Ok(0);
+    }
+    require(
+        !journal.removing,
+        "repeat remove to finish interrupted removal",
+    )?;
+    let mut active = slot(root, &state.active)?;
+    let _leases = if matches!(op, "apply" | "repair" | "rollback") {
+        exclusive(&active, false)?
+    } else {
+        vec![]
+    };
+    if op == "rollback" {
+        restore(root, &mut state)?;
+        return Ok(0);
+    }
+    if op == "start" {
+        if state.pending
+            && state.previous.is_some()
+            && (journal.attempted.as_ref() == Some(&state.active)
+                || manifest(&active).and_then(|m| verify(&active, &m)).is_err())
+        {
+            let _owned = exclusive(&active, true)?;
+            restore(root, &mut state)?;
+            active = slot(root, &state.active)?;
+        }
+        verify(&active, &manifest(&active)?)?;
+        if state.pending {
+            journal.attempted = Some(state.active.clone());
+            write_record(root, JOURNAL, &journal)?;
+        }
+        drop(writer);
+        #[cfg(not(windows))]
+        drop(cleanup);
+        let status = Command::new(program(&active, "launcher"))
+            .args(args)
+            .current_dir(active)
+            .status()?;
+        return Ok(if status.success() { 0 } else { 1 });
+    }
+    let current = manifest(&active)?;
+    if op == "verify" {
+        verify(&active, &current)?;
+        println!("Verified {}", current.version);
+        return Ok(0);
+    }
+    if op == "health" {
+        require(home == active, "health must come from active installation")?;
+        if state.pending {
+            verify(&active, &current)?;
+            state.pending = false;
+            save(root, &state)?;
+        }
+        return Ok(0);
+    }
+    if op == "apply" {
+        let approved = args.next().ok_or("missing approved manifest digest")?;
+        let (base, name, digest) = journal.staged.take().ok_or("no verified update")?;
+        require(
+            base == state.active && approved == digest.as_str() && !state.pending,
+            "approval expired; check again",
+        )?;
+        let dir = slot(root, &name)?;
+        require(manifest_id(&dir)? == digest, "approved release changed")?;
+        let m = manifest(&dir)?;
+        require(newer(&m, &current, state.high)?, "update is stale")?;
+        verify(&dir, &m)?;
+        state.previous = Some(state.active.clone());
+        state.active = name;
+        state.high = m.sequence;
+        state.pending = true;
+        journal.attempted = None;
+        write_record(root, JOURNAL, &journal)?;
+        save(root, &state)?;
+        println!("Installed {}", m.version);
+        return Ok(0);
+    }
+    require(matches!(op, "check" | "repair"), "unknown action")?;
+    let offline = channel() == "local" && env::var_os("OPENMERCS_FIXTURE").is_none();
+    if op == "check" && offline {
+        if let Some((base, name, digest)) = &journal.staged
+            && base == &state.active
+        {
+            let dir = slot(root, name)?;
+            require(manifest_id(&dir)? == *digest, "staged release changed")?;
+            let m = manifest(&dir)?;
+            verify(&dir, &m)?;
+            return ready(&m, digest);
+        }
+        println!("Offline review build. Play remains available.");
+        return Ok(0);
+    }
+    let mut work = Pending::create(root)?;
+    let dir = &work.0;
+    let feed = match (op, args.next()) {
+        ("repair", Some(src)) => Feed::Folder(PathBuf::from(src).canonicalize()?),
+        ("repair", None) if offline => Feed::Folder(
+            journal
+                .repair_source
+                .clone()
+                .ok_or("supply a local package")?,
+        ),
+        _ => Feed::discover(dir)?,
+    };
+    let m = feed.fetch(dir)?;
+    if channel() == "stable" {
+        require(
+            Version::parse(&m.version)?.pre.is_empty(),
+            "prerelease on stable feed",
+        )?;
+    }
+    let digest = manifest_id(dir)?;
+    if op == "repair" {
+        require(
+            digest == manifest_id(&active)?,
+            "repair requires the original signed release",
+        )?;
+    } else {
+        if !newer(&m, &current, state.high)? {
+            println!("{} installed", m.version);
+            return Ok(0);
+        }
+        require(!state.pending, "restart or roll back before another update")?;
+        if let Some((base, name, hash)) = &journal.staged
+            && base == &state.active
+            && hash == &digest
+        {
+            let existing = slot(root, name)?;
+            if manifest_id(&existing).is_ok_and(|h| h == digest) && verify(&existing, &m).is_ok() {
+                return ready(&m, &digest);
+            }
+        }
+    }
+    expand(&feed, dir, &m)?;
+    let name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("slot")?
+        .to_owned();
+    journal.owned.insert(name.clone());
+    if op == "check" {
+        journal.staged = Some((state.active, name, digest.clone()));
+        write_record(root, JOURNAL, &journal)?;
+        work.1 = false;
+        return ready(&m, &digest);
+    }
+    if let Feed::Folder(src) = feed {
+        journal.repair_source = Some(src);
+    }
+    state.active = name;
+    state.pending = true;
+    journal.attempted = None;
+    journal.staged = None;
+    write_record(root, JOURNAL, &journal)?;
+    work.1 = false;
+    save(root, &state)?;
+    println!("Repaired {}", m.version);
+    Ok(0)
+}
+fn ready(m: &Manifest, digest: &str) -> Result<u8> {
+    let size = m.parts.iter().map(|p| p.size).sum::<u64>();
+    println!("READY {digest} {} {size}", m.version);
+    Ok(10)
+}
+
+#[cfg(not(windows))]
+struct Cleanup(PathBuf);
+#[cfg(not(windows))]
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => ExitCode::from(code),
+        Err(e) => {
+            if cfg!(windows)
+                && e.downcast_ref::<io::Error>()
+                    .is_some_and(|err| matches!(err.raw_os_error(), Some(225 | 226)))
+            {
+                eprintln!(
+                    "Windows security blocked a file. Check Protection History before retrying. Keep antivirus protection on."
+                );
+            } else {
+                eprintln!("OpenMercs setup: {e}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn refuses_unsafe_paths_and_unsigned_channels() {
+        for path in [
+            "../x", "/tmp", "C:/x", r"a\b", "nul.txt", "lpt1.a", "a:stream", "a//b", "data/..",
+            "x.",
+        ] {
+            assert!(!safe_path(path), "{path}");
+        }
+        assert!(safe_path("shell-environments/HQ/runtime/scene.json"));
+        assert!(verify_signature(b"{}", &[0; 64], &"00".repeat(32)).is_err());
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "sig1",
+  "scenes": [
+    "sig1scn1",
+    "sig2scn1",
+    "sig3scn1",
+    "sig4scn1"
+  ],
+  "key": "cdc2dceb7c69ca4ebeb6fa8ec4129d792448ff2aecccebe9c03469229d795c39",
+  "material": "ring: mountain horizon panorama (west); cloud: grey-blue cloud wisps; moon: planet with moons; sun: white star-flare sun",
+  "seed": 56731
+}

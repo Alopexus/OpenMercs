@@ -1,0 +1,47 @@
+{
+  "packages": [
+    {
+      "id": "studio.example.aurora",
+      "version": "1.0.0",
+      "digest": "c2aa8bcc2de4846df2504ec0af2d8fa4f8558e2fb15e5cb6d29a8e2f7a7cf12c"
+    },
+    {
+      "id": "studio.example.chirp",
+      "version": "1.0.0",
+      "digest": "c659399ca03838aaf39e1409bf12c0e72e3786c65da541d13e9969eca73c4003"
+    },
+    {
+      "id": "studio.example.endurance",
+      "version": "1.0.0",
+      "digest": "d528dc41ad4376d3cdf717085ef334c7a9a1e11cd448232a9db3c1842fa81c33"
+    },
+    {
+      "id": "studio.example.ridge",
+      "version": "1.0.0",
+      "digest": "52cb9006059a124fe770eb7c3a2c369cc3ad1ae1e63669a670a9e26904c58206"
+    }
+  ],
+  "winners": {
+    "mech.tint": "studio.example.aurora",
+    "world.tint": "studio.example.aurora",
+    "sound.reactor_cold_start_own": "studio.example.chirp",
+    "rules.durability": "studio.example.endurance",
+    "instant.scenario": "studio.example.ridge"
+  },
+  "rules": {
+    "schema": 1,
+    "description": "Custom endurance: double durability in Enhanced Instant Action",
+    "durability_percent": 200
+  },
+  "scenario": {
+    "schema": 1,
+    "title": "Ridge Relay",
+    "seed": 271828,
+    "mission": 3,
+    "difficulty": 2,
+    "enemy_count": 1,
+    "career_offer": true
+  },
+  "digest": "4961619b09fafb84aae1b30ab6248c6a705a8c12d58ccaae002c064dd8bb0437",
+  "summary": "studio.example.aurora@1.0.0,studio.example.chirp@1.0.0,studio.example.endurance@1.0.0,studio.example.ridge@1.0.0"
+}

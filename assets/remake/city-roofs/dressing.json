@@ -1,0 +1,1263 @@
+{
+ "format": "mercs-dressing-roofs/1",
+ "generator": "tools/blender_city/package_props.py --roofs",
+ "axes": "archive units (one unit a centimetre), y up; each prop's foot at the origin, its front along +x",
+ "model": "props.glb",
+ "drawn_only": "no colliders: nothing in the simulation reads a prop (ADR 0050)",
+ "attributes": {
+  "_SWAY": "0: a street prop is rigid"
+ },
+ "tint": "a tinted prop's paint is baked neutral; the game sets its colour per copy",
+ "materials": {
+  "ac-small": {
+   "albedo": "ac-small_albedo.png",
+   "normal": "ac-small_normal.png",
+   "orm": "ac-small_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "ac-large": {
+   "albedo": "ac-large_albedo.png",
+   "normal": "ac-large_normal.png",
+   "orm": "ac-large_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "vent": {
+   "albedo": "vent_albedo.png",
+   "normal": "vent_normal.png",
+   "orm": "vent_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "cowl": {
+   "albedo": "cowl_albedo.png",
+   "normal": "cowl_normal.png",
+   "orm": "cowl_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "water-tank": {
+   "albedo": "water-tank_albedo.png",
+   "normal": "water-tank_normal.png",
+   "orm": "water-tank_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "hut": {
+   "albedo": "hut_albedo.png",
+   "normal": "hut_normal.png",
+   "orm": "hut_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "skylight": {
+   "albedo": "skylight_albedo.png",
+   "normal": "skylight_normal.png",
+   "orm": "skylight_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "antenna": {
+   "albedo": "antenna_albedo.png",
+   "normal": "antenna_normal.png",
+   "orm": "antenna_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "dish": {
+   "albedo": "dish_albedo.png",
+   "normal": "dish_normal.png",
+   "orm": "dish_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "duct": {
+   "albedo": "duct_albedo.png",
+   "normal": "duct_normal.png",
+   "orm": "duct_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "solar": {
+   "albedo": "solar_albedo.png",
+   "normal": "solar_normal.png",
+   "orm": "solar_orm.png",
+   "size": [
+    256,
+    256
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "billboard": {
+   "albedo": "billboard_albedo.png",
+   "normal": "billboard_normal.png",
+   "orm": "billboard_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "big-dish": {
+   "albedo": "big-dish_albedo.png",
+   "normal": "big-dish_normal.png",
+   "orm": "big-dish_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "mast": {
+   "albedo": "mast_albedo.png",
+   "normal": "mast_normal.png",
+   "orm": "mast_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  }
+ },
+ "props": [
+  {
+   "name": "ac-small",
+   "kind": "ac-small",
+   "design": "ac-small",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.955,
+   "radius_m": 0.591,
+   "bounds_units": [
+    [
+     -45.5,
+     0.0,
+     -59.1
+    ],
+    [
+     45.0,
+     95.5,
+     59.1
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 644,
+     "nodes": [
+      {
+       "node": "ac-small.lod0.ac-small",
+       "material": "ac-small",
+       "triangles": 644
+      }
+     ]
+    },
+    {
+     "triangles": 288,
+     "nodes": [
+      {
+       "node": "ac-small.lod1.ac-small",
+       "material": "ac-small",
+       "triangles": 288
+      }
+     ]
+    },
+    {
+     "triangles": 160,
+     "nodes": [
+      {
+       "node": "ac-small.lod2.ac-small",
+       "material": "ac-small",
+       "triangles": 160
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ac-small-wreck",
+   "kind": "ac-small",
+   "design": "ac-small",
+   "wreck": true,
+   "wreck_of": "ac-small",
+   "tinted": false,
+   "height_m": 0.499,
+   "radius_m": 0.623,
+   "bounds_units": [
+    [
+     -45.6,
+     -1.4,
+     -62.3
+    ],
+    [
+     45.9,
+     49.9,
+     61.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 644,
+     "nodes": [
+      {
+       "node": "ac-small-wreck.lod0.ac-small",
+       "material": "ac-small",
+       "triangles": 644
+      }
+     ]
+    },
+    {
+     "triangles": 288,
+     "nodes": [
+      {
+       "node": "ac-small-wreck.lod1.ac-small",
+       "material": "ac-small",
+       "triangles": 288
+      }
+     ]
+    },
+    {
+     "triangles": 160,
+     "nodes": [
+      {
+       "node": "ac-small-wreck.lod2.ac-small",
+       "material": "ac-small",
+       "triangles": 160
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ac-large",
+   "kind": "ac-large",
+   "design": "ac-large",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.295,
+   "radius_m": 1.3,
+   "bounds_units": [
+    [
+     -80.0,
+     0.0,
+     -130.0
+    ],
+    [
+     80.0,
+     129.5,
+     130.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 816,
+     "nodes": [
+      {
+       "node": "ac-large.lod0.ac-large",
+       "material": "ac-large",
+       "triangles": 816
+      }
+     ]
+    },
+    {
+     "triangles": 367,
+     "nodes": [
+      {
+       "node": "ac-large.lod1.ac-large",
+       "material": "ac-large",
+       "triangles": 367
+      }
+     ]
+    },
+    {
+     "triangles": 204,
+     "nodes": [
+      {
+       "node": "ac-large.lod2.ac-large",
+       "material": "ac-large",
+       "triangles": 204
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ac-large-wreck",
+   "kind": "ac-large",
+   "design": "ac-large",
+   "wreck": true,
+   "wreck_of": "ac-large",
+   "tinted": false,
+   "height_m": 0.724,
+   "radius_m": 1.365,
+   "bounds_units": [
+    [
+     -80.0,
+     -3.5,
+     -136.5
+    ],
+    [
+     80.1,
+     72.4,
+     136.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 816,
+     "nodes": [
+      {
+       "node": "ac-large-wreck.lod0.ac-large",
+       "material": "ac-large",
+       "triangles": 816
+      }
+     ]
+    },
+    {
+     "triangles": 366,
+     "nodes": [
+      {
+       "node": "ac-large-wreck.lod1.ac-large",
+       "material": "ac-large",
+       "triangles": 366
+      }
+     ]
+    },
+    {
+     "triangles": 203,
+     "nodes": [
+      {
+       "node": "ac-large-wreck.lod2.ac-large",
+       "material": "ac-large",
+       "triangles": 203
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "vent",
+   "kind": "vent",
+   "design": "vent",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.25,
+   "radius_m": 0.32,
+   "bounds_units": [
+    [
+     -32.0,
+     0.0,
+     -32.0
+    ],
+    [
+     32.0,
+     125.0,
+     32.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 276,
+     "nodes": [
+      {
+       "node": "vent.lod0.vent",
+       "material": "vent",
+       "triangles": 276
+      }
+     ]
+    },
+    {
+     "triangles": 124,
+     "nodes": [
+      {
+       "node": "vent.lod1.vent",
+       "material": "vent",
+       "triangles": 124
+      }
+     ]
+    },
+    {
+     "triangles": 68,
+     "nodes": [
+      {
+       "node": "vent.lod2.vent",
+       "material": "vent",
+       "triangles": 68
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "cowl",
+   "kind": "cowl",
+   "design": "cowl",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.29,
+   "radius_m": 0.43,
+   "bounds_units": [
+    [
+     -43.0,
+     0.0,
+     -43.0
+    ],
+    [
+     43.0,
+     129.0,
+     43.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 572,
+     "nodes": [
+      {
+       "node": "cowl.lod0.cowl",
+       "material": "cowl",
+       "triangles": 572
+      }
+     ]
+    },
+    {
+     "triangles": 256,
+     "nodes": [
+      {
+       "node": "cowl.lod1.cowl",
+       "material": "cowl",
+       "triangles": 256
+      }
+     ]
+    },
+    {
+     "triangles": 142,
+     "nodes": [
+      {
+       "node": "cowl.lod2.cowl",
+       "material": "cowl",
+       "triangles": 142
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water-tank",
+   "kind": "water-tank",
+   "design": "water-tank",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 5.77,
+   "radius_m": 1.665,
+   "bounds_units": [
+    [
+     -160.0,
+     0.0,
+     -160.0
+    ],
+    [
+     166.5,
+     577.0,
+     160.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1256,
+     "nodes": [
+      {
+       "node": "water-tank.lod0.water-tank",
+       "material": "water-tank",
+       "triangles": 1256
+      }
+     ]
+    },
+    {
+     "triangles": 564,
+     "nodes": [
+      {
+       "node": "water-tank.lod1.water-tank",
+       "material": "water-tank",
+       "triangles": 564
+      }
+     ]
+    },
+    {
+     "triangles": 314,
+     "nodes": [
+      {
+       "node": "water-tank.lod2.water-tank",
+       "material": "water-tank",
+       "triangles": 314
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "water-tank-wreck",
+   "kind": "water-tank",
+   "design": "water-tank",
+   "wreck": true,
+   "wreck_of": "water-tank",
+   "tinted": false,
+   "height_m": 3.22,
+   "radius_m": 1.732,
+   "bounds_units": [
+    [
+     -159.8,
+     -4.2,
+     -173.2
+    ],
+    [
+     167.9,
+     322.0,
+     163.4
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1256,
+     "nodes": [
+      {
+       "node": "water-tank-wreck.lod0.water-tank",
+       "material": "water-tank",
+       "triangles": 1256
+      }
+     ]
+    },
+    {
+     "triangles": 564,
+     "nodes": [
+      {
+       "node": "water-tank-wreck.lod1.water-tank",
+       "material": "water-tank",
+       "triangles": 564
+      }
+     ]
+    },
+    {
+     "triangles": 314,
+     "nodes": [
+      {
+       "node": "water-tank-wreck.lod2.water-tank",
+       "material": "water-tank",
+       "triangles": 314
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hut",
+   "kind": "hut",
+   "design": "hut",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 3.53,
+   "radius_m": 1.6,
+   "bounds_units": [
+    [
+     -130.0,
+     0.0,
+     -160.0
+    ],
+    [
+     130.0,
+     353.0,
+     160.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 404,
+     "nodes": [
+      {
+       "node": "hut.lod0.hut",
+       "material": "hut",
+       "triangles": 404
+      }
+     ]
+    },
+    {
+     "triangles": 180,
+     "nodes": [
+      {
+       "node": "hut.lod1.hut",
+       "material": "hut",
+       "triangles": 180
+      }
+     ]
+    },
+    {
+     "triangles": 100,
+     "nodes": [
+      {
+       "node": "hut.lod2.hut",
+       "material": "hut",
+       "triangles": 100
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "skylight",
+   "kind": "skylight",
+   "design": "skylight",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.68,
+   "radius_m": 1.1,
+   "bounds_units": [
+    [
+     -70.0,
+     0.0,
+     -110.0
+    ],
+    [
+     70.0,
+     68.0,
+     110.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 224,
+     "nodes": [
+      {
+       "node": "skylight.lod0.skylight",
+       "material": "skylight",
+       "triangles": 224
+      }
+     ]
+    },
+    {
+     "triangles": 100,
+     "nodes": [
+      {
+       "node": "skylight.lod1.skylight",
+       "material": "skylight",
+       "triangles": 100
+      }
+     ]
+    },
+    {
+     "triangles": 56,
+     "nodes": [
+      {
+       "node": "skylight.lod2.skylight",
+       "material": "skylight",
+       "triangles": 56
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "antenna",
+   "kind": "antenna",
+   "design": "antenna",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 6.84,
+   "radius_m": 0.7,
+   "bounds_units": [
+    [
+     -70.0,
+     0.0,
+     -70.0
+    ],
+    [
+     70.0,
+     684.0,
+     70.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 620,
+     "nodes": [
+      {
+       "node": "antenna.lod0.antenna",
+       "material": "antenna",
+       "triangles": 620
+      }
+     ]
+    },
+    {
+     "triangles": 278,
+     "nodes": [
+      {
+       "node": "antenna.lod1.antenna",
+       "material": "antenna",
+       "triangles": 278
+      }
+     ]
+    },
+    {
+     "triangles": 154,
+     "nodes": [
+      {
+       "node": "antenna.lod2.antenna",
+       "material": "antenna",
+       "triangles": 154
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dish",
+   "kind": "dish",
+   "design": "dish",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.561,
+   "radius_m": 0.6,
+   "bounds_units": [
+    [
+     -60.0,
+     0.0,
+     -57.0
+    ],
+    [
+     60.0,
+     156.1,
+     57.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1228,
+     "nodes": [
+      {
+       "node": "dish.lod0.dish",
+       "material": "dish",
+       "triangles": 1228
+      }
+     ]
+    },
+    {
+     "triangles": 536,
+     "nodes": [
+      {
+       "node": "dish.lod1.dish",
+       "material": "dish",
+       "triangles": 536
+      }
+     ]
+    },
+    {
+     "triangles": 298,
+     "nodes": [
+      {
+       "node": "dish.lod2.dish",
+       "material": "dish",
+       "triangles": 298
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "duct",
+   "kind": "duct",
+   "design": "duct",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 0.83,
+   "radius_m": 1.0,
+   "bounds_units": [
+    [
+     -100.0,
+     0.0,
+     -30.0
+    ],
+    [
+     100.0,
+     83.0,
+     30.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 96,
+     "nodes": [
+      {
+       "node": "duct.lod0.duct",
+       "material": "duct",
+       "triangles": 96
+      }
+     ]
+    },
+    {
+     "triangles": 42,
+     "nodes": [
+      {
+       "node": "duct.lod1.duct",
+       "material": "duct",
+       "triangles": 42
+      }
+     ]
+    },
+    {
+     "triangles": 24,
+     "nodes": [
+      {
+       "node": "duct.lod2.duct",
+       "material": "duct",
+       "triangles": 24
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "duct-wreck",
+   "kind": "duct",
+   "design": "duct",
+   "wreck": true,
+   "wreck_of": "duct",
+   "tinted": false,
+   "height_m": 0.327,
+   "radius_m": 1.029,
+   "bounds_units": [
+    [
+     -100.8,
+     -0.8,
+     -32.3
+    ],
+    [
+     102.9,
+     32.7,
+     31.8
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 96,
+     "nodes": [
+      {
+       "node": "duct-wreck.lod0.duct",
+       "material": "duct",
+       "triangles": 96
+      }
+     ]
+    },
+    {
+     "triangles": 42,
+     "nodes": [
+      {
+       "node": "duct-wreck.lod1.duct",
+       "material": "duct",
+       "triangles": 42
+      }
+     ]
+    },
+    {
+     "triangles": 24,
+     "nodes": [
+      {
+       "node": "duct-wreck.lod2.duct",
+       "material": "duct",
+       "triangles": 24
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "solar",
+   "kind": "solar",
+   "design": "solar",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 1.158,
+   "radius_m": 1.98,
+   "bounds_units": [
+    [
+     -90.0,
+     0.0,
+     -198.0
+    ],
+    [
+     90.0,
+     115.8,
+     198.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 204,
+     "nodes": [
+      {
+       "node": "solar.lod0.solar",
+       "material": "solar",
+       "triangles": 204
+      }
+     ]
+    },
+    {
+     "triangles": 90,
+     "nodes": [
+      {
+       "node": "solar.lod1.solar",
+       "material": "solar",
+       "triangles": 90
+      }
+     ]
+    },
+    {
+     "triangles": 50,
+     "nodes": [
+      {
+       "node": "solar.lod2.solar",
+       "material": "solar",
+       "triangles": 50
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "solar-wreck",
+   "kind": "solar",
+   "design": "solar",
+   "wreck": true,
+   "wreck_of": "solar",
+   "tinted": false,
+   "height_m": 0.627,
+   "radius_m": 2.057,
+   "bounds_units": [
+    [
+     -90.1,
+     -4.5,
+     -205.7
+    ],
+    [
+     90.1,
+     62.7,
+     204.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 192,
+     "nodes": [
+      {
+       "node": "solar-wreck.lod0.solar",
+       "material": "solar",
+       "triangles": 192
+      }
+     ]
+    },
+    {
+     "triangles": 86,
+     "nodes": [
+      {
+       "node": "solar-wreck.lod1.solar",
+       "material": "solar",
+       "triangles": 86
+      }
+     ]
+    },
+    {
+     "triangles": 48,
+     "nodes": [
+      {
+       "node": "solar-wreck.lod2.solar",
+       "material": "solar",
+       "triangles": 48
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "billboard",
+   "kind": "billboard",
+   "design": "billboard",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 4.97,
+   "radius_m": 3.5,
+   "bounds_units": [
+    [
+     -28.0,
+     0.0,
+     -350.0
+    ],
+    [
+     29.5,
+     497.0,
+     350.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 264,
+     "nodes": [
+      {
+       "node": "billboard.lod0.billboard",
+       "material": "billboard",
+       "triangles": 264
+      }
+     ]
+    },
+    {
+     "triangles": 118,
+     "nodes": [
+      {
+       "node": "billboard.lod1.billboard",
+       "material": "billboard",
+       "triangles": 118
+      }
+     ]
+    },
+    {
+     "triangles": 66,
+     "nodes": [
+      {
+       "node": "billboard.lod2.billboard",
+       "material": "billboard",
+       "triangles": 66
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "big-dish",
+   "kind": "big-dish",
+   "design": "big-dish",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 7.872,
+   "radius_m": 3.6,
+   "bounds_units": [
+    [
+     -198.2,
+     0.0,
+     -360.0
+    ],
+    [
+     222.4,
+     787.2,
+     360.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1676,
+     "nodes": [
+      {
+       "node": "big-dish.lod0.big-dish",
+       "material": "big-dish",
+       "triangles": 1676
+      }
+     ]
+    },
+    {
+     "triangles": 700,
+     "nodes": [
+      {
+       "node": "big-dish.lod1.big-dish",
+       "material": "big-dish",
+       "triangles": 700
+      }
+     ]
+    },
+    {
+     "triangles": 388,
+     "nodes": [
+      {
+       "node": "big-dish.lod2.big-dish",
+       "material": "big-dish",
+       "triangles": 388
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "big-dish-wreck",
+   "kind": "big-dish",
+   "design": "big-dish",
+   "wreck": true,
+   "wreck_of": "big-dish",
+   "tinted": false,
+   "height_m": 4.68,
+   "radius_m": 3.774,
+   "bounds_units": [
+    [
+     -198.3,
+     -4.3,
+     -377.4
+    ],
+    [
+     227.0,
+     468.0,
+     352.5
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 1676,
+     "nodes": [
+      {
+       "node": "big-dish-wreck.lod0.big-dish",
+       "material": "big-dish",
+       "triangles": 1676
+      }
+     ]
+    },
+    {
+     "triangles": 734,
+     "nodes": [
+      {
+       "node": "big-dish-wreck.lod1.big-dish",
+       "material": "big-dish",
+       "triangles": 734
+      }
+     ]
+    },
+    {
+     "triangles": 408,
+     "nodes": [
+      {
+       "node": "big-dish-wreck.lod2.big-dish",
+       "material": "big-dish",
+       "triangles": 408
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mast",
+   "kind": "mast",
+   "design": "mast",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 27.83,
+   "radius_m": 1.5,
+   "bounds_units": [
+    [
+     -150.0,
+     0.0,
+     -150.0
+    ],
+    [
+     150.0,
+     2783.0,
+     150.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 2204,
+     "nodes": [
+      {
+       "node": "mast.lod0.mast",
+       "material": "mast",
+       "triangles": 2204
+      }
+     ]
+    },
+    {
+     "triangles": 990,
+     "nodes": [
+      {
+       "node": "mast.lod1.mast",
+       "material": "mast",
+       "triangles": 990
+      }
+     ]
+    },
+    {
+     "triangles": 550,
+     "nodes": [
+      {
+       "node": "mast.lod2.mast",
+       "material": "mast",
+       "triangles": 550
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

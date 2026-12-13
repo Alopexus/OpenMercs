@@ -1,0 +1,15 @@
+[package]
+name = "mercs-addons"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mercs-formats = { path = "../mercs-formats" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+semver = "1"
+crc32fast = "1"
+flate2 = "1"

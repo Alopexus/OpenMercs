@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "key": "ec91c9039f3226024aae2ec7e4af63d56f404e777cd2b644c9abf3eab269f274",
+  "names": ["ITRWLD02"],
+  "family": "facade",
+  "kind": "",
+  "material": "lavender recolour: lavender concrete wall with a blue-lit trim stripe (10.2 by 7.7 m a repeat)",
+  "seed": 2531,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#9892da",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 8, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#7a6bb5", "#9483cd", "#b5a5ee"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 510, "octaves": 2, "contrast": 1.5}}, "colours": ["#7e6fae", "#a693e6"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 170, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#554b7f"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [85, 4], "octaves": 4, "contrast": 2.2}}, "colours": ["#6e619e"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "trim"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#554b7f"], "opacity": 0.245, "regions": ["wall", "trim"]},
+    {"name": "trim grain", "mode": "blend", "pattern": {"fbm": {"scale": 340, "octaves": 3, "contrast": 1.6}}, "colours": ["#c3bbd9", "#fcf2ff"], "opacity": 0.4, "height": 0.06, "regions": ["trim"]}
+  ],
+  "emission": [
+    {"name": "the blue-lit trim stripe", "regions": ["light"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "clean": 2,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#8576c1", "#a99be4"], "height": 0.0, "shade": 0.3},
+      {"name": "light", "keys": ["#6c93f3"], "paint": "#6c93f3", "height": -0.2, "roughness": 0.15, "shade": 0.7},
+      {"name": "trim", "keys": ["#e5dcff"], "paint": "#e5dcff", "height": 0.2, "roughness": 0.55, "shade": 0.2}
+    ]
+  }
+}

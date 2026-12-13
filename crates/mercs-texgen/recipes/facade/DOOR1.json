@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "key": "bbe59930a9a0c462eea5888fa292856c31270a891ab8215750a99a1a463bdecb",
+  "names": ["DOOR1"],
+  "family": "facade",
+  "kind": "",
+  "material": "storefront of tall dark glass panes in brushed grey aluminium frames (41.3 by 31.0 m a repeat)",
+  "seed": 2132,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#313132",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 34, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#010101", "#615f60", "#818182"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "glass reflection", "mode": "blend", "pattern": {"fbm": {"scale": 14, "octaves": 3, "warp": 0.05}}, "colours": ["#010101", "#020202"], "opacity": 0.45, "regions": ["glass"]},
+    {"name": "glass film", "mode": "blend", "pattern": {"fbm": {"scale": 826, "octaves": 3, "contrast": 1.5}}, "mask": {"pattern": {"fbm": {"scale": 52, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#010101"], "opacity": 0.12, "roughness": 0.2, "regions": ["glass"]},
+    {"name": "frame wear", "mode": "blend", "pattern": {"fbm": {"scale": 413, "octaves": 4, "contrast": 1.6}}, "colours": ["#6e6e6e"], "opacity": 0.3, "roughness": 0.6, "regions": ["frame"]}
+  ],
+  "windows": {"format": 2, "regions": ["glass"], "lit": 0.35},
+  "structure": {
+    "upscale": "nearest",
+    "clean": 1,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "glass", "keys": ["#010101"], "paint": "#010101", "height": -0.7, "roughness": 0.06, "metal": 0.0, "shade": 0.35},
+      {"name": "frame", "keys": ["#383839", "#615f60", "#818182"], "paint": "#818182", "height": -0.3, "roughness": 0.4, "shade": 0.15}
+    ]
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "about": "The Atlas's cockpit (ADR 0044; the sixth chassis), fitted by tools/remake/cockpit_layout.py. Every `at` is relative to the cockpit's eye, in the Mech's frame: x its own left, -y ahead, z up, in archive units. The pilot sits behind the skull's left eye: 78 down and 80 left of the archive's eye (`eye_offset`; the owner, 2026-11-22 to 24), the window the whole of the left pane as the seat sees it (`fit.pane`), the faces with the nose and the socket's wall beyond them too, its lip smoothed. The cabin is a room (`fit.room`), a roomy command cabin (the owner): 190 wide, its front wall 60 ahead, its ceiling 44 over the eye, a footwell under the panel. The Inner Sphere kit. The displays stand in a column on the front wall to the right of the window (the owner, 2026-11-24): the map's in the top right, the target's and the Mech's own beneath it, slim and turned a little to the pilot. The panel under the glass, a plate leaning back 12 degrees, carries a row in the level view: the speed and heat dials, the master lamps, the annunciators, a heading strip, the weapons' lamps under the column; and under the row the comms panel, the keypad, key banks, switches and breakers. The stick and throttle on consoles beside the seat; the lance's stack on the left wall, the nameplate on the right; an overhead panel of breakers and rockers with a grab bar (the owner: a command cabin with an overhead panel). Written by imports/remake/atlas/session-scripts/atlas_layout.py. The owner's Blender pass (2026-11-30, his `cockpit-layout23/cockpit_edit.blend`, read back so the build reproduces it vertex for vertex): the wall pieces pressed toward their walls, a breaker panel raised and moved back, the rear bulkhead raised, the consoles, stick and throttle forward, inward and toed in, the grab bar lengthened, the pedals' arms shifted, a rib trimmed and four ribs under the glass removed. The frames are kept where the rules first put the wall pieces (`structure.covers: \"by rule\"`).",
+  "model": "tally3/ivory/painted/painted.blend",
+  "head": "AT1_HEAD",
+  "glass": "AT1WINSH",
+  "eye_offset": [
+    80,
+    -78,
+    0
+  ],
+  "weapons_low_left": true,
+  "drop_no_area": true,
+  "fit": {
+    "pane": {
+      "side": "left",
+      "points": 240,
+      "smoothing": 6
+    },
+    "sill_samples": 160,
+    "smoothing": 4,
+    "overlap": 2.0,
+    "room": {
+      "profile": [
+        [
+          -60.0,
+          -102
+        ],
+        [
+          70,
+          -102
+        ],
+        [
+          70,
+          44.0
+        ],
+        [
+          -60.0,
+          44.0
+        ]
+      ],
+      "width": 190.0,
+      "thick": 4,
+      "mat": "panel",
+      "samples": 72,
+      "near": 0.3,
+      "far": 10.0,
+      "glass_in_walls": true,
+      "solver": "MANIFOLD",
+      "glass_cuts": 0,
+      "footwell": {
+        "profile": [
+          [
+            -60.0,
+            -102
+          ],
+          [
+            -96.0,
+            -102
+          ],
+          [
+            -96.0,
+            -58
+          ],
+          [
+            -60.0,
+            -58
+          ]
+        ],
+        "width": 70
+      }
+    },
+    "coaming": {
+      "width": 3.0,
+      "thick": 2.5,
+      "inset": 1.2
+    },
+    "structure": {
+      "every": 3,
+      "width": 3.2,
+      "depth": 2.6,
+      "inset": 1.6,
+      "above_sill": 0,
+      "stringers": [],
+      "covers": "by rule"
+    }
+  },
+  "lights": [
+    {"why": "the footwell's emergency light (the Catapult's, 240): on the footwell's roof, over the pedals", "at": [0, -78, -60], "toward": [0, -0.2, -1], "colour": [1.0, 0.12, 0.05], "strength": 240, "area": 6},
+    {"why": "the red warning light (the Catapult's, 1500; dark until the game lights it by its channel): on the ceiling over the panel's right, washing the front wall", "channel": "warning", "at": [-30, -52, 41.0], "toward": [0, -0.6, -0.8], "colour": [1.0, 0.08, 0.04], "strength": 1500, "area": 10}
+  ],
+  "pieces": [
+    {"piece": "seat", "at": [0, 16.5, -100.4], "scale": 1.35, "on": ["tub"]},
+    {"piece": "display slim", "as": "dash_centre", "args": {"width": 22.0, "height": 17.0, "kind": "radar"}, "at": [-42.8, -56.5, 22.0], "face": [0.25, 0.968, 0], "scale": 1.0, "on": ["tub", "frames"], "into": ["tub"]},
+    {"piece": "display slim", "as": "dash_left", "args": {"width": 22.0, "height": 17.0, "kind": "status"}, "at": [-48.0, -56.5, 3.2], "face": [0.25, 0.968, 0], "scale": 0.7, "on": ["tub", "frames"], "into": ["tub"]},
+    {"piece": "display slim", "as": "dash_right", "args": {"width": 22.0, "height": 17.0, "kind": "damage"}, "at": [-48.0, -56.5, -12.0], "face": [0.25, 0.968, 0], "scale": 0.7, "on": ["tub", "frames"], "into": ["tub"]},
+    {"name": "dash", "prism": {"profile": [[-48.747, -55.301], [-55.4, -24.0], [-59.899, -24.956], [-53.246, -56.257]], "width": 98.0, "mat": "hull", "chamfer": 0.5}, "at": [-12.5, 0, 0], "on": ["frames", "tub"]},
+    {"piece": "digital gauge", "as": "speed", "at": [30.0, -53.904, -27.669], "face": [-0.15, 0.9781, 0.2079], "scale": 0.46, "glow": 0.35, "on": ["dash"]},
+    {"piece": "digital gauge", "as": "heat", "at": [20.5, -54.1, -27.711], "face": [-0.1, 0.9781, 0.2079], "scale": 0.46, "glow": 0.35, "on": ["dash"]},
+    {"piece": "master lamps", "as": "master", "at": [6.0, -54.714, -27.228], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "annunciator panel", "as": "dash", "at": [-12.0, -54.672, -27.424], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "heading display", "as": "heading", "at": [-28.5, -54.714, -27.228], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "annunciator panel", "as": "weapons", "at": [-46.0, -53.324, -27.035], "face": [0.15, 0.9781, 0.2079], "scale": 0.42, "on": ["dash"]},
+    {"piece": "comms panel", "as": "comms", "at": [8.0, -52.697, -36.716], "face": [-0.0, 0.9781, 0.2079], "scale": 0.55, "on": ["dash"]},
+    {"piece": "keypad", "as": "keypad", "at": [-12.0, -51.866, -40.629], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "function keys", "as": "keys_left", "at": [27.0, -52.697, -36.716], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "function keys", "as": "keys_right", "at": [-32.0, -52.697, -36.716], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "guarded switches", "at": [27.0, -50.826, -45.519], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [8.0, -50.826, -45.519], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "rocker bank", "at": [-33.0, -50.826, -45.519], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "placard", "at": [-51.0, -52.697, -36.716], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "guarded switches", "at": [-51.0, -50.826, -45.519], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"name": "left console", "box": {"size": [18, 38, 40], "mat": "hull", "chamfer": 0.6}, "at": [56, -2, -82], "on": ["tub", "frames"]},
+    {"name": "right console", "box": {"size": [18, 38, 40], "mat": "hull", "chamfer": 0.6}, "at": [-56, -2, -82], "on": ["tub", "frames"], "adjust": {"move": [11.8885, -11.4321, -1.248]}},
+    {"piece": "throttle", "as": "throttle", "at": [56, -6, -62], "turn": [0, 0, 172], "on": ["left console"], "adjust": {"move": [-10.8567, -18.5862, -1.5422], "turn": [0.0, -0.0, 8.3941]}},
+    {"piece": "stick", "as": "stick", "at": [-56, -8, -62], "turn": [0, 0, 188], "on": ["right console"], "adjust": {"move": [12.2763, -15.8814, -3.2345], "turn": [0.0, -0.0, -8.217]}},
+    {"piece": "pedals", "at": [0, -84, -90], "turn": [0, 0, 180], "on": ["tub"]},
+    {"name": "centre stack", "piece": "centre stack", "as": "stack", "at": [95, -10, -34], "wall": {"offset": 4.2}, "scale": 0.9, "on": ["frames"], "into": ["tub"], "adjust": {"move": [15.4561, 0.0, 0.0]}},
+    {"piece": "bulkhead panel", "at": [95, 38, -24], "wall": {"offset": 5}, "scale": 0.8, "adjust": {"move": [2.8591, 0.0, 0.0]}},
+    {"piece": "breaker panel", "args": {"rows": 3, "columns": 8}, "at": [-95, -38, -8], "wall": {"offset": 4.5}, "scale": 0.9, "adjust": {"move": [-2.5825, 15.1342, 10.5939]}},
+    {"piece": "bulkhead panel", "at": [-95, 8, -22], "wall": {"offset": 5}, "scale": 0.8, "adjust": {"move": [-3.1465, 0.0, 0.0]}},
+    {"piece": "placard", "at": [-95, 50, -6], "wall": {"offset": 3}, "adjust": {"move": [-3.3773, 0.0, 0.0]}},
+    {"piece": "grab bar", "args": {"length": 30}, "at": [-95, 50, -24], "wall": {"offset": 3}},
+    {"piece": "nameplate", "args": {"text": "ATLAS", "maker": "DEFIANCE INDUSTRIES", "width": 30}, "at": [-95, -38, -52], "wall": {"offset": 3}, "adjust": {"move": [-3.5451, 0.0, 0.0]}},
+    {"piece": "bulkhead panel", "at": [0, 70, -20], "wall": {"offset": 5}, "scale": 0.9, "adjust": {"move": [0.0, 3.2076, 35.83]}},
+    {"piece": "breaker panel", "args": {"rows": 3, "columns": 8}, "at": [-22, -22, 44.0], "face": [0, 0, -1], "scale": 0.8, "on": ["tub"]},
+    {"piece": "rocker bank", "at": [-52, -22, 44.0], "face": [0, 0, -1], "scale": 0.8, "on": ["tub"]},
+    {"piece": "grab bar", "args": {"length": 30}, "at": [-36, -4, 44.0], "face": [0, 0, -1], "on": ["tub"]},
+    {"piece": "helmet junction", "at": [0, 14, 44.0], "face": [0, 0, -1], "on": ["tub"]},
+    {"name": "warning lamp", "box": {"size": [12, 5, 2.5], "mat": "bezel", "chamfer": 0.4}, "at": [-30, -52, 42.75], "on": ["tub"]}
+  ],
+  "edits": [
+    {"object": "grab bar", "vertices": [[[-87.7, 33.8, -24.0], [-89.0537, 34.4002, -24.0]], [[-87.5281, 33.8, -23.471], [-88.8819, 34.4002, -23.471]], [[-87.0781, 33.8, -23.144], [-88.4319, 34.4002, -23.144]], [[-86.5219, 33.8, -23.144], [-87.8756, 34.4002, -23.144]], [[-86.0719, 33.8, -23.471], [-87.4256, 34.4002, -23.471]], [[-85.9, 33.8, -24.0], [-87.2537, 34.4002, -24.0]], [[-86.0719, 33.8, -24.529], [-87.4256, 34.4002, -24.529]], [[-86.5219, 33.8, -24.856], [-87.8756, 34.4002, -24.856]], [[-87.0781, 33.8, -24.856], [-88.4319, 34.4002, -24.856]], [[-87.5281, 33.8, -24.529], [-88.8819, 34.4002, -24.529]], [[-87.7, 66.2, -24.0], [-89.0537, 74.151, -24.0]], [[-87.5281, 66.2, -23.471], [-88.8818, 74.151, -23.471]], [[-87.0781, 66.2, -23.144], [-88.4318, 74.151, -23.144]], [[-86.5219, 66.2, -23.144], [-87.8756, 74.151, -23.144]], [[-86.0719, 66.2, -23.471], [-87.4256, 74.151, -23.471]], [[-85.9, 66.2, -24.0], [-87.2537, 74.151, -24.0]], [[-86.0719, 66.2, -24.529], [-87.4256, 74.151, -24.529]], [[-86.5219, 66.2, -24.856], [-87.8756, 74.151, -24.856]], [[-87.0781, 66.2, -24.856], [-88.4318, 74.151, -24.856]], [[-87.5281, 66.2, -24.529], [-88.8818, 74.151, -24.529]]]},
+    {"object": "grab wrap", "vertices": [[[-87.95, 37.6, -24.0], [-89.3037, 37.6, -24.0]], [[-87.7304, 37.6, -23.324], [-89.0841, 37.6, -23.324]], [[-87.1554, 37.6, -22.9063], [-88.5091, 37.6, -22.9063]], [[-86.4446, 37.6, -22.9063], [-87.7984, 37.6, -22.9063]], [[-85.8696, 37.6, -23.324], [-87.2234, 37.6, -23.324]], [[-85.65, 37.6, -24.0], [-87.0037, 37.6, -24.0]], [[-85.8696, 37.6, -24.676], [-87.2234, 37.6, -24.676]], [[-86.4446, 37.6, -25.0937], [-87.7984, 37.6, -25.0937]], [[-87.1554, 37.6, -25.0937], [-88.5091, 37.6, -25.0937]], [[-87.7304, 37.6, -24.676], [-89.0841, 37.6, -24.676]], [[-87.95, 62.4, -24.0], [-89.3037, 62.4, -24.0]], [[-87.7304, 62.4, -23.324], [-89.0841, 62.4, -23.324]], [[-87.1554, 62.4, -22.9063], [-88.5091, 62.4, -22.9063]], [[-86.4446, 62.4, -22.9063], [-87.7984, 62.4, -22.9063]], [[-85.8696, 62.4, -23.324], [-87.2234, 62.4, -23.324]], [[-85.65, 62.4, -24.0], [-87.0037, 62.4, -24.0]], [[-85.8696, 62.4, -24.676], [-87.2234, 62.4, -24.676]], [[-86.4446, 62.4, -25.0937], [-87.7984, 62.4, -25.0937]], [[-87.1554, 62.4, -25.0937], [-88.5091, 62.4, -25.0937]], [[-87.7304, 62.4, -24.676], [-89.0841, 62.4, -24.676]]]},
+    {"object": "left console", "vertices": [[[47.0, -21.0, -102.0], [35.7803, -34.5762, -102.655]], [[47.0, -21.0, -62.0], [35.7803, -34.5762, -62.655]], [[47.0, 17.0, -102.0], [35.7803, 3.4238, -102.655]], [[47.0, 17.0, -62.0], [35.7803, 3.4238, -62.655]], [[65.0, -21.0, -102.0], [53.7803, -34.5762, -102.655]], [[65.0, -21.0, -62.0], [53.7803, -34.5762, -62.655]], [[65.0, 17.0, -102.0], [53.7803, 3.4238, -102.655]], [[65.0, 17.0, -62.0], [53.7803, 3.4238, -62.655]]]},
+    {"object": "pedal arm", "vertices": [[[13.2, -76.8, -90.0], [13.2, -78.0085, -90.0]], [[13.2, -76.8, -74.0], [13.2, -78.0085, -74.0]], [[13.2, -79.2, -90.0], [13.2, -80.4085, -90.0]], [[13.2, -79.2, -74.0], [13.2, -80.4085, -74.0]], [[10.8, -76.8, -90.0], [10.8, -78.0085, -90.0]], [[10.8, -76.8, -74.0], [10.8, -78.0085, -74.0]], [[10.8, -79.2, -90.0], [10.8, -80.4085, -90.0]], [[10.8, -79.2, -74.0], [10.8, -80.4085, -74.0]]]},
+    {"object": "pedal arm", "vertices": [[[-10.8, -76.8, -90.0], [-10.8, -78.0085, -90.0]], [[-10.8, -76.8, -74.0], [-10.8, -78.0085, -74.0]], [[-10.8, -79.2, -90.0], [-10.8, -80.4085, -90.0]], [[-10.8, -79.2, -74.0], [-10.8, -80.4085, -74.0]], [[-13.2, -76.8, -90.0], [-13.2, -78.0085, -90.0]], [[-13.2, -76.8, -74.0], [-13.2, -78.0085, -74.0]], [[-13.2, -79.2, -90.0], [-13.2, -80.4085, -90.0]], [[-13.2, -79.2, -74.0], [-13.2, -80.4085, -74.0]]]},
+    {"object": "wall rib", "remove": true, "at": [-37.4719, -58.6517, -57.5]},
+    {"object": "wall rib", "remove": true, "at": [-11.3613, -58.4294, -62.5]},
+    {"object": "wall rib", "remove": true, "at": [14.6119, -58.4478, -62.5]},
+    {"object": "wall rib", "remove": true, "at": [40.754, -58.6858, -64.5]},
+    {"object": "wall rib", "vertices": [[[67.0522, -61.0044, -102.0], [67.0522, -61.0044, -103.823]], [[67.0522, -61.0044, 7.0], [67.0522, -61.0044, 5.177]], [[65.0985, -59.2889, -102.0], [65.0985, -59.2889, -103.823]], [[65.0985, -59.2889, 7.0], [65.0985, -59.2889, 5.177]], [[69.1636, -58.5998, -102.0], [69.1636, -58.5998, -103.823]], [[69.1636, -58.5998, 7.0], [69.1636, -58.5998, 5.177]], [[67.2098, -56.8843, -102.0], [67.2098, -56.8843, -103.823]], [[67.2098, -56.8843, 7.0], [67.2098, -56.8843, 5.177]]]}
+  ]
+}

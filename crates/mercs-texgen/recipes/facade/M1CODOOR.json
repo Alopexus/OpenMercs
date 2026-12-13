@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "key": "a129b051a707eba21fb9f3340f9ba798212f8416c0305f356aec1b95deacdae3",
+  "names": ["M1CODOOR"],
+  "family": "facade",
+  "kind": "",
+  "material": "burning facade: charred wall with fire behind its window openings (14.2 by 9.3 m a repeat)",
+  "seed": 2147,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#4d1d00",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 18, "octaves": 6, "warp": 0.03, "contrast": 1.4}},
+    "colours": ["#020000", "#c03d00", "#fa9a02"],
+    "roughness": 0.95
+  },
+  "layers": [
+  ],
+  "emission": [
+    {"name": "the fire behind the openings", "regions": ["fire"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "clean": 1,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "opening", "keys": ["#020000"], "paint": "#020000", "height": -1.0, "roughness": 0.95, "shade": 0.2},
+      {"name": "fire", "keys": ["#6a0400", "#c03d00", "#fa9a02"], "paint": "#6a0400", "height": -0.6, "roughness": 1.0, "shade": 1.0}
+    ]
+  }
+}

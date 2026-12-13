@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "b770551e684e402b77be050bb2354a5e4dd3bf48a7dad0d6203445c77343a4f8",
+  "names": ["DOM1GRO3", "REV1GRO3"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "grey rock face: rough weathered stone in ridged, folded masses, broken by a few dark fractures, pale mineral flecks",
+  "seed": 2348,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#525045",
+  "spread": 29.7,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 8, "gain": 0.55, "warp": 0.06, "contrast": 1.3}},
+    "colours": ["#26241b", "#2d2a20", "#514f43", "#77756a"],
+    "height": 1.0,
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "strata", "mode": "blend", "pattern": {"ridged": {"scale": 5, "octaves": 6, "warp": 0.08, "contrast": 1.2}}, "colours": ["#2d2a20", "#646256"], "opacity": 0.25, "height": 0.6},
+    {"name": "fractures", "mode": "carve", "pattern": {"cells": {"scale": 5, "warp": 0.05, "output": "edges", "width": 0.03, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#191712"], "opacity": 0.85, "height": 0.6},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 128, "octaves": 4, "contrast": 1.6}}, "colours": ["#2b281e", "#646256"], "opacity": 0.35, "height": 0.12},
+    {"name": "dark grains", "mode": "stack", "pattern": {"pebbles": {"grid": 300, "per_cell": 2, "coverage": 0.4, "radius": [0.2, 0.45], "aspect": [0.4, 0.9], "roughness": 0.25}}, "colours": ["#1f1d16", "#2d2a20"], "opacity": 0.85, "height": 0.08, "roughness": 0.8},
+    {"name": "flecks", "mode": "stack", "pattern": {"pebbles": {"grid": 300, "per_cell": 1, "coverage": 0.3, "radius": [0.2, 0.4], "aspect": [0.4, 0.9], "roughness": 0.25}}, "colours": ["#79786c", "#a1a096"], "opacity": 0.85, "height": 0.06, "roughness": 0.5}
+  ]
+}

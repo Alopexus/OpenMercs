@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenMercs v1 scenario",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "mission": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "difficulty": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "enemy_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "career_offer": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "title",
+    "seed",
+    "mission",
+    "difficulty",
+    "enemy_count",
+    "career_offer"
+  ]
+}

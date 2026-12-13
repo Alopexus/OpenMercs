@@ -1,0 +1,1565 @@
+use super::*;
+use mercs_campaign::lab::ArmourSide;
+use mercs_shell::shell::{LabCategory, LabInventoryLine, MechLabView};
+
+#[derive(Clone, Copy)]
+enum LabDrag {
+    Stock(usize),
+    Installed { section: usize, slot: usize },
+}
+
+fn category_colour(category: LabCategory) -> theme::Colour {
+    match category {
+        LabCategory::Energy => palette::ENERGY,
+        LabCategory::Ballistic => palette::BALLISTIC,
+        LabCategory::Missile => palette::MISSILE,
+        LabCategory::Equipment => palette::EQUIPMENT,
+    }
+}
+
+fn dragged_stock<'a>(
+    context: &egui::Context,
+    view: &'a MechLabView,
+) -> Option<&'a LabInventoryLine> {
+    match *egui::DragAndDrop::payload::<LabDrag>(context)? {
+        LabDrag::Stock(index) => view.inventory.iter().find(|i| i.index == index),
+        LabDrag::Installed { .. } => None,
+    }
+}
+
+fn equipment_label(ui: &mut Ui, title: &str, tint: theme::Colour) {
+    let (stripe, _) = ui.allocate_exact_size(egui::vec2(4.0, 28.0), egui::Sense::hover());
+    ui.painter().rect_filled(stripe, 1.0, colour(tint));
+    let font = ui::font_id(&type_ramp::BODY_SMALL);
+    let response = ui.add(
+        egui::Label::new(
+            RichText::new(title)
+                .font(font.clone())
+                .color(colour(palette::TEXT)),
+        )
+        .truncate(),
+    );
+    if ui::was_cut(ui, &response, title, font) {
+        ui::explain_on_focus(ui, &response, title);
+    }
+    response.on_hover_text(title);
+}
+
+fn drop_into_section(
+    response: &egui::Response,
+    shell: &mut Shell,
+    view: &MechLabView,
+    section: usize,
+) {
+    let Some(item) = dragged_stock(&response.ctx, view) else {
+        return;
+    };
+    let refusal = item.section_refusals[section];
+    let tint = if refusal.is_some() {
+        palette::MONEY_NEG
+    } else {
+        category_colour(item.category)
+    };
+    response.ctx.layer_painter(response.layer_id).rect_stroke(
+        response.rect,
+        3.0,
+        egui::Stroke::new(
+            if response.contains_pointer() {
+                2.0
+            } else {
+                1.0
+            },
+            colour(tint),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    if response.contains_pointer() {
+        response.clone().on_hover_text_at_pointer(
+            refusal.unwrap_or("Release to fit into this section's available criticals."),
+        );
+    }
+    if response.dnd_release_payload::<LabDrag>().is_some() {
+        // The real transaction rechecks every rule, including invalid drops.
+        shell.lab_place(item.index, section);
+    }
+}
+
+fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
+    let Some(section) = view.sections.get(view.selected_section) else {
+        return;
+    };
+    let active: Vec<_> = section.criticals.iter().filter(|c| c.active).collect();
+    let free = active.iter().filter(|c| c.code == 0).count();
+    ui.horizontal(|ui| {
+        section_label(ui, "Critical slots");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            muted(ui, &format!("{free} / {} free", active.len()));
+        });
+    });
+    if let Some(refit) = view.distribution {
+        label(
+            ui,
+            &type_ramp::BODY_SMALL,
+            palette::AMBER_BRIGHT,
+            &format!(
+                "{} · {} of {} left",
+                refit.name(),
+                refit.remaining,
+                refit.total
+            ),
+        );
+        if step(ui, "ASSIGN ONE HERE", view.assignment_refusal) {
+            shell.lab_assign_refit(section.index);
+        }
+        if let Some(reason) = view.assignment_refusal {
+            muted(ui, reason);
+        }
+    } else {
+        muted(ui, "Drop to fit · highlighted slots fill first");
+    }
+    ui.add_space(4.0);
+    let width = (ui.available_width() - 6.0) / 2.0;
+    let dragged = dragged_stock(ui.ctx(), view);
+    egui::Grid::new("critical-grid")
+        .num_columns(2)
+        .spacing(egui::vec2(6.0, 6.0))
+        .show(ui, |ui| {
+            for (i, critical) in active.iter().enumerate() {
+                let target = dragged.is_some_and(|item| {
+                    item.destinations.contains(&(section.index, critical.slot))
+                });
+                let tint = if target {
+                    category_colour(dragged.unwrap().category)
+                } else {
+                    category_colour(critical.category)
+                };
+                let frame = egui::Frame::new()
+                    .inner_margin(6)
+                    .fill(if target {
+                        colour(tint).gamma_multiply(0.18)
+                    } else {
+                        colour(palette::ROW)
+                    })
+                    .stroke(egui::Stroke::new(
+                        1.0,
+                        colour(if target { tint } else { palette::STROKE_GLASS }),
+                    ))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 14.0);
+                        ui.set_height(theme::mechlab::CRITICAL_CELL_HEIGHT - 14.0);
+                        ui.horizontal(|ui| {
+                            let source_width = (width - 54.0).max(60.0);
+                            let contents = |ui: &mut Ui| {
+                                ui.set_width(source_width);
+                                ui.horizontal(|ui| {
+                                    label(
+                                        ui,
+                                        &type_ramp::FOOTNOTE,
+                                        palette::TEXT_MUTED,
+                                        &format!("{:02}", critical.slot + 1),
+                                    );
+                                    equipment_label(ui, &critical.label, tint);
+                                });
+                            };
+                            if critical.code != 0 && critical.remove_refusal.is_none() {
+                                ui.dnd_drag_source(
+                                    egui::Id::new(("lab-installed", section.index, critical.slot)),
+                                    LabDrag::Installed {
+                                        section: section.index,
+                                        slot: critical.slot,
+                                    },
+                                    contents,
+                                )
+                                .response
+                                .on_hover_text("Drag to inventory to remove this item.");
+                            } else {
+                                contents(ui);
+                            }
+                            if critical.code != 0 && step(ui, "−", critical.remove_refusal) {
+                                shell.lab_remove(section.index, critical.slot);
+                            }
+                        });
+                    });
+                if critical.changed {
+                    ui.painter().circle_filled(
+                        frame.response.rect.right_top() + egui::vec2(-4.0, 4.0),
+                        2.0,
+                        colour(palette::AMBER_BRIGHT),
+                    );
+                }
+                #[cfg(test)]
+                ui.ctx().data_mut(|d| {
+                    d.insert_temp(
+                        egui::Id::new(("lab-slot-rect", section.index, critical.slot)),
+                        frame.response.rect,
+                    )
+                });
+                if critical.code == 0 {
+                    drop_into_section(&frame.response, shell, view, section.index);
+                }
+                if i % 2 == 1 {
+                    ui.end_row();
+                }
+            }
+        });
+}
+
+fn lab_panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) -> egui::Response {
+    let width = ui.available_width();
+    let pad = if width <= 200.0 {
+        theme::frame::PANEL_PADDING_NARROW
+    } else {
+        theme::frame::PANEL_PADDING
+    };
+    egui::Frame::new()
+        .fill(colour(palette::PANEL_GLASS))
+        .stroke(egui::Stroke::new(1.0, colour(palette::STROKE_GLASS)))
+        .inner_margin(pad)
+        .show(ui, |ui| {
+            ui.set_min_width((width - 2.0 * pad - 2.0).max(0.0));
+            ui.set_max_width((width - 2.0 * pad - 2.0).max(0.0));
+            ui.spacing_mut().item_spacing.y = 6.0;
+            if title == "MechLab" {
+                ui.set_min_height(880.0 - 2.0 * pad - 2.0);
+            }
+            if !title.is_empty() {
+                panel_title(ui, title);
+                ui.add_space(8.0);
+            }
+            add(ui);
+        })
+        .response
+}
+
+fn region(context: &egui::Context, id: &str, x: f32, width: f32, add: impl FnOnce(&mut Ui)) {
+    let scale = context.screen_rect().width() / 1920.0;
+    egui::Area::new(egui::Id::new(id))
+        .fade_in(false)
+        .fixed_pos(egui::pos2(x * scale, 96.0))
+        .constrain(false)
+        .sense(ui::POINTER_ONLY)
+        .show(context, |ui| {
+            ui.set_width(width * scale);
+            ui.set_max_width(width * scale);
+            ui.set_max_height(880.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui);
+        });
+}
+
+/// **The Mech's paint** (ADR 0043): its camouflage scheme, its unit number
+/// and its windscreen's coating, for when it is drawn remade. Cosmetic and
+/// free, so a change applies at once and is not part of the refit.
+///
+/// Two rows, as the lab's other steppers are laid out: the scheme on the
+/// first, the number and the coating side by side on the second, each `<`
+/// and `>` about a field showing the value (the scheme with its colours, the
+/// coating with its tint), the two rows' right edges aligned. A value left at
+/// its default (the company's scheme, the roster slot's number, the default
+/// coating) is shown muted. RESET, beside the heading, forgets every choice;
+/// it is greyed while there is none, so the rows never move.
+fn paint(ui: &mut Ui, shell: &mut Shell, identity: mercs_campaign::career::Identity, chassis: &str) {
+    use mercs_campaign::livery::{COMPANY_SCHEME, Livery, NUMBER_MAX};
+    let Some((chosen, (_, number))) = shell.livery(identity) else {
+        return;
+    };
+    let mut wanted = chosen.clone();
+    // The second row's right edge, as it was last drawn: the heading's RESET
+    // and the scheme's field reach to it, so everything ends together
+    // whatever the buttons' width comes to.
+    let edge_id = egui::Id::new("lab-paint-edge");
+    let edge = ui.data(|d| d.get_temp::<f32>(edge_id));
+    let heading = edge.map_or(ui.available_width(), |edge| edge - ui.cursor().left());
+    ui.allocate_ui_with_layout(
+        egui::vec2(heading, 0.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            section_label(ui, "Paint");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if glass_enabled(ui, "RESET", !chosen.is_default()) {
+                    wanted = Livery::default();
+                }
+            });
+        },
+    );
+    ui.add_space(6.0);
+    let schemes: Vec<Option<String>> = std::iter::once(None)
+        .chain(crate::remake::scheme_names().into_iter().map(Some))
+        .collect();
+    let scheme_at = schemes.iter().position(|c| *c == chosen.scheme).unwrap_or(0);
+    let scheme = chosen.scheme.clone().unwrap_or_else(|| COMPANY_SCHEME.to_owned());
+    let visors = crate::remake::visor_names();
+    let default_visor = crate::remake::default_visor_for(chassis);
+    let visor = chosen.visor.clone().unwrap_or_else(|| default_visor.clone());
+    let visor_at = visors.iter().position(|v| *v == visor).unwrap_or(0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = PAINT_GAP;
+        paint_label(ui, "SCHEME", PAINT_LABEL);
+        let swatch = crate::remake::scheme_swatch(&scheme);
+        let field = edge.map_or(Field::Wide(PAINT_SCHEME), Field::Reach);
+        if let Some(by) = chooser(ui, field, &swatch, &scheme, chosen.scheme.is_none(), [None, None]) {
+            let next = (scheme_at + schemes.len()).wrapping_add_signed(by) % schemes.len();
+            wanted.scheme = schemes[next].clone();
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = PAINT_GAP;
+        paint_label(ui, "NUMBER", PAINT_LABEL);
+        let refusals = [
+            (number == 0).then_some("The number is already 00."),
+            (number >= NUMBER_MAX).then_some("Two digits go no higher."),
+        ];
+        let text = format!("{number:02}");
+        if let Some(by) = chooser(ui, Field::Wide(PAINT_NUMBER), &[], &text, chosen.number.is_none(), refusals) {
+            wanted.number = Some(number.saturating_add_signed(by as i8));
+        }
+        if !visors.is_empty() {
+            ui.add_space(PAINT_PAIR_GAP);
+            paint_label(ui, "VISOR", PAINT_VISOR_LABEL);
+            let tint = crate::remake::visor_tint(&visor);
+            if let Some(by) = chooser(ui, Field::Wide(PAINT_VISOR), &[tint], &visor, chosen.visor.is_none(), [None, None]) {
+                let next = (visor_at + visors.len()).wrapping_add_signed(by) % visors.len();
+                let name = visors[next].clone();
+                wanted.visor = (name != default_visor).then_some(name);
+            }
+        }
+        let right = ui.min_rect().right();
+        if edge != Some(right) {
+            ui.data_mut(|d| d.insert_temp(edge_id, right));
+            ui.ctx().request_repaint();
+        }
+    });
+    if wanted != chosen {
+        shell.set_livery(identity, wanted);
+    }
+}
+
+/// The paint rows' measures: the label column, the number's field, the
+/// coating's label and field, a stepper button's least size, the space
+/// between items and the extra space between the number and the coating.
+/// The scheme's field reaches to where the second row ends; PAINT_SCHEME is
+/// its width on the first frame, before that is known.
+const PAINT_LABEL: f32 = 64.0;
+const PAINT_NUMBER: f32 = 48.0;
+const PAINT_VISOR_LABEL: f32 = 46.0;
+const PAINT_VISOR: f32 = 124.0;
+const PAINT_SCHEME: f32 = 300.0;
+const PAINT_STEP: f32 = 28.0;
+const PAINT_GAP: f32 = 6.0;
+const PAINT_PAIR_GAP: f32 = 12.0;
+
+/// How wide a paint field is: a width, or as far as an edge, less the `>`
+/// button after it.
+#[derive(Clone, Copy)]
+enum Field {
+    Wide(f32),
+    Reach(f32),
+}
+
+/// A paint row's label, in a column of `width`.
+fn paint_label(ui: &mut Ui, text: &str, width: f32) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, PAINT_STEP),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(width);
+            muted(ui, text);
+        },
+    );
+}
+
+/// **One paint control**: `<`, the value in a field of `width` with its
+/// swatch, `>`. The value is muted while it is the default. `-1` or `1` when
+/// stepped; each step may be refused, with the reason.
+fn chooser(
+    ui: &mut Ui,
+    width: Field,
+    swatch: &[[u8; 3]],
+    text: &str,
+    at_default: bool,
+    refusals: [Option<&str>; 2],
+) -> Option<isize> {
+    let mut by = None;
+    let back = step_response(ui, "<", refusals[0]);
+    if back.clicked() {
+        by = Some(-1);
+    }
+    // As tall as the buttons either side of it, and as wide as asked or as
+    // reaches the edge less a button like the one before it.
+    let width = match width {
+        Field::Wide(width) => width,
+        Field::Reach(edge) => {
+            (edge - back.rect.right() - 2.0 * ui.spacing().item_spacing.x - back.rect.width()).max(PAINT_NUMBER)
+        }
+    };
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, back.rect.height()), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 2.0, colour(palette::ROW));
+    painter.rect_stroke(
+        rect,
+        2.0,
+        egui::Stroke::new(1.0, colour(palette::STROKE_CONTROL)),
+        egui::StrokeKind::Inside,
+    );
+    let mut x = rect.left() + 8.0;
+    for c in swatch {
+        let chip = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 7.0), egui::vec2(14.0, 14.0));
+        painter.rect_filled(chip, 2.0, egui::Color32::from_rgb(c[0], c[1], c[2]));
+        painter.rect_stroke(
+            chip,
+            2.0,
+            egui::Stroke::new(1.0, colour(palette::STROKE_CONTROL)),
+            egui::StrokeKind::Inside,
+        );
+        x += 17.0;
+    }
+    if !swatch.is_empty() {
+        x += 5.0;
+    }
+    painter.text(
+        egui::pos2(x, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        text,
+        ui::font_id(&type_ramp::DATA),
+        colour(if at_default { palette::TEXT_MUTED } else { palette::TEXT }),
+    );
+    if step(ui, ">", refusals[1]) {
+        by = Some(1);
+    }
+    by
+}
+
+fn step(ui: &mut Ui, text: &str, refusal: Option<&str>) -> bool {
+    step_response(ui, text, refusal).clicked()
+}
+
+/// [`step`]'s button itself, for a caller that sizes something beside it.
+fn step_response(ui: &mut Ui, text: &str, refusal: Option<&str>) -> egui::Response {
+    let response = ui.add_enabled(
+        refusal.is_none(),
+        egui::Button::new(text).min_size(egui::vec2(28.0, 28.0)),
+    );
+    if let Some(reason) = refusal {
+        ui::explain_on_focus(ui, &response, reason);
+        return response.on_hover_text(reason);
+    }
+    response
+}
+
+/// The lab's first stage: every owned Mech on the right while the bay camera
+/// holds its overview. Nothing is submitted to the scene until one is chosen,
+/// and choosing is what eases the camera down to that Mech's stand.
+fn draw_chooser(context: &egui::Context, shell: &mut Shell, view: &MechLabView, notice: &Option<String>) {
+    bottom_bar(context, shell, notice, |_, _| {});
+    egui::CentralPanel::default().show(context, |_| {});
+    region(context, "lab-choose", 1328.0, 560.0, |ui| {
+        lab_panel(ui, "Owned Mechs", |ui| {
+            if view.mechs.is_empty() {
+                muted(ui, "Buy a Mech in the hangar to begin.");
+                return;
+            }
+            muted(ui, "Select a Mech to refit.");
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical()
+                .id_salt("lab-choose-list")
+                .max_height(ui.available_height().max(96.0))
+                .show(ui, |ui| {
+                    for (index, mech) in view.mechs.iter().enumerate() {
+                        let picked = row_pick(ui, index == view.selected, |ui| {
+                            label(ui, &type_ramp::LIST_TITLE, palette::TEXT_TITLE, &mech.display_name);
+                            muted(
+                                ui,
+                                &format!(
+                                    "{} · {} t · {}",
+                                    mech.designation,
+                                    mech.tonnage,
+                                    mech.pilot.as_deref().unwrap_or("no pilot")
+                                ),
+                            );
+                            if mech.damaged {
+                                label(ui, &type_ramp::STATUS_BADGE, palette::MONEY_NEG, "DAMAGED");
+                            }
+                        });
+                        if picked {
+                            shell.choose_lab_mech(index);
+                        }
+                        ui.add_space(4.0);
+                    }
+                });
+        });
+    });
+}
+
+/// **The lab's model of `mech`**, built once and kept: its chassis key,
+/// the crest's fingerprint and the model, or `None` when the archive has
+/// none. The desktop's page and the touch lane's.
+#[allow(clippy::type_complexity)]
+fn lab_model(
+    context: &egui::Context,
+    archive: &Archive,
+    mech: &mercs_shell::shell::MechLine,
+) -> (
+    String,
+    Option<u64>,
+    Option<std::sync::Arc<crate::hangar::MechPreview>>,
+) {
+        let chassis =
+            super::super::chassis_of(archive.bytes(), &mech.chassis_key, &mech.designation);
+        let crest = crate::crest::from_context(context);
+        let crest_key = crest.as_ref().map(|c| c.fingerprint());
+        let worn = crate::remake::worn(context, mech.identity);
+        let model_id = egui::Id::new(("lab-model", &chassis, crest_key, &worn));
+        let model = context
+            .data(|data| data.get_temp::<std::sync::Arc<crate::hangar::MechPreview>>(model_id))
+            .or_else(|| {
+                crate::hangar::MechPreview::build(archive.bytes(), &chassis).map(|mut model| {
+                    if let Some((scheme, number, visor)) = &worn {
+                        model.wear(archive.bytes(), &chassis, scheme.clone(), *number, visor.clone());
+                    }
+                    if let Some(crest) = &crest {
+                        model.apply_insignia(
+                            archive.bytes(),
+                            &chassis,
+                            crate::crest::texture(crest),
+                            crate::crest::bind,
+                        );
+                    }
+                    let model = std::sync::Arc::new(model);
+                    context.data_mut(|data| data.insert_temp(model_id, model.clone()));
+                    model
+                })
+            });
+        (chassis, crest_key, model)
+}
+
+/// **The touch MechLab's Mech** (board 3, MechLab 1: "the Mech (200 x 192:
+/// tap a section, drag to turn)"): the focused Mech drawn into `rect` at
+/// the desktop's turn (`lab-turn`), the chosen section tinted, as the
+/// desktop's view draws it (the shell's room when it stands one). Its own
+/// lane: `Sense::CLICK | Sense::DRAG` without `FOCUSABLE`, so a finger taps
+/// or turns it and the pad never stops on it (the right stick turns it).
+/// It does not turn by itself, as the desktop's does not. Answers the
+/// section a tap chose (the room answers its own through the shell's loop).
+pub(super) fn touch_lane(
+    ui: &mut Ui,
+    archive: Option<&Archive>,
+    view: &MechLabView,
+    rect: egui::Rect,
+) -> Option<usize> {
+    let context = ui.ctx().clone();
+    let response = ui.interact(
+        rect,
+        egui::Id::new("touch-lab-lane"),
+        egui::Sense::CLICK | egui::Sense::DRAG,
+    );
+    let turn_id = egui::Id::new("lab-turn");
+    let mut turn = context
+        .data(|data| data.get_temp::<f32>(turn_id))
+        .unwrap_or(std::f32::consts::PI + 0.2);
+    if response.dragged() {
+        turn -= response.drag_delta().x * 0.006;
+        context.data_mut(|data| data.insert_temp(turn_id, turn));
+    }
+    let look = ui::pad_look(&context).x;
+    if look != 0.0 {
+        turn -= look * ui::PAD_TURN_PER_SECOND;
+        context.data_mut(|data| data.insert_temp(turn_id, turn));
+    }
+    let (archive, mech) = (archive?, view.focus.as_ref()?);
+    let (chassis, crest_key, model) = lab_model(&context, archive, mech);
+    let model = model?;
+    let wear: [u8; 8] = std::array::from_fn(|i| view.sections.get(i).map_or(0, |s| s.wear));
+    if crate::shell_environment::active(&context) {
+        crate::shell_environment::submit(
+            &context,
+            crate::shell_environment::Request {
+                model,
+                turn,
+                selected: u8::try_from(view.selected_section).ok().filter(|s| *s < 8),
+                wear,
+                rect,
+                click: if response.clicked() {
+                    response.interact_pointer_pos()
+                } else {
+                    None
+                },
+                scale: context.pixels_per_point(),
+            },
+        );
+        return None;
+    }
+    let size = (
+        (rect.width() * 2.0).round().max(2.0) as u32,
+        (rect.height() * 2.0).round().max(2.0) as u32,
+    );
+    let angle = (turn * 24.0).round() as i32;
+    let key = format!(
+        "{chassis}:{crest_key:?}:{}:{angle}:{wear:?}:{size:?}",
+        view.selected_section
+    );
+    let image_id = egui::Id::new("touch-lab-image");
+    let cached = context.data(|data| {
+        data.get_temp::<(
+            String,
+            egui::TextureHandle,
+            std::sync::Arc<crate::hangar::MechPreviewFrame>,
+        )>(image_id)
+    });
+    let (texture, rendered) = match cached {
+        Some((previous, texture, rendered)) if previous == key => (texture, rendered),
+        _ => {
+            let frame = model.render(size, angle as f32 / 24.0, view.selected_section, wear);
+            let pixels: Vec<u8> = frame.image.colour.iter().flatten().copied().collect();
+            let texture = context.load_texture(
+                "touch-lab-chassis",
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [size.0 as usize, size.1 as usize],
+                    &pixels,
+                ),
+                egui::TextureOptions::LINEAR,
+            );
+            let rendered = std::sync::Arc::new(frame);
+            context.data_mut(|data| {
+                data.insert_temp(image_id, (key, texture.clone(), rendered.clone()))
+            });
+            (texture, rendered)
+        }
+    };
+    ui.painter().image(
+        texture.id(),
+        rect,
+        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    if response.clicked()
+        && let Some(point) = response.interact_pointer_pos()
+    {
+        let relative = (point - rect.min) / rect.size();
+        return rendered.section_at(
+            (relative.x * size.0 as f32) as u32,
+            (relative.y * size.1 as f32) as u32,
+        );
+    }
+    None
+}
+
+pub(super) fn draw(
+    context: &egui::Context,
+    shell: &mut Shell,
+    archive: &Archive,
+    view: &MechLabView,
+    notice: &Option<String>,
+) {
+    if view.choosing {
+        draw_chooser(context, shell, view, notice);
+        return;
+    }
+    // **A player's co-op Mechlab** (ADR 0222 §11, C12f): ACCEPT sends the
+    // edits to the commander; BACK TO LOBBY gives the player's shell back.
+    if let Some(lab) = shell.coop_lab_state().cloned() {
+        bottom_bar(context, shell, notice, |ui, shell| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_enabled(
+                    ui,
+                    &format!("SEND TO COMMANDER · {}", money(view.charge)),
+                    view.accept_refusal.is_none() && view.focus.is_some(),
+                ) {
+                    shell.accept_mechlab();
+                }
+                if glass(ui, "BACK TO LOBBY") {
+                    shell.leave_coop_lab();
+                }
+                let left = lab
+                    .allowance_left
+                    .map_or_else(|| "unlimited".to_owned(), money);
+                muted(ui, &format!("Your refit allowance: {left}"));
+                if let Some(reason) = view.accept_refusal {
+                    muted(ui, reason);
+                }
+            });
+        });
+    } else {
+        bottom_bar(context, shell, notice, |ui, shell| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_enabled(
+                    ui,
+                    &if view.shows_balance {
+                        format!("ACCEPT · {}", money(view.charge))
+                    } else {
+                        "ACCEPT".into()
+                    },
+                    view.accept_refusal.is_none() && view.focus.is_some(),
+                ) {
+                    shell.accept_mechlab();
+                }
+                if glass(ui, "DISCARD & RETURN") {
+                    shell.discard_mechlab();
+                }
+                if let Some(reason) = view.accept_refusal {
+                    muted(ui, reason);
+                }
+            });
+        });
+    }
+    egui::CentralPanel::default().show(context, |_| {});
+    if let Some(mech) = &view.focus {
+        let (chassis, crest_key, model) = lab_model(context, archive, mech);
+        if let Some(model) = model {
+            let turn_id = egui::Id::new("lab-turn");
+            let mut turn = context
+                .data(|data| data.get_temp::<f32>(turn_id))
+                // The chassis's front faces negative Z after the model/world join.
+                .unwrap_or(std::f32::consts::PI + 0.2);
+            let angle = (turn * 24.0).round() as i32;
+            let wear: [u8; 8] = std::array::from_fn(|i| {
+                view.sections.get(i).map_or(0, |s| s.wear)
+            });
+            if crate::shell_environment::active(context) {
+                let scale=context.screen_rect().width()/1920.;
+                egui::Area::new(egui::Id::new("lab-chassis-view")).fade_in(false)
+                    .fixed_pos(egui::pos2(624.*scale,96.)).constrain(false).order(egui::Order::Background).sense(ui::POINTER_ONLY)
+                    .show(context,|ui| {
+                        let(rect,response)=ui.allocate_exact_size(egui::vec2(672.*scale,880.),ui::POINTER_ONLY);
+                        if response.dragged(){turn-=response.drag_delta().x*0.006;context.data_mut(|d|d.insert_temp(turn_id,turn));}
+                        let look=ui::pad_look(context).x;if look!=0.0{turn-=look*ui::PAD_TURN_PER_SECOND;context.data_mut(|d|d.insert_temp(turn_id,turn));}
+                        crate::shell_environment::submit(context,crate::shell_environment::Request {model:model.clone(),turn,selected:u8::try_from(view.selected_section).ok().filter(|s|*s<8),wear,rect,click:if response.clicked(){response.interact_pointer_pos()}else{None},scale:context.pixels_per_point()});
+                    });
+            } else {
+            let key = format!(
+                "{chassis}:{crest_key:?}:{}:{angle}:{wear:?}",
+                view.selected_section
+            );
+            let image_id = egui::Id::new("lab-rendered-image");
+            let cached = context.data(|data| {
+                data.get_temp::<(
+                    String,
+                    egui::TextureHandle,
+                    std::sync::Arc<crate::hangar::MechPreviewFrame>,
+                )>(image_id)
+            });
+            let (texture, rendered) = match cached {
+                Some((previous, texture, rendered)) if previous == key => (texture, rendered),
+                _ => {
+                    let frame = model.render(
+                        (672, 880),
+                        angle as f32 / 24.0,
+                        view.selected_section,
+                        wear,
+                    );
+                    let pixels: Vec<u8> = frame.image.colour.iter().flatten().copied().collect();
+                    let texture = context.load_texture(
+                        "lab-chassis",
+                        egui::ColorImage::from_rgba_unmultiplied([672, 880], &pixels),
+                        egui::TextureOptions::LINEAR,
+                    );
+                    let rendered = std::sync::Arc::new(frame);
+                    context.data_mut(|data| {
+                        data.insert_temp(image_id, (key, texture.clone(), rendered.clone()))
+                    });
+                    (texture, rendered)
+                }
+            };
+            let scale = context.screen_rect().width() / 1920.0;
+            egui::Area::new(egui::Id::new("lab-chassis-view"))
+                .fade_in(false)
+                .fixed_pos(egui::pos2(624.0 * scale, 96.0))
+                .constrain(false)
+                .order(egui::Order::Background)
+                .sense(ui::POINTER_ONLY)
+                .show(context, |ui| {
+                    let response = ui.add(
+                        egui::Image::new((texture.id(), egui::vec2(672.0 * scale, 880.0)))
+                            .sense(ui::POINTER_ONLY),
+                    );
+                    if response.clicked() {
+                        if let Some(point) = response.interact_pointer_pos() {
+                            let relative = (point - response.rect.min) / response.rect.size();
+                            if let Some(section) = rendered.section_at(
+                                (relative.x * 672.0) as u32,
+                                (relative.y * 880.0) as u32,
+                            ) {
+                                shell.select_lab_section(section);
+                            }
+                        }
+                    }
+                    if response.dragged() {
+                        turn -= response.drag_delta().x * 0.006;
+                        context.data_mut(|data| data.insert_temp(turn_id, turn));
+                    }
+                    // The pad's right stick turns it as a drag does.
+                    let look = ui::pad_look(context).x;
+                    if look != 0.0 {
+                        turn -= look * ui::PAD_TURN_PER_SECOND;
+                        context.data_mut(|data| data.insert_temp(turn_id, turn));
+                    }
+                });
+            }
+        }
+    }
+    region(context, "lab-left", 32.0, 560.0, |ui| {
+        lab_panel(ui, "MechLab", |ui| {
+            if view.mechs.is_empty() {
+                muted(ui, "Buy a Mech in the hangar to begin.");
+            }
+            ui.horizontal(|ui| {
+                if glass(ui, "OWNED MECHS") {
+                    shell.return_to_lab_list();
+                }
+                label(
+                    ui,
+                    &type_ramp::LIST_TITLE,
+                    palette::TEXT_TITLE,
+                    view.focus
+                        .as_ref()
+                        .map_or("No Mech", |m| m.display_name.as_str()),
+                );
+            });
+            // Only where the Mech is drawn remade: the archive's model has no
+            // scheme or number to show.
+            if crate::remake::enabled()
+                && let Some(mech) = view.focus.as_ref()
+                && let Some(identity) = mech.identity
+            {
+                ui.add_space(12.0);
+                // Its chassis by package name, whose own default coating
+                // the chooser shows (the Atlas's dark glass).
+                let chassis = super::super::chassis_of(archive.bytes(), &mech.chassis_key, &mech.designation);
+                paint(ui, shell, identity, &chassis);
+            }
+            ui.add_space(16.0);
+            section_label(
+                ui,
+                if view.distribution.is_some() {
+                    "Mass budget · refit preview"
+                } else {
+                    "Mass budget"
+                },
+            );
+            label(
+                ui,
+                &type_ramp::READOUT,
+                if view.remaining < 0 {
+                    palette::MONEY_NEG
+                } else {
+                    palette::AMBER
+                },
+                &format!(
+                    "{:.2} / {:.2} T",
+                    view.consumed as f32 / 100.0,
+                    view.capacity as f32 / 100.0
+                ),
+            );
+            ui.collapsing("Mass breakdown", |ui| {
+                ui.spacing_mut().interact_size.y = theme::mechlab::MASS_LINE_HEIGHT;
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (name, mass) in &view.tonnage_terms {
+                    ui.horizontal(|ui| {
+                        muted(ui, name);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            data(ui, &format!("{:.2} T", *mass as f32 / 100.0));
+                        });
+                    });
+                }
+            });
+            ui.add_space(16.0);
+            section_label(ui, "Inventory");
+            muted(ui, "Drag to criticals or a section; drag back to remove");
+            let search_id = egui::Id::new("lab-stock-search");
+            let mut search = context
+                .data(|d| d.get_temp::<String>(search_id))
+                .unwrap_or_default();
+            let searched = ui.add(
+                egui::TextEdit::singleline(&mut search)
+                    .hint_text("Search equipment...")
+                    .desired_width(f32::INFINITY),
+            );
+            crate::osk::offer(context, &searched, "Search equipment", &search, false);
+            context.data_mut(|d| d.insert_temp(search_id, search.clone()));
+            let filter_id = egui::Id::new("lab-stock-filter");
+            let mut filter = context
+                .data(|d| d.get_temp::<Option<LabCategory>>(filter_id))
+                .flatten();
+            ui.horizontal_wrapped(|ui| {
+                if ui.selectable_label(filter.is_none(), "All").clicked() {
+                    filter = None;
+                }
+                for (category, title) in [
+                    (LabCategory::Missile, "Missiles"),
+                    (LabCategory::Ballistic, "Ballistics"),
+                    (LabCategory::Energy, "Energy"),
+                    (LabCategory::Equipment, "Equipment"),
+                ] {
+                    if ui
+                        .selectable_label(
+                            filter == Some(category),
+                            RichText::new(title).color(colour(category_colour(category))),
+                        )
+                        .clicked()
+                    {
+                        filter = Some(category);
+                    }
+                }
+            });
+            context.data_mut(|d| d.insert_temp(filter_id, filter));
+            egui::ScrollArea::vertical()
+                .id_salt("lab-stock")
+                .max_height(
+                    theme::mechlab::INVENTORY_SCROLL_HEIGHT.min(ui.available_height().max(96.0)),
+                )
+                .show(ui, |ui| {
+                    if view.inventory.is_empty() {
+                        muted(ui, "No loose equipment. Removed items appear here.");
+                    }
+                    for item in view.inventory.iter().filter(|item| {
+                        (filter.is_none() || filter == Some(item.category))
+                            && item.label.to_lowercase().contains(&search.to_lowercase())
+                    }) {
+                        egui::Frame::new()
+                            .fill(colour(palette::ROW))
+                            .inner_margin(6)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    if step(ui, "FIT", item.place_refusal) {
+                                        shell.lab_place(item.index, view.selected_section);
+                                    }
+                                    let contents = |ui: &mut Ui| {
+                                        ui.set_width((ui.available_width() - 2.0).max(60.0));
+                                        ui.vertical(|ui| {
+                                            ui.horizontal(|ui| {
+                                                equipment_label(
+                                                    ui,
+                                                    &item.label,
+                                                    category_colour(item.category),
+                                                );
+                                            });
+                                            if !item.detail.is_empty() {
+                                                label(
+                                                    ui,
+                                                    &type_ramp::FOOTNOTE,
+                                                    palette::TEXT_MUTED,
+                                                    &item.detail,
+                                                );
+                                            }
+                                        });
+                                    };
+                                    let response = if item.draggable && view.distribution.is_none()
+                                    {
+                                        ui.dnd_drag_source(
+                                            egui::Id::new(("lab-stock-item", item.index)),
+                                            LabDrag::Stock(item.index),
+                                            contents,
+                                        )
+                                        .response
+                                    } else {
+                                        ui.scope(contents).response
+                                    };
+                                    let hint = item.place_refusal.unwrap_or(
+                                        "Drag onto a section or empty critical to fit.",
+                                    );
+                                    // A drag source takes the focus and Enter does
+                                    // nothing on it; it says what it is instead.
+                                    let response = ui::follow_focus(response);
+                                    if response.has_focus() {
+                                        // What a drag would show section by
+                                        // section, as lines.
+                                        let mut text = format!(
+                                            "{}\n{}",
+                                            item.label,
+                                            item.place_refusal.unwrap_or(
+                                                "FIT puts it in the selected section.",
+                                            )
+                                        );
+                                        let fits: Vec<_> = view
+                                            .sections
+                                            .iter()
+                                            .filter(|section| {
+                                                item.section_refusals
+                                                    .get(section.index)
+                                                    .is_some_and(Option::is_none)
+                                            })
+                                            .map(|section| section.name)
+                                            .collect();
+                                        if !fits.is_empty() {
+                                            text += &format!("\nFits: {}", fits.join(", "));
+                                        }
+                                        for section in &view.sections {
+                                            if let Some(Some(refusal)) =
+                                                item.section_refusals.get(section.index)
+                                            {
+                                                text += &format!("\n{}: {refusal}", section.name);
+                                            }
+                                        }
+                                        response.show_tooltip_text(text);
+                                    }
+                                    response.on_hover_text(hint);
+                                });
+                            });
+                        ui.add_space(4.0);
+                    }
+                    if let Some(LabDrag::Installed { .. }) =
+                        egui::DragAndDrop::payload::<LabDrag>(context).as_deref()
+                    {
+                        let rect = ui.clip_rect();
+                        ui.painter().rect_stroke(
+                            rect,
+                            3.0,
+                            egui::Stroke::new(2.0, colour(palette::AMBER_BRIGHT)),
+                            egui::StrokeKind::Inside,
+                        );
+                        let response = ui.interact(
+                            rect,
+                            egui::Id::new("lab-return-stock"),
+                            egui::Sense::hover(),
+                        );
+                        if let Some(payload) = response.dnd_release_payload::<LabDrag>() {
+                            if let LabDrag::Installed { section, slot } = *payload {
+                                shell.lab_remove(section, slot);
+                            }
+                        }
+                    }
+                    if !view.refit_offers.is_empty() {
+                        ui.add_space(12.0);
+                        section_label(ui, "Refit kits for sale");
+                        muted(
+                            ui,
+                            if view.pending {
+                                "Accept or discard the work before buying kits."
+                            } else {
+                                "Kit purchase now; fitting charge on accept."
+                            },
+                        );
+                        for kit in &view.refit_offers {
+                            ui.horizontal(|ui| {
+                                if step(ui, &format!("BUY · {}", money(kit.price)), kit.refusal) {
+                                    shell.buy_lab_refit(kit.index);
+                                }
+                                label(ui, &type_ramp::BODY_SMALL, palette::TEXT, kit.label);
+                            });
+                            if let Some(reason) = kit.refusal.filter(|_| !view.pending) {
+                                muted(ui, reason);
+                            }
+                        }
+                    }
+                });
+        });
+    });
+    // Centre x624..1296 is reserved for the renderer. Section cards dock on
+    // either side and never substitute a toolkit silhouette for the model.
+    for (column, indices) in [(624.0, [0, 3, 5, 7]), (1096.0, [2, 1, 4, 6])] {
+        region(
+            context,
+            &format!("lab-sections-{column}"),
+            column,
+            200.0,
+            |ui| {
+                for index in indices {
+                    if let Some(section) = view.sections.get(index) {
+                        let card = lab_panel(ui, "", |ui| {
+                            ui.set_min_height(theme::mechlab::SECTION_CARD_HEIGHT - 34.0);
+                            if ui
+                                .selectable_label(
+                                    view.selected_section == index,
+                                    section.name.to_uppercase(),
+                                )
+                                .clicked()
+                            {
+                                shell.select_lab_section(index);
+                            }
+                            data(
+                                ui,
+                                &format!(
+                                    "{} / {}",
+                                    section.front + section.rear.max(0),
+                                    section.armour_max
+                                ),
+                            );
+                            muted(ui, "ARMOUR");
+                            data(ui, &format!("{}", section.internal));
+                            muted(ui, "INTERNAL");
+                            let filled = section
+                                .criticals
+                                .iter()
+                                .filter(|c| c.active && c.code != 0)
+                                .count();
+                            muted(
+                                ui,
+                                &format!(
+                                    "{filled} / {} criticals",
+                                    section.criticals.iter().filter(|c| c.active).count()
+                                ),
+                            );
+                            let (rack, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 6.0),
+                                egui::Sense::hover(),
+                            );
+                            let slots: Vec<_> =
+                                section.criticals.iter().filter(|c| c.active).collect();
+                            let cell = rack.width() / slots.len().max(1) as f32;
+                            for (i, critical) in slots.iter().enumerate() {
+                                let rect = egui::Rect::from_min_size(
+                                    rack.min + egui::vec2(i as f32 * cell, 0.0),
+                                    egui::vec2((cell - 2.0).max(1.0), 6.0),
+                                );
+                                ui.painter().rect_filled(
+                                    rect,
+                                    1.0,
+                                    colour(if critical.code == 0 {
+                                        palette::STROKE_GLASS
+                                    } else {
+                                        category_colour(critical.category)
+                                    }),
+                                );
+                            }
+                        });
+                        drop_into_section(&card, shell, view, index);
+                        #[cfg(test)]
+                        context.data_mut(|d| {
+                            d.insert_temp(egui::Id::new(("lab-card-rect", index)), card.rect)
+                        });
+                        ui.add_space(8.0);
+                    }
+                }
+            },
+        );
+    }
+    region(context, "lab-right", 1328.0, 560.0, |ui| {
+        lab_panel(
+            ui,
+            view.sections
+                .get(view.selected_section)
+                .map_or("Selected section", |s| s.name),
+            |ui| {
+                if let Some(section) = view.sections.get(view.selected_section) {
+                    for (side, title, value, base) in [
+                        (ArmourSide::Front, "FRONT", section.front, 0),
+                        (ArmourSide::Rear, "REAR", section.rear, 2),
+                    ] {
+                        ui.horizontal(|ui| {
+                            muted(ui, title);
+                            if step(ui, "−", section.armour_refusals[base]) {
+                                shell.lab_armour(section.index, side, -1);
+                            }
+                            data(ui, &format!("{value:>3}"));
+                            if step(ui, "+", section.armour_refusals[base + 1]) {
+                                shell.lab_armour(section.index, side, 1);
+                            }
+                        });
+                    }
+                    ui.add_space(8.0);
+                    critical_grid(ui, shell, view);
+                }
+            },
+        );
+        ui.add_space(8.0);
+        if view.distribution.is_none() {
+            lab_panel(ui, "Whole Mech", |ui| {
+                ui.horizontal(|ui| {
+                    muted(ui, "WALK");
+                    if step(ui, "−", view.movement_refusals[0]) {
+                        shell.lab_movement(view.movement - 1);
+                    }
+                    data(
+                        ui,
+                        &format!("{} · engine {}", view.movement, view.engine_rating),
+                    );
+                    if step(ui, "+", view.movement_refusals[1]) {
+                        shell.lab_movement(view.movement + 1);
+                    }
+                    if step(
+                        ui,
+                        if view.alternate_engine {
+                            "FIT STANDARD"
+                        } else {
+                            "FIT XL"
+                        },
+                        view.engine_refusal,
+                    ) {
+                        shell.lab_engine_type(!view.alternate_engine);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    muted(ui, "ARMOUR SPACE");
+                    if step(ui, "−", view.allowance_refusals[0]) {
+                        shell.lab_armour_allowance(-1);
+                    }
+                    data(
+                        ui,
+                        &format!("{:.1} T", view.armour_allowance as f32 / 100.0),
+                    );
+                    if step(ui, "+", view.allowance_refusals[1]) {
+                        shell.lab_armour_allowance(1);
+                    }
+                    muted(
+                        ui,
+                        if view.double_heat_sinks {
+                            "DOUBLE SINKS"
+                        } else {
+                            "SINGLE SINKS"
+                        },
+                    );
+                });
+                muted(
+                    ui,
+                    &format!(
+                        "{} / {} points allocated",
+                        view.armour_points, view.armour_points_allowed
+                    ),
+                );
+                let cost_id = egui::Id::new("lab-cost-details");
+                let mut open = context
+                    .data(|d| d.get_temp::<bool>(cost_id))
+                    .unwrap_or(false);
+                if ui.small_button("COST DETAILS").clicked() {
+                    open = true;
+                }
+                egui::Window::new("Fitting costs")
+                    .open(&mut open)
+                    .collapsible(false)
+                    .resizable(false)
+                    .default_width(440.0)
+                    .show(context, |ui| {
+                        body(ui, view.cost_note);
+                    });
+                context.data_mut(|d| d.insert_temp(cost_id, open));
+            });
+        }
+        ui.add_space(8.0);
+        if view.shows_balance {
+            bay_detail::cash_summary(ui, "WORK", view.balance, view.charge, view.balance_after);
+        }
+        if let Some(reason) = view.accept_refusal {
+            label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, reason);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input_frame(
+        context: &egui::Context,
+        shell: &mut Shell,
+        archive: &Archive,
+        events: Vec<egui::Event>,
+    ) {
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1920.0, 1080.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |context| {
+                super::super::draw(context, shell, archive, &mut None, &mut None);
+            },
+        );
+    }
+
+    fn drag_between(
+        context: &egui::Context,
+        shell: &mut Shell,
+        archive: &Archive,
+        start: egui::Pos2,
+        end: egui::Pos2,
+    ) {
+        let pointer = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(start)],
+            vec![pointer(start, true)],
+            vec![egui::Event::PointerMoved(start + egui::vec2(12.0, 0.0))],
+            vec![egui::Event::PointerMoved(end)],
+            vec![],
+            vec![pointer(end, false)],
+            vec![],
+        ] {
+            input_frame(context, shell, archive, events);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn inventory_drag_fits_all_criticals_returns_the_item_and_refuses_invalid_drops() {
+        use mercs_campaign::career::{Item, ItemClass};
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-lab-drag-{}", std::process::id())),
+        ));
+        shell.new_career();
+        shell.form.unit_name = "Drag test".into();
+        shell.form.player_name = "Kell".into();
+        shell.found_company(&archive);
+        shell.finish_cinematic();
+        for (class, catalog_index) in [(ItemClass::Ammunition, 0), (ItemClass::Equipment, 6)] {
+            shell.career.as_mut().unwrap().inventory.push(Item {
+                class,
+                catalog_index,
+                value: 10_000,
+                installed: None,
+                damaged: false,
+            });
+        }
+        shell.career.as_mut().unwrap().inventory.push(Item {
+            class: ItemClass::Weapon,
+            catalog_index: 0,
+            value: mercs_campaign::catalog::SHELL_WEAPONS[0].purchase_value,
+            installed: None,
+            damaged: false,
+        });
+        shell.select_tab(mercs_shell::Tab::MechLab);
+        shell.choose_lab_mech(shell.selection.mech);
+        shell.select_lab_section(4);
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        context.data_mut(|d| d.insert_temp(egui::Id::new("lab-stock-search"), "LRM 20".to_owned()));
+        for _ in 0..3 {
+            input_frame(&context, &mut shell, &archive, vec![]);
+        }
+        let before = shell.mechlab_view(&archive);
+        let item = before.inventory.last().unwrap();
+        assert_eq!(item.place_refusal, None);
+        assert!(
+            item.destinations.len() > 1,
+            "exercise a real multi-critical weapon"
+        );
+        let source = context
+            .read_response(egui::Id::new(("lab-stock-item", item.index)))
+            .unwrap()
+            .rect
+            .center();
+        let (section, slot) = item.destinations[0];
+        let target = context
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-slot-rect", section, slot))))
+            .unwrap()
+            .center();
+        let head = context
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-card-rect", 0_usize))))
+            .unwrap()
+            .center();
+        assert!(item.section_refusals[0].is_some());
+        drag_between(&context, &mut shell, &archive, source, head);
+        assert_eq!(
+            shell.mechlab_view(&archive),
+            before,
+            "refused drop must preserve config, inventory and cost"
+        );
+        drag_between(
+            &context,
+            &mut shell,
+            &archive,
+            source,
+            egui::pos2(960.0, 990.0),
+        );
+        assert_eq!(
+            shell.mechlab_view(&archive),
+            before,
+            "dropping outside a destination cancels"
+        );
+        drag_between(&context, &mut shell, &archive, source, target);
+        let fitted = shell.mechlab_view(&archive);
+        assert_eq!(fitted.inventory.len() + 1, before.inventory.len());
+        for &(section, slot) in &item.destinations {
+            assert_ne!(fitted.sections[section].criticals[slot].code, 0);
+            assert_eq!(
+                fitted.sections[section].criticals[slot].category,
+                LabCategory::Missile
+            );
+        }
+        let installed = context
+            .read_response(egui::Id::new(("lab-installed", section, slot)))
+            .unwrap()
+            .rect
+            .center();
+        drag_between(&context, &mut shell, &archive, installed, source);
+        let returned = shell.mechlab_view(&archive);
+        assert_eq!(returned.inventory.len(), before.inventory.len());
+        for &(section, slot) in &item.destinations {
+            assert_eq!(returned.sections[section].criticals[slot].code, 0);
+        }
+        for (name, category) in [
+            ("LRM 20 ammo", LabCategory::Missile),
+            ("Jump jet", LabCategory::Equipment),
+        ] {
+            let view = shell.mechlab_view(&archive);
+            let stock = view.inventory.iter().find(|i| i.label == name).unwrap();
+            let section = stock
+                .section_refusals
+                .iter()
+                .position(Option::is_none)
+                .unwrap();
+            shell.select_lab_section(section);
+            context.data_mut(|d| d.insert_temp(egui::Id::new("lab-stock-search"), name.to_owned()));
+            for _ in 0..3 {
+                input_frame(&context, &mut shell, &archive, vec![]);
+            }
+            let before = shell.mechlab_view(&archive);
+            let stock = before.inventory.iter().find(|i| i.label == name).unwrap();
+            assert_eq!(stock.category, category);
+            let source = context
+                .read_response(egui::Id::new(("lab-stock-item", stock.index)))
+                .unwrap()
+                .rect
+                .center();
+            let (section, slot) = stock.destinations[0];
+            let target = context
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-slot-rect", section, slot))))
+                .unwrap()
+                .center();
+            drag_between(&context, &mut shell, &archive, source, target);
+            let fitted = shell.mechlab_view(&archive);
+            assert_eq!(fitted.inventory.len() + 1, before.inventory.len());
+            assert_eq!(fitted.sections[section].criticals[slot].category, category);
+            let source_installed = context
+                .read_response(egui::Id::new(("lab-installed", section, slot)))
+                .unwrap()
+                .rect
+                .center();
+            drag_between(&context, &mut shell, &archive, source_installed, source);
+            assert_eq!(
+                shell.mechlab_view(&archive).inventory.len(),
+                before.inventory.len()
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn lab_controls_receive_clicks_and_the_chassis_receives_a_drag() {
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let archive = Archive::open(bytes).unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-lab-ui-{}", std::process::id())),
+        ));
+        shell.new_career();
+        shell.form.unit_name = "Lab UI test".into();
+        shell.form.player_name = "Kell".into();
+        shell.found_company(&archive);
+        shell.finish_cinematic();
+        shell.select_tab(mercs_shell::Tab::MechLab);
+        shell.choose_lab_mech(shell.selection.mech);
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let mut notice = None;
+        let mut effect = None;
+        let mut frame = |events| {
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |context| {
+                    super::super::draw(context, &mut shell, &archive, &mut notice, &mut effect);
+                },
+            );
+        };
+        for _ in 0..3 {
+            frame(Vec::new());
+        }
+        let click = egui::pos2(1424.0, 188.0);
+        let pointer = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(click)]);
+        frame(vec![pointer(click, true)]);
+        frame(vec![pointer(click, false)]);
+        let rendered = context
+            .data(|data| {
+                data.get_temp::<(
+                    String,
+                    egui::TextureHandle,
+                    std::sync::Arc<crate::hangar::MechPreviewFrame>,
+                )>(egui::Id::new("lab-rendered-image"))
+            })
+            .unwrap()
+            .2;
+        let arm: Vec<_> = rendered
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(i, section)| **section == 4 && (208..464).contains(&(i % 672)))
+            .map(|(i, _)| i)
+            .collect();
+        assert!(
+            arm.len() > 100,
+            "the left arm must have a visible click target between the cards"
+        );
+        let pixel = arm[arm.len() / 2];
+        let arm_click = egui::pos2(624.5 + (pixel % 672) as f32, 96.5 + (pixel / 672) as f32);
+        frame(vec![egui::Event::PointerMoved(arm_click)]);
+        frame(vec![pointer(arm_click, true)]);
+        frame(vec![pointer(arm_click, false)]);
+        let start = egui::pos2(950.0, 500.0);
+        let end = egui::pos2(1010.0, 500.0);
+        frame(vec![egui::Event::PointerMoved(start)]);
+        frame(vec![pointer(start, true)]);
+        frame(vec![egui::Event::PointerMoved(end)]);
+        frame(vec![pointer(end, false)]);
+        assert!(
+            shell.mechlab_view(&archive).pending,
+            "the armour minus control must receive its click"
+        );
+        assert!(
+            !shell.mechlab_view(&archive).sections[0].damaged,
+            "redistributing armour in a working copy must not create battle damage"
+        );
+        assert_eq!(
+            shell.mechlab_view(&archive).selected_section,
+            4,
+            "clicking the visible left arm selects its editing record; dragging does not change it"
+        );
+        let turn = context.data(|data| data.get_temp::<f32>(egui::Id::new("lab-turn")));
+        assert!(
+            turn.is_some_and(|angle| angle < std::f32::consts::PI + 0.2),
+            "dragging right through the reserved rectangle must decrease the Mech's preview angle"
+        );
+        let owned = &mut shell.career.as_mut().unwrap().hangar[0].config;
+        owned.pieces[4].armor = 0;
+        owned.pieces[4].rear_armor = 0;
+        owned.pieces[4].internal = 0;
+        owned.pieces[5].armor -= 1;
+        let condition = shell.mechlab_view(&archive);
+        assert!(condition.sections[4].destroyed && condition.sections[4].damaged);
+        assert!(condition.sections[5].damaged && !condition.sections[5].destroyed);
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(1080.0);
+        let mut painted = None;
+        for _ in 0..4 {
+            painted = Some(
+                host.run((1920, 1080), |context| {
+                    super::super::draw(context, &mut shell, &archive, &mut notice, &mut effect)
+                })
+                .0,
+            );
+        }
+        let mut image = mercs_render::raster::Framebuffer::new(1920, 1080);
+        painted.unwrap().paint(&mut image);
+        let title_pixels = (122..154)
+            .flat_map(|y| (1354..1460).map(move |x| y * 1920 + x))
+            .filter(|&index| {
+                image.colour[index][0] > 130
+                    && image.colour[index][1] > 130
+                    && image.colour[index][2] > 130
+            })
+            .count();
+        assert!(
+            title_pixels > 100,
+            "the selected-section heading must survive the software UI pass, got {title_pixels} pixels"
+        );
+    }
+}

@@ -1,0 +1,318 @@
+{
+ "note": "The camouflage schemes a remade Mech is drawn in (ADR 0043): the owner's own colours, sRGB 0 to 255, as tools/remake/camo_preview.py reads them. \"classic\" maps each of the original's eight schemes, which a mission's CAMO table picks per team, to the authored scheme an AI Mech wears; a first cut, the owner's to set. The eight measured from the archive are not here and are never drawn. \"face\": \"dark\" marks a bright scheme a package's dark face is worn with (its albedo_dark.png, the owner's black skull on the Atlas, 2026-11-22); a package without one wears its own albedo.",
+ "classic": {
+  "0": "desert",
+  "1": "crimson",
+  "2": "naval",
+  "3": "urban",
+  "4": "woodland",
+  "5": "tiger desert",
+  "6": "winter",
+  "7": "night"
+ },
+ "schemes": [
+  {
+   "name": "woodland",
+   "base": [
+    [
+     92,
+     98,
+     70
+    ]
+   ],
+   "blotches": [
+    [
+     58,
+     70,
+     44
+    ],
+    [
+     70,
+     56,
+     40
+    ]
+   ],
+   "dark": [
+    22,
+    24,
+    20
+   ]
+  },
+  {
+   "name": "desert",
+   "face": "dark",
+   "base": [
+    [
+     172,
+     148,
+     108
+    ]
+   ],
+   "blotches": [
+    [
+     118,
+     90,
+     60
+    ],
+    [
+     200,
+     184,
+     150
+    ]
+   ],
+   "blotch_cuts": [
+    0.51,
+    0.52
+   ]
+  },
+  {
+   "name": "winter",
+   "face": "dark",
+   "base": [
+    [
+     205,
+     208,
+     210
+    ]
+   ],
+   "blotches": [
+    [
+     140,
+     146,
+     150
+    ],
+    [
+     96,
+     100,
+     104
+    ]
+   ]
+  },
+  {
+   "name": "roughriders",
+   "base": [
+    [
+     38,
+     66,
+     112
+    ],
+    [
+     32,
+     56,
+     96
+    ],
+    [
+     72,
+     76,
+     82
+    ]
+   ],
+   "stripes": [
+    [
+     200,
+     190,
+     160
+    ],
+    [
+     200,
+     190,
+     160
+    ]
+   ],
+   "stripe_cuts": [
+    0.86,
+    0.99
+   ]
+  },
+  {
+   "name": "tiger desert",
+   "face": "dark",
+   "base": [
+    [
+     176,
+     150,
+     110
+    ]
+   ],
+   "stripes": [
+    [
+     110,
+     80,
+     50
+    ],
+    [
+     56,
+     42,
+     30
+    ]
+   ],
+   "stripe_cuts": [
+    0.58,
+    0.7
+   ]
+  },
+  {
+   "name": "night",
+   "base": [
+    [
+     58,
+     64,
+     74
+    ],
+    [
+     50,
+     55,
+     63
+    ]
+   ],
+   "stripes": [
+    [
+     30,
+     33,
+     40
+    ],
+    [
+     20,
+     22,
+     27
+    ]
+   ]
+  },
+  {
+   "name": "crimson",
+   "base": [
+    [
+     122,
+     30,
+     28
+    ],
+    [
+     100,
+     24,
+     24
+    ],
+    [
+     58,
+     58,
+     62
+    ]
+   ]
+  },
+  {
+   "name": "industrial",
+   "face": "dark",
+   "base": [
+    [
+     206,
+     156,
+     32
+    ]
+   ],
+   "stripes": [
+    [
+     32,
+     32,
+     32
+    ],
+    [
+     32,
+     32,
+     32
+    ]
+   ],
+   "stripe_cuts": [
+    0.64,
+    0.99
+   ]
+  },
+  {
+   "name": "urban",
+   "face": "dark",
+   "base": [
+    [
+     140,
+     142,
+     146
+    ]
+   ],
+   "blotches": [
+    [
+     92,
+     94,
+     98
+    ],
+    [
+     186,
+     188,
+     190
+    ]
+   ],
+   "dark": [
+    50,
+    52,
+    55
+   ]
+  },
+  {
+   "name": "naval",
+   "face": "dark",
+   "base": [
+    [
+     92,
+     104,
+     118
+    ],
+    [
+     84,
+     96,
+     110
+    ]
+   ],
+   "blotches": [
+    [
+     62,
+     74,
+     88
+    ],
+    [
+     120,
+     132,
+     144
+    ]
+   ],
+   "blotch_cuts": [
+    0.54,
+    0.56
+   ]
+  },
+  {
+   "name": "savanna",
+   "face": "dark",
+   "base": [
+    [
+     150,
+     128,
+     78
+    ]
+   ],
+   "blotches": [
+    [
+     98,
+     104,
+     62
+    ],
+    [
+     120,
+     84,
+     52
+    ]
+   ],
+   "dark": [
+    44,
+    40,
+    30
+   ],
+   "blotch_dark": 0.62
+  }
+ ]
+}

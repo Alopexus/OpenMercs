@@ -1,0 +1,12 @@
+[package]
+name = "mercs-shell"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mercs-addons = { path = "../mercs-addons" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-formats = { path = "../mercs-formats" }
+mercs-sim = { path = "../mercs-sim" }

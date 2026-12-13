@@ -1,0 +1,56 @@
+{
+ "format": 1,
+ "key": "d64c75b435454ee6f34b900c44675a6f5f2fa0d834f9e3c44c4d4ad2d5a39123",
+ "names": [
+  "LRANIM32"
+ ],
+ "family": "signage",
+ "kind": "",
+ "material": "sol1's billboard, frame 32 of 32: 'Death or Glory' in red script, its strokes laid sharp along the original lettering's outline, written on and off and faded by column as the original frame is",
+ "seed": 1132,
+ "tiles": false,
+ "alpha": "keyed",
+ "colour": "#240000",
+ "relief": 0.0004,
+ "occlusion": {
+  "radius": 0.004,
+  "strength": 1.0,
+  "tint": 0.1
+ },
+ "base": {
+  "pattern": {
+   "flat": {
+    "value": 0.0
+   }
+  },
+  "colours": [
+   "#240000"
+  ],
+  "roughness": 0.45
+ },
+ "layers": [
+  {
+   "name": "paint grain",
+   "mode": "blend",
+   "pattern": {
+    "fbm": {
+     "scale": 192,
+     "octaves": 2,
+     "contrast": 1.4
+    }
+   },
+   "colours": [
+    "#000000",
+    "#ffffff"
+   ],
+   "opacity": 0.03
+  }
+ ],
+ "cutout": {
+  "paint": {
+   "flat": {
+    "value": 0.0
+   }
+  }
+ }
+}

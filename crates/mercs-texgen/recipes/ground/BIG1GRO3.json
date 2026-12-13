@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "23271bfe2e38ac094ce201519c3c90458b1e8d8fa98d97b18ec1f3937762e5a4",
+  "names": ["BIG1GRO3"],
+  "family": "ground",
+  "kind": "grass",
+  "material": "dark foliage over leaf litter: low leafy plants with brown fallen leaves between",
+  "seed": 2337,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#484e50",
+  "spread": 26.6,
+  "relief": 0.006,
+  "occlusion": {"radius": 0.004, "strength": 4.0, "tint": 0.6},
+  "base": {
+    "pattern": {"fbm": {"scale": 6, "octaves": 6}},
+    "colours": ["#151518", "#1f1f24"],
+    "height": 0.0,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "litter", "mode": "stack", "pattern": {"pebbles": {"grid": 60, "per_cell": 2, "coverage": 0.7, "radius": [0.25, 0.45], "aspect": [0.4, 0.7], "roughness": 0.2}}, "mask": {"pattern": {"fbm": {"scale": 5, "octaves": 4}}, "from": 0.5, "to": 0.62}, "colours": ["#4a4038", "#6a5848", "#7c6a52"], "height": 0.5, "roughness": 0.9},
+    {"name": "lower leaves", "mode": "stack", "pattern": {"pebbles": {"grid": 60, "per_cell": 4, "coverage": 0.95, "radius": [0.3, 0.55], "aspect": [0.35, 0.6], "roughness": 0.15}}, "colours": ["#2a2a30", "#34343c", "#404449"], "height": 0.8, "roughness": 0.7},
+    {"name": "leaves", "mode": "stack", "pattern": {"pebbles": {"grid": 30, "per_cell": 4, "coverage": 0.85, "radius": [0.3, 0.55], "aspect": [0.35, 0.6], "roughness": 0.15}}, "colours": ["#34343c", "#404449", "#64776e"], "height": 1.4, "roughness": 0.65},
+    {"name": "crowns", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "warp": 0.05, "contrast": 1.5}}, "colours": ["#24242a", "#404449", "#64776e"], "opacity": 0.4, "height": 0.8}
+  ]
+}

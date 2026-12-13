@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "key": "6fdced4348c7a5261e72499644fef7cbe7fdc8910338c986c18a624988562e5f",
+  "names": ["DOOR4"],
+  "family": "facade",
+  "kind": "",
+  "material": "brown board-and-batten wall with a panelled door and a lit keypad (10.6 by 6.1 m a repeat)",
+  "seed": 2135,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#55433b",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"streaks": {"scale": [26, 512], "octaves": 4, "contrast": 1.3}},
+    "colours": ["#46352e", "#594339", "#60493d"],
+    "roughness": 0.75
+  },
+  "layers": [
+    {"name": "boards", "mode": "blend", "pattern": {"courses": {"rows": 0, "columns": 59, "joint": 0.00038, "bevel": 0.00094}}, "height": 0.5, "regions": ["wall"]},
+    {"name": "joint shadow", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.2, "to": 0.0}, "colours": ["#312520"], "opacity": 0.8, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [88, 3], "octaves": 4, "contrast": 2.2}}, "colours": ["#41312a"], "opacity": 0.25, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#312520"], "opacity": 0.175, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 353, "octaves": 3, "contrast": 1.6}}, "colours": ["#584a3e", "#716050"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 353, "octaves": 3, "contrast": 1.6}}, "colours": ["#342923", "#43352d"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]},
+    {"name": "frame wear", "mode": "blend", "pattern": {"fbm": {"scale": 106, "octaves": 4, "contrast": 1.6}}, "colours": ["#47362f"], "opacity": 0.3, "roughness": 0.6, "regions": ["frame"]},
+    {"name": "door grain", "mode": "blend", "pattern": {"streaks": {"scale": [18, 610], "octaves": 3, "contrast": 1.4}}, "colours": ["#47362f", "#5b453d"], "opacity": 0.4, "regions": ["door"]}
+  ],
+  "emission": [
+    {"name": "the lit keypad", "regions": ["light"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#261e17", "#46352e", "#533f37", "#5d483e", "#948d8b"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#4a372e", "height": 0.45, "shade": 0.25, "areas": [[0, 54, 64, 56]]},
+      {"name": "groove", "keys": [], "paint": "#392f29", "height": -0.25, "shade": 0.2, "areas": [[0, 0, 64, 2], [0, 3, 64, 4], [0, 51, 64, 54]]},
+      {"name": "frame", "keys": [], "paint": "#7f746b", "height": -0.3, "roughness": 0.4, "shade": 0.15, "areas": [[19, 3, 48, 56]]},
+      {"name": "door", "keys": [], "paint": "#503c33", "height": -0.35, "roughness": 0.6, "shade": 0.3, "areas": [[21, 5, 46, 54]]},
+      {"name": "light", "keys": [], "paint": "#969eb8", "height": -0.2, "roughness": 0.15, "shade": 0.7, "areas": [[4, 44, 12, 51]]}
+    ]
+  }
+}

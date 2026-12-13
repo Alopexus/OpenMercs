@@ -1,0 +1,29 @@
+{
+  "about": "L9a's ground-sheet recipe for gra4scn1's crags: TL1GRAVB, placed once in gra4scn1 and once in gra2scn1 (so the remake reaches gra2 too): docs/world-assets/geometric-rollout.md. L8's lut4.json copied unchanged (the owner's Q19 and Q25 of stage 4: L8's depth is the standard) but for the seed, the sheets and 'structure_clear' (L9a: every structure standing over a sheet in any placing scene, its footprint from `world-sheet-check --markers`, keeps 'radius' metres round it uncarved, the carve comes in over 'falloff', and within both the mesh is refined to 'edge' metres, so no long triangle reaches under a footprint from outside) and 'floor_levels' (L9a: gra2scn1 places the block 10 m lower than gra4scn1, so its floor crosses the crags 10 m up their faces: the pass keeps every triangle that height crosses as the original's (pinned, as the border is), and nothing above it is carved below it, so gra2's floor meets the remake where it met the original). Every other field is lut4.json's; its 'about' says what each does (L10: with 'walkable.smooth_limit' and 'smooth_excess', the owner's Q9 of stage 6).",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "gra4 crags",
+    "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}},
+    "border_falloff": 30.0,
+    "marker_clear": {"radius": 25.0, "falloff": 25.0},
+    "structure_clear": {"radius": 10.0, "falloff": 20.0, "edge": 4.0},
+    "floor_levels": [10.0],
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {"limit": 40.0, "target": 39.5, "contact_limit": 45.0, "contact_target": 44.5, "budget": 0.6, "facing": 0.25, "rounds": 300, "shrink": 0.7, "smooth_limit": 50.0, "smooth_excess": 3.0},
+    "by_slope": {"gullies": [8.0, 30.0], "ledges": [45.0, 58.0], "rock": [45.0, 60.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45},
+    "gullies": {"across": 90.0, "stretch": 4.0, "depth": 12.0, "blend": 30.0, "low": 0.4, "high": 0.8},
+    "strata": {"base": 6.0, "spread": 9.0, "soft_share": 0.45, "depth": 4.5, "edge": 4.0, "dip": [0.004, 0.002]},
+    "rock": {"across": 28.0, "depth": 7.0, "edge": 0.25, "crack_width": 0.2, "block_share": 0.7},
+    "bulk": {"across": 180.0, "stretch": 1.0, "depth": 14.0},
+    "scree": {"across": 30.0, "depth": 1.6, "slope": [12.0, 30.0], "below": 60.0},
+    "rough": {"across": 30.0, "depth": 1.2},
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {"poly": "TL1GRAVB", "rank": 397}
+  ]
+}

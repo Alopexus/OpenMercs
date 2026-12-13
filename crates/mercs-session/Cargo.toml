@@ -1,0 +1,28 @@
+[package]
+name = "mercs-session"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The simulation's session (ADR 0111): a mission assembled and stepped with
+# no window, no sound device and no GPU, which the client wraps and a
+# dedicated server runs alone. Nothing here may reach `wgpu`, `winit`,
+# `cpal`, `egui` or a network crate.
+[dependencies]
+mercs-addons = { path = "../mercs-addons" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+mercs-app = { path = "../mercs-app" }
+mercs-assets = { path = "../mercs-assets" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-formats = { path = "../mercs-formats" }
+mercs-render = { path = "../mercs-render" }
+mercs-sim = { path = "../mercs-sim" }
+mercs-terrain = { path = "../mercs-terrain" }
+
+[features]
+# The tests' audit (2026-12-08): the instruments (tests that print a table or write a
+# picture and assert little) stay out of the suite unless this feature is on:
+# `cargo test --release -p mercs-session --features instruments -- --ignored <name>`.
+instruments = []

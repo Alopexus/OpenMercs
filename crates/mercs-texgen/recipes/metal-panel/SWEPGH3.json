@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "key": "9463eb40e3fe9564f5748afce402e46488fd26acb6b9379ab9f82c9b5f7d7ba1",
+  "names": ["SWEPGH3"],
+  "family": "metal-panel",
+  "material": "gunmetal mantlet: a hexagonal barrel housing with a ringed muzzle and a sight port, between two grooves",
+  "seed": 2239,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#32343b",
+  "spread": 32.8,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 6, "warp": 0.05, "contrast": 0.9}},
+    "colours": ["#5a6068", "#767c84", "#8e949a"],
+    "height": 0.05,
+    "roughness": 0.5
+  },
+  "layers": [
+    {"name": "paint mottle", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.1},
+    {"name": "seams", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00781, "shapes": [
+      {"line": [0.12344, -0.03125, 0.12344, 1.03125], "width": 0.04688},
+      {"line": [0.86719, -0.03125, 0.86719, 1.03125], "width": 0.04688},
+      {"line": [0.5, 0.0625, 0.79688, 0.21875], "width": 0.01719, "round": 0.00859},
+      {"line": [0.79688, 0.21875, 0.79688, 0.84375], "width": 0.01719, "round": 0.00859},
+      {"line": [0.79688, 0.84375, 0.5, 1.0], "width": 0.01719, "round": 0.00859},
+      {"line": [0.5, 1.0, 0.20312, 0.84375], "width": 0.01719, "round": 0.00859},
+      {"line": [0.20312, 0.84375, 0.20312, 0.21875], "width": 0.01719, "round": 0.00859},
+      {"line": [0.20312, 0.21875, 0.5, 0.0625], "width": 0.01719, "round": 0.00859}
+    ]}}, "colours": ["#24272b"], "opacity": 0.6, "height": 0.5},
+    {"name": "raised housing", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.01875, "shapes": [
+      {"line": [0.5, 0.14062, 0.72656, 0.26562], "width": 0.01875, "round": 0.00937},
+      {"line": [0.72656, 0.26562, 0.72656, 0.79688], "width": 0.01875, "round": 0.00937},
+      {"line": [0.72656, 0.79688, 0.5, 0.92188], "width": 0.01875, "round": 0.00937},
+      {"line": [0.5, 0.92188, 0.27344, 0.79688], "width": 0.01875, "round": 0.00937},
+      {"line": [0.27344, 0.79688, 0.27344, 0.26562], "width": 0.01875, "round": 0.00937},
+      {"line": [0.27344, 0.26562, 0.5, 0.14062], "width": 0.01875, "round": 0.00937}
+    ]}}, "height": 0.6},
+    {"name": "soot round the bores", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.04531, "shapes": [
+      {"disc": [0.5, 0.36719], "radius": [0.1314, 0.1314]},
+      {"disc": [0.50781, 0.64062], "radius": [0.05891, 0.05891]}
+    ]}}, "colours": ["#141210"], "opacity": 0.3, "roughness": 0.8},
+    {"name": "bore lips", "mode": "stack", "pattern": {"shapes": {"profile": "round", "width": 0.01094, "shapes": [
+      {"disc": [0.5, 0.36719], "radius": [0.10938, 0.10938], "width": 0.02031}
+    ]}}, "colours": ["#9aa0a6"], "height": 0.5, "roughness": 0.35, "metal": 1.0},
+    {"name": "bores", "mode": "carve", "pattern": {"shapes": {"profile": "round", "width": 0.02438, "shapes": [
+      {"disc": [0.5, 0.36719], "radius": [0.09062, 0.09062]},
+      {"disc": [0.50781, 0.64062], "radius": [0.04063, 0.04063]}
+    ]}}, "colours": ["#141210", "#060606"], "height": 1.0, "roughness": 0.75},
+    {"name": "dark inside the bores", "mode": "blend", "pattern": {"shapes": {"shapes": [
+      {"disc": [0.5, 0.36719], "radius": [0.09062, 0.09062]},
+      {"disc": [0.50781, 0.64062], "radius": [0.04063, 0.04063]}
+    ]}}, "colours": ["#050505"], "opacity": 0.95, "roughness": 0.8},
+    {"name": "worn edges", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"shapes": {"profile": "edge", "width": 0.0125, "shapes": [
+      {"disc": [0.5, 0.36719], "radius": [0.10938, 0.10938], "width": 0.02031},
+      {"line": [0.12344, -0.03125, 0.12344, 1.03125], "width": 0.04688},
+      {"line": [0.86719, -0.03125, 0.86719, 1.03125], "width": 0.04688},
+      {"line": [0.5, 0.0625, 0.79688, 0.21875], "width": 0.01719, "round": 0.00859},
+      {"line": [0.79688, 0.21875, 0.79688, 0.84375], "width": 0.01719, "round": 0.00859},
+      {"line": [0.79688, 0.84375, 0.5, 1.0], "width": 0.01719, "round": 0.00859},
+      {"line": [0.5, 1.0, 0.20312, 0.84375], "width": 0.01719, "round": 0.00859},
+      {"line": [0.20312, 0.84375, 0.20312, 0.21875], "width": 0.01719, "round": 0.00859},
+      {"line": [0.20312, 0.21875, 0.5, 0.0625], "width": 0.01719, "round": 0.00859},
+      {"line": [0.5, 0.14062, 0.72656, 0.26562], "width": 0.01875, "round": 0.00937},
+      {"line": [0.72656, 0.26562, 0.72656, 0.79688], "width": 0.01875, "round": 0.00937},
+      {"line": [0.72656, 0.79688, 0.5, 0.92188], "width": 0.01875, "round": 0.00937},
+      {"line": [0.5, 0.92188, 0.27344, 0.79688], "width": 0.01875, "round": 0.00937},
+      {"line": [0.27344, 0.79688, 0.27344, 0.26562], "width": 0.01875, "round": 0.00937},
+      {"line": [0.27344, 0.26562, 0.5, 0.14062], "width": 0.01875, "round": 0.00937}
+    ]}}, "from": 0.4, "to": 0.8, "and": {"pattern": {"fbm": {"scale": 20, "octaves": 5, "contrast": 1.3}}, "from": 0.64, "to": 0.68}}, "colours": ["#b0b6bc"], "opacity": 0.9, "roughness": 0.3, "metal": 1.0},
+    {"name": "scratches", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [160, 7], "octaves": 2, "contrast": 2.5}}, "from": 0.93, "to": 0.97, "and": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.55, "to": 0.65}}, "colours": ["#aab0b6"], "opacity": 0.7, "roughness": 0.3, "metal": 1.0},
+    {"name": "grime in the seams", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.04, "to": -0.3}, "colours": ["#2a2622"], "opacity": 0.5, "roughness": 0.85}
+  ]
+}

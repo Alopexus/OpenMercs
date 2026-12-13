@@ -1,0 +1,28 @@
+[package]
+name = "mercs-android-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The smallest Android proof for OpenMercs: winit's NativeActivity, a wgpu surface, a frame, the client's own shaders compiled on the device, and a file read from the app's storage"
+
+# The library is the APK's native code: NativeActivity loads `libmain.so`
+# (the manifest's `android.app.lib_name`).
+[lib]
+name = "main"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+# The game's own versions (its Cargo.lock: winit 0.30.13, wgpu 26.0.1), so
+# what this proves is what the client would stand on.
+[dependencies]
+log = "0.4"
+pollster = "0.4"
+wgpu = "=26.0.1"
+winit = { version = "=0.30.13", features = ["android-native-activity"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+
+# Not a member of the game's workspace: its own lock, so the game's
+# Cargo.lock does not change.
+[workspace]

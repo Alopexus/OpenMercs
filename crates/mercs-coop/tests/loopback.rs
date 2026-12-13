@@ -1,0 +1,367 @@
+//! **A co-op mission on the loopback** (ADR 0222, steps C8 and C9): a
+//! career founded on the archive, two headless players admitted into it,
+//! one refitting their Mech and one asking for another, a contract launched
+//! with both in the lance and the commander's own client a bot beside them;
+//! in the mission one player's Mech is struck in the head and the other's in
+//! the centre torso; the mission settled: the first Mech home with its head
+//! at zero, the second lost, both players kept, the debrief told to both.
+//! Needs the archive (`MERCS_PRJ`); a server suite: run it alone.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use mercs_campaign::career::{Mech, Mode};
+use mercs_campaign::coop::{self as rules, Allowance, LabEdit};
+use mercs_campaign::lab::ArmourSide;
+use mercs_campaign::ruleset::Preset;
+use mercs_coop::lobby::{CoopLobby, LobbyConfig};
+use mercs_coop::player::{self, PlayerConfig, PlayerReport};
+use mercs_net::coop::MechHome;
+use mercs_net::identity::Identity;
+use mercs_net::msg::HandshakeTerms;
+use mercs_net::transport::TransportOptions;
+use mercs_server::bot::{self, BotConfig};
+use mercs_shell::saves::SaveStore;
+use mercs_shell::{Archive, Effect, Screen, Shell, Tab};
+
+const SCRATCH: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/coop-loopback");
+
+fn archive_bytes() -> Vec<u8> {
+    let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
+    std::fs::read(path).expect("the archive")
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(SCRATCH).join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch folder");
+    dir
+}
+
+fn key_file(dir: &Path, name: &str) -> (PathBuf, [u8; 32]) {
+    let path = dir.join(format!("{name}.key"));
+    let key = Identity::load_or_create(&path)
+        .expect("an identity")
+        .public_key();
+    (path, key)
+}
+
+/// A Mech of the archive's own configuration put in the bay.
+fn bay_mech(shell: &mut Shell, bytes: &[u8], configuration: &str) -> i32 {
+    let career = shell.career.as_mut().expect("a career");
+    let config = mercs_assets::mission_runtime::authored_config(bytes, configuration)
+        .expect("the configuration is in the archive");
+    let identity = career.allocate_identity();
+    career.hangar.push(Mech {
+        repair_levels: None,
+        repair_config: None,
+        identity: Some(identity),
+        chassis_key: configuration[..3].to_owned(),
+        designation: configuration.to_owned(),
+        era_year: 3050,
+        technology_base: 1,
+        assigned_crew: None,
+        pending_change: false,
+        lab_committed: false,
+        config,
+    });
+    identity
+}
+
+/// A Commander-mode career at the starport, the first story contract
+/// offered.
+fn career(source: &Archive, store: SaveStore) -> Shell {
+    let mut shell = Shell::new(store);
+    shell.new_career();
+    shell.form.unit_name = "Co-op Company".into();
+    shell.form.player_name = "Commander".into();
+    shell.form.mode = Mode::MercenaryCommander;
+    shell.form.preset = Preset::Enhanced;
+    assert!(matches!(shell.found_company(source), Effect::Saved(_)));
+    shell.finish_cinematic();
+    assert_eq!(shell.screen, Screen::Bridge);
+    shell
+}
+
+/// The story contract taken to its briefing, departed from the starport.
+fn to_briefing(shell: &mut Shell, source: &Archive) {
+    shell.select_tab(Tab::Contracts);
+    let mercs_shell::View::Contracts(board) = shell.view(source) else {
+        panic!("the contracts view");
+    };
+    let story = board
+        .offers
+        .iter()
+        .position(|o| !o.random && o.launchable)
+        .expect("a story contract");
+    shell.select_offer(story);
+    shell.accept_offer(source);
+    if shell.screen == Screen::Departure {
+        assert!(
+            matches!(shell.depart(source), Effect::Saved(_)),
+            "{:?}",
+            shell.notice
+        );
+        shell.finish_takeoff();
+        shell.accept_offer(source);
+    }
+    assert_eq!(shell.screen, Screen::Briefing, "{:?}", shell.notice);
+}
+
+fn pump_until(
+    lobby: &mut CoopLobby,
+    shell: &mut Shell,
+    seconds: u64,
+    mut done: impl FnMut(&CoopLobby, &Shell) -> bool,
+) -> bool {
+    let until = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < until {
+        lobby.pump(shell);
+        if done(lobby, shell) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
+    let bytes = Arc::new(archive_bytes());
+    let source = Archive::open(bytes.to_vec()).expect("the archive indexes");
+    let dir = scratch("two-players");
+    let store = SaveStore::new(dir.join("saves"));
+    let mut shell = career(&source, store.clone());
+    let catapult = bay_mech(&mut shell, &bytes, "cat00std");
+    let atlas = bay_mech(&mut shell, &bytes, "atl00std");
+    let thunderbolt = bay_mech(&mut shell, &bytes, "tbr00std");
+
+    let (commander_file, commander) = key_file(&dir, "commander");
+    let (natasha_file, natasha) = key_file(&dir, "natasha");
+    let (kurt_file, kurt) = key_file(&dir, "kurt");
+    let terms = HandshakeTerms {
+        build: mercs_server::host::BUILD.to_owned(),
+        prj_hash: mercs_server::archive_hash(&bytes),
+        mwm_hash: [0; 32],
+        packages: Vec::new(),
+    };
+    let loopback = SocketAddr::from(([127, 0, 0, 1], 0));
+    let mut lobby = CoopLobby::start(LobbyConfig {
+        bind: loopback,
+        match_bind: loopback,
+        terms: terms.clone(),
+        password: None,
+        commander,
+        auto_admit: false,
+        archive: bytes.clone(),
+        transport: TransportOptions::default(),
+        log: true,
+        // Natasha (pilot 1) struck through her head, Kurt (pilot 2) through
+        // his centre torso, well past each section.
+        strikes: vec![
+            (1, Duration::from_secs(12), 0, Some(500.0)),
+            (2, Duration::from_secs(13), 2, Some(500.0)),
+        ],
+        end_after: Some(Duration::from_secs(22)),
+    })
+    .expect("the lobby starts");
+
+    let player = |name: &str, file: &PathBuf| PlayerConfig {
+        lobby: lobby.local_addr(),
+        fingerprint: Some(lobby.fingerprint()),
+        name: name.to_owned(),
+        identity: file.clone(),
+        prj_hash: terms.prj_hash,
+        build: terms.build.clone(),
+        password: None,
+        archive: bytes.clone(),
+        flight: None,
+        seconds: 40.0,
+        refit: Vec::new(),
+        ask_for: None,
+        missions: 1,
+        patience: Duration::from_secs(150),
+        log: true,
+    };
+    // Natasha strips two points of armour off her left torso; Kurt asks for
+    // the Atlas.
+    let mut n = player("Natasha", &natasha_file);
+    n.refit = [-1, -1]
+        .map(|delta| {
+            mercs_coop::edits::to_wire(LabEdit::Armour {
+                section: 1,
+                side: ArmourSide::Front,
+                delta,
+            })
+        })
+        .to_vec();
+    let mut k = player("Kurt", &kurt_file);
+    k.ask_for = Some(atlas);
+    let natasha_plays = std::thread::spawn(move || player::run(&n).expect("Natasha plays"));
+    let kurt_plays = std::thread::spawn(move || player::run(&k).expect("Kurt plays"));
+
+    // The commander admits them as they arrive, with allowances.
+    assert!(
+        pump_until(&mut lobby, &mut shell, 30, |l, _| l.admissions().count()
+            == 2),
+        "both players wait to be admitted"
+    );
+    let page = lobby.page(&shell);
+    assert_eq!(page.waiting.len(), 2, "the page lists both waiting");
+    assert!(
+        page.lance.iter().all(|r| r.key.is_none()),
+        "nobody admitted yet"
+    );
+    for key in [natasha, kurt] {
+        assert!(lobby.admit(&mut shell, &key));
+        // The page's + steps, from nothing to unlimited.
+        let mut allowance = Allowance::Limit(0);
+        while allowance != Allowance::Unlimited {
+            allowance = mercs_coop::page::step_allowance(allowance, true);
+            assert!(lobby.set_allowance(&mut shell, &key, allowance));
+        }
+    }
+    let page = lobby.page(&shell);
+    assert!(page.waiting.is_empty());
+    for key in [natasha, kurt] {
+        let row = page.lance.iter().find(|r| r.key == Some(key));
+        let row = row.expect("each player in the page's lance");
+        assert_eq!(row.allowance, Some(Allowance::Unlimited));
+        assert!(row.row.player && row.row.connected);
+    }
+    assert!(
+        page.lance.iter().any(|r| r.row.commander),
+        "the commander's row"
+    );
+    lobby.say(&shell, "  form on me  ");
+    assert!(lobby.assign(&mut shell, &natasha, catapult));
+    assert!(lobby.assign(&mut shell, &kurt, thunderbolt));
+    let before = shell.career.as_ref().unwrap().clone();
+    // Natasha's refit, judged on the commander's career; Kurt's request.
+    assert!(
+        pump_until(&mut lobby, &mut shell, 30, |l, s| {
+            let career = s.career.as_ref().unwrap();
+            let refitted = career
+                .hangar
+                .iter()
+                .find(|m| m.identity == Some(catapult))
+                .is_some_and(|m| m.lab_committed);
+            refitted && !l.requests().is_empty()
+        }),
+        "the refit committed and the request arrived"
+    );
+    let refitted = shell.career.as_ref().unwrap();
+    assert!(refitted.balance < before.balance, "the company paid");
+    let cat = refitted
+        .hangar
+        .iter()
+        .find(|m| m.identity == Some(catapult))
+        .unwrap();
+    let was = before
+        .hangar
+        .iter()
+        .find(|m| m.identity == Some(catapult))
+        .unwrap();
+    assert_eq!(cat.config.pieces[1].armor, was.config.pieces[1].armor - 2);
+    assert_eq!(lobby.requests()[0].mech, atlas);
+    let page = lobby.page(&shell);
+    assert_eq!(page.requests.len(), 1);
+    assert_eq!(page.requests[0].name, "Kurt");
+    assert_eq!(page.requests[0].mech, atlas);
+    assert!(!page.requests[0].designation.is_empty(), "the Atlas named");
+    assert!(
+        lobby.assign(&mut shell, &kurt, atlas),
+        "the commander grants it"
+    );
+    // A Mech changed under a ready player makes them not ready (the owner's
+    // flight, 2026-11-29).
+    let kurts_row = lobby
+        .page(&shell)
+        .lance
+        .into_iter()
+        .find(|r| r.key == Some(kurt));
+    assert!(
+        kurts_row.is_some_and(|r| !r.row.ready),
+        "Kurt, ready before, is not ready once his Mech is changed"
+    );
+    assert_eq!(
+        rules::mech_of(shell.career.as_ref().unwrap(), &kurt),
+        Some(atlas)
+    );
+    let _ = thunderbolt;
+
+    // The contract, and the launch.
+    to_briefing(&mut shell, &source);
+    lobby.pump(&mut shell);
+    let (match_addr, match_fp) = {
+        let mission = lobby.launch(&mut shell).expect("the co-op launch");
+        assert_eq!(mission.seating().pilots.len(), 2, "both players seated");
+        (mission.local_addr(), mission.fingerprint())
+    };
+    // The commander's own client, a bot in pilot 0's seat.
+    let mut c = BotConfig::new(match_addr, "Commander", terms.prj_hash);
+    c.fingerprint = Some(match_fp);
+    c.identity = Some(commander_file.clone());
+    c.predict = Some(bytes.clone());
+    c.seconds = 40.0;
+    let commander_flies = std::thread::spawn(move || bot::run(&c).expect("the commander flies"));
+    assert!(
+        pump_until(&mut lobby, &mut shell, 90, |l, _| l.mission_over()),
+        "the mission ends"
+    );
+    let debrief = lobby.settle(&mut shell).expect("the mission settles");
+    println!("debrief {debrief:?}");
+    let commander_report = commander_flies.join().expect("the commander's thread");
+    assert_eq!(commander_report.welcome.as_ref().map(|w| w.slot), Some(0));
+    // Keep pumping until both players have their debrief and leave.
+    let _ = pump_until(&mut lobby, &mut shell, 10, |l, _| l.connected().is_empty());
+    let natasha_report: PlayerReport = natasha_plays.join().expect("Natasha's thread");
+    let kurt_report: PlayerReport = kurt_plays.join().expect("Kurt's thread");
+
+    // The engine rule: Natasha's Mech home with its head at zero, Kurt's lost.
+    let career = shell.career.as_ref().unwrap();
+    let home = career.hangar.iter().find(|m| m.identity == Some(catapult));
+    let home = home.expect("Natasha's Catapult comes home");
+    assert!(rules::section_zeroed(&home.config, 0), "its head at zero");
+    assert!(
+        career.hangar.iter().all(|m| m.identity != Some(atlas)),
+        "Kurt's Atlas is lost"
+    );
+    for key in [natasha, kurt] {
+        assert!(rules::crew_of(career, &key).is_some(), "the player is kept");
+        assert_eq!(career.coop.by_key(&key).unwrap().missions, 1);
+    }
+    let line = |name: &str| debrief.lines.iter().find(|l| l.name == name).unwrap().mech;
+    assert_eq!(line("Natasha"), MechHome::Destroyed);
+    assert_eq!(line("Kurt"), MechHome::Lost);
+    for (who, report) in [("Natasha", &natasha_report), ("Kurt", &kurt_report)] {
+        assert_eq!(report.flights.len(), 1, "{who} flew the mission");
+        assert_eq!(report.debriefs.len(), 1, "{who} was told the debrief");
+        assert_eq!(
+            report.debriefs[0].1, debrief.lines,
+            "{who}'s debrief is the commander's"
+        );
+    }
+    assert!(natasha_report.refits.first().is_some_and(Result::is_ok));
+    // The commander's line reached both, under his name, and his page kept it.
+    let commander_name = career
+        .crew
+        .iter()
+        .find(|p| p.is_player)
+        .unwrap()
+        .name
+        .clone();
+    let said = (commander_name, "form on me".to_owned());
+    for (who, report) in [("Natasha", &natasha_report), ("Kurt", &kurt_report)] {
+        assert!(report.chat.contains(&said), "{who} heard the commander");
+    }
+    assert!(lobby.chat().contains(&said));
+    // The autosave holds the settled career.
+    let saved = store
+        .load(mercs_shell::saves::AUTOSAVE)
+        .expect("the autosave");
+    assert_eq!(&saved.career, career);
+}

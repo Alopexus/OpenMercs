@@ -1,0 +1,41 @@
+[package]
+name = "mercs-master"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# ADR 0157. The game's side of the master server (`tools/master-server/`,
+# its contract `PROTOCOL.md`): a small blocking HTTP/1.1 client over
+# `std::net::TcpStream` (TLS through `rustls`, the ring provider), the
+# protocol's types and calls, its signature, and the listing's version both
+# the server and the browser use. Every external crate here is already in
+# the lock through `mercs-net` (`quinn`'s `rustls`, `ring`, `rcgen`), the
+# workspace (`serde`, `serde_json`) or the window and audio crates
+# (`windows-sys`), but `webpki-roots` (below). No async runtime.
+[dependencies]
+mercs-net = { path = "../mercs-net" }
+ring = "=0.17.14"
+# Only `ring` and `std`: no `aws_lc_rs` and no `logging` (which would bring
+# `log` into rustls's entry in the lock). `std` brings `pki-types/std`,
+# whose PEM reader parses a Unix system's certificate bundle.
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The trust roots built in (`roots.rs`): Mozilla's list as `rustls`'s trust
+# anchors, joined to the system's. Its one lock entry (the owner's word,
+# 2026-11-06; ADR 0157 §2); its one dependency, `rustls-pki-types`, is
+# rustls's own. Licence CDLA-Permissive-2.0.
+webpki-roots = "=1.0.9"
+
+# The trust roots on Windows: the ROOT store through crypt32 (`roots.rs`),
+# and the default gateway through IP Helper's `GetBestRoute` (`gateway.rs`,
+# ADR 0162; its row type needs WinSock's feature), the version the lock
+# already resolves for many crates; a feature adds no lock entry.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Security_Cryptography"] }
+
+# The TLS tests' certificate authority and server certificate, as
+# `mercs-net` makes its own.
+[dev-dependencies]
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring"] }

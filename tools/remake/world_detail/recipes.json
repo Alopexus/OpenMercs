@@ -1,0 +1,98 @@
+{
+  "about": "W3's structure detail recipes (docs/world-assets/detail.md). 'images' says what each original image paints, keyed by stream T's pixel key, in texel coordinates of its 64x64 tile: x right, y down, [x0, y0, x1, y1] on texel edges. Every feature is cut inward: depth and frame in metres. 'structures' lists the wave-1 batch, sig2scn1's structures most-used first by W1's worklist, each with its destroyed form.",
+  "version": 1,
+  "images": {
+    "1c6ca0f37cf0106c722a68ad40d30f208b3496a46ae8ab8f1a237ded95228a76": {
+      "cel": "UTRWLD22", "width": 64, "height": 64,
+      "features": [
+        {"kind": "window", "rect": [12, 13, 50, 26], "frame": 0.12, "depth": 0.45},
+        {"kind": "window", "rect": [12, 43, 50, 57], "frame": 0.12, "depth": 0.45},
+        {"kind": "light-band", "rect": [0, 37, 64, 41], "frame": 0.0, "depth": 0.15},
+        {"kind": "ledge", "rect": [0, 8, 64, 9], "frame": 0.0, "depth": 0.12}
+      ]
+    },
+    "cca96b3afd7a7b6500cdc9d3e0cecc9c4acb41bea8c736b0c4d85bca80aae032": {
+      "cel": "UTRWLD23", "width": 64, "height": 64,
+      "features": [
+        {"kind": "light-band", "rect": [0, 37, 64, 41], "frame": 0.0, "depth": 0.15},
+        {"kind": "ledge", "rect": [0, 8, 64, 9], "frame": 0.0, "depth": 0.12}
+      ]
+    },
+    "40a862c9b0025a05f686e5926d88c860dd1db96fb2684fb0a0a99f5bc406da35": {
+      "cel": "UTRWLD08", "width": 64, "height": 64,
+      "features": [
+        {"kind": "window", "rect": [9, 42, 57, 49], "frame": 0.08, "depth": 0.3},
+        {"kind": "seam", "rect": [0, 8, 64, 9], "frame": 0.0, "depth": 0.1},
+        {"kind": "seam", "rect": [0, 54, 64, 55], "frame": 0.0, "depth": 0.1}
+      ]
+    },
+    "faf34bb50b4d3b6fef2493c0714163bc5f4648015e48884bce533322fcd059e2": {
+      "cel": "UTRWLD14", "width": 64, "height": 64,
+      "features": [
+        {"kind": "panel", "rect": [2, 3, 62, 23], "frame": 0.0, "depth": 0.1},
+        {"kind": "seam", "rect": [0, 33, 64, 34], "frame": 0.0, "depth": 0.1},
+        {"kind": "seam", "rect": [0, 55, 64, 56], "frame": 0.0, "depth": 0.1}
+      ]
+    },
+    "3bcc05619af617d3c75f3a84463621d5413ad3c2c453f2c2b651f64c1631fe12": {
+      "cel": "UTRWLD25", "width": 64, "height": 64,
+      "features": [
+        {"kind": "groove", "rect": [0, 14, 64, 15], "frame": 0.0, "depth": 0.12},
+        {"kind": "groove", "rect": [0, 50, 64, 51], "frame": 0.0, "depth": 0.12},
+        {"kind": "panel", "rect": [0, 15, 64, 45], "frame": 0.0, "depth": 0.06},
+        {"kind": "panel", "rect": [0, 51, 64, 64], "frame": 0.0, "depth": 0.06},
+        {"kind": "panel", "rect": [0, 0, 64, 11], "frame": 0.0, "depth": 0.06}
+      ]
+    },
+    "3f1aef5ffb26525135dba73165f6546231c8867126209a1d324d82fae03da6e6": {
+      "cel": "UTRWLD34", "width": 64, "height": 64,
+      "features": [
+        {"kind": "groove", "rect": [14, 0, 15, 64], "frame": 0.0, "depth": 0.12},
+        {"kind": "groove", "rect": [50, 0, 51, 64], "frame": 0.0, "depth": 0.12},
+        {"kind": "panel", "rect": [15, 0, 45, 64], "frame": 0.0, "depth": 0.06},
+        {"kind": "panel", "rect": [51, 0, 64, 64], "frame": 0.0, "depth": 0.06},
+        {"kind": "panel", "rect": [0, 0, 11, 64], "frame": 0.0, "depth": 0.06}
+      ]
+    },
+    "6440e4d2ac02e3edca36caa857502867d2d642d0f327f9746cfd0e8452a5bfe7": {
+      "cel": "SSVENTC", "width": 64, "height": 64,
+      "features": [
+        {"kind": "vent", "rect": [5, 5, 21, 59], "frame": 0.0, "depth": 0.25},
+        {"kind": "vent", "rect": [26, 5, 41, 59], "frame": 0.0, "depth": 0.25},
+        {"kind": "vent", "rect": [45, 5, 60, 59], "frame": 0.0, "depth": 0.25}
+      ]
+    }
+  },
+  "defaults": {
+    "bevel": 0.12,
+    "bevel_segments": 2,
+    "bevel_angle": 25.0,
+    "smooth_angle": 35.0,
+    "corner_margin": 0.3,
+    "panel_grid": {"images": ["*"], "across": 4.0, "up": 3.0, "seam": 0.1, "depth": 0.06, "min_area": 20.0},
+    "roof": null
+  },
+  "structures": [
+    {
+      "poly": "S_1BSTNK", "destroyed": "SCDBSTNK", "rank": 20,
+      "panel_grid": {"images": ["a44de4bda020970ce1a3c7a553be33f0a77fbc0b9ca01bcdf89efb70cfb2a5d1"],
+                     "across": 2.0, "up": 2.0, "seam": 0.04, "depth": 0.02, "min_area": 4.0},
+      "bevel": 0.06
+    },
+    {
+      "poly": "S_BMHGRC", "destroyed": "SCBMHGRC", "rank": 43
+    },
+    {
+      "poly": "S_1BSTWA", "destroyed": "SCBBSTWA", "rank": 110
+    },
+    {
+      "poly": "S_1BSWLB", "destroyed": "SCDBSWLB", "rank": 115,
+      "corner_margin": 0.15,
+      "bevel": 0.05
+    },
+    {
+      "poly": "S_BBASEZ", "destroyed": "SCDBASEZ", "rank": 116,
+      "roof": {"min_area": 100.0, "parapet": 0.6, "sink": 0.8, "units": 3, "seed": 116}
+    }
+  ]
+}

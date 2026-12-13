@@ -1,0 +1,24 @@
+[package]
+name = "mercs-coop"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The co-operative campaign's host (ADR 0222): the commander's lobby between
+# missions over the career's shell, each mission's match host, the mission's
+# return made from the finished session, and a headless player for the
+# loopback tests. Path dependencies only (the owner's word, 2026-11-29);
+# nothing async of its own, no window, sound or GPU.
+[dependencies]
+mercs-assets = { path = "../mercs-assets" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-master = { path = "../mercs-master" }
+mercs-net = { path = "../mercs-net" }
+mercs-server = { path = "../mercs-server" }
+mercs-session = { path = "../mercs-session" }
+mercs-shell = { path = "../mercs-shell" }
+mercs-sim = { path = "../mercs-sim" }
+
+[dev-dependencies]
+serde_json = { workspace = true }

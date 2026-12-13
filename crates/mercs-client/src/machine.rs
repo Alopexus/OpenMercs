@@ -1,0 +1,195 @@
+//! Small, versioned desktop contract. The client alone owns graphics,
+//! soundtrack validation, media discovery, and local report generation.
+//! Both binaries include this file, so no renderer reaches the launcher.
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[path = "data_paths.rs"]
+pub mod paths;
+
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Preset {
+    Classic,
+    #[default]
+    Enhanced,
+}
+
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Track {
+    Original,
+    #[default]
+    Remade,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Machine {
+    pub schema: u8,
+    pub preset: Preset,
+    pub soundtrack: Track,
+    pub seamless: bool,
+    pub adapter: Option<String>,
+    pub check_updates: bool,
+    pub addons_profile: String,
+    pub safe: bool,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            preset: Preset::Enhanced,
+            soundtrack: Track::Remade,
+            seamless: true,
+            adapter: None,
+            check_updates: true,
+            addons_profile: "default".into(),
+            safe: false,
+        }
+    }
+}
+
+pub fn path() -> Result<PathBuf, String> {
+    paths::env_path("MERCS_LAUNCHER")
+        .or_else(|| paths::data_dir().map(|d| d.join("Mercs/launcher.json")))
+        .ok_or_else(|| "No settings folder. Set MERCS_LAUNCHER to a writable file path.".to_owned())
+}
+
+impl Machine {
+    pub fn read(file: &Path) -> Result<Self, String> {
+        let bytes = match fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(format!("{}: {e}", file.display())),
+        };
+        let settings: Self =
+            serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+        if settings.schema != 1 {
+            return Err(format!(
+                "Unknown launcher settings version {}",
+                settings.schema
+            ));
+        }
+        Ok(settings)
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub enum Request {
+    Textures {
+        archive: PathBuf,
+        prepare: bool,
+    },
+    State,
+    Find(Option<PathBuf>),
+    Remember(PathBuf),
+    Graphics {
+        id: String,
+        change: Change,
+    },
+    Sound {
+        volume: Option<u8>,
+        library: Option<String>,
+        originals: Option<PathBuf>,
+    },
+    Adapters,
+    Report(String),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub enum Change {
+    Choice(usize),
+    Number(u8),
+    Step(i8),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub enum Control {
+    Choices(Vec<String>, Option<usize>),
+    Steps(String, bool, bool),
+    Track(u8, u8, u8, String),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Row {
+    pub group: String,
+    pub id: String,
+    pub label: String,
+    pub help: String,
+    pub locked: Option<String>,
+    pub control: Control,
+}
+
+#[derive(Serialize, Deserialize, Debug, Default)]
+pub struct Media {
+    pub archive: PathBuf,
+    pub usable: bool,
+    pub tested: bool,
+    #[serde(default)]
+    pub edition: Option<String>,
+    pub checks: Vec<(bool, String, String)>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Default)]
+pub struct State {
+    #[serde(default)]
+    pub texture_preparation: bool,
+    pub rows: Vec<Row>,
+    pub display: String,
+    #[serde(default)]
+    pub overrides: String,
+    pub volume: u8,
+    pub library: String,
+    pub originals: Option<PathBuf>,
+    pub music: String,
+    pub logs: Option<PathBuf>,
+    pub saves: PathBuf,
+    pub bindings: Vec<(String, String)>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub enum Reply {
+    Textures(TextureStatus),
+    State(State),
+    Media(Media),
+    Adapters(Vec<String>),
+    Report(PathBuf, Vec<String>, String),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextureStatus {
+    pub completed: usize,
+    pub total: usize,
+    pub size: u32,
+    pub cancelled: bool,
+}
+
+use std::fs::File;
+
+pub fn exclusive(path: &Path) -> Result<File, String> {
+    let mut options = File::options();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0);
+    }
+    let lock = options
+        .open(path)
+        .map_err(|e| format!("Cannot lock settings. Close any other launcher. {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" {
+            fn flock(fd: i32, operation: i32) -> i32;
+        }
+        // SAFETY: our open file lives through this nonblocking LOCK_EX | LOCK_NB.
+        if unsafe { flock(lock.as_raw_fd(), 2 | 4) } != 0 {
+            return Err("Another launcher is running.".into());
+        }
+    }
+    Ok(lock)
+}

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "studio.example.aurora",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "visual"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "mech.tint",
+      "path": "blue.json",
+      "sha256": "e1f7c0a9bd4dcac9132791a2da14a3d7fae1768a1e8bfe07d4b168137ca309d3"
+    },
+    {
+      "target": "world.tint",
+      "path": "amber.json",
+      "sha256": "423d3c39b82958738366a543defcea11e76cedc454b748f0cfd4ef27963a8b0a"
+    }
+  ]
+}

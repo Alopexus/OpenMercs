@@ -1,0 +1,122 @@
+{
+  "format": 1,
+  "key": "9962364149df4c37b63f5326277a586e1058f03ed811e0c111deeedda4ff496a",
+  "names": ["SWEPMP5C"],
+  "family": "metal-panel",
+  "material": "gunmetal launcher face: fifteen sooted tubes and a red indicator lamp in a framed plate",
+  "seed": 2246,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#404149",
+  "spread": 50.9,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 6, "warp": 0.05, "contrast": 0.9}},
+    "colours": ["#5a6068", "#767c84", "#8e949a"],
+    "height": 0.05,
+    "roughness": 0.5
+  },
+  "layers": [
+    {"name": "paint mottle", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.1},
+    {"name": "seams", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00781, "shapes": [
+      {"rect": [0.02344, 0.02344, 0.97656, 0.97656], "width": 0.01562}
+    ]}}, "colours": ["#24272b"], "opacity": 0.6, "height": 0.5},
+    {"name": "soot round the bores", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.03906, "shapes": [
+      {"disc": [0.16719, 0.15781], "radius": [0.11327, 0.11327]},
+      {"disc": [0.39844, 0.15781], "radius": [0.11327, 0.11327]},
+      {"disc": [0.62656, 0.15781], "radius": [0.11327, 0.11327]},
+      {"disc": [0.84531, 0.15781], "radius": [0.11327, 0.11327]},
+      {"disc": [0.16719, 0.37656], "radius": [0.11327, 0.11327]},
+      {"disc": [0.39844, 0.37656], "radius": [0.11327, 0.11327]},
+      {"disc": [0.62656, 0.37656], "radius": [0.11327, 0.11327]},
+      {"disc": [0.84531, 0.37656], "radius": [0.11327, 0.11327]},
+      {"disc": [0.16719, 0.60938], "radius": [0.11327, 0.11327]},
+      {"disc": [0.39844, 0.60938], "radius": [0.11327, 0.11327]},
+      {"disc": [0.62656, 0.60938], "radius": [0.11327, 0.11327]},
+      {"disc": [0.84531, 0.60938], "radius": [0.11327, 0.11327]},
+      {"disc": [0.16719, 0.83906], "radius": [0.11327, 0.11327]},
+      {"disc": [0.39844, 0.83906], "radius": [0.11327, 0.11327]},
+      {"disc": [0.62656, 0.83906], "radius": [0.11327, 0.11327]}
+    ]}}, "colours": ["#141210"], "opacity": 0.3, "roughness": 0.8},
+    {"name": "bore lips", "mode": "stack", "pattern": {"shapes": {"profile": "round", "width": 0.01094, "shapes": [
+      {"disc": [0.16719, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.84531, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.16719, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.84531, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.16719, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.84531, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.16719, 0.83906], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.83906], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.83906], "radius": [0.08563, 0.08563], "width": 0.0125}
+    ]}}, "colours": ["#9aa0a6"], "height": 0.5, "roughness": 0.35, "metal": 1.0},
+    {"name": "bores", "mode": "carve", "pattern": {"shapes": {"profile": "round", "width": 0.04687, "shapes": [
+      {"disc": [0.16719, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.84531, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.16719, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.84531, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.16719, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.84531, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.16719, 0.83906], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.83906], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.83906], "radius": [0.07812, 0.07812]}
+    ]}}, "colours": ["#141210", "#060606"], "height": 1.0, "roughness": 0.75},
+    {"name": "dark inside the bores", "mode": "blend", "pattern": {"shapes": {"shapes": [
+      {"disc": [0.16719, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.84531, 0.15781], "radius": [0.07812, 0.07812]},
+      {"disc": [0.16719, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.84531, 0.37656], "radius": [0.07812, 0.07812]},
+      {"disc": [0.16719, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.84531, 0.60938], "radius": [0.07812, 0.07812]},
+      {"disc": [0.16719, 0.83906], "radius": [0.07812, 0.07812]},
+      {"disc": [0.39844, 0.83906], "radius": [0.07812, 0.07812]},
+      {"disc": [0.62656, 0.83906], "radius": [0.07812, 0.07812]}
+    ]}}, "colours": ["#050505"], "opacity": 0.95, "roughness": 0.8},
+    {"name": "indicator lamp", "mode": "stack", "pattern": {"shapes": {"profile": "round", "width": 0.03125, "shapes": [
+      {"disc": [0.85938, 0.85625], "radius": [0.07187, 0.07187]}
+    ]}}, "colours": ["#5a0806", "#e02010"], "height": 0.5, "roughness": 0.15},
+    {"name": "worn edges", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"shapes": {"profile": "edge", "width": 0.0125, "shapes": [
+      {"disc": [0.16719, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.84531, 0.15781], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.16719, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.84531, 0.37656], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.16719, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.84531, 0.60938], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.16719, 0.83906], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.39844, 0.83906], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"disc": [0.62656, 0.83906], "radius": [0.08563, 0.08563], "width": 0.0125},
+      {"rect": [0.02344, 0.02344, 0.97656, 0.97656], "width": 0.01562}
+    ]}}, "from": 0.4, "to": 0.8, "and": {"pattern": {"fbm": {"scale": 20, "octaves": 5, "contrast": 1.3}}, "from": 0.64, "to": 0.68}}, "colours": ["#b0b6bc"], "opacity": 0.9, "roughness": 0.3, "metal": 1.0},
+    {"name": "scratches", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [160, 7], "octaves": 2, "contrast": 2.5}}, "from": 0.93, "to": 0.97, "and": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.55, "to": 0.65}}, "colours": ["#aab0b6"], "opacity": 0.7, "roughness": 0.3, "metal": 1.0},
+    {"name": "grime in the seams", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.04, "to": -0.3}, "colours": ["#2a2622"], "opacity": 0.5, "roughness": 0.85}
+  ],
+  "emission": [
+    {"name": "the red indicator lamp", "mask": {"pattern": {"shapes": {"profile": "round", "width": 0.03125, "shapes": [
+      {"disc": [0.85938, 0.85625], "radius": [0.07187, 0.07187]}
+    ]}}, "from": 0.0, "to": 0.125}}
+  ]
+}

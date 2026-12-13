@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "key": "bcf4ecc8671544a197a566f428daa8fcbc79adf5ab4b9d3bf51076f93237da2c",
+  "names": ["WINDOW1"],
+  "family": "facade",
+  "kind": "",
+  "material": "white limestone ashlar with two sash windows (6.2 by 6.1 m a repeat)",
+  "seed": 2313,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#a6a5a6",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 155, "octaves": 3}},
+    "colours": ["#c6c5c6", "#d0cfd0"],
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "blocks", "mode": "stack", "pattern": {"courses": {"rows": 14, "columns": 7, "joint": 0.00066, "bond": "half", "bevel": 0.00164, "warp": 0.001}}, "colours": ["#d3d5d4", "#dee0df", "#e9eaeb"], "height": 0.5, "roughness": 0.8, "regions": ["wall"]},
+    {"name": "stone grain", "mode": "blend", "pattern": {"fbm": {"scale": 413, "octaves": 3, "contrast": 1.6}}, "colours": ["#c3c5c4", "#f5f6f7"], "opacity": 0.4, "height": 0.06, "regions": ["wall"]},
+    {"name": "flecks", "mode": "blend", "pattern": {"fbm": {"scale": 775, "octaves": 1, "contrast": 4.0}}, "colours": ["#a6a6a6"], "opacity": 0.2, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [52, 3], "octaves": 4, "contrast": 2.2}}, "colours": ["#b0b1b1"], "opacity": 0.2, "roughness": 0.9, "regions": ["wall"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 2, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 2, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#929192"], "opacity": 0.14, "regions": ["wall"]},
+    {"name": "glass reflection", "mode": "blend", "pattern": {"fbm": {"scale": 2, "octaves": 3, "warp": 0.05}}, "colours": ["#191619", "#363036"], "opacity": 0.45, "regions": ["glass"]},
+    {"name": "glass film", "mode": "blend", "pattern": {"fbm": {"scale": 124, "octaves": 3, "contrast": 1.5}}, "mask": {"pattern": {"fbm": {"scale": 8, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#2b262b"], "opacity": 0.12, "roughness": 0.2, "regions": ["glass"]},
+    {"name": "frame wear", "mode": "blend", "pattern": {"fbm": {"scale": 62, "octaves": 4, "contrast": 1.6}}, "colours": ["#777272"], "opacity": 0.3, "roughness": 0.6, "regions": ["frame"]}
+  ],
+  "windows": {"format": 2, "regions": ["glass"], "lit": 0.35},
+  "structure": {
+    "upscale": "nearest",
+    "clean": 1,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "glass", "keys": ["#242024"], "paint": "#242024", "height": -0.7, "roughness": 0.06, "metal": 0.0, "shade": 0.35},
+      {"name": "frame", "keys": ["#8c8686"], "paint": "#8c8686", "height": -0.3, "roughness": 0.4, "shade": 0.15},
+      {"name": "wall", "keys": ["#d3d2d2", "#e3e5e5"], "height": 0.0, "shade": 0.3}
+    ]
+  }
+}

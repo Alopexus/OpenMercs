@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "out1",
+  "scenes": [
+    "out1scn1",
+    "out2scn1",
+    "out4scn1"
+  ],
+  "key": "5d261ccc251cbc7aa5132ca920b3d533eeb6eead7f186995a50f16e6e4c46ce6",
+  "material": "ring: green-topped blue-grey mountains, blue haze; cloud: white overcast cloud layer; moon: planet with moons; sun: white star-flare sun",
+  "seed": 11834
+}

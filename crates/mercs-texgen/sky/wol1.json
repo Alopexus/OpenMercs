@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "wol1",
+  "scenes": [
+    "wol1scn1",
+    "wol2scn1",
+    "wol3scn1",
+    "wol4scn1",
+    "wol5scn1"
+  ],
+  "key": "dd7a03934e6542b70495130ab06e79fcdf5dc1f613513a1bef0ec6847896e129",
+  "material": "ring: mountain horizon panorama (east); cloud: pale green-grey cloud bank",
+  "seed": 61365
+}

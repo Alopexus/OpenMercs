@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "32568389f1b99e4b166c60db19d38bbec4c901415313f668587131335930faf3",
+  "names": ["REV1GRO1"],
+  "family": "ground",
+  "kind": "grass",
+  "material": "green grass: lively meadow grass, longer blades with bright tips",
+  "seed": 2458,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#576a3f",
+  "spread": 38.9,
+  "relief": 0.004,
+  "occlusion": {"radius": 0.003, "strength": 5.0, "tint": 0.45},
+  "base": {
+    "pattern": {"fbm": {"scale": 6, "octaves": 7, "warp": 0.02}},
+    "colours": ["#202416", "#282d1b", "#28321c"],
+    "height": 0.3,
+    "roughness": 0.95
+  },
+  "layers": [
+    {"name": "turf", "mode": "stack", "pattern": {"blades": {"grid": 180, "per_cell": 10, "length": [0.6, 1.0], "width": [0.12, 0.2], "curve": 0.4, "clump": 0.55}}, "colours": ["#25331c", "#27361e", "#526837", "#748b54"], "height": 1.0, "roughness": 0.8},
+    {"name": "tufts", "mode": "stack", "pattern": {"blades": {"grid": 90, "per_cell": 6, "length": [0.45, 0.95], "width": [0.072, 0.12], "curve": 0.5, "clump": 0.85}}, "mask": {"pattern": {"fbm": {"scale": 7, "octaves": 4}}, "from": 0.45, "to": 0.62}, "colours": ["#46582f", "#526837", "#93a86c"], "height": 1.4, "roughness": 0.8},
+    {"name": "clumps", "mode": "blend", "pattern": {"fbm": {"scale": 36, "octaves": 4, "warp": 0.004, "contrast": 1.6}}, "colours": ["#212e1a", "#526837", "#8aa268"], "opacity": 0.35, "height": 0.4},
+    {"name": "patches", "mode": "blend", "pattern": {"fbm": {"scale": 3, "octaves": 5, "warp": 0.05, "contrast": 1.1}}, "colours": ["#4b6033", "#526837", "#6e8550"], "opacity": 0.25},
+    {"name": "dry", "mode": "blend", "pattern": {"fbm": {"scale": 9, "octaves": 4}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 4, "warp": 0.04}}, "from": 0.64, "to": 0.76}, "colours": ["#758046", "#8b995c"], "opacity": 0.3, "roughness": 0.9}
+  ]
+}

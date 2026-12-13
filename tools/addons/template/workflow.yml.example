@@ -1,0 +1,25 @@
+# Inert example. Requires an independently provisioned, trusted SDK.
+name: Candidate review
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate without secrets
+        run: |
+          tag=$(python -c 'import json; print("v"+json.load(open("package/addon.json"))["version"])')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; fi
+          python check.py /opt/openmercs/mercs-addons "$tag"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: candidate
+          path: dist/
+  # Future privileged jobs require separately reviewed, pinned workflows.
+  # Only approved tag publication gets contents: write. Verify exact public asset
+  # before a separate metadata-only job gets id-token: write. Neither job
+  # checks out or runs contributor code.

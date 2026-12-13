@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "MCC1SUN",
+  "key": "b98232fe49c74063bd0c847a797284ad85800fca5e29489425f3d08e582cd74e",
+  "material": "a white star's flare: a hot core, a corona whose cover by radius is the original's sixteen rings' means, and its five rays (both ways), measured from its pixels",
+  "seed": 51107,
+  "sun": {
+    "centre": [62.5, 63.6],
+    "core": 6.0,
+    "profile": [
+      [0.0, 1.0], [4.0, 0.97], [6.0, 0.945], [10.0, 0.825], [14.0, 0.675], [18.0, 0.535],
+      [22.0, 0.424], [26.0, 0.344], [30.0, 0.281], [34.0, 0.22], [38.0, 0.175], [42.0, 0.142],
+      [46.0, 0.093], [50.0, 0.071], [54.0, 0.046], [58.0, 0.004], [62.0, 0.0]
+    ],
+    "rays": [
+      { "direction": [0.99756, 0.06976], "length": 62.0, "width": 1.0, "strength": 0.45 },
+      { "direction": [0.04362, 0.99905], "length": 52.0, "width": 2.2, "strength": 0.55 },
+      { "direction": [-0.38268, 0.92388], "length": 48.0, "width": 2.0, "strength": 0.45 },
+      { "direction": [-0.67559, 0.73728], "length": 58.0, "width": 2.6, "strength": 0.65 },
+      { "direction": [-0.84339, 0.5373], "length": 36.0, "width": 1.6, "strength": 0.4 }
+    ]
+  }
+}

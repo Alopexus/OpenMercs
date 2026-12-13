@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "931351b83d47d93261a8b8f36a39cb2b41d6ff02974597ef9983fd75e851a9b1",
+  "names": ["MCC2GROU"],
+  "family": "ground",
+  "kind": "sand",
+  "material": "desert sand: long wind ripples with steep lee faces over gentle swells, fine grain and darker coarse grains in the troughs",
+  "seed": 2407,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#be976c",
+  "spread": 6.3,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.004, "strength": 2.0, "tint": 0.3},
+  "base": {
+    "pattern": {"fbm": {"scale": 3, "octaves": 5, "warp": 0.04}},
+    "colours": ["#b58f67", "#be986c", "#c69d70"],
+    "height": 1.5,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "ripples", "mode": "blend", "pattern": {"ripples": {"wave": [3, 14], "crest": 0.72, "warp": 0.04, "warp_scale": 3}}, "colours": ["#ac8862", "#c49c6f"], "opacity": 0.5, "height": 0.6},
+    {"name": "fine ripples", "mode": "blend", "pattern": {"ripples": {"wave": [5, 46], "crest": 0.72, "warp": 0.012, "warp_scale": 5}}, "colours": ["#b49067", "#c39b6e"], "opacity": 0.15, "height": 0.1},
+    {"name": "coarse grains", "mode": "blend", "pattern": {"fbm": {"scale": 400, "octaves": 2, "contrast": 2.0}}, "mask": {"from": 0.95, "to": 0.75}, "colours": ["#9a7a58", "#be986c"], "opacity": 0.3, "height": 0.05},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 700, "octaves": 2, "contrast": 1.5}}, "colours": ["#b38f66", "#cca77e"], "opacity": 0.2, "height": 0.02}
+  ]
+}

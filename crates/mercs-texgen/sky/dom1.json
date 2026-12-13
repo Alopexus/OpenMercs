@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "dom1",
+  "scenes": [
+    "dom1scn1"
+  ],
+  "key": "34a96ad5cd70e3707792385c61f6033db2ac28264235a0a401ebdaa057c5d0d1",
+  "material": "ring: blue jagged mountains with green tops, blue haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 9861
+}

@@ -1,0 +1,16 @@
+{
+  "about": "The remade Mechs' windscreen coatings: what the coated glass's reflection is tinted by, an sRGB colour; what shows through the glass is not tinted. 'clear' is the reference glass's own cast, every Mech's default, and what every AI Mech wears, but for a chassis named under 'chassis', whose own default it is (that chassis's AI Mechs wear it too). The owner kept all eight, 2026-09-26; the player chooses one per Mech in the MechLab. 'shade' (0 to 1, 1 where unset) darkens a coating's reflection after it is given back its brightness: 'dark', the Atlas's default, so its red eye slits stand out as the owner's design draws them (2026-12-06).",
+  "default": "clear",
+  "chassis": { "atlas": "dark" },
+  "visors": [
+    { "name": "clear", "tint": [237, 249, 255] },
+    { "name": "gold", "tint": [255, 200, 90] },
+    { "name": "amber", "tint": [255, 150, 60] },
+    { "name": "emerald", "tint": [120, 255, 150] },
+    { "name": "cobalt", "tint": [110, 160, 255] },
+    { "name": "rose", "tint": [255, 120, 140] },
+    { "name": "violet", "tint": [190, 130, 255] },
+    { "name": "smoke", "tint": [150, 150, 155] },
+    { "name": "dark", "tint": [150, 150, 155], "shade": 0.05 }
+  ]
+}

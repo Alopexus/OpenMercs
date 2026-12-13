@@ -1,0 +1,20 @@
+[package]
+name = "mercs-tool"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mercs-app = { path = "../mercs-app" }
+mercs-assets = { path = "../mercs-assets" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-dressing = { path = "../mercs-dressing" }
+mercs-formats = { path = "../mercs-formats" }
+mercs-render = { path = "../mercs-render" }
+mercs-sim = { path = "../mercs-sim" }
+mercs-terrain = { path = "../mercs-terrain" }
+mercs-texgen = { path = "../mercs-texgen" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

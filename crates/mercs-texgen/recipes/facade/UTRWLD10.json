@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "key": "3a9381a666456b0356ee00b719545e88175a2dde726d80a968a5d6362180954e",
+  "names": ["UTRWLD10"],
+  "family": "facade",
+  "kind": "",
+  "material": "brown concrete wall with a steel roller shutter over a blue-lit sill (32.1 by 20.7 m a repeat)",
+  "seed": 2288,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#32201a",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 27, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#391804", "#442409", "#533318"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 2, "contrast": 1.5}}, "colours": ["#3a1f08", "#4c280a"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 535, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#281103"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [268, 10], "octaves": 4, "contrast": 2.2}}, "colours": ["#331905"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 13, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 8, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#281103"], "opacity": 0.245, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 3, "contrast": 1.6}}, "colours": ["#402c20", "#52392a"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 3, "contrast": 1.6}}, "colours": ["#23120d", "#2d1710"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]},
+    {"name": "shutter slats", "mode": "blend", "pattern": {"courses": {"rows": 259, "columns": 0, "joint": 0.0001, "bevel": 0.00097}}, "height": 0.35, "regions": ["shutter"]},
+    {"name": "shutter slat shadow", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.2, "to": -0.4}, "colours": ["#19151f"], "opacity": 0.8, "regions": ["shutter"]}
+  ],
+  "emission": [
+    {"name": "the blue-lit sill under the shutter", "regions": ["light"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#0f0c18", "#3d1c05", "#292333", "#4f2f14", "#594b4a"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#513117", "height": 0.45, "shade": 0.25, "areas": [[0, 3, 64, 4], [0, 5, 64, 6], [0, 11, 64, 12], [0, 22, 64, 23], [0, 41, 64, 42], [0, 49, 64, 51], [0, 55, 64, 56]]},
+      {"name": "groove", "keys": [], "paint": "#341707", "height": -0.25, "shade": 0.2, "areas": [[0, 1, 64, 2], [0, 8, 64, 9], [0, 29, 64, 30], [0, 54, 64, 55], [0, 58, 64, 59]]},
+      {"name": "shutter", "keys": [], "paint": "#211b27", "height": -0.45, "roughness": 0.5, "metal": 0.4, "shade": 0.3, "areas": [[13, 0, 54, 41]]},
+      {"name": "light", "keys": [], "paint": "#151529", "height": -0.2, "roughness": 0.15, "shade": 0.7, "areas": [[0, 42, 3, 49], [9, 42, 58, 49], [61, 42, 64, 49]]}
+    ]
+  }
+}

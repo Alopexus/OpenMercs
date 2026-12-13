@@ -1,0 +1,1689 @@
+//! Direction B desktop screens. All edits go through the game's validators.
+mod addons;
+mod settings;
+mod setup;
+mod support;
+mod textures;
+use setup::Stage;
+
+use crate::{
+    folder_dialog::{self, Chosen},
+    machine::{Change, Control, Machine, Media, Preset, Reply, Request, State, Track},
+    runtime::{self, GameLock, Install, Output, Profile},
+};
+use egui::{Color32 as Color, RichText, Ui, pos2, vec2};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    process::Child,
+    sync::mpsc::{self, Receiver},
+};
+
+const AMBER: Color = Color::from_rgb(242, 178, 51);
+const INK: Color = Color::from_rgb(26, 20, 16);
+const RAISED: Color = Color::from_rgb(12, 13, 16);
+const FIELD: Color = Color::from_rgb(7, 8, 10);
+const MUTED: Color = Color::from_rgb(154, 139, 116);
+const GOOD: Color = Color::from_rgb(143, 209, 106);
+const BAD: Color = Color::from_rgb(255, 75, 58);
+const DIM: Color = Color::from_rgb(176, 122, 34);
+const BRIGHT: Color = Color::from_rgb(255, 210, 107);
+const BODY: Color = Color::from_rgb(201, 192, 176);
+const TEXT: Color = Color::from_rgb(237, 230, 216);
+
+fn caption(label: &str, size: f32, tracking: f32) -> RichText {
+    RichText::new(label)
+        .font(egui::FontId::new(
+            size,
+            egui::FontFamily::Name("condensed-600".into()),
+        ))
+        .extra_letter_spacing(size * tracking)
+}
+
+// Only claim a control during navigation, never while typing, tabbing or repainting.
+fn entry_focus(response: &egui::Response) {
+    if response.enabled()
+        && response
+            .ctx
+            .data_mut(|d| d.remove_temp::<bool>(egui::Id::new("enter-section")))
+            .unwrap_or(false)
+    {
+        response.request_focus();
+        response.scroll_to_me(None);
+    }
+}
+
+fn focus_ring(ctx: &egui::Context) {
+    let Some(response) = ctx
+        .memory(|m| m.focused())
+        .and_then(|id| ctx.read_response(id))
+    else {
+        return;
+    };
+    let rect = response.interact_rect;
+    if !rect.is_positive() {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("launcher-focus"),
+    ));
+    let ring = if rect.left() < 5. {
+        rect.shrink(5.)
+    } else {
+        rect.expand(3.)
+    };
+    painter.rect_stroke(ring, 6, (2., BRIGHT), egui::StrokeKind::Outside);
+}
+
+fn wordmark_uv() -> egui::Rect {
+    egui::Rect::from_min_max(
+        pos2(48. / 1200., 140. / 400.),
+        pos2(1155. / 1200., 231. / 400.),
+    )
+}
+
+fn gradient(painter: &egui::Painter, rect: egui::Rect, colors: [Color; 4]) {
+    let mut mesh = egui::Mesh::default();
+    for (point, color) in [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ]
+    .into_iter()
+    .zip(colors)
+    {
+        mesh.colored_vertex(point, color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+}
+
+fn middle(value: &str, limit: usize) -> String {
+    let len = value.chars().count();
+    if len <= limit {
+        return value.to_owned();
+    }
+    let right = limit.saturating_sub(1) / 2;
+    let left = limit.saturating_sub(right + 1);
+    let start: String = value.chars().take(left).collect();
+    let end: String = value.chars().skip(len - right).collect();
+    format!("{start}…{end}")
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Failure {
+    Graphics,
+    Crash,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug, Default)]
+enum Page {
+    #[default]
+    Home,
+    Display,
+    Sound,
+    Rules,
+    Controls,
+    Files,
+    Addons,
+    Network,
+    Updates,
+    Report,
+    About,
+}
+const RAIL: [(Page, &str); 10] = [
+    (Page::Display, "DISPLAY"),
+    (Page::Sound, "SOUNDTRACK"),
+    (Page::Rules, "GAME RULES"),
+    (Page::Controls, "CONTROLLERS"),
+    (Page::Files, "GAME FILES"),
+    (Page::Addons, "ADDONS"),
+    (Page::Network, "MULTIPLAYER"),
+    (Page::Updates, "UPDATES"),
+    (Page::Report, "REPORT A PROBLEM"),
+    (Page::About, "ABOUT"),
+];
+
+fn text(label: &str, size: f32) -> RichText {
+    RichText::new(label)
+        .font(egui::FontId::new(
+            size,
+            egui::FontFamily::Name("condensed-700".into()),
+        ))
+        .extra_letter_spacing(
+            size * if size == 34. {
+                0.03
+            } else if size == 17. {
+                0.12
+            } else {
+                0.1
+            },
+        )
+}
+
+fn primary(ui: &mut Ui, label: &str) -> bool {
+    ui.add_sized(
+        [208., 44.],
+        egui::Button::new(text(label, 17.).color(INK)).fill(AMBER),
+    )
+    .clicked()
+}
+
+// Supplement the kit for paths which contain CJK characters. Only load
+// installed Windows fonts. No OS typeface belongs in our payload.
+#[cfg(windows)]
+fn path_font(ctx: &egui::Context) {
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    use egui::{FontData, FontFamily};
+    let Some(windows) = crate::machine::paths::env_path("WINDIR") else {
+        return;
+    };
+    if !windows.is_absolute() {
+        return;
+    }
+    let fonts = windows.join("Fonts");
+    let choices = [
+        "msyh.ttc",
+        "msjh.ttc",
+        "NotoSansJP-Regular.ttf",
+        "msgothic.ttc",
+    ];
+    if let Some(data) = choices
+        .iter()
+        .find_map(|file| std::fs::read(fonts.join(file)).ok())
+    {
+        let families = [
+            FontFamily::Monospace,
+            FontFamily::Proportional,
+            FontFamily::Name("body-400".into()),
+            FontFamily::Name("body-500".into()),
+            FontFamily::Name("mono-400".into()),
+            FontFamily::Name("mono-500".into()),
+        ]
+        .into_iter()
+        .map(|family| InsertFontFamily {
+            family,
+            priority: FontPriority::Lowest,
+        })
+        .collect();
+        ctx.add_font(FontInsert::new(
+            "system-path",
+            FontData::from_owned(data),
+            families,
+        ));
+    }
+}
+
+fn style(ctx: &egui::Context) {
+    #[cfg(windows)]
+    path_font(ctx);
+    ctx.style_mut(|s| {
+        for (kind, font) in &mut s.text_styles {
+            font.size = match kind {
+                egui::TextStyle::Heading => 34.,
+                egui::TextStyle::Monospace => 12.,
+                egui::TextStyle::Small => 13.,
+                _ => 15.,
+            }
+        }
+        s.spacing.interact_size.y = 34.;
+        s.spacing.item_spacing = vec2(10., 8.);
+        s.spacing.button_padding = vec2(14., 6.);
+        s.visuals.panel_fill = FIELD;
+        s.visuals.window_fill = Color::from_rgb(20, 22, 26);
+        s.visuals.extreme_bg_color = RAISED;
+        s.visuals.selection.bg_fill = Color::from_rgb(71, 50, 16);
+        s.visuals.selection.stroke = egui::Stroke::new(1., AMBER);
+        let w = &mut s.visuals.widgets;
+        for v in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            v.corner_radius = 4.into();
+        }
+        for (visual, fill, stroke) in [
+            (&mut w.inactive, 15, 51),
+            (&mut w.hovered, 31, 102),
+            (&mut w.active, 46, 102),
+        ] {
+            visual.weak_bg_fill = Color::from_white_alpha(fill);
+            visual.bg_stroke = egui::Stroke::new(1., Color::from_white_alpha(stroke));
+        }
+        w.noninteractive.bg_stroke = egui::Stroke::new(1., Color::from_white_alpha(21));
+    });
+}
+
+fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHandle {
+    let image = image::load_from_memory(bytes)
+        .expect("embedded launcher artwork")
+        .into_rgba8();
+    ctx.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            &image,
+        ),
+        egui::TextureOptions::LINEAR,
+    )
+}
+
+fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver
+}
+
+type Job = Receiver<Result<Reply, String>>;
+type Update = (&'static str, Receiver<Result<Output, String>>);
+
+#[derive(Default)]
+struct Startup {
+    presented: bool,
+    state: bool,
+    acknowledged: bool,
+}
+
+impl Startup {
+    fn ready(&mut self) -> bool {
+        self.presented && self.state && !std::mem::replace(&mut self.acknowledged, true)
+    }
+}
+
+pub struct Pages {
+    pub install: Install,
+    pub lease: Option<File>,
+    pub owner: Option<isize>,
+    pub quit: bool,
+    pub restart: bool,
+    pub notice: String,
+    profile: Option<Profile>,
+    machine: Machine,
+    page: Page,
+    shown: Page,
+    tab: String,
+    advanced: bool,
+    media: Media,
+    state: State,
+    original: String,
+    space: Option<u64>,
+    music: String,
+    adapters: Vec<String>,
+    child: Option<(Child, GameLock)>,
+    logo: egui::TextureHandle,
+    art: egui::TextureHandle,
+    focus: bool,
+    failure: Option<Failure>,
+    initial: bool,
+    first_run: bool,
+    setup: Option<Stage>,
+    previous_media: Option<Media>,
+    pending_track: Track,
+    job: Option<Job>,
+    remember: bool,
+    finding: bool,
+    dialog: Option<(Page, Receiver<Chosen>)>,
+    update: Option<Update>,
+    status: String,
+    offer: Option<runtime::Offer>,
+    startup: Startup,
+    license: Option<mercs_shell::about::License>,
+    modal_opening: bool,
+    return_focus: Option<egui::Id>,
+    confirmation: Option<&'static str>,
+    address: String,
+    description: String,
+    report: String,
+    source: String,
+    addons: addons::Panel,
+    textures: textures::Panel,
+}
+
+impl Pages {
+    pub fn new(install: Install, ctx: &egui::Context) -> Self {
+        style(ctx);
+        Self {
+            install,
+            lease: None,
+            owner: None,
+            quit: false,
+            restart: false,
+            notice: String::new(),
+            profile: None,
+            machine: Machine::default(),
+            page: Page::Home,
+            shown: Page::Home,
+            tab: "DISPLAY".into(),
+            advanced: false,
+            media: Media::default(),
+            state: State::default(),
+            original: String::new(),
+            space: None,
+            music: String::new(),
+            adapters: Vec::new(),
+            child: None,
+            logo: texture(
+                ctx,
+                "wordmark",
+                include_bytes!("../../../assets/OpenMercs_Wordmark_1200.png"),
+            ),
+            art: texture(
+                ctx,
+                "band",
+                include_bytes!("../../../assets/Menu_Background.png"),
+            ),
+            focus: true,
+            failure: None,
+            initial: false,
+            first_run: false,
+            setup: None,
+            previous_media: None,
+            pending_track: Track::Remade,
+            job: None,
+            remember: false,
+            finding: false,
+            dialog: None,
+            update: None,
+            status: "Not checked".into(),
+            offer: None,
+            startup: Startup::default(),
+            license: None,
+            modal_opening: false,
+            return_focus: None,
+            confirmation: None,
+            address: String::new(),
+            description: String::new(),
+            report: String::new(),
+            source: String::new(),
+            addons: addons::Panel::default(),
+            textures: Default::default(),
+        }
+    }
+
+    pub fn init(&mut self) {
+        match Profile::load().and_then(|p| p.lock().map(|lock| (p, lock))) {
+            Ok((p, lock)) => {
+                self.machine = p.machine.clone();
+                self.space = crate::machine::path()
+                    .ok()
+                    .and_then(|p| runtime::space(p.parent()?));
+                self.profile = Some(p);
+                self.lease = Some(lock);
+                self.initial = true;
+                self.first_run = !crate::machine::path().is_ok_and(|p| p.exists());
+                if self.first_run {
+                    self.setup = Some(Stage::Search);
+                }
+                self.request(Request::State);
+            }
+            Err(e) => self.notice = e,
+        }
+    }
+
+    pub fn on_presented(&mut self) {
+        self.startup.presented = true;
+        self.finish_startup();
+    }
+
+    fn finish_startup(&mut self) {
+        if self.lease.is_none() || !self.startup.ready() {
+            return;
+        }
+        if let Err(e) = self.install.health() {
+            self.notice = e;
+        } else if self.machine.check_updates
+            && self.install.installed()
+            && self.update.is_none()
+            && self.offer.is_none()
+        {
+            self.updater("check");
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        self.child.is_some()
+    }
+    pub fn busy(&self) -> bool {
+        self.running()
+            || self.textures.running()
+            || self.addons.job.is_some()
+            || self.job.is_some()
+            || self.update.as_ref().is_some_and(|(job, _)| *job != "check")
+    }
+
+    fn request(&mut self, request: Request) {
+        let install = self.install.clone();
+        self.remember = matches!(request, Request::Remember(_));
+        self.finding = matches!(request, Request::Find(_) | Request::Remember(_));
+        self.job = Some(background(move || install.ask(request)));
+    }
+
+    fn updater(&mut self, action: &'static str) {
+        let install = self.install.clone();
+        if self.update.is_some() || self.textures.running() {
+            return;
+        }
+        self.confirmation = None;
+        let offer = self.offer.take();
+        if action == "apply" && offer.is_none() {
+            return;
+        }
+        self.status = match action {
+            "check" => "Checking for updates and downloading any new version…".into(),
+            "apply" => "Verifying and installing the approved update…".into(),
+            _ => format!("Working on {action}..."),
+        };
+        self.update = Some((
+            action,
+            background(move || match (action, offer) {
+                ("apply", Some(offer)) => install.tool("mercs-update", &[action, &offer.digest]),
+                _ => install.tool("mercs-update", &[action]),
+            }),
+        ));
+    }
+
+    fn accept(&mut self, reply: Reply) {
+        match reply {
+            Reply::Textures(_) => {}
+            Reply::Media(media) => {
+                self.checked(media);
+                self.invalidate_textures();
+            }
+            Reply::State(state) => {
+                self.music = state
+                    .originals
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                self.state = state;
+                self.invalidate_textures();
+                self.startup.state = true;
+                self.finish_startup();
+                if self.initial {
+                    self.request(Request::Find(None));
+                }
+            }
+            Reply::Adapters(names) => {
+                self.adapters = names;
+                self.notice = format!("{} graphics adapters found.", self.adapters.len());
+            }
+            Reply::Report(zip, files, text) => {
+                self.report = format!(
+                    "Saved locally in {}\n\nFiles\n{}\n\nDescription\n{}",
+                    zip.display(),
+                    files.join("\n"),
+                    text
+                );
+            }
+        }
+    }
+
+    pub fn poll(&mut self) -> bool {
+        // Poll the package worker even while first run requests another frame.
+        let mut changed = self.poll_textures();
+        changed |= self.poll_packages() || self.setup == Some(Stage::Search);
+        if let Some((child, _)) = &mut self.child {
+            match child.try_wait() {
+                Ok(Some(code)) => {
+                    self.child = None;
+                    self.focus = true;
+                    self.notice = match code.code() {
+                        Some(0) => String::new(),
+                        Some(73) => {
+                            self.addons = addons::Panel::default();
+                            self.page = Page::Addons;
+                            "Match the required ADDONS and restart the game.".into()
+                        }
+                        Some(72) => {
+                            self.failure = Some(Failure::Graphics);
+                            String::new()
+                        }
+                        _ => {
+                            self.failure = Some(Failure::Crash);
+                            String::new()
+                        }
+                    };
+                    self.request(Request::State);
+                    changed = true;
+                }
+                Ok(None) => {}
+                Err(e) => self.notice = e.to_string(),
+            }
+        }
+        if let Some(job) = &self.job {
+            let result = job.try_recv();
+            if !matches!(result, Err(mpsc::TryRecvError::Empty)) {
+                self.job = None;
+                self.finding = false;
+                match result.unwrap_or_else(|_| Err("Client settings worker stopped.".into())) {
+                    Ok(reply) => self.accept(reply),
+                    Err(e) => {
+                        self.initial = false;
+                        if self.setup == Some(Stage::Search) {
+                            self.setup = Some(Stage::Folder);
+                        }
+                        self.focus = true;
+                        self.notice = e;
+                    }
+                }
+                changed = true;
+            }
+        }
+        if let Some((page, dialog)) = &self.dialog
+            && let Ok(answer) = dialog.try_recv()
+        {
+            self.page = *page;
+            self.dialog = None;
+            self.focus = true;
+            match answer {
+                Chosen::Folder(path) => self.dropped(path),
+                Chosen::Cancelled => {}
+                Chosen::Unavailable(e) => self.notice = e,
+            }
+            changed = true;
+        }
+        if let Some((action, job)) = &self.update
+            && let Ok(result) = job.try_recv()
+        {
+            let action = *action;
+            self.update = None;
+            match result {
+                Ok(output) => {
+                    self.status = if action == "check" && output.code == 10 {
+                        match runtime::Offer::parse(&output.text) {
+                            Ok(offer) => {
+                                let summary = offer.summary();
+                                self.offer = Some(offer);
+                                summary
+                            }
+                            Err(error) => error,
+                        }
+                    } else {
+                        output.text
+                    };
+                    if self.status.is_empty() {
+                        self.status = match output.code {
+                            0 => "Complete".into(),
+                            10 => "Update available".into(),
+                            n => format!("Failed ({n})"),
+                        }
+                    }
+                    if matches!(action, "apply" | "rollback" | "repair") && output.code == 0 {
+                        self.restart = true;
+                        self.quit = true;
+                    }
+                }
+                Err(e) => self.status = e,
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    pub fn dropped(&mut self, path: PathBuf) {
+        if self.busy()
+            || self.dialog.is_some()
+            || self.confirmation.is_some()
+            || self.license.is_some()
+        {
+            return;
+        }
+        match self.page {
+            Page::Sound => self.music = path.display().to_string(),
+            Page::Addons => {
+                self.addons.inspection.clear();
+                self.source = path.display().to_string();
+            }
+            _ => {
+                self.choose_folder();
+                self.notice.clear();
+                self.original = path.display().to_string();
+                if !crate::disc::image(&path) || path.is_dir() {
+                    self.request(Request::Find(Some(path)));
+                }
+            }
+        }
+    }
+
+    fn browse(&mut self, start: &str) {
+        self.dialog = Some((
+            self.page,
+            folder_dialog::choose(
+                self.owner,
+                if self.page == Page::Files {
+                    "Where is MechWarrior 2: Mercenaries installed?"
+                } else {
+                    "Choose a folder"
+                },
+                Some(Path::new(start)),
+            ),
+        ));
+    }
+
+    fn play(&mut self, mode: &str) {
+        if self.textures.running() {
+            return;
+        }
+        if let Some(path) = crate::machine::paths::env_path("MERCS_PRJ")
+            && path != self.media.archive
+        {
+            self.page = Page::Files;
+            self.notice =
+                "MERCS_PRJ overrides this selection. Check or clear the override before playing."
+                    .into();
+            return;
+        }
+        if !self.media.usable || !self.media.archive.is_file() {
+            self.media.usable = false;
+            self.choose_folder();
+            return;
+        }
+        let mut args = vec![];
+        if matches!(mode, "join" | "checked-join") {
+            let address = self.address.trim();
+            if address.is_empty()
+                || address.starts_with('-')
+                || address.contains(char::is_whitespace)
+            {
+                self.notice = "Enter a host name or address, optionally followed by a port.".into();
+                return;
+            }
+            if mode == "join" && self.check_join() {
+                return;
+            }
+            args.extend(["--connect".into(), self.address.trim().into()]);
+        }
+        match self
+            .install
+            .play(&self.machine, &self.media.archive, mode, &args)
+        {
+            Ok(child) => {
+                self.failure = None;
+                self.child = Some(child);
+                self.page = Page::Home;
+                self.notice.clear();
+            }
+            Err(e) => self.notice = e,
+        }
+    }
+
+    fn save(&mut self, next: Machine) {
+        if let Some(profile) = &mut self.profile {
+            match profile.save(next.clone()) {
+                Ok(()) => {
+                    self.machine = next;
+                    self.request(Request::State);
+                    self.notice = "Saved. Takes effect at the next start.".into();
+                }
+                Err(e) => self.notice = e,
+            }
+        }
+    }
+
+    pub fn draw(&mut self, ctx: &egui::Context) {
+        if let Some(stage) = self.setup {
+            self.setup_page(ctx, stage);
+            return;
+        }
+        let size = ctx.screen_rect().size();
+        let small = size.x < 1100.;
+        let compact = size.y < 680.;
+        let rail = if small { 184. } else { 232. };
+        let pad = if small { 32. } else { 48. };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape))
+            && !egui::Popup::is_any_open(ctx)
+            && self.dialog.is_none()
+            && self.confirmation.is_none()
+            && self.license.is_none()
+        {
+            if self.page == Page::Display && self.advanced {
+                self.advanced = false;
+            } else {
+                self.page = Page::Home;
+                self.focus = true;
+            }
+        }
+        if self.page != Page::Display {
+            self.advanced = false;
+        }
+        if self.page != Page::Sound {
+            self.pending_track = self.machine.soundtrack;
+        }
+        egui::SidePanel::left("rail")
+            .resizable(false)
+            .exact_width(rail)
+            .frame(egui::Frame::NONE.fill(RAISED))
+            .show(ctx, |ui| {
+                if self.dialog.is_some() || self.confirmation.is_some() || self.license.is_some() {
+                    ui.disable();
+                }
+                if self.textures.running() {
+                    ui.disable();
+                }
+                self.rail(ui, rail, small || compact);
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(FIELD))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(format!("{:?}", self.page))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let page = self.page;
+                        ctx.data_mut(|d| {
+                            d.insert_temp(
+                                egui::Id::new("enter-section"),
+                                self.shown != page && page != Page::Home,
+                            )
+                        });
+                        self.shown = page;
+                        if page == Page::Home {
+                            ui.spacing_mut().item_spacing.y = 0.;
+                            self.band(ui, compact, pad);
+                        }
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::symmetric(
+                                pad as i8,
+                                if page == Page::Home {
+                                    0
+                                } else if compact {
+                                    28
+                                } else {
+                                    40
+                                },
+                            ))
+                            .show(ui, |ui| {
+                                if page != Page::Home {
+                                    ui.set_max_width(ui.available_width().min(820.));
+                                    let title = if page == Page::Display && self.advanced {
+                                        if ui
+                                            .add(
+                                                egui::Label::new(
+                                                    caption("‹ DISPLAY", 13., 0.1).color(AMBER),
+                                                )
+                                                .sense(egui::Sense::click()),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.advanced = false;
+                                        }
+                                        "ALL GRAPHICS OPTIONS"
+                                    } else {
+                                        RAIL.iter().find(|(p, _)| *p == page).unwrap().1
+                                    };
+                                    if page != Page::About {
+                                        ui.heading(
+                                            text(title, 34.)
+                                                .line_height(Some(36.))
+                                                .color(Color::WHITE),
+                                        );
+                                        ui.add_space(6.);
+                                    }
+                                }
+                                let gap = if small { 16. } else { 24. };
+                                if page == Page::Home {
+                                    self.texture_row(ui);
+                                }
+                                self.banner(ui, page, gap);
+                                if page == Page::Home {
+                                    ui.add_space(if small { 16. } else { 28. });
+                                }
+                                ui.add_enabled_ui(
+                                    !self.busy() && self.lease.is_some() && self.dialog.is_none(),
+                                    |ui| match page {
+                                        Page::Home => self.summary(ui, small),
+                                        Page::Files => self.files(ui),
+                                        Page::Display => self.display(ui),
+                                        Page::Sound => self.sound(ui),
+                                        Page::Rules => self.rules(ui),
+                                        Page::Controls => self.controls(ui),
+                                        Page::Network => self.network(ui),
+                                        Page::Updates => self.updates(ui),
+                                        Page::Report => self.reports(ui),
+                                        Page::Addons => self.addons(ui),
+                                        Page::About => self.about(ui),
+                                    },
+                                );
+                            });
+                    });
+            });
+        ctx.data_mut(|d| d.remove::<bool>(egui::Id::new("enter-section")));
+        self.modal(ctx);
+        focus_ring(ctx);
+    }
+
+    fn rail(&mut self, ui: &mut Ui, width: f32, compact: bool) {
+        ui.spacing_mut().item_spacing.y = 0.;
+        // Extend the Home target above and below the ink, leaving room for focus.
+        ui.add_space(16.);
+        let logo_width = width - 48.;
+        let (rect, home) = ui.allocate_exact_size(
+            // Omit the transparent margins of the 1200 × 400 project wordmark.
+            vec2(width, logo_width * 91. / 1107. + 24.),
+            egui::Sense::click(),
+        );
+        #[cfg(test)]
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("review-home"), home.id));
+        const HOVER: u8 = 20;
+        home.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, home.enabled(), "Home")
+        });
+        if home.hovered() {
+            ui.painter()
+                .rect_filled(rect, 0, Color::from_white_alpha(HOVER));
+        }
+        ui.painter().image(
+            self.logo.id(),
+            rect.shrink2(vec2(24., 12.)),
+            wordmark_uv(),
+            Color::WHITE,
+        );
+        if home
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Home  ·  Esc")
+            .clicked()
+        {
+            self.page = Page::Home;
+            self.confirmation = None;
+            self.focus = true;
+        }
+        ui.add_space(if compact { 12. } else { 20. });
+        for (page, label) in RAIL {
+            if page == Page::Network {
+                ui.add_space(8.);
+                let (rect, _) = ui.allocate_exact_size(vec2(width, 1.), egui::Sense::hover());
+                ui.painter().rect_filled(
+                    rect.shrink2(vec2(24., 0.)),
+                    0,
+                    Color::from_white_alpha(20),
+                );
+                ui.add_space(8.);
+            }
+            let current = self.page == page;
+            let (rect, response) = ui.allocate_exact_size(
+                vec2(width, if compact { 34. } else { 40. }),
+                egui::Sense::click(),
+            );
+            let p = ui.painter();
+            if current || response.hovered() {
+                p.rect_filled(
+                    rect,
+                    0,
+                    Color::from_white_alpha(if response.hovered() { HOVER } else { 10 }),
+                );
+            }
+            if current {
+                p.rect_filled(
+                    egui::Rect::from_min_size(rect.min, vec2(2., rect.height())),
+                    0,
+                    AMBER,
+                );
+            }
+            let title = if current {
+                text(label, 15.).extra_letter_spacing(1.2)
+            } else {
+                caption(label, 15., 0.08)
+            };
+            let galley = egui::WidgetText::from(title.color(if current || response.hovered() {
+                Color::WHITE
+            } else {
+                BODY
+            }))
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                width,
+                egui::TextStyle::Body,
+            );
+            let start = rect.left_center() + vec2(24., 0.);
+            if page == Page::Updates && self.offer.is_some() {
+                p.circle_filled(start + vec2(galley.size().x + 12., 0.), 4., BRIGHT);
+            }
+            p.galley(
+                start - vec2(0., galley.size().y / 2.),
+                galley,
+                if current || response.hovered() {
+                    Color::WHITE
+                } else {
+                    BODY
+                },
+            );
+            if response.clicked() {
+                self.page = page;
+                self.confirmation = None;
+            }
+        }
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.add_space(20.);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(24, 0))
+                .show(ui, |ui| {
+                    ui.set_width(logo_width);
+                    ui.label(
+                        RichText::new(format!("{}\n{}", self.install.version, mercs_net::BUILD))
+                            .monospace()
+                            .size(11.)
+                            .color(MUTED),
+                    );
+                    ui.add_space(12.);
+                    if ui
+                        .add_enabled(
+                            !self.busy(),
+                            egui::Button::new(text("QUIT", 15.)).min_size(vec2(69., 36.)),
+                        )
+                        .clicked()
+                    {
+                        self.quit = true;
+                    }
+                });
+        });
+    }
+
+    fn display_name(&self) -> String {
+        let display = self.state.display.split("  /  ").next().unwrap_or_default();
+        if display.is_empty() {
+            return "Display settings unavailable".into();
+        }
+        display.replacen("  ", ", ", 1)
+    }
+
+    fn band(&mut self, ui: &mut Ui, compact: bool, pad: f32) {
+        let (band, _) = ui.allocate_exact_size(
+            vec2(ui.available_width(), if compact { 236. } else { 320. }),
+            egui::Sense::hover(),
+        );
+        let scale = (band.size() / self.art.size_vec2()).max_elem();
+        let crop = band.size() / (self.art.size_vec2() * scale);
+        let uv = egui::Rect::from_min_size(pos2((1. - crop.x) * 0.7, (1. - crop.y) * 0.26), crop);
+        let p = ui.painter();
+        p.image(self.art.id(), band, uv, Color::WHITE);
+        let clear = Color::TRANSPARENT;
+        let shade = FIELD.gamma_multiply(0.85);
+        gradient(
+            p,
+            egui::Rect {
+                min: band.lerp_inside(vec2(0., 0.30)),
+                ..band
+            },
+            [clear, clear, FIELD, FIELD],
+        );
+        gradient(
+            p,
+            egui::Rect {
+                max: band.lerp_inside(vec2(0.55, 1.)),
+                ..band
+            },
+            [shade, clear, clear, shade],
+        );
+        let size = if compact {
+            vec2(180., 52.)
+        } else {
+            vec2(220., 60.)
+        };
+        let button = egui::Rect::from_min_size(band.left_bottom() + vec2(pad, -size.y - 28.), size);
+        let active = !self.busy() && self.lease.is_some() && self.dialog.is_none();
+        let ready = self.media.usable;
+        let label = if self.running() {
+            "RUNNING"
+        } else if self.initial {
+            "CHECKING"
+        } else if ready {
+            "PLAY"
+        } else {
+            "FIND IT"
+        };
+        let line = if self.initial {
+            "Checking your game files…".into()
+        } else if !ready {
+            "Point OpenMercs at the game’s folder again.".into()
+        } else {
+            format!(
+                "{:?} rules. {}.\n{:?} soundtrack.",
+                self.machine.preset,
+                self.display_name(),
+                self.machine.soundtrack
+            )
+        };
+        let action = ui.interact(
+            button,
+            ui.id().with("play"),
+            if active {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        let fill = if !active {
+            FIELD.gamma_multiply(0.7)
+        } else if action.is_pointer_button_down_on() {
+            DIM
+        } else if action.hovered() {
+            BRIGHT
+        } else {
+            AMBER
+        };
+        p.rect_filled(button, 4, fill);
+        if !active {
+            p.rect_stroke(
+                button,
+                4,
+                (1., Color::from_white_alpha(31)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let font_size = if compact { 24. } else { 28. };
+        let title = text(label, font_size)
+            .extra_letter_spacing(font_size * 0.14)
+            .color(if active { INK } else { MUTED });
+        let galley = egui::WidgetText::from(title).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            size.x,
+            egui::TextStyle::Body,
+        );
+        p.galley(
+            button.center() - galley.size() / 2.,
+            galley,
+            if active { INK } else { MUTED },
+        );
+        let line = RichText::new(line).size(16.).line_height(Some(23.));
+        let galley = egui::WidgetText::from(line).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            300.,
+            egui::TextStyle::Body,
+        );
+        p.galley(
+            button.right_center() + vec2(28., -galley.size().y / 2.),
+            galley,
+            TEXT,
+        );
+        if self.focus && active {
+            action.request_focus();
+            self.focus = false;
+        }
+        if active && action.clicked() {
+            self.play("play");
+        }
+        if ready {
+            let vr = egui::Rect::from_center_size(
+                pos2(band.right() - pad - 66., button.center().y),
+                vec2(132., 36.),
+            );
+            // An overlay must never advance the scroll cursor back into the band.
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(vr));
+            if ui
+                .add_enabled(
+                    active,
+                    egui::Button::new(caption("PLAY IN STEAMVR", 14., 0.08)).min_size(vr.size()),
+                )
+                .on_hover_text("Set SteamVR as your active OpenXR runtime first.")
+                .clicked()
+            {
+                self.play("vr");
+            }
+        }
+    }
+
+    fn banner(&mut self, ui: &mut Ui, page: Page, gap: f32) {
+        #[derive(PartialEq)]
+        enum Action {
+            None,
+            Dismiss,
+            Crash,
+            Graphics,
+            Update,
+        }
+        let home = page == Page::Home;
+        let (tone, message, action) = if self.initial || self.finding {
+            (BRIGHT, "Checking your game files…".into(), Action::None)
+        } else if !self.notice.is_empty() {
+            (
+                if self.lease.is_none() { BAD } else { AMBER },
+                self.notice.clone(),
+                if self.lease.is_some() {
+                    Action::Dismiss
+                } else {
+                    Action::None
+                },
+            )
+        } else if !home {
+            return;
+        } else if !self.media.usable {
+            let message = if self.original.is_empty() {
+                "Choose the original Mercenaries folder.".into()
+            } else {
+                format!(
+                    "The original game could not be verified at {}.",
+                    middle(&self.original, 68)
+                )
+            };
+            (BAD, message, Action::None)
+        } else if self.failure == Some(Failure::Crash) {
+            (
+                AMBER,
+                "OpenMercs did not close properly last time.".into(),
+                Action::Crash,
+            )
+        } else if self.failure == Some(Failure::Graphics) {
+            (
+                BAD,
+                "OpenMercs could not start on this graphics hardware.".into(),
+                Action::Graphics,
+            )
+        } else if self.running() {
+            (BRIGHT, "OpenMercs is running.".into(), Action::None)
+        } else if let Some(offer) = &self.offer {
+            (BRIGHT, offer.summary(), Action::Update)
+        } else if !self.state.overrides.is_empty() {
+            (AMBER, self.state.overrides.clone(), Action::None)
+        } else {
+            return;
+        };
+        if home {
+            ui.add_space(gap);
+        }
+        let (fill, stroke) = if tone == BRIGHT {
+            (Color::from_white_alpha(10), Color::from_white_alpha(36))
+        } else {
+            (tone.gamma_multiply(0.08), tone.gamma_multiply(0.4))
+        };
+        egui::Frame::NONE
+            .fill(fill)
+            .stroke((1., stroke))
+            .corner_radius(6)
+            .inner_margin(egui::Margin {
+                left: 14,
+                right: 8,
+                top: 8,
+                bottom: 8,
+            })
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.spacing_mut().interact_size.y = 32.;
+                ui.spacing_mut().button_padding = vec2(12., 4.);
+                let buttons = match action {
+                    Action::None => 0.,
+                    Action::Dismiss => 42.,
+                    Action::Crash => 186.,
+                    Action::Graphics => 430.,
+                    Action::Update => 310.,
+                };
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(vec2(8., 8.), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 4., tone);
+                    let width = (ui.available_width() - buttons).max(140.);
+                    ui.allocate_ui_with_layout(
+                        vec2(width, 20.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_width(width);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(message).size(14.).line_height(Some(20.)),
+                                )
+                                .wrap(),
+                            );
+                        },
+                    );
+                    if action == Action::None {
+                        return;
+                    }
+                    ui.add_enabled_ui(!self.busy() && self.dialog.is_none(), |ui| {
+                        let button =
+                            |ui: &mut Ui, label: &str| ui.button(text(label, 14.)).clicked();
+                        if action == Action::Crash && button(ui, "MAKE A REPORT") {
+                            self.page = Page::Report;
+                        }
+                        if action == Action::Graphics {
+                            let software = self.state.rows.iter().find_map(|row| {
+                                if row.id == "Renderer"
+                                    && row.locked.is_none()
+                                    && let Control::Choices(options, at) = &row.control
+                                {
+                                    return options
+                                        .iter()
+                                        .position(|s| s == "SOFTWARE")
+                                        .filter(|i| Some(*i) != *at);
+                                }
+                                None
+                            });
+                            if let Some(index) = software {
+                                if button(ui, "TRY THE SOFTWARE RENDERER") {
+                                    self.failure = None;
+                                    self.request(Request::Graphics {
+                                        id: "Renderer".into(),
+                                        change: Change::Choice(index),
+                                    });
+                                }
+                            } else if button(ui, "DISPLAY") {
+                                self.page = Page::Display;
+                            }
+                            if let Some(logs) = &self.state.logs
+                                && button(ui, "OPEN THE LOGS FOLDER")
+                                && let Err(e) = open_folder(logs)
+                            {
+                                self.notice = e;
+                            }
+                        }
+                        if action == Action::Update {
+                            if button(ui, "RESTART TO FINISH") {
+                                self.page = Page::Updates;
+                                self.confirmation = Some("apply");
+                                self.modal_opening = true;
+                            }
+                            if button(ui, "VIEW UPDATE") {
+                                self.page = Page::Updates;
+                            }
+                        }
+                        if matches!(action, Action::Crash | Action::Dismiss)
+                            && ui
+                                .add_sized([32., 32.], egui::Button::new("×").frame(false))
+                                .on_hover_text("Dismiss")
+                                .clicked()
+                        {
+                            if action == Action::Crash {
+                                self.failure = None;
+                            } else {
+                                self.notice.clear();
+                            }
+                            self.focus = home;
+                        }
+                    });
+                });
+            });
+    }
+
+    fn summary(&mut self, ui: &mut Ui, small: bool) {
+        let columns = if small { 2 } else { 4 };
+        let path = self
+            .media
+            .archive
+            .parent()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        let edition = if !self.media.usable {
+            "Choose game files"
+        } else if let Some(edition) = &self.media.edition {
+            edition.as_str()
+        } else if self.media.tested {
+            "Mercenaries Titanium, found at"
+        } else {
+            "Untested edition, found at"
+        };
+        let items = [
+            (
+                "THE ORIGINAL",
+                edition.to_string(),
+                Page::Files,
+                "GAME FILES ›",
+            ),
+            (
+                "SOUNDTRACK",
+                format!("{:?} soundtrack", self.machine.soundtrack),
+                Page::Sound,
+                "SOUNDTRACK ›",
+            ),
+            ("DISPLAY", self.display_name(), Page::Display, "DISPLAY ›"),
+            (
+                "CONTROLLER",
+                format!("{} saved pad bindings", self.state.bindings.len()),
+                Page::Controls,
+                "CONTROLLERS ›",
+            ),
+        ];
+        ui.spacing_mut().item_spacing = vec2(32., 20.);
+        for row in items.chunks(columns) {
+            ui.columns(columns, |cells| {
+                for (cell, (title, value, page, link)) in cells.iter_mut().zip(row) {
+                    cell.spacing_mut().item_spacing.y = 0.;
+                    let (rule, _) = cell.allocate_exact_size(
+                        vec2(cell.available_width(), 1.),
+                        egui::Sense::hover(),
+                    );
+                    cell.painter()
+                        .rect_filled(rule, 0, Color::from_white_alpha(26));
+                    cell.add_space(14.);
+                    let original = *page == Page::Files;
+                    let label = caption(title, 13., 0.14).color(DIM).line_height(Some(16.));
+                    if original {
+                        cell.spacing_mut().interact_size.y = 16.;
+                        cell.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.;
+                            let (dot, _) =
+                                ui.allocate_exact_size(vec2(8., 8.), egui::Sense::hover());
+                            ui.painter().circle_filled(
+                                dot.center(),
+                                4.,
+                                if self.media.usable { GOOD } else { BAD },
+                            );
+                            ui.label(label);
+                        });
+                    } else {
+                        cell.label(label);
+                    }
+                    cell.add_space(6.);
+                    cell.label(RichText::new(value).size(15.).line_height(Some(21.)));
+                    if original && !path.is_empty() {
+                        let limit = (cell.available_width() / 8.).floor() as usize;
+                        cell.label(
+                            RichText::new(middle(&path, limit))
+                                .monospace()
+                                .size(12.)
+                                .line_height(Some(21.)),
+                        )
+                        .on_hover_text(&path);
+                    }
+                    cell.add_space(6.);
+                    if cell
+                        .add(
+                            egui::Label::new(caption(link, 13., 0.1).color(AMBER))
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        self.page = *page;
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn open_folder(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    if !path.is_dir() {
+        return Err("Folder not found".into());
+    }
+    std::process::Command::new(opener)
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
+    let mut host = crate::ui::UiHost::new();
+    host.set_reference_height(h as f32);
+    let mut pages = Pages::new(install.clone(), host.context());
+    pages.lease = std::env::current_exe()
+        .ok()
+        .and_then(|p| File::open(p).ok());
+    pages.media.usable = true;
+    pages.media.tested = true;
+    pages.media.archive = PathBuf::from("Mercenaries/MW2.PRJ");
+    pages.state.bindings = vec![(String::new(), String::new()); 31];
+    pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+    let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+    for _ in 0..2 {
+        let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+        frame.clear_transparent();
+        paint.paint(&mut frame);
+    }
+    image::RgbaImage::from_raw(w, h, frame.colour.into_flattened()).unwrap()
+}
+
+/// Render the exact same Home paint with fixed sample data, offline.
+pub fn snapshot(install: &Install, path: &str) -> Result<(), String> {
+    let (w, h) = if path.ends_with("960.png") {
+        (960, 600)
+    } else {
+        (1280, 720)
+    };
+    render(install, w, h).save(path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn home_and_addons_review_both_sizes() {
+        use egui::{Event, Key};
+        for (w, h) in [(960, 600), (1280, 720)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+            pages.media.usable = true;
+            pages.media.tested = true;
+            pages.media.archive = "Mercenaries/MW2.PRJ".into();
+            pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+            let frame = |host: &mut crate::ui::UiHost, pages: &mut Pages, name: &str| {
+                let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+                for _ in 0..2 {
+                    let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+                    frame.clear_transparent();
+                    paint.paint(&mut frame);
+                }
+                let pixel = frame.colour[24 * w as usize + 12];
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                    let image =
+                        image::RgbaImage::from_raw(w, h, frame.colour.into_flattened()).unwrap();
+                    image
+                        .save(PathBuf::from(dir).join(format!("{w}-{name}.png")))
+                        .unwrap();
+                }
+                pixel
+            };
+            pages.page = Page::Files;
+            pages.setup = Some(Stage::Folder);
+            pages.original = "Mercenaries.iso".into();
+            frame(&mut host, &mut pages, "disc-import");
+            pages.setup = None;
+            pages.original.clear();
+            pages.page = Page::About;
+            frame(&mut host, &mut pages, "about");
+            pages.license = Some(mercs_shell::about::License::Engine);
+            frame(&mut host, &mut pages, "gpl");
+            pages.license = None;
+            pages.page = Page::Home;
+            let rest = frame(&mut host, &mut pages, "rest");
+            let point = pos2(54., 31.);
+            let click = |pressed| Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            host.push_event(Event::PointerMoved(point));
+            let hover = frame(&mut host, &mut pages, "hover");
+            assert_ne!(rest, hover);
+            host.push_event(Event::PointerGone);
+            assert_eq!(frame(&mut host, &mut pages, "exit"), rest);
+            pages.page = Page::Sound;
+            frame(&mut host, &mut pages, "sound");
+            host.push_event(Event::PointerMoved(point));
+            assert_eq!(frame(&mut host, &mut pages, "sound-hover"), hover);
+            let (tx, rx) = mpsc::channel();
+            pages.dialog = Some((Page::Sound, rx));
+            host.push_key(Key::Escape);
+            frame(&mut host, &mut pages, "blocked");
+            assert_eq!(pages.page, Page::Sound);
+            tx.send(Chosen::Cancelled).unwrap();
+            pages.poll();
+            frame(&mut host, &mut pages, "cancelled");
+            for pressed in [true, false] {
+                host.push_event(click(pressed));
+                frame(&mut host, &mut pages, "click");
+            }
+            assert_eq!(pages.page, Page::Home);
+            pages.page = Page::Sound;
+            host.push_event(Event::PointerGone);
+            frame(&mut host, &mut pages, "sound");
+            let id = host
+                .context()
+                .data(|d| d.get_temp::<egui::Id>(egui::Id::new("review-home")))
+                .unwrap();
+            host.context().memory_mut(|m| m.request_focus(id));
+            frame(&mut host, &mut pages, "focus");
+            assert_eq!(host.context().memory(|m| m.focused()), Some(id));
+            host.push_key(Key::Enter);
+            frame(&mut host, &mut pages, "enter");
+            assert_eq!(pages.page, Page::Home);
+            pages.page = Page::Sound;
+            host.push_key(Key::Escape);
+            frame(&mut host, &mut pages, "escape");
+            assert_eq!(pages.page, Page::Home);
+            pages.state.texture_preparation = true;
+            for (name, n) in [
+                ("cold", 0),
+                ("partial", 11),
+                ("running", 33),
+                ("complete", 64),
+            ] {
+                pages.textures.fixture(n, 64, name == "running");
+                frame(&mut host, &mut pages, name);
+                assert_eq!(pages.busy(), name == "running");
+            }
+            pages.page = Page::Addons;
+            pages.addons.fixture();
+            pages.dropped("harbor-lagoon-v1.0.0.zip".into());
+            let source = pages.source.clone();
+            let (tx, rx) = mpsc::channel();
+            pages.dialog = Some((Page::Addons, rx));
+            tx.send(Chosen::Cancelled).unwrap();
+            pages.poll();
+            assert_eq!(pages.source, source);
+            frame(&mut host, &mut pages, "addons");
+        }
+    }
+
+    #[test]
+    fn health_requires_both_signals_once_in_either_order() {
+        for frame_first in [false, true] {
+            let mut startup = Startup::default();
+            assert!(!startup.ready());
+            startup.presented = frame_first;
+            startup.state = !frame_first;
+            assert!(!startup.ready());
+            startup.presented = true;
+            startup.state = true;
+            assert!(startup.ready());
+            assert!(!startup.ready());
+        }
+    }
+    #[test]
+    fn a_staging_check_keeps_play_available_and_cannot_be_replaced() {
+        let mut pages = Pages::new(Install::here().unwrap(), &egui::Context::default());
+        let (sender, receiver) = mpsc::channel();
+        pages.update = Some(("check", receiver));
+        assert!(!pages.busy());
+        pages.updater("check");
+        pages.updater("apply");
+        assert!(!pages.busy());
+        let digest = "f".repeat(64);
+        sender
+            .send(Ok(Output {
+                code: 10,
+                text: format!("READY {digest} 1.2.0 500"),
+            }))
+            .unwrap();
+        assert!(pages.poll());
+        assert!(pages.status.contains("500 bytes"));
+        assert_eq!(pages.offer.unwrap().digest, digest);
+    }
+
+    #[test]
+    fn keyboard_activates_summary_and_returns_home() {
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(600.);
+        let mut pages = Pages::new(Install::here().unwrap(), host.context());
+        pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+        pages.media.usable = true;
+        let mut step = |key: Option<egui::Key>| {
+            if let Some(key) = key {
+                host.push_key(key);
+            }
+            for _ in 0..2 {
+                let _ = host.run((960, 600), |ctx| pages.draw(ctx));
+            }
+            let rect = host
+                .context()
+                .memory(|m| m.focused())
+                .and_then(|id| host.context().read_response(id))
+                .map(|r| r.rect);
+            (pages.page, rect)
+        };
+        let play = step(None).1.unwrap();
+        assert_eq!(play.size(), vec2(180., 52.));
+        let vr = step(Some(egui::Key::Tab)).1.unwrap();
+        assert!(vr.left() > play.right());
+        let link = step(Some(egui::Key::Tab)).1.unwrap();
+        assert!(link.top() > play.bottom(), "{link:?}");
+        assert_eq!(step(Some(egui::Key::Enter)).0, Page::Files);
+        assert_eq!(step(Some(egui::Key::Escape)), (Page::Home, Some(play)));
+    }
+
+    #[test]
+    fn rail_arrows_and_escape_move_between_sections_and_play() {
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(600.);
+        let mut pages = Pages::new(Install::here().unwrap(), host.context());
+        pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+        pages.media.usable = true;
+        pages.focus = false;
+        let mut step = |key: egui::Key| {
+            host.push_key(key);
+            for _ in 0..3 {
+                let _ = host.run((960, 600), |ctx| pages.draw(ctx));
+            }
+            let focus = host
+                .context()
+                .memory(|m| m.focused())
+                .and_then(|id| host.context().read_response(id));
+            (pages.page, focus.map(|r| r.rect))
+        };
+        step(egui::Key::Tab);
+        let display = step(egui::Key::ArrowDown).1.unwrap();
+        let sound = step(egui::Key::ArrowDown).1.unwrap();
+        assert!(sound.top() > display.top());
+        assert_eq!(step(egui::Key::ArrowUp).1, Some(display));
+        step(egui::Key::ArrowDown);
+        let (page, card) = step(egui::Key::Enter);
+        assert_eq!(page, Page::Sound);
+        assert!(card.unwrap().left() > 184.);
+        let (home, play) = step(egui::Key::Escape);
+        assert_eq!(home, Page::Home);
+        assert_eq!(play.unwrap().size(), vec2(180., 52.));
+    }
+
+    #[test]
+    fn a_short_notice_spans_the_summary_at_both_sizes() {
+        for (w, h, pad, y) in [(960, 600, 32, 270), (1280, 720, 48, 362)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.media.usable = true;
+            pages.failure = Some(Failure::Crash);
+            let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+            for _ in 0..2 {
+                let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+                frame.clear_transparent();
+                paint.paint(&mut frame);
+            }
+            let edge = (y * w + w - pad) as usize;
+            assert_ne!(frame.colour[edge - 4], FIELD.to_array());
+            assert_eq!(frame.colour[edge + 4], FIELD.to_array());
+        }
+    }
+
+    #[test]
+    fn home_uses_a_fixed_rail_and_a_single_amber_primary_at_both_sizes() {
+        let install = Install::here().unwrap();
+        for (w, h, rail, x, y) in [(1280, 720, 232, 300, 260), (960, 600, 184, 235, 185)] {
+            let pixels = render(&install, w, h);
+            assert_eq!(pixels.get_pixel(rail - 2, 1).0, RAISED.to_array());
+            assert_eq!(pixels.get_pixel(x, y).0, AMBER.to_array());
+            assert_eq!(pixels.get_pixel(w - 2, h - 2).0, FIELD.to_array());
+        }
+    }
+}

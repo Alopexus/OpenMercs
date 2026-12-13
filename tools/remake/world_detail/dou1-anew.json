@@ -1,0 +1,36 @@
+{
+  "about": "dou1scn1, rec2scn1 and wou1scn1's thirteen mountains made anew (docs/world-assets/terrain-anew.md, 'dou1, rec2 and wou1'): TLAMTNQA to WA, each placed once in each of the three scenes at the same height, by the terrain synthesis with the out maps' styles (tools/remake/world_detail/out1-anew.json explains the fields; the 'mountain' and 'mesh' blocks here are its own). Twelve are mountains the owner has flown made anew under other names, the original's positions the same to the centimetre (tools/remake/world_detail/dou1.json's account): QA to QD are the range IA to ID, RA to RD the range AA to AD, SA is FA, TA, UA and VA are BA, CA and DA; each takes its twin's style, params and mesh from out1-anew.json and ranges-anew.json. WA has no twin: 'standard' by the out maps' measure (its original ground under 40 degrees on 92% of its area). The 'summit' values bring each summit within 6% of the original's, as the out maps' are. 'join': the Q and R ranges are each one range of four sheets, as IA to ID and AA to AD are, though dou1scn1 places their halves a centimetre off each other's borders. 'apart' and 'variants.dou1scn1': dou1scn1 stands QC and QD a centimetre nearer QA and QB than rec2scn1 and wou1scn1 do, so one making of Q cannot be exact in all three; the Q every scene shares is made of rec2scn1 and wou1scn1 alone, and dou1scn1 has its own (build --variant dou1scn1), read first there. No marker, spawn or structure stands over any of them.",
+  "version": 1,
+  "seed": "dou1 anew",
+  "scenes": ["dou1scn1", "rec2scn1", "wou1scn1"],
+  "reference_scene": "dou1scn1",
+  "join": [["TLAMTNQA", "TLAMTNQB", "TLAMTNQC", "TLAMTNQD"], ["TLAMTNRA", "TLAMTNRB", "TLAMTNRC", "TLAMTNRD"]],
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mountain": {
+    "standard": {"outline_sigma": 16.0, "outline_inset": 8.0, "mass_sigma": 14.0, "mass_contrast": 0.7, "crag_above": 0.58, "ridge_amp": 0.45,
+                 "ridge_octaves": 6, "ridge_sharp": 2.4, "ridge2_amp": 0.12, "drops_per_node": 4.0,
+                 "rain_radius": 2.0, "rain_capacity": 6.0, "rain_erode": 0.4, "rain_lifetime": 90,
+                 "scree_rounds": 60, "cliff_slope": 55.0, "cliff_cap": 64.0, "foot": 28.0, "foot_wander": 0.6,
+                 "soften": 0.7},
+    "crags": {"mass_sigma": 17.0, "ridge_amp": 0.6, "ridge_sharp": 2.6, "ridge2_amp": 0.28, "drops_per_node": 3.0,
+              "cliff_slope": 60.0, "cliff_cap": 68.0, "strata_amp": 0.5, "rough_amp": 0.6, "foot": 24.0}
+  },
+  "mesh": {
+    "mountain": {"standard": {"cell": 1.0, "spacing": 7.0, "tolerance": 0.25, "max_points": 5000, "per_sheet": true, "coarse": 28.0}}
+  },
+  "groups": {
+    "TLAMTNQA": {"apart": ["dou1scn1"]},
+    "TLAMTNRA": {"style": "crags", "params": {"summit": 1.08}, "mesh": {"max_points": 10000}},
+    "TLAMTNSA": {"params": {"summit": 1.05}, "mesh": {"max_points": 14000}},
+    "TLAMTNTA": {"params": {"summit": 1.08}},
+    "TLAMTNUA": {"params": {"outline_sigma": 10.0, "outline_inset": 3.0, "foot": 16.0, "summit": 1.15, "crag_above": 0.5}},
+    "TLAMTNVA": {"params": {"summit": 1.07}},
+    "TLAMTNWA": {"params": {"summit": 1.08}}
+  },
+  "variants": {
+    "dou1scn1": {"scenes": ["dou1scn1"], "groups": {"TLAMTNQA": {}}}
+  }
+}

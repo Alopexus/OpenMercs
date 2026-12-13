@@ -1,0 +1,13 @@
+# The flight devices' SDL3 (ADR 0110) is built from source by `sdl3-sys`
+# through the `cmake` crate, which needs a CMake. On the owner's PC CMake is
+# not on the PATH, but Visual Studio 2026 Build Tools carries its own. The
+# `cmake` crate reads `CMAKE_<target>` before `CMAKE` and before the PATH,
+# so naming it for the Windows MSVC target alone leaves the Mac's and
+# Linux's builds to the `cmake` on their PATH. `force = false`: the
+# variable set in the environment wins, so another Windows machine sets
+# `CMAKE_x86_64_pc_windows_msvc` to its own CMake (or to `cmake`, for one on
+# its PATH); a plain `CMAKE` would be read after this one. The generator is
+# the `cmake` crate's choice, Visual Studio's own. See the README's
+# *Building*.
+[env]
+CMAKE_x86_64_pc_windows_msvc = { value = "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe", force = false }

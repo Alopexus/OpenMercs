@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "lut1",
+  "scenes": [
+    "lut1scn1",
+    "lut2scn1",
+    "lut5scn1"
+  ],
+  "key": "a864a46d7f2460f6d65dd134e1f8c61e86e2b92385bdc4ca599ec355b327e805",
+  "material": "ring: grey-brown rocky mountains, purple haze; cloud: soft grey cloud layer",
+  "seed": 33236
+}

@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "key": "457b2925b26245c4c1f7decf96d8348bf9000a136cbc956d1bd32de5432930ca",
+  "names": ["DOM1GRO1"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "cracked tan clay: smooth hardpan in large plates with thin meandering cracks and scattered pebbles",
+  "seed": 2346,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#8a715b",
+  "spread": 12.8,
+  "relief": 0.004,
+  "occlusion": {"radius": 0.003, "strength": 4.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 8, "octaves": 5}},
+    "colours": ["#43362b", "#554537"],
+    "height": 0.0,
+    "roughness": 0.95
+  },
+  "layers": [
+    {"name": "plates", "mode": "blend", "seed": 1, "pattern": {"cells": {"scale": 5, "jitter": 0.95, "warp": 0.06, "output": "plates", "width": 0.035, "wander": 0.6}}, "colours": ["#7d6753", "#8b725c", "#947962", "#9a7e66"], "height": 0.5, "roughness": 0.9},
+    {"name": "split plates", "mode": "carve", "pattern": {"cells": {"scale": 10, "warp": 0.03, "output": "edges", "width": 0.015750000000000004, "wander": 0.7}}, "mask": {"pattern": {"fbm": {"scale": 1, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#493b2f"], "opacity": 0.85, "height": 0.7},
+    {"name": "plate surface", "mode": "blend", "pattern": {"fbm": {"scale": 20, "octaves": 4}}, "mask": {"from": 0.2, "to": 0.6}, "colours": ["#76614e", "#967a63"], "opacity": 0.35, "height": 0.15},
+    {"name": "fine cracks", "mode": "carve", "pattern": {"cells": {"scale": 20, "warp": 0.015, "output": "edges", "width": 0.05, "wander": 0.7}}, "mask": {"from": 0.5, "to": 0.9}, "colours": ["#554537"], "opacity": 0.45, "height": 0.3},
+    {"name": "pebbles", "mode": "stack", "pattern": {"pebbles": {"grid": 150, "per_cell": 1, "coverage": 0.35, "radius": [0.15, 0.35], "aspect": [0.6, 1.0], "roughness": 0.15}}, "colours": ["#6f5b4a", "#af9985"], "height": 0.8, "roughness": 0.75},
+    {"name": "dust", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 4, "warp": 0.03}}, "mask": {"pattern": {"fbm": {"scale": 6, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#967a63"], "opacity": 0.3, "roughness": 0.97}
+  ]
+}

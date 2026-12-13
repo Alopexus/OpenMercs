@@ -1,0 +1,307 @@
+//! The archive as the campaign asks for it: definitions and people from
+//! the `BWD` group, configurations from the `MEK` group, each by lower-cased
+//! name and parsed on demand. This is the [`ResourceSource`] the shell runs
+//! on; the campaign walk in `mercs-campaign` carries the same shape as a
+//! test fixture, and this is its production form.
+
+use mercs_campaign::progression::{AuthoredPerson, Family, ResourceSource};
+use mercs_formats::campaign::{self, Definition};
+use mercs_formats::mek::{self, MekConfig};
+use mercs_formats::personnel::{self, PersonnelFamily};
+use mercs_formats::prj_directory::{self, PrjResourceEntry};
+use std::collections::BTreeMap;
+
+/// An opened `MW2.PRJ`, indexed once.
+pub struct Archive {
+    random_catalog: Option<mercs_campaign::random_contract::Catalog>,
+    variants: BTreeMap<String, MekConfig>,
+    bytes: Vec<u8>,
+    bwd: BTreeMap<String, PrjResourceEntry>,
+    mek: BTreeMap<String, PrjResourceEntry>,
+}
+
+/// Why an archive could not be indexed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArchiveError {
+    /// A group the campaign needs is missing or unreadable.
+    Group(&'static str),
+}
+
+impl std::fmt::Display for ArchiveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Group(tag) => write!(f, "the archive's {tag} group did not parse"),
+        }
+    }
+}
+
+fn decode_orders(bytes: &[u8]) -> Option<String> {
+    let parsed = mercs_formats::bwd::parse(bytes).ok()?;
+    let mut orders = Vec::new();
+    for chunk in parsed.chunks.iter().filter(|c| c.tag == "ORDR") {
+        let payload = &mercs_formats::bwd::chunk_bytes(bytes, chunk).ok()?[8..];
+        orders.push(mercs_campaign::authored::decode(payload));
+    }
+    (!orders.is_empty()).then(|| orders.join("\n\n"))
+}
+
+/// Read one briefing from the lobby's shared archive without copying the PRJ.
+pub(crate) fn orders_from(bytes: &[u8], name: &str) -> Option<String> {
+    let group = prj_directory::parse_group(bytes, "BWD").ok()?;
+    let id = group
+        .symbols
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(name))?
+        .resource_id;
+    let entry = group.resources.iter().find(|e| e.id == id)?;
+    decode_orders(prj_directory::resource_content(bytes, entry).ok()?)
+}
+
+impl Archive {
+    /// Index the two groups the campaign reads. The bytes are kept, so the
+    /// archive is read once and resources are sliced from it.
+    pub fn open(bytes: Vec<u8>) -> Result<Self, ArchiveError> {
+        let index =
+            |tag: &'static str| -> Result<BTreeMap<String, PrjResourceEntry>, ArchiveError> {
+                let group = prj_directory::parse_group(&bytes, tag)
+                    .map_err(|_| ArchiveError::Group(tag))?;
+                let names: BTreeMap<u16, String> = group
+                    .symbols
+                    .iter()
+                    .map(|s| (s.resource_id, s.name.to_ascii_lowercase()))
+                    .collect();
+                Ok(group
+                    .resources
+                    .iter()
+                    .filter_map(|entry| names.get(&entry.id).map(|n| (n.clone(), entry.clone())))
+                    .collect())
+            };
+        let bwd = index("BWD")?;
+        let mek = index("MEK")?;
+        let mut archive = Self {
+            variants: BTreeMap::new(),
+            bytes,
+            bwd,
+            mek,
+            random_catalog: None,
+        };
+        if let Ok(profile) = mercs_addons::active() {
+            archive.add_variants(profile);
+        }
+        Ok(archive)
+    }
+
+    fn add_variants(&mut self, profile: &mercs_addons::Resolved) {
+        use mercs_campaign::{catalog::chassis_by_key, lab};
+        for (alias, variant) in profile.variants() {
+            if self.mek.contains_key(alias) {
+                continue;
+            }
+            let (Some(chassis), Some(config)) = (
+                chassis_by_key(&alias[..3]),
+                self.mek(variant.base())
+                    .and_then(|base| variant.apply(base)),
+            ) else {
+                continue;
+            };
+            if chassis.tonnage == config.tonnage
+                && lab::remaining_tonnage(&config, chassis.technology_base) >= 0
+                && (1..=3).all(|i| {
+                    let section = &config.pieces[i];
+                    lab::armour_ceiling(config.tonnage, i)
+                        .is_some_and(|cap| section.armor.saturating_add(section.rear_armor) <= cap)
+                })
+            {
+                self.variants.insert(alias.to_owned(), config);
+            }
+        }
+    }
+
+    /// Bind runtime catalog strings from the user's supported original shell.
+    pub fn with_random_catalog(mut self, bytes: &[u8]) -> Result<Self, String> {
+        self.random_catalog = Some(mercs_campaign::random_contract::Catalog::from_shell(bytes)?);
+        Ok(self)
+    }
+
+    /// The archive's bytes, for the client's own readers (the mission
+    /// assembler, the chassis models).
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Stock configuration names, then valid profile variants, each sorted.
+    pub fn configurations(&self) -> impl Iterator<Item = &str> {
+        self.mek
+            .keys()
+            .chain(self.variants.keys())
+            .map(String::as_str)
+    }
+
+    /// Whether the `BWD` group carries a resource of this name: a story
+    /// scene the mission assembler can be asked for.
+    #[must_use]
+    pub fn has_scene(&self, name: &str) -> bool {
+        self.bwd.contains_key(&name.to_ascii_lowercase())
+    }
+
+    fn bwd_content(&self, name: &str) -> Option<&[u8]> {
+        let entry = self.bwd.get(&name.to_ascii_lowercase())?;
+        prj_directory::resource_content(&self.bytes, entry).ok()
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+impl ResourceSource for Archive {
+    fn random_catalog(&self) -> Option<&mercs_campaign::random_contract::Catalog> {
+        self.random_catalog.as_ref()
+    }
+    fn random_bwd(&self, name: &str) -> Option<Vec<u8>> {
+        if !name.is_ascii() {
+            return None;
+        }
+        self.bwd_content(&name[..name.len().min(8)])
+            .map(<[u8]>::to_vec)
+            .or_else(|| {
+                if name.eq_ignore_ascii_case("userstar") {
+                    mercs_campaign::random_contract::disc_anchor(&mercs_addons::sha(&self.bytes))
+                } else {
+                    None
+                }
+            })
+    }
+    fn random_seed(&self) -> u32 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| (d.as_millis() % 256_000_000) as u32)
+    }
+
+    fn briefing_orders(&self, name: &str) -> Option<String> {
+        let bytes = self.bwd_content(name)?;
+        decode_orders(bytes)
+    }
+    fn definition(&self, name: &str) -> Option<Definition> {
+        campaign::parse(self.bwd_content(name)?).ok()
+    }
+
+    fn mek(&self, name: &str) -> Option<MekConfig> {
+        let key = name.to_ascii_lowercase();
+        if let Some(config) = self.variants.get(&key) {
+            return Some(config.clone());
+        }
+        let entry = self.mek.get(&key)?;
+        let content = prj_directory::resource_content(&self.bytes, entry).ok()?;
+        mek::parse(content).ok()
+    }
+
+    fn person(&self, name: &str) -> Option<AuthoredPerson> {
+        let content = self.bwd_content(name)?;
+        if content.len() < 12 {
+            return None;
+        }
+        let total = u32::from_le_bytes([content[4], content[5], content[6], content[7]]) as usize;
+        let chunks = content.get(12..total.min(content.len()))?;
+        let resource = personnel::parse_authored(chunks).ok()?;
+        let record = resource.records.first()?;
+        let span = |s: personnel::ContentSpan| text(&chunks[s.offset..s.end()]);
+        Some(AuthoredPerson {
+            family: match record.family {
+                PersonnelFamily::A => Family::Crew,
+                PersonnelFamily::B => Family::Support,
+            },
+            name: span(record.name),
+            attributes: record.attributes.0,
+            salary: record.salary_rate,
+            text_a: span(record.text_3c),
+            text_b: span(record.text_4c),
+            biography: record.description.map(|d| span(d.body)).unwrap_or_default(),
+        })
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn addon_variant_cycles_in_instant_action_and_preserves_lab_mass() {
+    use crate::instant_action::SetupPage;
+    use mercs_addons::{Package, Resolved};
+    use mercs_campaign::lab;
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/addons/samples/keel");
+    let profile = Resolved::resolve(vec![Package::open(&folder).unwrap()]).unwrap();
+    let mut bytes = vec![0; mek::FIXED_LEN + mek::VARIABLE_RECORD_LEN + mek::TRAILER_LEN];
+    bytes[0] = 75;
+    bytes[4] = 3;
+    bytes[16] = 1;
+    for i in 1..=3 {
+        let offset = mek::HEADER_LEN + i * mek::PIECE_LEN;
+        bytes[offset] = 12;
+        bytes[offset + 4] = 2;
+    }
+    let entry = PrjResourceEntry {
+        id: 1,
+        stored_offset: 0,
+        stored_size: bytes.len() as u32,
+        content_offset: 0,
+        content_size: bytes.len() as u32,
+        legacy_read_size: bytes.len() as u32,
+    };
+    let mut source = Archive {
+        random_catalog: None,
+        variants: BTreeMap::new(),
+        bytes,
+        bwd: BTreeMap::new(),
+        mek: BTreeMap::from([("tbr00std".into(), entry)]),
+    };
+    assert!(source.mek("tbrzkeel").is_none());
+    source.add_variants(&profile);
+    let mut page = SetupPage::new(&source, source.configurations(), 13);
+    assert_eq!(page.setup().player, ["tbr00std"]);
+    page.cycle_variant(0, 1);
+    assert_eq!(page.setup().player, ["tbrzkeel"]);
+    let stock = source.mek("tbr00std").unwrap();
+    let variant = source.mek("TBRZKEEL").unwrap();
+    assert_eq!(variant.display_name, "Keel");
+    assert_eq!(variant.weapons, stock.weapons);
+    assert_eq!(
+        lab::consumed_tonnage(&variant, 0),
+        lab::consumed_tonnage(&stock, 0)
+    );
+    assert_eq!(
+        (variant.pieces[2].armor, variant.pieces[2].rear_armor),
+        (9, 5)
+    );
+    source.variants.clear();
+    source.bytes[mek::HEADER_LEN + mek::PIECE_LEN] = 1;
+    source.add_variants(&profile);
+    assert!(source.mek("tbrzkeel").is_none());
+    source.bytes[mek::HEADER_LEN + mek::PIECE_LEN] = 40;
+    source.add_variants(&profile);
+    assert!(source.mek("tbrzkeel").is_none());
+}
+
+#[test]
+#[ignore = "requires an isolated local game folder"]
+fn verified_disc_launch() {
+    let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+    let archive = Archive::open(std::fs::read(&path).unwrap())
+        .unwrap()
+        .with_random_catalog(&std::fs::read(path.with_file_name("MW2SHELL.DLL")).unwrap())
+        .unwrap();
+    for seed in [42, 720, 105] {
+        let mut shell = crate::Shell::new(crate::saves::SaveStore::new(
+            std::env::temp_dir().join("ia-test"),
+        ));
+        shell.open_instant_action_setup(&archive, seed);
+        let result = shell.launch_instant_action(&archive);
+        assert!(
+            matches!(result, crate::Effect::InstantActionMission(_)),
+            "seed {seed}: {:?}",
+            shell.instant_action.and_then(|s| s.refusal)
+        );
+        println!("Instant Action built with seed {seed}");
+    }
+}

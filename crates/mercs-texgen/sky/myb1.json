@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "myb1",
+  "scenes": [
+    "myb1scn1"
+  ],
+  "key": "178af5c8cbb10ee8087a8cae03e7e89b3e901573bca706f3263f2e7c557d4d6b",
+  "material": "ring: teal-green topped cliffs, blue haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 43522
+}

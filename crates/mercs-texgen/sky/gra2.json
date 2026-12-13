@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "gra2",
+  "scenes": [
+    "gra2scn1",
+    "gra5scn1"
+  ],
+  "key": "3f4ba7f6c2012a0e0c744829e92be51c6f31db7c759819341f8c0081934c2823",
+  "material": "ring: near-black crags, amber dusk haze; stars over a night fill",
+  "seed": 43006,
+  "look": {
+    "stars": 0.7
+  }
+}

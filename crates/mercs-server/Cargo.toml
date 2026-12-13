@@ -1,0 +1,45 @@
+[package]
+name = "mercs-server"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The match host and its bots (ADR 0112, *The server and its bots*): the
+# simulation's session (ADR 0111) stepped at the original's tick on a thread
+# of its own with every pilot's input from the network layer (`mercs-net`),
+# and each client's snapshot built from the runtime through the audience.
+# Every read of the runtime and every call that steps it is in
+# `world_view`. The transport's async runtime stays on the transport's own
+# thread. One external dependency, the owner's word (ADR 0154): crossterm,
+# for the full-screen console alone, its default features off (no
+# `derive_more`), so it brings only its terminal crates. `mercs-master` lists
+# the server on the master server (`--master`, ADR 0157).
+[dependencies]
+mercs-addons = { path = "../mercs-addons" }
+mercs-app = { path = "../mercs-app" }
+mercs-assets = { path = "../mercs-assets" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-master = { path = "../mercs-master" }
+mercs-net = { path = "../mercs-net" }
+mercs-netclient = { path = "../mercs-netclient" }
+mercs-session = { path = "../mercs-session" }
+mercs-sim = { path = "../mercs-sim" }
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+
+# The listing's interrupt (ADR 0157, `listing.rs`): Ctrl+C under the plain
+# console stops the server so it can remove itself from the master's list.
+# Both crates and versions already in the lock; a feature adds no entry.
+# `Win32_System_Threading`: the process asks Windows not to throttle it
+# (ADR 0175, `power.rs`): its HighQoS tag and MMCSS's Games task.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[features]
+# The tests' audit (2026-12-08): the instruments (tests that print a table or write a
+# picture and assert little) stay out of the suite unless this feature is on:
+# `cargo test --release -p mercs-server --features instruments -- --ignored <name>`.
+instruments = []

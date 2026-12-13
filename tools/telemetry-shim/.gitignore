@@ -1,0 +1,10 @@
+# Build output. The shim is built from source on demand; no binary is committed,
+# and no telemetry capture belongs in this repository.
+*.obj
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.bin
+*.log

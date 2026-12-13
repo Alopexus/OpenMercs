@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "spa2",
+  "scenes": [
+    "spa2scn1"
+  ],
+  "key": "40717c16af3575a5f109f3449407cfbc2662e3f056012081839ed0b58ebf8cff",
+  "material": "cloud: asteroid field; moon: faint purple nebula haze; sun: four brown moons in nebula; stars over a night fill",
+  "seed": 45912,
+  "look": {
+    "stars": 1.0
+  }
+}

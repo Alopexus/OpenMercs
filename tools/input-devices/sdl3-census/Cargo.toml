@@ -1,0 +1,51 @@
+# The flight devices' library trial, SDL3's joystick subsystem
+# (PLAN_FLIGHT_DEVICES, *Phase 0's second trial*). A scratch tool, not a
+# game crate: its own workspace and its own Cargo.lock, so the game's
+# workspace and lock never see SDL3. Delete this folder to drop the trial.
+#
+#   cargo build --release --manifest-path tools/input-devices/sdl3-census/Cargo.toml
+#
+# SDL3 is built from source by sdl3-sys and linked statically, which needs
+# CMake and a C compiler. On the owner's PC CMake is not on the PATH; Visual
+# Studio Build Tools carries its own, found by setting, for the command:
+#
+#   VS="/c/Program Files (x86)/Microsoft Visual Studio/18/BuildTools"
+#   CMAKE="$VS/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+#   CMAKE_GENERATOR=Ninja PATH="$VS/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja:$PATH"
+#
+# (MSVC itself is found as for any cc build.) Since 2026-11-07 the repo's
+# .cargo/config.toml names that CMake for the Windows target, so a build
+# from inside the checkout needs none of the above. Linking the official
+# release's SDL3.dll instead was not tried.
+[package]
+name = "sdl3-census"
+version = "0.0.0"
+edition = "2024"
+# The workspace's, so clippy reads the reused client code as it does there.
+rust-version = "1.85"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "sdl3-census"
+path = "src/main.rs"
+
+[features]
+default = ["static"]
+static = ["sdl3-sys/build-from-source-static"]
+# The client's devices module (reused below) names the client's own `sdl3`
+# feature for its SDL backend (`devices/sdl.rs`, ADR 0110). Off here: this
+# tool keeps its own reader (`src/sdl3_source.rs`), which records every
+# event rather than the state each frame, as the trial's checker needs.
+sdl3 = []
+
+[dependencies]
+# Pinned to a release a month old (SDL 3.4.18), not the newest.
+sdl3-sys = { version = "=0.7.2", default-features = false, features = [
+    "no-default-subsystems",
+    "sdl-joystick",
+    "sdl-hidapi",
+] }
+# The census module reused from mercs-client reads gilrs too.
+gilrs = "=0.11.2"

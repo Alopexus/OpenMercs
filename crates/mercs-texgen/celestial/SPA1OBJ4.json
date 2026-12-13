@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "SPA1OBJ4",
+  "key": "bcab5840704f752588a7b86713d3ae850cf7aceb46e67f9f61d2653f28986761",
+  "material": "four brown and grey moons in a dark violet nebula, each painted a little taller than wide (the ellipses fitted to their outlines) and drawn round on the sky with the painted ellipse's area there (P12, the owner's 'Round.')",
+  "seed": 51104,
+  "bodies": [
+    { "name": "the top moon", "centre": [64.6, 25.8], "radii": [16.4, 21.4], "fill": 0.2, "round": true },
+    { "name": "the left moon", "centre": [24.5, 68.5], "radii": [16.3, 21.8], "axis": [0.96593, -0.25882], "fill": 0.2, "round": true },
+    { "name": "the right moon", "centre": [107.4, 67.3], "radii": [16.6, 20.5], "fill": 0.2, "round": true },
+    { "name": "the bottom moon", "centre": [62.3, 102.9], "radii": [16.5, 21.8], "fill": 0.2, "round": true }
+  ],
+  "gas": {
+    "structure": 0.4,
+    "shade": 0.3,
+    "scale": 5,
+    "octaves": 6,
+    "warp": 0.06
+  }
+}

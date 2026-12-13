@@ -1,0 +1,153 @@
+{
+  "about": "The Panther's cockpit (ADR 0044; the fifth chassis), fitted by tools/remake/cockpit_layout.py. Every `at` is relative to the cockpit's eye, in the Mech's frame: x its own left, -y ahead, z up, in archive units. The eye is 45 back and 25 down from the archive's (`eye_offset`; the owner, 2026-11-22: the archive's eye stands outside the remade head, a unit ahead of its visor), behind a chevron visor wrapped close round the face under a brow. The cabin is a room (`fit.room`, as the Commando's), cramped (the owner): 140 wide, its ceiling 32 over the eye, its window cut along the rays out through the visor and the glass laid into its walls, a footwell under the front wall for the legs; a lip 3 wide round the glass (the owner, 2026-11-23: at 5 it ate too far into the view). The Inner Sphere kit. In the brow over the visor's middle, the wall the chevron leaves in the upper view, the map's display (the owner: MFDs closest to the eye-line): an isosceles trapezoid wider at its top (`display trapezoid`; the owner, 2026-11-23), its picture laid to its four corners, slim down its sides, as low as clears the glass, its housing run back into the brow's wall. Under the visor a panel leaning back 12 degrees: the target's small display on the left and the Mech's own on the right, turned toward the pilot; the jump jets' gauge and the PPC's charge gauge (`ppc`, the Panther's own detail, the owner) under their stencils; the speed and heat gauges with the master lamps between them, the annunciators under. The stick and throttle on narrow consoles beside the seat; the weapons' lamps and the lance's stack on the left wall, a key bank, the keypad and the nameplate on the right wall. Where a Panther flies without its PPC or its jump jets the gauge is given another role (the owner). `drop_no_area`: the window's cut leaves faces of no area, which the bake leaves out. Written by imports/remake/panther/session-scripts/panther_layout.py. The owner's Blender pass (2026-11-30, his `cockpit-layout35/cockpit_edit.blend`, read back so the build reproduces it vertex for vertex): the panel strip's displays, gauges and lamps lowered about a unit, the brow's trapezoid display and its housing reshaped, the rear bulkhead raised, the wall pieces pressed toward their walls, the consoles, stick and throttle forward, inward and toed in, the pedals' arms shifted, and four ribs removed. The frames are kept where the rules first put the wall pieces (`structure.covers: \"by rule\"`).",
+  "model": "painted-hands1/painted.blend",
+  "head": "PR1_HEAD",
+  "glass": "PR1WINSH",
+  "eye_offset": [
+    0,
+    -25,
+    -45
+  ],
+  "drop_no_area": true,
+  "fit": {
+    "over_hull": true,
+    "symmetric": "left",
+    "trim_behind": -3,
+    "sill_samples": 240,
+    "smoothing": 6,
+    "overlap": 2.0,
+    "not_drawn": [
+      "PR1DECLL",
+      "PR1DECLR"
+    ],
+    "room": {
+      "profile": [
+        [
+          -30,
+          -102
+        ],
+        [
+          66,
+          -102
+        ],
+        [
+          66,
+          32
+        ],
+        [
+          -34,
+          32
+        ],
+        [
+          -50,
+          24
+        ],
+        [
+          -30,
+          -14
+        ]
+      ],
+      "width": 140,
+      "footwell": {
+        "profile": [
+          [
+            -30,
+            -102
+          ],
+          [
+            -84,
+            -102
+          ],
+          [
+            -84,
+            -42
+          ],
+          [
+            -30,
+            -42
+          ]
+        ],
+        "width": 88
+      },
+      "thick": 4,
+      "mat": "panel",
+      "samples": 72,
+      "near": 0.85,
+      "far": 3.2,
+      "glass_in_walls": true,
+      "solver": "MANIFOLD",
+      "glass_cuts": 0
+    },
+    "coaming": {
+      "width": 3,
+      "thick": 2.5,
+      "inset": 1.2
+    },
+    "clean_window": {
+      "points": 240,
+      "smoothing": 6
+    },
+    "structure": {
+      "every": 3,
+      "width": 3.2,
+      "depth": 2.6,
+      "inset": 1.6,
+      "above_sill": 0,
+      "stringers": [
+        -75,
+        -45
+      ],
+      "covers": "by rule"
+    }
+  },
+  "lights": [
+    {"why": "the footwell's emergency light (the Catapult's, 240): on the footwell's roof, over the pedals", "at": [0, -55, -44], "toward": [0, -0.2, -1], "colour": [1.0, 0.12, 0.05], "strength": 240, "area": 6},
+    {"why": "the red warning light (the Catapult's, 1500; dark until the game lights it by its channel): on the ceiling over the visor, washing the front wall", "channel": "warning", "at": [0, -8, 29], "toward": [0, -0.6, -0.8], "colour": [1.0, 0.08, 0.04], "strength": 1500, "area": 10}
+  ],
+  "pieces": [
+    {"piece": "seat", "at": [0, 16.5, -100.4], "scale": 1.35, "on": ["tub"]},
+    {"piece": "display trapezoid", "as": "dash_centre", "args": {"top": 44.0, "bottom": 26.0, "height": 22.0, "depth": 23.91, "kind": "radar", "side_rim": 2.0, "side_margin": 0.6, "key": 1.5}, "at": [0, -46.834, 17.51], "face_eye": true, "scale": 0.46, "on": ["tub"], "into": ["tub"], "adjust": {"move": [-0.0, 1.654, -0.6184]}},
+    {"name": "dash", "prism": {"profile": [[-22.402, -33.054], [-27.6, -8.6], [-30.534, -9.224], [-25.337, -33.677]], "width": 96.0, "mat": "hull", "chamfer": 0.5}, "at": [0, 0, 0], "on": ["frames", "tub"]},
+    {"piece": "display slim", "as": "dash_left", "args": {"depth": 3.0}, "at": [11.0, -26.535, -10.725], "face": [-0.14, 0.9781, 0.2079], "scale": 0.48, "on": ["dash"], "adjust": {"move": [-0.034, 0.2374, -1.1396]}},
+    {"piece": "display slim", "as": "dash_right", "args": {"depth": 3.0}, "at": [-11.0, -26.535, -10.725], "face": [0.14, 0.9781, 0.2079], "scale": 0.48, "on": ["dash"], "adjust": {"move": [0.034, 0.2374, -1.1396]}},
+    {"piece": "master lamps", "as": "master", "at": [0, -27.371, -9.676], "face": [-0.0, 0.9781, 0.2079], "scale": 0.28, "on": ["dash"], "adjust": {"move": [-0.0, 0.201, -0.9457]}},
+    {"piece": "annunciator panel", "as": "dash", "at": [0, -26.654, -13.051], "face": [-0.0, 0.9781, 0.2079], "scale": 0.26, "on": ["dash"], "adjust": {"move": [-0.0, 0.1993, -0.9376]}},
+    {"piece": "bar gauge", "as": "jump", "at": [18.0, -26.634, -11.462], "face": [-0.2, 0.9781, 0.2079], "scale": 0.24, "glow": 0.25, "on": ["dash"], "adjust": {"move": [-0.5415, 0.1048, -1.0142]}},
+    {"piece": "bar gauge", "as": "ppc", "at": [-18.0, -26.634, -11.462], "face": [0.2, 0.9781, 0.2079], "scale": 0.24, "glow": 0.25, "on": ["dash"], "adjust": {"move": [0.4415, 0.1253, -1.0142]}},
+    {"piece": "digital gauge", "as": "speed", "at": [22.3, -26.493, -10.921], "face": [-0.2, 0.9781, 0.2079], "scale": 0.34, "glow": 0.35, "on": ["dash"], "adjust": {"move": [0.0212, -0.1036, -0.7998]}},
+    {"piece": "digital gauge", "as": "heat", "at": [-22.3, -26.493, -10.921], "face": [0.2, 0.9781, 0.2079], "scale": 0.34, "glow": 0.35, "on": ["dash"], "adjust": {"move": [-0.0212, -0.1036, -0.7998]}},
+    {"piece": "stencil", "args": {"text": "JUMP", "size": 0.8, "width": 6, "plate": true}, "at": [17.0, -25.75, -17.306], "face": [-0.0, 0.9781, 0.2079], "on": ["dash"]},
+    {"piece": "guarded switches", "at": [17.0, -24.814, -21.707], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "stencil", "args": {"text": "PPC", "size": 0.8, "width": 6, "plate": true}, "at": [-17.0, -25.75, -17.306], "face": [-0.0, 0.9781, 0.2079], "on": ["dash"]},
+    {"piece": "guarded switches", "at": [-17.0, -24.814, -21.707], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "heading display", "as": "heading", "at": [0, -25.666, -17.697], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"], "adjust": {"move": [0.0, -0.5221, -0.6837]}},
+    {"piece": "comms panel", "as": "comms", "at": [0, -24.294, -24.153], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "rocker bank", "at": [-16.5, -23.379, -28.456], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "placard", "at": [15.0, -23.379, -28.456], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [33.0, -24.689, -22.294], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [-33.0, -24.689, -22.294], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"name": "left console", "box": {"size": [16, 34, 40], "mat": "hull", "chamfer": 0.6}, "at": [53, 5, -82], "on": ["tub", "frames"], "adjust": {"move": [-8.2963, -12.0377, 0.1705]}},
+    {"name": "right console", "box": {"size": [16, 34, 40], "mat": "hull", "chamfer": 0.6}, "at": [-53, 0, -82], "on": ["tub", "frames"], "adjust": {"move": [8.2101, -6.9283, -0.4739]}},
+    {"piece": "throttle", "as": "throttle", "at": [53, 1, -62], "turn": [0, 0, 172], "on": ["left console"], "adjust": {"move": [-8.2954, -15.8136, -0.5391], "turn": [0.0, -0.0, 7.7254]}},
+    {"piece": "stick", "as": "stick", "at": [-53, -3, -62], "turn": [0, 0, 188], "on": ["right console"], "adjust": {"move": [8.6962, -6.542, -3.6385], "turn": [0.0, -0.0, -7.8681]}},
+    {"piece": "pedals", "at": [0, -70, -90], "turn": [0, 0, 180], "on": ["tub"]},
+    {"piece": "annunciator panel", "as": "weapons", "at": [70, -14, -14], "wall": {"offset": 4.5}, "scale": 0.6, "adjust": {"move": [4.7974, 0.0, 0.0]}},
+    {"name": "centre stack", "piece": "centre stack", "as": "stack", "at": [70, 6, -30], "wall": {"offset": 4.2}, "scale": 0.6, "on": ["frames"], "into": ["tub"], "adjust": {"move": [13.3356, 2.0126, 0.0]}},
+    {"piece": "function keys", "as": "keys_right", "at": [-70, -14, -16], "wall": {"offset": 4.5}, "scale": 0.5, "adjust": {"move": [-5.0135, 0.0, 0.0]}},
+    {"piece": "keypad", "as": "keypad", "at": [-70, 24, -24], "wall": {"offset": 6.5}, "scale": 0.7, "adjust": {"move": [-7.1003, -11.3041, 0.0]}},
+    {"piece": "nameplate", "args": {"text": "PANTHER", "maker": "ALSHAIN WEAPONS", "width": 30}, "at": [-70, 30, -58], "wall": {"offset": 3}, "adjust": {"move": [-3.5611, 0.0, 0.0]}},
+    {"piece": "bulkhead panel", "at": [0, 66, -20], "wall": {"offset": 5}, "scale": 0.8, "adjust": {"move": [0.0, 3.1749, 26.6888]}},
+    {"piece": "helmet junction", "at": [0, 14, 32], "face": [0, 0, -1], "on": ["tub"]},
+    {"name": "warning lamp", "box": {"size": [12, 5, 2.5], "mat": "bezel", "chamfer": 0.4}, "at": [0, -8, 30.75], "on": ["tub"]}
+  ],
+  "edits": [
+    {"object": "display_trapezoid housing", "vertices": [[[6.2372, -47.838, 9.7822], [6.2372, -44.956, 8.7047]], [[-6.2372, -47.838, 9.7822], [-6.2372, -44.956, 8.7047]], [[-12.4472, -42.522, 24.001], [-12.4472, -51.7328, 25.783]], [[12.4472, -42.522, 24.001], [12.4472, -51.7328, 25.783]]]},
+    {"object": "pedal arm", "vertices": [[[13.2, -62.8, -90.0], [13.2, -63.9683, -90.0]], [[13.2, -62.8, -74.0], [13.2, -63.9683, -74.0]], [[13.2, -65.2, -90.0], [13.2, -66.3683, -90.0]], [[13.2, -65.2, -74.0], [13.2, -66.3683, -74.0]], [[10.8, -62.8, -90.0], [10.8, -63.9683, -90.0]], [[10.8, -62.8, -74.0], [10.8, -63.9683, -74.0]], [[10.8, -65.2, -90.0], [10.8, -66.3683, -90.0]], [[10.8, -65.2, -74.0], [10.8, -66.3683, -74.0]]]},
+    {"object": "pedal arm", "vertices": [[[-10.8, -62.8, -90.0], [-10.8, -63.9683, -90.0]], [[-10.8, -62.8, -74.0], [-10.8, -63.9683, -74.0]], [[-10.8, -65.2, -90.0], [-10.8, -66.3683, -90.0]], [[-10.8, -65.2, -74.0], [-10.8, -66.3683, -74.0]], [[-13.2, -62.8, -90.0], [-13.2, -63.9683, -90.0]], [[-13.2, -62.8, -74.0], [-13.2, -63.9683, -74.0]], [[-13.2, -65.2, -90.0], [-13.2, -66.3683, -90.0]], [[-13.2, -65.2, -74.0], [-13.2, -66.3683, -74.0]]]},
+    {"object": "pedal bar", "vertices": [[[14.0, -63.5, -76.5], [14.0, -63.3839, -76.5]], [[14.0, -63.5, -73.5], [14.0, -63.3839, -73.5]], [[14.0, -66.5, -76.5], [14.0, -66.3839, -76.5]], [[14.0, -66.5, -73.5], [14.0, -66.3839, -73.5]], [[-14.0, -63.5, -76.5], [-14.0, -63.3839, -76.5]], [[-14.0, -63.5, -73.5], [-14.0, -63.3839, -73.5]], [[-14.0, -66.5, -76.5], [-14.0, -66.3839, -76.5]], [[-14.0, -66.5, -73.5], [-14.0, -66.3839, -73.5]]]},
+    {"object": "wall rib", "remove": true, "at": [68.5193, -28.0603, -53.5]},
+    {"object": "wall rib", "remove": true, "at": [68.4087, -7.1666, -2.05]},
+    {"object": "wall rib", "remove": true, "at": [-68.4577, -18.9074, -61.375]},
+    {"object": "wall rib", "remove": true, "at": [-68.4577, -18.9074, -6.125]}
+  ]
+}

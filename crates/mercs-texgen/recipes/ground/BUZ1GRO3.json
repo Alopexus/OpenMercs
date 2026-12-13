@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "key": "f307af4d9241255f30fd7e0875f42edc5463ca4a9d06a67aadd2992a0fafecb3",
+  "names": ["BUZ1GRO3"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "pale pitted rock: cream limestone with dark solution pits and pores",
+  "seed": 2344,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#ac9880",
+  "spread": 34.0,
+  "relief": 0.006,
+  "occlusion": {"radius": 0.003, "strength": 4.0, "tint": 0.6},
+  "base": {
+    "pattern": {"fbm": {"scale": 5, "octaves": 7, "warp": 0.04}},
+    "colours": ["#b4a289", "#c2b19a", "#ccbba5"],
+    "height": 0.6,
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "pits", "mode": "carve", "pattern": {"pebbles": {"grid": 14, "per_cell": 2, "coverage": 0.7, "radius": [0.2, 0.5], "aspect": [0.5, 1.0], "roughness": 0.35}}, "colours": ["#5c4c39", "#7b664c"], "opacity": 0.9, "height": 0.9},
+    {"name": "pores", "mode": "carve", "pattern": {"pebbles": {"grid": 50, "per_cell": 2, "coverage": 0.6, "radius": [0.15, 0.4], "aspect": [0.5, 1.0], "roughness": 0.3}}, "colours": ["#7b664c"], "opacity": 0.8, "height": 0.4},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 140, "octaves": 3, "contrast": 1.4}}, "colours": ["#a2927b", "#ccbba5"], "opacity": 0.25, "height": 0.08}
+  ]
+}

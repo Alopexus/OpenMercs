@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "key": "cca96b3afd7a7b6500cdc9d3e0cecc9c4acb41bea8c736b0c4d85bca80aae032",
+  "names": ["UTRWLD23"],
+  "family": "facade",
+  "kind": "",
+  "material": "dark brown concrete wall with a blue-lit storey band (18.3 by 18.7 m a repeat)",
+  "seed": 2299,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#302419",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 15, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#24180b", "#2f2215", "#3f3327"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 915, "octaves": 2, "contrast": 1.5}}, "colours": ["#281d12", "#352618"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 305, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#191108"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [152, 9], "octaves": 4, "contrast": 2.2}}, "colours": ["#22180d"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 7, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#191108"], "opacity": 0.245, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 610, "octaves": 3, "contrast": 1.6}}, "colours": ["#3c373e", "#4e4850"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 610, "octaves": 3, "contrast": 1.6}}, "colours": ["#18100c", "#1f150f"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]}
+  ],
+  "emission": [
+    {"name": "the blue-lit storey band", "regions": ["light"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#1a1006", "#291d10", "#35281c", "#43382f", "#4f588a"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#433c3e", "height": 0.45, "shade": 0.25, "areas": [[0, 29, 64, 30], [0, 37, 64, 38], [0, 59, 64, 60]]},
+      {"name": "groove", "keys": [], "paint": "#1b120b", "height": -0.25, "shade": 0.2, "areas": [[0, 8, 64, 10], [0, 39, 64, 42], [0, 62, 64, 64]]},
+      {"name": "light", "keys": [], "paint": "#4b5484", "height": -0.2, "roughness": 0.15, "shade": 0.7, "areas": [[22, 37, 40, 40]]}
+    ]
+  }
+}

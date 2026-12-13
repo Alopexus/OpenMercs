@@ -1,0 +1,124 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "starts": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": -3000,
+            "maximum": 3000
+          },
+          {
+            "type": "integer",
+            "minimum": -3000,
+            "maximum": 3000
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 359
+          }
+        ],
+        "minItems": 3,
+        "maxItems": 3
+      },
+      "minItems": 2,
+      "maxItems": 8
+    },
+    "objectives": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": -3000,
+          "maximum": 3000
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "maxItems": 2
+    },
+    "scenery": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "enum": [
+              "mesa1",
+              "mesa2",
+              "mesa3",
+              "city1",
+              "city2"
+            ]
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": -3000,
+              "maximum": 3000
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "area",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 12
+    }
+  },
+  "required": [
+    "schema",
+    "title",
+    "starts",
+    "objectives",
+    "scenery"
+  ],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "properties": {
+        "starts": {
+          "minItems": 8,
+          "maxItems": 8
+        },
+        "objectives": {
+          "minItems": 1,
+          "maxItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "starts": {
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "objectives": {
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    }
+  ]
+}

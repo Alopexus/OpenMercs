@@ -1,0 +1,375 @@
+{
+  "about": "iva3scn1 and iva5scn1's two mesas TL1IVAME and TL1IVAMF made anew at a 1.5 m cell (lane iva-final, 2026-12-07; from lanes iva-form's, iva-f's and iva-road's coarse trials); nothing here is a default: it flies by a lever line that carries MERCS_SHEET_COVER='off' (under the default levers a sheet with a second image takes the foot cover over its whole run and the road draws as snow; a cover a primitive is the client's, not this recipe's). Build with --only TL1IVAME,TL1IVAMF (each sheet its own group). The sheets (the survey wr3-survey-iva.md; the design wr5-iva-design.md): a dead-level plateau at 258.38 m walled 258 m to the floor all round, hills on it (15 on ME, 4 on MF), four ramps, the road part of each sheet's mesh, the bridge's two ends on the rims. THE RIM WALL, a cliff in four courses: the mesa kind with `wall_fit` (the wall's slope fitted node by node to the run the original gives it, from the rim to 2 m short of the outline or of a ramp's side; the coarse trial's one slope left a talus of 33 degrees up to 50 m wide where the run is long, a third of the wall's plan), `wall_fit_bench` 4 m (benches 4 m wide and every face, the cap's too, of the one steepness the run leaves) and `face_ease` 0.05 (a straight face eased over a twentieth of its run at its shoulder and toe: a smootherstep face is gentle over a third of its run, and with any bench the wall stayed under 70% past 55 degrees); a cap of 60 m and beds of 66 m (four courses of 60 to 66 m); rim wander 12 m, never out past the original's edge (rim_inside) and 2 m in (rim_bias); the foot 6 m, the outline 3 m in. The plateau exactly level (plateau_relief 0). `seat`: the plateau handed to the kind cut down to 258.38 m and each hill made by the mountain kind on it: standard (iva1-anew.json's, softened 3 m) for E hills 1 to 9 and F hill 2, hill (wol-anew.json's, softened 3 m) for E 11, 13, 14, crags for E 10, 12, 15 and F 1, F 4, swell (softened 4 m) for F hill 3; every summit held; E 10 and E 12 keep a way up; the spawn on E hill 9's side on the original's ground within 12 m, eased over 24 m; F hill 1's crescent cap and F hill 4's block held over the level with their own ways up (`hold_above`, `hold_way`), eased over 12 m and 10 m; TL1IVAMF's 0.69 m crack across the road approach closed (`close`). `under` (clear 4 m, fall 10 m, reach 3 m, drop 1 cm, calm 40 m): the bridge's deck and trusses never buried deeper, the rim and face plain within 40 m of them. `hold_floor` (under 46 degrees, under 258.3 m, calm 30 m, foot_slope 34 degrees): the ramps held at the original's. `road` (ASPHALTI, uv pass): lane iva-road's band held to the original's planes in a second primitive, charted by the UV pass as the ground (the carve's road, which the owner flies); on TL1IVAMF its added footprint 3 m inside the original's edge (`inside`: from one cell in, the road's tail on the floor drew its outline 0.55 m past the edge at 1.5 m). The mesh: 1.5 m cell, tolerance 0.25 m, max_points as set below (at most 200,000 triangles a sheet; the road's points over them). `flat_normals` [15, 20, 10] (lane iva-fix, 2026-12-07): a corner whose faces lie within 15 degrees of their mean, the mean within 10 degrees of upright, takes the faces' normal where the field's is more than 20 degrees off (the original's 0.69 m road crack is a 1.5 m slot in the field that `close` fills in the mesh only, so the corners at it and at the bridge ends carried normals 70 to 87 degrees off upright and drew a dark wedge across the road); positions are as before. TL1IVAMF's road `fill` 1 m: the thin triangles of the filled crack, every corner on a road triangle, are the road's (primitive 1), not the ground's: the floor's image no longer crosses the asphalt in a 0.69 m stripe.",
+  "version": 1,
+  "seed": "iva35 anew",
+  "scenes": [
+    "iva3scn1",
+    "iva5scn1"
+  ],
+  "reference_scene": "iva3scn1",
+  "kind": "mesa",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "mesa": {
+    "standard": {
+      "plateau_relief": 0.0,
+      "cap_height": 60.0,
+      "bed_spacing": 66.0,
+      "bench_share": 0.19,
+      "wall_slope": 68.0,
+      "rim_inside": true,
+      "rim_bias": 2.0,
+      "face_ease": 0.05,
+      "wall_fit": 2.0,
+      "wall_fit_bench": 4.0,
+      "foot": 6.0,
+      "foot_wander": 0.0,
+      "rim_wander": 12.0,
+      "outline_inset": 3.0
+    }
+  },
+  "mountain": {
+    "standard": {
+      "outline_sigma": 16.0,
+      "outline_inset": 8.0,
+      "mass_sigma": 14.0,
+      "mass_contrast": 0.7,
+      "crag_above": 0.58,
+      "ridge_amp": 0.1,
+      "ridge_octaves": 6,
+      "ridge_sharp": 2.4,
+      "ridge2_amp": 0.04,
+      "drops_per_node": 4.0,
+      "rain_radius": 2.0,
+      "rain_capacity": 6.0,
+      "rain_erode": 0.4,
+      "rain_lifetime": 90,
+      "scree_rounds": 60,
+      "cliff_slope": 55.0,
+      "cliff_cap": 64.0,
+      "foot": 28.0,
+      "foot_wander": 0.6,
+      "soften": 3.0,
+      "swell_amp": 0.04
+    },
+    "crags": {
+      "mass_sigma": 17.0,
+      "ridge_amp": 0.12,
+      "ridge_sharp": 2.6,
+      "ridge2_amp": 0.06,
+      "drops_per_node": 3.0,
+      "cliff_slope": 60.0,
+      "cliff_cap": 68.0,
+      "strata_amp": 0.5,
+      "rough_amp": 0.6,
+      "foot": 24.0
+    },
+    "hill": {
+      "outline_sigma": 5.0,
+      "outline_inset": 3.0,
+      "mass_sigma": 6.0,
+      "peak_radius": 15.0,
+      "foot": 10.0,
+      "ridge_amp": 0.55,
+      "ridge_wavelength": 80,
+      "ridge2_amp": 0.15,
+      "ridge2_wavelength": 22.0,
+      "warp": 15.0,
+      "swell_amp": 0.3,
+      "swell_wavelength": 120.0,
+      "drops_per_node": 5,
+      "rain_radius": 1.5,
+      "rain_capacity": 3.0,
+      "rough_amp": 0.25,
+      "rough_wavelength": 4.0,
+      "spur_width": 5.0,
+      "spur_fall": 6.0,
+      "crag_radius": 30.0,
+      "soften": 3.0,
+      "summit": 1.03,
+      "strata_amp": 0.25
+    },
+    "swell": {
+      "outline_sigma": 20.0,
+      "outline_inset": 2.0,
+      "mass_sigma": 25.0,
+      "peak_radius": 0.0,
+      "foot": 45.0,
+      "ridge_amp": 0.1,
+      "ridge_wavelength": 120.0,
+      "ridge2_amp": 0.04,
+      "ridge2_wavelength": 22.0,
+      "warp": 15.0,
+      "swell_amp": 0.2,
+      "swell_wavelength": 120.0,
+      "drops_per_node": 1.0,
+      "rain_radius": 1.5,
+      "rain_capacity": 3.0,
+      "rough_amp": 0.1,
+      "rough_wavelength": 4.0,
+      "spur_width": 5.0,
+      "spur_fall": 6.0,
+      "crag_radius": 30.0,
+      "soften": 4.0,
+      "summit": 1.05
+    }
+  },
+  "mesh": {
+    "mesa": {
+      "standard": {
+        "cell": 1.5,
+        "spacing": 7.0,
+        "tolerance": 0.25,
+        "max_points": 92000,
+        "per_sheet": true,
+        "coarse": 28.0,
+        "under_tolerance": 0.02,
+        "flat_normals": [15.0, 20.0, 10.0]
+      }
+    },
+    "mountain": {
+      "standard": {
+        "cell": 1.5,
+        "spacing": 7.0,
+        "tolerance": 0.25,
+        "max_points": 92000,
+        "per_sheet": true,
+        "coarse": 28.0
+      }
+    }
+  },
+  "groups": {
+    "TL1IVAME": {
+      "seat": {
+        "level": 258.38,
+        "style": "standard",
+        "hills": [
+          {
+            "at": [
+              -56.7,
+              -1283.7
+            ],
+            "style": "crags",
+            "params": {
+              "crag_above": 0.58,
+              "spur_top": 1.0,
+              "spur_width": 12.0,
+              "spur_cap": 35.0,
+              "spur_slope": 32.0
+            }
+          },
+          {
+            "at": [
+              798.3,
+              -1270.7
+            ],
+            "style": "crags",
+            "params": {
+              "crag_above": 1.0,
+              "spur_top": 1.0,
+              "spur_width": 12.0,
+              "spur_cap": 35.0,
+              "spur_slope": 32.0,
+              "summit": 1.06
+            }
+          },
+          {
+            "at": [
+              -641.7,
+              -1263.7
+            ],
+            "style": "crags",
+            "params": {
+              "crag_above": 0.58
+            }
+          },
+          {
+            "at": [
+              -591.7,
+              -738.7
+            ],
+            "style": "hill"
+          },
+          {
+            "at": [
+              -653.7,
+              431.3
+            ],
+            "style": "hill"
+          },
+          {
+            "at": [
+              -548.7,
+              126.3
+            ],
+            "style": "hill"
+          }
+        ],
+        "params": {
+          "crag_above": 1.0,
+          "summits": {
+            "blur": 4.0,
+            "radius": 200.0,
+            "least": 20.0,
+            "round": 40.0,
+            "lift_slope": 10.0,
+            "rounds": 4
+          }
+        },
+        "point_fall": 24.0
+      },
+      "under": {
+        "clear": 4.0,
+        "fall": 10.0,
+        "reach": 3.0,
+        "drop": 0.01,
+        "calm": 40.0,
+        "calm_fall": 20.0
+      },
+      "hold_floor": {
+        "slope": 46.0,
+        "below": 258.3,
+        "sigma": 4.0,
+        "fall": 12.0,
+        "spill": 30.0,
+        "spill_below": 0.5,
+        "close": 6.0,
+        "calm": 30.0,
+        "calm_fall": 20.0,
+        "foot_slope": 34.0
+      },
+      "road": {
+        "image": "ASPHALTI",
+        "uv": "along-edge-16m",
+        "curve": {
+          "about": "the owner's checklist 6 (2026-12-08): 'a bit curvier'. Bend 1 (Nav Rho 41 m west of its outer corner, on the road 1.06 m in) inner 25 m, outer 40 m; bend 2 inner 30 m, outer 55 m. The edges wander +-2.0 m where the ground is level, held within 40 m of off-level ground, the caps and the markers beside an edge (iva3scn1's marker 2, iva5scn1's, Nav Rho). Caps: the bridge's end and the floor's.",
+          "open": [[-1102.21, -243.4], [1867.9, -1135.52]],
+          "bends": [{"at": [-950.1, -243.4], "inner": 25.0, "outer": 40.0}, {"at": [-950.1, -1135.52], "inner": 30.0, "outer": 55.0}],
+          "holds": [[-977.7, -231.7], [597.3, -1160.7], [297.3, -1160.7]],
+          "amplitude": 2.0,
+          "wavelengths": [170.0, 260.0]
+        }
+      }
+    },
+    "TL1IVAMF": {
+      "seat": {
+        "level": 258.38,
+        "style": "standard",
+        "hills": [
+          {
+            "at": [
+              53.7,
+              -1395.7
+            ],
+            "style": "crags",
+            "hold_above": 0.998,
+            "hold_inset": 6.0,
+            "hold_wander": 5.0,
+            "hold_fall": 12.0,
+            "params": {
+              "spur_top": 1.0,
+              "spur_width": 12.0,
+              "spur_cap": 35.0,
+              "spur_slope": 32.0
+            },
+            "hold_way": 12.0,
+            "hold_way_slope": 38.0
+          },
+          {
+            "at": [
+              -693.3,
+              736.3
+            ],
+            "style": "standard"
+          },
+          {
+            "at": [
+              -88.3,
+              1109.3
+            ],
+            "style": "swell",
+            "params": {
+              "ridge_amp": 0.04,
+              "ridge2_amp": 0.015,
+              "rough_amp": 0.0,
+              "swell_amp": 0.1
+            }
+          },
+          {
+            "at": [
+              -426.3,
+              -78.7
+            ],
+            "style": "crags",
+            "hold_above": 0.88,
+            "hold_inset": 4.0,
+            "hold_wander": 3.0,
+            "hold_fall": 10.0,
+            "params": {
+              "spur_top": 1.0,
+              "spur_width": 12.0,
+              "spur_cap": 35.0,
+              "spur_slope": 32.0
+            },
+            "hold_way": 25.0,
+            "hold_way_slope": 20.0
+          }
+        ],
+        "params": {
+          "crag_above": 1.0,
+          "summits": {
+            "blur": 4.0,
+            "radius": 200.0,
+            "least": 20.0,
+            "round": 40.0,
+            "lift_slope": 10.0,
+            "rounds": 4
+          }
+        },
+        "close": 100.0
+      },
+      "under": {
+        "clear": 4.0,
+        "fall": 10.0,
+        "reach": 3.0,
+        "drop": 0.01,
+        "calm": 40.0,
+        "calm_fall": 20.0
+      },
+      "hold_floor": {
+        "slope": 46.0,
+        "below": 258.3,
+        "sigma": 4.0,
+        "fall": 12.0,
+        "spill": 30.0,
+        "spill_below": 0.5,
+        "close": 6.0,
+        "calm": 30.0,
+        "calm_fall": 20.0,
+        "foot_slope": 34.0
+      },
+      "road": {
+        "image": "ASPHALTI",
+        "uv": "along-edge-16m",
+        "inside": 3.0,
+        "fill": 1.0,
+        "curve": {
+          "about": "the owner's checklist 6 (2026-12-08): 'a bit curvier'. The bend inner 30 m, outer 55 m; the edges wander +-2.0 m where the ground is level, held within 40 m of off-level ground (the crack's slot, the ramp), the caps and the spawns at the crack (actors 4 and 5 of iva3scn1, 5 and 6 of iva5scn1). Caps: the bridge's end and the floor's. The fill has nothing to take: the crack lies inside the new outline.",
+          "open": [[964.53, -243.4], [489.33, 2487.5]],
+          "bends": [{"at": [489.9, -243.4], "inner": 30.0, "outer": 55.0}],
+          "holds": [[808.7, -253.7], [758.7, -253.7]],
+          "amplitude": 2.0,
+          "wavelengths": [170.0, 260.0]
+        }
+      }
+    }
+  }
+}

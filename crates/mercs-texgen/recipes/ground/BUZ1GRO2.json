@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "4dd899e0b12bb3fa1337a668bae376c61bd1ba1be6fcdf16c7f9bd58c785dd87",
+  "names": ["BUZ1GRO2"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "cracked dry earth: tan crust split by a fine network of shallow cracks, dusty and loose in places",
+  "seed": 2343,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#786751",
+  "spread": 19.3,
+  "relief": 0.004,
+  "occlusion": {"radius": 0.003, "strength": 4.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 8, "octaves": 5}},
+    "colours": ["#342c23", "#42382c"],
+    "height": 0.0,
+    "roughness": 0.95
+  },
+  "layers": [
+    {"name": "plates", "mode": "blend", "seed": 1, "pattern": {"cells": {"scale": 10, "jitter": 0.95, "warp": 0.03, "output": "plates", "width": 0.06, "wander": 0.6}}, "colours": ["#6b5b47", "#77654f", "#8a755c", "#968064"], "height": 1.0, "roughness": 0.9},
+    {"name": "split plates", "mode": "carve", "pattern": {"cells": {"scale": 20, "warp": 0.015, "output": "edges", "width": 0.027, "wander": 0.7}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#383026"], "opacity": 0.85, "height": 0.7},
+    {"name": "plate surface", "mode": "blend", "pattern": {"fbm": {"scale": 40, "octaves": 4}}, "mask": {"from": 0.2, "to": 0.6}, "colours": ["#655643", "#8d785e"], "opacity": 0.35, "height": 0.15},
+    {"name": "fine cracks", "mode": "carve", "pattern": {"cells": {"scale": 40, "warp": 0.0075, "output": "edges", "width": 0.05, "wander": 0.7}}, "mask": {"from": 0.5, "to": 0.9}, "colours": ["#42382c"], "opacity": 0.6, "height": 0.3},
+    {"name": "dust", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 4, "warp": 0.03}}, "mask": {"pattern": {"fbm": {"scale": 6, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#8d785e"], "opacity": 0.5, "roughness": 0.97}
+  ]
+}

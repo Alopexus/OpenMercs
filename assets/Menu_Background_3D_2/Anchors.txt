@@ -1,0 +1,6 @@
+01_Foreground_Right.png - Top Left pixel Anchor
+02_Foreground_Mech.png - Top Left pixel Anchor
+03_Background_Left_Layer_1.png - Top Right pixel Anchor
+04_Background_Left_Layer_2.png - Top Left pixel Anchor
+05_Background_Right_Rear.png - Top Left pixel Anchor
+06_Background.png - Center pixel Anchor

@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "key": "21f2b216ddb48ba5b8773df025cd70743b9026ad14626cb505671b99a475ee0b",
+  "names": ["THCLBEAR"],
+  "family": "signage",
+  "kind": "",
+  "material": "Clan Ghost Bear insignia painted on armour: enamel decal",
+  "seed": 2495,
+  "tiles": false,
+  "alpha": "graded",
+  "colour": "#53515b",
+  "relief": 0.004,
+  "occlusion": {"radius": 0.003, "strength": 2.0, "tint": 0.2},
+  "base": {
+    "pattern": {"flat": {"value": 0.0}},
+    "colours": ["#000000"],
+    "roughness": 0.4
+  },
+  "layers": [
+    {"name": "enamel grain", "mode": "blend", "pattern": {"fbm": {"scale": 256, "octaves": 2, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.04, "height": 0.05},
+    {"name": "chips", "mode": "blend", "pattern": {"fbm": {"scale": 48, "octaves": 5, "warp": 0.01, "contrast": 2.5}}, "mask": {"pattern": {"fbm": {"scale": 12, "octaves": 4, "warp": 0.02}}, "from": 0.66, "to": 0.7}, "colours": ["#3a3a3c"], "opacity": 0.8, "height": -0.3, "roughness": 0.7, "metal": 0.6},
+    {"name": "scuffs", "mode": "blend", "pattern": {"streaks": {"scale": [160, 8], "octaves": 3, "contrast": 1.8}}, "mask": {"from": 0.55, "to": 0.7}, "colours": ["#808080"], "opacity": 0.08, "roughness": 0.6}
+  ],
+  "structure": {
+    "upscale": "contour",
+    "by": "hue",
+    "cut": true,
+    "bevel": 0.002,
+    "regions": [
+      {"name": "paint 1", "keys": ["#000000"], "paint": "#000000", "height": 0.0, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 2", "keys": ["#1f1b1f"], "paint": "#1f1b1f", "height": 0.025, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 3", "keys": ["#1e1f5a"], "paint": "#1e1f5a", "height": 0.05, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 4", "keys": ["#756960"], "paint": "#756960", "height": 0.075, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 5", "keys": ["#dbdbdb"], "paint": "#dbdbdb", "height": 0.1, "roughness": 0.4, "shade": 1.0}
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+# Original/proprietary game content and local imports
+/original/
+/source-media/
+/imports/
+# ...and as a link to it elsewhere (a symlink is a file to git).
+/imports
+/asset-cache/
+/reference-captures/
+/images/
+/reverse-engineering-private/
+/ref_env/
+*.PRJ
+*.MW2
+*.MWM
+*.BWD
+*.SHP
+*.SFL
+*.SMK
+*.iso
+*.cue
+*.chd
+*.vdi
+*.vhd
+*.vhdx
+*.qcow2
+*.img
+
+# Reverse-engineering tool databases and dumps
+*.gpr
+*.rep
+*.idb
+*.i64
+*.dmp
+*.core
+
+# Agent worktrees and local scratch
+/.claude/worktrees/
+
+# Build and editor output
+/build/
+# Render artefacts land in the *package* directory, because cargo test runs
+# there. Two of these were committed before this was noticed.
+out/
+/target/
+# The Android build's patched copy of winit (tools/android/build-apk.ps1).
+/crates/mercs-client-android/vendor/
+/.cache/
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+
+# OS noise
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Generated Python bytecode
+__pycache__/
+*.py[cod]
+
+# The shell soundtrack's editing masters: 273 MB of WAV beside the 24 MB of
+# Opus the game actually plays (ADR 0030). The Opus files are committed.
+/assets/shell-music/*.wav
+/assets/shell-music/desktop.ini

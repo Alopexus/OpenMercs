@@ -1,0 +1,38 @@
+{
+ "format": "openmercs-remade-static-1",
+ "poly": "V_BDROPE",
+ "geometry_key": "e3fa60c5df960a6e1ff4921bc515018be92e383524b9595c710d46d2107dafda",
+ "node": "HULL",
+ "palettes": [
+  "olive",
+  "green",
+  "grey"
+ ],
+ "triangles": 44761,
+ "maps": {
+  "albedo-green.png": [
+   2048,
+   2048
+  ],
+  "albedo-grey.png": [
+   2048,
+   2048
+  ],
+  "albedo-olive.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ]
+ }
+}

@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "key": "e0c2078fa94ec23f1f3c715d28dcd9cc2ae470b4618b690469d437a01cd6b4e6",
+  "names": ["ITRWLD41"],
+  "family": "facade",
+  "kind": "",
+  "material": "lavender recolour: lavender concrete wall with two lit computer panels (33.4 by 33.2 m a repeat)",
+  "seed": 2559,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#9d83ae",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 28, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#997195", "#a7809c", "#c09ab5"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 2, "contrast": 1.5}}, "colours": ["#8e6d85", "#bb8faf"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 557, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#6b4f68"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [278, 17], "octaves": 4, "contrast": 2.2}}, "colours": ["#83637d"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 13, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 8, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#6b4f68"], "opacity": 0.245, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 3, "contrast": 1.6}}, "colours": ["#4b3629", "#614535"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 3, "contrast": 1.6}}, "colours": ["#2a170f", "#361e14"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]}
+  ],
+  "emission": [
+    {"name": "the two computer screens", "regions": ["screen"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#6d6fbd", "#936b95", "#a47e9a", "#bb95b0", "#d6d8fb"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#c9a3bf", "height": 0.45, "shade": 0.25, "areas": [[15, 0, 16, 64], [31, 0, 32, 64], [52, 0, 53, 64]]},
+      {"name": "groove", "keys": [], "paint": "#926f99", "height": -0.25, "shade": 0.2, "areas": [[12, 0, 15, 64], [27, 0, 31, 64], [37, 0, 38, 64], [61, 0, 64, 64]]},
+      {"name": "screen", "keys": [], "paint": "#8a87c7", "height": -0.35, "roughness": 0.08, "shade": 1.0, "areas": [[29, 0, 31, 6], [61, 2, 64, 14], [38, 7, 52, 62], [7, 12, 21, 52]]}
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+ "about": "Lane decksnow3 (wr13), the pick pk-snowfall (bridge_deck_snowfall.json) dulled: the same fill and the same snow, every number of its geometry the same, its image the mission's IVA1CLIF (the floor's own steep material, snow over grey rock, broad colour #c5ced1) in place of IVA1GROU (the floor's snow, #eaf3ff, which the client also gives the ice's sheen). A package binds the mission's images by pixel key and carries no colour of its own, so the image is the one knob a package has. The owner, checklist 10 item E12: \"Looks good, I'd suggest perhaps dulling the snow on the deck a bit to match the dulled snow look on the asphalt of the road for consistency, otherwise, excellent.\"",
+ "version": 1,
+ "images": {},
+ "defaults": {
+  "canonical_order": true,
+  "bevel": 0.12,
+  "bevel_segments": 2,
+  "bevel_angle": 25.0,
+  "smooth_angle": 35.0,
+  "corner_margin": 0.3,
+  "panel_grid": null,
+  "roof": null,
+  "two_sided": "triangles",
+  "coverage_plane": 0.01
+ },
+ "structures": [
+  {
+   "poly": "S_1IVABG",
+   "panel_grid": null,
+   "fill": {
+    "top": {
+     "key": "2d565b5943291651f59934398efb521da995d15fe4bf4a98df6b13266edcce17",
+     "metres": [
+      16.0,
+      16.0
+     ]
+    },
+    "under": {
+     "key": "0a07c4db62164c3999e8aea011385a0a8cea24292ff3a71c6bfcd4968f8fb27b",
+     "metres": [
+      3.0,
+      3.0
+     ]
+    },
+    "thickness": 0.25,
+    "cell": 16.0,
+    "overlap": 0.0,
+    "lift": 0.0,
+    "keep_strips": false,
+    "snow": {
+     "key": "6fa2989180f3d2c7feb9693ede5225f009b50c0308e0ee76a307c03f6e60c474",
+     "flecks": [
+      0.5,
+      0.32,
+      1.5
+     ],
+     "fleck_cell": [
+      6.0,
+      2.0
+     ],
+     "fleck_fine": [
+      0.35,
+      0.3
+     ],
+     "track_keep": 0.2,
+     "track_width": 1.0,
+     "crown": [
+      5.1,
+      0.35,
+      0.1
+     ]
+    }
+   }
+  }
+ ]
+}

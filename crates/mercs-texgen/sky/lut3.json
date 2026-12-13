@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "lut3",
+  "scenes": [
+    "lut3scn1",
+    "lut4scn1",
+    "lut6scn1"
+  ],
+  "key": "c9fcbdeea96ce91ed08560c2a7f9ad60937de12e3b24773dc10e873997a91ec6",
+  "material": "ring: dark needle-spire crags, red-tinted haze; cloud: soft grey cloud layer",
+  "seed": 57592
+}

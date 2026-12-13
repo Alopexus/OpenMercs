@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "title",
+    "base",
+    "code",
+    "rear_shift"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "pattern": "^[ -~]{1,24}$",
+      "not": {
+        "pattern": "^ *$"
+      }
+    },
+    "base": {
+      "enum": [
+        "tbr00std",
+        "atl00std"
+      ]
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{4}$"
+    },
+    "rear_shift": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "integer",
+        "minimum": -3,
+        "maximum": 3
+      },
+      "not": {
+        "const": [
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  }
+}

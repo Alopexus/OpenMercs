@@ -1,0 +1,64 @@
+{
+  "about": "iva2scn1 and iva4scn1's ice made anew, FIRST SHAPES for the owner to look at (checklist 30, question 14: 'I would be curious to see what the pillars may look like made anew'); nothing here is a default. TL1IVAMD, the table of ice (1.8 by 1.2 km, 148 m high, a marker on its top), by the mesa kind as sig1-anew.json's mesas are. TL1IVAIA and TL1IVAIC, the two fields of ice pillars, by the pillar kind (tools/remake/terrain_synth/pillar.py: each part of the footprint one pillar, its outline drawn in by a wander and by flutes, its wall all but sheer in beds, its top the original's with a broken crown). 'material': each sheet binds two images (the ice IVA1CLIF and the snow IVA1GROU); the synthesis writes the one with the most triangles, and the look draws the scene's own pair by slope.",
+  "version": 1,
+  "seed": "iva2 anew",
+  "scenes": [
+    "iva2scn1",
+    "iva4scn1"
+  ],
+  "reference_scene": "iva2scn1",
+  "kind": "mesa",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "mesa": {
+    "standard": {}
+  },
+  "pillar": {
+    "standard": {
+      "wall_slope": 88.6,
+      "bench": 0.3,
+      "bed_spacing": 21.0,
+      "rim_wander": 1.6,
+      "flute_amp": 0.9
+    }
+  },
+  "mesh": {
+    "mesa": {
+      "standard": {
+        "cell": 1.0,
+        "spacing": 7.0,
+        "tolerance": 0.5,
+        "max_points": 40000,
+        "per_sheet": true,
+        "coarse": 28.0
+      }
+    },
+    "pillar": {
+      "standard": {
+        "cell": 0.5,
+        "spacing": 2.5,
+        "tolerance": 0.2,
+        "max_points": 16000,
+        "per_sheet": true,
+        "coarse": 8.0
+      }
+    }
+  },
+  "groups": {
+    "TL1IVAIA": {
+      "kind": "pillar"
+    },
+    "TL1IVAIC": {
+      "kind": "pillar"
+    }
+  }
+}

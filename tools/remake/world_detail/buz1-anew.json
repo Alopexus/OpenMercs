@@ -1,0 +1,100 @@
+{
+ "about": "buz1scn1's mesa made anew at the height the mission draws it, 100 m tall (lane buz, world-remake-5; docs/world-assets/terrain-anew.md, 'buz1scn1's mesa'). The owner: 'buz1's changes are already pretty good and the lowered mesa is my doing, by choice. Just needs a remake pass for the mesa'. The five sheets TL1CRCLA to E one group, built from `mercs-remake world-export --buz1-mended` (the sheets as buz1_mesa::shape leaves them, under the archive POLY's keys) and the markers of `world-sheet-check --buz1-mended`; the client places them only where the world draws the mesa Mended (mercs_app::buz1_mesa::lowered_frame). `offsets: 'turned'`: the five are turned 301 degrees and their offsets fall off the whole centimetre (build.offsets_turned). The walls: sig1's mesa kind, the middle style (his 'somewhere between A and B') scaled from a 200 m wall to this 100 m one 22 m wide in plan (cap 28 m at 85 degrees, beds 14 m at 76, benches 0.3 of a bed, the foot 3 m, no apron), standing on the floor; the three bands' lean kept (69 / 78 / 85 against 68 / 78 / 85 on a 1 m raster). The top and its trenches held at the original's (`hold_above` 0.9: ground at or over 90 m, the trench floors 90.21 m; `hold_inset` 3 m so the rim may wander inside it, never out: `rim_inside`), laid back over the kind (`hold_kept`, build.held_kept: the mesa kind reads no keep); the structures held (`hold`). The runway's five tiles stay the archive's. A 1 m cell, 6,000 points a sheet (58,823 triangles). Not a default; flown by a lever.",
+ "version": 1,
+ "seed": "buz1 anew",
+ "scenes": [
+  "buz1scn1"
+ ],
+ "reference_scene": "buz1scn1",
+ "offsets": "turned",
+ "join": [
+  [
+   "TL1CRCLA",
+   "TL1CRCLB",
+   "TL1CRCLC",
+   "TL1CRCLD",
+   "TL1CRCLE"
+  ]
+ ],
+ "kind": "mesa",
+ "material": "most",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "mesa": {
+  "standard": {
+   "outline_sigma": 3.0,
+   "outline_inset": 1.0,
+   "gentle_slope": 28.0,
+   "class_sigma": 2.0,
+   "plateau_least": 900.0,
+   "plateau_sigma": 2.0,
+   "plateau_mass_sigma": 8.0,
+   "plateau_relief": 0.0,
+   "rim_wander": 8.0,
+   "rim_wavelength": 70.0,
+   "rim_hold": 20.0,
+   "rim_inside": true,
+   "rim_bias": 2.0,
+   "flute_amp": 2.5,
+   "flute_wavelength": 14.0,
+   "cap_height": 28.0,
+   "cap_slope": 85.0,
+   "wall_slope": 76.0,
+   "bed_spacing": 14.0,
+   "bed_wander": 2.0,
+   "bench_share": 0.3,
+   "apron_sigma": 4.0,
+   "talus_slope": 33.0,
+   "talus_share": 0.05,
+   "foot": 3.0,
+   "foot_wander": 0.4,
+   "rough_amp": 0.4,
+   "rough_wavelength": 3.0,
+   "soften": 0.3
+  }
+ },
+ "mountain": {
+  "standard": {}
+ },
+ "mesh": {
+  "mesa": {
+   "standard": {
+    "cell": 1.0,
+    "spacing": 3.0,
+    "tolerance": 0.3,
+    "max_points": 6000,
+    "per_sheet": true,
+    "coarse": 12.0
+   }
+  },
+  "mountain": {
+   "standard": {
+    "cell": 2.0,
+    "spacing": 4.0,
+    "tolerance": 0.3,
+    "max_points": 6000,
+    "per_sheet": true,
+    "coarse": 16.0
+   }
+  }
+ },
+ "groups": {
+  "TL1CRCLA": {
+   "kind": "mesa",
+   "style": "standard",
+   "hold": true,
+   "hold_above": 0.9,
+   "hold_inset": 3.0,
+   "hold_fall": 3.0,
+   "hold_kept": true
+  }
+ }
+}

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "sol3",
+  "scenes": [
+    "sol3scn1"
+  ],
+  "key": "2bd07e31110af42b2aeb648df68aae5fa3799710d29477ec628270ba0196a3c1",
+  "material": "moon: white cratered moon; sun: white cratered moon; stars over a night fill",
+  "seed": 6606,
+  "look": {
+    "stars": 0.7
+  }
+}

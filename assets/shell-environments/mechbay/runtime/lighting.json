@@ -1,0 +1,50 @@
+{
+  "source_sha256": "5104623fbf04b0f33b933f38d0dd1b575bcb0c903fd637d47d42bd7d60bc80d7",
+  "probe_position": [
+    2.0,
+    18.0,
+    6.0
+  ],
+  "probe_mean": [
+    0.10917505621910095,
+    0.045615408569574356,
+    0.03598327562212944
+  ],
+  "probe": "reflection.probe",
+  "look": "display-lut.png",
+  "look_domain_log2": [
+    -12,
+    8
+  ],
+  "bloom_threshold": 0.65,
+  "bloom_strength": 0.14,
+  "fog_density": 0.007,
+  "exposure": 0,
+  "display_transform": "AgX",
+  "look_name": "AgX - Medium High Contrast",
+  "probe_settings": {
+    "blender": "4.2.1 LTS",
+    "cycles": {
+      "samples": 4096,
+      "use_adaptive_sampling": false,
+      "adaptive_threshold": 0.0,
+      "adaptive_min_samples": 0,
+      "use_denoising": false,
+      "use_light_tree": true,
+      "seed": 220026,
+      "use_animated_seed": false,
+      "max_bounces": 12,
+      "diffuse_bounces": 4,
+      "glossy_bounces": 4,
+      "transmission_bounces": 12,
+      "transparent_max_bounces": 8,
+      "volume_bounces": 0,
+      "sample_clamp_direct": 0.0,
+      "sample_clamp_indirect": 10.0
+    },
+    "denoise": "none",
+    "face_size": 256,
+    "mip_levels": 9
+  },
+  "probe_seconds": 146.70665020000888
+}

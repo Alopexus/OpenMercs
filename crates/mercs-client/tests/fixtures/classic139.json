@@ -1,0 +1,62 @@
+{
+  "header": {
+    "version": 1,
+    "archive_bytes": 0,
+    "arguments": [],
+    "requested_mech": null,
+    "launch": null,
+    "ruleset": "8b000000803f0000000001010001010100000000010000000000000000803f0000000100000100010101000101010000020101030101020101000001010100010101010001010101010101020202010401015a05a60101010101010101010100000000010000010101010100000100000101010100000101000001010201010101010201000301010102",
+    "speech": true,
+    "path_fly_on": null,
+    "autopilot_throttles_up": true
+  },
+  "actions": [
+    [
+      0,
+      {
+        "throttle": 0.0,
+        "reverse": false,
+        "turn": 0.0,
+        "torso_pan": 0.0,
+        "torso_tilt": 0.0,
+        "jump": false,
+        "fire": true,
+        "fire_group": null,
+        "fire_all": false,
+        "fire_current_group": false,
+        "next_weapon_group": false,
+        "toggle_group_fire": false,
+        "assign_weapon_group": null,
+        "jump_left": false,
+        "jump_right": false,
+        "jump_forward": false,
+        "jump_backward": false
+      }
+    ],
+    [
+      23,
+      {
+        "throttle": 0.0,
+        "reverse": false,
+        "turn": 0.0,
+        "torso_pan": 0.0,
+        "torso_tilt": 0.0,
+        "jump": false,
+        "fire": false,
+        "fire_group": null,
+        "fire_all": false,
+        "fire_current_group": false,
+        "next_weapon_group": false,
+        "toggle_group_fire": false,
+        "assign_weapon_group": null,
+        "jump_left": false,
+        "jump_right": false,
+        "jump_forward": false,
+        "jump_backward": false
+      }
+    ]
+  ],
+  "inputs": [],
+  "checkpoints": [],
+  "end_tick": 65
+}

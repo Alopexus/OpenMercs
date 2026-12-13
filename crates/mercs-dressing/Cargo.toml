@@ -1,0 +1,15 @@
+[package]
+name = "mercs-dressing"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mercs-terrain = { path = "../mercs-terrain" }
+png = "0.18.1"
+serde_json = { workspace = true }
+
+[dev-dependencies]
+mercs-assets = { path = "../mercs-assets" }
+mercs-formats = { path = "../mercs-formats" }

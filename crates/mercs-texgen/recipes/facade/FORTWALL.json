@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "key": "f47e85eac0aa9f32dedec561cd15c9a723f1c924ea2f6843f44a585e46a102cf",
+  "names": ["FORTWALL"],
+  "family": "facade",
+  "kind": "",
+  "material": "riveted rusty iron plank wall (13.6 by 18.2 m a repeat)",
+  "seed": 2145,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#593833",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 14, "octaves": 6, "warp": 0.02, "contrast": 1.3}},
+    "colours": ["#362220", "#563835", "#855048"],
+    "roughness": 0.7
+  },
+  "layers": [
+    {"name": "rust", "mode": "blend", "pattern": {"fbm": {"scale": 45, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 9, "octaves": 4}}, "from": 0.4, "to": 0.6}, "colours": ["#5a2c1c", "#8a4a2a", "#a8653a"], "opacity": 0.55, "roughness": 0.9, "regions": ["wall"]},
+    {"name": "pitting", "mode": "carve", "pattern": {"fbm": {"scale": 1024, "octaves": 2, "contrast": 3.0}}, "colours": ["#261816"], "opacity": 0.3, "height": 0.1, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [113, 9], "octaves": 4, "contrast": 2.2}}, "colours": ["#392522"], "opacity": 0.25, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#261816"], "opacity": 0.175, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 453, "octaves": 3, "contrast": 1.6}}, "colours": ["#714943", "#925f57"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 453, "octaves": 3, "contrast": 1.6}}, "colours": ["#1c0e0e", "#241312"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]}
+  ],
+  "structure": {
+    "upscale": "contour",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#150909", "#3d2725", "#5a3a36", "#7c4b44", "#a76c63"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#85564f", "height": 0.45, "shade": 0.25, "areas": [[0, 28, 64, 29], [0, 36, 64, 39], [0, 59, 64, 60]]},
+      {"name": "groove", "keys": [], "paint": "#211110", "height": -0.25, "shade": 0.2, "areas": [[0, 8, 64, 9], [0, 30, 64, 31], [0, 40, 64, 41], [0, 62, 64, 63]]},
+      {"name": "rivet", "keys": [], "paint": "#2a1817", "height": 0.6, "roughness": 0.5, "metal": 0.6, "shade": 0.3, "areas": [[2, 12, 6, 16], [2, 23, 6, 27], [2, 43, 6, 47], [2, 52, 6, 56], [58, 12, 62, 16], [58, 23, 62, 27], [58, 43, 62, 47], [58, 52, 62, 56]]}
+    ]
+  }
+}

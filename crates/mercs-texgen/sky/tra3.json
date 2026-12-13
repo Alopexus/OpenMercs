@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "tra3",
+  "scenes": [
+    "tra3scn1"
+  ],
+  "key": "8f107f6ed4bfe84236c8a1997094d82d2c75c87a2a3d0e0b1b058b39548aade0",
+  "material": "ring: night mountain horizon panorama (east); cloud: dark storm cloud puffs; moon: white cratered moon; stars over a night fill",
+  "seed": 28441,
+  "look": {
+    "stars": 0.7
+  }
+}

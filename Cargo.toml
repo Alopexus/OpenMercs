@@ -1,0 +1,43 @@
+[workspace]
+members = [
+    "crates/mercs-addons",
+    "crates/mercs-app",
+    "crates/mercs-assets",
+    "crates/mercs-audio",
+    "crates/mercs-campaign",
+    "crates/mercs-client",
+    "crates/mercs-coop",
+    "crates/mercs-dressing",
+    "crates/mercs-formats",
+    "crates/mercs-launcher",
+    "crates/mercs-master",
+    "crates/mercs-net",
+    "crates/mercs-netclient",
+    "crates/mercs-remake",
+    "crates/mercs-render",
+    "crates/mercs-server",
+    "crates/mercs-session",
+    "crates/mercs-shell",
+    "crates/mercs-sim",
+    "crates/mercs-terrain",
+    "crates/mercs-texgen",
+    "crates/mercs-tool",
+    "crates/mercs-update",
+    "crates/mercs-xr",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+
+# winit with an event loop's run ending closing no window on macOS, so the
+# shell and each flight share one window and device
+# (third_party/winit-0.30.13/OPENMERCS_PATCH.md).
+[patch.crates-io]
+winit = { path = "third_party/winit-0.30.13" }

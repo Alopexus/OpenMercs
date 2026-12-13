@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "rec1",
+  "scenes": [
+    "rec1scn1",
+    "rec2scn1"
+  ],
+  "key": "a8d4a3fcbf71adcb25ea0a0b4cc8bba94e13122e14a94d0d9fbc4fac978dcefb",
+  "material": "ring: mountain horizon panorama (east); cloud: grey cloud wisps; sun: white star-flare sun",
+  "seed": 34462
+}

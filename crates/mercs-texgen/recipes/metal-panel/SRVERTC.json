@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "7707bfac64c605455a6f9ef0ca13eba5f8348564e42b9712f65dd58660e4d48c",
+  "names": ["SRVERTC"],
+  "family": "metal-panel",
+  "material": "vertically ribbed dark steel, sixteen fine ribs a repeat, grimy",
+  "seed": 2229,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#2b2c30",
+  "spread": 11.2,
+  "relief": 0.006,
+  "occlusion": {"radius": 0.01, "strength": 1.5, "tint": 0.5},
+  "base": {
+    "pattern": {"streaks": {"scale": [96, 3], "octaves": 3, "contrast": 0.6}},
+    "colours": ["#1c1c20", "#28282c", "#3d3f44"],
+    "height": 0.0,
+    "roughness": 0.5,
+    "metal": 0.2
+  },
+  "layers": [
+    {"name": "ribs", "mode": "blend", "pattern": {"ripples": {"wave": [16, 0], "crest": 0.5}}, "height": 1.0},
+    {"name": "weathering", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 6, "warp": 0.06, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.15},
+    {"name": "worn crests", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.85, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 14, "octaves": 5, "contrast": 1.3}}, "from": 0.66, "to": 0.72}}, "colours": ["#8a9096"], "opacity": 0.5, "roughness": 0.3, "metal": 1.0},
+    {"name": "rust runs", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [40, 2], "octaves": 4, "warp": 0.01, "warp_scale": 4}}, "from": 0.62, "to": 0.8, "and": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.5, "to": 0.62}}, "colours": ["#4a2c1c"], "opacity": 0.4, "roughness": 0.9},
+    {"name": "grime in the troughs", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.25, "to": 0.0}, "colours": ["#141416"], "opacity": 0.55, "roughness": 0.85}
+  ]
+}

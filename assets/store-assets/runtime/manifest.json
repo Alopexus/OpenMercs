@@ -1,0 +1,62 @@
+[
+  {
+    "source": "01-laser.glb",
+    "sha256": "304e25baa10529804fced61e73503eea9c5cc93c33b31085cd7330ecc35410bf",
+    "source_vertices": 25067,
+    "source_triangles": 29958,
+    "vertices": 25067,
+    "triangles": 29958,
+    "materials": {
+      "Dark satin metal": 29958
+    },
+    "native_sha256": "1e9277a9426d33311b4b1b26ccea01376903eaa14e0a82f4efc0130f038a3e72"
+  },
+  {
+    "source": "02-ballistic.glb",
+    "sha256": "4880a47b250de14bf7e6de44c7fc6342d10b7c5d6ee0b009a343507c65fcaf19",
+    "source_vertices": 22533,
+    "source_triangles": 28788,
+    "vertices": 22533,
+    "triangles": 28788,
+    "materials": {
+      "Dark satin metal": 28788
+    },
+    "native_sha256": "f7fdf5f8358f3c36a6467ef73576339dc46bb3958ac6d2c545470b54a1f8f5c5"
+  },
+  {
+    "source": "03-missile.glb",
+    "sha256": "2a4b1b4e530366ec613e874e855bcae3ae9c0b0f33c33a910297d508e8bf9a60",
+    "source_vertices": 19699,
+    "source_triangles": 29834,
+    "vertices": 19699,
+    "triangles": 29834,
+    "materials": {
+      "Dark satin metal": 29834
+    },
+    "native_sha256": "9165c8719c164f3824821fbc03160ec0f38da9d6a2f0b0d04bcd9bfcb5fe3d6e"
+  },
+  {
+    "source": "04-ammunition.glb",
+    "sha256": "82ccdf37b5a16b77ee90cf9bbae46a0e2ef162a8c92a806b2312f4b78b5d5e30",
+    "source_vertices": 24417,
+    "source_triangles": 28664,
+    "vertices": 24417,
+    "triangles": 28664,
+    "materials": {
+      "Dark satin metal": 28664
+    },
+    "native_sha256": "11c9ee0d3ec66704f90caee7116a74ed7ff1525a20ab00bf767ba0130c6a9886"
+  },
+  {
+    "source": "05-equipment.glb",
+    "sha256": "86a9f4e0d1b19825e542f0e4fd6ad4f2d21e47eb8467dbea93a83baf54371cf0",
+    "source_vertices": 25424,
+    "source_triangles": 28870,
+    "vertices": 25424,
+    "triangles": 28870,
+    "materials": {
+      "Dark satin metal": 28870
+    },
+    "native_sha256": "3a401d6d79bd7d13bde563aaf85219b01365f7743504dc06bed2516854525f16"
+  }
+]

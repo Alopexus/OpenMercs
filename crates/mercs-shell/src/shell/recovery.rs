@@ -1,0 +1,436 @@
+use super::*;
+use mercs_campaign::career::Item;
+use mercs_campaign::salvage::{SalvageCategory, SalvageSession};
+
+/// The five part categories, in the screen's order. The session's sixth,
+/// Mechs, is not a part: wrecks and the company's Mechs have lists of their
+/// own.
+pub const SALVAGE_PART_CATEGORIES: [SalvageCategory; 5] = [
+    SalvageCategory::Energy,
+    SalvageCategory::Ballistic,
+    SalvageCategory::Missile,
+    SalvageCategory::Equipment,
+    SalvageCategory::Ammunition,
+];
+
+#[derive(Debug, Default)]
+pub(super) struct RecoveryState {
+    pub session: Option<SalvageSession>,
+    /// The parts list's filter: `None` shows every category.
+    pub filter: Option<SalvageCategory>,
+    /// The wreck STORE MECH acts on.
+    pub candidate: usize,
+    /// The part the detail panel shows: its wreck and its code.
+    pub part: Option<(usize, i32)>,
+}
+
+/// One recoverable part, from whichever wreck holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SalvagePartLine {
+    /// The wreck, an index into [`SalvageView::wrecks`].
+    pub candidate: usize,
+    pub wreck: String,
+    pub code: i32,
+    pub category: SalvageCategory,
+    pub label: String,
+    pub condition: &'static str,
+    /// The sections it is mounted in, in the wreck's order.
+    pub sections: String,
+    /// The critical slots it fills on the wreck.
+    pub slots: usize,
+    /// The hold slots taking it would use.
+    pub hold: i32,
+    pub value: i32,
+}
+
+/// A part category's chip: what is left to take in it, and what this visit
+/// has taken against the limit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SalvageCategoryLine {
+    pub category: SalvageCategory,
+    pub available: usize,
+    pub taken: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SalvageWreckLine {
+    pub name: String,
+    pub tonnage: i32,
+    pub storable: bool,
+    /// Parts still on it, in every category.
+    pub parts: usize,
+    /// Its destroyed sections.
+    pub lost: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SalvageView {
+    pub filter: Option<SalvageCategory>,
+    pub categories: Vec<SalvageCategoryLine>,
+    /// Every recoverable part the filter shows, from every wreck, grouped by
+    /// category and then by name, so duplicates sit together.
+    pub parts: Vec<SalvagePartLine>,
+    /// Parts left in every category, whatever the filter.
+    pub available: usize,
+    /// The selected part, an index into `parts`.
+    pub selected: Option<usize>,
+    /// The company's working stores of the selected part: intact, damaged.
+    pub held: [usize; 2],
+    pub wrecks: Vec<SalvageWreckLine>,
+    /// The working hangar.
+    pub mechs: Vec<(usize, String)>,
+    /// The working inventory the filter shows, by inventory index.
+    pub inventory: Vec<(usize, String)>,
+    pub discarded: Vec<(usize, String)>,
+    pub hangar_count: usize,
+    pub capacity: i32,
+}
+
+fn condition_label(state: i8) -> &'static str {
+    match state {
+        -1 => "UNASSESSED",
+        1 => "DAMAGED",
+        _ => "INTACT",
+    }
+}
+
+fn condition_rank(condition: &str) -> u8 {
+    match condition {
+        "INTACT" => 0,
+        "UNASSESSED" => 1,
+        _ => 2,
+    }
+}
+
+fn shown(filter: Option<SalvageCategory>, category: Option<SalvageCategory>) -> bool {
+    filter.is_none() || filter == category
+}
+
+fn same_item(a: &Item, b: &Item) -> bool {
+    a.class == b.class && a.catalog_index == b.catalog_index
+}
+
+impl Shell {
+    pub fn has_salvage(&self) -> bool {
+        self.career
+            .as_ref()
+            .is_some_and(|c| !c.pending_salvage.is_empty())
+    }
+    pub fn open_salvage(&mut self, source: &impl ResourceSource) -> Effect {
+        let Some(career) = &self.career else {
+            return self.refuse("No career is open.");
+        };
+        if !self.has_salvage() {
+            return self.refuse("There is no pending salvage.");
+        }
+        self.recovery.session = Some(SalvageSession::new(career, &career.pending_salvage, source));
+        self.recovery.candidate = 0;
+        self.recovery.part = None;
+        self.screen = Screen::Salvage;
+        Effect::None
+    }
+    /// Show one category of parts, or every one.
+    pub fn salvage_filter(&mut self, filter: Option<SalvageCategory>) {
+        self.recovery.filter = filter;
+    }
+    /// Choose the wreck STORE MECH acts on.
+    pub fn select_salvage(&mut self, index: usize) {
+        self.recovery.candidate = index;
+    }
+    /// Choose the part the detail panel shows.
+    pub fn select_salvage_part(&mut self, candidate: usize, code: i32) {
+        self.recovery.part = Some((candidate, code));
+    }
+    /// Take one part from one wreck. The selection moves to the part listed
+    /// after it, so a run of TAKE walks down the list.
+    pub fn take_salvage(&mut self, candidate: usize, code: i32) -> Effect {
+        let before = self.salvage_parts();
+        let Some(session) = &mut self.recovery.session else {
+            return self.refuse("Open salvage first.");
+        };
+        let result = session.take(candidate, code);
+        if result.is_ok() {
+            let at = before
+                .iter()
+                .position(|p| p.candidate == candidate && p.code == code);
+            let after = self.salvage_parts();
+            self.recovery.part = at
+                .and_then(|at| after.get(at).or(after.last()))
+                .map(|p| (p.candidate, p.code));
+        }
+        self.salvage_result(result)
+    }
+    /// Take every part the filter shows, each as TAKE would. A part a limit
+    /// refuses is left and the rest are still tried; the notice says how many
+    /// were taken and the first refusal.
+    pub fn take_all_salvage(&mut self) -> Effect {
+        let shown: Vec<(usize, i32)> = self
+            .salvage_parts()
+            .iter()
+            .map(|p| (p.candidate, p.code))
+            .collect();
+        let Some(session) = &mut self.recovery.session else {
+            return self.refuse("Open salvage first.");
+        };
+        let mut took = 0;
+        let mut left = 0;
+        let mut first = None;
+        for (candidate, code) in shown {
+            match session.take(candidate, code) {
+                Ok(()) => took += 1,
+                Err(e) => {
+                    left += 1;
+                    first.get_or_insert(e);
+                }
+            }
+        }
+        self.recovery.part = None;
+        let parts = |n: usize| {
+            if n == 1 {
+                "1 part".to_owned()
+            } else {
+                format!("{n} parts")
+            }
+        };
+        self.notice = Some(match (took, first) {
+            (0, None) => "Nothing is listed to take.".into(),
+            (0, Some(e)) => e.into(),
+            (n, None) => format!("Took {}.", parts(n)),
+            (n, Some(e)) => format!("Took {}; {} left. {e}", parts(n), parts(left)),
+        });
+        Effect::None
+    }
+    pub fn store_salvage(&mut self) -> Effect {
+        let Some(session) = &mut self.recovery.session else {
+            return self.refuse("Open salvage first.");
+        };
+        let result = session.store(self.recovery.candidate);
+        self.recovery.candidate = self
+            .recovery
+            .candidate
+            .min(session.candidates.len().saturating_sub(1));
+        // The wrecks after it move up a place.
+        self.recovery.part = None;
+        self.salvage_result(result)
+    }
+    /// Put a company Mech on the recovery pile.
+    pub fn leave_salvage_mech(&mut self, index: usize) -> Effect {
+        let Some(session) = &mut self.recovery.session else {
+            return self.refuse("Open salvage first.");
+        };
+        let result = session.leave_mech(index);
+        self.salvage_result(result)
+    }
+    /// Move an item from the company's stores to the discards.
+    pub fn leave_salvage_item(&mut self, index: usize) -> Effect {
+        let Some(session) = &mut self.recovery.session else {
+            return self.refuse("Open salvage first.");
+        };
+        let result = session.leave_item(index);
+        self.salvage_result(result)
+    }
+    pub fn return_salvage_item(&mut self, index: usize) -> Effect {
+        let Some(session) = &mut self.recovery.session else {
+            return self.refuse("Open salvage first.");
+        };
+        let result = session.return_item(index);
+        self.salvage_result(result)
+    }
+    fn salvage_result(&mut self, result: Result<(), &'static str>) -> Effect {
+        match result {
+            Ok(()) => Effect::None,
+            Err(e) => self.refuse(e),
+        }
+    }
+    pub fn cancel_salvage(&mut self) -> Effect {
+        self.recovery.session = None;
+        self.screen = if self.debrief.is_some() {
+            Screen::Debrief
+        } else {
+            Screen::Bridge
+        };
+        Effect::None
+    }
+    pub fn accept_salvage(&mut self) -> Effect {
+        let Some(session) = self.recovery.session.take() else {
+            return self.refuse("Open salvage first.");
+        };
+        let Some(career) = &mut self.career else {
+            return self.refuse("No career is open.");
+        };
+        if let Err(error) = session.commit(career) {
+            return self.refuse(error);
+        }
+        career.pending_salvage.clear();
+        self.screen = if self.debrief.is_some() {
+            Screen::Debrief
+        } else {
+            Screen::Bridge
+        };
+        match self.write_slot(AUTOSAVE) {
+            Ok(path) => Effect::Saved(path),
+            Err(e) => self.refuse(e),
+        }
+    }
+    /// Every part of every wreck, in the list's order, before the filter.
+    fn every_salvage_part(&self) -> Vec<SalvagePartLine> {
+        let Some(session) = &self.recovery.session else {
+            return Vec::new();
+        };
+        let order = |category: SalvageCategory| {
+            SALVAGE_PART_CATEGORIES
+                .iter()
+                .position(|c| *c == category)
+                .unwrap_or(SALVAGE_PART_CATEGORIES.len())
+        };
+        let mut parts: Vec<SalvagePartLine> = session
+            .candidates
+            .iter()
+            .enumerate()
+            .flat_map(|(index, candidate)| {
+                candidate.parts.iter().map(move |p| {
+                    let mut sections: Vec<usize> = p.cells.iter().map(|(s, _)| *s).collect();
+                    sections.dedup();
+                    SalvagePartLine {
+                        candidate: index,
+                        wreck: candidate.mech.config.display_name.clone(),
+                        code: p.code,
+                        category: p.category,
+                        label: stock::item_label(&p.item),
+                        condition: condition_label(p.state),
+                        sections: sections
+                            .iter()
+                            .filter_map(|s| SECTION_NAMES.get(*s).copied())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        slots: p.cells.len(),
+                        hold: salvage::hold_slots(&p.item).unwrap_or(1),
+                        value: p.item.value,
+                    }
+                })
+            })
+            .collect();
+        parts.sort_by(|a, b| {
+            (
+                order(a.category),
+                &a.label,
+                condition_rank(a.condition),
+                a.candidate,
+            )
+                .cmp(&(
+                    order(b.category),
+                    &b.label,
+                    condition_rank(b.condition),
+                    b.candidate,
+                ))
+        });
+        parts
+    }
+    /// The parts the filter shows.
+    fn salvage_parts(&self) -> Vec<SalvagePartLine> {
+        let filter = self.recovery.filter;
+        self.every_salvage_part()
+            .into_iter()
+            .filter(|p| shown(filter, Some(p.category)))
+            .collect()
+    }
+    pub(super) fn salvage_view(&self) -> SalvageView {
+        let Some(session) = &self.recovery.session else {
+            return SalvageView::default();
+        };
+        let filter = self.recovery.filter;
+        let item_label = |item: &Item| {
+            let name = stock::item_label(item);
+            format!(
+                "{name} / {}",
+                if item.damaged { "DAMAGED" } else { "INTACT" }
+            )
+        };
+        let every = self.every_salvage_part();
+        let parts: Vec<SalvagePartLine> = every
+            .iter()
+            .filter(|p| shown(filter, Some(p.category)))
+            .cloned()
+            .collect();
+        let selected = self.recovery.part.and_then(|(candidate, code)| {
+            parts
+                .iter()
+                .position(|p| p.candidate == candidate && p.code == code)
+        });
+        let held = selected
+            .and_then(|i| {
+                let part = &parts[i];
+                session.candidates[part.candidate]
+                    .parts
+                    .iter()
+                    .find(|p| p.code == part.code)
+            })
+            .map_or([0, 0], |part| {
+                let same = session
+                    .working
+                    .inventory
+                    .iter()
+                    .filter(|i| same_item(i, &part.item));
+                let damaged = same.clone().filter(|i| i.damaged).count();
+                [same.count() - damaged, damaged]
+            });
+        SalvageView {
+            filter,
+            categories: SALVAGE_PART_CATEGORIES
+                .iter()
+                .map(|&category| SalvageCategoryLine {
+                    category,
+                    available: every.iter().filter(|p| p.category == category).count(),
+                    taken: session.taken(category),
+                })
+                .collect(),
+            available: every.len(),
+            parts,
+            selected,
+            held,
+            wrecks: session
+                .candidates
+                .iter()
+                .map(|c| SalvageWreckLine {
+                    name: c.mech.config.display_name.clone(),
+                    tonnage: c.mech.config.tonnage,
+                    storable: c.storable,
+                    parts: c.parts.len(),
+                    lost: c
+                        .mech
+                        .config
+                        .pieces
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, piece)| salvage::condition(piece) == 3)
+                        .filter_map(|(s, _)| SECTION_NAMES.get(s).copied())
+                        .collect(),
+                })
+                .collect(),
+            mechs: session
+                .working
+                .hangar
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (i, m.config.display_name.clone()))
+                .collect(),
+            inventory: session
+                .working
+                .inventory
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| shown(filter, salvage::item_category(p)))
+                .map(|(i, p)| (i, item_label(p)))
+                .collect(),
+            discarded: session
+                .discard
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| shown(filter, salvage::item_category(p)))
+                .map(|(i, p)| (i, item_label(p)))
+                .collect(),
+            hangar_count: session.working.hangar.len(),
+            capacity: salvage::used_capacity(&session.working),
+        }
+    }
+}

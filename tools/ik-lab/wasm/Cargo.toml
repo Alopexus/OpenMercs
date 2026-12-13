@@ -1,0 +1,29 @@
+# The Mech IK lab's WebAssembly module: the game's own planted gait
+# (`mercs_assets::gait`) behind a small C ABI that `lab.js` and `check.mjs`
+# call. Out of the root workspace on purpose (the empty table below): it has
+# its own lock file and target, and nothing in the game depends on it.
+[package]
+name = "ik-lab"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+mercs-assets = { path = "../../../crates/mercs-assets" }
+mercs-campaign = { path = "../../../crates/mercs-campaign" }
+mercs-formats = { path = "../../../crates/mercs-formats" }
+mercs-render = { path = "../../../crates/mercs-render" }
+mercs-sim = { path = "../../../crates/mercs-sim" }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+debug = false
+panic = "abort"
+codegen-units = 1

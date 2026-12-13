@@ -1,0 +1,41 @@
+{
+  "about": "ranges-2's recipe (docs/world-assets/terrain-anew.md, 'The other four maps' ranges'): the five mountain ranges dom1scn1, rog1scn1, med1scn1 and myb1scn1 place besides the out maps' (A, F, G, I, L: 16 sheets), made anew by the terrain synthesis with the out maps' styles (tools/remake/world_detail/out1-anew.json explains the fields; the 'mountain' and 'mesh' blocks here are its own). 'reference_scene' seats A and G, whose floor is highest in dom1scn1; F, I and L, which dom1scn1 does not place, are seated on the highest floor any scene gives them (the same in every scene that places them). 'structures.under': ground-level sheets a mountain stands over as the original's did and is not drawn back from: med1scn1's road TL1IVARD ran into the mountainside at six portals, as in the original; the owner chose (checklists 27 and 29): in med1scn1 groups G and L 'open' it (a group's 'open' draws it back from a structure 'under' holds it over, by its own 'clear'), and range A has a 'bore' along it (terrain_synth/bore.py: an arched tunnel as wide as the road with a cutting and a headwall at each portal; its fields are bore.py's DEFAULTS). Those are 'variants.med1scn1' (build --variant med1scn1): its groups laid over 'groups', built alone, each package stamped with the scenes it is for; without --variant the recipe builds the ranges every scene shares, with the road under them. A group's 'mesh' gives the largest sheet (F, 942 x 530 m) points for its area.",
+  "version": 1,
+  "seed": "ranges anew",
+  "scenes": ["dom1scn1", "rog1scn1", "med1scn1", "myb1scn1"],
+  "reference_scene": "dom1scn1",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0, "under": ["TL1IVARD"]},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mountain": {
+    "standard": {"outline_sigma": 16.0, "outline_inset": 8.0, "mass_sigma": 14.0, "mass_contrast": 0.7, "crag_above": 0.58, "ridge_amp": 0.45,
+                 "ridge_octaves": 6, "ridge_sharp": 2.4, "ridge2_amp": 0.12, "drops_per_node": 4.0,
+                 "rain_radius": 2.0, "rain_capacity": 6.0, "rain_erode": 0.4, "rain_lifetime": 90,
+                 "scree_rounds": 60, "cliff_slope": 55.0, "cliff_cap": 64.0, "foot": 28.0, "foot_wander": 0.6,
+                 "soften": 0.7},
+    "crags": {"mass_sigma": 17.0, "ridge_amp": 0.6, "ridge_sharp": 2.6, "ridge2_amp": 0.28, "drops_per_node": 3.0,
+              "cliff_slope": 60.0, "cliff_cap": 68.0, "strata_amp": 0.5, "rough_amp": 0.6, "foot": 24.0}
+  },
+  "mesh": {
+    "mountain": {"standard": {"cell": 1.0, "spacing": 7.0, "tolerance": 0.25, "max_points": 5000, "per_sheet": true, "coarse": 28.0}}
+  },
+  "groups": {
+    "TLAMTNFA": {"params": {"summit": 1.05}, "mesh": {"max_points": 14000}},
+    "TLAMTNGA": {"params": {"outline_sigma": 6.0, "outline_inset": 2.0, "mass_sigma": 6.0, "foot": 10.0, "summit": 1.35, "crag_above": 0.5}},
+    "TLAMTNGB": {"params": {"outline_sigma": 10.0, "outline_inset": 3.0, "foot": 16.0, "summit": 1.1, "crag_above": 0.5}},
+    "TLAMTNGC": {"mesh": {"max_points": 8000}},
+    "TLAMTNLA": {"style": "crags", "params": {"summit": 1.05}, "mesh": {"max_points": 10000}},
+    "TLAMTNAA": {"style": "crags", "params": {"summit": 1.045}, "mesh": {"max_points": 10000}}
+  },
+  "variants": {
+    "med1scn1": {
+      "scenes": ["med1scn1"],
+      "groups": {
+        "TLAMTNGC": {"open": ["TL1IVARD"]},
+        "TLAMTNLA": {"open": ["TL1IVARD"]},
+        "TLAMTNAA": {"bore": {"structure": "TL1IVARD"}}
+      }
+    }
+  }
+}

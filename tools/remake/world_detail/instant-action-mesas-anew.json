@@ -1,0 +1,74 @@
+{
+  "about": "Instant Action mesa pilot: carve the four missing area meshes as individual bedded mesas at their authored height. Area resources mesa2 through mesa9 have no fixed mission spawns.",
+  "version": 1,
+  "seed": "Instant Action mesas",
+  "scenes": ["mesa3", "mesa2", "mesa4", "mesa5", "mesa6", "mesa7", "mesa8", "mesa9"],
+  "reference_scene": "mesa3",
+  "kind": "mesa",
+  "material": "most",
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mesa": {
+    "standard": {
+      "outline_sigma": 3.0,
+      "outline_inset": 1.0,
+      "gentle_slope": 24.0,
+      "plateau_sigma": 3.0,
+      "plateau_relief": 1.0,
+      "rim_wander": 6.0,
+      "rim_wavelength": 64.0,
+      "rim_inside": true,
+      "rim_bias": 1.2,
+      "flute_amp": 4.0,
+      "flute_wavelength": 24.0,
+      "cap_height": 68.0,
+      "cap_slope": 85.0,
+      "wall_slope": 77.0,
+      "bed_spacing": 23.0,
+      "bed_wander": 4.0,
+      "bench_share": 0.28,
+      "talus_slope": 34.0,
+      "talus_share": 0.16,
+      "foot": 8.0,
+      "rough_amp": 0.7,
+      "rough_wavelength": 6.0
+    },
+    "short": {
+      "cap_height": 32.0,
+      "bed_spacing": 11.0,
+      "bed_wander": 2.0,
+      "rim_wander": 3.0,
+      "flute_amp": 2.0,
+      "foot": 4.0
+    }
+  },
+  "mesh": {
+    "mesa": {
+      "standard": {"cell": 1.0, "spacing": 4.0, "tolerance": 0.35, "max_points": 6500, "per_sheet": true, "coarse": 15.0}
+    }
+  },
+  "ground_profiles": {
+    "dirt": {"floor": "random:sig1plt1", "slope_band_degrees": [22, 42]},
+    "grass": {"floor": "random:bet1plt1", "slope_band_degrees": [18, 32]},
+    "rock": {"floor": "random:gra1plt1", "slope_band_degrees": [14, 33]},
+    "sand": {"floor": "random:mcc1plt1", "slope_band_degrees": [29, 48]},
+    "snow": {"floor": "random:iva1plt1", "slope_band_degrees": [24, 45]}
+  },
+  "area_placements": {
+    "mesa2": {"TMBMESAG": [0, -2016, 1491]},
+    "mesa3": {"TLBMESAA": [0, -3822, -8389], "TMBMESAF": [1, 20312, 20611]},
+    "mesa4": {"TLBMESAA": [0, 876, 2900]},
+    "mesa5": {"TMBMESAE": [0, 2162, -1265]},
+    "mesa6": {"TMBMESAG": [0, -2578, 1972]},
+    "mesa7": {"TLBMESAA": [0, 3116, 2017]},
+    "mesa8": {"TMBMESAG": [0, -3273, 976]},
+    "mesa9": {"TMBMESAF": [0, -2106, 1434]}
+  },
+  "groups": {
+    "TLBMESAA": {"kind": "mesa"},
+    "TMBMESAE": {"kind": "mesa"},
+    "TMBMESAF": {"kind": "mesa", "style": "short"},
+    "TMBMESAG": {"kind": "mesa", "params": {"wall_fit": 4.0, "wall_fit_range": [44.0, 83.0], "cap_height": 40.0}}
+  }
+}

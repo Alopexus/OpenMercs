@@ -1,0 +1,68 @@
+{
+ "about": "One of two takes built unattended (world-remake-3, lane sol, 2026-12-06) for the owner's pick, not a default: the dune kind, following his words for mcc's rock mounds of the same rock, 'A dune kind' and 'Take it into the game' (mcc-anew.json's settings as they are; A's outline drawn in 3 m, not 2, to stay inside its notched footprint). TLAMTSKA to TLAMTSKD: sol5scn1 and sol6scn1's four free-standing rock hills of MCC1ROCK in the arena's corners, placed the same in the two scenes and in no other (tops 55.9, 62.1, 43.2 and 56.1 m on 181 to 459 m; 63 to 112 triangles each; notes\\wr3-survey-buz.md). Each hill its own group, a 1 m cell, one package for both scenes. The arena's wall TL1SAREN is left the archive's: its leaning roof lies 164 m and more over hill A's east end and hill D's south-east corner, and world-sheet-check takes a sheet left the original's for a structure standing on the sheets under it (L9b), so on A and D the ground under the roof is never over the original's (`under`, tra's wreck's settings with a fall of 40 m so the clip is graded, not a straight scarp; meshed to 0.1 m). The markers files this builds with are the four hills' identity packages' (TL1SAREN a structure in them: lane sol's scratch sol\\markers). Hill A's tail carries a marker and spawn in each scene (sol5scn1's 1 at (0, 215), sol6scn1's 3 at (0, 270)): the new outline is drawn in from it, so they stand on the floor (sol5's 0.95 m lower), and within 12 m no face over 20 degrees. What the kind makes of them: a barchan in each footprint's ellipse; B, 62 m on 181 m, cannot hold its summit as a dune (46.8 m, 15.3 m short) and its gentle back is walked to its top, where the original's is reached by jump only; A's three summits become one crest. The other take is sol-hill-anew.json.",
+ "version": 1,
+ "seed": "sol dune anew",
+ "scenes": [
+  "sol5scn1",
+  "sol6scn1"
+ ],
+ "reference_scene": "sol5scn1",
+ "kind": "dune",
+ "material": "most",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "dune": {
+  "standard": {}
+ },
+ "mesh": {
+  "dune": {
+   "standard": {
+    "cell": 1.0,
+    "spacing": 4.0,
+    "tolerance": 0.25,
+    "max_points": 8000,
+    "per_sheet": true,
+    "coarse": 16.0,
+    "under_tolerance": 0.1,
+    "hold_separation": 1.0
+   }
+  }
+ },
+ "groups": {
+  "TLAMTSKA": {
+   "kind": "dune",
+   "under": {
+    "clear": 4.0,
+    "fall": 40.0,
+    "drop": 0.3,
+    "reach": 1.5
+   },
+   "params": {
+    "outline_inset": 3.0
+   }
+  },
+  "TLAMTSKB": {
+   "kind": "dune"
+  },
+  "TLAMTSKC": {
+   "kind": "dune"
+  },
+  "TLAMTSKD": {
+   "kind": "dune",
+   "under": {
+    "clear": 4.0,
+    "fall": 40.0,
+    "drop": 0.3,
+    "reach": 1.5
+   }
+  }
+ }
+}

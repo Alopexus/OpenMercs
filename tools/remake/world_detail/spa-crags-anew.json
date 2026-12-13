@@ -1,0 +1,206 @@
+{
+  "about": "spa1scn1, spa2scn1 and spa3scn1's four ice crags made anew (the survey wr3-survey-spa.md; terrain-anew.md, *spa1scn1 to spa3scn1's four ice crags*), each its own group, seated on the deck T_1IBTRE's level top by `stand_on` (202.87 m in the model frame; the carved deck the client draws stands at that level along and inside every crag's outline, measured to the centimetre), so no skirt runs down to spa1's and spa2's plane 1,890 m under spa3's. The deck, its rim and underside, the plate and the cave are not touched. One package a crag serves all three scenes (the placements differ only by 1,890 m of height). T_1IBTRA and T_1IBTRC: the mountain kind, crags (iva1's look), twin spires at the original's height, not walked (no spur, the walk map read narrowly, crag over a third of the height: by jump only, his sig2 decision). T_1IBTRB: the mountain kind, hill (wol's rounded hills), all of it walked, the rim's faces read as not walked and the rain a fifth (else it carved the 36 m top down). T_1IBTRD: the mountain kind, crags, its benches at 59.0 and 70.5 m held level (`hold_benches`), its way to the summit kept (the spur to the top under 29 degrees). Lane spa of the uplift's fourth session (2026-12-07). The material (lane crags, 2026-12-08; checklist 4: \"their texture work could use a bit more attention still\", the feet blended into the platform, more variety, less repeat; every position, index and collision as he flew them): the crags' own steep band 25-40 degrees (the orchestrator's pick of 2026-12-08 over 30-55, which turned B into a mound of the deck's ice) (`slope_band_degrees`, ADR 0211: the gentle ground and ledges take the deck's own ice SPAICE1, the faces the cliff IVA1CLIF, blended between) and the foot's normals eased toward straight up over the first 5 m over the deck (mesh `foot_normals`: each foot takes the deck's ice and its light, no line round it).",
+  "version": 1,
+  "seed": "spa crags anew",
+  "scenes": [
+    "spa1scn1",
+    "spa2scn1",
+    "spa3scn1"
+  ],
+  "reference_scene": "spa3scn1",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "mountain": {
+    "slope_band_degrees": [
+      25,
+      40
+    ],
+    "standard": {
+      "outline_sigma": 16.0,
+      "outline_inset": 8.0,
+      "mass_sigma": 14.0,
+      "mass_contrast": 0.7,
+      "crag_above": 0.58,
+      "ridge_amp": 0.1,
+      "ridge_octaves": 6,
+      "ridge_sharp": 2.4,
+      "ridge2_amp": 0.04,
+      "drops_per_node": 4.0,
+      "rain_radius": 2.0,
+      "rain_capacity": 6.0,
+      "rain_erode": 0.4,
+      "rain_lifetime": 90,
+      "scree_rounds": 60,
+      "cliff_slope": 55.0,
+      "cliff_cap": 64.0,
+      "foot": 28.0,
+      "foot_wander": 0.6,
+      "soften": 0.7,
+      "swell_amp": 0.04
+    },
+    "crags": {
+      "mass_sigma": 17.0,
+      "ridge_amp": 0.12,
+      "ridge_sharp": 2.6,
+      "ridge2_amp": 0.06,
+      "drops_per_node": 3.0,
+      "cliff_slope": 60.0,
+      "cliff_cap": 68.0,
+      "strata_amp": 0.5,
+      "rough_amp": 0.6,
+      "foot": 24.0
+    },
+    "hill": {
+      "outline_sigma": 5.0,
+      "outline_inset": 3.0,
+      "mass_sigma": 6.0,
+      "peak_radius": 15.0,
+      "foot": 10.0,
+      "ridge_amp": 0.55,
+      "ridge_wavelength": 80,
+      "ridge2_amp": 0.15,
+      "ridge2_wavelength": 22.0,
+      "warp": 15.0,
+      "swell_amp": 0.3,
+      "swell_wavelength": 120.0,
+      "drops_per_node": 5,
+      "rain_radius": 1.5,
+      "rain_capacity": 3.0,
+      "rough_amp": 0.25,
+      "rough_wavelength": 4.0,
+      "spur_width": 5.0,
+      "spur_fall": 6.0,
+      "crag_radius": 30.0,
+      "soften": 0.7,
+      "summit": 1.03,
+      "strata_amp": 0.25
+    }
+  },
+  "mesh": {
+    "mountain": {
+      "standard": {
+        "cell": 2.0,
+        "spacing": 4.0,
+        "tolerance": 0.15,
+        "max_points": 6000,
+        "per_sheet": true,
+        "coarse": 10.0,
+        "foot_normals": 5.0
+      }
+    }
+  },
+  "groups": {
+    "T_1IBTRA": {
+      "kind": "mountain",
+      "style": "crags",
+      "stand_on": 202.87,
+      "mesh": {
+        "cell": 1.0,
+        "max_points": 3000
+      },
+      "params": {
+        "spur_width": 0.0,
+        "walk_blur": 1.0,
+        "crag_above": 0.35,
+        "crag_radius": 40.0,
+        "outline_sigma": 6.0,
+        "outline_inset": 2.0,
+        "mass_sigma": 7.0,
+        "foot": 10.0,
+        "peak_radius": 15.0,
+        "summit": 1.015,
+        "drops_per_node": 1.0,
+        "rain_capacity": 1.5,
+        "ridge_wavelength": 60.0,
+        "warp": 15.0,
+        "swell_wavelength": 120.0
+      }
+    },
+    "T_1IBTRB": {
+      "kind": "mountain",
+      "style": "hill",
+      "stand_on": 202.87,
+      "params": {
+        "ridge_amp": 0.18,
+        "ridge2_amp": 0.05,
+        "rough_amp": 0.15,
+        "strata_amp": 0.0,
+        "mass_sigma": 8.0,
+        "outline_inset": 2.0,
+        "foot": 8.0,
+        "summit": 1.0,
+        "walk_blur": 1.0,
+        "cliff_slope": 50.0,
+        "cliff_cap": 60.0,
+        "drops_per_node": 1.0,
+        "rain_capacity": 1.5
+      }
+    },
+    "T_1IBTRC": {
+      "kind": "mountain",
+      "style": "crags",
+      "stand_on": 202.87,
+      "mesh": {
+        "cell": 1.0,
+        "max_points": 3000
+      },
+      "params": {
+        "spur_width": 0.0,
+        "walk_blur": 1.0,
+        "crag_above": 0.35,
+        "crag_radius": 40.0,
+        "outline_sigma": 6.0,
+        "outline_inset": 2.0,
+        "mass_sigma": 7.0,
+        "foot": 10.0,
+        "peak_radius": 15.0,
+        "summit": 1.015,
+        "drops_per_node": 1.0,
+        "rain_capacity": 1.5,
+        "ridge_wavelength": 60.0,
+        "warp": 15.0,
+        "swell_wavelength": 120.0
+      }
+    },
+    "T_1IBTRD": {
+      "kind": "mountain",
+      "style": "crags",
+      "stand_on": 202.87,
+      "hold_benches": {
+        "levels": [
+          59.0,
+          70.5
+        ]
+      },
+      "mesh": {
+        "cell": 1.5,
+        "max_points": 8000
+      },
+      "params": {
+        "spur_top": 1.0,
+        "spur_width": 10.0,
+        "spur_cap": 29.0,
+        "spur_slope": 27.0,
+        "crag_above": 1.0,
+        "walk_blur": 2.0,
+        "outline_inset": 3.0,
+        "foot": 14.0,
+        "summit": 1.035,
+        "drops_per_node": 1.0,
+        "rain_capacity": 1.5,
+        "cliff_cap": 63.0,
+        "cliff_slope": 56.0,
+        "ridge_wavelength": 100.0,
+        "warp": 25.0
+      }
+    }
+  }
+}

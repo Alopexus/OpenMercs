@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "dou1",
+  "scenes": [
+    "dou1scn1"
+  ],
+  "key": "e56e7b4b4313ecd13b95dacc3d1f3e1ee539114c67b09bad6db6c7a0624a7be1",
+  "material": "ring: pinkish-brown rock mountains, lavender haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 48860
+}

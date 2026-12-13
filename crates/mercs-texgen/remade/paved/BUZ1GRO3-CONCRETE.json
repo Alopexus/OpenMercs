@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "key": "0cf850b26dbedaa0cf0281f78a0bd123ab9c35b562f95985522d66d5f050134c",
+  "names": ["BUZ1GRO3-CONCRETE"],
+  "family": "paved",
+  "kind": "concrete",
+  "material": "buz1's runway paved in concrete: slabs about 7.4 m across and 7.5 m along (the strips' texels lay a tile at 148 m across and 180 m along), sealed joints, a tined finish across, hairline cracks, tyre rubber down the middle, the mesa's sand drifted along the edges",
+  "seed": 4101,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#a69e90",
+  "spread": 10.0,
+  "relief": 0.0015,
+  "occlusion": {"radius": 0.0015, "strength": 2.5, "tint": 0.45},
+  "base": {
+    "pattern": {"fbm": {"scale": 10, "octaves": 6, "contrast": 0.8}},
+    "colours": ["#9a9284", "#a69e90", "#b2aa9c"],
+    "height": 0.1,
+    "roughness": 0.82
+  },
+  "layers": [
+    {"name": "slab tones", "mode": "blend", "pattern": {"courses": {"rows": 24, "columns": 20, "joint": 0.0004, "bevel": 0.0006}}, "colours": ["#000000", "#ffffff"], "opacity": 0.07},
+    {"name": "tined finish across", "mode": "blend", "pattern": {"streaks": {"scale": [8, 640], "octaves": 2}}, "colours": ["#000000", "#ffffff"], "opacity": 0.06, "height": 0.05},
+    {"name": "aggregate", "mode": "blend", "pattern": {"fbm": {"scale": 384, "octaves": 3, "contrast": 2.0}}, "colours": ["#6a645c", "#c4bcb0"], "opacity": 0.22},
+    {"name": "hairline cracks", "mode": "carve", "pattern": {"cells": {"scale": 40, "warp": 0.01, "output": "edges", "width": 0.01, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 12, "octaves": 4, "contrast": 1.5}}, "from": 0.7, "to": 0.74}, "colours": ["#5e5850"], "opacity": 0.7, "height": 0.3},
+    {"name": "sealed joints", "mode": "carve", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"courses": {"rows": 24, "columns": 20, "joint": 0.0004, "bevel": 0.0006}}, "from": 0.9, "to": 0.1}, "colours": ["#4a453e"], "opacity": 0.65, "height": 0.5, "roughness": 0.6},
+    {"name": "tyre rubber", "mode": "blend", "pattern": {"streaks": {"scale": [160, 3], "octaves": 3, "contrast": 1.4}}, "mask": {"pattern": {"shapes": {"shapes": [{"rect": [0.64, -0.1, 0.775, 1.1]}], "soft": 0.02}}, "from": 0.0, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 6, "octaves": 4, "contrast": 1.3}}, "from": 0.35, "to": 0.65}}, "colours": ["#2a2724", "#3c3833"], "opacity": 0.45, "roughness": 0.55},
+    {"name": "oil and stains", "mode": "blend", "pattern": {"fbm": {"scale": 16, "octaves": 5, "contrast": 1.4}}, "mask": {"pattern": {"fbm": {"scale": 9, "octaves": 5, "warp": 0.04, "contrast": 1.6}}, "from": 0.68, "to": 0.8}, "colours": ["#1c1a18"], "opacity": 0.14, "roughness": 0.45},
+    {"name": "drifted sand at the edges", "mode": "blend", "pattern": {"fbm": {"scale": 48, "octaves": 5, "contrast": 1.2}}, "mask": {"pattern": {"shapes": {"shapes": [{"rect": [0.44, -0.1, 0.505, 1.1]}, {"rect": [0.91, -0.1, 0.975, 1.1]}], "soft": 0.025}}, "from": 0.0, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 14, "octaves": 5, "warp": 0.05, "contrast": 1.4}}, "from": 0.4, "to": 0.7}}, "colours": ["#a88f72", "#c2aa8a"], "opacity": 0.75, "roughness": 0.95}
+  ]
+}

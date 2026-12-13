@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "bet1",
+  "scenes": [
+    "bet1scn1",
+    "bet3scn1",
+    "bet5scn1"
+  ],
+  "key": "0e290882eaa01a0d96b1ba0139a886c123b31948613fb4175406220deeb7b577",
+  "material": "ring: green-topped rocky mountains, daylight blue haze; cloud: soft grey cloud layer; moon: crescent grey moon; sun: white star-flare sun",
+  "seed": 21911
+}

@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "key": "5d4ea8fd7eb04f57107ca7e9d3222a2ee7182166b353b6933be55dcc0409db4e",
+  "names": ["SLIGHT"],
+  "family": "vehicle-prop",
+  "material": "a framed light panel: a frosted ice-blue diffuser, brighter toward its centre, in a bright steel frame on a dark mount",
+  "seed": 2224,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#6b868e",
+  "spread": 78.4,
+  "relief": 0.006,
+  "occlusion": {"radius": 0.01, "strength": 2.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 5, "octaves": 6, "contrast": 0.9}},
+    "colours": ["#1c1e22", "#2a2d32", "#3a3e44"],
+    "height": 0.0,
+    "roughness": 0.5,
+    "metal": 0.3
+  },
+  "layers": [
+    {"name": "frame", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.02813, "shapes": [
+      {"rect": [0.0625, 0.0625, 0.9375, 0.9375], "width": 0.05469, "round": 0.02344}
+    ]}}, "colours": ["#6c7276", "#9aa0a4"], "height": 0.8, "roughness": 0.35, "metal": 1.0},
+    {"name": "dark gasket", "mode": "blend", "pattern": {"shapes": {"shapes": [
+      {"rect": [0.125, 0.125, 0.875, 0.875], "width": 0.02187}
+    ]}}, "colours": ["#101214"], "height": -0.2, "roughness": 0.8},
+    {"name": "diffuser", "mode": "blend", "pattern": {"shapes": {"shapes": [
+      {"rect": [0.14062, 0.14062, 0.85938, 0.85938]}
+    ]}}, "colours": ["#8ad4ec"], "height": 0.3, "roughness": 0.12, "metal": 0.0},
+    {"name": "glow toward the centre", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.46875, "shapes": [
+      {"disc": [0.5, 0.5], "radius": [0.46875, 0.46875]}
+    ]}}, "mask": {"pattern": {"shapes": {"shapes": [
+      {"rect": [0.14062, 0.14062, 0.85938, 0.85938]}
+    ]}}, "from": 0.5, "to": 1.0}, "colours": ["#d8f8ff"], "opacity": 0.7},
+    {"name": "dust on the glass", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"fbm": {"scale": 8, "octaves": 5, "contrast": 1.4}}, "from": 0.6, "to": 0.75, "and": {"pattern": {"shapes": {"shapes": [
+      {"rect": [0.14062, 0.14062, 0.85938, 0.85938]}
+    ]}}, "from": 0.5, "to": 1.0}}, "colours": ["#7a8c90"], "opacity": 0.25, "roughness": 0.5},
+    {"name": "grime round the frame", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.0, "to": -0.15}, "colours": ["#16181a"], "opacity": 0.5, "roughness": 0.85}
+  ],
+  "emission": [
+    {"name": "the frosted diffuser", "mask": {"pattern": {"shapes": {"shapes": [
+      {"rect": [0.14062, 0.14062, 0.85938, 0.85938]}
+    ]}}, "from": 0.0, "to": 1.0}}
+  ]
+}

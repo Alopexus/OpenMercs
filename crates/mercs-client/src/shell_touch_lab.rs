@@ -1,0 +1,1425 @@
+// ---------------------------------------------------------------- MechLab
+
+// **Board 3's MechLab** (lane wr10-touch7; included by `shell_touch.rs`):
+// the owned-Mech list, then the lab in its steps at the page's head,
+// LOADOUT / ARMOUR / ENGINE, with ADD EQUIPMENT as LOADOUT's second step.
+// Fitting is tap, not drag (decision 1): choose the section (the Mech or
+// the grid), ADD EQUIPMENT, FIT a stock row into it (`lab_place`); each
+// slot has its own remove button. A refusal is the row's red second line
+// with FIT dark (decision 2). In the bar OWNED MECHS (DISCARD & RETURN
+// with work pending), COST DETAILS, the readout and ACCEPT. Every press is
+// an `Act` that `screens::touch_page` applies with the desktop page's own
+// `Shell` call (`mechlab_screen.rs`); the Mech is the desktop's model and
+// turn (`mechlab_screen::touch_lane`).
+
+use mercs_shell::shell::{LabCategory, MechLabView};
+
+/// The touch MechLab's step (a context key): 0 LOADOUT, 1 ADD EQUIPMENT,
+/// 2 ARMOUR, 3 ENGINE.
+pub(super) const LAB_STEP: &str = "touch-lab-step";
+
+/// COST DETAILS open (a context key): the work area is the costs' page.
+pub(super) const LAB_COSTS: &str = "touch-lab-costs";
+
+/// The desktop lab's own search words and category filter (its context
+/// keys): one search and one filter, whichever page sets them.
+const LAB_SEARCH: &str = "lab-stock-search";
+const LAB_FILTER: &str = "lab-stock-filter";
+
+/// The last stop the pad brought into a scroll's view (a context key).
+const LAB_SEEN: &str = "touch-lab-seen";
+
+/// The section grid as the board draws it: the Mech's right side in the
+/// left column, its left in the right (Head, Centre torso; Right arm, Left
+/// arm; Right torso, Left torso; Right leg, Left leg). The shell's sections
+/// are 0 Head, 1 Left torso, 2 Centre torso, 3 Right torso, 4 Left arm,
+/// 5 Right arm, 6 Left leg, 7 Right leg.
+const LAB_GRID: [[usize; 2]; 4] = [[0, 2], [5, 4], [3, 1], [7, 6]];
+
+/// The armour rows' steppers (board 3: two to a row beside the section's
+/// name in a column of 444): the kit's 48 buttons about a value of 56,
+/// gaps of 4, 160 in all.
+const ARMOUR_VALUE: f32 = 56.0;
+const ARMOUR_GAP: f32 = 4.0;
+const ARMOUR_STEPPER: f32 = 2.0 * kit::STEPPER_BUTTON + ARMOUR_VALUE + 2.0 * ARMOUR_GAP;
+
+/// The desktop's category order, the chip's cycle (`None` is ALL).
+const LAB_CATEGORIES: [Option<LabCategory>; 5] = [
+    None,
+    Some(LabCategory::Missile),
+    Some(LabCategory::Ballistic),
+    Some(LabCategory::Energy),
+    Some(LabCategory::Equipment),
+];
+
+fn lab_category_word(category: Option<LabCategory>) -> &'static str {
+    match category {
+        None => "ALL",
+        Some(LabCategory::Missile) => "MISSILES",
+        Some(LabCategory::Ballistic) => "BALLISTICS",
+        Some(LabCategory::Energy) => "ENERGY",
+        Some(LabCategory::Equipment) => "EQUIPMENT",
+    }
+}
+
+/// Tons from the engine's hundredths.
+fn tons(hundredths: i32) -> String {
+    let t = f64::from(hundredths) / 100.0;
+    let text = format!("{t:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// **A scroll's height in whole rows** of `pitch` within `room`: no
+/// row's targets are cut by the scroll's edge (each shown target is 48 or
+/// more); the scroll cue's fade says there is more below.
+fn whole_rows(room: f32, pitch: f32) -> f32 {
+    ((room / pitch).floor() * pitch).max(pitch)
+}
+
+/// A section's active slots and the empty ones among them.
+fn slot_counts(section: &mercs_shell::shell::LabSection) -> (usize, usize) {
+    let active = section.criticals.iter().filter(|c| c.active).count();
+    let free = section
+        .criticals
+        .iter()
+        .filter(|c| c.active && c.code == 0)
+        .count();
+    (active, free)
+}
+
+/// **A stop the pad brings into its scroll's view** when it comes to it,
+/// with the next row's worth beside it (the pad's walk finds the next one;
+/// as the Options rows do).
+fn seen_in_scroll(context: &egui::Context, id: egui::Id, rect: egui::Rect) {
+    let key = egui::Id::new(LAB_SEEN);
+    if context.memory(|m| m.has_focus(id))
+        && context.data(|d| d.get_temp::<egui::Id>(key)) != Some(id)
+    {
+        context.data_mut(|d| d.insert_temp(key, id));
+        show_in_scroll(context, rect.expand2(egui::vec2(0.0, 64.0)).y_range());
+    }
+}
+
+/// **A stepper with its pad stop** (`touch.stepper`: "one pad stop"): the
+/// kit's stepper with its right edge at `right` and middle at `cy`, and
+/// over its three parts one stop the pad comes to, where Left and Right
+/// step it (as an Options row's). Answers the step a press or the pad gave.
+#[allow(clippy::too_many_arguments)]
+fn stepper_stop(
+    ui: &mut Ui,
+    id: egui::Id,
+    right: f32,
+    cy: f32,
+    words: &str,
+    ink: theme::Colour,
+    lower: bool,
+    higher: bool,
+    (value, gap): (f32, f32),
+) -> Option<i8> {
+    let [down, _, up] = kit::stepper_rects_sized(right, cy, value, gap);
+    let area = down.union(up);
+    let context = ui.ctx().clone();
+    let enabled = lower || higher;
+    let focused = context.memory(|m| m.has_focus(id));
+    let sense = if !enabled {
+        egui::Sense::hover()
+    } else if focused {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::click()
+    };
+    let stop = ui.interact(area, id, sense);
+    stop.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, words));
+    let mut step = None;
+    if focused && enabled {
+        context.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        let (left, right_key) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowLeft),
+                i.key_pressed(egui::Key::ArrowRight),
+            )
+        });
+        if left && lower {
+            step = Some(-1);
+        } else if right_key && higher {
+            step = Some(1);
+        }
+    }
+    seen_in_scroll(&context, id, area);
+    if let Some(by) = kit::stepper_sized(
+        ui,
+        id.with("buttons"),
+        right,
+        cy,
+        words,
+        kit::colour(ink),
+        [lower, higher, enabled],
+        value,
+        gap,
+    ) {
+        step = Some(by);
+    }
+    step
+}
+
+/// The lab's head: the steps' segments, and at the right the Mech's name
+/// over `line` (red when `alarm`).
+fn lab_head(
+    ui: &mut Ui,
+    frame: &Frame,
+    view: &MechLabView,
+    step: usize,
+    line: &str,
+    alarm: bool,
+) -> Option<usize> {
+    let painter = ui.painter().clone();
+    let mut pressed = None;
+    let mut x = kit::MARGIN;
+    for (i, (label, width)) in [("LOADOUT", 112.0), ("ARMOUR", 112.0), ("ENGINE", 104.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let on = match i {
+            0 => step <= 1,
+            1 => step == 2,
+            _ => step == 3,
+        };
+        if kit::segment(
+            ui,
+            egui::Id::new(("touch-lab-step", label)),
+            frame.rect(x, kit::PAGE_TOP, width, 48.0),
+            label,
+            on,
+        )
+        .clicked()
+        {
+            pressed = Some(if i == 0 { 0 } else { i + 1 });
+        }
+        x += width + kit::GAP;
+    }
+    let right = frame.at(936.0, 0.0).x;
+    let name = view.focus.as_ref().map_or_else(
+        || "No Mech".to_owned(),
+        |m| format!("{} · bay {}", m.display_name, view.selected + 1),
+    );
+    let clip = painter.with_clip_rect(egui::Rect::from_min_max(
+        frame.at(x + 8.0, kit::PAGE_TOP),
+        frame.at(936.0, kit::PAGE_TOP + 48.0),
+    ));
+    line_mid(
+        &clip,
+        right,
+        frame.at(0.0, kit::PAGE_TOP + 13.0).y,
+        &name,
+        kit::size::BUTTON,
+        Face::Condensed,
+        0.0,
+        palette::TEXT_TITLE,
+        true,
+    );
+    line_mid(
+        &clip,
+        right,
+        frame.at(0.0, kit::PAGE_TOP + 35.0).y,
+        line,
+        kit::size::DATA,
+        Face::Mono,
+        0.0,
+        if alarm {
+            palette::MONEY_NEG
+        } else {
+            palette::TEXT_MUTED
+        },
+        true,
+    );
+    pressed
+}
+
+/// **The owned Mechs** (the lab's first stage, as the desktop's chooser):
+/// rows of 56, a tap opens one for refit (`choose_lab_mech`). The pad
+/// starts on the selected Mech.
+fn lab_chooser(ui: &mut Ui, frame: &Frame, view: &MechLabView) -> Option<Act> {
+    let mut act = None;
+    let painter = ui.painter().clone();
+    line_mid(
+        &painter,
+        frame.at(kit::MARGIN, 0.0).x,
+        frame.at(0.0, kit::PAGE_TOP + 24.0).y,
+        "OWNED MECHS",
+        kit::size::PANEL_TITLE,
+        Face::Condensed,
+        0.06,
+        palette::TEXT_TITLE,
+        false,
+    );
+    line_mid(
+        &painter,
+        frame.at(936.0, 0.0).x,
+        frame.at(0.0, kit::PAGE_TOP + 24.0).y,
+        if view.mechs.is_empty() {
+            "Buy a Mech in the hangar to begin."
+        } else {
+            "Select a Mech to refit."
+        },
+        kit::size::BODY,
+        Face::Body,
+        0.0,
+        palette::TEXT_MUTED,
+        true,
+    );
+    let list = frame.rect(
+        kit::MARGIN,
+        160.0,
+        912.0,
+        whole_rows(192.0 + frame.extra(), kit::ROW_TWO),
+    );
+    panel_box(&painter, list, palette::PANEL_GLASS, None);
+    let rows = list.shrink(1.0);
+    let mut start = None;
+    scroll_region(ui, rows, "touch-lab-mechs", |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (index, mech) in view.mechs.iter().enumerate() {
+            let (rect, _) = ui
+                .allocate_exact_size(egui::vec2(rows.width(), kit::ROW_TWO), egui::Sense::hover());
+            let chosen = index == view.selected;
+            let sub = format!(
+                "{} · {} t · {}{}",
+                mech.designation,
+                mech.tonnage,
+                mech.pilot.as_deref().unwrap_or("no pilot"),
+                if mech.damaged { " · DAMAGED" } else { "" }
+            );
+            let id = egui::Id::new(("touch-lab-mech", index));
+            let response = row_two(
+                ui,
+                id,
+                rect,
+                row_title(&mech.display_name, palette::TEXT_TITLE),
+                mono_sub(
+                    &sub,
+                    if mech.damaged {
+                        palette::MONEY_NEG
+                    } else {
+                        palette::TEXT_MUTED
+                    },
+                ),
+                chosen,
+            );
+            seen_in_scroll(ui.ctx(), id, rect);
+            if response.clicked() {
+                act = Some(Act::LabChoose(index));
+            }
+            if chosen || start.is_none() {
+                start = Some(id);
+            }
+        }
+    });
+    if let Some(start) = start {
+        start_here(ui, start);
+    }
+    act
+}
+
+/// **MechLab 1, LOADOUT**: the Mech's lane, the section grid, the chosen
+/// section's slots each with its remove button, ADD EQUIPMENT (ASSIGN ONE
+/// HERE in a refit). Answers the act and the pad's start.
+fn lab_loadout(
+    ui: &mut Ui,
+    frame: &Frame,
+    view: &MechLabView,
+    archive: Option<&Archive>,
+    act: &mut Option<Act>,
+) -> Option<egui::Id> {
+    let extra = frame.extra();
+    let painter = ui.painter().clone();
+    // The Mech: tap a section, drag to turn.
+    let lane = frame.rect(kit::MARGIN, 160.0, 200.0, 192.0 + extra);
+    if let Some(section) = mechlab_screen::touch_lane(ui, archive, view, lane) {
+        *act = Some(Act::LabSection(section));
+    }
+    kit::viewport_ticks(&painter, lane, 16.0, 8.0);
+    // The section grid: 2 x 4 cells of 156 x 48.
+    let mut start = None;
+    for (row, pair) in LAB_GRID.iter().enumerate() {
+        for (column, &index) in pair.iter().enumerate() {
+            let Some(section) = view.sections.get(index) else {
+                continue;
+            };
+            let rect = frame.rect(
+                232.0 + 164.0 * column as f32,
+                160.0 + 48.0 * row as f32,
+                156.0,
+                48.0,
+            );
+            let (active, free) = slot_counts(section);
+            let armour = if (1..=3).contains(&section.index) {
+                format!("{}+{}", section.front, section.rear.max(0))
+            } else {
+                section.front.to_string()
+            };
+            let sub = format!("{}/{active} · {armour}", active - free);
+            let chosen = view.selected_section == index;
+            let id = egui::Id::new(("touch-lab-section", index));
+            if row_two(
+                ui,
+                id,
+                rect,
+                row_title(&section.name.to_uppercase(), palette::TEXT_TITLE),
+                mono_sub(
+                    &sub,
+                    if section.damaged {
+                        palette::MONEY_NEG
+                    } else {
+                        palette::TEXT_MUTED
+                    },
+                ),
+                chosen,
+            )
+            .clicked()
+            {
+                *act = Some(Act::LabSection(index));
+            }
+            if chosen {
+                start = Some(id);
+            }
+        }
+    }
+    // The chosen section: its name and slots, ADD EQUIPMENT.
+    let Some(section) = view.sections.get(view.selected_section) else {
+        return start;
+    };
+    let (active, free) = slot_counts(section);
+    line_mid(
+        &painter,
+        frame.at(560.0, 0.0).x,
+        frame.at(0.0, 172.0).y,
+        &section.name.to_uppercase(),
+        kit::size::PANEL_TITLE,
+        Face::Condensed,
+        0.06,
+        palette::TEXT_TITLE,
+        false,
+    );
+    let (sub, sub_ink) = match view.distribution {
+        Some(refit) => (
+            format!(
+                "{} · {} of {} left",
+                refit.name(),
+                refit.remaining,
+                refit.total
+            ),
+            palette::AMBER_BRIGHT,
+        ),
+        None => (format!("{active} slots · {free} free"), palette::TEXT_MUTED),
+    };
+    let clip = painter.with_clip_rect(frame.rect(560.0, 160.0, 200.0, 48.0));
+    line_mid(
+        &clip,
+        frame.at(560.0, 0.0).x,
+        frame.at(0.0, 196.0).y,
+        &sub,
+        kit::size::LABEL,
+        Face::Mono,
+        0.0,
+        sub_ink,
+        false,
+    );
+    let (label, enabled, commit) = match view.distribution {
+        Some(_) => (
+            "ASSIGN ONE HERE",
+            view.assignment_refusal.is_none(),
+            Act::LabAssignRefit(section.index),
+        ),
+        None => ("ADD EQUIPMENT", true, Act::LabStep(1)),
+    };
+    if kit::button(
+        ui,
+        egui::Id::new("touch-lab-add"),
+        frame.rect(768.0, 160.0, 168.0, 48.0),
+        label,
+        Kind::Glass,
+        enabled,
+    )
+    .clicked()
+    {
+        *act = Some(commit);
+    }
+    // Why a slot's remove is dark (decision 2), by the slots it names.
+    let mut fixed: Vec<(&str, Vec<String>)> = Vec::new();
+    for critical in section.criticals.iter().filter(|c| c.active && c.code != 0) {
+        if let Some(why) = critical.remove_refusal {
+            match fixed.iter_mut().find(|(w, _)| *w == why) {
+                Some((_, names)) => {
+                    if !names.contains(&critical.label) {
+                        names.push(critical.label.clone());
+                    }
+                }
+                None => fixed.push((why, vec![critical.label.clone()])),
+            }
+        }
+    }
+    // The slots: two columns of a slot and its remove button.
+    let slots = frame.rect(
+        560.0,
+        216.0,
+        376.0,
+        whole_rows(136.0 + extra + 8.0, 56.0) - 8.0,
+    );
+    scroll_region(ui, slots, ("touch-lab-slots", section.index), |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        // Why ASSIGN ONE HERE is dark, as text (decision 2).
+        if view.distribution.is_some()
+            && let Some(why) = view.assignment_refusal
+        {
+            para(ui, why, kit::size::BODY, Face::Body, palette::MONEY_NEG);
+        }
+        let shown: Vec<_> = section.criticals.iter().filter(|c| c.active).collect();
+        for pair in shown.chunks(2) {
+            let (row, _) = ui.allocate_exact_size(egui::vec2(368.0, 48.0), egui::Sense::hover());
+            for (column, critical) in pair.iter().enumerate() {
+                let left = row.left() + 188.0 * column as f32;
+                let cell =
+                    egui::Rect::from_min_size(egui::pos2(left, row.top()), egui::vec2(124.0, 48.0));
+                let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+                if critical.code == 0 {
+                    painter.rect_stroke(
+                        cell.shrink(1.0),
+                        0.0,
+                        egui::Stroke::new(1.0, egui::Color32::from_white_alpha(46)),
+                        egui::StrokeKind::Inside,
+                    );
+                    line_mid(
+                        &painter,
+                        cell.left() + 12.0,
+                        cell.center().y,
+                        &format!("{:02} · empty", critical.slot + 1),
+                        kit::size::DATA,
+                        Face::Mono,
+                        0.0,
+                        palette::TEXT_MUTED,
+                        false,
+                    );
+                    continue;
+                }
+                painter.rect_filled(cell, 0.0, egui::Color32::from_black_alpha(140));
+                painter.rect_filled(
+                    egui::Rect::from_min_size(cell.min, egui::vec2(4.0, 48.0)),
+                    0.0,
+                    kit::colour(stock_tint(critical.category)),
+                );
+                line_mid(
+                    &painter,
+                    cell.left() + 12.0,
+                    cell.top() + 15.0,
+                    &critical.label,
+                    kit::size::BUTTON,
+                    Face::Condensed,
+                    0.0,
+                    palette::TEXT_TITLE,
+                    false,
+                );
+                // The slot's number; why one cannot come out is under the
+                // slots, as a cell's line cannot hold it.
+                let (words, ink) = (
+                    format!("slot {:02}", critical.slot + 1),
+                    palette::TEXT_MUTED,
+                );
+                line_mid(
+                    &painter,
+                    cell.left() + 12.0,
+                    cell.top() + 34.0,
+                    &words,
+                    kit::size::LABEL,
+                    Face::Mono,
+                    0.0,
+                    ink,
+                    false,
+                );
+                if critical.changed {
+                    painter.circle_filled(
+                        cell.right_top() + egui::vec2(-6.0, 6.0),
+                        2.5,
+                        kit::colour(palette::AMBER_BRIGHT),
+                    );
+                }
+                let id = egui::Id::new(("touch-lab-remove", section.index, critical.slot));
+                let remove = egui::Rect::from_min_size(
+                    egui::pos2(cell.right() + 8.0, row.top()),
+                    egui::vec2(48.0, 48.0),
+                );
+                if kit::button(
+                    ui,
+                    id,
+                    remove,
+                    "-",
+                    Kind::Glass,
+                    critical.remove_refusal.is_none(),
+                )
+                .clicked()
+                {
+                    *act = Some(Act::LabRemove(section.index, critical.slot));
+                }
+                seen_in_scroll(ui.ctx(), id, remove);
+            }
+        }
+        for (why, names) in &fixed {
+            para(
+                ui,
+                &format!("{}: {why}", names.join(", ")),
+                kit::size::LABEL,
+                Face::Body,
+                palette::MONEY_NEG,
+            );
+        }
+    });
+    start
+}
+
+/// **MechLab 2, ADD EQUIPMENT**: TO THE SLOTS, SEARCH, the CATEGORY chip,
+/// what is fitted into; the stock at full width, each row with FIT, a row
+/// that cannot fit saying why in red with FIT dark; the refit kits for sale
+/// after it, each with BUY. Answers the pad's start.
+fn lab_stock(
+    ui: &mut Ui,
+    frame: &Frame,
+    view: &MechLabView,
+    act: &mut Option<Act>,
+) -> Option<egui::Id> {
+    let context = ui.ctx().clone();
+    let painter = ui.painter().clone();
+    let back = egui::Id::new("touch-lab-back");
+    if kit::button(
+        ui,
+        back,
+        frame.rect(kit::MARGIN, kit::PAGE_TOP, 168.0, 48.0),
+        "TO THE SLOTS",
+        Kind::Glass,
+        true,
+    )
+    .clicked()
+    {
+        *act = Some(Act::LabStep(0));
+    }
+    // SEARCH, as the Store's: the desktop lab's own words.
+    let field = frame.rect(200.0, kit::PAGE_TOP, 320.0, 48.0);
+    let under = ui.painter().add(egui::Shape::Noop);
+    let mut search = context
+        .data(|d| d.get_temp::<String>(egui::Id::new(LAB_SEARCH)))
+        .unwrap_or_default();
+    let response = ui.put(
+        field,
+        egui::TextEdit::singleline(&mut search)
+            .id(egui::Id::new("touch-lab-search"))
+            .frame(false)
+            .margin(egui::Margin {
+                left: 12,
+                right: 12,
+                top: 16,
+                bottom: 2,
+            })
+            .min_size(field.size())
+            .font(egui::FontId::new(
+                kit::sizes().size(16.0, Face::Body),
+                egui::FontFamily::Name("body-400".into()),
+            ))
+            .text_color(kit::colour(palette::TEXT))
+            .hint_text(RichText::new("Search equipment…").color(kit::colour(palette::TEXT_MUTED)))
+            .desired_width(field.width())
+            .vertical_align(Align::Center),
+    );
+    let response = ui::follow_focus(response);
+    crate::osk::offer(&context, &response, "Search equipment", &search, false);
+    if response.changed() {
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_SEARCH), search.clone()));
+    }
+    let open = response.has_focus() || response.is_pointer_button_down_on();
+    ui.painter().set(
+        under,
+        egui::Shape::rect_filled(field, 0.0, kit::colour(palette::FIELD_BLACK)),
+    );
+    painter.rect_stroke(
+        field,
+        0.0,
+        egui::Stroke::new(
+            1.0,
+            kit::colour(if open {
+                palette::AMBER
+            } else {
+                palette::STROKE_CONTROL
+            }),
+        ),
+        egui::StrokeKind::Inside,
+    );
+    line(
+        &painter,
+        field.min + egui::vec2(12.0, 4.0),
+        "SEARCH",
+        kit::size::LABEL,
+        Face::CondensedLight,
+        0.12,
+        palette::AMBER_DIM,
+        None,
+    );
+    // CATEGORY: one chip cycling the desktop's filters (decision 4).
+    let filter = context
+        .data(|d| d.get_temp::<Option<LabCategory>>(egui::Id::new(LAB_FILTER)))
+        .flatten();
+    if kit::chip(
+        ui,
+        egui::Id::new("touch-lab-category"),
+        frame.rect(528.0, kit::PAGE_TOP, 160.0, 48.0),
+        &format!("CATEGORY: {}", lab_category_word(filter)),
+        filter.is_some(),
+        filter.map(|c| kit::colour(stock_tint(c))),
+    )
+    .clicked()
+    {
+        let at = LAB_CATEGORIES
+            .iter()
+            .position(|c| *c == filter)
+            .unwrap_or(0);
+        let next = LAB_CATEGORIES[(at + 1) % LAB_CATEGORIES.len()];
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_FILTER), next));
+    }
+    // What is being fitted into, in the 240 right of the chip (SEARCH is
+    // 320, not the board's 352): the title over the figures, the two
+    // centred on the head's 48 and kept above the list (y 156) however
+    // large the size lever draws them.
+    if let Some(section) = view.sections.get(view.selected_section) {
+        let (_, free) = slot_counts(section);
+        let right = frame.at(936.0, 0.0).x;
+        let title = kit::text(
+            &painter,
+            &format!("FIT INTO {}", section.name.to_uppercase()),
+            kit::size::BUTTON,
+            Face::Condensed,
+            0.0,
+            None,
+        );
+        let figures = kit::text(
+            &painter,
+            &format!(
+                "{free} free slot{} · {} t to spare",
+                if free == 1 { "" } else { "s" },
+                tons(view.remaining)
+            ),
+            kit::size::LABEL,
+            Face::Mono,
+            0.0,
+            Some(240.0),
+        );
+        let height = title.size().y + figures.size().y;
+        let top = (kit::PAGE_TOP + (48.0 - height) * 0.5)
+            .min(156.0 - height)
+            .max(kit::PAGE_TOP - 4.0);
+        let top = frame.at(0.0, top).y;
+        let below = top + title.size().y;
+        painter.galley(
+            egui::pos2(right - title.size().x, top),
+            title,
+            kit::colour(palette::AMBER),
+        );
+        painter.galley(
+            egui::pos2(right - figures.size().x, below),
+            figures,
+            kit::colour(if view.remaining < 0 {
+                palette::MONEY_NEG
+            } else {
+                palette::TEXT_MUTED
+            }),
+        );
+    }
+    // The stock at full width, each row with FIT beside it.
+    let list = frame.rect(
+        kit::MARGIN,
+        160.0,
+        912.0,
+        whole_rows(192.0 + frame.extra(), kit::ROW_TWO),
+    );
+    let mut first = None;
+    let words = search.to_lowercase();
+    scroll_region(ui, list, "touch-lab-stock", |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let shown: Vec<_> = view
+            .inventory
+            .iter()
+            .filter(|item| {
+                (filter.is_none() || filter == Some(item.category))
+                    && item.label.to_lowercase().contains(&words)
+            })
+            .collect();
+        if view.inventory.is_empty() {
+            para(
+                ui,
+                "No loose equipment. Removed items appear here.",
+                kit::size::BODY,
+                Face::Body,
+                palette::TEXT_MUTED,
+            );
+        } else if shown.is_empty() {
+            para(
+                ui,
+                "No equipment matches the search and category.",
+                kit::size::BODY,
+                Face::Body,
+                palette::TEXT_MUTED,
+            );
+        }
+        for item in shown {
+            let (row, _) =
+                ui.allocate_exact_size(egui::vec2(904.0, kit::ROW_TWO), egui::Sense::hover());
+            let body = egui::Rect::from_min_size(row.min, egui::vec2(808.0, kit::ROW_TWO));
+            let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
+            painter.rect_filled(body, 0.0, egui::Color32::from_black_alpha(199));
+            painter.rect_filled(
+                egui::Rect::from_min_size(body.min, egui::vec2(body.width(), 1.0)),
+                0.0,
+                egui::Color32::from_white_alpha(31),
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(body.min, egui::vec2(4.0, body.height())),
+                0.0,
+                kit::colour(stock_tint(item.category)),
+            );
+            let refused = item.place_refusal;
+            line_mid(
+                &painter,
+                body.left() + 20.0,
+                body.top() + 18.0,
+                &item.label,
+                kit::size::BUTTON,
+                Face::Condensed,
+                0.0,
+                if refused.is_some() {
+                    palette::TEXT_MUTED
+                } else {
+                    palette::TEXT_TITLE
+                },
+                false,
+            );
+            // The second line: the item's figures, or why it does not fit
+            // (decision 2: the drop's hover, as text).
+            let (second, ink) = match refused {
+                Some(why) => (why.to_owned(), palette::MONEY_NEG),
+                None if !item.detail.is_empty() => (item.detail.clone(), palette::TEXT_MUTED),
+                None => (
+                    format!(
+                        "{} slot{}",
+                        item.slots,
+                        if item.slots == 1 { "" } else { "s" }
+                    ),
+                    palette::TEXT_MUTED,
+                ),
+            };
+            line_mid(
+                &painter,
+                body.left() + 20.0,
+                body.top() + 39.0,
+                &second,
+                kit::size::DATA,
+                Face::Mono,
+                0.0,
+                ink,
+                false,
+            );
+            let id = egui::Id::new(("touch-lab-fit", item.index));
+            let fit = egui::Rect::from_min_size(
+                egui::pos2(body.right() + 8.0, row.top()),
+                egui::vec2(88.0, kit::ROW_TWO),
+            );
+            if kit::button(ui, id, fit, "FIT", Kind::Glass, refused.is_none()).clicked() {
+                *act = Some(Act::LabPlace(item.index, view.selected_section));
+            }
+            seen_in_scroll(ui.ctx(), id, fit);
+            if refused.is_none() && first.is_none() {
+                first = Some(id);
+            }
+        }
+        // The refit kits for sale, each with BUY (the desktop's list).
+        if !view.refit_offers.is_empty() {
+            ui.add_space(8.0);
+            list_head(ui, "Refit kits for sale");
+            para(
+                ui,
+                if view.pending {
+                    "Accept or discard the work before buying kits."
+                } else {
+                    "Kit purchase now; fitting charge on accept."
+                },
+                kit::size::LABEL,
+                Face::Body,
+                palette::TEXT_MUTED,
+            );
+            ui.add_space(4.0);
+            for kit_offer in &view.refit_offers {
+                let (row, _) =
+                    ui.allocate_exact_size(egui::vec2(904.0, kit::ROW_TWO), egui::Sense::hover());
+                let body = egui::Rect::from_min_size(row.min, egui::vec2(808.0, kit::ROW_TWO));
+                let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
+                painter.rect_filled(body, 0.0, egui::Color32::from_black_alpha(199));
+                line_mid(
+                    &painter,
+                    body.left() + 20.0,
+                    body.top() + 18.0,
+                    kit_offer.label,
+                    kit::size::BUTTON,
+                    Face::Condensed,
+                    0.0,
+                    palette::TEXT_TITLE,
+                    false,
+                );
+                let (second, ink) = match kit_offer.refusal {
+                    Some(why) => (
+                        format!("{} · {why}", figure(kit_offer.price)),
+                        palette::MONEY_NEG,
+                    ),
+                    None => (figure(kit_offer.price), palette::TEXT_MUTED),
+                };
+                line_mid(
+                    &painter,
+                    body.left() + 20.0,
+                    body.top() + 39.0,
+                    &second,
+                    kit::size::DATA,
+                    Face::Mono,
+                    0.0,
+                    ink,
+                    false,
+                );
+                let id = egui::Id::new(("touch-lab-kit", kit_offer.index));
+                let buy = egui::Rect::from_min_size(
+                    egui::pos2(body.right() + 8.0, row.top()),
+                    egui::vec2(88.0, kit::ROW_TWO),
+                );
+                if kit::button(ui, id, buy, "BUY", Kind::Glass, kit_offer.refusal.is_none())
+                    .clicked()
+                {
+                    *act = Some(Act::LabBuyKit(kit_offer.index));
+                }
+                seen_in_scroll(ui.ctx(), id, buy);
+            }
+        }
+    });
+    Some(first.unwrap_or(back))
+}
+
+/// **MechLab 3, ARMOUR**: a row a section in two columns, FRONT (and REAR
+/// on the torsos) as 48 steppers, rows of 56. Answers the pad's start.
+fn lab_armour(
+    ui: &mut Ui,
+    frame: &Frame,
+    view: &MechLabView,
+    act: &mut Option<Act>,
+) -> Option<egui::Id> {
+    let area = frame.rect(
+        kit::MARGIN,
+        160.0,
+        912.0,
+        whole_rows(192.0 + frame.extra(), kit::ROW_TWO),
+    );
+    let mut start = None;
+    scroll_region(ui, area, "touch-lab-armour", |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for pair in LAB_GRID {
+            let (row, _) =
+                ui.allocate_exact_size(egui::vec2(904.0, kit::ROW_TWO), egui::Sense::hover());
+            for (column, index) in pair.into_iter().enumerate() {
+                let Some(section) = view.sections.get(index) else {
+                    continue;
+                };
+                let left = row.left() + 460.0 * column as f32;
+                let cell = egui::Rect::from_min_size(
+                    egui::pos2(left, row.top()),
+                    egui::vec2(444.0, kit::ROW_TWO),
+                );
+                let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+                painter.rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(cell.left(), cell.bottom() - 1.0),
+                        egui::vec2(cell.width(), 1.0),
+                    ),
+                    0.0,
+                    egui::Color32::from_white_alpha(31),
+                );
+                line_mid(
+                    &painter,
+                    cell.left(),
+                    cell.center().y - 8.0,
+                    &section.name.to_uppercase(),
+                    kit::size::CHIP,
+                    Face::Condensed,
+                    0.04,
+                    palette::TEXT_TITLE,
+                    false,
+                );
+                // The section's most.
+                line_mid(
+                    &painter,
+                    cell.left(),
+                    cell.center().y + 10.0,
+                    &format!("of {}", section.armour_max),
+                    kit::size::LABEL,
+                    Face::Mono,
+                    0.0,
+                    palette::TEXT_MUTED,
+                    false,
+                );
+                let cy = cell.center().y;
+                let rear = (1..=3).contains(&section.index);
+                let mut sides = vec![(false, section.front, 0usize)];
+                if rear {
+                    sides.push((true, section.rear.max(0), 2));
+                }
+                // The name's column (108), FRONT, and REAR at the cell's
+                // right; FRONT in one place on every row.
+                for (is_rear, value, base) in sides {
+                    let right = if is_rear {
+                        cell.right()
+                    } else {
+                        cell.left() + 108.0 + ARMOUR_STEPPER
+                    };
+                    let id = egui::Id::new(("touch-lab-armour", section.index, is_rear));
+                    let words = format!("{} {value}", if is_rear { "R" } else { "F" });
+                    if let Some(by) = stepper_stop(
+                        ui,
+                        id,
+                        right,
+                        cy,
+                        &words,
+                        palette::AMBER,
+                        section.armour_refusals[base].is_none(),
+                        section.armour_refusals[base + 1].is_none(),
+                        (ARMOUR_VALUE, ARMOUR_GAP),
+                    ) {
+                        *act = Some(Act::LabArmour(section.index, is_rear, i32::from(by)));
+                    }
+                    if start.is_none() && index == 0 && !is_rear {
+                        start = Some(id);
+                    }
+                }
+            }
+        }
+        // Why a step is refused, as text (decision 2), under the rows.
+        let mut said = Vec::new();
+        for section in &view.sections {
+            for why in section.armour_refusals.iter().flatten() {
+                if !said.contains(why) {
+                    said.push(why);
+                }
+            }
+        }
+        if !said.is_empty() {
+            ui.add_space(6.0);
+            for why in said {
+                para(ui, why, kit::size::LABEL, Face::Body, palette::TEXT_MUTED);
+            }
+        }
+    });
+    start
+}
+
+/// **The lab's ENGINE** (decision 8: rows of steppers in the same frame):
+/// WALK, the engine's type, ARMOUR SPACE; the heat sinks' kind as a word.
+/// Answers the pad's start.
+fn lab_engine(
+    ui: &mut Ui,
+    frame: &Frame,
+    view: &MechLabView,
+    act: &mut Option<Act>,
+) -> Option<egui::Id> {
+    let painter = ui.painter().clone();
+    let right = frame.at(936.0, 0.0).x;
+    let mut start = None;
+    let rows: [(&str, String, Option<&str>); 3] = [
+        (
+            "WALK",
+            format!("engine {}", view.engine_rating),
+            view.movement_refusals.iter().flatten().next().copied(),
+        ),
+        (
+            "ENGINE",
+            if view.alternate_engine {
+                "XL engine fitted".to_owned()
+            } else {
+                "standard engine fitted".to_owned()
+            },
+            view.engine_refusal,
+        ),
+        (
+            "ARMOUR SPACE",
+            format!(
+                "{} / {} points allocated · {}",
+                view.armour_points,
+                view.armour_points_allowed,
+                if view.double_heat_sinks {
+                    "DOUBLE SINKS"
+                } else {
+                    "SINGLE SINKS"
+                }
+            ),
+            view.allowance_refusals.iter().flatten().next().copied(),
+        ),
+    ];
+    for (i, (label, sub, why)) in rows.into_iter().enumerate() {
+        let row = frame.rect(kit::MARGIN, 160.0 + 64.0 * i as f32, 912.0, kit::ROW_TWO);
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(row.left(), row.bottom() - 1.0),
+                egui::vec2(row.width(), 1.0),
+            ),
+            0.0,
+            egui::Color32::from_white_alpha(31),
+        );
+        line_mid(
+            &painter,
+            row.left(),
+            row.center().y - 9.0,
+            label,
+            kit::size::BUTTON,
+            Face::Condensed,
+            0.04,
+            palette::TEXT_TITLE,
+            false,
+        );
+        // The row's figures, or why a step is refused (decision 2).
+        let clip = painter.with_clip_rect(egui::Rect::from_min_max(
+            row.min,
+            egui::pos2(right - kit::STEPPER_WIDTH - 16.0, row.bottom()),
+        ));
+        line_mid(
+            &clip,
+            row.left(),
+            row.center().y + 11.0,
+            why.unwrap_or(&sub),
+            kit::size::DATA,
+            Face::Mono,
+            0.0,
+            if why.is_some() {
+                palette::MONEY_NEG
+            } else {
+                palette::TEXT_MUTED
+            },
+            false,
+        );
+        let cy = row.center().y;
+        let id = egui::Id::new(("touch-lab-engine", i));
+        match i {
+            0 => {
+                if let Some(by) = stepper_stop(
+                    ui,
+                    id,
+                    right,
+                    cy,
+                    &view.movement.to_string(),
+                    palette::AMBER,
+                    view.movement_refusals[0].is_none(),
+                    view.movement_refusals[1].is_none(),
+                    (kit::STEPPER_VALUE, kit::GAP),
+                ) {
+                    *act = Some(Act::LabMovement(view.movement + i32::from(by)));
+                }
+            }
+            1 => {
+                if kit::button(
+                    ui,
+                    id,
+                    egui::Rect::from_min_size(
+                        egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
+                        egui::vec2(kit::STEPPER_WIDTH, 48.0),
+                    ),
+                    if view.alternate_engine {
+                        "FIT STANDARD"
+                    } else {
+                        "FIT XL"
+                    },
+                    Kind::Glass,
+                    view.engine_refusal.is_none(),
+                )
+                .clicked()
+                {
+                    *act = Some(Act::LabEngine(!view.alternate_engine));
+                }
+            }
+            _ => {
+                if let Some(by) = stepper_stop(
+                    ui,
+                    id,
+                    right,
+                    cy,
+                    &format!("{:.1} t", f64::from(view.armour_allowance) / 100.0),
+                    palette::AMBER,
+                    view.allowance_refusals[0].is_none(),
+                    view.allowance_refusals[1].is_none(),
+                    (kit::STEPPER_VALUE, kit::GAP),
+                ) {
+                    *act = Some(Act::LabAllowance(i32::from(by)));
+                }
+            }
+        }
+        if start.is_none() {
+            start = Some(id);
+        }
+    }
+    start
+}
+
+/// **COST DETAILS** (decision 8: a page of its own, here the work area):
+/// the fitting's cost note, the mass breakdown and the armour's points.
+fn lab_costs(ui: &mut Ui, frame: &Frame, view: &MechLabView) {
+    let area = frame.rect(kit::MARGIN, 160.0, 912.0, 192.0 + frame.extra());
+    reading_pane(ui, area, egui::vec2(16.0, 12.0), "touch-lab-costs", |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        list_head(ui, "Fitting costs");
+        para(
+            ui,
+            view.cost_note,
+            kit::size::BODY,
+            Face::Body,
+            palette::TEXT_BODY,
+        );
+        list_head(
+            ui,
+            &format!(
+                "Mass budget · {} of {} t",
+                tons(view.consumed),
+                tons(view.capacity)
+            ),
+        );
+        for (name, mass) in &view.tonnage_terms {
+            fact(
+                ui,
+                &name.to_uppercase(),
+                &format!("{} t", tons(*mass)),
+                palette::TEXT,
+            );
+        }
+        list_head(ui, "Armour");
+        fact(
+            ui,
+            "POINTS ALLOCATED",
+            &format!("{} / {}", view.armour_points, view.armour_points_allowed),
+            palette::TEXT,
+        );
+    });
+}
+
+/// **The MechLab** (board 3): see the section's head. `coop` is the
+/// player's allowance left in a co-op lab (`Some(None)` unlimited); `None`
+/// outside one. The pad starts on the chosen section (LOADOUT), the first
+/// FIT that can (ADD EQUIPMENT), HEAD's front stepper (ARMOUR), WALK
+/// (ENGINE); the Mech's lane is no stop.
+pub(super) fn mechlab(
+    context: &egui::Context,
+    view: &MechLabView,
+    archive: Option<&Archive>,
+    coop: Option<Option<i32>>,
+    notice: &Option<String>,
+) -> Option<Act> {
+    let mut act = None;
+    page(context, |ui, frame| {
+        let painter = ui.painter().clone();
+        if view.choosing {
+            act = lab_chooser(ui, frame, view);
+            kit::bottom_bar(ui, *frame, None);
+            notice_at(ui.ctx(), frame, notice, false);
+            return;
+        }
+        let mut step = ui
+            .ctx()
+            .data(|d| d.get_temp::<usize>(egui::Id::new(LAB_STEP)))
+            .unwrap_or(0);
+        // ADD EQUIPMENT only outside a refit, as the desktop's FIT list.
+        if step == 1 && view.distribution.is_some() {
+            step = 0;
+        }
+        let costs = ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(egui::Id::new(LAB_COSTS)))
+            .unwrap_or(false);
+        let free: usize = view.sections.iter().map(|s| slot_counts(s).1).sum();
+        let (line, alarm) = match (view.edit_refusal.or(view.accept_refusal), step) {
+            (Some(why), _) => (why.to_owned(), true),
+            (None, 2) => (
+                format!(
+                    "armour {} of {} points · {} t",
+                    view.armour_points,
+                    view.armour_points_allowed,
+                    tons(view.armour_allowance)
+                ),
+                false,
+            ),
+            (None, _) => (
+                format!(
+                    "{} of {} t · {free} slots free",
+                    tons(view.consumed),
+                    tons(view.capacity)
+                ),
+                view.remaining < 0,
+            ),
+        };
+        let mut start = None;
+        if step != 1 || costs {
+            if let Some(next) =
+                lab_head(ui, frame, view, if costs { 9 } else { step }, &line, alarm)
+            {
+                act = Some(Act::LabStep(next));
+            }
+        }
+        if costs {
+            lab_costs(ui, frame, view);
+        } else {
+            let got = match step {
+                1 => lab_stock(ui, frame, view, &mut act),
+                2 => lab_armour(ui, frame, view, &mut act),
+                3 => lab_engine(ui, frame, view, &mut act),
+                _ => lab_loadout(ui, frame, view, archive, &mut act),
+            };
+            start = got;
+        }
+        // The bar: OWNED MECHS (DISCARD & RETURN with work pending, BACK TO
+        // LOBBY in a co-op lab), COST DETAILS, the readout, ACCEPT.
+        let bar = kit::bottom_bar(ui, *frame, None);
+        let (left, left_act) = match coop {
+            Some(_) => ("BACK TO LOBBY", Act::LabLeaveCoop),
+            None if view.pending => ("DISCARD & RETURN", Act::LabDiscard),
+            None => ("OWNED MECHS", Act::LabOwnedMechs),
+        };
+        if kit::button(
+            ui,
+            egui::Id::new("touch-lab-owned"),
+            bar.button(kit::MARGIN, 176.0),
+            left,
+            Kind::Glass,
+            true,
+        )
+        .clicked()
+        {
+            act = Some(left_act);
+        }
+        let cost_id = egui::Id::new("touch-lab-cost");
+        if kit::button(
+            ui,
+            cost_id,
+            bar.button(208.0, 160.0),
+            if costs { "CLOSE COSTS" } else { "COST DETAILS" },
+            Kind::Glass,
+            true,
+        )
+        .clicked()
+        {
+            act = Some(Act::LabCosts(!costs));
+        }
+        if costs {
+            start = Some(cost_id);
+        }
+        let work_ink = kit::colour(if view.charge > 0 {
+            palette::MONEY_NEG
+        } else {
+            palette::TEXT
+        });
+        let after_ink = |after: i32| {
+            kit::colour(if after < 0 {
+                palette::MONEY_NEG
+            } else {
+                palette::TEXT
+            })
+        };
+        let columns = match coop {
+            Some(left) => [
+                (
+                    "ALLOWANCE",
+                    left.map_or_else(|| "unlimited".to_owned(), figure),
+                    kit::colour(palette::TEXT),
+                ),
+                ("WORK", figure(-view.charge), work_ink),
+                (
+                    "AFTER",
+                    left.map_or_else(|| "unlimited".to_owned(), |l| figure(l - view.charge)),
+                    after_ink(left.map_or(0, |l| l - view.charge)),
+                ),
+            ],
+            None if view.shows_balance => [
+                ("FUNDS", figure(view.balance), kit::colour(palette::TEXT)),
+                ("WORK", figure(-view.charge), work_ink),
+                (
+                    "AFTER",
+                    figure(view.balance_after),
+                    after_ink(view.balance_after),
+                ),
+            ],
+            // Mercenary mode charges nothing: the mass budget instead.
+            None => [
+                (
+                    "MASS",
+                    format!("{} t", tons(view.consumed)),
+                    kit::colour(if view.remaining < 0 {
+                        palette::MONEY_NEG
+                    } else {
+                        palette::TEXT
+                    }),
+                ),
+                (
+                    "CAPACITY",
+                    format!("{} t", tons(view.capacity)),
+                    kit::colour(palette::TEXT),
+                ),
+                (
+                    "SPARE",
+                    format!("{} t", tons(view.remaining)),
+                    after_ink(view.remaining),
+                ),
+            ],
+        };
+        kit::readout(
+            &painter,
+            frame.bottom_rect(416.0, kit::BAR_BUTTON_TOP, 328.0, 48.0),
+            &columns,
+        );
+        if kit::button(
+            ui,
+            egui::Id::new("touch-lab-accept"),
+            bar.primary(176.0),
+            if coop.is_some() { "SEND" } else { "ACCEPT" },
+            Kind::Primary,
+            view.accept_refusal.is_none() && view.focus.is_some(),
+        )
+        .clicked()
+        {
+            act = Some(Act::LabAccept);
+        }
+        if let Some(start) = start {
+            start_here(ui, start);
+        }
+        // Why ACCEPT is dark is the head's line, in red (the name row's
+        // centre is the shell's notice's).
+        notice_at(ui.ctx(), frame, notice, false);
+    });
+    act
+}
+
+/// The touch MechLab's page-local acts (a step, COST DETAILS), applied
+/// here; answers whether `act` was one.
+pub(super) fn lab_local(context: &egui::Context, act: Act) -> bool {
+    match act {
+        Act::LabStep(step) => {
+            context.data_mut(|d| {
+                d.insert_temp(egui::Id::new(LAB_STEP), step);
+                d.insert_temp(egui::Id::new(LAB_COSTS), false);
+            });
+            true
+        }
+        Act::LabCosts(open) => {
+            context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_COSTS), open));
+            true
+        }
+        _ => false,
+    }
+}

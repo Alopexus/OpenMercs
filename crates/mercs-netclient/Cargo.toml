@@ -1,0 +1,17 @@
+[package]
+name = "mercs-netclient"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# A net game's client side that is not presentation (ADR 0112, *Prediction
+# and reconciliation*): the prediction of a pilot's own Mech with the
+# simulation's own step, against the map's static world, reconciled with
+# the server's exact movement state (`mercs_net::motion`). Path
+# dependencies only; nothing async, no window, sound or GPU.
+[dependencies]
+mercs-app = { path = "../mercs-app" }
+mercs-net = { path = "../mercs-net" }
+mercs-session = { path = "../mercs-session" }
+mercs-sim = { path = "../mercs-sim" }

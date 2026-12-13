@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "rog1",
+  "scenes": [
+    "rog1scn1"
+  ],
+  "key": "84d4cd88f8095bb506fc66dcaf9aa5942d7392c9582b4604480a3ca29cf77f54",
+  "material": "ring: mountain horizon panorama (east); cloud: grey cloud wisps; sun: white star-flare sun",
+  "seed": 50764
+}

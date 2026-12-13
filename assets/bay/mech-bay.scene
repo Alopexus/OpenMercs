@@ -1,0 +1,349 @@
+# The Mech bay.
+#
+# This file is the whole of the shell's scenery. It is read at load, so every
+# number here can be changed and seen without a rebuild: point MERCS_BAY_SCENE
+# at a copy and run `--selftest-bay` to look at it.
+#
+# Lengths are the archive's own world units, the ones a chassis is modelled in.
+# A Timber Wolf is about 885 across and 1,156 tall, which is the scale every
+# number below was chosen against. The hall runs along X, its floor is at zero,
+# and it opens towards +Z, which is where the camera stands.
+#
+# The images are named by their CEL symbols and resolved from the player's own
+# MW2.PRJ; no archive bytes live in this repository. `--selftest-surfaces SL`
+# and `--selftest-surfaces PLATE` write contact sheets of the families below.
+
+# **Close enough that a Mech is the subject.** The first framing stood seven
+# thousand units back and a Timber Wolf — 1,156 units tall — was a quarter of
+# the frame with a hall around it. This is three and a half thousand back, at
+# about a person's height on the aisle, looking at a Mech's chest.
+camera about 0 -2600 eye 1240 look 980 back 3150 lens 54
+
+# **The practicals light this hall and the sun barely does.** A hall is
+# indoors: the directional term has no business running to full on every
+# surface square to it, and a floor already at nine tenths clips every pool
+# laid on it. `sunlight` is what turns it down — see the field it reaches,
+# `Lighting::directional`, which is one for every mission and only ever moves
+# here. What is left of the sun is shape: it still tells a wall from a floor.
+ambient 0.15
+sun -0.30 -0.86 -0.41
+sunlight 0.26
+
+
+# --- the surfaces ----------------------------------------------------------
+#
+# Tiles are chosen against the thing they are on rather than uniformly: a wall
+# seen from ten thousand units wants a coarse grain, a catwalk underfoot a fine
+# one. A 64-texel image over 900 units is about fourteen units a texel.
+
+# **Dark, grimy metal: the hall's own walls.** Greebled hull panelling was
+# tried here and the hall came out the colour of a bathroom. A wall is the
+# largest surface in the frame and the thing a Mech has to stand out against,
+# so it is the one place where a plain mottled sheet beats a handsome motif:
+# a motif with a strong centre repeats visibly at any tile a wall this wide can
+# take, and a pale one leaves nothing for the practicals to be brighter than.
+image wall     SSMETSUR  tile 1600
+# Ribbed metal, for the band along the bottom of every wall.
+image skirt    SLHORIC   tile 620
+# Mottled plate: the deck.
+image deck     SLPLAINC  tile 1100
+# Dark grimy metal: the roof, which should read as depth rather than surface.
+image roof     SSMETSUR  tile 1100
+# Woven grating: catwalks and the stall pads.
+image grate    SSMESH    tile 200
+# Greebled hull panelling at the scale its motif was drawn for: the towers,
+# the crane, anything narrow enough that one tile crosses it.
+image frame    SLMETSPC  tile 620
+# The same family at its darkest, for structure that should sit back.
+image truss    PLATEH3   tile 330
+# The stalls' back walls, and the same argument as the hall's: this is what a
+# Mech is seen against.
+image brace    SSMETSUC  tile 1150
+# Louvred vents: the machinery along the back.
+image vent     SSVENTC   tile 460
+# **The one image in the bay that is doing the work of a light.** A pale panel
+# in a dark frame, which reads as emissive because nothing else in the hall is
+# anywhere near it. Every practical below is a face wearing this with a point
+# light hanging under it.
+image lamp     SLIGHT    tile 1800
+# Asphalt with a painted line down one edge: the floor markings.
+image marking  ASPHALTS  tile 900
+
+
+# --- the hall --------------------------------------------------------------
+#
+# Three boxes over the same extent, each drawing a different set of its sides,
+# so the walls, the roof and the deck can wear different surfaces and be split
+# differently. `inward` turns a box into a room: the back-face test then keeps
+# the sides behind the subject and drops the ones between it and the camera.
+
+box hall.walls
+  at 0 0 -1000
+  size 27000 3600 13000
+  split 30 7 15
+  surface wall
+  faces inward only left right front back
+
+box hall.roof
+  at 0 0 -1000
+  size 27000 3600 13000
+  split 26 1 13
+  surface roof
+  faces inward only top
+
+box hall.deck
+  at 0 -260 -1000
+  size 27000 260 13000
+  split 34 1 17
+  surface deck
+  faces only top
+
+# A ribbed band around the bottom of every wall, set twenty units inside them
+# so the two surfaces are not coplanar and do not fight for the depth buffer.
+box hall.skirt
+  at 0 0 -1000
+  size 26960 820 12960
+  split 30 2 15
+  surface skirt
+  faces inward only left right front back
+
+# A painted line down the length of the hall, in front of the stalls: the
+# marking that says where a Mech's feet stop. Lifted clear of the deck rather
+# than laid in it, for the same reason the skirt is inset.
+box hall.line.near
+  at 0 -6 -100
+  size 25000 8 150
+  surface marking
+  faces only top
+
+box hall.line.far
+  at 0 -6 -4400
+  size 25000 8 150
+  surface marking
+  faces only top
+
+
+# --- overhead --------------------------------------------------------------
+#
+# Two crane rails the length of the hall with a bridge across them, and the
+# strip lighting between. This is the part that says the roof is a long way up.
+
+box crane.rail.near
+  at 0 3060 -1200
+  size 26000 240 320
+  split 30 1 1
+  surface truss
+
+box crane.rail.far
+  at 0 3060 -3600
+  size 26000 240 320
+  split 30 1 1
+  surface truss
+
+box crane.bridge
+  at -3400 2880 -2400
+  size 760 240 3000
+  split 1 1 4
+  surface frame
+
+box crane.hoist
+  at -3400 2160 -2400
+  size 300 720 300
+  split 1 3 1
+  surface truss
+
+box crane.block
+  at -3400 1860 -2400
+  size 560 360 560
+  surface frame
+
+# The hall's own strip lighting: two runs the length of the roof, each a face
+# looking down, with cool lights under them. Their reach is deliberately wide
+# and weak — this is the fill the pools are read against.
+box strip.near
+  at 0 3560 -400
+  size 24000 40 320
+  surface lamp
+  faces only bottom
+
+box strip.far
+  at 0 3560 -4200
+  size 24000 40 320
+  surface lamp
+  faces only bottom
+
+# **A light's radius is the half-side of a box and there is no falloff in it.**
+# Three lights of radius nine thousand were tried here and every face in the
+# hall was inside all three, so they added a flat wash and the hall came out
+# uniformly pale — a brighter version of exactly the fault the sun had. The
+# rule the rest of this file is written to: a light reaches the deck only if
+# its radius exceeds its own height, and a light wide enough to cross the hall
+# is not a light, it is an ambient with extra steps.
+#
+# So the fill is a row of narrow lights down the aisle, each at about a person's
+# height and each reaching about a stall's width.
+
+define aisle
+  light aisle.$# at $x 700 -700 radius 2400 colour 0.15 0.18 0.25
+
+repeat aisle x = -12600, -8400, -4200, 0, 4200, 8400, 12600
+
+
+# --- the machinery along the back wall -------------------------------------
+
+define plant
+  box plant.$#.cabinet
+    at $x 0 -7000
+    size 2600 2100 900
+    split 3 3 1
+    surface vent
+
+  box plant.$#.cap
+    at $x 2100 -7000
+    size 2700 120 1000
+    surface frame
+
+  box plant.$#.duct
+    at $x 2220 -7100
+    size 700 1350 700
+    split 1 3 1
+    surface truss
+
+repeat plant x = -11000, -7200, 7200, 11000
+
+
+# --- a stall ---------------------------------------------------------------
+#
+# Written once and stood six times. Everything in it is placed relative to $x,
+# the stall's own centre line, so the pitch is the repeat's list and nothing
+# else. A Mech stands in the middle of it, on the pad, between the two towers.
+
+define stall
+  # The pad the Mech stands on: grating, lifted twenty units clear of the deck
+  # so the two surfaces do not tie in the depth buffer. Split finely, because
+  # this is what the stall's own light lands on.
+  box stall.$#.pad
+    at $x -240 -2600
+    size 3100 260 3600
+    split 8 1 8
+    surface grate
+    faces only top
+
+  # The painted edge either side of the pad.
+  box stall.$#.edge.left
+    at $x-1610 14 -2600
+    size 120 8 3600
+    surface marking
+    faces only top
+
+  box stall.$#.edge.right
+    at $x+1610 14 -2600
+    size 120 8 3600
+    surface marking
+    faces only top
+
+  # Two service towers, one either side, which is what holds the Mech rather
+  # than a scaffold drawn around it: the towers carry the catwalks.
+  box stall.$#.tower.left
+    at $x-1800 0 -2600
+    size 300 2700 3100
+    split 1 7 5
+    surface truss
+
+  box stall.$#.tower.right
+    at $x+1800 0 -2600
+    size 300 2700 3100
+    split 1 7 5
+    surface truss
+
+  # The bracing between each tower and the wall behind it.
+  box stall.$#.brace.left
+    at $x-1800 2450 -4500
+    size 260 200 2000
+    split 1 1 3
+    surface truss
+
+  box stall.$#.brace.right
+    at $x+1800 2450 -4500
+    size 260 200 2000
+    split 1 1 3
+    surface truss
+
+  # A catwalk across the stall at shoulder height, and its rail. This is the
+  # line that gives the Mech its scale: it crosses at about where a cockpit is.
+  box stall.$#.catwalk
+    at $x 1480 -1220
+    size 3400 60 460
+    split 10 1 1
+    surface grate
+
+  box stall.$#.rail
+    at $x 1540 -1010
+    size 3400 190 50
+    split 10 1 1
+    surface truss
+
+  # A second catwalk higher up, which is what makes the towers read as tall
+  # rather than as two posts.
+  box stall.$#.catwalk.high
+    at $x 2280 -1220
+    size 3400 60 460
+    split 10 1 1
+    surface grate
+
+  box stall.$#.rail.high
+    at $x 2340 -1010
+    size 3400 190 50
+    split 10 1 1
+    surface truss
+
+  # The back of the stall: an X-braced panel, split so the practical's pool
+  # falls across it rather than on it.
+  box stall.$#.back
+    at $x 0 -4360
+    size 3600 3100 140
+    split 5 6 1
+    surface brace
+
+  # The practical: a lit panel over the stall with a warm light under it. The
+  # panel is a face looking down and the light hangs a little below it, so the
+  # pool on the deck is centred under the panel rather than behind it.
+  box stall.$#.lamp
+    at $x 3180 -2600
+    size 2000 60 1100
+    surface lamp
+    faces only bottom
+
+  box stall.$#.lamp.hood
+    at $x 3180 -2600
+    size 2200 300 1300
+    split 1 1 1
+    surface truss
+    faces only left right front back
+
+  # **The pool, and it hangs low.** A light under the roof cannot reach the
+  # deck without a radius the height of the hall, which spreads it over three
+  # stalls; this one is at about head height, so its box reaches the deck and
+  # stops a stall's width away. It is what puts light on a Mech's legs, on the
+  # pad under them, and on the bottom of the towers.
+  light stall.$#.pool at $x 900 -2600 radius 2100 colour 1.00 0.72 0.40
+
+  # The wash from the practical overhead: wide, weak, and warm, over the towers
+  # and the upper half of the back panel. It reaches the deck too, faintly,
+  # which is what joins the pool below it to the fixture above it.
+  light stall.$#.key at $x 2600 -2500 radius 3000 colour 0.26 0.23 0.20
+
+  # Where this stall's Mech stands: on the pad, which is twenty units above
+  # the deck.
+  stand at $x 20 -2600
+
+# **Seven, which is odd, and that is the point.** Six stalls at this pitch put
+# the hall's centre line exactly between two of them, and the two towers either
+# side of that gap stand four hundred units apart — so the first thing the view
+# saw, dead centre and filling the frame, was a pair of posts pretending to be
+# a pillar. An odd count puts a stall on the centre line and the view looks
+# into it.
+#
+# The pitch has a floor: a tower stands 1,800 either side of a stall's centre,
+# so anything under 3,600 makes neighbouring towers touch.
+repeat stall x = -12600, -8400, -4200, 0, 4200, 8400, 12600

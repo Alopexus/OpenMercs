@@ -1,0 +1,73 @@
+{
+ "about": "dow2scn1's berm made anew (docs/world-assets/terrain-anew.md, 'dow2scn1's berm'; the geometric rollout's dow2 row): T_1FRRWA, a berm 505 m long and 22.3 m high, the dropship wreck V_1DROPX and its form VA1DROPX on its flank (the ground under them 0 to 14 m), no marker or spawn on it. By the mountain kind with mcc2scn1's rise's 'small' settings (TL1MCCHA: the owner, 'TL1MCCHA is ok'), its 'summit' 1.4, 'outline_inset' 1 and 'foot' 6 for a berm's narrow crest (summit 21.2 m, the original's 22.2; footprint 0.93 of it). Its structures held at the original's surface ('hold', build.py), and that ground meshed to 'hold_tolerance' 0.005 m with points on the original's own creases (build.py, mesh.py: the check allows the ground under a structure to rise 0.01 m, and the sheet's 0.2 m tolerance stood it up to 0.15 m proud on the slope the wreck lies on). The junk slab T_1JUNKA (0.5 m) stays the original's. The owner, 2026-11-28, of the stills: 'Accept look, fix check'.",
+ "version": 1,
+ "seed": "dow2 anew",
+ "scenes": [
+  "dow2scn1"
+ ],
+ "reference_scene": "dow2scn1",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "mesh": {
+  "mountain": {
+   "standard": {
+    "cell": 0.5,
+    "spacing": 3.0,
+    "tolerance": 0.2,
+    "max_points": 16000,
+    "per_sheet": true,
+    "coarse": 10.0
+   }
+  }
+ },
+ "groups": {
+  "T_1FRRWA": {
+   "kind": "mountain",
+   "style": "small",
+   "hold": true,
+   "mesh": {
+    "hold_tolerance": 0.005,
+    "hold_separation": 0.5
+   },
+   "params": {
+    "summit": 1.4,
+    "outline_inset": 1.0,
+    "foot": 6.0
+   }
+  }
+ },
+ "mountain": {
+  "small": {
+   "outline_sigma": 5.0,
+   "outline_inset": 3.0,
+   "mass_sigma": 6.0,
+   "peak_radius": 15.0,
+   "foot": 10.0,
+   "ridge_amp": 0.25,
+   "ridge_wavelength": 60.0,
+   "ridge2_amp": 0.08,
+   "ridge2_wavelength": 22.0,
+   "warp": 15.0,
+   "swell_amp": 0.08,
+   "swell_wavelength": 120.0,
+   "drops_per_node": 3.0,
+   "rain_radius": 1.5,
+   "rain_capacity": 3.0,
+   "rough_amp": 0.25,
+   "rough_wavelength": 4.0,
+   "spur_width": 5.0,
+   "spur_fall": 6.0,
+   "crag_radius": 30.0,
+   "soften": 0.7
+  },
+  "standard": {}
+ }
+}

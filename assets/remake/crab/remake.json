@@ -1,0 +1,273 @@
+{
+ "format": "mercs-remake-package/1",
+ "chassis": "crab",
+ "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
+ "triangles": 40614,
+ "parts": {
+  "CR1DECLL": {
+   "node": 65549,
+   "triangles": 0,
+   "drawn": false
+  },
+  "CR1DECLR": {
+   "node": 65548,
+   "triangles": 0,
+   "drawn": false
+  },
+  "CR1LFTOE": {
+   "node": 65540,
+   "triangles": 154,
+   "drawn": true
+  },
+  "CR1LLLEG": {
+   "node": 65539,
+   "triangles": 2486,
+   "drawn": true
+  },
+  "CR1LRTOE": {
+   "node": 65541,
+   "triangles": 452,
+   "drawn": true
+  },
+  "CR1LULEG": {
+   "node": 65538,
+   "triangles": 2834,
+   "drawn": true
+  },
+  "CR1RFTOE": {
+   "node": 65544,
+   "triangles": 154,
+   "drawn": true
+  },
+  "CR1RLLEG": {
+   "node": 65543,
+   "triangles": 2486,
+   "drawn": true
+  },
+  "CR1RRTOE": {
+   "node": 65545,
+   "triangles": 452,
+   "drawn": true
+  },
+  "CR1RULEG": {
+   "node": 65542,
+   "triangles": 2834,
+   "drawn": true
+  },
+  "CR1WINSH": {
+   "node": 65547,
+   "triangles": 1200,
+   "drawn": true
+  },
+  "CR1_HEAD": {
+   "node": 65546,
+   "triangles": 18954,
+   "drawn": true
+  },
+  "CR1_HIPS": {
+   "node": 65537,
+   "triangles": 3890,
+   "drawn": true
+  },
+  "CR1_LARM": {
+   "node": 65560,
+   "triangles": 3124,
+   "drawn": true
+  },
+  "CR1_RARM": {
+   "node": 65558,
+   "triangles": 1594,
+   "drawn": true
+  }
+ },
+ "cockpit_parts": {
+  "CR1_HEAD": {
+   "node": 65546,
+   "triangles": 18793
+  }
+ },
+ "moved_nodes": {
+  "65538": {
+   "authored_key": 2,
+   "position": [
+    182.0,
+    464.0,
+    -172.0
+   ]
+  },
+  "65539": {
+   "authored_key": 3,
+   "position": [
+    238.0,
+    333.0,
+    -87.0
+   ]
+  },
+  "65540": {
+   "authored_key": 4,
+   "position": [
+    238.0,
+    17.0,
+    143.0
+   ]
+  },
+  "65542": {
+   "authored_key": 6,
+   "position": [
+    -179.0,
+    464.0,
+    -172.0
+   ]
+  },
+  "65543": {
+   "authored_key": 7,
+   "position": [
+    -235.0,
+    333.0,
+    -87.0
+   ]
+  },
+  "65544": {
+   "authored_key": 8,
+   "position": [
+    -235.0,
+    17.0,
+    143.0
+   ]
+  },
+  "65558": {
+   "authored_key": 22,
+   "position": [
+    -272.0,
+    675.0,
+    -260.0
+   ]
+  },
+  "65560": {
+   "authored_key": 24,
+   "position": [
+    273.0,
+    681.0,
+    -268.0
+   ]
+  }
+ },
+ "drawn_muzzles": {
+  "65555": {
+   "authored_key": 19,
+   "position": [
+    1.5,
+    717.0,
+    590.7
+   ]
+  },
+  "65559": {
+   "authored_key": 23,
+   "position": [
+    -501.5,
+    569.0,
+    264.5
+   ]
+  },
+  "65561": {
+   "authored_key": 25,
+   "position": [
+    464.0,
+    613.6,
+    219.8
+   ]
+  }
+ },
+ "gait": {
+  "bob": 0.4,
+  "drift_step": 0.6,
+  "lead": 0.65,
+  "run_stride": 1.71,
+  "stride": 0.7
+ },
+ "maps": {
+  "albedo.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ],
+  "camo.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "number.png": [
+   2048,
+   2048
+  ],
+  "insignia.png": [
+   2048,
+   2048
+  ]
+ },
+ "rig_check": {
+  "watched": {
+   "fire origin centre_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin head": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin left_arm": {
+    "moved": 0.0,
+    "hinges_moved": 14.21,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin left_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin left_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin right_arm": {
+    "moved": 0.0,
+    "hinges_moved": 18.68,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin right_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "fire origin right_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   },
+   "the eye": {
+    "moved": 0.0,
+    "hinges_moved": 0.0,
+    "hinges_moved_but_the_owners": 0.0
+   }
+  },
+  "limit": 10.0,
+  "forced": true,
+  "owner_hinges": {
+   "22": 14.21,
+   "24": 18.68
+  }
+ }
+}

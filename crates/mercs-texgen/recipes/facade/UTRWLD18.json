@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "key": "a5ba49c375f24238e89576d06700e0beda817d42319c6bf06d15b62337671625",
+  "names": ["UTRWLD18"],
+  "family": "facade",
+  "kind": "",
+  "material": "tan concrete wall with a steel door between two windows (13.9 by 10.6 m a repeat)",
+  "seed": 2295,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#5b4638",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 12, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#573925", "#735541", "#846652"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 695, "octaves": 2, "contrast": 1.5}}, "colours": ["#624837", "#815f49"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 232, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#3d281a"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [116, 5], "octaves": 4, "contrast": 2.2}}, "colours": ["#533a2a"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 6, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#3d281a"], "opacity": 0.245, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 463, "octaves": 3, "contrast": 1.6}}, "colours": ["#6d5547", "#8d6e5b"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 463, "octaves": 3, "contrast": 1.6}}, "colours": ["#463023", "#5a3e2d"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]},
+    {"name": "glass reflection", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 3, "warp": 0.05}}, "colours": ["#080e11", "#101e24"], "opacity": 0.45, "regions": ["glass"]},
+    {"name": "glass film", "mode": "blend", "pattern": {"fbm": {"scale": 278, "octaves": 3, "contrast": 1.5}}, "mask": {"pattern": {"fbm": {"scale": 17, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#0d181d"], "opacity": 0.12, "roughness": 0.2, "regions": ["glass"]},
+    {"name": "door grain", "mode": "blend", "pattern": {"streaks": {"scale": [23, 1024], "octaves": 3, "contrast": 1.4}}, "colours": ["#684e3d", "#86654f"], "opacity": 0.4, "regions": ["door"]}
+  ],
+  "windows": {"format": 2, "regions": ["glass"], "lit": 0.35},
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#0b1418", "#412d25", "#674935", "#7a5c48", "#8d6f5b"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#886a56", "height": 0.45, "shade": 0.25, "areas": [[0, 1, 64, 2], [0, 23, 64, 24], [0, 33, 64, 34], [0, 36, 64, 37], [0, 55, 64, 57]]},
+      {"name": "groove", "keys": [], "paint": "#5c3e2a", "height": -0.25, "shade": 0.2, "areas": [[0, 3, 64, 4], [0, 25, 64, 28], [0, 35, 64, 36], [0, 53, 64, 54]]},
+      {"name": "glass", "keys": [], "paint": "#041215", "height": -0.7, "roughness": 0.06, "metal": 0.0, "shade": 0.35, "areas": [[25, 0, 27, 10], [36, 11, 39, 18], [24, 14, 39, 29], [5, 38, 22, 53], [41, 38, 58, 53]]},
+      {"name": "door", "keys": [], "paint": "#24232e", "height": -0.35, "roughness": 0.6, "shade": 0.3, "areas": [[24, 0, 39, 29]]}
+    ]
+  }
+}

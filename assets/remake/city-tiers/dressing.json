@@ -1,0 +1,543 @@
+{
+ "format": "mercs-dressing-tiers/1",
+ "generator": "tools/blender_city/package_props.py --tiers",
+ "axes": "archive units (one unit a centimetre), y up; each prop's foot at the origin, its front along +x",
+ "model": "props.glb",
+ "drawn_only": "no colliders: nothing in the simulation reads a prop (ADR 0050)",
+ "attributes": {
+  "_SWAY": "0: a street prop is rigid"
+ },
+ "tint": "a tinted prop's paint is baked neutral; the game sets its colour per copy",
+ "materials": {
+  "plinth-6x4": {
+   "albedo": "plinth-6x4_albedo.png",
+   "normal": "plinth-6x4_normal.png",
+   "orm": "plinth-6x4_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "plinth-10x6": {
+   "albedo": "plinth-10x6_albedo.png",
+   "normal": "plinth-10x6_normal.png",
+   "orm": "plinth-10x6_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "plinth-14x9": {
+   "albedo": "plinth-14x9_albedo.png",
+   "normal": "plinth-14x9_normal.png",
+   "orm": "plinth-14x9_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "room-5x4": {
+   "albedo": "room-5x4_albedo.png",
+   "normal": "room-5x4_normal.png",
+   "orm": "room-5x4_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "room-7x5": {
+   "albedo": "room-7x5_albedo.png",
+   "normal": "room-7x5_normal.png",
+   "orm": "room-7x5_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "room-10x6": {
+   "albedo": "room-10x6_albedo.png",
+   "normal": "room-10x6_normal.png",
+   "orm": "room-10x6_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "setback-16x12": {
+   "albedo": "setback-16x12_albedo.png",
+   "normal": "setback-16x12_normal.png",
+   "orm": "setback-16x12_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  },
+  "setback-24x16": {
+   "albedo": "setback-24x16_albedo.png",
+   "normal": "setback-24x16_normal.png",
+   "orm": "setback-24x16_orm.png",
+   "size": [
+    512,
+    512
+   ],
+   "alpha": "opaque",
+   "two_sided": false,
+   "tiles": false
+  }
+ },
+ "props": [
+  {
+   "name": "plinth-6x4",
+   "kind": "plinth-6x4",
+   "design": "plinth-6x4",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.1,
+   "radius_m": 3.0,
+   "bounds_units": [
+    [
+     -200.0,
+     0.0,
+     -300.0
+    ],
+    [
+     214.5,
+     210.0,
+     300.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 140,
+     "nodes": [
+      {
+       "node": "plinth-6x4.lod0.plinth-6x4",
+       "material": "plinth-6x4",
+       "triangles": 140
+      }
+     ]
+    },
+    {
+     "triangles": 62,
+     "nodes": [
+      {
+       "node": "plinth-6x4.lod1.plinth-6x4",
+       "material": "plinth-6x4",
+       "triangles": 62
+      }
+     ]
+    },
+    {
+     "triangles": 34,
+     "nodes": [
+      {
+       "node": "plinth-6x4.lod2.plinth-6x4",
+       "material": "plinth-6x4",
+       "triangles": 34
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plinth-10x6",
+   "kind": "plinth-10x6",
+   "design": "plinth-10x6",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.1,
+   "radius_m": 5.0,
+   "bounds_units": [
+    [
+     -300.0,
+     0.0,
+     -500.0
+    ],
+    [
+     314.5,
+     210.0,
+     500.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 140,
+     "nodes": [
+      {
+       "node": "plinth-10x6.lod0.plinth-10x6",
+       "material": "plinth-10x6",
+       "triangles": 140
+      }
+     ]
+    },
+    {
+     "triangles": 62,
+     "nodes": [
+      {
+       "node": "plinth-10x6.lod1.plinth-10x6",
+       "material": "plinth-10x6",
+       "triangles": 62
+      }
+     ]
+    },
+    {
+     "triangles": 34,
+     "nodes": [
+      {
+       "node": "plinth-10x6.lod2.plinth-10x6",
+       "material": "plinth-10x6",
+       "triangles": 34
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plinth-14x9",
+   "kind": "plinth-14x9",
+   "design": "plinth-14x9",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 2.4,
+   "radius_m": 7.0,
+   "bounds_units": [
+    [
+     -450.0,
+     0.0,
+     -700.0
+    ],
+    [
+     464.5,
+     240.0,
+     700.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 152,
+     "nodes": [
+      {
+       "node": "plinth-14x9.lod0.plinth-14x9",
+       "material": "plinth-14x9",
+       "triangles": 152
+      }
+     ]
+    },
+    {
+     "triangles": 68,
+     "nodes": [
+      {
+       "node": "plinth-14x9.lod1.plinth-14x9",
+       "material": "plinth-14x9",
+       "triangles": 68
+      }
+     ]
+    },
+    {
+     "triangles": 38,
+     "nodes": [
+      {
+       "node": "plinth-14x9.lod2.plinth-14x9",
+       "material": "plinth-14x9",
+       "triangles": 38
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "room-5x4",
+   "kind": "room-5x4",
+   "design": "room-5x4",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 3.5,
+   "radius_m": 2.555,
+   "bounds_units": [
+    [
+     -200.0,
+     0.0,
+     -255.5
+    ],
+    [
+     206.0,
+     350.0,
+     250.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 476,
+     "nodes": [
+      {
+       "node": "room-5x4.lod0.room-5x4",
+       "material": "room-5x4",
+       "triangles": 476
+      }
+     ]
+    },
+    {
+     "triangles": 214,
+     "nodes": [
+      {
+       "node": "room-5x4.lod1.room-5x4",
+       "material": "room-5x4",
+       "triangles": 214
+      }
+     ]
+    },
+    {
+     "triangles": 118,
+     "nodes": [
+      {
+       "node": "room-5x4.lod2.room-5x4",
+       "material": "room-5x4",
+       "triangles": 118
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "room-7x5",
+   "kind": "room-7x5",
+   "design": "room-7x5",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 3.5,
+   "radius_m": 3.555,
+   "bounds_units": [
+    [
+     -250.0,
+     0.0,
+     -355.5
+    ],
+    [
+     256.0,
+     350.0,
+     350.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 476,
+     "nodes": [
+      {
+       "node": "room-7x5.lod0.room-7x5",
+       "material": "room-7x5",
+       "triangles": 476
+      }
+     ]
+    },
+    {
+     "triangles": 214,
+     "nodes": [
+      {
+       "node": "room-7x5.lod1.room-7x5",
+       "material": "room-7x5",
+       "triangles": 214
+      }
+     ]
+    },
+    {
+     "triangles": 118,
+     "nodes": [
+      {
+       "node": "room-7x5.lod2.room-7x5",
+       "material": "room-7x5",
+       "triangles": 118
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "room-10x6",
+   "kind": "room-10x6",
+   "design": "room-10x6",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 4.0,
+   "radius_m": 5.055,
+   "bounds_units": [
+    [
+     -300.0,
+     0.0,
+     -505.5
+    ],
+    [
+     306.0,
+     400.0,
+     500.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 476,
+     "nodes": [
+      {
+       "node": "room-10x6.lod0.room-10x6",
+       "material": "room-10x6",
+       "triangles": 476
+      }
+     ]
+    },
+    {
+     "triangles": 214,
+     "nodes": [
+      {
+       "node": "room-10x6.lod1.room-10x6",
+       "material": "room-10x6",
+       "triangles": 214
+      }
+     ]
+    },
+    {
+     "triangles": 118,
+     "nodes": [
+      {
+       "node": "room-10x6.lod2.room-10x6",
+       "material": "room-10x6",
+       "triangles": 118
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "setback-16x12",
+   "kind": "setback-16x12",
+   "design": "setback-16x12",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 6.0,
+   "radius_m": 8.1,
+   "bounds_units": [
+    [
+     -610.0,
+     0.0,
+     -810.0
+    ],
+    [
+     610.0,
+     600.0,
+     810.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 800,
+     "nodes": [
+      {
+       "node": "setback-16x12.lod0.setback-16x12",
+       "material": "setback-16x12",
+       "triangles": 800
+      }
+     ]
+    },
+    {
+     "triangles": 360,
+     "nodes": [
+      {
+       "node": "setback-16x12.lod1.setback-16x12",
+       "material": "setback-16x12",
+       "triangles": 360
+      }
+     ]
+    },
+    {
+     "triangles": 200,
+     "nodes": [
+      {
+       "node": "setback-16x12.lod2.setback-16x12",
+       "material": "setback-16x12",
+       "triangles": 200
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "setback-24x16",
+   "kind": "setback-24x16",
+   "design": "setback-24x16",
+   "wreck": false,
+   "wreck_of": null,
+   "tinted": false,
+   "height_m": 7.0,
+   "radius_m": 12.1,
+   "bounds_units": [
+    [
+     -810.0,
+     0.0,
+     -1210.0
+    ],
+    [
+     810.0,
+     700.0,
+     1210.0
+    ]
+   ],
+   "levels": [
+    {
+     "triangles": 992,
+     "nodes": [
+      {
+       "node": "setback-24x16.lod0.setback-24x16",
+       "material": "setback-24x16",
+       "triangles": 992
+      }
+     ]
+    },
+    {
+     "triangles": 446,
+     "nodes": [
+      {
+       "node": "setback-24x16.lod1.setback-24x16",
+       "material": "setback-24x16",
+       "triangles": 446
+      }
+     ]
+    },
+    {
+     "triangles": 248,
+     "nodes": [
+      {
+       "node": "setback-24x16.lod2.setback-24x16",
+       "material": "setback-24x16",
+       "triangles": 248
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

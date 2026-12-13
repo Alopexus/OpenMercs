@@ -1,0 +1,73 @@
+{
+ "about": "Lane bridge (wr7), trial 2: iva3scn1/iva5scn1's through-arch bridge by the structures' detail pass. Every cut inward. No painted layout (SLMETSPC is stretched 11 to 56 m a tile here); a grid of sunk bays behind flush ribs: the two arches' members 6 x 6 m bays 0.75 m deep behind 0.6 m ribs (half the 1.6 m plate is the room limit), the deck's plates and its edge girders' stiffener bays 12 x 6 m, 0.15 m deep behind 0.3 m ribs; the bracing frame bevelled only (a grid left its thin end legs uncovered); a 0.12 m bevel on the original's sharp edges. two_sided triangles (the deck authors 23 two-sided faces as triangles) and coverage_plane 0.01 m, as the hull's recipe. Lane deck (wr8): the deck S_1IVABG has no slab in the archive (two edge girders and a lattice of thin strips in the plane of their tops, 19 % of the strip between them), so its entry now carries a `fill` (a slab between the girders: the road's asphalt on top at 16 m a tile, the lattice's up-facing strips dropped; SLMETSPC under at 3 m a tile, 0.25 m thick) and no panel grid. The other three entries are as they were. bridge_deck_plates.json is the same deck with steel deck plates on top.",
+ "version": 1,
+ "images": {},
+ "defaults": {
+  "canonical_order": true,
+  "bevel": 0.12,
+  "bevel_segments": 2,
+  "bevel_angle": 25.0,
+  "smooth_angle": 35.0,
+  "corner_margin": 0.3,
+  "panel_grid": null,
+  "roof": null,
+  "two_sided": "triangles",
+  "coverage_plane": 0.01
+ },
+ "structures": [
+  {
+   "poly": "S_1IVALS",
+   "panel_grid": {
+    "images": [
+     "*"
+    ],
+    "across": 6.0,
+    "up": 6.0,
+    "seam": 0.6,
+    "depth": 0.75,
+    "min_area": 30.0
+   }
+  },
+  {
+   "poly": "S_1IVARS",
+   "panel_grid": {
+    "images": [
+     "*"
+    ],
+    "across": 6.0,
+    "up": 6.0,
+    "seam": 0.6,
+    "depth": 0.75,
+    "min_area": 30.0
+   }
+  },
+  {
+   "poly": "S_1IVABG",
+   "panel_grid": null,
+   "fill": {
+    "top": {
+     "key": "2d565b5943291651f59934398efb521da995d15fe4bf4a98df6b13266edcce17",
+     "metres": [
+      16.0,
+      16.0
+     ]
+    },
+    "under": {
+     "key": "0a07c4db62164c3999e8aea011385a0a8cea24292ff3a71c6bfcd4968f8fb27b",
+     "metres": [
+      3.0,
+      3.0
+     ]
+    },
+    "thickness": 0.25,
+    "cell": 16.0,
+    "overlap": 0.0,
+    "lift": 0.0,
+    "keep_strips": false
+   }
+  },
+  {
+   "poly": "S_1IVATS"
+  }
+ ]
+}

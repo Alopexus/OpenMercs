@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "out3",
+  "scenes": [
+    "out3scn1"
+  ],
+  "key": "a65129d3a72f7517166ee4c7159eb996c37442bd8b8ebe8647daae89597fcd9f",
+  "material": "ring: dark mountains at dusk/night, slate haze; moon: planet with moons; stars over a night fill",
+  "seed": 20246,
+  "look": {
+    "stars": 0.7
+  }
+}

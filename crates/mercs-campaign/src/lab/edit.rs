@@ -1,0 +1,774 @@
+//! Session mutations recovered in campaign-lab-transactions, The editing boundary.
+use super::*;
+use mercs_formats::mek::{MekAmmunition, MekWeapon};
+
+mod refit;
+pub use refit::DistributedRefit;
+
+/// 0x100139A2 passes the full critical code to 0x10061C29, which expects a
+/// catalog index. Preserve that namespace mismatch: almost all installed
+/// codes take its fallback of one, including zero-capacity conversion kits.
+fn removal_space(code: u16) -> i32 {
+    if (1..=65).contains(&code) {
+        let family = if code > 34 { code - 35 } else { code };
+        if matches!(family, 0..=27 | 31..=34) {
+            return catalog::SHELL_WEAPONS[usize::from(code)].critical_slots;
+        }
+    }
+    1
+}
+
+/// Chassis internals at 0x100AB998, rows 10..100 tons in fives:
+/// centre torso, side torso, arm, leg. The builder uses these for armour caps.
+const INTERNALS: [[i32; 4]; 19] = [
+    [4, 3, 1, 2],
+    [5, 4, 2, 3],
+    [6, 5, 3, 4],
+    [8, 6, 4, 6],
+    [10, 7, 5, 7],
+    [11, 8, 6, 8],
+    [12, 10, 6, 10],
+    [14, 11, 7, 11],
+    [16, 12, 8, 12],
+    [18, 13, 9, 13],
+    [20, 14, 10, 14],
+    [21, 15, 10, 15],
+    [22, 15, 11, 15],
+    [23, 16, 12, 16],
+    [25, 17, 13, 17],
+    [27, 18, 14, 18],
+    [29, 19, 15, 19],
+    [30, 20, 16, 20],
+    [31, 21, 17, 21],
+];
+
+#[must_use]
+pub fn armour_ceiling(tonnage: i32, section: usize) -> Option<i32> {
+    if !(10..=100).contains(&tonnage) || section >= 8 {
+        return None;
+    }
+    let row = INTERNALS[((tonnage - 10) / 5) as usize];
+    Some(match section {
+        0 => 9,
+        1 | 3 => row[1] * 2,
+        2 => row[0] * 2,
+        4 | 5 => row[2] * 2,
+        _ => row[3] * 2,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArmourSide {
+    Front,
+    Rear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditRefusal {
+    NoSuchSection,
+    NoSuchItem,
+    FixedCritical,
+    NoSpace,
+    DamagedStock,
+    Capacity,
+    WeaponLimit,
+    AmmoLimit,
+    WrongSection,
+    WrongHeatSink,
+    IntrinsicCase,
+    AlreadyInstalled,
+    MovementLimit,
+    ArmourLimit,
+    IncompleteRefit,
+    NotARefit,
+}
+
+impl EditRefusal {
+    #[must_use]
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::NoSuchSection => "No such section.",
+            Self::NoSuchItem => "No such item.",
+            Self::FixedCritical => "This structural critical cannot be removed.",
+            Self::NoSpace => "Insufficient critical slots for this item.",
+            Self::DamagedStock => "Repair this item before fitting it.",
+            Self::Capacity => "Removing this item would exceed dropship capacity.",
+            Self::WeaponLimit => "Only fourteen weapons may be fitted.",
+            Self::AmmoLimit => "No more ammunition bins may be fitted.",
+            Self::WrongSection => "This item cannot be fitted in that section.",
+            Self::WrongHeatSink => "The heat sink type must match this Mech.",
+            Self::IntrinsicCase => "Clan chassis already contain CASE.",
+            Self::AlreadyInstalled => "This equipment is already installed.",
+            Self::MovementLimit => "The engine rating must remain within 10 to 400.",
+            Self::ArmourLimit => "This armour allocation is at its limit.",
+            Self::IncompleteRefit => "Finish assigning this refit, or discard the lab work.",
+            Self::NotARefit => "Use the whole-Mech controls for this action.",
+        }
+    }
+}
+
+/// Both halves of the working copy roll back together. No mutation here reaches
+/// an owned record, moves money, or changes time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkingCopy {
+    pub mech: Mech,
+    pub inventory: Vec<Item>,
+    baseline: Mech,
+    mode: Mode,
+    /// The whole-Mech allocation control's allowance, in hundredths of a ton.
+    pub armour_allowance: i32,
+    armour_point_allowance: i32,
+    /// Session-global in the original, retained across Mechs by the shell.
+    pub trim_cursor: usize,
+    pub distribution: Option<DistributedRefit>,
+    /// ADR 0025: comparison lever for the original engine writer's overwrite
+    /// after a refused inventory return. Default refits roll back on refusal.
+    pub classic_engine_overwrite: bool,
+}
+
+impl WorkingCopy {
+    #[must_use]
+    pub fn new(mech: &Mech, inventory: &[Item], mode: Mode) -> Self {
+        let mut working = mech.clone();
+        working.pending_change = false;
+        Self {
+            mech: working,
+            baseline: mech.clone(),
+            inventory: inventory.to_vec(),
+            mode,
+            armour_allowance: tonnage(&mech.config, mech.technology_base).armour,
+            armour_point_allowance: mech
+                .config
+                .pieces
+                .iter()
+                .map(|p| p.armor.max(0) + p.rear_armor.max(0))
+                .sum(),
+            trim_cursor: 0,
+            distribution: None,
+            classic_engine_overwrite: false,
+        }
+    }
+
+    fn transaction(
+        &mut self,
+        action: impl FnOnce(&mut Self) -> Result<(), EditRefusal>,
+    ) -> Result<(), EditRefusal> {
+        let mut next = self.clone();
+        action(&mut next)?;
+        if next.mech.config != self.mech.config
+            || next.inventory != self.inventory
+            || next.distribution != self.distribution
+        {
+            next.mech.pending_change = true;
+        }
+        *self = next;
+        Ok(())
+    }
+
+    fn edit(
+        &mut self,
+        action: impl FnOnce(&mut Self) -> Result<(), EditRefusal>,
+    ) -> Result<(), EditRefusal> {
+        if self.distribution.is_some() {
+            return Err(EditRefusal::IncompleteRefit);
+        }
+        self.transaction(action)
+    }
+
+    #[must_use]
+    pub fn armour_points_allowed(&self) -> i32 {
+        self.armour_point_allowance
+    }
+
+    fn allowance_from_mass(&self) -> i32 {
+        let alternate = self
+            .mech
+            .config
+            .pieces
+            .iter()
+            .flat_map(|p| p.active_critical_slots())
+            .any(|c| c / 50 == 190);
+        let points = if alternate {
+            if self.mech.technology_base == 0 {
+                19.2
+            } else {
+                17.92
+            }
+        } else {
+            16.0
+        };
+        (f64::from(self.armour_allowance) * points / 100.0) as i32
+    }
+
+    #[must_use]
+    pub fn armour_points(&self) -> i32 {
+        self.mech
+            .config
+            .pieces
+            .iter()
+            .map(|p| p.armor.max(0) + p.rear_armor.max(0))
+            .sum()
+    }
+
+    /// The half-ton control and its global-cursor trim, 0x10046EC7. The cursor
+    /// stops on the same location if the final point was taken from its front.
+    pub fn adjust_armour_allowance(&mut self, delta: i32) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            let allowance = draft.armour_allowance.saturating_add(delta.signum() * 50);
+            if allowance < 0 {
+                return Err(EditRefusal::ArmourLimit);
+            }
+            draft.armour_allowance = allowance;
+            draft.armour_point_allowance = draft.allowance_from_mass();
+            let mut points = draft.armour_points();
+            while points > draft.armour_point_allowance {
+                let piece = draft
+                    .mech
+                    .config
+                    .pieces
+                    .get_mut(draft.trim_cursor)
+                    .ok_or(EditRefusal::NoSuchSection)?;
+                if piece.armor > 0 {
+                    piece.armor -= 1;
+                    points -= 1;
+                }
+                if points <= draft.armour_point_allowance {
+                    break;
+                }
+                if piece.rear_armor > 0 {
+                    piece.rear_armor -= 1;
+                    points -= 1;
+                }
+                draft.trim_cursor = (draft.trim_cursor + 1) % 8;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn adjust_armour(
+        &mut self,
+        section: usize,
+        side: ArmourSide,
+        delta: i32,
+    ) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            let max = armour_ceiling(draft.mech.config.tonnage, section)
+                .ok_or(EditRefusal::NoSuchSection)?;
+            let at_allowance = draft.armour_points() >= draft.armour_points_allowed();
+            let piece = draft
+                .mech
+                .config
+                .pieces
+                .get_mut(section)
+                .ok_or(EditRefusal::NoSuchSection)?;
+            if side == ArmourSide::Rear && (piece.rear_armor < 0 || !matches!(section, 1..=3)) {
+                return Err(EditRefusal::WrongSection);
+            }
+            let at_cap = piece.armor.max(0) + piece.rear_armor.max(0) >= max;
+            let (value, other) = match side {
+                ArmourSide::Front => (&mut piece.armor, &mut piece.rear_armor),
+                ArmourSide::Rear => (&mut piece.rear_armor, &mut piece.armor),
+            };
+            if delta < 0 {
+                if *value <= 0 {
+                    return Err(EditRefusal::ArmourLimit);
+                }
+                *value -= 1;
+            } else if delta > 0 {
+                if at_cap || at_allowance {
+                    if *other <= 0 {
+                        return Err(EditRefusal::ArmourLimit);
+                    }
+                    *other -= 1;
+                }
+                *value += 1;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn set_movement(&mut self, movement: i32) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            if !(10..=400).contains(&draft.mech.config.tonnage.saturating_mul(movement)) {
+                return Err(EditRefusal::MovementLimit);
+            }
+            // 0x10046D82 trims 8500 + the current count, then decrements it.
+            // Its 0x10046320 helper does not return stock: manual unfit is a
+            // different transaction and would invent a capacity veto here.
+            while draft.mech.config.jump > movement {
+                let code = 8500_i32.wrapping_add(draft.mech.config.jump);
+                for piece in &mut draft.mech.config.pieces {
+                    for slot in &mut piece.critical_slots {
+                        if i32::from(*slot) == code {
+                            *slot = 0;
+                        }
+                    }
+                }
+                draft.mech.config.jump -= 1;
+            }
+            draft.mech.config.movement = movement;
+            Ok(())
+        })
+    }
+
+    pub fn remove_critical(&mut self, section: usize, slot: usize) -> Result<(), EditRefusal> {
+        let code = self
+            .mech
+            .config
+            .pieces
+            .get(section)
+            .and_then(|p| p.active_critical_slots().get(slot))
+            .copied()
+            .ok_or(EditRefusal::NoSuchItem)?;
+        if self.distribution.is_some() {
+            return self.unassign_refit(section, code);
+        }
+        self.edit(|draft| draft.remove_inner(code))
+    }
+
+    fn remove_inner(&mut self, code: u16) -> Result<(), EditRefusal> {
+        if code == 0 || code == u16::MAX {
+            return Err(EditRefusal::NoSuchItem);
+        }
+        if (7300..8000).contains(&code) {
+            return Err(EditRefusal::FixedCritical);
+        }
+        if matches!(code / 10, 900 | 950) {
+            return self.remove_distributed(code / 10 * 10);
+        }
+        if matches!(code / 50 * 50, 7050 | 7100 | 7150 | 7200 | 7250) {
+            if self.mode == Mode::MercenaryCommander
+                && self.inventory.iter().map(slot_cost).sum::<i32>() + removal_space(code)
+                    > DROPSHIP_CAPACITY_SLOTS
+            {
+                return Err(EditRefusal::Capacity);
+            }
+            // 0x100139A2 clears these codes through 0x10013E40, then returns
+            // from its unhandled equipment branch without an inventory item.
+            for piece in &mut self.mech.config.pieces {
+                let active = piece.active_critical_slots().len();
+                for slot in &mut piece.critical_slots[..active] {
+                    if *slot == code {
+                        *slot = 0;
+                    }
+                }
+            }
+            return Ok(());
+        }
+        let config = &mut self.mech.config;
+        let (class, index, value) = if code < 7000 {
+            let index = usize::from(code / 100);
+            let row = catalog::SHELL_WEAPONS
+                .get(index)
+                .ok_or(EditRefusal::NoSuchItem)?;
+            (ItemClass::Weapon, index as i32, row.purchase_value)
+        } else if code >= 10000 {
+            let ammo = config
+                .ammunition
+                .iter()
+                .find(|a| a.ammunition_code == u32::from(code))
+                .ok_or(EditRefusal::NoSuchItem)?;
+            let index = (ammo.weapon_code / 100) as usize;
+            let row = catalog::SHELL_WEAPONS
+                .get(index)
+                .ok_or(EditRefusal::NoSuchItem)?;
+            (ItemClass::Ammunition, index as i32, row.ammunition_value)
+        } else {
+            let index = match code / 50 * 50 {
+                8000 => {
+                    if has_double_heat_sinks(config) {
+                        2
+                    } else {
+                        1
+                    }
+                }
+                8500 => 6,
+                9550 => 5,
+                7000 => 10,
+                _ => return Err(EditRefusal::NoSuchItem),
+            };
+            (
+                ItemClass::Equipment,
+                index,
+                // 0x1002694A uses the inventory index directly in the critical
+                // table, not the refit-action table and not the fitted family.
+                if matches!(index, 1 | 2 | 5 | 6) {
+                    catalog::CRITICAL_EQUIPMENT[index as usize].value_per_critical
+                } else {
+                    10_000
+                },
+            )
+        };
+        let item = Item {
+            class,
+            catalog_index: index,
+            value,
+            installed: None,
+            damaged: false,
+        };
+        if self.mode == Mode::MercenaryCommander
+            && self.inventory.iter().map(slot_cost).sum::<i32>() + removal_space(code)
+                > DROPSHIP_CAPACITY_SLOTS
+        {
+            return Err(EditRefusal::Capacity);
+        }
+        for piece in &mut config.pieces {
+            for slot in &mut piece.critical_slots {
+                if *slot == code {
+                    *slot = 0;
+                }
+            }
+        }
+        match class {
+            ItemClass::Weapon => {
+                if let Some(index) = config
+                    .weapons
+                    .iter()
+                    .position(|w| w.equipment_code == u32::from(code))
+                {
+                    config.weapons.remove(index);
+                }
+                config.weapon_count = config.weapons.len() as u32;
+            }
+            ItemClass::Ammunition => {
+                config
+                    .ammunition
+                    .retain(|a| a.ammunition_code != u32::from(code));
+                config.ammunition_count = config.ammunition.len() as u32;
+            }
+            ItemClass::Equipment => match index {
+                1 | 2 => config.base_cooling -= if has_double_heat_sinks(config) { 2 } else { 1 },
+                6 => config.jump = (config.jump - 1).max(0),
+                5 => {
+                    for piece in &mut config.pieces {
+                        if !piece.critical_slots.iter().any(|c| c / 50 == 191) {
+                            piece.location_metadata &= !0x100;
+                        }
+                    }
+                }
+                _ => {}
+            },
+        }
+        self.inventory.push(item);
+        if class == ItemClass::Equipment && matches!(index, 1 | 2) {
+            self.refresh_cooling();
+        }
+        Ok(())
+    }
+
+    pub fn place_critical(
+        &mut self,
+        inventory_index: usize,
+        section: usize,
+    ) -> Result<(), EditRefusal> {
+        self.edit(|draft| draft.place_inner(inventory_index, section))
+    }
+
+    fn place_inner(&mut self, inventory_index: usize, section: usize) -> Result<(), EditRefusal> {
+        let item = self
+            .inventory
+            .get(inventory_index)
+            .cloned()
+            .ok_or(EditRefusal::NoSuchItem)?;
+        if item.damaged {
+            return Err(EditRefusal::DamagedStock);
+        }
+        if section >= self.mech.config.pieces.len() || section >= 8 {
+            return Err(EditRefusal::NoSuchSection);
+        }
+        if item.class == ItemClass::Equipment {
+            match item.catalog_index {
+                3 => return self.convert_heat_sinks(true),
+                4 => return self.convert_heat_sinks(false),
+                7 | 8 => return self.start_distributed(item.catalog_index),
+                _ => {}
+            }
+        }
+        let config = &mut self.mech.config;
+        let (base, slots) = match item.class {
+            ItemClass::Weapon => {
+                if config.weapons.len() >= 14 {
+                    return Err(EditRefusal::WeaponLimit);
+                }
+                let row = usize::try_from(item.catalog_index)
+                    .ok()
+                    .and_then(|i| catalog::SHELL_WEAPONS.get(i))
+                    .ok_or(EditRefusal::NoSuchItem)?;
+                if matches!(item.catalog_index, 34 | 65) && !matches!(section, 1 | 3 | 4 | 5) {
+                    return Err(EditRefusal::WrongSection);
+                }
+                (item.catalog_index * 100, row.critical_slots)
+            }
+            ItemClass::Ammunition => {
+                if config.ammunition.len() >= 25 {
+                    return Err(EditRefusal::AmmoLimit);
+                }
+                if !(0..66).contains(&item.catalog_index) {
+                    return Err(EditRefusal::NoSuchItem);
+                }
+                (10000 + item.catalog_index * 100, 1)
+            }
+            ItemClass::Equipment => match item.catalog_index {
+                1 | 2 => {
+                    // 0x10014703 permits either kind when no external sink is
+                    // installed; this is not a conversion-kit transaction.
+                    if !config
+                        .pieces
+                        .iter()
+                        .flat_map(|p| p.active_critical_slots())
+                        .any(|c| *c / 100 == 80)
+                    {
+                        config.trailer_unknown[1] = i32::from(item.catalog_index == 2);
+                        config.base_cooling = if item.catalog_index == 2 { 20 } else { 10 };
+                    }
+                    if (item.catalog_index == 2) != has_double_heat_sinks(config) {
+                        return Err(EditRefusal::WrongHeatSink);
+                    }
+                    (
+                        8000,
+                        heat_sink_slots_each(config, self.mech.technology_base),
+                    )
+                }
+                6 => {
+                    if matches!(section, 0 | 4 | 5) {
+                        return Err(EditRefusal::WrongSection);
+                    }
+                    if config.jump >= config.movement {
+                        return Err(EditRefusal::MovementLimit);
+                    }
+                    (8500, 1)
+                }
+                5 => {
+                    if self.mech.technology_base == 0 {
+                        return Err(EditRefusal::IntrinsicCase);
+                    }
+                    if config.pieces[section]
+                        .active_critical_slots()
+                        .iter()
+                        .any(|c| c / 50 == 191)
+                    {
+                        return Err(EditRefusal::AlreadyInstalled);
+                    }
+                    (9550, 1)
+                }
+                10 => {
+                    if config
+                        .pieces
+                        .iter()
+                        .flat_map(|p| p.active_critical_slots())
+                        .any(|c| c / 50 == 140)
+                    {
+                        return Err(EditRefusal::AlreadyInstalled);
+                    }
+                    (
+                        7000,
+                        (config.tonnage * 100
+                            / if self.mech.technology_base == 0 {
+                                25
+                            } else {
+                                20
+                            }
+                            + 50)
+                            / 100,
+                    )
+                }
+                0 | 9 => return Err(EditRefusal::NotARefit),
+                _ => return Err(EditRefusal::NoSuchItem),
+            },
+        };
+        let instance_limit = if item.class == ItemClass::Ammunition {
+            20
+        } else {
+            49
+        };
+        let code = (1..=instance_limit)
+            // MASC stays at literal 7000 in 0x100147EF; the other families
+            // pass through their instance allocator.
+            .map(|i| {
+                if base == 7000 {
+                    7000
+                } else {
+                    (base + i) as u16
+                }
+            })
+            .find(|code| {
+                !config
+                    .pieces
+                    .iter()
+                    .flat_map(|p| p.active_critical_slots())
+                    .any(|c| c == code)
+                    && !config
+                        .ammunition
+                        .iter()
+                        .any(|a| a.ammunition_code == u32::from(*code))
+            })
+            .ok_or(EditRefusal::NoSpace)?;
+        let mut destinations = vec![section];
+        if item.class == ItemClass::Weapon && matches!(item.catalog_index, 34 | 65) {
+            destinations.push(match section {
+                1 => 4,
+                4 => 1,
+                3 => 5,
+                _ => 3,
+            });
+        }
+        let mut remaining = slots;
+        for (destination_index, destination) in destinations.into_iter().enumerate() {
+            // The paired section of a two-section weapon, which a
+            // configuration short of its eight pieces may not have.
+            let Some(piece) = config.pieces.get_mut(destination) else {
+                return Err(EditRefusal::NoSuchSection);
+            };
+            for slot in 0..piece.active_critical_slots().len() {
+                let protected = destination_index == 0
+                    && self
+                        .baseline
+                        .config
+                        .pieces
+                        .get(destination)
+                        .is_some_and(|p| (7251..=7699).contains(&p.critical_slots[slot]));
+                if remaining > 0 && piece.critical_slots[slot] == 0 && !protected {
+                    piece.critical_slots[slot] = code;
+                    remaining -= 1;
+                }
+            }
+        }
+        if remaining != 0 || slots <= 0 {
+            return Err(EditRefusal::NoSpace);
+        }
+        match item.class {
+            ItemClass::Weapon => {
+                config.weapons.push(MekWeapon {
+                    equipment_code: code.into(),
+                    weapon_class: item.catalog_index as u32,
+                    instance: u32::from(code % 100),
+                    mount_metadata: u32::MAX,
+                });
+                config.weapon_count = config.weapons.len() as u32;
+            }
+            ItemClass::Ammunition => {
+                config.ammunition.push(MekAmmunition {
+                    ammunition_code: code.into(),
+                    weapon_code: (item.catalog_index * 100 + 1) as u32,
+                });
+                config.ammunition_count = config.ammunition.len() as u32;
+            }
+            ItemClass::Equipment => match item.catalog_index {
+                1 | 2 => config.base_cooling += if has_double_heat_sinks(config) { 2 } else { 1 },
+                6 => config.jump += 1,
+                5 => config.pieces[section].location_metadata |= 0x100,
+                _ => {}
+            },
+        }
+        if self.mode == Mode::MercenaryCommander {
+            self.inventory.remove(inventory_index);
+        }
+        if item.class == ItemClass::Equipment && matches!(item.catalog_index, 1 | 2) {
+            self.refresh_cooling();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::mech;
+    use super::*;
+
+    #[test]
+    fn a_front_rear_transfer_sets_pending_but_costs_nothing() {
+        let baseline = mech("cmd", 3025);
+        let mut draft = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+        draft.adjust_armour(1, ArmourSide::Front, 1).unwrap();
+        assert_eq!(
+            (
+                draft.mech.config.pieces[1].armor,
+                draft.mech.config.pieces[1].rear_armor
+            ),
+            (9, 3)
+        );
+        assert!(draft.mech.pending_change);
+        assert_eq!(customisation_cost(&draft.mech.config, &baseline.config), 0);
+        let unchanged = draft.clone();
+        assert_eq!(
+            draft.adjust_armour(0, ArmourSide::Rear, 1),
+            Err(EditRefusal::WrongSection)
+        );
+        assert_eq!(draft, unchanged);
+    }
+
+    #[test]
+    fn a_failed_placement_rolls_back_slots_records_inventory_and_pending() {
+        let mut baseline = mech("cmd", 3025);
+        baseline.config.pieces[0].critical_slots.fill(7850);
+        let stock = Item {
+            class: ItemClass::Weapon,
+            catalog_index: 56,
+            value: 100,
+            installed: None,
+            damaged: false,
+        };
+        let mut draft = WorkingCopy::new(&baseline, &[stock], Mode::MercenaryCommander);
+        let before = draft.clone();
+        assert_eq!(draft.place_critical(0, 0), Err(EditRefusal::NoSpace));
+        assert_eq!(draft, before);
+        assert_eq!(draft.remove_critical(0, 0), Err(EditRefusal::FixedCritical));
+        assert_eq!(draft, before);
+    }
+
+    #[test]
+    fn reducing_allowance_trims_points_and_retains_the_cursor() {
+        let baseline = mech("cmd", 3025);
+        let mut draft = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+        draft.trim_cursor = 3;
+        draft.adjust_armour_allowance(-1).unwrap();
+        assert!(draft.mech.pending_change);
+        assert_eq!(draft.armour_points(), draft.armour_points_allowed());
+        assert!(draft.mech.config.pieces[3].armor < baseline.config.pieces[3].armor);
+        assert_ne!(
+            draft.trim_cursor, 0,
+            "the cursor must not be reset per edit"
+        );
+    }
+
+    #[test]
+    fn removed_sink_values_use_the_recovered_inventory_index_asymmetry() {
+        for (double, value) in [(false, 50_000), (true, 10_000)] {
+            let mut baseline = mech("cmd", 3025);
+            baseline.config.trailer_unknown[1] = i32::from(double);
+            baseline.config.pieces[0].critical_slots[0] = 8001;
+            let mut draft = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+            draft.remove_critical(0, 0).unwrap();
+            assert_eq!(draft.inventory[0].value, value);
+        }
+    }
+
+    #[test]
+    fn engine_downsizing_trims_the_last_jet_without_returning_stock() {
+        let mut baseline = mech("cmd", 3025);
+        baseline.config.jump = 3;
+        baseline.config.pieces[1].critical_slots[..3].copy_from_slice(&[8501, 8502, 8503]);
+        baseline.config.pieces[1].critical_slot_count = 12;
+        let inventory = vec![
+            Item {
+                class: ItemClass::Ammunition,
+                catalog_index: 35,
+                value: 100,
+                installed: None,
+                damaged: false
+            };
+            200
+        ];
+        let mut draft = WorkingCopy::new(&baseline, &inventory, Mode::MercenaryCommander);
+        draft
+            .set_movement(2)
+            .expect("a full dropship cannot veto automatic trim");
+        assert_eq!(
+            &draft.mech.config.pieces[1].critical_slots[..3],
+            &[8501, 8502, 0]
+        );
+        assert_eq!(draft.mech.config.jump, 2);
+        assert_eq!(draft.inventory, inventory);
+        assert!(draft.mech.pending_change);
+    }
+}

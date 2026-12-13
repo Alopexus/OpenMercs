@@ -1,0 +1,47 @@
+{
+  "about": "out1-world's recipe (docs/world-assets/terrain-anew.md): the out maps' craters and mountains made anew by the terrain synthesis (tools/remake/world_terrain_synth.py). The original sheets are read only as measures: where the ground rises, how high, and where a Mech could walk. 'scenes' are every scene that places one of the sheets (the eight of terrain-1's check). 'reference_scene' is where heights are read from and where a group is seated: its outline lies exactly on that scene's floor, and where another scene's floor lies lower a wall goes straight down from the outline to the lowest. A group is the sheets whose borders join (a range, or a crater's rim and bowl); 'groups' names a group by its first sheet and gives it a style of its kind, or its own 'params' and 'mesh'. A crater narrower than 'small_crater_under' metres takes the 'small' style. 'structures': every structure over these sheets stands on the floor; a mountain's new footprint keeps 'clear' metres from its footprint (and the outline's inset more), so it has flat ground round it, and a crater's new surface passes under it as the original's did. 'markers': within 'inner' metres of a marker or spawn over a sheet the ground is no steeper than 'slope' degrees. The fields of 'mountain' and 'crater' are explained beside their defaults in tools/remake/terrain_synth/mountain.py and crater.py; 'mesh': the field's node spacing ('cell'), the border's point spacing, how far a flat triangle may stand from the field ('tolerance'), and the most points a group may take ('max_points'; with 'per_sheet', that many for each of its sheets).",
+  "version": 1,
+  "seed": "out1 anew",
+  "scenes": ["out1scn1", "out2scn1", "out3scn1", "out4scn1", "dom1scn1", "rog1scn1", "med1scn1", "myb1scn1"],
+  "reference_scene": "out1scn1",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mountain": {
+    "standard": {"outline_sigma": 16.0, "outline_inset": 8.0, "mass_sigma": 14.0, "mass_contrast": 0.7, "crag_above": 0.58, "ridge_amp": 0.45,
+                 "ridge_octaves": 6, "ridge_sharp": 2.4, "ridge2_amp": 0.12, "drops_per_node": 4.0,
+                 "rain_radius": 2.0, "rain_capacity": 6.0, "rain_erode": 0.4, "rain_lifetime": 90,
+                 "scree_rounds": 60, "cliff_slope": 55.0, "cliff_cap": 64.0, "foot": 28.0, "foot_wander": 0.6,
+                 "soften": 0.7},
+    "crags": {"mass_sigma": 17.0, "ridge_amp": 0.6, "ridge_sharp": 2.6, "ridge2_amp": 0.28, "drops_per_node": 3.0,
+              "cliff_slope": 60.0, "cliff_cap": 68.0, "strata_amp": 0.5, "rough_amp": 0.6, "foot": 24.0}
+  },
+  "crater": {
+    "slope_band_degrees": [18, 32],
+    "standard": {"rough_amp": 0.035, "height_wander": 0.14, "crest_wander": 0.045, "drops_per_node": 0.0,
+                 "wall_run": 2.2, "apron_power": 1.0},
+    "pronounced": {"height": 1.2, "wall_power": 0.85, "apron_power": 1.5, "rough_amp": 0.11,
+                   "height_wander": 0.22, "crest_wander": 0.07, "terraces": 3, "terrace_strength": 0.5,
+                   "breach": [0.55, 16.0], "drops_per_node": 0.6, "scree_slope": 40.0, "wall_run": 1.5},
+    "small": {"rough_amp": 0.05, "rough_wavelength": 14.0, "height_wander": 0.12, "crest_wander": 0.04,
+              "drops_per_node": 0.0, "wall_run": 2.4}
+  },
+  "mesh": {
+    "mountain": {"standard": {"cell": 1.0, "spacing": 7.0, "tolerance": 0.25, "max_points": 5000, "per_sheet": true, "coarse": 28.0}},
+    "crater": {
+      "standard": {"cell": 1.0, "spacing": 6.0, "tolerance": 0.2, "max_points": 850, "coarse": 24.0},
+      "pronounced": {"tolerance": 0.25, "max_points": 1700},
+      "small": {"cell": 0.25, "spacing": 2.0, "tolerance": 0.05, "max_points": 200, "coarse": 6.0}
+    }
+  },
+  "groups": {
+    "TLAMTNEA": {"style": "crags"},
+    "TLAMTNMA": {"style": "crags"},
+    "TLAMTNCA": {"params": {"outline_sigma": 10.0, "outline_inset": 3.0, "foot": 16.0, "summit": 1.15, "crag_above": 0.5}},
+    "TLAMTNBA": {"params": {"summit": 1.08}},
+    "TLAMTNKA": {"params": {"summit": 1.08}},
+    "T_ACRTRD": {"style": "pronounced"},
+    "T_ACRTRP": {"style": "pronounced"}
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "key": "221dc462a5bc9d7f884f305daffb63c1e3be74a13cf4315a287cb4c3cc9bd493",
+  "names": ["M1HADOOR"],
+  "family": "facade",
+  "kind": "",
+  "material": "grey concrete frame round a timber roller shutter (40.1 by 20.7 m a repeat)",
+  "seed": 2150,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#474036",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 33, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#45423d", "#53504a", "#5f5d57"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 2, "contrast": 1.5}}, "colours": ["#47443f", "#5d5a53"], "opacity": 0.35, "height": 0.04, "regions": ["wall"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 668, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#302e2b"], "opacity": 0.8, "height": 0.25, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [334, 10], "octaves": 4, "contrast": 2.2}}, "colours": ["#3e3c37"], "opacity": 0.35, "roughness": 0.9, "regions": ["wall", "ledge", "groove"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 16, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 10, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#302e2b"], "opacity": 0.245, "regions": ["wall", "ledge", "groove"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 3, "contrast": 1.6}}, "colours": ["#4f4c47", "#66635b"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]},
+    {"name": "groove grain", "mode": "blend", "pattern": {"fbm": {"scale": 1024, "octaves": 3, "contrast": 1.6}}, "colours": ["#2f2c28", "#3d3934"], "opacity": 0.4, "height": 0.06, "regions": ["groove"]},
+    {"name": "shutter slats", "mode": "blend", "pattern": {"courses": {"rows": 259, "columns": 0, "joint": 0.0001, "bevel": 0.00097}}, "height": 0.35, "regions": ["shutter"]},
+    {"name": "shutter slat shadow", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.2, "to": -0.4}, "colours": ["#2e261f"], "opacity": 0.8, "regions": ["shutter"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#181512", "#372d21", "#4c4034", "#59544c", "#6e6a62"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": [], "paint": "#615e57", "height": 0.45, "shade": 0.25, "areas": [[0, 41, 64, 43], [0, 50, 64, 54], [0, 57, 64, 59], [7, 0, 12, 64], [55, 0, 57, 64], [62, 0, 63, 64]]},
+      {"name": "groove", "keys": [], "paint": "#312f2c", "height": -0.25, "shade": 0.2, "areas": [[0, 55, 64, 56], [0, 59, 64, 60], [4, 0, 7, 64], [13, 0, 16, 64], [52, 0, 53, 64], [54, 0, 55, 64], [59, 0, 61, 64], [7, 43, 58, 50]]},
+      {"name": "shutter", "keys": [], "paint": "#423425", "height": -0.45, "roughness": 0.5, "metal": 0.4, "shade": 0.3, "areas": [[12, 0, 55, 41]]}
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+{
+ "about": "Lane decksnow2 (wr12), the fifth take of the iva bridge's deck S_1IVABG alone: bridge_deck_snowfall.json with its snow reaching the deck's ends (bare for the first 0.3 m only, full from 6 m in, where S2 and the snowfall take are bare for 3 m and full from 20 m), to meet the road's snow when the road's fade before the deck is shortened by its own lever (MERCS_ROAD_SNOW_TUNE=end=6). The owner, checklist 9 item 8: \"... to match the road.\" A look he has not seen: a lever (its folder first in the roots, with the road's lever), off by default.",
+ "version": 1,
+ "images": {},
+ "defaults": {
+  "canonical_order": true,
+  "bevel": 0.12,
+  "bevel_segments": 2,
+  "bevel_angle": 25.0,
+  "smooth_angle": 35.0,
+  "corner_margin": 0.3,
+  "panel_grid": null,
+  "roof": null,
+  "two_sided": "triangles",
+  "coverage_plane": 0.01
+ },
+ "structures": [
+  {
+   "poly": "S_1IVABG",
+   "panel_grid": null,
+   "fill": {
+    "top": {
+     "key": "2d565b5943291651f59934398efb521da995d15fe4bf4a98df6b13266edcce17",
+     "metres": [
+      16.0,
+      16.0
+     ]
+    },
+    "under": {
+     "key": "0a07c4db62164c3999e8aea011385a0a8cea24292ff3a71c6bfcd4968f8fb27b",
+     "metres": [
+      3.0,
+      3.0
+     ]
+    },
+    "thickness": 0.25,
+    "cell": 16.0,
+    "overlap": 0.0,
+    "lift": 0.0,
+    "keep_strips": false,
+    "snow": {
+     "key": "ee889eb7a028b8032be481f9b660fd116fac3ea9563d412b293c34761b228986",
+     "flecks": [
+      0.5,
+      0.32,
+      1.5
+     ],
+     "fleck_cell": [
+      6.0,
+      2.0
+     ],
+     "fleck_fine": [
+      0.35,
+      0.3
+     ],
+     "track_keep": 0.2,
+     "track_width": 1.0,
+     "crown": [
+      5.1,
+      0.35,
+      0.1
+     ],
+     "ends": [
+      0.3,
+      6.0
+     ]
+    }
+   }
+  }
+ ]
+}

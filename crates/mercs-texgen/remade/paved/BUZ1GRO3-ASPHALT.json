@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "key": "0cf850b26dbedaa0cf0281f78a0bd123ab9c35b562f95985522d66d5f050134c",
+  "names": ["BUZ1GRO3-ASPHALT"],
+  "family": "paved",
+  "kind": "tarmac",
+  "material": "buz1's runway paved in sun-faded asphalt: laid in lanes about 7.4 m wide with a sealed paving joint between each (the strips' texels lay a tile at 148 m across and 180 m along), pale aggregate, sealed cracks, patched repairs, tyre rubber down the middle, the mesa's sand drifted along the edges",
+  "seed": 4102,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#55504a",
+  "spread": 9.0,
+  "relief": 0.0015,
+  "occlusion": {"radius": 0.0015, "strength": 2.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 12, "octaves": 7}},
+    "colours": ["#48433e", "#55504a", "#625c55"],
+    "height": 0.2,
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "aggregate", "mode": "blend", "pattern": {"fbm": {"scale": 640, "octaves": 3, "contrast": 2.2}}, "colours": ["#25221f", "#9a928a"], "opacity": 0.5},
+    {"name": "light stones", "mode": "stack", "pattern": {"pebbles": {"grid": 320, "per_cell": 1, "coverage": 0.08, "radius": [0.2, 0.4], "roughness": 0.3}}, "colours": ["#857d73", "#a0968a"], "opacity": 0.6, "height": 0.2, "roughness": 0.6},
+    {"name": "paving lanes", "mode": "blend", "pattern": {"courses": {"rows": 0, "columns": 20, "joint": 0.0005, "bevel": 0.0008}}, "colours": ["#000000", "#ffffff"], "opacity": 0.05},
+    {"name": "sealed lane joints", "mode": "carve", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"courses": {"rows": 0, "columns": 20, "joint": 0.0005, "bevel": 0.0008}}, "from": 0.9, "to": 0.1}, "colours": ["#262320"], "opacity": 0.55, "height": 0.3, "roughness": 0.5},
+    {"name": "patched repairs", "mode": "blend", "pattern": {"cells": {"scale": 12, "jitter": 0.9, "output": "plates", "width": 0.02, "warp": 0.02}}, "mask": {"pattern": {"fbm": {"scale": 10, "octaves": 3, "contrast": 1.5}}, "from": 0.73, "to": 0.75}, "colours": ["#000000"], "opacity": 0.16, "roughness": 0.75},
+    {"name": "sealed cracks", "mode": "carve", "pattern": {"cells": {"scale": 28, "warp": 0.03, "output": "edges", "width": 0.008, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 8, "octaves": 4, "contrast": 1.4}}, "from": 0.8, "to": 0.83}, "colours": ["#141210"], "opacity": 0.85, "height": 0.4},
+    {"name": "tyre rubber", "mode": "blend", "pattern": {"streaks": {"scale": [160, 3], "octaves": 3, "contrast": 1.4}}, "mask": {"pattern": {"shapes": {"shapes": [{"rect": [0.64, -0.1, 0.775, 1.1]}], "soft": 0.02}}, "from": 0.0, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 6, "octaves": 4, "contrast": 1.3}}, "from": 0.35, "to": 0.65}}, "colours": ["#1a1816", "#26231f"], "opacity": 0.4, "roughness": 0.55},
+    {"name": "drifted sand at the edges", "mode": "blend", "pattern": {"fbm": {"scale": 48, "octaves": 5, "contrast": 1.2}}, "mask": {"pattern": {"shapes": {"shapes": [{"rect": [0.44, -0.1, 0.505, 1.1]}, {"rect": [0.91, -0.1, 0.975, 1.1]}], "soft": 0.025}}, "from": 0.0, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 14, "octaves": 5, "warp": 0.05, "contrast": 1.4}}, "from": 0.4, "to": 0.7}}, "colours": ["#a88f72", "#c2aa8a"], "opacity": 0.75, "roughness": 0.95}
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "about": "sig1scn1's nine mesas made anew (docs/world-assets/terrain-anew.md, 'sig1scn1's mesas'): the sheets TLBMESAM to S, TMBMESAT and U, seventeen placements, by the terrain synthesis' mesa kind (tools/remake/terrain_synth/mesa.py: plateaus kept, walls made from their rims, the apron the original's). 'kind' names what every group here is made as. Five are tables (O, P, Q, R, S: an apron, a wall some 200 m tall, a flat top) and four are buttes (M, N, T, U: wall from the floor, with M's shelf and N's terraces). The player's spawn and two markers stand on M's shelf; two markers and three spawns on R's top and on S's. The owner, shown a finer and a bolder first shape of R: 'somewhere between A and B would be ideal, perhaps some of each would be the right choice for variety', so 'standard' is the middle and the groups take 'fine', 'standard' or 'bold' in turn; and 'the 24,000 triangle budget for the mesa is acceptable', which is 'max_points' 12000 (the tolerance is asked but the budget ends the meshing first: a wall's benches are finer than it). 'material': O and S carry SIG1GROU on their tops beside the walls' SIG1CLIF; 'most' writes each in the material that draws the most triangles, the walls', and the client's slope pair (shallow SIG1GROU, steep SIG1CLIF) draws the top in the floor's material as it does every mesa's.",
+  "version": 1,
+  "seed": "sig1 anew",
+  "scenes": ["sig1scn1"],
+  "reference_scene": "sig1scn1",
+  "kind": "mesa",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mesa": {
+    "standard": {},
+    "fine": {"rim_wander": 16.0, "rim_wavelength": 120.0, "flute_amp": 6.0, "flute_wavelength": 30.0, "plateau_sigma": 9.0,
+             "bed_spacing": 24.0, "bench_share": 0.45},
+    "bold": {"rim_wander": 34.0, "rim_wavelength": 170.0, "flute_amp": 10.0, "flute_wavelength": 42.0, "plateau_sigma": 5.0,
+             "bed_spacing": 34.0, "bench_share": 0.55}
+  },
+  "mesh": {
+    "mesa": {"standard": {"cell": 1.0, "spacing": 7.0, "tolerance": 0.5, "max_points": 12000, "per_sheet": true, "coarse": 28.0}}
+  },
+  "groups": {
+    "TLBMESAM": {"style": "bold"},
+    "TLBMESAN": {"style": "fine"},
+    "TLBMESAO": {"style": "fine"},
+    "TLBMESAP": {"style": "bold"},
+    "TLBMESAQ": {"style": "standard"},
+    "TLBMESAR": {"style": "standard"},
+    "TLBMESAS": {"style": "bold"},
+    "TMBMESAT": {"style": "standard"},
+    "TMBMESAU": {"style": "fine"}
+  }
+}

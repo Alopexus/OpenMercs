@@ -1,0 +1,24 @@
+[package]
+name = "mercs-net"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# ADR 0112. The network layer: the wire's bit packer, quantisation, the
+# snapshot delta encoder, the messages and their recipients, the link
+# conditioner and the QUIC transport. It depends on no simulation or client
+# crate (a later lane maps the simulation's types onto the wire types), and
+# the async runtime lives on the transport's own thread only.
+[dependencies]
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+# Named only for its `RttEstimator`, which a congestion controller's
+# signature takes and `quinn` does not re-export; the version `quinn` uses.
+quinn-proto = { version = "=0.11.19", default-features = false }
+tokio = { version = "=1.53.3", default-features = false, features = ["rt", "net", "time", "sync"] }
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring"] }
+ring = "=0.17.14"
+# For LAN discovery's sockets: a port shared by every server on a machine
+# (SO_REUSEADDR) and IPv6 sockets that are IPv6 only, set before binding,
+# which `std` cannot do. The version `tokio` and `quinn-udp` already use.
+socket2 = "=0.6.5"

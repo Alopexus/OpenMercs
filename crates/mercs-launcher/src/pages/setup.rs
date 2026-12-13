@@ -1,0 +1,600 @@
+//! Standalone first-run and moved-media recovery. The client does all validation.
+use super::*;
+
+#[derive(PartialEq, Clone, Copy)]
+pub(super) enum Stage {
+    Search,
+    Folder,
+    Music,
+}
+
+pub(super) fn section(ui: &mut Ui, title: &str) {
+    ui.label(caption(title, 13., 0.14).color(DIM).line_height(Some(17.)));
+}
+
+pub(super) fn reading(ui: &mut Ui, body: &str) {
+    ui.label(
+        RichText::new(body)
+            .size(16.)
+            .line_height(Some(23.))
+            .color(BODY),
+    );
+}
+
+pub(super) fn field<'a>(value: &'a mut String, hint: &'a str, width: f32) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(value)
+        .hint_text(hint)
+        .font(egui::FontId::monospace(12.))
+        .margin(egui::Margin::symmetric(14, 12))
+        .desired_width((width - 28.).max(32.))
+        .min_size(vec2(width, 44.))
+}
+
+pub(super) fn secondary(label: &str, width: f32) -> egui::Button<'_> {
+    egui::Button::new(text(label, 15.)).min_size(vec2(width, 40.))
+}
+
+impl Pages {
+    pub(super) fn choose_folder(&mut self) {
+        if self.setup.is_none() {
+            self.original = self.media.archive.display().to_string();
+            self.previous_media = Some(std::mem::take(&mut self.media));
+            self.setup = Some(Stage::Folder);
+            self.page = Page::Files;
+            self.focus = true;
+        }
+    }
+
+    pub(super) fn checked(&mut self, media: Media) {
+        self.initial = false;
+        self.original = media.archive.display().to_string();
+        self.media = media;
+        self.focus = true;
+        match self.setup {
+            Some(Stage::Search) => self.setup = Some(Stage::Folder),
+            Some(Stage::Folder) if self.remember && self.media.usable => {
+                self.previous_media = None;
+                if self.first_run {
+                    self.setup = Some(Stage::Music);
+                    self.page = Page::Sound;
+                    self.pending_track = self.machine.soundtrack;
+                } else {
+                    self.setup = None;
+                    self.page = Page::Home;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn return_to_home(&mut self) {
+        if let Some(old) = self.previous_media.take() {
+            self.media = old;
+            self.original = self.media.archive.display().to_string();
+        }
+        self.setup = None;
+        self.page = Page::Home;
+        self.focus = true;
+        self.notice.clear();
+    }
+
+    fn finish_setup(&mut self) {
+        let mut next = self.machine.clone();
+        next.soundtrack = self.pending_track;
+        if let Some(profile) = &mut self.profile {
+            match profile.save(next.clone()) {
+                Ok(()) => {
+                    self.machine = next;
+                    self.first_run = false;
+                    self.return_to_home();
+                }
+                Err(e) => self.notice = e,
+            }
+        }
+    }
+
+    fn locations(&self, ui: &mut Ui) {
+        let mut places = vec![self.install.root.display().to_string()];
+        if let Some(parent) = self.install.root.parent() {
+            places.push(parent.display().to_string());
+        }
+        #[cfg(windows)]
+        for name in [
+            r"Program Files\Activision\Mercenaries Titanium",
+            r"Program Files (x86)\Activision\Mercenaries Titanium",
+            r"Activision\Mercenaries Titanium",
+            r"Games\Mercenaries Titanium",
+            "MERCS",
+        ] {
+            places.push(format!(r"<drive>:\{name}"));
+        }
+        ui.spacing_mut().item_spacing = vec2(16., 0.);
+        for row in places.chunks(2) {
+            ui.columns(2, |cols| {
+                for (col, name) in cols.iter_mut().zip(row) {
+                    col.label(
+                        RichText::new(middle(name, 53))
+                            .monospace()
+                            .size(11.)
+                            .line_height(Some(17.))
+                            .color(MUTED),
+                    )
+                    .on_hover_text(name);
+                }
+            });
+        }
+    }
+
+    pub(super) fn media_rows(&self, ui: &mut Ui, compact: bool) {
+        section(ui, "WHAT IS THERE");
+        ui.label(
+            RichText::new(middle(&self.media.archive.display().to_string(), 94))
+                .monospace()
+                .size(12.)
+                .color(MUTED),
+        );
+        ui.add_space(2.);
+        for (found, name, state) in &self.media.checks {
+            let (topic, tone) = match name.as_str() {
+                "MW2.PRJ" => (
+                    "The game’s archive, missions, sounds and screens",
+                    if !self.media.usable {
+                        BAD
+                    } else if self.media.tested {
+                        GOOD
+                    } else {
+                        AMBER
+                    },
+                ),
+                _ => (
+                    match name.as_str() {
+                        "SKYGND.PAR" => "The skies and the ground colours",
+                        "MW2SHELL.DLL" => "The random contracts catalogue",
+                        "DATABASE.MW2" => "The menu sounds",
+                        "SMK" => "The videos",
+                        "Missions" => "The MercNet maps",
+                        _ => "Game files",
+                    },
+                    if *found { GOOD } else { AMBER },
+                ),
+            };
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.set_min_height(if compact { 36. } else { 42. });
+                let (dot, _) = ui.allocate_exact_size(vec2(8., 8.), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4., tone);
+                ui.add_sized(
+                    [126., 20.],
+                    egui::Label::new(RichText::new(name).monospace().size(13.))
+                        .halign(egui::Align::Min),
+                );
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    ui.label(RichText::new(topic).size(14.));
+                    ui.label(RichText::new(state).monospace().size(12.).color(tone));
+                });
+            });
+        }
+        ui.separator();
+    }
+
+    fn check_source(&mut self) {
+        let path = match crate::absolute(self.original.trim()) {
+            Ok(path) => path,
+            Err(e) => {
+                self.notice = e;
+                return;
+            }
+        };
+        self.notice.clear();
+        if crate::disc::image(&path) && !path.is_dir() {
+            let install = self.install.clone();
+            self.remember = false;
+            self.finding = true;
+            self.job = Some(background(move || {
+                let dir = crate::disc::import(&path)?;
+                install.ask(Request::Find(Some(dir)))
+            }));
+        } else {
+            self.request(Request::Find(Some(path)));
+        }
+    }
+
+    fn folder(&mut self, ui: &mut Ui, compact: bool) {
+        let report = !self.media.checks.is_empty();
+        if !report {
+            reading(
+                ui,
+                "OpenMercs plays MechWarrior 2: Mercenaries from your own copy of the game and ships none of its files. Choose the folder holding MW2.PRJ to read it in place, or select an ISO or MDF to import its game files.",
+            );
+            if let Some(old) = &self.previous_media
+                && !old.usable
+            {
+                ui.colored_label(
+                    BAD,
+                    format!(
+                        "Could not verify the original game at {}.",
+                        middle(&old.archive.display().to_string(), 75)
+                    ),
+                );
+            }
+            ui.add_space(10.);
+        }
+        let zone = if report {
+            egui::Frame::NONE
+        } else {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(20, 18))
+                .corner_radius(6)
+                .fill(AMBER.gamma_multiply(0.03))
+                .stroke((1., AMBER.gamma_multiply(0.55)))
+        };
+        zone.show(ui, |ui| {
+            if !report {
+                section(ui, "THE GAME’S FOLDER");
+            }
+            ui.horizontal(|ui| {
+                let image = crate::disc::image(Path::new(self.original.trim()));
+                ui.spacing_mut().item_spacing.x = 8.;
+                let edit = ui.add(field(
+                    &mut self.original,
+                    "Paste its path, BROWSE for it, or drop the folder here",
+                    ui.available_width() - 294.,
+                ));
+                if self.focus && !self.media.usable && ui.is_enabled() {
+                    edit.request_focus();
+                    self.focus = false;
+                }
+                if ui
+                    .add(secondary("BROWSE", 85.).min_size(vec2(85., 44.)))
+                    .clicked()
+                {
+                    self.browse(&self.original.clone());
+                }
+                if ui
+                    .add(secondary("ISO / MDF", 92.).min_size(vec2(92., 44.)))
+                    .clicked()
+                {
+                    self.dialog = Some((Page::Files, folder_dialog::choose_disc(self.owner)));
+                }
+                let action = if image { "IMPORT" } else { "CHECK" };
+                if ui.add(secondary(action, 85.).min_size(vec2(85., 44.))).clicked()
+                    || edit.lost_focus()
+                        && ui.is_enabled()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                {
+                    self.check_source();
+                }
+            });
+            if crate::disc::image(Path::new(self.original.trim())) {
+                ui.label("Import copies supported game files to local app data (up to 320 MiB). No installer or CD audio. Continue selects the copy.");
+            } else if !report {
+                ui.label(
+                    RichText::new(
+                        "CONTINUE lights once MW2.PRJ is found and reads as the game’s archive.",
+                    )
+                    .monospace()
+                    .size(11.)
+                    .color(MUTED),
+                );
+            }
+        });
+        ui.add_space(if compact { 6. } else { 14. });
+        if report {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.;
+                self.media_rows(ui, compact);
+            });
+            let note = if self.media.usable && self.original == self.media.archive.to_string_lossy()
+            {
+                "CONTINUE remembers this folder. Missing optional files do not prevent play."
+            } else {
+                "Check a folder with a readable Mercenaries MW2.PRJ to continue."
+            };
+            ui.label(RichText::new(note).monospace().size(12.).color(MUTED));
+        } else if self.previous_media.is_none() {
+            section(ui, "USUAL INSTALL LOCATIONS");
+            ui.scope(|ui| self.locations(ui));
+            ui.label(RichText::new("If you do not own the game, OpenMercs cannot play. It contains none of the original missions, Mechs or sounds.").color(MUTED).size(14.));
+        }
+    }
+
+    pub(super) fn track_cards(&mut self, ui: &mut Ui) {
+        ui.columns(2, |cols| {
+            for (col, (track, title, description)) in cols.iter_mut().zip([
+                (
+                    Track::Remade,
+                    "REMADE",
+                    "The soundtrack made for OpenMercs.",
+                ),
+                (Track::Original, "ORIGINAL CD", "Tracks from your own copy."),
+            ]) {
+                let selected = self.pending_track == track;
+                let (rect, action) =
+                    col.allocate_exact_size(vec2(col.available_width(), 88.), egui::Sense::click());
+                if selected {
+                    entry_focus(&action);
+                }
+                let p = col.painter();
+                let color = if selected {
+                    AMBER
+                } else {
+                    Color::from_white_alpha(51)
+                };
+                p.rect(
+                    rect,
+                    6,
+                    if selected {
+                        AMBER.gamma_multiply(0.06)
+                    } else if action.hovered() {
+                        Color::from_white_alpha(20)
+                    } else {
+                        RAISED
+                    },
+                    (1., color),
+                    egui::StrokeKind::Inside,
+                );
+                let center = rect.left_center() + vec2(28., 0.);
+                p.circle_stroke(center, 9., (1., color));
+                if selected {
+                    p.circle_filled(center, 5., AMBER);
+                }
+                p.text(
+                    center + vec2(28., -12.),
+                    egui::Align2::LEFT_CENTER,
+                    title,
+                    egui::FontId::new(17., egui::FontFamily::Name("condensed-700".into())),
+                    TEXT,
+                );
+                p.text(
+                    center + vec2(28., 12.),
+                    egui::Align2::LEFT_CENTER,
+                    description,
+                    egui::FontId::proportional(15.),
+                    BODY,
+                );
+                if action.clicked() {
+                    self.pending_track = track;
+                }
+            }
+        });
+    }
+
+    pub(super) fn music_folder(&mut self, ui: &mut Ui) {
+        section(ui, "ORIGINAL SOUNDTRACK FOLDER");
+        ui.horizontal(|ui| {
+            ui.add(field(
+                &mut self.music,
+                "Folder with your CD tracks",
+                ui.available_width() - 280.,
+            ));
+            if ui.add(secondary("BROWSE", 95.)).clicked() {
+                self.browse(&self.music.clone());
+            }
+            if ui.add(secondary("CHECK AND SAVE", 150.)).clicked() {
+                match crate::absolute(self.music.trim()) {
+                    Ok(path) => {
+                        self.notice.clear();
+                        self.request(Request::Sound {
+                            volume: None,
+                            library: None,
+                            originals: Some(path),
+                        });
+                    }
+                    Err(e) => self.notice = e,
+                }
+            }
+        });
+        if !self.state.music.is_empty() {
+            ui.label(&self.state.music);
+        }
+    }
+
+    fn draw_stage(&mut self, ui: &mut Ui, stage: Stage, compact: bool) {
+        let looking = stage == Stage::Search;
+        let music = stage == Stage::Music;
+        let (logo, _) = ui.allocate_exact_size(vec2(180., 15.), egui::Sense::hover());
+        ui.painter()
+            .image(self.logo.id(), logo, wordmark_uv(), Color::WHITE);
+        ui.add_space(if compact { 4. } else { 21. });
+        let title = match stage {
+            Stage::Search => "LOOKING FOR THE ORIGINAL GAME",
+            Stage::Folder => "OPENMERCS NEEDS THE ORIGINAL GAME",
+            Stage::Music => "CHOOSE YOUR SOUNDTRACK",
+        };
+        ui.label(text(title, 34.).line_height(Some(36.)).color(Color::WHITE));
+        if looking {
+            reading(ui, "Checking the usual places on this computer.");
+            ui.add_space(10.);
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 6.), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(rect, 3, Color::from_white_alpha(20));
+            let offset = ui.input(|i| (i.time / 1.2).fract() as f32);
+            let mut segment = rect;
+            segment.set_left(rect.left() + rect.width() * 0.72 * offset);
+            segment.set_width(rect.width() * 0.28);
+            ui.painter().rect_filled(segment, 3, AMBER);
+            self.locations(ui);
+        } else {
+            ui.add_enabled_ui(!self.busy() && self.dialog.is_none(), |ui| {
+                if music {
+                    reading(
+                        ui,
+                        "New careers use this choice. Saved careers keep their own soundtrack.",
+                    );
+                    self.track_cards(ui);
+                    if self.pending_track == Track::Original {
+                        self.music_folder(ui);
+                    }
+                } else {
+                    self.folder(ui, compact);
+                }
+            });
+            if self.dialog.is_some() {
+                ui.colored_label(BRIGHT, "Choose the source in the window that opened.");
+            } else if self.busy() {
+                ui.colored_label(BRIGHT, "Checking the selected files…");
+            }
+        }
+        if !self.notice.is_empty() {
+            ui.colored_label(BAD, &self.notice);
+        }
+        ui.add_space(12.);
+    }
+    pub(super) fn setup_page(&mut self, ctx: &egui::Context, stage: Stage) {
+        let compact = ctx.screen_rect().height() < 680.;
+        let looking = stage == Stage::Search;
+        let music = stage == Stage::Music;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(FIELD))
+            .show(ctx, |ui| {
+                let bounds = ui.max_rect();
+                let p = ui.painter();
+                p.rect_filled(
+                    egui::Rect::from_min_size(bounds.min, vec2(bounds.width(), 2.)),
+                    0,
+                    AMBER,
+                );
+                let mut bar = bounds;
+                bar.set_top(bounds.bottom() - 72.);
+                p.rect_filled(bar, 0, RAISED);
+                p.hline(bar.x_range(), bar.top(), (1., Color::from_white_alpha(20)));
+                let mut area = bounds;
+                area.set_bottom(bar.top());
+                let mut body = ui.new_child(egui::UiBuilder::new().max_rect(area));
+                body.set_clip_rect(area);
+                egui::ScrollArea::vertical()
+                    .id_salt(stage as u8)
+                    .auto_shrink([false, false])
+                    .show(&mut body, |ui| {
+                        let pad = ((ui.available_width() - 760.) / 2.).max(32.);
+                        ui.add_space(if compact { 20. } else { 40. });
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(pad);
+                            ui.vertical(|ui| {
+                                ui.set_width(760.);
+                                self.draw_stage(ui, stage, compact);
+                            });
+                        });
+                    });
+                let enabled = !self.busy() && self.dialog.is_none();
+                let valid = match stage {
+                    Stage::Search => false,
+                    Stage::Folder => {
+                        self.media.usable && self.original == self.media.archive.to_string_lossy()
+                    }
+                    Stage::Music => {
+                        self.pending_track == Track::Remade
+                            || self.state.originals.as_deref() == Some(Path::new(&self.music))
+                    }
+                };
+                let mut footer = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(bar.shrink2(vec2(40., 0.)))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                let back = footer.add_enabled(
+                    looking || enabled,
+                    secondary(if self.first_run { "QUIT" } else { "BACK" }, 73.),
+                );
+                let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                if self.focus && looking {
+                    back.request_focus();
+                    self.focus = false;
+                }
+                if back.clicked() || escape && (looking || enabled && !self.first_run) {
+                    if self.first_run {
+                        self.quit = true;
+                    } else {
+                        self.return_to_home();
+                    }
+                }
+                footer.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let can_continue = enabled && valid;
+                    let next = ui.add_enabled(
+                        can_continue,
+                        egui::Button::new(text("CONTINUE", 17.).color(if can_continue {
+                            INK
+                        } else {
+                            MUTED
+                        }))
+                        .fill(if can_continue {
+                            AMBER
+                        } else {
+                            Color::from_white_alpha(10)
+                        })
+                        .min_size(vec2(135., 44.)),
+                    );
+                    if self.focus && can_continue {
+                        next.request_focus();
+                        self.focus = false;
+                    }
+                    if next.clicked() {
+                        self.notice.clear();
+                        if music {
+                            self.finish_setup();
+                        } else {
+                            self.request(Request::Remember(self.media.archive.clone()));
+                        }
+                    }
+                });
+            });
+        focus_ring(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn folder_check_focus_soundtrack_and_home() {
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(600.);
+        let mut pages = Pages::new(Install::here().unwrap(), host.context());
+        pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+        pages.first_run = true;
+        pages.setup = Some(Stage::Search);
+        let file = PathBuf::from(".");
+        let frame = |host: &mut crate::ui::UiHost, pages: &mut Pages| {
+            for _ in 0..2 {
+                let _ = host.run((960, 600), |ctx| pages.draw(ctx));
+            }
+            host.context()
+                .memory(|m| m.focused())
+                .and_then(|id| host.context().read_response(id))
+                .map(|r| r.rect)
+        };
+        assert!(frame(&mut host, &mut pages).unwrap().left() < 100.);
+        pages.checked(Media::default());
+        let field = frame(&mut host, &mut pages).unwrap();
+        assert!(field.width() > 420. && field.right() < 680., "{field:?}");
+        let checked = || Media {
+            usable: true,
+            tested: true,
+            edition: Some("Mercenaries Titanium".into()),
+            archive: file.clone(),
+            checks: vec![(true, "MW2.PRJ".into(), "found".into()); 6],
+        };
+        pages.checked(checked());
+        let next = frame(&mut host, &mut pages).unwrap();
+        assert!(next.left() > 740. && next.bottom() < 600., "{next:?}");
+        pages.remember = true;
+        pages.checked(checked());
+        assert!(pages.setup == Some(Stage::Music));
+        assert_eq!(frame(&mut host, &mut pages).unwrap(), next);
+        pages.first_run = false;
+        pages.return_to_home();
+        assert_eq!(
+            frame(&mut host, &mut pages).unwrap().size(),
+            vec2(180., 52.)
+        );
+        if crate::machine::paths::env_path("MERCS_PRJ").is_some() {
+            return;
+        }
+        host.push_key(egui::Key::Enter);
+        frame(&mut host, &mut pages);
+        assert!(pages.setup == Some(Stage::Folder));
+        assert_eq!(pages.original, file.display().to_string());
+    }
+}

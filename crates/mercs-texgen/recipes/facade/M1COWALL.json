@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "key": "a25dc37db0dee45b4569400a4bd3580d3a4bcf42ae27caa46a3112647d2a5ac5",
+  "names": ["M1COWALL"],
+  "family": "facade",
+  "kind": "",
+  "material": "dark wall with glowing orange trim lines (14.2 by 12.6 m a repeat)",
+  "seed": 2149,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#1f1202",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 18, "octaves": 6, "warp": 0.03, "contrast": 1.4}},
+    "colours": ["#010000", "#c06100", "#fed820"],
+    "roughness": 0.95
+  },
+  "layers": [
+  ],
+  "emission": [
+    {"name": "the glowing trim lines", "regions": ["fire"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "opening", "keys": ["#010000"], "paint": "#010000", "height": -1.0, "roughness": 0.95, "shade": 0.2},
+      {"name": "fire", "keys": ["#4e0900", "#c06100", "#fed820"], "paint": "#4e0900", "height": -0.6, "roughness": 1.0, "shade": 1.0}
+    ]
+  }
+}

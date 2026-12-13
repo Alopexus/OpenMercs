@@ -1,0 +1,27 @@
+# The mission music's pairing list: which tracks may follow which.
+#
+# A mission plays the remade track its scene names. When that track plays
+# to its end, the music rolls on into a track this list allows to follow
+# it, chosen at random among them, and that track's own line chains on the
+# same way. A track with no line here loops as it always has, so this file
+# as shipped, with no lines at all, changes nothing.
+#
+# One line per track: its number, "->", then the numbers of the tracks that
+# may follow it, separated by commas. The numbers are the ones the files in
+# this folder open with (01 Scalpel to 21 Opening Cinematic). A title after
+# a number is only a label and is ignored, so these two lines say the same
+# (write one or the other, not both):
+#
+#   08 -> 03, 11
+#   08 Glittering Gold -> 03 Dawn Witch, 11 Trojan Horse
+#
+# A track may name itself (it may then play again), and a track named twice
+# in one line is twice as likely to be chosen. Anything after a # is a
+# comment. Give each track one line at most.
+#
+# A line the game cannot read makes the whole list empty (the log says
+# which line and why), and so does a missing file; neither stops the game.
+# MERCS_MUSIC_ROLL=off switches the roll off whatever this says, and
+# MERCS_MUSIC_PAIRING=<file> reads another list instead of this one.
+# Only Enhanced's seamless loop rolls; Classic's disc loop plays the same
+# track again, as the original does.

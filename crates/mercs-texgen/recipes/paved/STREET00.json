@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "key": "3eadfb2d137800af3e5c48bf1bb27f50b38ee2f70c1fce03a816a341af4f3a64",
+  "names": ["STREET00"],
+  "family": "paved",
+  "kind": "road",
+  "material": "a road edge: asphalt with a yellow edge line, a raised kerb and gutter, a slabbed concrete sidewalk; the markings and kerb where the original has them",
+  "seed": 2235,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#7c7978",
+  "spread": 46.9,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.003, "strength": 2.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 16, "octaves": 7}},
+    "colours": ["#4a4848", "#5e5c5c", "#727070"],
+    "height": 0.2,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "aggregate", "mode": "blend", "pattern": {"fbm": {"scale": 512, "octaves": 3, "contrast": 2.2}}, "colours": ["#1a1818", "#8a8282"], "opacity": 0.55},
+    {"name": "light stones", "mode": "stack", "pattern": {"pebbles": {"grid": 256, "per_cell": 1, "coverage": 0.2, "radius": [0.2, 0.45], "roughness": 0.3}}, "colours": ["#9a8e90", "#c8b8bc"], "opacity": 0.9, "height": 0.2, "roughness": 0.6},
+    {"name": "wear", "mode": "blend", "pattern": {"fbm": {"scale": 3, "octaves": 6, "warp": 0.1, "contrast": 1.2}}, "colours": ["#000000", "#ffffff"], "opacity": 0.15},
+    {"name": "cracks", "mode": "carve", "pattern": {"cells": {"scale": 9, "warp": 0.06, "output": "edges", "width": 0.008, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 4, "contrast": 1.4}}, "from": 0.86, "to": 0.88}, "colours": ["#0c0a0a"], "opacity": 0.9, "height": 0.4},
+    {"name": "oil stains", "mode": "blend", "pattern": {"fbm": {"scale": 8, "octaves": 5, "contrast": 1.4}}, "mask": {"pattern": {"fbm": {"scale": 5, "octaves": 5, "warp": 0.08, "contrast": 1.6}}, "from": 0.7, "to": 0.8}, "colours": ["#0a0909"], "opacity": 0.12, "roughness": 0.4},
+    {"name": "sidewalk", "mode": "blend", "pattern": {"shapes": {"soft": 0.0005, "shapes": [
+      {"rect": [-0.03125, 0.77812, 1.03125, 1.0]}
+    ]}}, "colours": ["#c8c6c8", "#e2e0e2"], "height": 0.6, "roughness": 0.8},
+    {"name": "brushed finish", "mode": "blend", "pattern": {"streaks": {"scale": [4, 160], "octaves": 2}}, "mask": {"pattern": {"shapes": {"shapes": [
+      {"rect": [-0.03125, 0.77812, 1.03125, 1.0]}
+    ]}}, "from": 0.5, "to": 1.0}, "colours": ["#000000", "#ffffff"], "opacity": 0.08},
+    {"name": "aggregate", "mode": "blend", "pattern": {"fbm": {"scale": 256, "octaves": 3, "contrast": 2.0}}, "mask": {"pattern": {"shapes": {"shapes": [
+      {"rect": [-0.03125, 0.77812, 1.03125, 1.0]}
+    ]}}, "from": 0.5, "to": 1.0}, "colours": ["#6a6460", "#b8b2ac"], "opacity": 0.25},
+    {"name": "slab joints", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00234, "shapes": [
+      {"line": [0.0, 0.77812, 0.0, 1.0], "width": 0.00438},
+      {"line": [0.08333, 0.77812, 0.08333, 1.0], "width": 0.00438},
+      {"line": [0.16667, 0.77812, 0.16667, 1.0], "width": 0.00438},
+      {"line": [0.25, 0.77812, 0.25, 1.0], "width": 0.00438},
+      {"line": [0.33333, 0.77812, 0.33333, 1.0], "width": 0.00438},
+      {"line": [0.41667, 0.77812, 0.41667, 1.0], "width": 0.00438},
+      {"line": [0.5, 0.77812, 0.5, 1.0], "width": 0.00438},
+      {"line": [0.58333, 0.77812, 0.58333, 1.0], "width": 0.00438},
+      {"line": [0.66667, 0.77812, 0.66667, 1.0], "width": 0.00438},
+      {"line": [0.75, 0.77812, 0.75, 1.0], "width": 0.00438},
+      {"line": [0.83333, 0.77812, 0.83333, 1.0], "width": 0.00438},
+      {"line": [0.91667, 0.77812, 0.91667, 1.0], "width": 0.00438},
+      {"line": [-0.03125, 0.77812, 1.03125, 0.77812], "width": 0.00438},
+      {"line": [-0.03125, 0.85208, 1.03125, 0.85208], "width": 0.00438},
+      {"line": [-0.03125, 0.92604, 1.03125, 0.92604], "width": 0.00438},
+      {"line": [-0.03125, 1.0, 1.03125, 1.0], "width": 0.00438}
+    ]}}, "colours": ["#5a5652"], "opacity": 0.4, "height": 0.5},
+    {"name": "hairline cracks", "mode": "carve", "pattern": {"cells": {"scale": 14, "warp": 0.05, "output": "edges", "width": 0.004, "wander": 0.8}}, "mask": {"pattern": {"shapes": {"shapes": [
+      {"rect": [-0.03125, 0.77812, 1.03125, 1.0]}
+    ]}}, "from": 0.5, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 6, "octaves": 4, "contrast": 1.4}}, "from": 0.68, "to": 0.72}}, "colours": ["#6a6662"], "opacity": 0.7, "height": 0.3},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 6, "octaves": 5, "warp": 0.08, "contrast": 1.4}}, "mask": {"pattern": {"shapes": {"shapes": [
+      {"rect": [-0.03125, 0.77812, 1.03125, 1.0]}
+    ]}}, "from": 0.5, "to": 1.0, "and": {"pattern": {"fbm": {"scale": 4, "octaves": 5, "contrast": 1.5}}, "from": 0.55, "to": 0.75}}, "colours": ["#000000"], "opacity": 0.12},
+    {"name": "dirt in the joints", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.05, "to": -0.3}, "colours": ["#4a4440"], "opacity": 0.5, "roughness": 0.9},
+    {"name": "kerb", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.0125, "shapes": [
+      {"rect": [-0.03125, 0.725, 1.03125, 0.75938]}
+    ]}}, "colours": ["#9a9488"], "height": 1.0, "roughness": 0.8},
+    {"name": "gutter", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00625, "shapes": [
+      {"line": [-0.03125, 0.76719, 1.03125, 0.76719], "width": 0.01562}
+    ]}}, "colours": ["#3a3634"], "height": 0.4},
+    {"name": "yellow edge line", "mode": "blend", "pattern": {"shapes": {"soft": 0.0008, "shapes": [
+      {"rect": [-0.03125, 0.0, 1.03125, 0.02344]}
+    ]}}, "mask": {"pattern": {"fbm": {"scale": 24, "octaves": 5, "contrast": 1.4}}, "from": 0.305, "to": 0.345}, "colours": ["#c8a050"], "opacity": 0.92, "height": 0.15, "roughness": 0.55}
+  ]
+}

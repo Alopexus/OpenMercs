@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "18f0c08982c84edb1004afe39af598e2ca0768e3c747fdebc6023e4fc391886d",
+  "names": ["SIG1GROU"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "red-orange laterite soil: iron-red packed earth with grit and small stones",
+  "seed": 2475,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#855430",
+  "spread": 19.1,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.002, "strength": 6.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 5, "octaves": 8, "warp": 0.03}},
+    "colours": ["#6b3824", "#87552a", "#9f6b3a"],
+    "height": 0.6,
+    "roughness": 0.92
+  },
+  "layers": [
+    {"name": "clods", "mode": "blend", "pattern": {"ridged": {"scale": 20, "octaves": 5, "warp": 0.01}}, "colours": ["#734824", "#936032"], "opacity": 0.35, "height": 0.5},
+    {"name": "grit", "mode": "stack", "pattern": {"pebbles": {"grid": 360, "per_cell": 2, "coverage": 0.55, "radius": [0.15, 0.4], "aspect": [0.5, 1.0], "roughness": 0.2}}, "colours": ["#5b301f", "#87552a", "#9f6b3a"], "height": 0.35, "roughness": 0.85},
+    {"name": "stones", "mode": "stack", "pattern": {"pebbles": {"grid": 45, "per_cell": 1, "coverage": 0.2, "radius": [0.14, 0.38], "aspect": [0.45, 0.9], "roughness": 0.18}}, "colours": ["#684b36", "#8a6448", "#946841"], "height": 1.2, "roughness": 0.7},
+    {"name": "damp", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 5, "warp": 0.05}}, "mask": {"from": 0.2, "to": 0.05}, "colours": ["#5b301f"], "opacity": 0.4, "roughness": 0.78}
+  ]
+}

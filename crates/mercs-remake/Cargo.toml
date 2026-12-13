@@ -1,0 +1,22 @@
+[package]
+name = "mercs-remake"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+mercs-app = { path = "../mercs-app" }
+mercs-assets = { path = "../mercs-assets" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-formats = { path = "../mercs-formats" }
+mercs-render = { path = "../mercs-render" }
+# The sheets' border check (W3s) builds the relief from the mission as the
+# client will: G2's function, and the runtime's markers and spawns.
+mercs-sim = { path = "../mercs-sim" }
+mercs-terrain = { path = "../mercs-terrain" }
+# The census writes thousands of renders; mercs_render::png stores them
+# uncompressed. The same crate and features the client already builds.
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde_json.workspace = true
+sha2.workspace = true

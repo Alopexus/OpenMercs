@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "key": "cb048905af898e9a78cbeb120027d2021810a47b835d35a125d4b9e62705a885",
+  "names": ["WOU1GRO1"],
+  "family": "ground",
+  "kind": "grass",
+  "material": "dense dark foliage: shrubs and undergrowth seen from above, deep shade between leaves",
+  "seed": 2523,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#25311c",
+  "spread": 23.0,
+  "relief": 0.006,
+  "occlusion": {"radius": 0.004, "strength": 4.0, "tint": 0.6},
+  "base": {
+    "pattern": {"fbm": {"scale": 6, "octaves": 6}},
+    "colours": ["#050803", "#070c05"],
+    "height": 0.0,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "lower leaves", "mode": "stack", "pattern": {"pebbles": {"grid": 70, "per_cell": 4, "coverage": 0.95, "radius": [0.3, 0.55], "aspect": [0.35, 0.6], "roughness": 0.15}}, "colours": ["#0a1006", "#0c1408", "#202d17"], "height": 0.8, "roughness": 0.7},
+    {"name": "leaves", "mode": "stack", "pattern": {"pebbles": {"grid": 35, "per_cell": 4, "coverage": 0.85, "radius": [0.3, 0.55], "aspect": [0.35, 0.6], "roughness": 0.15}}, "colours": ["#0c1408", "#202d17", "#445236"], "height": 1.4, "roughness": 0.65},
+    {"name": "crowns", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "warp": 0.05, "contrast": 1.5}}, "colours": ["#080e06", "#202d17", "#445236"], "opacity": 0.4, "height": 0.8}
+  ]
+}

@@ -1,0 +1,964 @@
+//! The campaign walk: every definition reachable from the career's start,
+//! loaded through the archive, filled as a contract, and followed over
+//! both successor edges to termination.
+//!
+//! ```text
+//! MERCS_PRJ=".../MW2.PRJ" cargo test -p mercs-campaign --test campaign_walk -- --ignored --nocapture
+//! ```
+//!
+//! This is milestone 2's instrument, the campaign plan's section 7: the
+//! proof that the graph walks, that every story scene a reachable
+//! definition names is a resource the mission assembler can be asked for,
+//! that every offered Mech resolves to a `MEK`, and that a career started
+//! on `CAMP` reaches an ending through the selector. The assembler itself
+//! lives above this crate; the client's self-test takes the scenes from
+//! here in milestone 3.
+
+use mercs_campaign::career::Mode;
+use mercs_campaign::progression::{
+    self, AuthoredPerson, Family, Next, ResourceSource, contract_from_definition, start_career,
+};
+use mercs_formats::campaign::{self, Definition};
+use mercs_formats::mek::{self, MekConfig};
+use mercs_formats::personnel::{self, PersonnelFamily};
+use mercs_formats::prj_directory;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn refit_items_are_counted_before_their_actions_are_trusted() {
+    use mercs_campaign::career::ItemClass;
+    let archive = Archive::open();
+    let mut offered = BTreeMap::<i32, usize>::new();
+    let mut starting = BTreeMap::<i32, usize>::new();
+    for name in archive.bwd.keys() {
+        let Some(definition) = archive.definition(name) else {
+            continue;
+        };
+        let Ok((contract, initial)) = contract_from_definition(name, &definition, &archive) else {
+            continue;
+        };
+        for item in contract
+            .offered
+            .items
+            .iter()
+            .filter(|i| i.class == ItemClass::Equipment)
+        {
+            *offered.entry(item.catalog_index).or_default() += 1;
+        }
+        for item in initial
+            .items
+            .iter()
+            .filter(|i| i.class == ItemClass::Equipment)
+        {
+            *starting.entry(item.catalog_index).or_default() += 1;
+        }
+    }
+    println!("refit source census: offered {offered:?}; starting {starting:?}");
+    for action in [3, 4, 7, 8] {
+        assert!(
+            offered.get(&action).copied().unwrap_or(0) > 0,
+            "action {action} must actually be offered"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
+    use mercs_campaign::career::{ItemClass, Mech};
+    use mercs_campaign::lab::{self, WorkingCopy};
+    let archive = Archive::open();
+    let mut kits = BTreeMap::new();
+    for name in archive.bwd.keys() {
+        let Some(def) = archive.definition(name) else {
+            continue;
+        };
+        let Ok((contract, _)) = contract_from_definition(name, &def, &archive) else {
+            continue;
+        };
+        for item in contract.offered.items {
+            if item.class == ItemClass::Equipment && [3, 4, 7, 8].contains(&item.catalog_index) {
+                kits.entry(item.catalog_index).or_insert(item);
+            }
+        }
+    }
+    assert_eq!(kits.len(), 4);
+    let stock: Vec<_> = kits.values().cloned().collect();
+    let mut cooling = 0;
+    let mut refitted_sinks = 0;
+    let mut loose_sink_cases = 0;
+    let mut sink_kinds = [0; 2];
+    let mut engines = 0;
+    let mut electronic_removals = 0;
+    let mut distributions = [0; 2];
+    let mut engine_refused = Vec::new();
+    for name in archive.mek.keys() {
+        let Some(config) = archive.mek(name) else {
+            continue;
+        };
+        let Some(chassis) = mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())])
+        else {
+            continue;
+        };
+        if chassis.tonnage < 20 || config.tonnage <= 0 {
+            continue;
+        }
+        let owned = Mech {
+            repair_levels: None,
+            repair_config: None,
+            identity: Some(1),
+            chassis_key: chassis.key.into(),
+            designation: name.clone(),
+            era_year: 3050,
+            technology_base: chassis.technology_base,
+            assigned_crew: None,
+            pending_change: false,
+            lab_committed: false,
+            config: config.clone(),
+        };
+        let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
+        let was_double = lab::has_double_heat_sinks(&draft.mech.config);
+        sink_kinds[usize::from(was_double)] += 1;
+        if was_double {
+            let index = draft
+                .inventory
+                .iter()
+                .position(|i| i.catalog_index == 4)
+                .unwrap();
+            draft.place_critical(index, 0).unwrap();
+        }
+        assert!(!lab::has_double_heat_sinks(&draft.mech.config));
+        let instances: BTreeSet<_> = draft
+            .mech
+            .config
+            .pieces
+            .iter()
+            .flat_map(|p| p.active_critical_slots())
+            .filter(|c| **c / 100 == 80)
+            .copied()
+            .collect();
+        let slots = draft
+            .mech
+            .config
+            .pieces
+            .iter()
+            .flat_map(|p| p.active_critical_slots())
+            .filter(|c| **c / 100 == 80)
+            .count();
+        if was_double {
+            assert_eq!(
+                slots,
+                instances.len(),
+                "{name}: downgrade must leave one slot per sink"
+            );
+        }
+        let index = draft
+            .inventory
+            .iter()
+            .position(|i| i.catalog_index == 3)
+            .unwrap();
+        draft.place_critical(index, 0).unwrap();
+        assert!(lab::has_double_heat_sinks(&draft.mech.config));
+        assert_eq!(
+            draft.mech.config.base_cooling, 20,
+            "{name}: converted sinks are loose"
+        );
+        assert_eq!(
+            draft
+                .inventory
+                .iter()
+                .filter(|i| i.catalog_index == 2)
+                .count(),
+            slots
+        );
+        assert_eq!(
+            draft
+                .inventory
+                .iter()
+                .filter(|i| [3, 4].contains(&i.catalog_index))
+                .count(),
+            2,
+            "action kits remain owned"
+        );
+        assert_eq!(
+            lab::tonnage(&draft.mech.config, owned.technology_base).heat_sinks,
+            0
+        );
+        cooling += 1;
+        if let Some(index) = draft.inventory.iter().position(|i| i.catalog_index == 2) {
+            loose_sink_cases += 1;
+            if let Some(section) = (0..8).find(|s| draft.clone().place_critical(index, *s).is_ok())
+            {
+                draft.place_critical(index, section).unwrap();
+                assert_eq!(draft.mech.config.base_cooling, 22);
+                assert_eq!(
+                    lab::tonnage(&draft.mech.config, owned.technology_base).heat_sinks,
+                    100
+                );
+                let slot = draft.mech.config.pieces[section]
+                    .active_critical_slots()
+                    .iter()
+                    .position(|c| *c / 50 == 160)
+                    .unwrap();
+                draft.remove_critical(section, slot).unwrap();
+                assert_eq!(draft.mech.config.base_cooling, 20);
+                refitted_sinks += 1;
+            }
+        }
+
+        if let Some((section, slot)) = config.pieces.iter().enumerate().find_map(|(s, p)| {
+            p.active_critical_slots()
+                .iter()
+                .position(|c| matches!(*c / 50 * 50, 7050 | 7100 | 7150 | 7200 | 7250))
+                .map(|i| (s, i))
+        }) {
+            let code = config.pieces[section].critical_slots[slot];
+            let mut removed = WorkingCopy::new(&owned, &[], Mode::MercenaryCommander);
+            removed.remove_critical(section, slot).unwrap();
+            assert!(
+                removed.inventory.is_empty(),
+                "the original returns no item for this equipment branch"
+            );
+            assert!(
+                !removed
+                    .mech
+                    .config
+                    .pieces
+                    .iter()
+                    .flat_map(|p| p.active_critical_slots())
+                    .any(|c| *c == code)
+            );
+            electronic_removals += 1;
+        }
+        let mut engine = WorkingCopy::new(&owned, &[], Mode::MercenaryCommander);
+        if lab::has_alternate_engine(&engine.mech.config) {
+            engine.set_alternate_engine(false).unwrap();
+        }
+        match engine.set_alternate_engine(true) {
+            Ok(()) => {
+                assert!(lab::has_alternate_engine(&engine.mech.config));
+                let count = if chassis.technology_base == 1 { 3 } else { 2 };
+                for section in [1, 3] {
+                    assert!(
+                        engine.mech.config.pieces[section].critical_slots[..count]
+                            .iter()
+                            .all(|c| *c == 7850)
+                    );
+                }
+                assert_eq!(
+                    lab::engine_rating(&engine.mech.config),
+                    lab::engine_rating(&config)
+                );
+                engine.set_alternate_engine(false).unwrap();
+                assert!(!lab::has_alternate_engine(&engine.mech.config));
+                engines += 1;
+            }
+            Err(why) => engine_refused.push(format!("{name}: {why:?}")),
+        }
+        for (action, code) in [(7, 9500u16), (8, 9000u16)] {
+            let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
+            if let Some((section, slot)) =
+                draft
+                    .mech
+                    .config
+                    .pieces
+                    .iter()
+                    .enumerate()
+                    .find_map(|(s, p)| {
+                        p.active_critical_slots()
+                            .iter()
+                            .position(|c| *c / 10 == code / 10)
+                            .map(|i| (s, i))
+                    })
+            {
+                draft.remove_critical(section, slot).unwrap();
+            }
+            let index = draft
+                .inventory
+                .iter()
+                .position(|i| i.catalog_index == action)
+                .unwrap();
+            if draft.place_critical(index, 0).is_err() {
+                continue;
+            }
+            let expected = if chassis.technology_base == 0 { 7 } else { 14 };
+            let stock_before = draft.inventory.len();
+            let mut assigned = 0;
+            while draft.distribution.is_some() {
+                let section = draft
+                    .mech
+                    .config
+                    .pieces
+                    .iter()
+                    .position(|p| p.active_critical_slots().contains(&0))
+                    .unwrap();
+                draft.assign_refit(section).unwrap();
+                assigned += 1;
+                if assigned == 1 {
+                    let slot = draft.mech.config.pieces[section]
+                        .critical_slots
+                        .iter()
+                        .position(|c| *c == code)
+                        .unwrap();
+                    draft.remove_critical(section, slot).unwrap();
+                    assert_eq!(draft.distribution.unwrap().remaining, expected);
+                    draft.assign_refit(section).unwrap();
+                }
+            }
+            assert_eq!(assigned, expected);
+            assert_eq!(draft.inventory.len(), stock_before - 1);
+            let visible = draft
+                .mech
+                .config
+                .pieces
+                .iter()
+                .flat_map(|p| p.active_critical_slots())
+                .filter(|c| **c == code)
+                .count();
+            assert_eq!(
+                visible, expected,
+                "{name}: every assigned critical must be visible in the MEK"
+            );
+            distributions[usize::from(chassis.technology_base != 0)] += 1;
+        }
+    }
+    println!(
+        "refit mutation census: cooling {cooling} (single/double {sink_kinds:?}), sinks refitted {refitted_sinks}/{loose_sink_cases}, engines {engines}, electronic removals {electronic_removals}, distribution Clan/IS {distributions:?}, engine refusals {engine_refused:?}"
+    );
+    assert!(cooling >= 200 && engines >= 190);
+    assert!(sink_kinds[0] >= 60 && sink_kinds[1] >= 60);
+    assert!(loose_sink_cases >= 60);
+    assert_eq!(
+        refitted_sinks, loose_sink_cases,
+        "every shipped configuration that returns a sink must be able to refit one"
+    );
+    assert!(distributions[0] >= 20 && distributions[1] >= 100);
+}
+
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn shipped_weapon_edits_keep_slots_records_stock_and_mass_together() {
+    use mercs_campaign::career::Mech;
+    use mercs_campaign::lab::{self, WorkingCopy};
+    let archive = Archive::open();
+    let mut eligible = 0;
+    let mut exercised = 0;
+    let mut alternate = 0;
+    let mut ammo_exercised = 0;
+    let mut jet_trimmed = 0;
+    let mut highest_jet_present = 0;
+    for name in archive.mek.keys() {
+        let Some(config) = archive.mek(name) else {
+            continue;
+        };
+        let Some(chassis) = mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())])
+        else {
+            continue;
+        };
+        if chassis.tonnage < 20 {
+            continue;
+        }
+        eligible += 1;
+        alternate += usize::from(lab::has_alternate_engine(&config));
+        let Some(weapon) = config.weapons.first() else {
+            continue;
+        };
+        let Some((section, slot)) = config.pieces.iter().enumerate().find_map(|(section, p)| {
+            p.active_critical_slots()
+                .iter()
+                .position(|c| u32::from(*c) == weapon.equipment_code)
+                .map(|slot| (section, slot))
+        }) else {
+            continue;
+        };
+        let owned = Mech {
+            repair_levels: None,
+            repair_config: None,
+            config: config.clone(),
+            identity: Some(1),
+            assigned_crew: None,
+            pending_change: false,
+            lab_committed: false,
+            chassis_key: chassis.key.into(),
+            designation: name.clone(),
+            era_year: chassis.year,
+            technology_base: chassis.technology_base,
+        };
+        let mut draft = WorkingCopy::new(&owned, &[], Mode::MercenaryCommander);
+        if config.jump > 1 && (10..=400).contains(&(config.tonnage * (config.jump - 1))) {
+            let highest = 8500 + config.jump;
+            highest_jet_present += usize::from(
+                config
+                    .pieces
+                    .iter()
+                    .flat_map(|p| p.active_critical_slots())
+                    .any(|c| i32::from(*c) == highest),
+            );
+            let mut trimmed = draft.clone();
+            trimmed
+                .set_movement(config.jump - 1)
+                .unwrap_or_else(|why| panic!("{name} engine trim: {why:?}"));
+            assert_eq!(trimmed.mech.config.jump, config.jump - 1);
+            assert!(
+                trimmed.inventory.is_empty(),
+                "automatic trim must not create stock: {name}"
+            );
+            assert!(
+                !trimmed
+                    .mech
+                    .config
+                    .pieces
+                    .iter()
+                    .flat_map(|p| p.active_critical_slots())
+                    .any(|c| i32::from(*c) == highest)
+            );
+            for code in 8501..highest {
+                let count = |config: &MekConfig| {
+                    config
+                        .pieces
+                        .iter()
+                        .flat_map(|p| p.active_critical_slots())
+                        .filter(|c| i32::from(**c) == code)
+                        .count()
+                };
+                assert_eq!(
+                    count(&trimmed.mech.config),
+                    count(&config),
+                    "lower jet {code} must survive: {name}"
+                );
+            }
+            jet_trimmed += 1;
+        }
+        let before_mass = lab::consumed_tonnage(&config, chassis.technology_base);
+        draft
+            .remove_critical(section, slot)
+            .unwrap_or_else(|why| panic!("{name}: {why:?}"));
+        assert!(draft.mech.pending_change);
+        assert_eq!(
+            draft.mech.config.weapons.len() + 1,
+            config.weapons.len(),
+            "{name}"
+        );
+        assert_eq!(draft.inventory.len(), 1, "{name}");
+        let row = mercs_campaign::catalog::SHELL_WEAPONS[(weapon.equipment_code / 100) as usize];
+        assert_eq!(
+            lab::consumed_tonnage(&draft.mech.config, chassis.technology_base),
+            before_mass - row.mass,
+            "{name}"
+        );
+        draft
+            .place_critical(0, section)
+            .unwrap_or_else(|why| panic!("{name}: replacing {}: {why:?}", weapon.equipment_code));
+        assert!(draft.inventory.is_empty(), "{name}");
+        assert_eq!(
+            draft.mech.config.weapons.len(),
+            config.weapons.len(),
+            "{name}"
+        );
+        assert_eq!(
+            lab::consumed_tonnage(&draft.mech.config, chassis.technology_base),
+            before_mass,
+            "{name}"
+        );
+        let mut rejected = draft.clone();
+        assert!(rejected.place_critical(999, section).is_err());
+        assert_eq!(rejected, draft, "a refused mutation must be atomic: {name}");
+        exercised += 1;
+        if let Some(ammo) = config.ammunition.first()
+            && let Some((section, slot)) =
+                config.pieces.iter().enumerate().find_map(|(section, p)| {
+                    p.active_critical_slots()
+                        .iter()
+                        .position(|c| u32::from(*c) == ammo.ammunition_code)
+                        .map(|slot| (section, slot))
+                })
+        {
+            let mut draft = WorkingCopy::new(&owned, &[], Mode::MercenaryCommander);
+            draft
+                .remove_critical(section, slot)
+                .unwrap_or_else(|why| panic!("{name} ammo remove: {why:?}"));
+            assert_eq!(draft.inventory.len(), 1);
+            assert_eq!(
+                lab::consumed_tonnage(&draft.mech.config, chassis.technology_base),
+                before_mass - 100
+            );
+            draft
+                .place_critical(0, section)
+                .unwrap_or_else(|why| panic!("{name} ammo replace: {why:?}"));
+            assert_eq!(draft.mech.config.ammunition.len(), config.ammunition.len());
+            assert_eq!(
+                lab::consumed_tonnage(&draft.mech.config, chassis.technology_base),
+                before_mass
+            );
+            assert!(draft.inventory.is_empty());
+            ammo_exercised += 1;
+        }
+    }
+    println!(
+        "weapon edit census: {exercised} exercised / {eligible} eligible; alternate engine true on {alternate}"
+    );
+    assert!(eligible >= 200 && exercised >= 190);
+    println!("ammunition edit census: {ammo_exercised} exercised");
+    assert!(ammo_exercised >= 100);
+    println!(
+        "jet trim census: {jet_trimmed} exercised, highest instance present on {highest_jet_present}"
+    );
+    assert!(jet_trimmed >= 20 && highest_jet_present >= 20);
+    assert!(
+        alternate > 0 && alternate < eligible,
+        "the engine predicate must exercise both paths"
+    );
+}
+
+fn archive() -> Vec<u8> {
+    let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ is not set; point it at an archive");
+    match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) => panic!("MERCS_PRJ is set to {path:?} but could not be read: {error}"),
+    }
+}
+
+/// The archive as the campaign asks for it: definitions and people from the
+/// `BWD` group, configurations from the `MEK` group, all by lower-cased
+/// name, each parsed on demand.
+struct Archive {
+    bytes: Vec<u8>,
+    bwd: BTreeMap<String, prj_directory::PrjResourceEntry>,
+    mek: BTreeMap<String, prj_directory::PrjResourceEntry>,
+}
+
+impl Archive {
+    fn open() -> Self {
+        let bytes = archive();
+        let index = |tag: &str| {
+            let group = prj_directory::parse_group(&bytes, tag).expect("group should parse");
+            let names: BTreeMap<u16, String> = group
+                .symbols
+                .iter()
+                .map(|s| (s.resource_id, s.name.to_ascii_lowercase()))
+                .collect();
+            group
+                .resources
+                .iter()
+                .filter_map(|entry| names.get(&entry.id).map(|n| (n.clone(), entry.clone())))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let bwd = index("BWD");
+        let mek = index("MEK");
+        Self { bytes, bwd, mek }
+    }
+
+    fn bwd_content(&self, name: &str) -> Option<&[u8]> {
+        let entry = self.bwd.get(&name.to_ascii_lowercase())?;
+        prj_directory::resource_content(&self.bytes, entry).ok()
+    }
+
+    fn has_scene(&self, name: &str) -> bool {
+        self.bwd.contains_key(&name.to_ascii_lowercase())
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+impl ResourceSource for Archive {
+    fn definition(&self, name: &str) -> Option<Definition> {
+        campaign::parse(self.bwd_content(name)?).ok()
+    }
+
+    fn mek(&self, name: &str) -> Option<MekConfig> {
+        let entry = self.mek.get(&name.to_ascii_lowercase())?;
+        let content = prj_directory::resource_content(&self.bytes, entry).ok()?;
+        mek::parse(content).ok()
+    }
+
+    fn person(&self, name: &str) -> Option<AuthoredPerson> {
+        let content = self.bwd_content(name)?;
+        if content.len() < 12 {
+            return None;
+        }
+        let total = u32::from_le_bytes([content[4], content[5], content[6], content[7]]) as usize;
+        let chunks = content.get(12..total.min(content.len()))?;
+        let resource = personnel::parse_authored(chunks).ok()?;
+        let record = resource.records.first()?;
+        let span = |s: personnel::ContentSpan| text(&chunks[s.offset..s.end()]);
+        Some(AuthoredPerson {
+            family: match record.family {
+                PersonnelFamily::A => Family::Crew,
+                PersonnelFamily::B => Family::Support,
+            },
+            name: span(record.name),
+            attributes: record.attributes.0,
+            salary: record.salary_rate,
+            text_a: span(record.text_3c),
+            text_b: span(record.text_4c),
+            biography: record.description.map(|d| span(d.body)).unwrap_or_default(),
+        })
+    }
+}
+
+/// Walk every definition reachable from a start over both edges. Returns
+/// the reached names, the story scenes named, and what each definition's
+/// contract offered, so a wrong reader shows as a number rather than a
+/// panic.
+fn walk(source: &Archive, start: &str) -> (BTreeSet<String>, Vec<String>, BTreeSet<String>) {
+    let mut seen = BTreeSet::new();
+    let mut missing = BTreeSet::new();
+    let mut queue = VecDeque::from([start.to_ascii_lowercase()]);
+    let mut lines = Vec::new();
+    while let Some(name) = queue.pop_front() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(definition) = source.definition(&name) else {
+            assert!(
+                name.eq_ignore_ascii_case(progression::DEATH),
+                "{name} is named and does not exist"
+            );
+            continue;
+        };
+        let (contract, starting) = contract_from_definition(&name, &definition, source)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let random = progression::is_random(&name);
+        if !random {
+            assert!(
+                source.has_scene(&contract.scenario),
+                "{name} names scene {} which the archive lacks",
+                contract.scenario
+            );
+        }
+        // A sale whose MEK the archive lacks is skipped, as the loader
+        // skips it; the walk names each so the count is a measurement.
+        for sale in &definition.mechs_for_sale {
+            if source.mek(&sale.mek_name).is_none() {
+                missing.insert(format!("{name}: MEK {}", sale.mek_name));
+            }
+        }
+        for person in definition
+            .crew_offered
+            .iter()
+            .chain(&definition.support_offered)
+        {
+            if source.person(person).is_none() {
+                missing.insert(format!("{name}: person {person}"));
+            }
+        }
+        lines.push(format!(
+            "{name:<10} year {} sel {} scene {:<10} award {:>8}/{:<7} sells {:>2} Mechs {:>3} items, offers {:>2} people; starts {} Mechs {} items; success {:?} failure {:?}",
+            contract.campaign_year,
+            contract.campaign_type_selector,
+            contract.scenario,
+            contract.award_a,
+            contract.award_b,
+            contract.offered.mechs.len(),
+            contract.offered.items.len(),
+            contract.offered.crew.len() + contract.offered.support.len(),
+            starting.mechs.len(),
+            starting.items.len(),
+            contract.success_successors,
+            contract.failure_successors,
+        ));
+        for next in contract
+            .success_successors
+            .iter()
+            .chain(&contract.failure_successors)
+        {
+            queue.push_back(next.to_ascii_lowercase());
+        }
+    }
+    (seen, lines, missing)
+}
+
+/// The graph from CAMP: 110 definitions and DEATH, every story scene
+/// present, every offered person a record, and every Mech for sale a `MEK`
+/// but the five pinned below, printed as one line each.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_career_graph_walks_from_camp_to_death() {
+    let source = Archive::open();
+    let (seen, lines, missing) = walk(&source, "CAMP");
+    for line in &lines {
+        println!("{line}");
+    }
+    for miss in &missing {
+        println!("unresolved: {miss}");
+    }
+    let definitions = seen
+        .iter()
+        .filter(|n| !n.eq_ignore_ascii_case(progression::DEATH))
+        .count();
+    assert_eq!(definitions, 110);
+    assert!(seen.contains("death"));
+    // Pinned from the first run: what the shipped definitions name and the
+    // archive does not carry.
+    let pinned = |list: &[&str]| list.iter().map(|m| m.to_string()).collect::<BTreeSet<_>>();
+    assert_eq!(missing, pinned(MISSING));
+
+    let (novice, _, novice_missing) = walk(&source, "NOVICE");
+    for miss in &novice_missing {
+        println!("unresolved from NOVICE: {miss}");
+    }
+    assert_eq!(novice.len(), 37);
+    assert_eq!(novice_missing, pinned(NOVICE_MISSING));
+}
+
+/// What a definition reachable from CAMP offers that the archive cannot
+/// supply: five sales naming three `MEK` resources under chassis prefixes
+/// (`ALT`, `CMD`) that the `MEK` group does not carry at all. The loader's
+/// `MHLT` branch skips a sale whose record builder returns null, so each of
+/// these is a Mech the original never offered either. No offered person is
+/// missing on this graph.
+const MISSING: &[&str] = &[
+    "gra4cam1: MEK alt00std",
+    "ranlcam1: MEK cmd01std",
+    "ranocam1: MEK alt01std",
+    "ranvcam1: MEK alt01std",
+    "sig3cam1: MEK alt01std",
+];
+
+/// The same from NOVICE: `novice9` offers eight people under names the
+/// `BWD` group does not carry, whose 33 `PILOT` and 10 `AEROTEC` resources
+/// are the only personnel shipped. The loader's `PTLT` and `THLT` branches
+/// skip a name whose lookup returns null, so novice mode's ninth contract
+/// offered nobody in the original either. Every sale on this graph
+/// resolves.
+const NOVICE_MISSING: &[&str] = &[
+    "novice9: person mcc1pil1",
+    "novice9: person mcc1pil2",
+    "novice9: person mcc1pil3",
+    "novice9: person mcc1pil4",
+    "novice9: person mcc1tec1",
+    "novice9: person mcc1tec2",
+    "novice9: person mcc1tec3",
+    "novice9: person mcc1tec4",
+];
+
+/// A career started on CAMP takes its starting Mech and items, is offered
+/// three contracts of which the random one is not launchable, and follows
+/// its success edges through the selector until the story ends in DEATH's
+/// contract, whose success edge continues and whose failure edge ends the
+/// career.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_career_follows_its_success_edges_to_the_last_contract() {
+    let source = Archive::open();
+    let (career, mut contract) = start_career(
+        Mode::MercenaryCommander,
+        "walk",
+        "Grey Wolves",
+        "Pilot",
+        &source,
+    )
+    .unwrap();
+    assert_eq!(career.balance, 1_000_000, "CAMP's award seeds the balance");
+    assert_eq!(career.hangar.len(), 1, "CAMP starts one Mech");
+    assert!(!career.inventory.is_empty(), "CAMP starts an inventory");
+    assert!(contract.board_open);
+    contract.last_mission_success = true;
+    let offers = progression::offers(&career, &contract, &source);
+    assert_eq!(offers.len(), 3);
+    assert_eq!(offers.iter().filter(|o| !o.launchable).count(), 1);
+
+    // Follow success from the first story offer: case 3 loads the first
+    // success successor, and so on, until a contract whose failure edge is
+    // DEATH; count the hops and check every hop is a definition.
+    let mut name = offers[0].definition.clone();
+    let mut hops = 0;
+    let mut path = vec![name.clone()];
+    loop {
+        let contract = progression::load_definition(&name, &source)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        if contract
+            .failure_successors
+            .first()
+            .is_some_and(|n| n.eq_ignore_ascii_case(progression::DEATH))
+        {
+            assert_eq!(
+                progression::after_debrief(&career, &contract, false),
+                Ok(Next::Ending)
+            );
+            println!(
+                "the story ends at {name} after {hops} hops: {}",
+                path.join(" > ")
+            );
+            break;
+        }
+        match progression::after_debrief(&career, &contract, true).unwrap() {
+            Next::Load(next) => name = next,
+            Next::Board => {
+                // A contract that ends on the board: take its first story
+                // successor, which is what a player would pick.
+                name = contract
+                    .success_successors
+                    .iter()
+                    .find(|n| !progression::is_random(n))
+                    .cloned()
+                    .unwrap_or_else(|| panic!("{name} offers only random contracts"));
+            }
+            other => panic!("{name}: {other:?}"),
+        }
+        hops += 1;
+        path.push(name.clone());
+        assert!(
+            hops < 200,
+            "the walk does not terminate: {}",
+            path.join(" > ")
+        );
+    }
+    assert!(
+        hops > 5,
+        "a story of {hops} hops is too short to be the campaign"
+    );
+}
+
+/// **The consumed tonnage against every shipped `MEK`**, which is the
+/// check the arithmetic cannot give itself.
+///
+/// [The lab transactions specification](../../../docs/behavior/campaign-lab-transactions.md),
+/// *The derived-value recompute chain*, recovered 2026-09-13. Six of its
+/// eleven terms were read from the disassembly and five from tables this
+/// repository already carried; a unit test over a hand-built fixture only
+/// proves the sum adds up the way its author expected it to.
+///
+/// The corpus supplies the independent claim: **an authored Mech fits
+/// inside its own chassis.** Nothing in this project produced that
+/// invariant, so a term with the wrong divisor, the wrong rounding helper
+/// or the wrong table shows up here as Mechs that cannot exist.
+///
+/// The census prints the distribution either way, because a rule that
+/// passes by leaving every Mech far under its tonnage is not evidence
+/// either — the shipped configurations should sit close to full.
+#[test]
+#[ignore = "needs MERCS_PRJ"]
+fn every_shipped_mech_fits_inside_its_own_chassis() {
+    let archive = Archive::open();
+    let mut names: Vec<String> = archive.mek.keys().cloned().collect();
+    names.sort();
+    assert!(
+        names.len() > 100,
+        "only {} MEK resources; the archive is not the full one",
+        names.len()
+    );
+
+    let mut over: Vec<(String, i32, i32)> = Vec::new();
+    let mut used: Vec<i32> = Vec::new();
+    let mut parsed = 0usize;
+    let mut exact = 0usize;
+    for name in &names {
+        let Some(config) = archive.mek(name) else {
+            continue;
+        };
+        if config.tonnage <= 0 {
+            continue;
+        }
+        // **The record builder's own gate, and the census must share it.**
+        // `0x10047700` copies the designation's first three characters to
+        // `+0x099C`, looks the chassis up, and **returns null when the key
+        // is not a row**. So a `MEK` whose key does not resolve is not a
+        // configuration the shell ever builds a record for: the aerospace
+        // fighters, the dropships and the tanks in this group are parsed by
+        // the simulation and refused here. A census that counts them is
+        // asking whether a dropship fits inside a Mech's chassis.
+        let Some(chassis) = mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())])
+        else {
+            continue;
+        };
+        // One row of the 71 carries a tonnage of -1 and is the table's own
+        // non-Mech; a chassis with no tonnage has no capacity to fit into.
+        //
+        // The battle-armour rows resolve a key and are not BattleMechs: a
+        // one-ton chassis cannot carry the three-ton cockpit every record
+        // is given, so the sum is meaningless for them and the lab never
+        // edits one. The lightest BattleMech is twenty tons.
+        if chassis.tonnage < 20 {
+            continue;
+        }
+        parsed += 1;
+        let base = chassis.technology_base;
+        let consumed = mercs_campaign::lab::consumed_tonnage(&config, base);
+        let capacity = config.tonnage * 100;
+        exact += usize::from(consumed == capacity);
+        used.push(consumed * 100 / capacity);
+        if consumed > capacity {
+            over.push((name.clone(), consumed, capacity));
+        }
+    }
+
+    used.sort_unstable();
+    let median = used[used.len() / 2];
+    println!(
+        "consumed tonnage over {parsed} shipped MEKs: \
+         min {}%, median {median}%, max {}% of the chassis",
+        used[0],
+        used[used.len() - 1]
+    );
+    for (name, consumed, capacity) in over.iter().take(12) {
+        let config = archive.mek(name).expect("it parsed a moment ago");
+        let base = mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())])
+            .map_or(1, |row| row.technology_base);
+        let terms = mercs_campaign::lab::tonnage(&config, base);
+        let listed: Vec<String> = terms
+            .terms()
+            .iter()
+            .filter(|(_, mass)| *mass != 0)
+            .map(|(label, mass)| format!("{label} {mass}"))
+            .collect();
+        println!(
+            "  over: {name} {consumed} of {capacity} = {}",
+            listed.join(", ")
+        );
+    }
+    // The recovered sum now arms the accept gate. Keep the small set of
+    // corpus exceptions visible above, while gating both exact chassis
+    // occupancy and the overweight share below. Integer percentages are
+    // only presentation: an exact fit compares the hundredth-ton values.
+    assert!(
+        parsed > 200,
+        "only {parsed} MEKs resolve a chassis row; the archive is short"
+    );
+    assert!(
+        used[0] > 0,
+        "a Mech that consumes nothing means the sum is not running at all"
+    );
+    // **The positive claim, and only a correct sum can satisfy it.** An
+    // authored design spends its chassis almost exactly, so a sum that is
+    // right lands a large share of the corpus on precisely 100% — a wrong
+    // one scatters. This number was 56 of 220 before the alternate engine
+    // was read correctly and the heat-sink kind was found in the `MEK`'s
+    // own trailer.
+    assert!(
+        exact >= 60,
+        "only {exact} of {parsed} land on exactly 100%; the sum has drifted"
+    );
+    assert!(
+        over.len() * 20 < parsed,
+        "{} of {parsed} are overweight, over the one-in-twenty this has been \
+         reconciled to; a term has regressed",
+        over.len()
+    );
+    // The distribution says more than the count. An authored design sits
+    // at its tonnage almost exactly, so a correct sum puts nearly every
+    // Mech at 100% and a small error splits them either side of it. A
+    // handful of wild outliers is a different fault from a broad drift.
+    let bucket = |low: i32, high: i32| used.iter().filter(|u| **u >= low && **u < high).count();
+    println!(
+        "distribution (integer %): under 95% {}, 95-99% {}, 100% {}, 101-105% {}, \
+         106-120% {}, over 120% {}",
+        bucket(0, 95),
+        bucket(95, 100),
+        used.iter().filter(|u| **u == 100).count(),
+        bucket(101, 106),
+        bucket(106, 121),
+        used.iter().filter(|u| **u > 120).count(),
+    );
+    println!("exact chassis fits: {exact} of {parsed}");
+    println!(
+        "NOT YET AGREEING: {} of {parsed} shipped Mechs consume more than their \
+         chassis carries, median {median}%. The terms above name which. The open \
+         item is the MEK-to-record mapping, not the chain.",
+        over.len()
+    );
+}

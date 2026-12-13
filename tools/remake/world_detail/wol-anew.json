@@ -1,0 +1,311 @@
+{
+ "about": "wol1-5's 24 low hills made anew (the geometric rollout's wol rows), each to the owner's pick of 2026-11-29. TLAWOLMA-MD (wol1/3/5's 19 m slabs, a level top inside a wall of 85 degrees with no way up, markers and spawns on three): 'a rock table with one made ramp, so a Mech can walk up and down': the butte kind, style table (mcc3's butte with what is measured up the cliff made smaller), their ground under markers, spawns and trees held, each with a ramp (terrain_synth/ramp.py) whose mouth faces wol1scn1's player start. TL1WOLME-ML (wol1/3/5's knolls): 'Yes, at full height': the mountain kind, style knoll. TLAWOLMM-MP (wol2/4's four 31 m hills round the start): 'rounded hills with humped crests', the level tops gone: style hill. TL1WOLMQ-MX (wol2/4's swells, 7 m over 190 to 540 m): gentle rises under the ground's own cover: style swell. Of the two takes shown him: 'Slabs 1, knolls 1, hills 2, swells 1.' The mesh is the lighter of two timed on the GTX 960 (the tables' tolerance 0.4 m and 6,000 points, the swells' 0.25 m and 1,200: 73,902 triangles for 113,604, the same from every camera, the same cost): his 'Use the lighter mesh (if it looks about the same it's still the better choice), and make wol1 to wol5 defaults.'",
+ "version": 1,
+ "seed": "wol anew",
+ "scenes": [
+  "wol1scn1",
+  "wol2scn1",
+  "wol3scn1",
+  "wol4scn1",
+  "wol5scn1"
+ ],
+ "reference_scene": "wol1scn1",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "butte": {
+  "standard": {},
+  "table": {
+   "outline_inset": 2.0,
+   "outline_lobe": 4.0,
+   "class_sigma": 0.8,
+   "rim_round": 0.7,
+   "rim_round_width": 4.0,
+   "beds": [
+    [
+     3.5,
+     84.0,
+     0.5
+    ],
+    [
+     2.2,
+     78.0,
+     1.0
+    ],
+    [
+     4.0,
+     82.0,
+     0.7
+    ],
+    [
+     1.8,
+     76.0,
+     1.1
+    ],
+    [
+     3.0,
+     80.0,
+     0.8
+    ]
+   ],
+   "ledge_width": 2.2,
+   "band_joint_step": 1.4,
+   "talus_slope": 34.0,
+   "talus_most": 0.42,
+   "ramp_sigma": 8.0,
+   "ramp_cap": 24.0,
+   "ramp_bed_spacing": 3.0,
+   "ramp_bed_wander": 4.0,
+   "foot": 5.0,
+   "rough_amp": 0.25
+  }
+ },
+ "mountain": {
+  "standard": {},
+  "knoll": {
+   "outline_sigma": 2.5,
+   "outline_inset": 1.0,
+   "mass_sigma": 3.0,
+   "peak_radius": 8.0,
+   "foot": 5.0,
+   "ridge_amp": 0.22,
+   "ridge_wavelength": 30.0,
+   "ridge2_amp": 0.08,
+   "ridge2_wavelength": 11.0,
+   "warp": 7.0,
+   "swell_amp": 0.08,
+   "swell_wavelength": 60.0,
+   "drops_per_node": 2.0,
+   "rain_radius": 1.2,
+   "rain_capacity": 2.0,
+   "rough_amp": 0.15,
+   "rough_wavelength": 3.0,
+   "spur_width": 3.0,
+   "spur_fall": 4.0,
+   "crag_radius": 15.0,
+   "soften": 0.5,
+   "summit": 1.12
+  },
+  "hill": {
+   "outline_sigma": 5.0,
+   "outline_inset": 3.0,
+   "mass_sigma": 6.0,
+   "peak_radius": 15.0,
+   "foot": 10.0,
+   "ridge_amp": 0.55,
+   "ridge_wavelength": 80,
+   "ridge2_amp": 0.15,
+   "ridge2_wavelength": 22.0,
+   "warp": 15.0,
+   "swell_amp": 0.3,
+   "swell_wavelength": 120.0,
+   "drops_per_node": 5,
+   "rain_radius": 1.5,
+   "rain_capacity": 3.0,
+   "rough_amp": 0.25,
+   "rough_wavelength": 4.0,
+   "spur_width": 5.0,
+   "spur_fall": 6.0,
+   "crag_radius": 30.0,
+   "soften": 0.7,
+   "summit": 1.03,
+   "strata_amp": 0.25
+  },
+  "swell": {
+   "outline_sigma": 20.0,
+   "outline_inset": 2.0,
+   "mass_sigma": 25.0,
+   "peak_radius": 0.0,
+   "foot": 45.0,
+   "ridge_amp": 0.1,
+   "ridge_wavelength": 120.0,
+   "ridge2_amp": 0.04,
+   "ridge2_wavelength": 22.0,
+   "warp": 15.0,
+   "swell_amp": 0.2,
+   "swell_wavelength": 120.0,
+   "drops_per_node": 1.0,
+   "rain_radius": 1.5,
+   "rain_capacity": 3.0,
+   "rough_amp": 0.1,
+   "rough_wavelength": 4.0,
+   "spur_width": 5.0,
+   "spur_fall": 6.0,
+   "crag_radius": 30.0,
+   "soften": 0.7,
+   "summit": 1.05
+  }
+ },
+ "mesh": {
+  "butte": {
+   "standard": {
+    "cell": 0.5,
+    "spacing": 3.0,
+    "tolerance": 0.4,
+    "max_points": 6000,
+    "per_sheet": true,
+    "coarse": 10.0
+   }
+  },
+  "mountain": {
+   "standard": {
+    "cell": 0.5,
+    "spacing": 3.0,
+    "tolerance": 0.2,
+    "max_points": 16000,
+    "per_sheet": true,
+    "coarse": 10.0
+   },
+   "knoll": {
+    "spacing": 2.0,
+    "tolerance": 0.1,
+    "max_points": 1500,
+    "coarse": 6.0
+   },
+   "hill": {
+    "max_points": 9000
+   },
+   "swell": {
+    "tolerance": 0.25,
+    "max_points": 1200
+   }
+  }
+ },
+ "groups": {
+  "TLAWOLMA": {
+   "kind": "butte",
+   "style": "table",
+   "hold": true,
+   "ramp": {
+    "slope": 15.0,
+    "width": 34.0,
+    "flare": 0.5,
+    "bend": 9.0,
+    "bearing": 148.7
+   }
+  },
+  "TLAWOLMB": {
+   "kind": "butte",
+   "style": "table",
+   "hold": true,
+   "ramp": {
+    "slope": 15.0,
+    "width": 34.0,
+    "flare": 0.5,
+    "bend": 9.0,
+    "bearing": 96.6
+   }
+  },
+  "TLAWOLMC": {
+   "kind": "butte",
+   "style": "table",
+   "hold": true,
+   "ramp": {
+    "slope": 15.0,
+    "width": 34.0,
+    "flare": 0.5,
+    "bend": 9.0,
+    "bearing": 58.5
+   }
+  },
+  "TLAWOLMD": {
+   "kind": "butte",
+   "style": "table",
+   "hold": true,
+   "ramp": {
+    "slope": 15.0,
+    "width": 34.0,
+    "flare": 0.5,
+    "bend": 9.0,
+    "bearing": 21.7
+   }
+  },
+  "TL1WOLME": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLMF": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLMG": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLMH": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLMI": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLMJ": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLMK": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TL1WOLML": {
+   "kind": "mountain",
+   "style": "knoll"
+  },
+  "TLAWOLMM": {
+   "kind": "mountain",
+   "style": "hill"
+  },
+  "TLAWOLMN": {
+   "kind": "mountain",
+   "style": "hill"
+  },
+  "TLAWOLMO": {
+   "kind": "mountain",
+   "style": "hill"
+  },
+  "TLAWOLMP": {
+   "kind": "mountain",
+   "style": "hill"
+  },
+  "TL1WOLMQ": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMR": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMS": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMT": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMU": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMV": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMW": {
+   "kind": "mountain",
+   "style": "swell"
+  },
+  "TL1WOLMX": {
+   "kind": "mountain",
+   "style": "swell"
+  }
+ }
+}

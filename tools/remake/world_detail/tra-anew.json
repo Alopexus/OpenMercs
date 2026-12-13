@@ -1,0 +1,122 @@
+{
+ "about": "tra1scn1 to tra4scn1's 25 TLADUN* sheets made anew as one field of sand hills (world-remake-3, lane tra, 2026-12-06; not a default). What they are (the survey, notes\\wr3-survey-tra.md): not 25 dunes but one joined block of rolling sand hills 1,555 by 1,555 m cut into a 5 by 5 grid of tiles, the same in the four scenes and nowhere else: 29 hills of 14 to 99 m on 160 to 630 m that ignore the tiles, no windward or lee side, low-poly humps on a 62 m grid, placed at build scale [1, 5, 1] (the archive's heights a fifth of the world's). The look: the mountain kind in wol's `hill` style, the nearest accepted look (wol2 and wol4's hills, 'rounded hills with humped crests'; the owner's 'Use the lighter mesh ... and make wol1 to wol5 defaults', 2026-11-29), not the dune kind he chose for mcc's dunes: these are joined hills with no slip face, and the two tallest cannot hold one. wol's hill lengths times 2.5 for these hills (blurs, wavelengths, foot, spur); its ridges and gullies read as rock where the original is smooth sand, so lowered: ridges 0.12 (wol 0.55), the second set 0.04 (0.15), swells 0.06 (0.3), no strata (0.25), rain 0.5 drops a node (5), the mass blurred 15 m. Caps of 35 degrees everywhere (sand's own slope; nothing past 39.5 where a walker went, and the 47.3 degree face on hill 3 that stopped tra3's Dead-Eye goes). `summits`: each of the original's summits back at its own height. The build scale read by the builder (`build_scale`); the 25 one group (`join`); ground under the floor filled to it (out1 and lut1's pits); the dropship wreck V_BDROPC, V_AFLAMC, VA1DROPC on TLADUNM by `under` with a `reach` (dow2 and sig2's crash sites: 'the wreck's ground never over the original's'), its ground meshed to 1 cm (`under_tolerance`); markers and spawns the default 20 degrees within 12 m. 1 m cell, tolerance 0.25 m: 54,548 triangles for the 25 where the October carve has 133,802.",
+ "version": 1,
+ "seed": "tra anew",
+ "scenes": [
+  "tra1scn1",
+  "tra2scn1",
+  "tra3scn1",
+  "tra4scn1"
+ ],
+ "reference_scene": "tra1scn1",
+ "build_scale": [
+  1,
+  5,
+  1
+ ],
+ "join": [
+  [
+   "TLADUNA",
+   "TLADUNB",
+   "TLADUNC",
+   "TLADUND",
+   "TLADUNE",
+   "TLADUNF",
+   "TLADUNG",
+   "TLADUNH",
+   "TLADUNI",
+   "TLADUNJ",
+   "TLADUNK",
+   "TLADUNL",
+   "TLADUNM",
+   "TLADUNN",
+   "TLADUNO",
+   "TLADUNP",
+   "TLADUNQ",
+   "TLADUNR",
+   "TLADUNS",
+   "TLADUNT",
+   "TLADUNU",
+   "TLADUNV",
+   "TLADUNW",
+   "TLADUNX",
+   "TLADUNY"
+  ]
+ ],
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "mountain": {
+  "standard": {},
+  "hill": {
+   "outline_sigma": 12.5,
+   "outline_inset": 3.0,
+   "mass_sigma": 15,
+   "peak_radius": 37.5,
+   "foot": 25.0,
+   "ridge_amp": 0.12,
+   "ridge_wavelength": 200.0,
+   "ridge2_amp": 0.04,
+   "ridge2_wavelength": 55.0,
+   "warp": 37.5,
+   "swell_amp": 0.06,
+   "swell_wavelength": 300.0,
+   "drops_per_node": 0.5,
+   "rain_radius": 1.5,
+   "rain_capacity": 3.0,
+   "rough_amp": 0.25,
+   "rough_wavelength": 10.0,
+   "spur_width": 12.5,
+   "spur_fall": 15.0,
+   "crag_radius": 75.0,
+   "soften": 1.75,
+   "summit": 1.03,
+   "strata_amp": 0,
+   "walk_cap": 35.0,
+   "cliff_cap": 35.0,
+   "spur_cap": 35.0,
+   "cliff_slope": 34.0,
+   "summits": {
+    "blur": 6.0,
+    "radius": 40.0,
+    "least": 10.0,
+    "round": 40.0,
+    "lift_slope": 6.0,
+    "rounds": 4
+   }
+  }
+ },
+ "mesh": {
+  "mountain": {
+   "standard": {
+    "cell": 1.0,
+    "spacing": 6.0,
+    "tolerance": 0.25,
+    "max_points": 2600,
+    "per_sheet": true,
+    "coarse": 24.0,
+    "under_tolerance": 0.01,
+    "hold_separation": 1.0
+   }
+  }
+ },
+ "groups": {
+  "TLADUNA": {
+   "kind": "mountain",
+   "style": "hill",
+   "under": {
+    "clear": 4.0,
+    "fall": 15.0,
+    "drop": 0.3,
+    "reach": 1.5
+   }
+  }
+ }
+}

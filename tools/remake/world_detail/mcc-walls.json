@@ -1,0 +1,78 @@
+{
+  "about": "The mcc maps' canyon walls made anew as the canyon's side of a tableland (docs/world-assets/terrain-anew.md; the owner, of what should stand behind the face: 'A tableland', its top about 350 m back, a plain back cliff, no props on top). mcc3scn1 and mcc6scn1's ravine walls TL1MCRVA and TL1MCRVB (142 m, 3.9 and 3.8 km) and mcc2scn1's TL1MCCIW (239 m, 8.1 km, a cave) by the canyon kind (terrain_synth/canyon.py, its defaults): the talus toe on the original's foot line and nothing forward of it, the butte kind's cliffs fitted to the band the original's lean leaves, the lower cliff on the face's own line and the coves hanging over it, a rim, level rock running 365 m behind the original's top line, and a plain back cliff whose foot lies 175 m under the floor plane (the relief behind is not flat; the package names that plan as `beyond`). Built one sheet at a time by --only. TL1MCRVB the owner accepted as first built ('Accept; agent does RVA and IW'); its group is the kind's defaults. TL1MCRVA's north end leans in over the wall and a corner behind it is sharp for its depth (ray_uncross). TL1MCCIW's foot is in two lines joined over its cave's mouth (join_foot); its cave (cave) is chambers cut by Blender's exact boolean, the spawn under the highest, fallen rock at the mouth and along the walls; the owner, of a first cave cut as a bore's portal: 'reads like it was carved out by human engineering', so the rock it opens in is a buttress of the cliff (no slab, no cutting) and the mouth's chambers share one jagged arch off the axis, their outlines wavering ('Accept'); its rays stand wider (239 m of face over 8 km) and end the first time they are well on the top (ray_end: its headland is narrower than its rays are long).",
+  "version": 1,
+  "seed": "mcc walls anew",
+  "scenes": [
+    "mcc3scn1",
+    "mcc6scn1",
+    "mcc2scn1"
+  ],
+  "reference_scene": "mcc3scn1",
+  "kind": "canyon",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "canyon": {
+    "standard": {}
+  },
+  "mesh": {
+    "canyon": {
+      "standard": {
+        "cell": 1.5,
+        "spacing": 3.5,
+        "spacing_far": 8.0,
+        "profile_tolerance": 0.6,
+        "tolerance": 1.0,
+        "max_points": 3000,
+        "per_sheet": true,
+        "coarse": 90.0
+      }
+    }
+  },
+  "groups": {
+    "TL1MCRVB": {
+      "kind": "canyon"
+    },
+    "TL1MCRVA": {
+      "kind": "canyon",
+      "mesh": {
+        "ray_uncross": true,
+        "profile_tolerance": 0.75
+      }
+    },
+    "TL1MCCIW": {
+      "kind": "canyon",
+      "params": {
+        "run_floor": 36.0
+      },
+      "join_foot": [
+        [
+          170.73,
+          39.38
+        ]
+      ],
+      "cave": {
+        "spawn": [
+          164.0,
+          59.39
+        ],
+        "half_mouth": 12.0
+      },
+      "mesh": {
+        "ray_uncross": "lean",
+        "spacing": 6.5,
+        "spacing_far": 14.0,
+        "profile_tolerance": 1.0,
+        "ray_end": "first"
+      }
+    }
+  }
+}

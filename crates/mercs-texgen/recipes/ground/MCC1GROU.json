@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "key": "46dd8ee1d47c4e7fd0fb2fa9d1b5e843be99ec1b9fcf1805e713e78d620e4139",
+  "names": ["MCC1GROU"],
+  "family": "ground",
+  "kind": "sand",
+  "material": "sand dunes: broad dune swells with shaded lee slopes and fine ripples",
+  "seed": 2157,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#9f8051",
+  "spread": 16.0,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.004, "strength": 2.0, "tint": 0.3},
+  "base": {
+    "pattern": {"fbm": {"scale": 3, "octaves": 5, "warp": 0.04}},
+    "colours": ["#846d3d", "#9e8050", "#b89364"],
+    "height": 1.5,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "dunes", "mode": "blend", "pattern": {"ripples": {"wave": [1, 3], "crest": 0.8, "warp": 0.12, "warp_scale": 3}}, "colours": ["#6a5731", "#9e8050", "#b89364"], "opacity": 0.9, "height": 2.0},
+    {"name": "ripples", "mode": "blend", "pattern": {"ripples": {"wave": [4, 40], "crest": 0.72, "warp": 0.04, "warp_scale": 3}}, "colours": ["#7d683a", "#b38f60"], "opacity": 0.25, "height": 0.6},
+    {"name": "fine ripples", "mode": "blend", "pattern": {"ripples": {"wave": [5, 46], "crest": 0.72, "warp": 0.012, "warp_scale": 5}}, "colours": ["#967a4c", "#ae8b5c"], "opacity": 0.15, "height": 0.1},
+    {"name": "coarse grains", "mode": "blend", "pattern": {"fbm": {"scale": 400, "octaves": 2, "contrast": 2.0}}, "mask": {"from": 0.95, "to": 0.75}, "colours": ["#705d34", "#9e8050"], "opacity": 0.3, "height": 0.05},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 700, "octaves": 2, "contrast": 1.5}}, "colours": ["#95784b", "#bf9e74"], "opacity": 0.2, "height": 0.02}
+  ]
+}

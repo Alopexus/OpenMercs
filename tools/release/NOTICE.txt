@@ -1,0 +1,15 @@
+OpenMercs
+
+The OpenMercs engine source code is licensed under the GNU General Public License, version 3 only (GPLv3). You may modify and redistribute it under those terms. It comes without warranty to the extent permitted by law.
+
+This licence excludes game media, music and third-party works. The full licence is available offline in About under View GPLv3 and in licences/COPYING.
+
+Independent engine for use with your own copy of MechWarrior 2: Mercenaries. Original game files and CD music are not included.
+
+Based on MechWarrior 2: Mercenaries © Activision / FASA. Not affiliated with or endorsed by its rights holders. Requires the player's own copy of the game.
+
+Created and Directed by Rhys Jones (Alopex) - https://alopex.com.au
+Soundtrack produced by Alopex based on original compositions by Jeehun Hwang
+Remade sound library by Kh0rnz, provided for OpenMercs.
+
+Separate third-party terms apply to libsmacker, libopus, FidelityFX FSR, SMAA, winit, Barlow, Barlow Condensed and IBM Plex Mono. See About and the accompanying notices. Source for the replaceable libsmacker helper is included in licences/libsmacker-source.

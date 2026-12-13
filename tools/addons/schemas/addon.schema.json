@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenMercs v1 addon",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "^[a-z][a-z0-9-]{0,31}(\\.[a-z][a-z0-9-]{0,31})+$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    },
+    "engine": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "api": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "attribution": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "mech",
+          "visual",
+          "weapon",
+          "sound",
+          "rules",
+          "scenario",
+          "map"
+        ]
+      },
+      "maxItems": 5,
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "pattern": "^[a-z][a-z0-9-]{0,31}(\\.[a-z][a-z0-9-]{0,31})+$"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version"
+        ]
+      },
+      "maxItems": 65536,
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 48,
+        "pattern": "^[a-z][a-z0-9-]{0,31}(\\.[a-z][a-z0-9-]{0,31})+$"
+      },
+      "maxItems": 65536,
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "oneOf": [
+              {
+                "enum": [
+                  "mech.variant",
+                  "mech.tint",
+                  "world.tint",
+                  "weapon.beam",
+                  "title.tint",
+                  "rules.durability",
+                  "instant.scenario",
+                  "sound.reactor_cold_start",
+                  "sound.reactor_hot_start",
+                  "sound.reactor_shutdown",
+                  "sound.reactor_cold_start_own",
+                  "sound.land_hard_cockpit",
+                  "sound.land_soft_cockpit",
+                  "sound.land_hard",
+                  "sound.land_soft",
+                  "sound.gait_walk",
+                  "sound.gait_run",
+                  "sound.gait_stop"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^map\\.z[a-z0-9]{3}$"
+              }
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^([a-z0-9_-][a-z0-9_.-]*/){0,5}[a-z0-9_-][a-z0-9_.-]*\\.(json|wav)$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "path",
+          "sha256"
+        ]
+      },
+      "maxItems": 64,
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "engine",
+    "api",
+    "author",
+    "attribution",
+    "capabilities",
+    "dependencies",
+    "conflicts",
+    "entries"
+  ]
+}

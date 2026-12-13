@@ -1,0 +1,106 @@
+{
+ "about": "One of two takes built unattended (world-remake-3, lane sol, 2026-12-06) for the owner's pick, not a default: the mountain kind as low rock hills, wol's `hill` style as it is (wol2 and wol4's 'rounded hills with humped crests'; his 'Use the lighter mesh ... and make wol1 to wol5 defaults', 2026-11-29), the nearest accepted look for a rock hill that is not a dune, with `summits` (each original top back at its own height, as tra-anew.json). TLAMTSKA to TLAMTSKD: sol5scn1 and sol6scn1's four free-standing rock hills of MCC1ROCK in the arena's corners, placed the same in the two scenes and in no other (tops 55.9, 62.1, 43.2 and 56.1 m on 181 to 459 m; 63 to 112 triangles each; notes\\wr3-survey-buz.md). Each hill its own group, a 1 m cell, one package for both scenes. The arena's wall TL1SAREN is left the archive's: its leaning roof lies 164 m and more over hill A's east end and hill D's south-east corner, and world-sheet-check takes a sheet left the original's for a structure standing on the sheets under it (L9b), so on A and D the ground under the roof is never over the original's (`under`, tra's wreck's settings with a fall of 40 m so the clip is graded, not a straight scarp; meshed to 0.1 m). The markers files this builds with are the four hills' identity packages' (TL1SAREN a structure in them: lane sol's scratch sol\\markers). Hill A's tail carries a marker and spawn in each scene (sol5scn1's 1 at (0, 215), sol6scn1's 3 at (0, 270)): the new outline is drawn in from it, so they stand on the floor (sol5's 0.95 m lower), and within 12 m no face over 20 degrees. B's top no way up (his 'by jump only'): no way kept (`spur_width` 0), its mass blurred 3 m not 6 and above half its height crag (`crag_above` 0.5), so it is walked to 46 m of 62 (the original's 31 m). Under 6,000 triangles a hill (2,900 points). The other take is sol-dune-anew.json.",
+ "version": 1,
+ "seed": "sol hill anew",
+ "scenes": [
+  "sol5scn1",
+  "sol6scn1"
+ ],
+ "reference_scene": "sol5scn1",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "groups": {
+  "TLAMTSKA": {
+   "kind": "mountain",
+   "style": "hill",
+   "under": {
+    "clear": 4.0,
+    "fall": 40.0,
+    "drop": 0.3,
+    "reach": 1.5
+   }
+  },
+  "TLAMTSKB": {
+   "kind": "mountain",
+   "style": "hill",
+   "params": {
+    "mass_sigma": 3.0,
+    "soften": 0.4,
+    "spur_width": 0.0,
+    "crag_above": 0.5
+   }
+  },
+  "TLAMTSKC": {
+   "kind": "mountain",
+   "style": "hill"
+  },
+  "TLAMTSKD": {
+   "kind": "mountain",
+   "style": "hill",
+   "under": {
+    "clear": 4.0,
+    "fall": 40.0,
+    "drop": 0.3,
+    "reach": 1.5
+   }
+  }
+ },
+ "mountain": {
+  "standard": {},
+  "hill": {
+   "outline_sigma": 5.0,
+   "outline_inset": 3.0,
+   "mass_sigma": 6.0,
+   "peak_radius": 15.0,
+   "foot": 10.0,
+   "ridge_amp": 0.55,
+   "ridge_wavelength": 80,
+   "ridge2_amp": 0.15,
+   "ridge2_wavelength": 22.0,
+   "warp": 15.0,
+   "swell_amp": 0.3,
+   "swell_wavelength": 120.0,
+   "drops_per_node": 5,
+   "rain_radius": 1.5,
+   "rain_capacity": 3.0,
+   "rough_amp": 0.25,
+   "rough_wavelength": 4.0,
+   "spur_width": 5.0,
+   "spur_fall": 6.0,
+   "crag_radius": 30.0,
+   "soften": 0.7,
+   "summit": 1.03,
+   "strata_amp": 0.25,
+   "summits": {
+    "blur": 6.0,
+    "radius": 30.0,
+    "least": 10.0,
+    "round": 20.0,
+    "lift_slope": 6.0,
+    "rounds": 4
+   }
+  }
+ },
+ "mesh": {
+  "mountain": {
+   "standard": {
+    "cell": 1.0,
+    "spacing": 3.0,
+    "tolerance": 0.25,
+    "max_points": 2900,
+    "per_sheet": true,
+    "coarse": 10.0,
+    "under_tolerance": 0.1,
+    "hold_separation": 1.0
+   }
+  }
+ }
+}

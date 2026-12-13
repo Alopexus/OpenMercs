@@ -1,0 +1,47 @@
+--- a/src/platform_impl/android/mod.rs
++++ b/src/platform_impl/android/mod.rs
+@@ -377,6 +377,44 @@
+                 let window_id = window::WindowId(WindowId);
+                 let device_id = event::DeviceId(DeviceId(motion_event.device_id()));
+ 
++                // OpenMercs patch (tools/android/winit-android-pad.patch): a
++                // pad's motion is its axes, not a touch. A motion event from a
++                // source of the joystick class (`SOURCE_CLASS_JOYSTICK`, 0x10)
++                // becomes one `DeviceEvent::Motion` per axis, the axis id
++                // Android's `AXIS_*` number and the value as Android reports it
++                // (sticks -1..1 with down positive, triggers 0..1, the hat -1,
++                // 0 or 1). Unpatched, winit turns it into a `Touch` at the
++                // first pointer's X and Y, and every other axis is lost.
++                let source: u32 = motion_event.source().into();
++                if source & 0x10 != 0 {
++                    use android_activity::input::Axis;
++                    let pointer = motion_event.pointer_at_index(0);
++                    for axis in [
++                        Axis::X,
++                        Axis::Y,
++                        Axis::Z,
++                        Axis::Rz,
++                        Axis::Rx,
++                        Axis::Ry,
++                        Axis::HatX,
++                        Axis::HatY,
++                        Axis::Ltrigger,
++                        Axis::Rtrigger,
++                        Axis::Brake,
++                        Axis::Gas,
++                    ] {
++                        let event = event::Event::DeviceEvent {
++                            device_id,
++                            event: event::DeviceEvent::Motion {
++                                axis: u32::from(axis),
++                                value: f64::from(pointer.axis_value(axis)),
++                            },
++                        };
++                        callback(event, self.window_target());
++                    }
++                    return input_status;
++                }
++
+                 let phase = match motion_event.action() {
+                     MotionAction::Down | MotionAction::PointerDown => {
+                         Some(event::TouchPhase::Started)

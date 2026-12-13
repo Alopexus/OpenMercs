@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "name": "gra1",
+  "scenes": [
+    "gra1scn1",
+    "gra3scn1",
+    "gra4scn1"
+  ],
+  "key": "5bf0b64176d352225c85a8aa63be246b775e666efe3fc0f0a387e5d45ae07095",
+  "material": "ring: dark brown red-streaked crags, yellow haze; sun: orange-red sun disc with halo rings; a warm horizon under the sun at dusk",
+  "seed": 63044,
+  "look": {
+    "horizon_glow": 0.6,
+    "glow": 0.25
+  }
+}

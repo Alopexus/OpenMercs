@@ -1,0 +1,43 @@
+{
+  "about": "terrain-2's ground-sheet recipe (round twenty-four) for the mountains of med1scn1, myb1scn1, dom1scn1 and rog1scn1 that no out map places: TLAMTNAA to TLAMTNAD (all four scenes), TLAMTNFA and TLAMTNIA to TLAMTNID (med1, myb1), TLAMTNGA to TLAMTNGD (dom1, med1, myb1), TLAMTNLA to TLAMTNLC (med1, myb1, rog1), each scene binding its own images (DOM1GRO3, MED1GRO3, MYB1GRO2, ROG1GRO3); the 17 the out maps place too are terrain-1's. TLAMTNAA to TLAMTNAD dip 0.6 m under the floor as authored (dom1) and stand 0.28 m higher in med1, myb1 and rog1, so the floor crosses them at a second level (L9a's 'floor_levels', as sur1's [-0.28]); the others stand 0.15 to 0.43 m over the floor (L9b's lift, the check's). TLAMTNGA, GB and IA rest on a foot 0.15 m up their own model (a flat apron on GA and GB, foot edges shared by two faces on IA), which the check takes as floor border at the lift and the pass, pinning only the model's y = 0, refined and carved 14 cm down (their border moved 6.8 to 9.6 m in the check): 'floor_levels' [0.15] pins that foot as the floor and carves nothing below it; L10's 'close_t_junctions' was tried first and did not hold the apron. Structures over the sheets come from `world-sheet-check --markers` over every placing scene: an ATV and a mobile HQ on TLAMTNAB, med1's flat road TL1IVARD under TLAMTNAA, AD, GD, LA and LC (L9b: a sheet left the original's stands on a remade one as a structure does): docs/world-assets/geometric-rollout.md, section terrain-2. mou1.json's fields copied unchanged (L8's depth, L9a's 'structure_clear', L10's 'walkable.smooth_limit' and 'smooth_excess') but for the seed, the sheets and their floor levels.",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "med1 dry mountains",
+    "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}},
+    "border_falloff": 30.0,
+    "marker_clear": {"radius": 25.0, "falloff": 25.0},
+    "structure_clear": {"radius": 10.0, "falloff": 20.0, "edge": 4.0},
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {"limit": 40.0, "target": 39.5, "contact_limit": 45.0, "contact_target": 44.5, "budget": 0.6, "facing": 0.25, "rounds": 300, "shrink": 0.7, "smooth_limit": 50.0, "smooth_excess": 3.0},
+    "by_slope": {"gullies": [8.0, 30.0], "ledges": [45.0, 58.0], "rock": [45.0, 60.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45},
+    "gullies": {"across": 90.0, "stretch": 4.0, "depth": 12.0, "blend": 30.0, "low": 0.4, "high": 0.8},
+    "strata": {"base": 6.0, "spread": 9.0, "soft_share": 0.45, "depth": 4.5, "edge": 4.0, "dip": [0.004, 0.002]},
+    "rock": {"across": 28.0, "depth": 7.0, "edge": 0.25, "crack_width": 0.2, "block_share": 0.7},
+    "bulk": {"across": 180.0, "stretch": 1.0, "depth": 14.0},
+    "scree": {"across": 30.0, "depth": 1.6, "slope": [12.0, 30.0], "below": 60.0},
+    "rough": {"across": 30.0, "depth": 1.2},
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {"poly": "TLAMTNAA", "rank": 164, "floor_levels": [-0.28]},
+    {"poly": "TLAMTNAB", "rank": 165, "floor_levels": [-0.28]},
+    {"poly": "TLAMTNAC", "rank": 166, "floor_levels": [-0.28]},
+    {"poly": "TLAMTNAD", "rank": 167, "floor_levels": [-0.28]},
+    {"poly": "TLAMTNFA", "rank": 422},
+    {"poly": "TLAMTNGA", "rank": 275, "floor_levels": [0.15]},
+    {"poly": "TLAMTNGB", "rank": 276, "floor_levels": [0.15]},
+    {"poly": "TLAMTNGC", "rank": 277},
+    {"poly": "TLAMTNGD", "rank": 278},
+    {"poly": "TLAMTNIA", "rank": 423, "floor_levels": [0.15]},
+    {"poly": "TLAMTNIB", "rank": 424},
+    {"poly": "TLAMTNIC", "rank": 425},
+    {"poly": "TLAMTNID", "rank": 426},
+    {"poly": "TLAMTNLA", "rank": 175},
+    {"poly": "TLAMTNLB", "rank": 176},
+    {"poly": "TLAMTNLC", "rank": 177}
+  ]
+}

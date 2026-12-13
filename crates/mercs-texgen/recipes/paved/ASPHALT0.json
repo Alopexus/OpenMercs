@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "key": "9ee207aafe130ed9c9d4076ece7f558012a7d926c4bca9839d68f434f1d8d909",
+  "names": ["ASPHALT0"],
+  "family": "paved",
+  "kind": "tarmac",
+  "material": "dark weathered asphalt: fine pale aggregate, sealed cracks, patched repairs, oil stains",
+  "seed": 2130,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#3d3535",
+  "spread": 11.7,
+  "relief": 0.002,
+  "occlusion": {"radius": 0.002, "strength": 2.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 16, "octaves": 7}},
+    "colours": ["#2e2827", "#3d3434", "#4d4142"],
+    "height": 0.2,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "aggregate", "mode": "blend", "pattern": {"fbm": {"scale": 512, "octaves": 3, "contrast": 2.2}}, "colours": ["#1a1818", "#8a8282"], "opacity": 0.55},
+    {"name": "light stones", "mode": "stack", "pattern": {"pebbles": {"grid": 256, "per_cell": 1, "coverage": 0.2, "radius": [0.2, 0.45], "roughness": 0.3}}, "colours": ["#9a8e90", "#c8b8bc"], "opacity": 0.9, "height": 0.2, "roughness": 0.6},
+    {"name": "wear", "mode": "blend", "pattern": {"fbm": {"scale": 3, "octaves": 6, "warp": 0.1, "contrast": 1.2}}, "colours": ["#000000", "#ffffff"], "opacity": 0.15},
+    {"name": "patched repairs", "mode": "blend", "pattern": {"cells": {"scale": 5, "jitter": 0.9, "output": "plates", "width": 0.02, "warp": 0.03}}, "mask": {"pattern": {"fbm": {"scale": 6, "octaves": 3, "contrast": 1.5}}, "from": 0.72, "to": 0.74}, "colours": ["#000000"], "opacity": 0.18, "roughness": 0.75},
+    {"name": "cracks", "mode": "carve", "pattern": {"cells": {"scale": 9, "warp": 0.06, "output": "edges", "width": 0.008, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 4, "contrast": 1.4}}, "from": 0.825, "to": 0.85}, "colours": ["#0c0a0a"], "opacity": 0.9, "height": 0.4},
+    {"name": "oil stains", "mode": "blend", "pattern": {"fbm": {"scale": 8, "octaves": 5, "contrast": 1.4}}, "mask": {"pattern": {"fbm": {"scale": 5, "octaves": 5, "warp": 0.08, "contrast": 1.6}}, "from": 0.7, "to": 0.8}, "colours": ["#0a0909"], "opacity": 0.15, "roughness": 0.4}
+  ]
+}

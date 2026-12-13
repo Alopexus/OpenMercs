@@ -1,0 +1,43 @@
+{
+  "about": "L11's ground recipe for the space station's ice (the owner's Q11b of stage 6, '(b)': the deck remade as L9b surveyed it, spa1 and spa2 changing too, its artefacts fixed first): docs/world-assets/geometric-rollout.md, section L11. The defaults are gra1.json's (L8's depth, L9a's structure_clear, L10's 45-50 degree band) but for the seed. The blocks: the deck T_1IBTRE (a 1.9 km slab, its top 107.76 m up in spa3scn1 and 1,997.76 m up in spa1scn1 and spa2scn1), the crags T_1IBTRA-D and the plate T_1YFBSC standing on it (all three scenes), and spa3scn1's cave under the deck, its walls and roof T_1IBNON and its floor T_1ICEFL. Per sheet (L11's fields, each absent from every other recipe): 'marker_scenes' and 'structure_scenes' name the scenes whose markers and spawns, and structures, stand on the sheet (spa3's actors stand in the cave, 106 m under the deck and its crags; the plate stands over the cave's roof and floor in plan, 54 m and more above them); 'keep_under' keeps the deck clear under the crags' feet as under a structure; 'room_with' bounds the deck's and the cave roof's carves by each other, so neither breaks through; 'keep_facing' keeps every remade face of the cave's walls and roof facing as its original face does (W15's RULE 55 stands an actor only on a face that faces up); 'carve_scale' 0 leaves the plate refined, not carved (a pad a centimetre over the deck); 'floor_levels' with 'floor_line_touch' hold the line where spa3's floor plane (95.11 m up the slab's model) crosses the slab's underside; the cave floor's 'floor_levels' is its own level, 1,891.37 m up its model (spa3scn1 places it 1.37 m over the floor, the lift world-sheet-check meets it at), so its flat floor stays the original's plane and only its ramps are carved; the walls' and roof's, 96.48 m, is their foot on that floor (the same lift), so no carved face goes under the cave floor; the deck's 'marker_clear' and 'structure_clear' falloffs of 120 m leave no rim round a clearing on its flat ice (round a marker, a building or a crag's foot), its 4 m mesh kept to the first 30 m ('refine'); each crag's 'floor_levels' is its foot on the deck (nothing of a crag carved below the deck), and the cave walls' 'by_slope' leaves out the ledges and rock blocks, whose steps the facing rule would hold back into teeth. 'keep_under''s offsets take each crag's model frame to the deck's, as all three scenes place them (one marker's model point in each, world-sheet-check --markers); the cave walls share the deck's frame. The deck's 'refine' allows 24 rounds (lut4.json's option): the 4 m mesh round the crags' feet settles past 16. L11b (the owner's Q11 of stage 10, the narrow unfilled face near spa3's start): the cave walls' and floor's 'keep_seams' name each other, the offset taking one's model frame to the other's as spa3scn1 places them; where one's border rests on the other's surface inside its border (the walls' foot across the floor's ramp, the ramp's side against the walls' face), that surface keeps the original's under the seam and its carve comes in over the border's falloff, so the seam stays closed (L11's run opened both by up to 1.57 m).",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "spa station ice",
+    "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}},
+    "border_falloff": 30.0,
+    "marker_clear": {"radius": 25.0, "falloff": 25.0},
+    "structure_clear": {"radius": 10.0, "falloff": 20.0, "edge": 4.0},
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {"limit": 40.0, "target": 39.5, "contact_limit": 45.0, "contact_target": 44.5, "budget": 0.6, "facing": 0.25, "rounds": 300, "shrink": 0.7, "smooth_limit": 50.0, "smooth_excess": 3.0},
+    "by_slope": {"gullies": [8.0, 30.0], "ledges": [45.0, 58.0], "rock": [45.0, 60.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45},
+    "gullies": {"across": 90.0, "stretch": 4.0, "depth": 12.0, "blend": 30.0, "low": 0.4, "high": 0.8},
+    "strata": {"base": 6.0, "spread": 9.0, "soft_share": 0.45, "depth": 4.5, "edge": 4.0, "dip": [0.004, 0.002]},
+    "rock": {"across": 28.0, "depth": 7.0, "edge": 0.25, "crack_width": 0.2, "block_share": 0.7},
+    "bulk": {"across": 180.0, "stretch": 1.0, "depth": 14.0},
+    "scree": {"across": 30.0, "depth": 1.6, "slope": [12.0, 30.0], "below": 60.0},
+    "rough": {"across": 30.0, "depth": 1.2},
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {"poly": "T_1IBTRE", "rank": 300, "marker_scenes": ["spa1scn1", "spa2scn1"], "structure_scenes": ["spa1scn1", "spa2scn1", "spa3scn1"],
+     "keep_under": [{"poly": "T_1IBTRA", "offset": [-6071, 0, -42003]}, {"poly": "T_1IBTRB", "offset": [-95352, 0, 4532]},
+                    {"poly": "T_1IBTRC", "offset": [-80452, 0, -44332]}, {"poly": "T_1IBTRD", "offset": [0, 0, 10000]}], "room_with": ["T_1IBNON"],
+     "floor_levels": [95.11], "floor_line_touch": true,
+     "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}, "max_rounds": 24}, "marker_clear": {"radius": 25.0, "falloff": 120.0},
+     "structure_clear": {"radius": 10.0, "falloff": 120.0, "edge": 4.0, "refine": 30.0}},
+    {"poly": "T_1IBTRA", "rank": 296, "marker_scenes": ["spa1scn1", "spa2scn1"], "structure_scenes": ["spa1scn1", "spa2scn1"], "floor_levels": [202.87]},
+    {"poly": "T_1IBTRB", "rank": 297, "marker_scenes": ["spa1scn1", "spa2scn1"], "structure_scenes": ["spa1scn1", "spa2scn1"], "floor_levels": [202.87]},
+    {"poly": "T_1IBTRC", "rank": 298, "marker_scenes": ["spa1scn1", "spa2scn1"], "structure_scenes": ["spa1scn1", "spa2scn1"], "floor_levels": [202.87]},
+    {"poly": "T_1IBTRD", "rank": 299, "marker_scenes": ["spa1scn1", "spa2scn1"], "structure_scenes": ["spa1scn1", "spa2scn1"], "floor_levels": [202.86]},
+    {"poly": "T_1YFBSC", "marker_scenes": [], "structure_scenes": [], "carve_scale": 0.0},
+    {"poly": "T_1IBNON", "rank": 636, "marker_scenes": [], "structure_scenes": [], "keep_facing": true, "room_with": ["T_1IBTRE"], "floor_levels": [96.48],
+     "keep_seams": [{"poly": "T_1ICEFL", "offset": [-7469, -179489, 231]}],
+     "by_slope": {"gullies": [8.0, 30.0], "ledges": [90.5, 91.0], "rock": [90.5, 91.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45}},
+    {"poly": "T_1ICEFL", "rank": 637, "marker_scenes": ["spa3scn1"], "structure_scenes": [], "floor_levels": [1891.37],
+     "keep_seams": [{"poly": "T_1IBNON", "offset": [7469, 179489, -231]}]}
+  ]
+}

@@ -1,0 +1,37 @@
+buffers { size_kb: 262144 fill_policy: DISCARD }
+duration_ms: 600000
+data_sources {
+  config {
+    name: "gpu.counters"
+    gpu_counter_config {
+      counter_period_ns: 4000000
+      counter_ids: 6
+      counter_ids: 139
+      counter_ids: 404
+      counter_ids: 442
+      counter_ids: 443
+      counter_ids: 469
+      counter_ids: 148
+      counter_ids: 65556
+      counter_ids: 65562
+      counter_ids: 65565
+      counter_ids: 65566
+      counter_ids: 65546
+      counter_ids: 65572
+      counter_ids: 65570
+      counter_ids: 65585
+      counter_ids: 218
+      counter_ids: 221
+      counter_ids: 65579
+      counter_ids: 65643
+      counter_ids: 65644
+      counter_ids: 65645
+      counter_ids: 65646
+      counter_ids: 65548
+      counter_ids: 65553
+      counter_ids: 418
+      counter_ids: 389
+      counter_ids: 390
+    }
+  }
+}

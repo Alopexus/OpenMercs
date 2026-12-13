@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "SPA1OBJ6",
+  "key": "d294f7d34d5faf46b089c24cdb43ac5c73f37fd9b85eac2ff44d7060f1f6e571",
+  "material": "a faint swirl of violet nebula: gas alone",
+  "seed": 51106,
+  "gas": {
+    "structure": 0.45,
+    "shade": 0.3,
+    "scale": 4,
+    "octaves": 7,
+    "warp": 0.08
+  }
+}

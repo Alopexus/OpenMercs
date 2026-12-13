@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "key": "bf366c5bf0f6f2e881186ce522c4e32c88e0ada74a1a782138dd0f89e2622224",
+  "names": ["ITRWLD06", "ITRWLD31"],
+  "family": "metal-panel",
+  "material": "lavender-tinted studded tread plate: four by four raised pyramid studs, worn bright on top, grime between",
+  "seed": 2534,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#9481ae",
+  "spread": 25.7,
+  "relief": 0.02,
+  "occlusion": {"radius": 0.02, "strength": 1.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 6, "contrast": 0.9}},
+    "colours": ["#665a90", "#8d78a2", "#c8b4e2"],
+    "height": 0.0,
+    "roughness": 0.5,
+    "metal": 0.3
+  },
+  "layers": [
+    {"name": "studs", "mode": "blend", "pattern": {"shapes": {"profile": "bevel", "width": 0.07812, "shapes": [
+      {"rect": [0.03906, 0.03906, 0.21094, 0.21094]},
+      {"rect": [0.03906, 0.28906, 0.21094, 0.46094]},
+      {"rect": [0.03906, 0.53906, 0.21094, 0.71094]},
+      {"rect": [0.03906, 0.78906, 0.21094, 0.96094]},
+      {"rect": [0.28906, 0.03906, 0.46094, 0.21094]},
+      {"rect": [0.28906, 0.28906, 0.46094, 0.46094]},
+      {"rect": [0.28906, 0.53906, 0.46094, 0.71094]},
+      {"rect": [0.28906, 0.78906, 0.46094, 0.96094]},
+      {"rect": [0.53906, 0.03906, 0.71094, 0.21094]},
+      {"rect": [0.53906, 0.28906, 0.71094, 0.46094]},
+      {"rect": [0.53906, 0.53906, 0.71094, 0.71094]},
+      {"rect": [0.53906, 0.78906, 0.71094, 0.96094]},
+      {"rect": [0.78906, 0.03906, 0.96094, 0.21094]},
+      {"rect": [0.78906, 0.28906, 0.96094, 0.46094]},
+      {"rect": [0.78906, 0.53906, 0.96094, 0.71094]},
+      {"rect": [0.78906, 0.78906, 0.96094, 0.96094]}
+    ]}}, "height": 1.0},
+    {"name": "weathering", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 6, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.15},
+    {"name": "worn tops", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.6, "to": 0.95, "and": {"pattern": {"fbm": {"scale": 16, "octaves": 5, "contrast": 1.2}}, "from": 0.45, "to": 0.6}}, "colours": ["#c4bcd5"], "opacity": 0.8, "roughness": 0.3, "metal": 1.0},
+    {"name": "grime between", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.2, "to": 0.0}, "colours": ["#141210"], "opacity": 0.7, "roughness": 0.9},
+    {"name": "rust", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": 0.3, "to": 0.05, "and": {"pattern": {"fbm": {"scale": 10, "octaves": 4, "contrast": 1.3}}, "from": 0.55, "to": 0.65}}, "colours": ["#4a2a18"], "opacity": 0.3, "roughness": 0.9}
+  ]
+}

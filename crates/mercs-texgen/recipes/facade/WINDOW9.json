@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "key": "4a4900f417ba643e03d2b99794c8d47d869897274f2b10b5453d17b59cf086eb",
+  "names": ["WINDOW9"],
+  "family": "facade",
+  "kind": "",
+  "material": "dark glass curtain wall with white frames (20.3 by 8.1 m a repeat)",
+  "seed": 2321,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#26282b",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 17, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#0a0b0d", "#797678", "#e8eaeb"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "glass reflection", "mode": "blend", "pattern": {"fbm": {"scale": 7, "octaves": 3, "warp": 0.05}}, "colours": ["#070809", "#0f1014"], "opacity": 0.45, "regions": ["glass"]},
+    {"name": "glass film", "mode": "blend", "pattern": {"fbm": {"scale": 406, "octaves": 3, "contrast": 1.5}}, "mask": {"pattern": {"fbm": {"scale": 25, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#0c0d10"], "opacity": 0.12, "roughness": 0.2, "regions": ["glass"]},
+    {"name": "frame wear", "mode": "blend", "pattern": {"fbm": {"scale": 203, "octaves": 4, "contrast": 1.6}}, "colours": ["#c5c7c8"], "opacity": 0.3, "roughness": 0.6, "regions": ["frame"]}
+  ],
+  "windows": {"format": 2, "regions": ["glass"], "lit": 0.35},
+  "structure": {
+    "upscale": "nearest",
+    "clean": 1,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "glass", "keys": ["#0a0b0d", "#1f2334"], "paint": "#0a0b0d", "height": -0.7, "roughness": 0.06, "metal": 0.0, "shade": 0.35},
+      {"name": "frame", "keys": ["#797678", "#e8eaeb"], "paint": "#e8eaeb", "height": -0.3, "roughness": 0.4, "shade": 0.15}
+    ]
+  }
+}

@@ -1,0 +1,915 @@
+{
+ "about": "The wrecked liner of gra3scn1 and gra5scn1 (TL1WREKA, TL1WREKB: two terrain sheets in building cladding) by the structures' detail pass (docs/world-assets/detail.md, its section on the hull). Every cut inward; the decks, the cut ends and the strips on the floor stay the original's; no bevel. Lane hull's trial 2 (2026-12-07): plates 0.6 m behind 0.4 m frames, seams 1.0 m, the rubbing band 0.4 m, SLMETSPC's panels 0.5 m; recipe generator in the lane's scratch (make_recipe.py).",
+ "version": 1,
+ "images": {
+  "faf34bb50b4d3b6fef2493c0714163bc5f4648015e48884bce533322fcd059e2": {
+   "cel": "UTRWLD14",
+   "width": 64,
+   "height": 64,
+   "features": [
+    {
+     "kind": "seam",
+     "rect": [
+      0,
+      1,
+      64,
+      2
+     ],
+     "frame": 0.0,
+     "depth": 1.0
+    },
+    {
+     "kind": "seam",
+     "rect": [
+      0,
+      23,
+      64,
+      24
+     ],
+     "frame": 0.0,
+     "depth": 1.0
+    },
+    {
+     "kind": "seam",
+     "rect": [
+      0,
+      33,
+      64,
+      34
+     ],
+     "frame": 0.0,
+     "depth": 1.0
+    },
+    {
+     "kind": "seam",
+     "rect": [
+      0,
+      55,
+      64,
+      56
+     ],
+     "frame": 0.0,
+     "depth": 1.0
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      2,
+      12,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      2,
+      20,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      2,
+      28,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      2,
+      36,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      2,
+      44,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      2,
+      52,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      2,
+      60,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      2,
+      68,
+      23
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      24,
+      12,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      24,
+      20,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      24,
+      28,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      24,
+      36,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      24,
+      44,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      24,
+      52,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      24,
+      60,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      24,
+      68,
+      33
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      34,
+      12,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      34,
+      20,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      34,
+      28,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      34,
+      36,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      34,
+      44,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      34,
+      52,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      34,
+      60,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      34,
+      68,
+      55
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      56,
+      12,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      56,
+      20,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      56,
+      28,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      56,
+      36,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      56,
+      44,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      56,
+      52,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      56,
+      60,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      56,
+      68,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    }
+   ]
+  },
+  "147080a82ab8bf62b1ef2afc8e71d43467d986ec0c3a64a0bd04b9161dbc97ac": {
+   "cel": "UTRWLD15",
+   "width": 64,
+   "height": 64,
+   "features": [
+    {
+     "kind": "seam",
+     "rect": [
+      0,
+      5,
+      64,
+      6
+     ],
+     "frame": 0.0,
+     "depth": 1.0
+    },
+    {
+     "kind": "seam",
+     "rect": [
+      0,
+      59,
+      64,
+      60
+     ],
+     "frame": 0.0,
+     "depth": 1.0
+    },
+    {
+     "kind": "band",
+     "rect": [
+      0,
+      29,
+      64,
+      40
+     ],
+     "frame": 0.3,
+     "depth": 0.4
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      0,
+      12,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      0,
+      20,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      0,
+      28,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      0,
+      36,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      0,
+      44,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      0,
+      52,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      0,
+      60,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      0,
+      68,
+      5
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      6,
+      12,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      6,
+      20,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      6,
+      28,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      6,
+      36,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      6,
+      44,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      6,
+      52,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      6,
+      60,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      6,
+      68,
+      29
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      40,
+      12,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      40,
+      20,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      40,
+      28,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      40,
+      36,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      40,
+      44,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      40,
+      52,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      40,
+      60,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      40,
+      68,
+      59
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      4,
+      60,
+      12,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      12,
+      60,
+      20,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      20,
+      60,
+      28,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      28,
+      60,
+      36,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      36,
+      60,
+      44,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      44,
+      60,
+      52,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      52,
+      60,
+      60,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    },
+    {
+     "kind": "plate",
+     "rect": [
+      60,
+      60,
+      68,
+      64
+     ],
+     "frame": 0.4,
+     "depth": 0.6
+    }
+   ]
+  },
+  "0a07c4db62164c3999e8aea011385a0a8cea24292ff3a71c6bfcd4968f8fb27b": {
+   "cel": "SLMETSPC",
+   "width": 64,
+   "height": 64,
+   "features": [
+    {
+     "kind": "panel",
+     "rect": [
+      6.0,
+      6.0,
+      14.5,
+      13.5
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      38.5,
+      4.0,
+      54.5,
+      19.0
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      10.0,
+      24.3,
+      42.8,
+      31.0
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      10.0,
+      43.0,
+      21.0,
+      51.0
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      17.0,
+      41.0,
+      36.0,
+      47.0
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      5.0,
+      55.0,
+      22.0,
+      62.0
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      44.0,
+      49.0,
+      62.0,
+      62.5
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    },
+    {
+     "kind": "panel",
+     "rect": [
+      36.0,
+      34.0,
+      61.0,
+      39.5
+     ],
+     "frame": 0.3,
+     "depth": 0.5
+    }
+   ]
+  }
+ },
+ "defaults": {
+  "bevel": 0.0,
+  "bevel_angle": 25.0,
+  "smooth_angle": 35.0,
+  "corner_margin": 0.5,
+  "panel_grid": null,
+  "roof": null,
+  "two_sided": "triangles",
+  "floor_flush": 0.1,
+  "coverage_plane": 0.01
+ },
+ "structures": [
+  {
+   "poly": "TL1WREKA"
+  },
+  {
+   "poly": "TL1WREKB"
+  }
+ ]
+}

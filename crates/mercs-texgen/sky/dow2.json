@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "dow2",
+  "scenes": [
+    "dow2scn1"
+  ],
+  "key": "91cf2eaf0e6976ca7241267374e02c207b83417234b981f6e6eaba15bda64791",
+  "material": "ring: blue-green forested mountains, blue haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 36324
+}

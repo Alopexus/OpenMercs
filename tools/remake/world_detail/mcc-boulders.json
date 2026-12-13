@@ -1,0 +1,84 @@
+{
+  "about": "mcc2scn1's two boulders made anew (docs/world-assets/terrain-anew.md, 'The mcc maps' boulders'): TL1MCCRA (13 m across, 7 m high) and TL1MCCRB (9 m across, 11.7 m high), 7 placements each, by the boulder kind (terrain_synth/boulder.py): flank planes round the footprint, a ring of shoulder planes cutting the upper corners, crown planes through the original's summit, their edges rounded; two joints, a slab's scar, flake scallops, rubble at the foot. The mountain kind melted them to mounds and the pillar kind draped them; the owner, of the boulder kind's clay beside the pillar kind's: 'Boulder kind, into the game'. The outline drawn in 0.5 m (0.2 m left TL1MCCRA 0.24 m outside its footprint between the grid nodes: world-sheet-check).",
+  "version": 1,
+  "seed": "mcc boulders",
+  "scenes": [
+    "mcc2scn1"
+  ],
+  "reference_scene": "mcc2scn1",
+  "kind": "boulder",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "boulder": {
+    "standard": {
+      "outline_dip": 88.5,
+      "flank_inset": 0.0,
+      "crowns": 3,
+      "crown_low": 6.0,
+      "crown_high": 24.0,
+      "edge_round": 0.15,
+      "shoulders": 5,
+      "joints": 2,
+      "spall": 0.9,
+      "flake_amp": 0.18,
+      "dip_low": 58.0,
+      "dip_high": 84.0,
+      "outline_inset": 0.5
+    },
+    "tall": {
+      "outline_dip": 88.5,
+      "flank_inset": 0.0,
+      "crowns": 3,
+      "crown_low": 14.0,
+      "crown_high": 36.0,
+      "edge_round": 0.15,
+      "shoulders": 5,
+      "joints": 2,
+      "spall": 0.9,
+      "flake_amp": 0.18,
+      "flanks": 6,
+      "dip_low": 72.0,
+      "dip_high": 86.0,
+      "shoulder_dip": [
+        40.0,
+        60.0
+      ],
+      "shoulder_at": [
+        0.45,
+        0.75
+      ],
+      "outline_inset": 0.5
+    }
+  },
+  "mesh": {
+    "boulder": {
+      "standard": {
+        "cell": 0.25,
+        "spacing": 0.8,
+        "tolerance": 0.05,
+        "max_points": 4000,
+        "per_sheet": true,
+        "coarse": 3.0
+      }
+    }
+  },
+  "groups": {
+    "TL1MCCRA": {
+      "kind": "boulder",
+      "style": "standard"
+    },
+    "TL1MCCRB": {
+      "kind": "boulder",
+      "style": "tall"
+    }
+  }
+}

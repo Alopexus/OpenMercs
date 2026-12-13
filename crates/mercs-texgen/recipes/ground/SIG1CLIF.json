@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "bd2dd13745d8a5e1fce0869974a33ec056cbae98c5d8465d1af1984e55b94095",
+  "names": ["SIG1CLIF"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "orange sandstone cliff: blocky bedded sandstone with dark joints",
+  "seed": 2473,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#955925",
+  "spread": 28.8,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.005, "strength": 3.0, "tint": 0.55},
+  "base": {
+    "pattern": {"ridged": {"scale": 3, "octaves": 7, "warp": 0.06, "contrast": 1.3}},
+    "colours": ["#552d0c", "#6a380f", "#905825", "#c57d3c"],
+    "height": 1.0,
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "blocks", "mode": "blend", "seed": 1, "pattern": {"cells": {"scale": 8, "jitter": 0.35, "warp": 0.04, "output": "plates", "width": 0.08, "wander": 0.6}}, "colours": ["#7a4b1f", "#905825", "#c57d3c"], "opacity": 0.55, "height": 1.0},
+    {"name": "joints", "mode": "carve", "seed": 1, "pattern": {"cells": {"scale": 8, "jitter": 0.35, "warp": 0.04, "output": "edges", "width": 0.035, "wander": 0.6}}, "colours": ["#351c08"], "opacity": 0.85, "height": 0.7},
+    {"name": "bedding", "mode": "blend", "pattern": {"ripples": {"wave": [1, 30], "crest": 0.5, "warp": 0.02, "warp_scale": 4}}, "colours": ["#7a4b1f", "#b06e33"], "opacity": 0.25, "height": 0.2},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 160, "octaves": 3, "contrast": 1.5}}, "colours": ["#824f21", "#c57d3c"], "opacity": 0.25, "height": 0.06}
+  ]
+}

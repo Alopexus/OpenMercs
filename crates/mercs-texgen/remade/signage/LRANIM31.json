@@ -1,0 +1,266 @@
+{
+ "format": 1,
+ "key": "0224bbc7cc4e8e996f05a3d0792f41f645a112b9d0f8d1640cccd1b23d7771ac",
+ "names": [
+  "LRANIM31"
+ ],
+ "family": "signage",
+ "kind": "",
+ "material": "sol1's billboard, frame 31 of 32: 'Death or Glory' in red script, its strokes laid sharp along the original lettering's outline, written on and off and faded by column as the original frame is",
+ "seed": 1131,
+ "tiles": false,
+ "alpha": "keyed",
+ "colour": "#240000",
+ "relief": 0.0004,
+ "occlusion": {
+  "radius": 0.004,
+  "strength": 1.0,
+  "tint": 0.1
+ },
+ "base": {
+  "pattern": {
+   "flat": {
+    "value": 0.0
+   }
+  },
+  "colours": [
+   "#240000"
+  ],
+  "roughness": 0.45
+ },
+ "layers": [
+  {
+   "name": "the frame's red by column, as the original's runs",
+   "mode": "blend",
+   "pattern": {
+    "shapes": {
+     "shapes": [
+      {
+       "rect": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+       ],
+       "tone": 0.0
+      }
+     ],
+     "soft": 0.0002
+    }
+   },
+   "colours": [
+    "#240000",
+    "#640000",
+    "#c40000",
+    "#fc0c0c"
+   ],
+   "opacity": 1.0,
+   "roughness": 0.45
+  },
+  {
+   "name": "paint grain",
+   "mode": "blend",
+   "pattern": {
+    "fbm": {
+     "scale": 192,
+     "octaves": 2,
+     "contrast": 1.4
+    }
+   },
+   "colours": [
+    "#000000",
+    "#ffffff"
+   ],
+   "opacity": 0.03
+  }
+ ],
+ "cutout": {
+  "paint": {
+   "shapes": {
+    "shapes": [
+     {
+      "line": [
+       0.97934,
+       0.58898,
+       0.97328,
+       0.60793
+      ],
+      "width": 0.0095,
+      "round": 0.00475
+     },
+     {
+      "line": [
+       0.97328,
+       0.60793,
+       0.96453,
+       0.65478
+      ],
+      "width": 0.00958,
+      "round": 0.00479
+     },
+     {
+      "line": [
+       0.96453,
+       0.65478,
+       0.96303,
+       0.66803
+      ],
+      "width": 0.01117,
+      "round": 0.00558
+     },
+     {
+      "line": [
+       0.96303,
+       0.66803,
+       0.95834,
+       0.67677
+      ],
+      "width": 0.01456,
+      "round": 0.00728
+     },
+     {
+      "line": [
+       0.95834,
+       0.67677,
+       0.95212,
+       0.68457
+      ],
+      "width": 0.01857,
+      "round": 0.00929
+     },
+     {
+      "line": [
+       0.95212,
+       0.68457,
+       0.94947,
+       0.69217
+      ],
+      "width": 0.02162,
+      "round": 0.01081
+     },
+     {
+      "line": [
+       0.94947,
+       0.69217,
+       0.94777,
+       0.71924
+      ],
+      "width": 0.02318,
+      "round": 0.01159
+     },
+     {
+      "line": [
+       0.94777,
+       0.71924,
+       0.94002,
+       0.76611
+      ],
+      "width": 0.02188,
+      "round": 0.01094
+     },
+     {
+      "line": [
+       0.94002,
+       0.76611,
+       0.93778,
+       0.78076
+      ],
+      "width": 0.02028,
+      "round": 0.01014
+     },
+     {
+      "line": [
+       0.93778,
+       0.78076,
+       0.93611,
+       0.80811
+      ],
+      "width": 0.01853,
+      "round": 0.00926
+     },
+     {
+      "line": [
+       0.93611,
+       0.80811,
+       0.9298,
+       0.8374
+      ],
+      "width": 0.01926,
+      "round": 0.00963
+     },
+     {
+      "line": [
+       0.9298,
+       0.8374,
+       0.92752,
+       0.88428
+      ],
+      "width": 0.01606,
+      "round": 0.00803
+     },
+     {
+      "line": [
+       0.92752,
+       0.88428,
+       0.92533,
+       0.90753
+      ],
+      "width": 0.01094,
+      "round": 0.00547
+     },
+     {
+      "line": [
+       0.92533,
+       0.90753,
+       0.92529,
+       0.91883
+      ],
+      "width": 0.00904,
+      "round": 0.00452
+     },
+     {
+      "line": [
+       0.94743,
+       0.62673,
+       0.9484,
+       0.63333
+      ],
+      "width": 0.01296,
+      "round": 0.00648
+     },
+     {
+      "line": [
+       0.9484,
+       0.63333,
+       0.9477,
+       0.6682
+      ],
+      "width": 0.0115,
+      "round": 0.00575
+     },
+     {
+      "line": [
+       0.9477,
+       0.6682,
+       0.94781,
+       0.67669
+      ],
+      "width": 0.01729,
+      "round": 0.00864
+     },
+     {
+      "line": [
+       0.94781,
+       0.67669,
+       0.94829,
+       0.67865
+      ],
+      "width": 0.02019,
+      "round": 0.0101
+     }
+    ],
+    "soft": 0.0006
+   }
+  }
+ }
+}

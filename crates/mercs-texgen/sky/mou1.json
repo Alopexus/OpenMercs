@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "mou1",
+  "scenes": [
+    "mou1scn1"
+  ],
+  "key": "7d8bb2abb7543fa5a32b2274774430f21e071955c23eaffc84f80e8ec11f1e75",
+  "material": "ring: tall blue rocky mountains, pale blue haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 61782
+}

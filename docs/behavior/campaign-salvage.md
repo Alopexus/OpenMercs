@@ -1,0 +1,488 @@
+# Campaign salvage
+
+Status: the boundary file's producer and its three consumers, the
+simulation's candidate rule, the debrief's per-contract salvage gate and
+its table, the salvage screen's verbs and capacities, the per-slot yield
+rule with its thresholds, and the commit that turns a stored Mech into an
+owned record, and the storable-Mech predicate with its chance table, are
+read (2026-09-11); the positive debrief listing and one designation quirk
+remain open
+
+This specification covers what happens to the enemy's Mechs, and to the
+company's own wrecks, after a successful contract: the file the simulation writes, the button the debrief
+shows, the screen behind it, and what accepting salvage does to the career.
+It corrects two documents. [Mission result ingestion](campaign-mission-result.md)
+lists four boundary files; there are five. [The salvage record file](../formats/salvage-mw2.md)
+describes the file's grammar and names a second, incompatible parser; that
+parser has no callers.
+
+It was written because the campaign plan's section 11 had said, on
+2026-09-11, that salvage does not exist in the original's shell. The owner
+said it does, and the owner was right: the shell has a `Salvage.cpp` with a
+screen of its own, and the plan's own research table had scheduled it as
+item R6.
+
+## Source identity
+
+- Campaign/shell module: `MW2SHELL.DLL`
+- Shell SHA-256:
+  `3216B2F1FFD752796CBDCE831F1DE87EE4C969600FA92695DAC3AADCB25828D3`
+- Simulation module: `mercsw.dll`
+- Simulation SHA-256:
+  `0E3D7CCCB004EB7DC9FF8F6E9935AE1A9A71DEE3A69E52DBFD1CF42543662376`
+- Career root pointer: `0x100D3D58`
+- Evidence types: `static`
+- Confidence: `confirmed` for the file's producer and consumers, the gate,
+  the table, the screen's verbs and the commit; `probable` for the yield
+  thresholds, which are read from one decompilation and not yet
+  cross-checked against the disassembly
+
+Addresses are preferred virtual addresses in the module named beside them.
+No file content, listing or string beyond the shell's own prompts is
+reproduced here.
+
+## The fifth boundary file
+
+`salvage.mw2` sits beside the four files the mission-result specification
+lists. Its traffic:
+
+| Routine | Module | What it does |
+| --- | --- | --- |
+| `0x10059D0F` | simulation | writes the file at mission end from a candidate list |
+| `0x100599FD` | simulation | removes the file |
+| `0x1001EDE1` | shell | the debrief constructor: reads the record count only |
+| `0x1001D4EC` | shell | the debrief text: tests the file's existence only |
+| `0x100675E8` | shell | the salvage screen's loader: reads every record |
+| `0x10065E2F` | shell | the salvage screen's handler: removes the file on leaving |
+| `0x1001C96A` | shell | a reader in the MEK-shaped grammar; **zero callers** |
+
+The last row is the second parser the format document warns about. A
+callers query over the shell finds no call site and no data reference, so
+it is dead, and the format document's instruction to implement only the
+confirmed grammar stands on that as well as on the residue arithmetic.
+
+### What the simulation writes
+
+The writer walks a singly linked list rooted at simulation `0x100B00D4`,
+each node `0x65F` bytes with its successor at `+0x65B`, counts the nodes,
+and returns without writing when there are none. Otherwise it seeds the C
+runtime's generator from the clock, opens the file, writes the count as an
+`i32`, and for each node writes, in order:
+
+- `0x19` bytes from the node's start, the name; the shell appends `STD`
+  to it to name a `MEK` resource, so it is the five-character chassis key;
+- `0x32` bytes from node `+0x4E1` and then two zero words, which together
+  are the format's `0x3A` label;
+- eight groups of `0x28` bytes, one per section: the section's three
+  floats converted to integers (front armour, rear armour, internal
+  structure, as adjusted below), `0x18` bytes from node `+0x3D + section *
+  0x28`, and two 16-bit words from `+0x55` and `+0x57` of the same stride;
+  this is the format's `block_a`;
+- `0x140` bytes from node `+0x51B`, the format's `block_b`;
+- 96 words, each a fresh `rand()`, the format's `block_c`.
+
+So `block_c` is not a recorded state. It is a roll per critical slot,
+generated when the file is written and judged when the shell reads it. The
+nodes are freed as they are written.
+
+The writer runs from the mission's teardown (`0x10047529`, through the
+one-line wrapper `0x100599EE`) beside the routines that write the result
+block and the handoff, on every mission end whatever the outcome; the
+shell's gate is what makes salvage a reward for success.
+
+### Which Mechs are candidates
+
+Nodes are added by `0x10059A10(mech)`, whose only caller is full-unit
+destruction, `0x10035EF6`, at three sites, so **a Mech becomes a salvage
+candidate at the moment it dies**, and only if:
+
+- it is on the local player's side (`[obj+8]` equal to the player object's),
+  whether it is the player's own Mech (`+0xDD4 == 5`) or a lancemate's,
+  which is the recovery of the company's own wrecks; or
+- the attacker is the local player, the victim is a Mech (`[obj][0] == 1`)
+  and its relation to the player (`0x1002A7C1`) is `1`, an enemy. An enemy
+  destroyed by a lancemate, by a vehicle or by its own heat is not a
+  candidate, and neither is a neutral.
+
+[The damage specification](damage-resolution.md)'s account of the routine
+records the first site and, at the third, the tally it shares the branch
+with; the call is on that branch too, and the specification is amended.
+
+The node carries: the chassis key, from a 22-byte-stride name table at
+simulation `0x100AFA45` indexed by the actor's chassis id; `0x18` bytes
+from `+0xED3`; the eight-section table from the pointer at `+0x58`, each
+section's three floats (front armour, rear armour, internal structure, in
+that order as the shell reads them) and `0x1C` more bytes; `0x70` from
+`+0x102B`; `0x300` from `+0x109B`; the `0x32` label from `+0xE89`; two
+words from `+0x13CD` and `+0x13D1`; and `0x140` from `+0x60`, the format's
+`block_b`. Two adjustments are applied before the node is complete:
+
+- **front and rear armour are divided by the difficulty**: by 1, 3 or 4
+  for the difficulty byte at `[0x100AEA44]+5` reading 0, 1 or 2, the same
+  byte the damage specification's three multipliers come from. What was
+  left on a wreck is what the shell offers to repair;
+- a section whose internal structure and either armour face are at or
+  below the threshold constant at `0x10088268` has all three zeroed, which
+  is what the shell's condition function reads as destroyed.
+
+## The debrief gate
+
+The debrief constructor `0x1001EDE1` decides whether the debrief shows a
+salvage button. It sets three globals: `0x100C99D0`, the record count read
+from the file (zero when the file is absent); `0x100C994C`, "no
+opportunity", initially `1` and cleared when the count is positive; and
+`0x100CAEB4`, whether the button is offered. Then, in career mode only, it
+takes the current definition's name from career `+0x166`, splits it into
+its three-letter prefix and the digit that follows, and consults a table
+compiled into the routine:
+
+| Prefix | Salvage allowed |
+| --- | --- |
+| `bet` | missions 1, 3, 4, 5; not 2 |
+| `gra` | 1, 2, 3, 5; not 4 |
+| `iva` | 1 only |
+| `lut` | 1, 2, 4, 5, 6; not 3 |
+| `mcc` | 3, 4, 6, 7; not 1, 2, 5 |
+| `tra` | 4 only |
+| `spa`, `wol`, `big`, `dou`, `dow`, `med`, `mou`, `myb`, `out`, `rev`, `rog`, `sur`, `sol` | every mission |
+| `buz`, `dom`, `rec`, `wou`, `ran` | never |
+
+`ran` is the random contract; the generator's own evaluation text says
+"Salvage Rights: Poor", and the table agrees. A prefix not in the table
+leaves the allowance at its default of not allowed.
+
+The button is offered when the table allows, the count is positive and the
+outcome the ingest reads is the success code, with two overrides: career
+`+0x2433` set with a success offers it regardless of the table, and the
+`out` prefix's third mission offers it when the salvage screen has not yet
+been opened this debrief (`0x100F5044` clear), regardless of the count.
+That last case pairs with the loader's Kodiak award below. When it is
+offered, a `salv` button is created at (250, 422).
+
+The debrief text `0x1001D4EC`, reached from the text builder `0x1001E89A`
+on a success in career mode, appends "No opportunity for salvage was
+available" when `0x100C994C` is set, or "No mechs were salvaged" when it is
+clear and the count is zero. The shell also carries the strings "Salvaged
+Mechs:" and "Salvaged weapons:", and no reference to either was found; the
+positive listing is an open item.
+
+## The salvage screen
+
+`Salvage.cpp` is one screen, entered from the debrief's button through the
+window procedure. Its constructor `0x10069BC0` calls the loader; when the
+loader returns no candidates it shows "No salvage !!!!!" and the screen
+does not open. Otherwise it builds:
+
+- five category tabs, `bcmiss`, `bcenrg`, `bcproj`, `bcequp`, `bcammo`,
+  which are modes 0 through 4 of the same classifier the store uses
+  (`0x10061B13`: missiles, energy, projectile, equipment, ammunition), and
+  a chassis mode 5 with its own button `chss` and a `rchass` control;
+- `take`, `leave`, `bcexit`, `msback`, an `arrow` for the next candidate,
+  and eight section buttons that set the selected section at record
+  `+0x364`, hidden for a destroyed section;
+- working copies of the four owned lists: primary A and B (`0x100DDBA0`,
+  `0x100DB854`) and inventory X and Y (`0x100EDA58`, `0x100DB84C`); a
+  discard list (`0x100DB850`); a 200-entry array of taken criticals
+  (`0x100ED738`); and the candidate records as two `0x9D3` arrays, A and B,
+  sized for the count plus thirteen.
+
+Its handler `0x10065E2F` gives the buttons these meanings:
+
+- **buttons 2 to 7**: choose mode 0 to 5 and redraw (`0x100647CF`);
+- **the arrow**: select the next candidate (`0x10069105`), which also hides
+  the store button when the candidate's storable flag is clear;
+- **take** (button 8), in a category mode (`0x100652B8`): move the
+  selected critical from the candidate into the taken array. Refused with
+  "Cannot store any more items" when the working inventory's slot count
+  (X items by their slot sizes, Y items as one each) plus this item's would
+  reach 201; refused with "Cannot store any more criticals" when more than
+  17 items of the mode's class are already taken; refused with "Selected
+  critical cannot be moved" for codes 7000 through 7900, 9000 and 9500. A
+  code occupying several slots is taken once with its count and cleared
+  from every slot on both the A and B copies;
+- **take** in a category mode when the selected row is on the discard
+  list (`0x1006565A`): return it to the working inventory; in chassis mode
+  the same button only refreshes (`0x10064049`);
+- **leave** (button 9), in chassis mode (`0x100659C6`): move an owned Mech
+  from the working hangar onto the candidate pile, clearing its assigned
+  crew's Mech link; refused with "Can't discard last remaining mech" when
+  the working hangar holds one. In a category mode (`0x1006581F`): move an
+  inventory item, from X or from Y in ammunition mode, onto the discard
+  list;
+- **store** (button `0x12`, chassis mode, `0x10065C2E`): move the shown
+  candidate into the working hangar as A and B records and close the gap
+  in the pile; refused with "Cannot store any more 'mechs!" when the
+  working hangar would exceed twelve. That is the hangar's capacity from
+  the lab specification, applied here before the commit.
+
+On any message that leaves the screen but the one that merely repaints
+(`0xC004`), and unless the message is one of three that bypass it
+(`0xC02E`, `0xC002`, `0xC02B`), the handler prompts "Accept Salvage ?"
+with Yes and No. No keeps the screen. Yes commits. Then, unless the message
+is `0xC02E`, the file is removed, and unless it is `0xC00A`, `0x1001D1D3`
+is called, the routine the mission-result specification names as the root
+of the debriefing path; whether that re-runs the settlement is an open
+item. Every control and list is freed.
+
+**This project's screen differs in layout only (2026-09-25).** The owner
+found the original's layout slow: one candidate at a time, behind the
+arrow, and one category mode at a time. Finding every part meant visiting
+every candidate in every mode. So this project's screen:
+
+- lists every candidate's parts at once, with ALL and the five categories
+  as filters;
+- takes a part from any candidate straight from the list, and takes
+  everything shown in one press;
+- shows the selected part's candidate, sections, hold slots, category
+  count and company stock beside the list;
+- gives each storable candidate its own STORE MECH.
+
+The verbs, refusals, limits and working copies above are unchanged, and
+each action still goes through the session's own take, store, leave and
+return.
+
+## The loader and the yield rule
+
+`0x100675E8` reads the file in the confirmed grammar and builds each record
+into a `0x9D3` primary record:
+
+1. the name with `STD` appended names a `MEK` resource, and the primary
+   record builder `0x10047700` produces the stock configuration from it;
+   the same builder the campaign loader uses for a Mech for sale. The
+   record's `MEK` file name at `+0x9A3` becomes the name with `MER.MEK`
+   appended. A name whose resource the builder cannot produce is skipped,
+   and the count is reduced accordingly;
+2. `block_a`, read as eight groups of ten words, fills the record's
+   location table: word 2 to `+0x8E0`, word 0 to `+0x8E8`, and word 1 to
+   `+0x8EC` for sections 1, 2 and 3 only, with `-1` there for the rest.
+   The format document's correspondence is this routine;
+3. the label becomes the record's display name at `+0x00`; the selected
+   section is 0;
+4. the record is duplicated as its B twin; the B twin keeps the stock
+   criticals, and the A record's criticals are then judged slot by slot.
+
+The judgement, for each section and each of its slots (twelve, or six for
+sections 0, 6 and 7): the section's condition is `0x1004AE6F(record,
+section)`, 0 through 3; the slot's roll is `block_c[slot + section * 8]`
+modulo 100; the slot's class is `0x10061B13(code)`, where 4 is ammunition.
+A slot that is empty, whose code's hundred is not a class, or that has
+already been judged as part of a multi-slot item is left alone, except
+that a section at condition 3 empties it. Otherwise:
+
+| Condition | Roll | Result |
+| --- | --- | --- |
+| 0 | under 21 | destroyed: code cleared, state 2 |
+| 0 | 21 to 54 | damaged, state 1; ammunition intact, state 0 |
+| 0 | 56 and above | intact, state 0 |
+| 1 | under 30 | destroyed |
+| 1 | 32 to 64 | damaged, or intact for ammunition |
+| 1 | 66 and above | intact |
+| 2 | under 46 | destroyed |
+| 2 | 46 to 94 | damaged, or intact for ammunition |
+| 2 | 96 and above | intact |
+| 3 | any | destroyed |
+
+The rolls the table does not name (55; 30, 31 and 65; 95) fall through
+every branch and leave the slot's state at its initial `-1`. That is what
+the code does, and a reimplementation should reproduce the thresholds as
+written rather than close the gaps. The state lives at `+0x4E8` in the
+same `8 x 12` shape as the criticals. A code present in other slots takes
+the judged slot's code and state, so a multi-slot item is one item.
+
+Afterwards a section at condition 3 has every slot cleared; the weapon
+table at `+0x2F0` (fourteen code and section pairs) and the ammunition
+table at `+0x28C` (twenty-five codes) are rebuilt from the surviving
+slots, classes 0 to 2 into the first and class 4 into the second, each
+code once; both are copied to the B twin; and both records go through the
+recompute chain `0x1004AD22`. A storable flag per candidate is then set
+from `0x1006729D(index)`, below.
+
+### Whether a candidate can be stored whole
+
+`0x1006729D(index)` decides whether the store button is offered for a
+candidate, and it is where a clean kill pays. A section's condition is
+`0x1004AE6F(record, section)`: `3`, destroyed, when front armour, rear
+armour and internal structure are all at or below zero; otherwise a
+damage level from 0 to 15 is computed twice, from front plus internal and
+from rear plus internal, each against the maximum packed in the location
+record's fifth word, the larger taken, and the condition is `0` at level
+0, `1` from 1 to 11, and `2` at 12 and above. Then:
+
+- **a destroyed centre torso (section 2) is never storable**;
+- count the sections at each condition, `n0` through `n3`. **Seven or
+  more intact sections is storable outright**, which is what a head shot
+  leaves: the head destroyed and the other seven untouched. So are six
+  intact with one lightly damaged; four or more intact with fewer than
+  five lightly damaged and at least six of the two together; and two or
+  more intact with fewer than six lightly damaged and at least six of the
+  two together;
+- otherwise a chance is set and rolled against the candidate's own roll
+  block (its `index`th word, modulo 100; a quirk, since the block is
+  indexed by the candidate's position rather than by a slot): 90 for one
+  heavily damaged section with at least six others intact or light, or
+  for at least one light section with at least six intact; 80 for two or
+  three light with at least four intact; 70 for four or five light with
+  at least four intact; 60 for six or more light; 50 for one heavy with
+  at least five intact or light; 40 for two or three heavy with at least
+  four intact or light; 30 for four or five heavy with the same, for one
+  or two destroyed sections, or for more than six heavy; 5 for three or
+  more destroyed; and 0, never storable, for every other mix. A roll under
+  the chance is storable, again unless the centre torso is destroyed.
+
+A candidate that is not storable is still on the pile for stripping.
+
+**The Kodiak.** When the current definition's prefix is `out` and its
+digit is 3, the loader appends one more candidate built from `KDK00STD`,
+named `KDK00MER.MEK`, storable, unjudged, with its tables rebuilt from the
+stock configuration. The debrief gate's override for the same contract is
+what makes the button appear for it. This is the story's Kodiak award,
+authored in code rather than in a definition.
+
+## The commit
+
+`0x10069597` runs on Yes. The working copies of primary A and B and
+inventory X and Y replace the career's four owned lists, each list
+re-created with the same element callbacks the career uses; the discard
+list's records are freed. Then each stored Mech, kept as a pair of
+`0x9D3` copies in two static arrays counted by `0x100F50B0`, becomes an
+owned pair:
+
+- the two digits after the designation's three-letter prefix are set to
+  the largest such number among owned Mechs sharing the prefix. The
+  routine takes the maximum and writes it back without adding one, so a
+  stored Mech takes the same number as the highest existing one; recorded
+  as read, and a candidate for the divergences document rather than a rule
+  to keep;
+- the era year at `+0x9C3` is the chassis table's seventh field for the
+  record's chassis key, looked up by `0x10048F0C`;
+- `0x10048DF5(record, owned A)` runs, unread;
+- the assigned crew at `+0x98C` is `-1`; the identity at `+0x990` is drawn
+  from the career's issuer (`0x10048D73`) and shared by the pair; the
+  recompute chain runs on the A record; the selected section is 0;
+- the pair is appended to owned A and B.
+
+Nothing is charged. Salvage costs nothing and pays nothing directly; its
+value enters the career as Mechs to fly or sell and parts to fit or sell,
+through the lab specification's valuation.
+
+## An observation for the progression specification
+
+`0x1001CE81`, called by the debrief text builder on a success in career
+mode, walks two lists and rolls `rand() % 100` against a per-record
+percentage: offered support records against `+0x12`, and the records on
+`0x100CD130` against `+0x9C7`, setting an availability byte (`+0x09` and
+`+0x9CE`) from the outcome. The progression specification reads
+`0x100CD130` as the starting-Mech list consumed at career creation. Both
+readings can hold, but the roll means the list is also consulted after a
+mission, and the `SMHL` record's extra word at `+0x9C7` is a percentage.
+*Settled 2026-09-23:* no instruction in the shell reads `+0x9CE`, and nothing
+moves an entry of `0x100CD130` into the hangar in mode 0. A novice pilot's
+Mechs come from the definition's offered list instead. See *The start
+definitions* in [contract progression](campaign-contract-progression.md).
+
+## Remaining unknowns
+
+- The `0x18` bytes after each section's three floats, and the `0x70` and
+  `0x300` blocks the node carries that the writer does not emit.
+- Whether `0x1001D1D3` after the screen re-applies the settlement.
+- The positive listing under "Salvaged Mechs:" and "Salvaged weapons:".
+- `0x10048DF5` on the commit.
+- Whether the shipped table is complete for the archive's prefixes: the
+  campaign walk reaches 110 definitions, and a census of their prefixes
+  against the table is owed.
+
+## Related specifications
+
+- [Mission result ingestion and career settlement](campaign-mission-result.md)
+- [Damage resolution](damage-resolution.md), for full-unit destruction
+- [MechLab, store, bay and repair transactions](campaign-lab-transactions.md)
+- [Campaign contract progression](campaign-contract-progression.md)
+- [Salvage record file](../formats/salvage-mw2.md)
+- [Shell career save container](../formats/save-shell-career.md)
+
+
+## M6 implementation audit (2026-09-14)
+
+Fresh read-only decompilation and instruction checks underpin the implementation
+in `mercs-campaign/src/salvage/recovery.rs`. Local evidence logs are
+`out/m6-salvage-{recovery,state,items,instructions,transactions}.log`.
+
+Corrections to the earlier prose:
+
+- The installed records contain eight-character names ending in `std`. In
+  `0x100675E8`, the decompiler's array base is three bytes before the logical
+  string. Its indexed S/T/D writes replace the final three characters; they do
+  not append another STD. All three installed records now resolve, alongside
+  the 63 stock configurations (733 recoverable groups).
+- Salvage's bins retain canonical MEK-derived codes: 11001 resolves to ammunition
+  catalogue row 10 via `(code-10000)/100`. The lab's expanded calculation
+  namespace cannot be passed to this converter. The implementation isolates the
+  salvage conversion rather than changing approved lab calculations.
+- `0x10048DF5`, previously unread, scans for the first unused two-digit serial
+  across the owned list and rewrites the designation. The intermediate maximum
+  assignment in the commit does not create the final duplicate claimed above.
+- `0x1006565A` has no capacity check when taking an item back from discards. It
+  selects the first matching class/index and prefers the first later intact
+  duplicate. `0x1006581F` uses the reverse preference when leaving an item.
+- `0x10061C29` classifies an X inventory record's index times 100 before choosing
+  the weapon slot count, falling back to one. Y ammunition always counts one.
+  This is distinct from Store's equipment-slot calculation. Keep that distinction
+  in both the action and its capacity readout.
+- The taken-category check refuses when the count already exceeds 17, so the
+  18th is admitted and the 19th refused. The documented yield threshold gaps
+  were cross-checked at instruction level and remain unassessed states.
+- The CASE conversion rounds to a hundred then compares against 9550. That arm
+  is unreachable; the safe compiled-result choice and bounds on an out-of-range
+  candidate roll are explicit in ADR 0028, not claimed as defined legacy output.
+
+The +0x4E8 table's scalar consumers are the salvage loader, display and item
+transfer. Yield damage tags extracted inventory; destroyed critical codes are
+removed from stored configurations. This is not evidence that individual combat
+critical hits persist through the campaign, which remains separate work.
+
+M6 uses working copies and settles the mission once before salvage. Accept commits
+inventory/Mechs, clears pending recovery and autosaves without calling settlement.
+Pending inputs and draws survive saves in SALV v1. Mission candidates use the
+victim's own side, class and player kill attribution; no aggregate-kill proxy.
+The producer's zeroing threshold at simulation 0x10088268 is 0.0.
+
+**A record's sections are the Mech's at its death (2026-09-25).** Until
+then the client read each wreck's sections at mission end. A wreck goes on
+taking damage after it dies: from its own burn, from splash, and from
+scripted nukes. The owner's `Wol1Cam1` salvage showed head kills with every
+section destroyed.
+
+A probe measured sixteen deaths on `med1scn1`, `wol1scn1`, `lut1scn1` and
+`mcc1scn1`:
+- eleven lost more sections after death;
+- 74 sections were destroyed at the deaths, and 102 at mission end;
+- a cockpit kill on `mcc1scn1` died with nothing destroyed and ended with all
+  eight gone;
+- wreck structure ran to about −3 × 10⁷.
+
+The node the original builds at `0x10059A10` copies the section table at
+full-unit destruction. So `MechState::sections_at_death` is set once by
+`light_death`, which is this project's full-unit destruction, and
+`mission_recovery` reads it.
+
+**And in the chassis's own figures (2026-09-25).** The original divides the
+node's armour by the difficulty (above), and leaves structure as it stands.
+This project's durability lever (ADR 0014) scales **both** at load, so
+`recovery_sections` divides both by it, as the lance's return does
+(`combat::returned_config`). It had divided the armour alone, and a salvaged
+Timber Wolf was stored at 222 structure of 114.
+
+With the snapshot, seven of the sixteen records differ from the end of the
+tick the Mech died on, all in the head alone. The record has the head at or
+below zero; later in that tick the head reads one point. **This is the
+original's order, not a fault.** [Damage resolution](damage-resolution.md)
+records two facts:
+
+- a destroyed section's component sweep runs before its location arm;
+- the cockpit's critical arm (`0x10037664`) has no unforced gate.
+
+So a head going sweeps its cockpit, and full-unit destruction builds the
+node there, with the head spent. Only then does the head's own arm draw its
+one in five, and four times in five it restores one point to a Mech that is
+already dead. A destroyed head is therefore fatal whenever the head holds a
+cockpit, and the record keeps it destroyed.

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "studio.example.keel",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "mech"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "mech.variant",
+      "path": "variant.json",
+      "sha256": "8d35d840e78e60a3c1498c939e363cfeab8885d3a783553f9ef7fabfcad65b18"
+    }
+  ]
+}

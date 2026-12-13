@@ -1,0 +1,121 @@
+{
+  "about": "The mcc maps' two flat tops made anew (docs/world-assets/terrain-anew.md, 'The mcc maps' dunes'). Carved first (the owner: 'They look a bit lazy and too similar to the original geometry. They need to be a bit more organic still'). mcc2scn1's rise TL1MCCHA (23 m, every face under 35 degrees, the base and hangar and 8 markers on its top) by the mountain kind, style small, its top held whole for the base ('hold', 'hold_above' 0.9, its edge wandering 10 m: build.py), the flanks shaped and cut by rain (the owner: 'TL1MCCHA is ok'). mcc3scn1 and mcc6scn1's butte TL1MCCHB (47 m, walls of 60 to 90 degrees, a ramp to its top, 5 markers on it) by the butte kind (terrain_synth/butte.py, made by a Fable 5.2 agent on the owner's ask; its defaults): a rim drawn back and coved, joint blocks, beds of unequal thickness, talus, the ramp kept (the owner: 'It's exactly what I was looking for and it is accepted as it currently is'). First shapes behind the lever, not defaults.",
+  "version": 1,
+  "seed": "mcc flat anew",
+  "scenes": [
+    "mcc3scn1",
+    "mcc6scn1",
+    "mcc2scn1"
+  ],
+  "reference_scene": "mcc3scn1",
+  "kind": "mesa",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "mesa": {
+    "standard": {},
+    "small": {
+      "outline_sigma": 6.0,
+      "outline_inset": 3.0,
+      "plateau_sigma": 4.0,
+      "plateau_mass_sigma": 8.0,
+      "plateau_relief": 0.3,
+      "plateau_relief_wavelength": 40.0,
+      "rim_wander": 6.0,
+      "rim_wavelength": 45.0,
+      "rim_hold": 30.0,
+      "flute_amp": 2.0,
+      "flute_wavelength": 10.0,
+      "cap_height": 8.0,
+      "bed_spacing": 6.0,
+      "bed_wander": 1.5,
+      "apron_sigma": 6.0,
+      "foot": 6.0,
+      "rough_amp": 0.4,
+      "rough_wavelength": 3.0,
+      "crag_sigma": 4.0
+    }
+  },
+  "mesh": {
+    "mesa": {
+      "standard": {
+        "cell": 0.5,
+        "spacing": 3.0,
+        "tolerance": 0.2,
+        "max_points": 16000,
+        "per_sheet": true,
+        "coarse": 10.0
+      }
+    },
+    "mountain": {
+      "standard": {
+        "cell": 0.5,
+        "spacing": 3.0,
+        "tolerance": 0.2,
+        "max_points": 16000,
+        "per_sheet": true,
+        "coarse": 10.0
+      }
+    },
+    "butte": {
+      "standard": {
+        "cell": 0.5,
+        "spacing": 3.0,
+        "tolerance": 0.22,
+        "max_points": 15500,
+        "per_sheet": true,
+        "coarse": 10.0
+      }
+    }
+  },
+  "groups": {
+    "TL1MCCHB": {
+      "kind": "butte",
+      "style": "standard"
+    },
+    "TL1MCCHA": {
+      "kind": "mountain",
+      "style": "small",
+      "hold": true,
+      "hold_above": 0.9,
+      "hold_wander": 10.0
+    }
+  },
+  "mountain": {
+    "small": {
+      "outline_sigma": 5.0,
+      "outline_inset": 3.0,
+      "mass_sigma": 6.0,
+      "peak_radius": 15.0,
+      "foot": 10.0,
+      "ridge_amp": 0.25,
+      "ridge_wavelength": 60.0,
+      "ridge2_amp": 0.08,
+      "ridge2_wavelength": 22.0,
+      "warp": 15.0,
+      "swell_amp": 0.08,
+      "swell_wavelength": 120.0,
+      "drops_per_node": 3.0,
+      "rain_radius": 1.5,
+      "rain_capacity": 3.0,
+      "rough_amp": 0.25,
+      "rough_wavelength": 4.0,
+      "spur_width": 5.0,
+      "spur_fall": 6.0,
+      "crag_radius": 30.0,
+      "soften": 0.7
+    },
+    "standard": {}
+  },
+  "butte": {
+    "standard": {}
+  }
+}

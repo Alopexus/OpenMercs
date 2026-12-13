@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mech IK lab</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "lil-gui": "https://cdn.jsdelivr.net/npm/lil-gui@0.20.0/dist/lil-gui.esm.js"
+  }
+}
+</script>
+<style>
+  :root {
+    --panel: rgba(20, 24, 30, 0.82);
+    --ink: #e6e9ee;
+    --dim: #9aa3ae;
+    --left: #4f8cff;
+    --right: #ff9a3c;
+    --bad: #ff5050;
+    --warn: #ffd23c;
+    --ghost: #6fe3d6;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #c9cfd6; color: var(--ink);
+    font: 12px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  #view { position: fixed; inset: 0; }
+  #status { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%);
+    background: var(--panel); padding: 14px 18px; border-radius: 6px; font-size: 14px; max-width: 70ch; }
+  #status.error { color: #ffb0b0; }
+  #readouts { position: fixed; left: 10px; top: 10px; background: var(--panel); padding: 8px 10px;
+    border-radius: 6px; min-width: 330px; pointer-events: none; }
+  #readouts h1 { font-size: 13px; margin: 0 0 4px; font-weight: 600; }
+  #readouts table { border-collapse: collapse; width: 100%; }
+  #readouts td, #readouts th { padding: 1px 6px 1px 0; text-align: right; white-space: nowrap; }
+  #readouts th { color: var(--dim); font-weight: normal; }
+  #readouts td:first-child, #readouts th:first-child { text-align: left; color: var(--dim); }
+  #readouts .l { color: var(--left); }
+  #readouts .r { color: var(--right); }
+  #readouts .bad { color: var(--bad); }
+  #readouts .warn { color: var(--warn); }
+  #readouts .ghost { color: var(--ghost); }
+  #readouts .sep td { padding-top: 5px; }
+  #chart { position: fixed; left: 10px; bottom: 10px; background: var(--panel); border-radius: 6px; }
+  #legend { position: fixed; left: 18px; bottom: 136px; color: var(--dim); pointer-events: none; }
+  #legend span { margin-right: 10px; }
+  .lil-gui.root.autoPlace { max-height: 100vh; overflow-y: auto; }
+  #export { position: fixed; right: 260px; bottom: 10px; width: 520px; height: 220px; display: none;
+    background: #111; color: #dfe; border: 1px solid #456; font: 12px ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="readouts" hidden></div>
+<canvas id="chart" width="460" height="120" hidden></canvas>
+<div id="legend" hidden><span style="color:#ddd">pelvis above ground</span><span class="l" style="color:var(--left)">left sole</span><span style="color:var(--right)">right sole</span><span style="color:var(--ghost)">ghost pelvis</span><span style="color:#e05bd0">feet over the ground (simulation)</span></div>
+<textarea id="export" spellcheck="false"></textarea>
+<div id="status">loading the lab module and the archive...</div>
+<script type="module" src="./lab.js"></script>
+</body>
+</html>

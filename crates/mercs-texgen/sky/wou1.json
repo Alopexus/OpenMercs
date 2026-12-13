@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "wou1",
+  "scenes": [
+    "wou1scn1"
+  ],
+  "key": "c8ec335a362e617df932cb18c44de65f1fb38317438dbd75a10a984adbc25ea3",
+  "material": "ring: mountain horizon panorama (east); cloud: grey cloud streaks; sun: white star-flare sun",
+  "seed": 18093
+}

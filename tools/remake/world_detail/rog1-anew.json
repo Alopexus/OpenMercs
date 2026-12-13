@@ -1,0 +1,54 @@
+{
+  "about": "rog1scn1's three spires made anew (the owner's checklist 31, question 3, his way (a): 'natural rock pinnacles from the pillar kind, the five ledges rebuilt as rock shelves at their heights'; and of the two first shapes: 'the s5 spires (not s5 slim)'). T_1SPIRA by the spire kind (tools/remake/terrain_synth/spire.py): a fluted, bedded trunk standing out of a rough skirt, each of the five ledges T_1LDGA to T_1LDGE a level bench of the trunk at the ledge's own height (T_1LDGB hangs under T_1LDGD in the original and is stepped out in front of its buttress). 'shelf_grow' 3.5 keeps a bench about the ledge's own size. Each ledge's own sheet is a cap lying in its bench's top (build.py; a 'cap' key here would change its numbers). Built with --only T_1SPIRA: the ledges are the spire's shelves, not groups of their own.",
+  "version": 1,
+  "seed": "rog1 anew",
+  "scenes": [
+    "rog1scn1"
+  ],
+  "reference_scene": "rog1scn1",
+  "kind": "spire",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {
+    "clear": 6.0
+  },
+  "markers": {
+    "inner": 12.0,
+    "fall": 14.0,
+    "slope": 20.0
+  },
+  "spire": {
+    "standard": {
+      "wall_slope": 89.0,
+      "bench": 0.25,
+      "rim_wander": 1.0,
+      "flute_amp": 0.7,
+      "shelf_grow": 3.5
+    }
+  },
+  "mesh": {
+    "spire": {
+      "standard": {
+        "cell": 0.5,
+        "spacing": 2.5,
+        "tolerance": 0.2,
+        "max_points": 16000,
+        "per_sheet": true,
+        "coarse": 8.0
+      }
+    }
+  },
+  "groups": {
+    "T_1SPIRA": {
+      "kind": "spire",
+      "shelves": [
+        "T_1LDGA",
+        "T_1LDGB",
+        "T_1LDGC",
+        "T_1LDGD",
+        "T_1LDGE"
+      ]
+    }
+  }
+}

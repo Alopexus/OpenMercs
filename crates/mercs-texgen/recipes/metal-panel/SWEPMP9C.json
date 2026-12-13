@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "key": "20b7aca3c6780a87effa6b98ec5b6668a606914536377949e1daded6f9164010",
+  "names": ["SWEPMP9C"],
+  "family": "metal-panel",
+  "material": "gunmetal launcher face: five large sooted tubes in a quincunx on a cross of seams",
+  "seed": 2250,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#484c55",
+  "spread": 55.0,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 6, "warp": 0.05, "contrast": 0.9}},
+    "colours": ["#5a6068", "#767c84", "#8e949a"],
+    "height": 0.05,
+    "roughness": 0.5
+  },
+  "layers": [
+    {"name": "paint mottle", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.1},
+    {"name": "seams", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00781, "shapes": [
+      {"line": [0.50781, -0.03125, 0.50781, 1.03125], "width": 0.0125},
+      {"line": [-0.03125, 0.50781, 1.03125, 0.50781], "width": 0.0125},
+      {"line": [-0.03125, 0.19531, 1.03125, 0.19531], "width": 0.00937},
+      {"line": [-0.03125, 0.78906, 1.03125, 0.78906], "width": 0.00937}
+    ]}}, "colours": ["#24272b"], "opacity": 0.6, "height": 0.5},
+    {"name": "soot round the bores", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.07422, "shapes": [
+      {"disc": [0.20781, 0.19687], "radius": [0.21524, 0.21524]},
+      {"disc": [0.79688, 0.19844], "radius": [0.21524, 0.21524]},
+      {"disc": [0.50313, 0.49688], "radius": [0.21524, 0.21524]},
+      {"disc": [0.79844, 0.78281], "radius": [0.21524, 0.21524]},
+      {"disc": [0.20781, 0.7875], "radius": [0.21524, 0.21524]}
+    ]}}, "colours": ["#141210"], "opacity": 0.3, "roughness": 0.8},
+    {"name": "bore lips", "mode": "stack", "pattern": {"shapes": {"profile": "round", "width": 0.01094, "shapes": [
+      {"disc": [0.20781, 0.19687], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.79688, 0.19844], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.50313, 0.49688], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.79844, 0.78281], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.20781, 0.7875], "radius": [0.15781, 0.15781], "width": 0.01562}
+    ]}}, "colours": ["#9aa0a6"], "height": 0.5, "roughness": 0.35, "metal": 1.0},
+    {"name": "bores", "mode": "carve", "pattern": {"shapes": {"profile": "round", "width": 0.08906, "shapes": [
+      {"disc": [0.20781, 0.19687], "radius": [0.14844, 0.14844]},
+      {"disc": [0.79688, 0.19844], "radius": [0.14844, 0.14844]},
+      {"disc": [0.50313, 0.49688], "radius": [0.14844, 0.14844]},
+      {"disc": [0.79844, 0.78281], "radius": [0.14844, 0.14844]},
+      {"disc": [0.20781, 0.7875], "radius": [0.14844, 0.14844]}
+    ]}}, "colours": ["#141210", "#060606"], "height": 1.0, "roughness": 0.75},
+    {"name": "dark inside the bores", "mode": "blend", "pattern": {"shapes": {"shapes": [
+      {"disc": [0.20781, 0.19687], "radius": [0.14844, 0.14844]},
+      {"disc": [0.79688, 0.19844], "radius": [0.14844, 0.14844]},
+      {"disc": [0.50313, 0.49688], "radius": [0.14844, 0.14844]},
+      {"disc": [0.79844, 0.78281], "radius": [0.14844, 0.14844]},
+      {"disc": [0.20781, 0.7875], "radius": [0.14844, 0.14844]}
+    ]}}, "colours": ["#050505"], "opacity": 0.95, "roughness": 0.8},
+    {"name": "worn edges", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"shapes": {"profile": "edge", "width": 0.0125, "shapes": [
+      {"disc": [0.20781, 0.19687], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.79688, 0.19844], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.50313, 0.49688], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.79844, 0.78281], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"disc": [0.20781, 0.7875], "radius": [0.15781, 0.15781], "width": 0.01562},
+      {"line": [0.50781, -0.03125, 0.50781, 1.03125], "width": 0.0125},
+      {"line": [-0.03125, 0.50781, 1.03125, 0.50781], "width": 0.0125},
+      {"line": [-0.03125, 0.19531, 1.03125, 0.19531], "width": 0.00937},
+      {"line": [-0.03125, 0.78906, 1.03125, 0.78906], "width": 0.00937}
+    ]}}, "from": 0.4, "to": 0.8, "and": {"pattern": {"fbm": {"scale": 20, "octaves": 5, "contrast": 1.3}}, "from": 0.64, "to": 0.68}}, "colours": ["#b0b6bc"], "opacity": 0.9, "roughness": 0.3, "metal": 1.0},
+    {"name": "scratches", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [160, 7], "octaves": 2, "contrast": 2.5}}, "from": 0.93, "to": 0.97, "and": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.55, "to": 0.65}}, "colours": ["#aab0b6"], "opacity": 0.7, "roughness": 0.3, "metal": 1.0},
+    {"name": "grime in the seams", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.04, "to": -0.3}, "colours": ["#2a2622"], "opacity": 0.5, "roughness": 0.85}
+  ]
+}

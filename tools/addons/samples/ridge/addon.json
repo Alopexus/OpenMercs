@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "studio.example.ridge",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "scenario"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "instant.scenario",
+      "path": "scenario.json",
+      "sha256": "590559f61a7cd05c038d2bc6fd5b0f8c8a22ceb5796102afa9cc96dd43d6385f"
+    }
+  ]
+}

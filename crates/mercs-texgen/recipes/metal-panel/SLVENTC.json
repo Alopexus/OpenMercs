@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "key": "a9b3f48720f16ac78132c363dbb0ee85097aef7b91cfc0a6a8c652afafdb1e27",
+  "names": ["SLVENTC"],
+  "family": "metal-panel",
+  "material": "dark gunmetal louvre vent: five deep slots in a recessed panel",
+  "seed": 2228,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#27292f",
+  "spread": 30.1,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 6, "warp": 0.05, "contrast": 0.9}},
+    "colours": ["#5a6068", "#767c84", "#8e949a"],
+    "height": 0.05,
+    "roughness": 0.5
+  },
+  "layers": [
+    {"name": "paint mottle", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 5, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.1},
+    {"name": "seams", "mode": "carve", "pattern": {"shapes": {"profile": "bevel", "width": 0.00781, "shapes": [
+      {"rect": [0.07812, 0.03906, 0.92188, 0.96094], "width": 0.01562, "round": 0.09375}
+    ]}}, "colours": ["#24272b"], "opacity": 0.6, "height": 0.5},
+    {"name": "soot round the bores", "mode": "blend", "pattern": {"shapes": {"profile": "round", "width": 0.02813, "shapes": [
+      {"rect": [0.09969, 0.05125, 0.90031, 0.21437], "round": 0.05469},
+      {"rect": [0.09969, 0.22313, 0.90031, 0.38625], "round": 0.05469},
+      {"rect": [0.09969, 0.395, 0.90031, 0.55812], "round": 0.05469},
+      {"rect": [0.09969, 0.56688, 0.90031, 0.73], "round": 0.05469},
+      {"rect": [0.09969, 0.73875, 0.90031, 0.90187], "round": 0.05469}
+    ]}}, "colours": ["#141210"], "opacity": 0.3, "roughness": 0.8},
+    {"name": "bores", "mode": "carve", "pattern": {"shapes": {"profile": "round", "width": 0.03375, "shapes": [
+      {"rect": [0.125, 0.07656, 0.875, 0.18906], "round": 0.05469},
+      {"rect": [0.125, 0.24844, 0.875, 0.36094], "round": 0.05469},
+      {"rect": [0.125, 0.42031, 0.875, 0.53281], "round": 0.05469},
+      {"rect": [0.125, 0.59219, 0.875, 0.70469], "round": 0.05469},
+      {"rect": [0.125, 0.76406, 0.875, 0.87656], "round": 0.05469}
+    ]}}, "colours": ["#141210", "#060606"], "height": 1.0, "roughness": 0.75},
+    {"name": "dark inside the bores", "mode": "blend", "pattern": {"shapes": {"shapes": [
+      {"rect": [0.125, 0.07656, 0.875, 0.18906], "round": 0.05469},
+      {"rect": [0.125, 0.24844, 0.875, 0.36094], "round": 0.05469},
+      {"rect": [0.125, 0.42031, 0.875, 0.53281], "round": 0.05469},
+      {"rect": [0.125, 0.59219, 0.875, 0.70469], "round": 0.05469},
+      {"rect": [0.125, 0.76406, 0.875, 0.87656], "round": 0.05469}
+    ]}}, "colours": ["#050505"], "opacity": 0.95, "roughness": 0.8},
+    {"name": "worn edges", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"shapes": {"profile": "edge", "width": 0.0125, "shapes": [
+      {"rect": [0.07812, 0.03906, 0.92188, 0.96094], "width": 0.01562, "round": 0.09375}
+    ]}}, "from": 0.4, "to": 0.8, "and": {"pattern": {"fbm": {"scale": 20, "octaves": 5, "contrast": 1.3}}, "from": 0.64, "to": 0.68}}, "colours": ["#b0b6bc"], "opacity": 0.9, "roughness": 0.3, "metal": 1.0},
+    {"name": "scratches", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"streaks": {"scale": [160, 7], "octaves": 2, "contrast": 2.5}}, "from": 0.93, "to": 0.97, "and": {"pattern": {"fbm": {"scale": 5, "octaves": 3}}, "from": 0.55, "to": 0.65}}, "colours": ["#aab0b6"], "opacity": 0.7, "roughness": 0.3, "metal": 1.0},
+    {"name": "grime in the seams", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"from": -0.04, "to": -0.3}, "colours": ["#2a2622"], "opacity": 0.5, "roughness": 0.85}
+  ]
+}

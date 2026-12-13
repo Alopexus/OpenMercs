@@ -1,0 +1,442 @@
+{
+ "format": "mercs-remake-cockpit/1",
+ "axes": "the archive's model axes: y up, the Mech faces +z, its own left is +x; archive units",
+ "triangles": {
+  "interior": 61110,
+  "glass": 6196,
+  "THROTTLE_lever": 2368,
+  "STICK_grip": 3388
+ },
+ "surfaces": [
+  "bezel",
+  "grip",
+  "guard",
+  "hazard",
+  "hose_blue",
+  "hose_grey",
+  "hose_red",
+  "hull",
+  "panel",
+  "rubber",
+  "seat",
+  "steel",
+  "webbing",
+  "glow",
+  "decal",
+  "print",
+  "screen"
+ ],
+ "channels": [
+  "throttle/throttle",
+  "stick/stick_ready",
+  "stick/stick",
+  "dash_centre/display_small",
+  "dash_right/display_small",
+  "master/master_caution",
+  "master/master_warning",
+  "dash/annunciator_0",
+  "dash/annunciator_1",
+  "dash/annunciator_2",
+  "dash/annunciator_3",
+  "dash/annunciator_4",
+  "dash/annunciator_5",
+  "dash/annunciator_6",
+  "dash/annunciator_7",
+  "missile_ammo/bar_0",
+  "missile_ammo/bar_1",
+  "missile_ammo/bar_2",
+  "missile_ammo/bar_3",
+  "missile_ammo/bar_4",
+  "missile_ammo/bar_5",
+  "missile_ammo/bar_6",
+  "missile_ammo/bar_7",
+  "missile_ammo/bar_8",
+  "missile_ammo/bar_9",
+  "missile_ammo/bar_10",
+  "missile_ammo/bar_11",
+  "missile_ammo/bar_12",
+  "missile_ammo/bar_13",
+  "ballistic_ammo/bar_0",
+  "ballistic_ammo/bar_1",
+  "ballistic_ammo/bar_2",
+  "ballistic_ammo/bar_3",
+  "ballistic_ammo/bar_4",
+  "ballistic_ammo/bar_5",
+  "ballistic_ammo/bar_6",
+  "ballistic_ammo/bar_7",
+  "ballistic_ammo/bar_8",
+  "ballistic_ammo/bar_9",
+  "ballistic_ammo/bar_10",
+  "ballistic_ammo/bar_11",
+  "ballistic_ammo/bar_12",
+  "ballistic_ammo/bar_13",
+  "speed/gauge_arc_0",
+  "speed/gauge_arc_1",
+  "speed/gauge_arc_2",
+  "speed/gauge_arc_3",
+  "speed/gauge_arc_4",
+  "speed/gauge_arc_5",
+  "speed/gauge_arc_6",
+  "speed/gauge_arc_7",
+  "speed/gauge_arc_8",
+  "speed/gauge_arc_9",
+  "speed/gauge_arc_10",
+  "speed/gauge_arc_11",
+  "speed/gauge_arc_12",
+  "speed/gauge_arc_13",
+  "speed/gauge_arc_14",
+  "speed/gauge_arc_15",
+  "speed/gauge_arc_16",
+  "speed/gauge_arc_17",
+  "speed/gauge_arc_18",
+  "speed/gauge_arc_19",
+  "speed/gauge_arc_20",
+  "speed/gauge_arc_21",
+  "speed/gauge_arc_22",
+  "speed/gauge_arc_23",
+  "speed/gauge_arc_24",
+  "speed/gauge_arc_25",
+  "speed/gauge_arc_26",
+  "speed/gauge",
+  "heat/gauge_arc_0",
+  "heat/gauge_arc_1",
+  "heat/gauge_arc_2",
+  "heat/gauge_arc_3",
+  "heat/gauge_arc_4",
+  "heat/gauge_arc_5",
+  "heat/gauge_arc_6",
+  "heat/gauge_arc_7",
+  "heat/gauge_arc_8",
+  "heat/gauge_arc_9",
+  "heat/gauge_arc_10",
+  "heat/gauge_arc_11",
+  "heat/gauge_arc_12",
+  "heat/gauge_arc_13",
+  "heat/gauge_arc_14",
+  "heat/gauge_arc_15",
+  "heat/gauge_arc_16",
+  "heat/gauge_arc_17",
+  "heat/gauge_arc_18",
+  "heat/gauge_arc_19",
+  "heat/gauge_arc_20",
+  "heat/gauge_arc_21",
+  "heat/gauge_arc_22",
+  "heat/gauge_arc_23",
+  "heat/gauge_arc_24",
+  "heat/gauge_arc_25",
+  "heat/gauge_arc_26",
+  "heat/gauge",
+  "dash_left/display_small",
+  "heading/heading_display",
+  "comms/comms_display",
+  "weapons/annunciator_0",
+  "weapons/annunciator_1",
+  "weapons/annunciator_2",
+  "weapons/annunciator_3",
+  "weapons/annunciator_4",
+  "weapons/annunciator_5",
+  "weapons/annunciator_6",
+  "weapons/annunciator_7",
+  "stack/stack_0",
+  "stack/stack_1",
+  "stack/stack_2",
+  "stack/stack_3",
+  "keys_right/fkey_00",
+  "keys_right/fkey_01",
+  "keys_right/fkey_02",
+  "keys_right/fkey_03",
+  "keys_right/fkey_04",
+  "keys_right/fkey_10",
+  "keys_right/fkey_11",
+  "keys_right/fkey_12",
+  "keys_right/fkey_13",
+  "keys_right/fkey_14",
+  "keypad/key_04",
+  "keypad/key_34"
+ ],
+ "screens": {
+  "SCREEN_dash_centre": [
+   0.0,
+   0.0,
+   0.25,
+   0.1875
+  ],
+  "SCREEN_dash_right": [
+   0.250977,
+   0.0,
+   0.500977,
+   0.1875
+  ],
+  "SCREEN_speed": [
+   0.75293,
+   0.0,
+   0.928711,
+   0.117188
+  ],
+  "SCREEN_heat": [
+   0.0,
+   0.188477,
+   0.175781,
+   0.305664
+  ],
+  "SCREEN_dash_left": [
+   0.501953,
+   0.0,
+   0.751953,
+   0.1875
+  ],
+  "SCREEN_heading": [
+   0.37793,
+   0.469727,
+   0.553711,
+   0.535645
+  ],
+  "SCREEN_comms": [
+   0.554688,
+   0.469727,
+   0.730469,
+   0.527344
+  ],
+  "SCREEN_stack": [
+   0.0,
+   0.306641,
+   0.175781,
+   0.394531
+  ],
+  "SCREEN_keypad": [
+   0.731445,
+   0.469727,
+   0.907227,
+   0.523438
+  ]
+ },
+ "legends": {
+  "master/master_caution": [
+   0.176758,
+   0.188477,
+   0.301758,
+   0.29248
+  ],
+  "master/master_warning": [
+   0.302734,
+   0.188477,
+   0.427734,
+   0.29248
+  ],
+  "dash/annunciator_0": [
+   0.176758,
+   0.306641,
+   0.301758,
+   0.379883
+  ],
+  "dash/annunciator_1": [
+   0.302734,
+   0.306641,
+   0.427734,
+   0.379883
+  ],
+  "dash/annunciator_2": [
+   0.428711,
+   0.306641,
+   0.553711,
+   0.379883
+  ],
+  "dash/annunciator_3": [
+   0.554688,
+   0.306641,
+   0.679688,
+   0.379883
+  ],
+  "dash/annunciator_4": [
+   0.680664,
+   0.306641,
+   0.805664,
+   0.379883
+  ],
+  "dash/annunciator_5": [
+   0.806641,
+   0.306641,
+   0.931641,
+   0.379883
+  ],
+  "dash/annunciator_6": [
+   0.0,
+   0.395508,
+   0.125,
+   0.46875
+  ],
+  "dash/annunciator_7": [
+   0.125977,
+   0.395508,
+   0.250977,
+   0.46875
+  ],
+  "weapons/annunciator_0": [
+   0.251953,
+   0.395508,
+   0.376953,
+   0.46875
+  ],
+  "weapons/annunciator_1": [
+   0.37793,
+   0.395508,
+   0.50293,
+   0.46875
+  ],
+  "weapons/annunciator_2": [
+   0.503906,
+   0.395508,
+   0.628906,
+   0.46875
+  ],
+  "weapons/annunciator_3": [
+   0.629883,
+   0.395508,
+   0.754883,
+   0.46875
+  ],
+  "weapons/annunciator_4": [
+   0.755859,
+   0.395508,
+   0.880859,
+   0.46875
+  ],
+  "weapons/annunciator_5": [
+   0.0,
+   0.469727,
+   0.125,
+   0.542969
+  ],
+  "weapons/annunciator_6": [
+   0.125977,
+   0.469727,
+   0.250977,
+   0.542969
+  ],
+  "weapons/annunciator_7": [
+   0.251953,
+   0.469727,
+   0.376953,
+   0.542969
+  ],
+  "stack/stack_0": [
+   0.428711,
+   0.188477,
+   0.553711,
+   0.280273
+  ],
+  "stack/stack_1": [
+   0.554688,
+   0.188477,
+   0.679688,
+   0.280273
+  ],
+  "stack/stack_2": [
+   0.680664,
+   0.188477,
+   0.805664,
+   0.280273
+  ],
+  "stack/stack_3": [
+   0.806641,
+   0.188477,
+   0.931641,
+   0.280273
+  ]
+ },
+ "movers": {
+  "THROTTLE_lever": {
+   "pivot": [
+    50.1134,
+    -76.0,
+    7.0779
+   ],
+   "axis": [
+    -0.9903,
+    0.0,
+    -0.1392
+   ]
+  },
+  "STICK_grip": {
+   "pivot": [
+    -49.0,
+    -59.0,
+    10.0
+   ],
+   "axis": [
+    -0.9903,
+    0.0,
+    0.1392
+   ]
+  }
+ },
+ "lights": [
+  {
+   "why": "the footwell's emergency light (the Catapult's, 240): over the pedals",
+   "at": [
+    0.0,
+    -44.0,
+    55.0
+   ],
+   "toward": [
+    0.0,
+    -0.9806,
+    0.1961
+   ],
+   "colour": [
+    1.0,
+    0.12,
+    0.05
+   ],
+   "strength": 240,
+   "area": 6
+  },
+  {
+   "why": "the red warning light (the Catapult's, 1500; dark until the game lights it by its channel): on the ceiling over the slot, washing the front wall",
+   "channel": "warning",
+   "at": [
+    0.0,
+    29.0,
+    8.0
+   ],
+   "toward": [
+    0.0,
+    -0.8,
+    0.6
+   ],
+   "colour": [
+    1.0,
+    0.08,
+    0.04
+   ],
+   "strength": 1500,
+   "area": 10
+  }
+ ],
+ "eye_offset": [
+  0.0,
+  -38.6,
+  39.9
+ ],
+ "comms_level": 0.65,
+ "maps": {
+  "cockpit-ao.png": [
+   2048,
+   2048
+  ],
+  "cockpit-decals.png": [
+   2048,
+   2048
+  ]
+ },
+ "atlas": {
+  "islands": 1407,
+  "plates_merged": 4778,
+  "units_per_texel": 1.083,
+  "thin_before": 358,
+  "thinnest_before_texels": 0.0,
+  "thin_after": 670,
+  "thinnest_texels": 1.63,
+  "atlas_used": 0.0719
+ }
+}

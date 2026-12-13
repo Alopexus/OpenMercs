@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "mcc1",
+  "scenes": [
+    "mcc1scn1",
+    "mcc3scn1",
+    "mcc4scn1",
+    "mcc5scn1",
+    "mcc6scn1",
+    "mcc7scn1"
+  ],
+  "key": "b5655a2466fa8aef7df170b0e21940ab2833c55555a13b011e955b91eb1b9b08",
+  "material": "ring: tan and blue rock cliffs, peach dawn haze; cloud: soft grey cloud layer; moon: two moons, large grey-blue and small reddish; sun: white star-flare sun",
+  "seed": 48613
+}

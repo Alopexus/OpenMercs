@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "med1",
+  "scenes": [
+    "med1scn1"
+  ],
+  "key": "aa962da6660e52d6ef5a317c8b2ecc45bf42e18289f2c23c6d05a11b2d25d435",
+  "material": "ring: blue rocky mountains, pale blue haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 22416
+}

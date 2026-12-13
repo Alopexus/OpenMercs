@@ -1,0 +1,6 @@
+{
+  "description": "Temporary uniform dark finish pending owner-authored materials. Original GLBs are untouched.",
+  "palette": [
+    {"name": "Dark satin metal", "rgb": [100, 106, 112], "metallic": 0.65, "roughness": 0.48}
+  ]
+}

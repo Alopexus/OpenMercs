@@ -1,0 +1,182 @@
+{
+ "format": "mercs-remake-package/1",
+ "chassis": "atlas",
+ "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
+ "triangles": 49808,
+ "parts": {
+  "AT1DECLF": {
+   "node": 65550,
+   "triangles": 0,
+   "drawn": false
+  },
+  "AT1DECLL": {
+   "node": 65540,
+   "triangles": 0,
+   "drawn": false
+  },
+  "AT1DECLR": {
+   "node": 65545,
+   "triangles": 0,
+   "drawn": false
+  },
+  "AT1LFTOE": {
+   "node": 65541,
+   "triangles": 604,
+   "drawn": true
+  },
+  "AT1LLLEG": {
+   "node": 65539,
+   "triangles": 3272,
+   "drawn": true
+  },
+  "AT1LRTOE": {
+   "node": 65542,
+   "triangles": 688,
+   "drawn": true
+  },
+  "AT1LULEG": {
+   "node": 65538,
+   "triangles": 4602,
+   "drawn": true
+  },
+  "AT1RFTOE": {
+   "node": 65546,
+   "triangles": 604,
+   "drawn": true
+  },
+  "AT1RLLEG": {
+   "node": 65544,
+   "triangles": 3272,
+   "drawn": true
+  },
+  "AT1RRTOE": {
+   "node": 65547,
+   "triangles": 688,
+   "drawn": true
+  },
+  "AT1RULEG": {
+   "node": 65543,
+   "triangles": 4602,
+   "drawn": true
+  },
+  "AT1WINSH": {
+   "node": 65549,
+   "triangles": 1800,
+   "drawn": true
+  },
+  "AT1_HEAD": {
+   "node": 65548,
+   "triangles": 17754,
+   "drawn": true
+  },
+  "AT1_HIPS": {
+   "node": 65537,
+   "triangles": 2322,
+   "drawn": true
+  },
+  "AT1_LARM": {
+   "node": 65559,
+   "triangles": 4800,
+   "drawn": true
+  },
+  "AT1_RARM": {
+   "node": 65561,
+   "triangles": 4800,
+   "drawn": true
+  }
+ },
+ "moved_nodes": {
+  "65542": {
+   "authored_key": 6,
+   "position": [
+    186.0,
+    50.0,
+    50.0
+   ]
+  },
+  "65547": {
+   "authored_key": 11,
+   "position": [
+    -186.0,
+    50.0,
+    50.0
+   ]
+  }
+ },
+ "maps": {
+  "albedo.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ],
+  "camo.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "number.png": [
+   2048,
+   2048
+  ],
+  "insignia.png": [
+   2048,
+   2048
+  ],
+  "albedo_dark.png": [
+   2048,
+   2048
+  ]
+ },
+ "rig_check": {
+  "watched": {
+   "fire origin centre_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin head": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "the eye": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   }
+  },
+  "limit": 10.0,
+  "forced": true
+ }
+}

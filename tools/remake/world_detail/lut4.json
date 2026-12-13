@@ -1,0 +1,30 @@
+{
+  "about": "L8's ground-sheet recipes for lut4scn1's valley (TL1LUTRA and TL1LUTRB; lut3scn1 and lut6scn1 place the same blocks): docs/world-assets/lut4-valley.md. Every length is in metres and every angle in degrees. The style is 'ground' (tools/remake/world_sheet_detail.py, carve_ground): carved inward only along the original surface's normal, the border pinned, the weight rising from zero over 'border_falloff' from the border and over 'marker_clear' round every marker and spawn the markers file names. 'refine.by_slope' sets the longest edge by the original face's slope ([below this slope, this edge], ascending), grown by one more of itself per 'focus.over' past 'focus.near' from the nearest marker, at most 'max_grow' times. 'by_slope' sets where each detail acts by the vertex's own slope: gullies, ledges and rock fade in between their two slopes; bulk is 'bulk_flat' of itself on flat ground and whole past its upper slope. 'gullies' are channels down each face's fall line, 'across' apart, stretched 'stretch' times along it, up to 'depth' deep, blended over the faces within 'blend' of a vertex; 'strata' are the cliff style's horizontal beds (ledges); 'rock' is blocks 'across' wide each set back by a random share of 'depth', blended over 'edge' (a share of the block) at their boundaries, with cracks 'crack_width' wide; 'bulk' broad hollows; 'scree' lumpy ground on slopes between its two angles below 'below' metres; 'rough' fine unevenness. 'crest_drop' bounds how far a crest of the original (an edge where two faces meet convexly) drops, and the bound opens by 'crest_open' metres per metre from it. The carve moves each vertex along the vertex normals smoothed by 'normal_smoothing' rounds of a neighbour mean (its own where that would not be behind every face it lies on). 'max_gradient' bounds the carve's own gradient everywhere first (metres deeper per metre from a neighbour). 'walkable': a triangle made from an original face under 'limit' (the AI's 40) stays at or under 'target', and one from a face under 'contact_limit' (the 45 past which a Mech's feet meet a wall) at or under 'contact_target' (or its original's slope, if steeper); on such a face the gradient bound is 'budget' of the face's own room, along its fall line tan(target - slope) and across it sqrt(cos2(slope) / cos2(target) - 1), and every triangle faces at least 'facing' (a cosine) along its original face; each corner of a triangle that breaks either is drawn toward the triangle's mean carve, keeping 'shrink' of its difference, for 'rounds' rounds; then the gradient bound is tightened over the walkable vertices near what still breaks, round by round, down to none, and last the carve is halved round it. L10 (the owner's Q9, Q13 and Q22 of stage 6): 'walkable.smooth_limit' adds a third band, a triangle made from an original face from 'contact_limit' to 'smooth_limit' (45 to 50 degrees, a wall) stays within 'smooth_excess' degrees of that face's slope either way and never under 'contact_limit', so the wall is carved smooth, not broken into facets; and 'structure_clear' is L9a's (every structure standing over a sheet in any placing scene, its footprint from `world-sheet-check --markers`, keeps 'radius' metres round it uncarved, the carve comes in over 'falloff', and within both the mesh is refined to 'edge' metres), so the town's buildings, the scrap and the dead Mechs of lut3, lut4 and lut6 stand on the original's ground; 'structure_clear.over_sheet_only' takes only the footprint samples over the sheet in plan (the valley floor TL1LUTRC, a sheet left the original's, lies beside both sheets), 'refine.max_rounds' allows the 4 m mesh round the town more rounds, and 'close_t_junctions' joins the archive's zero-width T-junction cracks before the carve, so the two sides of one carve as one surface.",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "lut4 valley",
+    "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}, "max_rounds": 24},
+    "border_falloff": 30.0,
+    "marker_clear": {"radius": 25.0, "falloff": 25.0},
+    "structure_clear": {"radius": 10.0, "falloff": 20.0, "edge": 4.0, "over_sheet_only": true},
+    "close_t_junctions": true,
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {"limit": 40.0, "target": 39.5, "contact_limit": 45.0, "contact_target": 44.5, "budget": 0.6, "facing": 0.25, "rounds": 300, "shrink": 0.7, "smooth_limit": 50.0, "smooth_excess": 3.0},
+    "by_slope": {"gullies": [8.0, 30.0], "ledges": [45.0, 58.0], "rock": [45.0, 60.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45},
+    "gullies": {"across": 90.0, "stretch": 4.0, "depth": 12.0, "blend": 30.0, "low": 0.4, "high": 0.8},
+    "strata": {"base": 6.0, "spread": 9.0, "soft_share": 0.45, "depth": 4.5, "edge": 4.0, "dip": [0.004, 0.002]},
+    "rock": {"across": 28.0, "depth": 7.0, "edge": 0.25, "crack_width": 0.2, "block_share": 0.7},
+    "bulk": {"across": 180.0, "stretch": 1.0, "depth": 14.0},
+    "scree": {"across": 30.0, "depth": 1.6, "slope": [12.0, 30.0], "below": 60.0},
+    "rough": {"across": 30.0, "depth": 1.2},
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {"poly": "TL1LUTRA", "rank": 247},
+    {"poly": "TL1LUTRB", "rank": 248}
+  ]
+}

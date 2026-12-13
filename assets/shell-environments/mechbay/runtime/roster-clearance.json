@@ -1,0 +1,86 @@
+{
+  "variant": "roster-v1",
+  "common_mech_scale": 0.01,
+  "stands": [
+    [
+      -30.0,
+      18.0,
+      0.0
+    ],
+    [
+      -10.0,
+      18.0,
+      0.0
+    ],
+    [
+      10.0,
+      18.0,
+      0.0
+    ],
+    [
+      30.0,
+      18.0,
+      0.0
+    ]
+  ],
+  "clearance_radius_m": 9.0,
+  "clearance_height_m": 18.0,
+  "batches": [
+    {
+      "mesh": "roster-floor-far.swm",
+      "source_sha256": "036b9b7992c6b141eee4236aba673d4d7a2674945bce1eb5cae01b0a8451ab1b",
+      "sha256": "6e97844cbfd70f5d58638406fc3e1bf4e3c6482cf90cc4a8d478f984f6b8756b",
+      "triangles": 37462,
+      "removed_triangles": 282,
+      "clearance_intersections": 0
+    },
+    {
+      "mesh": "roster-floor-near.swm",
+      "source_sha256": "0af4113ea276d3d0d0fdb9e82c3f6541bffcd1c74332e8c5b92589830b90221f",
+      "sha256": "a7ad3fbeb6ac1e97f6fb57d7af62abb3e7a872c6518b77684ce68c5c4a5e85e5",
+      "triangles": 60274,
+      "removed_triangles": 78,
+      "clearance_intersections": 0
+    },
+    {
+      "mesh": "roster-glass-no-shadow.swm",
+      "source_sha256": "0b0bcd7b5353d595fe828d1e95fd697201bc304e10e806b2a9c9991d815bedfd",
+      "sha256": "82f4a11ac12b0b225f1967e65695f428ed924793c51d69c24e22bed3aec90d54",
+      "triangles": 12,
+      "removed_triangles": 0,
+      "clearance_intersections": 0
+    },
+    {
+      "mesh": "roster-room-far.swm",
+      "source_sha256": "6c44c9f56a8205697490619889ed4bb977f292dbcc1f41c45526aecd4210c79d",
+      "sha256": "e473575a9e0e86334e8888048026b26dddbc78adbfdaac1d6f93a84784887c34",
+      "triangles": 120087,
+      "removed_triangles": 3433,
+      "clearance_intersections": 0
+    },
+    {
+      "mesh": "roster-room-near.swm",
+      "source_sha256": "d79830b3f258614657ff436f742aab977cacfb968c877270761b4876a6532030",
+      "sha256": "9a05c61daa99b3b3979c2ebc3a1c4a4d7611ded7e2c72a70c9be4bcdb39cd0a5",
+      "triangles": 89573,
+      "removed_triangles": 11295,
+      "clearance_intersections": 0
+    },
+    {
+      "mesh": "roster-room-near-no-shadow.swm",
+      "source_sha256": "8a4642380a805dcffbf4bc820dac3d84402e0efbba7a55befe40264249fd3ab0",
+      "sha256": "66249203cb3e82e84ed14d61fc0072d81e1821f893dc7ffc4dbdc3e6d1f661a5",
+      "triangles": 12,
+      "removed_triangles": 0,
+      "clearance_intersections": 0
+    },
+    {
+      "mesh": "roster-video-mbay.swm",
+      "source_sha256": "dd6c124efe089e14d0688650d0944ae5f02a2c8c41eb101a5c7d7e7d22c31b62",
+      "sha256": "8506f3ed4efcd09586b465ad7e00c0b422b017422e3a63aae7bba356b311aec3",
+      "triangles": 2,
+      "removed_triangles": 0,
+      "clearance_intersections": 0
+    }
+  ]
+}

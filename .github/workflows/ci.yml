@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  MERCS_JOYSTICKS: 'off'
+  MERCS_PAD: 'off'
+  MERCS_TEXTURE_CACHE_PRUNE: 'off'
+  MERCS_COOP_STUN: 'off'
+  MERCS_MASTER_URL: 'http://127.0.0.1:18791'
+  OPENMERCS_CHANNEL: local
+  CARGO_BUILD_JOBS: '2'
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "MERCS_BUILD_ID=${GITHUB_SHA:0:10}" >> "$GITHUB_ENV"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev
+          rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
+          cargo fetch --locked
+          cargo fmt --all --check
+          cargo clippy --release --locked --offline -j 2 --workspace --all-targets -- -D warnings
+          cargo test --release --locked --offline -j 2 --workspace --exclude mercs-server
+          cargo test --release --locked --offline -j 2 -p mercs-server -- --test-threads=1

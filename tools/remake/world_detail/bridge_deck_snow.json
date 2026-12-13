@@ -1,0 +1,47 @@
+{
+ "about": "Lane decksnow (wr10), the third take of the iva bridge's deck S_1IVABG alone: bridge.json's asphalt deck exactly (the same fill), with a bit of snow on its top (the owner, checklist 8: \"The asphalt looks good, but needs a bit of snow on top of it.\"). The snow is the fill's `snow`: thin faces 1 cm above the slab in the floor's snow (IVA1GROU), a ragged band along each girder and flecks over the rest, few in the middle and fewer in the road's wheel tracks, bare at both ends so the deck meets the road as asphalt. The default outside Classic by the launcher's roots; bridge.json's asphalt (pk-asphalt) is the way back.",
+ "version": 1,
+ "images": {},
+ "defaults": {
+  "canonical_order": true,
+  "bevel": 0.12,
+  "bevel_segments": 2,
+  "bevel_angle": 25.0,
+  "smooth_angle": 35.0,
+  "corner_margin": 0.3,
+  "panel_grid": null,
+  "roof": null,
+  "two_sided": "triangles",
+  "coverage_plane": 0.01
+ },
+ "structures": [
+  {
+   "poly": "S_1IVABG",
+   "panel_grid": null,
+   "fill": {
+    "top": {
+     "key": "2d565b5943291651f59934398efb521da995d15fe4bf4a98df6b13266edcce17",
+     "metres": [
+      16.0,
+      16.0
+     ]
+    },
+    "under": {
+     "key": "0a07c4db62164c3999e8aea011385a0a8cea24292ff3a71c6bfcd4968f8fb27b",
+     "metres": [
+      3.0,
+      3.0
+     ]
+    },
+    "thickness": 0.25,
+    "cell": 16.0,
+    "overlap": 0.0,
+    "lift": 0.0,
+    "keep_strips": false,
+    "snow": {
+     "key": "ee889eb7a028b8032be481f9b660fd116fac3ea9563d412b293c34761b228986"
+    }
+   }
+  }
+ ]
+}

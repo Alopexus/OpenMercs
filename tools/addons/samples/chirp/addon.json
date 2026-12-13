@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "studio.example.chirp",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "sound"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "sound.reactor_cold_start_own",
+      "path": "rise.wav",
+      "sha256": "dcdfd192dbfa9860780bade92497c4b8d5904679539c4caa26577ebe5d69f0fe"
+    }
+  ]
+}

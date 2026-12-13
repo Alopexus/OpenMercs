@@ -1,0 +1,195 @@
+{
+ "format": "mercs-remake-package/1",
+ "chassis": "isjenner",
+ "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
+ "triangles": 41999,
+ "parts": {
+  "IJ1DECLL": {
+   "node": 65558,
+   "triangles": 0,
+   "drawn": false
+  },
+  "IJ1DECLR": {
+   "node": 65561,
+   "triangles": 0,
+   "drawn": false
+  },
+  "IJ1LFOOT": {
+   "node": 65543,
+   "triangles": 1364,
+   "drawn": true
+  },
+  "IJ1LLLEG": {
+   "node": 65542,
+   "triangles": 2530,
+   "drawn": true
+  },
+  "IJ1LULEG": {
+   "node": 65540,
+   "triangles": 3368,
+   "drawn": true
+  },
+  "IJ1RFOOT": {
+   "node": 65547,
+   "triangles": 1364,
+   "drawn": true
+  },
+  "IJ1RLLEG": {
+   "node": 65546,
+   "triangles": 2530,
+   "drawn": true
+  },
+  "IJ1RULEG": {
+   "node": 65544,
+   "triangles": 3368,
+   "drawn": true
+  },
+  "IJ1WINSH": {
+   "node": 65549,
+   "triangles": 841,
+   "drawn": true
+  },
+  "IJ1_HEAD": {
+   "node": 65548,
+   "triangles": 18600,
+   "drawn": true
+  },
+  "IJ1_HIPS": {
+   "node": 65537,
+   "triangles": 3044,
+   "drawn": true
+  },
+  "IJ1_LARM": {
+   "node": 65556,
+   "triangles": 2550,
+   "drawn": true
+  },
+  "IJ1_RARM": {
+   "node": 65559,
+   "triangles": 2440,
+   "drawn": true
+  }
+ },
+ "moved_nodes": {
+  "65540": {
+   "authored_key": 4,
+   "position": [
+    124.0,
+    571.0,
+    -54.0
+   ]
+  },
+  "65542": {
+   "authored_key": 6,
+   "position": [
+    192.0,
+    340.0,
+    -46.0
+   ]
+  },
+  "65543": {
+   "authored_key": 7,
+   "position": [
+    185.0,
+    77.0,
+    -66.0
+   ]
+  },
+  "65544": {
+   "authored_key": 8,
+   "position": [
+    -123.0,
+    571.0,
+    -54.0
+   ]
+  },
+  "65546": {
+   "authored_key": 10,
+   "position": [
+    -191.0,
+    340.0,
+    -46.0
+   ]
+  },
+  "65547": {
+   "authored_key": 11,
+   "position": [
+    -184.0,
+    77.0,
+    -66.0
+   ]
+  }
+ },
+ "maps": {
+  "albedo.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ],
+  "camo.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "number.png": [
+   2048,
+   2048
+  ],
+  "insignia.png": [
+   2048,
+   2048
+  ]
+ },
+ "rig_check": {
+  "watched": {
+   "fire origin centre_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin head": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "the eye": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   }
+  },
+  "limit": 10.0,
+  "forced": false
+ }
+}

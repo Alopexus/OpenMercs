@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "617cfc78b7a3e564be6dc5b8484cfa12e21f333dd9d8e8ed488e0708cdacc7f9",
+  "names": ["LUT3GRO1"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "brown loam with clods: tilled-looking soil broken into lumps, a little grit",
+  "seed": 2398,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#5b483e",
+  "spread": 14.1,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.002, "strength": 6.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 5, "octaves": 8, "warp": 0.03}},
+    "colours": ["#473830", "#58463d", "#71594d"],
+    "height": 0.6,
+    "roughness": 0.92
+  },
+  "layers": [
+    {"name": "clods", "mode": "blend", "pattern": {"ridged": {"scale": 20, "octaves": 5, "warp": 0.01}}, "colours": ["#4b3c34", "#645045"], "opacity": 0.75, "height": 0.5},
+    {"name": "grit", "mode": "stack", "pattern": {"pebbles": {"grid": 360, "per_cell": 2, "coverage": 0.4, "radius": [0.15, 0.4], "aspect": [0.5, 1.0], "roughness": 0.2}}, "colours": ["#3c3029", "#58463d", "#71594d"], "height": 0.35, "roughness": 0.85},
+    {"name": "stones", "mode": "stack", "pattern": {"pebbles": {"grid": 45, "per_cell": 1, "coverage": 0.15, "radius": [0.14, 0.38], "aspect": [0.45, 0.9], "roughness": 0.18}}, "colours": ["#463b34", "#5e4f46", "#68544a"], "height": 1.2, "roughness": 0.7},
+    {"name": "damp", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 5, "warp": 0.05}}, "mask": {"from": 0.2, "to": 0.05}, "colours": ["#3c3029"], "opacity": 0.4, "roughness": 0.78}
+  ]
+}

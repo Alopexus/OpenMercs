@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "big1",
+  "scenes": [
+    "big1scn1"
+  ],
+  "key": "df0629294e054c231859e750de4bbe842fa314c5423f034369024dc8516c6546",
+  "material": "ring: blue-grey jagged rock mountains, pale blue haze; cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 60769
+}

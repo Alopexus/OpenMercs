@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "bet2",
+  "scenes": [
+    "bet2scn1",
+    "bet4scn1"
+  ],
+  "key": "b4c00901245e94cca0316b75a3d59d4527cbf12159f459e9bfb21648842fa2ed",
+  "material": "ring: rocky mountains at night, navy haze; cloud: soft grey cloud layer; moon: full cratered grey moon; sun: white star-flare sun; stars over a night fill",
+  "seed": 1069,
+  "look": {
+    "stars": 0.7
+  }
+}

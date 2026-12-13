@@ -1,0 +1,201 @@
+{
+ "about": "lut3scn1, lut4scn1 and lut6scn1's valley made anew (docs/world-assets/terrain-anew.md): its two sides, TL1LUTRA and TL1LUTRB. The survey (world-remake-2, 2026-12-06): the valley is a cut block open in the air on three sides; TL1LUTRA, the west side (1.1 by 4.5 km, top 354.74 m), is a staircase of bank, terrace, ramp, step and a bench at 120 to 128 m with three pyramids and three ring walls on its ramp, then a slope to its border in the air; TL1LUTRB, the east side (3.5 by 4.5 km, top 340.01 m), is benches and five pyramids under a ridge with two level tops and a butte, crossed by two passes, and behind them one level plateau of 841 ha at 97.24 m with lut4scn1's town of 48 buildings, its east border 4.53 km straight in the air. The floor TL1LUTRC stays the archive's (`alone`: each sheet its own group); build with `--only TL1LUTRA,TL1LUTRB`, since without it the floor is built as a third group (and the summary line fails on its zero volume), and fly the two packages with the survey's identity package of TL1LUTRC. Both sides by the mountain kind, standard (the kind for ranges). A border in the air (`air`) is kept at its height with a plain back that dives under the relief, 50 m on the west and 71 m on the east (the lowest ground the check's cap gives within 150 m outside each side's open borders, plus 20 m): the owner's decision for a wall with nothing behind it. `hold` and `hold_fall` hold the ground under the markers and spawns; `under` keeps the ground under a structure never over the original's (the four dead Mechs, the tanks, the town). `base` grows the detail on the relief over a smooth base of the original, so a bench stays a bench and a pyramid, a peak or a bank's lip carries the detail; on the east `masked` blurs the base over the footprint alone, `level_least` 0.2 m is the plateau's breath of roughness and `form_soften` 0.5 m keeps a kept form sharp. `meander` makes the benches' lines wander, on both sides 55 m at 800 m with a second wave of 20 m at 300 m, eased in over 120 m (at 60 m it folds the map). `keep_forms` keeps small forms of the original: the west's three ring walls, each `round` 40 degrees (an octagon's corners gone, its wall still a wall), and the east bank's 44 degree lip in three discs at x 70. `hold_level` (the east) holds the original's ground 60 m round what stands on level ground, the town. `params`: gentle rain (0.3 drops a node, capacity 2, least load 0.003), a narrow foot, `walk_cap` and `spur_cap` 35.5 and `walk_slope` 34 where the original was walked, and on the east `walk_blur` 2 m so the lip is not read as walked. The meshes: the west on a 1.5 m cell, 110,000 corners; the east on 2 m, 140,000 corners; a hold tolerance of 0.02 m. From lanes lutw, lutw2 and lute's trials b15c (west) and e2b (east) of 2026-12-06; this recipe written and built unattended on 2026-12-06 by lane lutf. Not a default: flown by a lever.",
+ "version": 1,
+ "seed": "lutv anew",
+ "scenes": [
+  "lut3scn1",
+  "lut4scn1",
+  "lut6scn1"
+ ],
+ "reference_scene": "lut3scn1",
+ "alone": [
+  "TL1LUTRA",
+  "TL1LUTRB",
+  "TL1LUTRC"
+ ],
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "material": "most",
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "mountain": {
+  "standard": {
+   "outline_sigma": 16.0,
+   "outline_inset": 8.0,
+   "mass_sigma": 14.0,
+   "mass_contrast": 0.7,
+   "crag_above": 0.58,
+   "ridge_amp": 0.45,
+   "ridge_octaves": 6,
+   "ridge_sharp": 2.4,
+   "ridge2_amp": 0.12,
+   "drops_per_node": 4.0,
+   "rain_radius": 2.0,
+   "rain_capacity": 6.0,
+   "rain_erode": 0.4,
+   "rain_lifetime": 90,
+   "scree_rounds": 60,
+   "cliff_slope": 55.0,
+   "cliff_cap": 64.0,
+   "foot": 28.0,
+   "foot_wander": 0.6,
+   "soften": 0.7
+  }
+ },
+ "mesh": {
+  "mountain": {
+   "standard": {
+    "cell": 1.5,
+    "spacing": 6.0,
+    "tolerance": 0.3,
+    "max_points": 110000,
+    "coarse": 28.0
+   }
+  }
+ },
+ "groups": {
+  "TL1LUTRA": {
+   "kind": "mountain",
+   "style": "standard",
+   "air": {
+    "depth": 50.0,
+    "crease": 1.5
+   },
+   "hold": true,
+   "hold_fall": 8.0,
+   "under": {
+    "clear": 1.0,
+    "fall": 3.0,
+    "drop": 0.03,
+    "reach": 0
+   },
+   "mesh": {
+    "hold_tolerance": 0.02
+   },
+   "base": {},
+   "meander": {
+    "throw": 55.0,
+    "wavelength": 800.0,
+    "throw2": 20.0,
+    "wavelength2": 300.0,
+    "fall": 120.0
+   },
+   "keep_forms": [
+    {
+     "x": -333,
+     "z": 477,
+     "r": 60,
+     "round": 40.0
+    },
+    {
+     "x": -275,
+     "z": -45,
+     "r": 75,
+     "round": 40.0
+    },
+    {
+     "x": -228,
+     "z": -751,
+     "r": 68,
+     "round": 40.0
+    }
+   ],
+   "params": {
+    "rain_least": 0.003,
+    "drops_per_node": 0.3,
+    "rain_capacity": 2.0,
+    "rain_erode": 0.2,
+    "rain_lifetime": 100,
+    "rain_unit": 200.0,
+    "rain_radius": 4.0,
+    "mass_sigma": 6.0,
+    "foot": 16.0,
+    "foot_wander": 0.3,
+    "outline_inset": 2.0,
+    "outline_sigma": 8.0,
+    "walk_cap": 35.5,
+    "spur_cap": 35.5,
+    "walk_slope": 34.0
+   }
+  },
+  "TL1LUTRB": {
+   "kind": "mountain",
+   "style": "standard",
+   "air": {
+    "depth": 71.0,
+    "crease": 2.0
+   },
+   "hold": true,
+   "hold_fall": 8.0,
+   "hold_level": {
+    "clear": 60.0,
+    "fall": 20.0
+   },
+   "under": {
+    "clear": 1.0,
+    "fall": 3.0,
+    "drop": 0.01,
+    "reach": 0
+   },
+   "mesh": {
+    "hold_tolerance": 0.02,
+    "cell": 2.0,
+    "spacing": 6.0,
+    "max_points": 140000
+   },
+   "base": {
+    "masked": true,
+    "level_least": 0.2,
+    "form_soften": 0.5
+   },
+   "meander": {
+    "throw": 55.0,
+    "wavelength": 800.0,
+    "throw2": 20.0,
+    "wavelength2": 300.0,
+    "fall": 120.0
+   },
+   "params": {
+    "rain_least": 0.003,
+    "drops_per_node": 0.3,
+    "rain_capacity": 2.0,
+    "rain_erode": 0.2,
+    "rain_lifetime": 100,
+    "rain_unit": 200.0,
+    "rain_radius": 4.0,
+    "mass_sigma": 6.0,
+    "foot": 16.0,
+    "foot_wander": 0.3,
+    "outline_inset": 2.0,
+    "outline_sigma": 8.0,
+    "walk_cap": 35.5,
+    "spur_cap": 35.5,
+    "walk_slope": 34.0,
+    "walk_blur": 2.0
+   },
+   "keep_forms": [
+    {
+     "x": 70,
+     "z": -400,
+     "r": 60
+    },
+    {
+     "x": 70,
+     "z": -296,
+     "r": 60
+    },
+    {
+     "x": 70,
+     "z": -192,
+     "r": 60
+    }
+   ]
+  }
+ }
+}

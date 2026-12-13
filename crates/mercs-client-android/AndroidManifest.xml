@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OpenMercs on Android (the android lane's first build): a NativeActivity
+     with no Java code, loading libmain.so (this crate). Debuggable, signed with
+     the debug key. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.openmercs.client"
+    android:versionCode="1"
+    android:versionName="0.1-android-lane">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Back is the game's (the back-pause lane, 2026-12-04): predictive back
+         off, so the back gesture reaches the client as the back key, which
+         it consumes (`android::back_key`). Left on, under targetSdk 36 the
+         gesture goes to the activity's own callback, which finishes it. -->
+    <application
+        android:label="OpenMercs"
+        android:hasCode="false"
+        android:enableOnBackInvokedCallback="false"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density">
+            <meta-data android:name="android.app.lib_name" android:value="main" />
+            <!-- The client's entry around android-activity's: a destroyed
+                 activity ends the process (`android::mercs_activity_on_create`). -->
+            <meta-data android:name="android.app.func_name" android:value="mercs_activity_on_create" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

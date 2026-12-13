@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "e87ccb09363cb1385337b8f1458148c38fab3e28653706cc04ea56bdb1c2bdbd",
+  "names": ["LUT1GRO1"],
+  "family": "ground",
+  "kind": "dirt",
+  "material": "grey-brown fine gravel: small rounded pebbles packed in a dusty matrix",
+  "seed": 2393,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#6a6254",
+  "spread": 15.1,
+  "relief": 0.004,
+  "occlusion": {"radius": 0.002, "strength": 5.0, "tint": 0.6},
+  "base": {
+    "pattern": {"fbm": {"scale": 6, "octaves": 6}},
+    "colours": ["#363026", "#433c30"],
+    "height": 0.2,
+    "roughness": 0.95
+  },
+  "layers": [
+    {"name": "fine gravel", "mode": "stack", "pattern": {"pebbles": {"grid": 200, "per_cell": 3, "coverage": 0.9, "radius": [0.25, 0.5], "aspect": [0.55, 1.0], "roughness": 0.2}}, "colours": ["#50483a", "#686053", "#746d61"], "height": 0.6, "roughness": 0.8},
+    {"name": "gravel", "mode": "stack", "pattern": {"pebbles": {"grid": 80, "per_cell": 2, "coverage": 0.85, "radius": [0.28, 0.5], "aspect": [0.5, 0.95], "roughness": 0.22}}, "colours": ["#595040", "#686053", "#7c756b"], "height": 1.0, "roughness": 0.75},
+    {"name": "cobbles", "mode": "stack", "pattern": {"pebbles": {"grid": 26, "per_cell": 1, "coverage": 0.12, "radius": [0.2, 0.4], "aspect": [0.55, 0.9], "roughness": 0.18}}, "colours": ["#585247", "#766f64"], "height": 1.8, "roughness": 0.7},
+    {"name": "tone", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 4, "warp": 0.04}}, "colours": ["#585247", "#70685d"], "opacity": 0.25}
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "20d8108ea3c4902a985056f5c46bbf8ced50761ecaa6b2c57dd3618d674b7abf",
+  "names": ["GRA1GRO2"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "red-brown clay rock: smooth baked red plates with thin raised-edge cracks",
+  "seed": 2367,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#573022",
+  "spread": 6.5,
+  "relief": 0.006,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 10, "octaves": 5}},
+    "colours": ["#1e100b", "#26140e"],
+    "height": 0.0,
+    "roughness": 0.9
+  },
+  "layers": [
+    {"name": "plates", "mode": "blend", "seed": 1, "pattern": {"cells": {"scale": 6, "jitter": 0.85, "warp": 0.05, "output": "plates", "width": 0.04, "wander": 0.7}}, "colours": ["#4f2c20", "#583123", "#5f3425"], "height": 1.0, "roughness": 0.85},
+    {"name": "split plates", "mode": "carve", "pattern": {"cells": {"scale": 18, "warp": 0.0167, "output": "edges", "width": 0.016, "wander": 0.7}}, "mask": {"pattern": {"fbm": {"scale": 3, "octaves": 3}}, "from": 0.5, "to": 0.62}, "colours": ["#26140e"], "opacity": 0.8, "height": 0.6},
+    {"name": "crust", "mode": "blend", "pattern": {"ridged": {"scale": 18, "octaves": 5, "warp": 0.01}}, "mask": {"from": 0.3, "to": 0.7}, "colours": ["#44251a", "#623526"], "opacity": 0.3, "height": 0.35},
+    {"name": "pits", "mode": "carve", "pattern": {"pebbles": {"grid": 108, "per_cell": 1, "coverage": 0.2, "radius": [0.1, 0.3]}}, "mask": {"from": 0.6, "to": 0.9}, "colours": ["#2d1911"], "opacity": 0.7, "height": 0.25}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "studio.example.endurance",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "rules"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "rules.durability",
+      "path": "rules.json",
+      "sha256": "f997a782e9ec5ea5711d6cbfd40434bffb8b51c7abf29f92c1d269ffe1c79c85"
+    }
+  ]
+}

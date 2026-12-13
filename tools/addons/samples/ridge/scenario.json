@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "title": "Ridge Relay",
+  "seed": 271828,
+  "mission": 3,
+  "difficulty": 2,
+  "enemy_count": 1,
+  "career_offer": true
+}

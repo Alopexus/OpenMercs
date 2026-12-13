@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "key": "9b3c0bc43c86f5b8cf0e1821b5358ffb6148a77cdd4c06c16fddfecce45886a1",
+  "names": ["ITRWLD36"],
+  "family": "facade",
+  "kind": "",
+  "material": "lavender recolour: pressed-metal cladding in a wavy chevron relief (8.0 by 9.6 m a repeat)",
+  "seed": 2554,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#baacdb",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 7, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#a195c8", "#c6b5e3", "#e9d5fa"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 400, "octaves": 2, "contrast": 1.5}}, "colours": ["#a89ac1", "#decbfe"], "opacity": 0.35, "height": 0.04, "regions": ["relief 1", "relief 2", "relief 3", "relief 4"]},
+    {"name": "blowholes", "mode": "carve", "pattern": {"pebbles": {"grid": 133, "per_cell": 1, "coverage": 0.35, "radius": [0.04, 0.1], "roughness": 0.2}}, "colours": ["#71688c"], "opacity": 0.8, "height": 0.25, "regions": ["relief 1", "relief 2", "relief 3", "relief 4"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [67, 5], "octaves": 4, "contrast": 2.2}}, "colours": ["#9387af"], "opacity": 0.35, "roughness": 0.9, "regions": ["relief 1", "relief 2", "relief 3", "relief 4"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 3, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 2, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#71688c"], "opacity": 0.245, "regions": ["relief 1", "relief 2", "relief 3", "relief 4"]}
+  ],
+  "structure": {
+    "upscale": "contour",
+    "blur": 1,
+    "bevel": 0.02,
+    "regions": [
+      {"name": "relief 1", "keys": ["#a195c8"], "paint": "#a195c8", "height": -0.6, "shade": 0.2, "roughness": 0.45, "metal": 0.4},
+      {"name": "relief 2", "keys": ["#b1a3d5"], "paint": "#b1a3d5", "height": -0.2, "shade": 0.2, "roughness": 0.45, "metal": 0.4},
+      {"name": "relief 3", "keys": ["#c6b5e3"], "paint": "#c6b5e3", "height": 0.2, "shade": 0.2, "roughness": 0.45, "metal": 0.4},
+      {"name": "relief 4", "keys": ["#e9d5fa"], "paint": "#e9d5fa", "height": 0.6, "shade": 0.2, "roughness": 0.45, "metal": 0.4}
+    ]
+  }
+}

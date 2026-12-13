@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "SPA1OBJ5",
+  "key": "02571ee4e09d509f7d445afd17ee938919dc94cd8b195877741bf83cb31c5695",
+  "material": "an asteroid field of brown rocks over a violet haze: the rocks found by their hue, kept sharp and lit in part again",
+  "seed": 51105,
+  "gas": {
+    "structure": 0.35,
+    "shade": 0.25,
+    "scale": 5,
+    "octaves": 6,
+    "warp": 0.05
+  },
+  "rocks": { "hue": 30.0, "relight": 0.5, "detail": 0.15 }
+}

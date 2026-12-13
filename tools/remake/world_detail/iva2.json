@@ -1,0 +1,30 @@
+{
+  "about": "terrain-3's ground-sheet recipe (round twenty-four, batch 2 of the rest's census) for the snow ridges of iva2scn1 and iva4scn1: TL1IVAIA, TL1IVAIC and TL1IVAMD (IVA1CLIF, IVA1GROU), each placed once in each scene at the same place, on the floor, with no structure over them; TL1IVAMD (1.8 by 1.2 km, 147 m high) carries one marker in each scene. The flat roads TL1IVARD and TL1TVAPD stay the original's and stand on none of them. iva1.json's fields (L8's depth, L9a's 'structure_clear', L10's 'walkable.smooth_limit' and 'smooth_excess') unchanged but for the seed and the sheets: batch 2 has a frame budget (about 2 ms a frame on the GTX 960 per scene with the level-of-detail sidecars), and L8's refinement measured within it (a trial with its edges 1.5 times as long, about half the triangles, saved about 0.4 ms at iva2's start): docs/world-assets/geometric-rollout.md, section Batch 2.",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "iva2 snow ridges",
+    "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}},
+    "border_falloff": 30.0,
+    "marker_clear": {"radius": 25.0, "falloff": 25.0},
+    "structure_clear": {"radius": 10.0, "falloff": 20.0, "edge": 4.0},
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {"limit": 40.0, "target": 39.5, "contact_limit": 45.0, "contact_target": 44.5, "budget": 0.6, "facing": 0.25, "rounds": 300, "shrink": 0.7, "smooth_limit": 50.0, "smooth_excess": 3.0},
+    "by_slope": {"gullies": [8.0, 30.0], "ledges": [45.0, 58.0], "rock": [45.0, 60.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45},
+    "gullies": {"across": 90.0, "stretch": 4.0, "depth": 12.0, "blend": 30.0, "low": 0.4, "high": 0.8},
+    "strata": {"base": 6.0, "spread": 9.0, "soft_share": 0.45, "depth": 4.5, "edge": 4.0, "dip": [0.004, 0.002]},
+    "rock": {"across": 28.0, "depth": 7.0, "edge": 0.25, "crack_width": 0.2, "block_share": 0.7},
+    "bulk": {"across": 180.0, "stretch": 1.0, "depth": 14.0},
+    "scree": {"across": 30.0, "depth": 1.6, "slope": [12.0, 30.0], "below": 60.0},
+    "rough": {"across": 30.0, "depth": 1.2},
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {"poly": "TL1IVAIA", "rank": 398},
+    {"poly": "TL1IVAIC", "rank": 399},
+    {"poly": "TL1IVAMD", "rank": 400}
+  ]
+}

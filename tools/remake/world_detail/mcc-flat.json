@@ -1,0 +1,133 @@
+{
+  "about": "mcc2scn1's rise TL1MCCHA (23 m, every face under 35 degrees, the base and hangar and 8 markers on its top) and mcc3scn1 and mcc6scn1's butte TL1MCCHB (47 m, walls of 60 to 90 degrees, a ramp of 20 to 28 to its top, 5 markers on it) carved (docs/world-assets/terrain-anew.md, 'The mcc maps' dunes'). Neither the mountain nor the mesa kind makes a top a ramp joins to the floor with a structure on it; the owner: 'Carve them'. iva2.json's fields (the carve of iva2scn1's snow ridges) with the carving's depths a third, these sheets being 23 and 47 m high to iva2's 107 to 147: gullies 4 m deep and 45 m across, bulk 4.5 m and 90 m, strata 1.5 m, rock 2.5 m and 14 m. The structures' and markers' ground is held (structure_clear, marker_clear). A first shape behind the lever, not a default.",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "mcc flat tops",
+    "refine": {
+      "by_slope": [
+        [
+          10.0,
+          18.0
+        ],
+        [
+          20.0,
+          12.0
+        ],
+        [
+          32.0,
+          9.0
+        ],
+        [
+          90.1,
+          7.0
+        ]
+      ],
+      "focus": {
+        "near": 500.0,
+        "over": 700.0,
+        "max_grow": 3.0
+      }
+    },
+    "border_falloff": 30.0,
+    "marker_clear": {
+      "radius": 25.0,
+      "falloff": 25.0
+    },
+    "structure_clear": {
+      "radius": 10.0,
+      "falloff": 20.0,
+      "edge": 4.0
+    },
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {
+      "limit": 40.0,
+      "target": 39.5,
+      "contact_limit": 45.0,
+      "contact_target": 44.5,
+      "budget": 0.6,
+      "facing": 0.25,
+      "rounds": 300,
+      "shrink": 0.7,
+      "smooth_limit": 50.0,
+      "smooth_excess": 3.0
+    },
+    "by_slope": {
+      "gullies": [
+        8.0,
+        30.0
+      ],
+      "ledges": [
+        45.0,
+        58.0
+      ],
+      "rock": [
+        45.0,
+        60.0
+      ],
+      "bulk": [
+        5.0,
+        30.0
+      ],
+      "bulk_flat": 0.45
+    },
+    "gullies": {
+      "across": 45.0,
+      "stretch": 4.0,
+      "depth": 4.0,
+      "blend": 30.0,
+      "low": 0.4,
+      "high": 0.8
+    },
+    "strata": {
+      "base": 6.0,
+      "spread": 9.0,
+      "soft_share": 0.45,
+      "depth": 1.5,
+      "edge": 4.0,
+      "dip": [
+        0.004,
+        0.002
+      ]
+    },
+    "rock": {
+      "across": 14.0,
+      "depth": 2.5,
+      "edge": 0.25,
+      "crack_width": 0.2,
+      "block_share": 0.7
+    },
+    "bulk": {
+      "across": 90.0,
+      "stretch": 1.0,
+      "depth": 4.5
+    },
+    "scree": {
+      "across": 30.0,
+      "depth": 1.6,
+      "slope": [
+        12.0,
+        30.0
+      ],
+      "below": 60.0
+    },
+    "rough": {
+      "across": 30.0,
+      "depth": 1.2
+    },
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {
+      "poly": "TL1MCCHA",
+      "rank": 0
+    },
+    {
+      "poly": "TL1MCCHB",
+      "rank": 0
+    }
+  ]
+}

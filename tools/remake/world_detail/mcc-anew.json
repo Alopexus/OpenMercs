@@ -1,0 +1,17 @@
+{
+  "about": "The mcc maps' rock dunes made anew as dunes (docs/world-assets/terrain-anew.md, 'The mcc maps' dunes'): T_ASDUNA to T_ASDUNC, which mcc1scn1, mcc5scn1 and the random area dunes place 67 times (26 to 45 m high, 250 to 300 m across, MCC1ROCK). The owner, shown them made as hills by the mountain kind (sur1's styles): 'A dune kind'; shown the dune kind's first shapes in clay: 'Take it into the game'. Each is a barchan fitted to the original (terrain_synth/dune.py: its footprint's ellipse, the wind along the short axis towards the original's summit, a crest bowed into horns, a rippled back, a slip face at 33 degrees), the summit and footprint the original's. A first shape behind the lever, not a default. Not made here: mcc2scn1's rise TL1MCCHA and mcc3scn1 and mcc6scn1's butte TL1MCCHB (his 'Carve them'), mcc2's boulders TL1MCCRA and RB, the canyon walls TL1MCCIW, TL1MCRVA and RVB (his order: canyon walls last), mcc4 and mcc7's pad and ramp (a structure).",
+  "version": 1,
+  "seed": "mcc anew",
+  "scenes": ["mcc1scn1", "mcc5scn1"],
+  "reference_scene": "mcc1scn1",
+  "kind": "dune",
+  "material": "most",
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "dune": {"standard": {}},
+  "mesh": {
+    "dune": {"standard": {"cell": 1.0, "spacing": 4.0, "tolerance": 0.25, "max_points": 8000, "per_sheet": true, "coarse": 16.0}}
+  }
+}

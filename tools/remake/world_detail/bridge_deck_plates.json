@@ -1,0 +1,44 @@
+{
+ "about": "Lane deck (wr8), the second take: the iva bridge's deck S_1IVABG alone, its fill's top as steel deck plates (PLATEC5, an olive framed plate with diagonal grooves, 6 x 3 m a plate), by a lever; the default is bridge.json's asphalt.",
+ "version": 1,
+ "images": {},
+ "defaults": {
+  "canonical_order": true,
+  "bevel": 0.12,
+  "bevel_segments": 2,
+  "bevel_angle": 25.0,
+  "smooth_angle": 35.0,
+  "corner_margin": 0.3,
+  "panel_grid": null,
+  "roof": null,
+  "two_sided": "triangles",
+  "coverage_plane": 0.01
+ },
+ "structures": [
+  {
+   "poly": "S_1IVABG",
+   "panel_grid": null,
+   "fill": {
+    "top": {
+     "key": "e41b8110f632c1f0215efe3ebc05bcd33ba63d69105de8841d670f76ac9edfb6",
+     "metres": [
+      6.0,
+      3.0
+     ]
+    },
+    "under": {
+     "key": "0a07c4db62164c3999e8aea011385a0a8cea24292ff3a71c6bfcd4968f8fb27b",
+     "metres": [
+      3.0,
+      3.0
+     ]
+    },
+    "thickness": 0.25,
+    "cell": 16.0,
+    "overlap": 0.0,
+    "lift": 0.0,
+    "keep_strips": false
+   }
+  }
+ ]
+}

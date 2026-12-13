@@ -1,0 +1,23 @@
+* text=auto eol=lf
+
+# Authored asset manifests verify exact bytes across platforms.
+assets/shell-environments/** -text
+
+# The shell soundtrack is binary; the WAV masters are not committed, but a
+# stray line-ending conversion of either would be silent corruption.
+assets/shell-music/** -text
+
+# A remade Mech's package (ADR 0043) is models, maps and a manifest the
+# client validates; a line-ending conversion would corrupt them silently.
+assets/remake/** -text
+
+# The remade mission soundtrack (Ogg Opus, remuxed from the owner's m4a):
+# binary, and a line-ending conversion would corrupt it silently.
+assets/soundtrack/** -text
+
+# The owner's thunder (WAV, 16-bit PCM): binary, and a line-ending
+# conversion would corrupt it silently.
+assets/thunder/** -text
+
+assets/opening/*.opus -text
+assets/alopex-fox.bin -text

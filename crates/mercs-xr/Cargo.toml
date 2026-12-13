@@ -1,0 +1,21 @@
+[package]
+name = "mercs-xr"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# V1: the OpenXR loader is found and loaded at run time ("loaded"), not
+# linked or built from C++ sources; the crate docs say why.
+openxr = { version = "0.19", default-features = false, features = ["loaded"] }
+# The ash wgpu-hal 26 already builds, for the Vulkan calls wgpu does not make
+# for us: the instance and device are created through OpenXR.
+ash = "0.38"
+wgpu = "26"
+
+# wgpu leaves its Vulkan backend out on macOS, and `session::vulkan` names it
+# (`hal::vulkan`). Portability compiles it there; the loader is found at run
+# time, so a Mac without MoltenVK builds and stays on Metal.
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "26", features = ["vulkan-portability"] }

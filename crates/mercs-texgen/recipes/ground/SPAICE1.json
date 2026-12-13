@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "key": "4913047ffa7c3348531e1b742f12c0da6b9fd27716f17a699a9e23ffc326b7a9",
+  "names": ["SPAICE1"],
+  "family": "ground",
+  "kind": "snow-ice",
+  "material": "glazed pale-blue ice: smooth sheets with white fracture lines and trapped bubbles, wind-blown snow lying in patches",
+  "seed": 2487,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#daf2f8",
+  "spread": 4.2,
+  "relief": 0.002,
+  "occlusion": {"radius": 0.004, "strength": 1.0, "tint": 0.2},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 5, "warp": 0.04}},
+    "colours": ["#c5dbe5", "#d8f2f8", "#e2f7f9"],
+    "height": 0.3,
+    "roughness": 0.12
+  },
+  "layers": [
+    {"name": "fractures", "mode": "blend", "pattern": {"cells": {"scale": 6, "warp": 0.02, "output": "edges", "width": 0.012, "wander": 0.8}}, "colours": ["#f3fcfd"], "opacity": 0.7, "height": 0.05, "roughness": 0.3},
+    {"name": "fine fractures", "mode": "blend", "pattern": {"cells": {"scale": 20, "warp": 0.006, "output": "edges", "width": 0.02, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 5, "octaves": 4}}, "from": 0.5, "to": 0.7}, "colours": ["#eefafb"], "opacity": 0.5, "height": 0.02},
+    {"name": "bubbles", "mode": "blend", "pattern": {"pebbles": {"grid": 300, "per_cell": 1, "coverage": 0.3, "radius": [0.1, 0.25]}}, "colours": ["#f0fbfc"], "opacity": 0.5},
+    {"name": "snow", "mode": "blend", "pattern": {"fbm": {"scale": 5, "octaves": 6, "warp": 0.04}}, "mask": {"from": 0.56, "to": 0.68}, "colours": ["#eefafb", "#ffffff"], "opacity": 0.9, "height": 0.6, "roughness": 0.8}
+  ]
+}

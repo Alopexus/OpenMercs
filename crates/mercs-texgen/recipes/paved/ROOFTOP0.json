@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "key": "e24c148f6a21356fbebc2d6500b9a175852fc7c1d8ec5b1166c142c11d55333e",
+  "names": ["ROOFTOP0"],
+  "family": "paved",
+  "kind": "concrete",
+  "material": "a gravel-ballasted concrete roof: loose grey gravel at its real size, thin patches, water stains",
+  "seed": 2219,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#686361",
+  "spread": 12.1,
+  "relief": 0.003,
+  "occlusion": {"radius": 0.002, "strength": 3.0, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 16, "octaves": 6}},
+    "colours": ["#585553", "#686361", "#76706e"],
+    "height": 0.1,
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "gravel", "mode": "stack", "pattern": {"pebbles": {"grid": 640, "per_cell": 3, "coverage": 0.8, "radius": [0.25, 0.5], "aspect": [0.5, 0.95], "roughness": 0.2}}, "colours": ["#464442", "#686361", "#76706e", "#918d8b"], "height": 0.5, "roughness": 0.85},
+    {"name": "thin patches", "mode": "blend", "pattern": {"flat": {"value": 1.0}}, "mask": {"pattern": {"fbm": {"scale": 5, "octaves": 5, "warp": 0.08, "contrast": 1.4}}, "from": 0.7, "to": 0.8}, "colours": ["#6f6c6a"], "opacity": 0.6, "roughness": 0.8},
+    {"name": "water stains", "mode": "blend", "pattern": {"fbm": {"scale": 6, "octaves": 5, "contrast": 1.4}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 5, "contrast": 1.5}}, "from": 0.55, "to": 0.75}, "colours": ["#000000"], "opacity": 0.15}
+  ]
+}

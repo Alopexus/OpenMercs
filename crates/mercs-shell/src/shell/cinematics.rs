@@ -1,0 +1,567 @@
+//! Recovered event movies: docs/behavior/campaign-cinematics.md.
+use super::*;
+
+pub const PILOT_ALIVE: u8 = 1;
+pub const PILOT_EJECTED: u8 = 2;
+pub const PILOT_DEAD: u8 = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cinematic {
+    Ejection,
+    Death,
+    Landing,
+    Arrival,
+    StoryComplete,
+    ReplacementPoverty,
+    Insolvency,
+}
+
+impl Cinematic {
+    pub fn resource(self) -> &'static str {
+        match self {
+            Self::Ejection => "MEJECT",
+            Self::Death => "MDEATH",
+            Self::Landing => "MLAND",
+            Self::Arrival => "MLAND2",
+            Self::StoryComplete => "MEND",
+            Self::Insolvency | Self::ReplacementPoverty => "MPOORW",
+        }
+    }
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Ejection => "PILOT RECOVERED",
+            Self::Death => "PILOT LOST",
+            Self::Landing => "RETURN TO STARPORT",
+            Self::Arrival => "ARRIVAL AT STARPORT",
+            Self::StoryComplete => "STORY COMPLETE",
+            Self::Insolvency | Self::ReplacementPoverty => "UNIT DISBANDED",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) enum AfterCinematic {
+    Debrief(Box<MissionReturn>),
+    Screen(Screen),
+    EndSession,
+}
+
+#[derive(Debug)]
+pub(super) struct PendingCinematic {
+    pub movie: Cinematic,
+    pub after: AfterCinematic,
+}
+
+impl Shell {
+    pub fn cinematic(&self) -> Option<Cinematic> {
+        (self.screen == Screen::Cinematic)
+            .then(|| self.cinematic.as_ref().map(|c| c.movie))
+            .flatten()
+    }
+
+    pub(super) fn play_cinematic(&mut self, movie: Cinematic, after: AfterCinematic) {
+        self.cinematic = Some(PendingCinematic { movie, after });
+        self.screen = Screen::Cinematic;
+    }
+
+    /// Natural completion, skip and unavailable media share this one-shot exit.
+    pub fn finish_cinematic(&mut self) -> Effect {
+        if self.screen != Screen::Cinematic {
+            return Effect::None;
+        }
+        let Some(pending) = self.cinematic.take() else {
+            return Effect::None;
+        };
+        match pending.after {
+            AfterCinematic::Debrief(returned) => self.settle_mission_return(*returned),
+            AfterCinematic::Screen(screen) => {
+                self.screen = screen;
+                if screen == Screen::Bridge {
+                    self.check_replacement_mech();
+                }
+                Effect::None
+            }
+            AfterCinematic::EndSession => {
+                // No fatal-result autosave. The player can reload their last save.
+                let ruleset = self.ruleset;
+                *self = Self::new(self.store.clone());
+                self.ruleset = ruleset;
+                Effect::None
+            }
+        }
+    }
+
+    /// Starport entry and completed sales, not a balance-only bankruptcy test.
+    pub(super) fn check_replacement_mech(&mut self) {
+        if self.cinematic.is_some() || self.deployed() {
+            return;
+        }
+        if let (Some(career), Some(contract)) = (&self.career, &self.contract)
+            && career.mode == Mode::MercenaryCommander
+            && !career.terminated
+            && !mercs_campaign::ending::can_afford_replacement(career, contract)
+        {
+            self.play_cinematic(Cinematic::ReplacementPoverty, AfterCinematic::EndSession);
+        }
+    }
+
+    pub(super) fn story_completion_pending(&self) -> bool {
+        self.progression_pending()
+            && self
+                .contract
+                .as_ref()
+                .is_some_and(|c| c.campaign_type_selector == 4)
+            && self
+                .career
+                .as_ref()
+                .is_some_and(|c| c.mode == Mode::MercenaryCommander)
+    }
+
+    /// Commit the C03A choice before leaving the completed story.
+    pub fn finish_story(&mut self, continue_playing: bool, source: &impl ResourceSource) -> Effect {
+        if self.screen != Screen::StoryComplete || !self.story_completion_pending() {
+            return self.refuse("There is no completed story awaiting a choice.");
+        }
+        let mut career = self.career.clone().unwrap();
+        let mut contract = self.contract.clone().unwrap();
+        if career.deployment.result == Some(true) {
+            career.records.contracts_completed =
+                career.records.contracts_completed.saturating_add(1);
+        }
+        career.deployment.dock();
+        career.terminated = !continue_playing;
+        if continue_playing {
+            career.free_play_unlocked = true;
+            contract.board_open = true;
+            contract.chosen_offer = None;
+            contract.offers = progression::offers(&career, &contract, source);
+        }
+        let mut file = SaveFile::new(career, self.ruleset, Some(contract));
+        file.unknown = self.unknown_save_chunks.clone();
+        match self.store.save(AUTOSAVE, &file) {
+            Ok(path) => {
+                self.install(file);
+                self.screen = if continue_playing {
+                    Screen::Bridge
+                } else {
+                    Screen::Ending
+                };
+                if continue_playing {
+                    self.check_replacement_mech();
+                }
+                Effect::Saved(path)
+            }
+            Err(e) => self.refuse(format!("The story choice was not saved: {e}")),
+        }
+    }
+
+    pub(super) fn remove_ejected_mech(&mut self) -> Option<(Identity, String)> {
+        let career = self.career.as_mut()?;
+        let contract = self.contract.as_ref()?;
+        if career.mode != Mode::MercenaryCommander
+            || ["SIG2SCN1", "SIG4SCN1", "OUT3SCN1", "MCC4SCN1"]
+                .iter()
+                .any(|name| contract.scenario.eq_ignore_ascii_case(name))
+        {
+            return None;
+        }
+        let player = career.crew.iter_mut().find(|p| p.is_player)?;
+        let id = player.assigned_mech.take()?;
+        let index = career.hangar.iter().position(|m| m.identity == Some(id))?;
+        let mech = career.hangar.remove(index);
+        Some((id, mech.config.display_name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::{deployment_tests::fixture, tests::NoSource};
+
+    struct Source;
+    impl ResourceSource for Source {
+        fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
+            Some(mercs_formats::campaign::Definition {
+                header: Some(mercs_formats::campaign::Header {
+                    campaign_year: 3050,
+                    scalar_126: 0,
+                    campaign_type_selector: 2,
+                    scenario: "TEST".into(),
+                    presentation_names: Default::default(),
+                    award_a: 100_000_000,
+                    award_b: 0,
+                    objective_rates: [0; 3],
+                    expense_period_multiplier: 1,
+                }),
+                ..Default::default()
+            })
+        }
+        fn mek(&self, _: &str) -> Option<mercs_formats::mek::MekConfig> {
+            None
+        }
+        fn person(&self, _: &str) -> Option<progression::AuthoredPerson> {
+            None
+        }
+    }
+
+    #[test]
+    fn arrival_is_commander_only_and_a_loaded_save_never_replays_it() {
+        for mode in [Mode::MercenaryCommander, Mode::Mercenary] {
+            let mut s = fixture();
+            s.form.unit_name = "Arrival".into();
+            s.form.player_name = "Pilot".into();
+            s.form.mode = mode;
+            assert!(matches!(s.found_company(&Source), Effect::Saved(_)));
+            assert_eq!(
+                s.cinematic(),
+                (mode == Mode::MercenaryCommander).then_some(Cinematic::Arrival)
+            );
+            let saved = s.store.load("Arrival").unwrap();
+            s.finish_cinematic();
+            assert_eq!(s.screen, Screen::Bridge);
+            let before = s.career.clone();
+            s.finish_cinematic();
+            assert_eq!(s.career, before);
+            s.install(saved);
+            assert!(s.cinematic().is_none());
+        }
+    }
+
+    #[test]
+    fn story_completion_offers_real_continued_play_and_retirement_without_settling_twice() {
+        for success in [false, true] {
+            for continue_playing in [false, true] {
+                let mut s = flying(Mode::MercenaryCommander);
+                s.contract.as_mut().unwrap().campaign_type_selector = 4;
+                s.mission_returned(returned(PILOT_ALIVE, if success { 2 } else { 0 }));
+                let settled = s.career.clone().unwrap();
+                let saved = std::fs::read(s.store.path_of(AUTOSAVE)).unwrap();
+                s.continue_from_debrief(&Source);
+                assert_eq!(s.cinematic(), Some(Cinematic::StoryComplete));
+                s.finish_cinematic();
+                assert_eq!(s.screen, Screen::StoryComplete);
+                assert_eq!(std::fs::read(s.store.path_of(AUTOSAVE)).unwrap(), saved);
+                assert!(matches!(
+                    s.finish_story(continue_playing, &Source),
+                    Effect::Saved(_)
+                ));
+                let committed = s.career.clone().unwrap();
+                assert_eq!(committed.balance, settled.balance);
+                assert_eq!(committed.hangar, settled.hangar);
+                assert_eq!(
+                    committed.named_scenario_completion,
+                    settled.named_scenario_completion
+                );
+                assert_eq!(committed.terminated, !continue_playing);
+                assert_eq!(committed.free_play_unlocked, continue_playing);
+                assert!(!s.deployed() && !s.progression_pending());
+                assert_eq!(s.missions_flown(), 1);
+                let saved = s.store.load(AUTOSAVE).unwrap();
+                assert_eq!(saved.career, committed);
+                s.finish_cinematic();
+                s.finish_story(!continue_playing, &Source);
+                assert_eq!(s.career.as_ref().unwrap(), &committed);
+                if continue_playing {
+                    assert_eq!(s.screen, Screen::Bridge);
+                    assert!(s.contract.as_ref().unwrap().board_open);
+                    assert!(s.contract.as_ref().unwrap().offers[0].launchable);
+                    s.accept_offer(&Source);
+                    assert!(matches!(s.depart(&Source), Effect::Saved(_)));
+                    s.finish_takeoff();
+                    assert!(matches!(s.launch(), Effect::Launch(_)));
+                } else {
+                    assert_eq!(s.screen, Screen::Ending);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn linear_story_requires_success_and_ends_the_session() {
+        for success in [false, true] {
+            let mut s = flying(Mode::Mercenary);
+            s.contract.as_mut().unwrap().campaign_type_selector = 4;
+            s.mission_returned(returned(PILOT_ALIVE, if success { 2 } else { 0 }));
+            s.continue_from_debrief(&Source);
+            assert_eq!(s.cinematic(), success.then_some(Cinematic::StoryComplete));
+            if success {
+                s.finish_cinematic();
+                assert_eq!(s.screen, Screen::Title);
+                assert!(s.career.is_none());
+            } else {
+                assert!(!s.career.as_ref().unwrap().terminated);
+            }
+        }
+    }
+
+    #[test]
+    fn cancellation_requires_confirmation_and_valid_return_and_commits_before_landing() {
+        let mut s = flying(Mode::MercenaryCommander);
+        s.contract.as_mut().unwrap().mission_pending = false;
+        s.screen = Screen::Bridge;
+        s.contract.as_mut().unwrap().presentation_names[5] = "RETURN".into();
+        s.contract.as_mut().unwrap().failure_successors = vec!["NEXT".into()];
+        let before = s.career.clone();
+        s.cancel_contract(&Source);
+        assert_eq!(s.career, before);
+        s.review_cancellation();
+        s.cancel_contract(&NoSource);
+        assert_eq!(s.career, before);
+        assert_eq!(s.screen, Screen::CancelContract);
+        assert!(matches!(s.cancel_contract(&Source), Effect::Saved(_)));
+        assert_eq!(s.cinematic(), Some(Cinematic::Landing));
+        let committed = s.career.clone().unwrap();
+        assert!(!committed.deployment.is_deployed());
+        assert_eq!(committed.balance, before.as_ref().unwrap().balance);
+        assert_eq!(committed.hangar, before.unwrap().hangar);
+        assert_eq!(s.contract.as_ref().unwrap().definition, "RETURN");
+        assert!(s.contract.as_ref().unwrap().board_open);
+        assert!(!s.contract.as_ref().unwrap().last_mission_success);
+        assert_eq!(s.store.load(AUTOSAVE).unwrap().career, committed);
+        s.finish_cinematic();
+        s.cancel_contract(&Source);
+        assert_eq!(s.career.as_ref().unwrap(), &committed);
+        assert_eq!(s.screen, Screen::Bridge);
+    }
+
+    #[test]
+    fn cancellation_rejects_death_sentinels_and_unsettled_work() {
+        let mut s = flying(Mode::MercenaryCommander);
+        s.contract.as_mut().unwrap().presentation_names[5] = "RETURN".into();
+        assert!(!s.can_cancel_contract(), "flight in progress");
+        s.contract.as_mut().unwrap().mission_pending = false;
+        s.contract.as_mut().unwrap().failure_successors = vec!["death".into()];
+        assert!(!s.can_cancel_contract());
+        s.contract.as_mut().unwrap().failure_successors.clear();
+        s.contract.as_mut().unwrap().presentation_names[5] = "death".into();
+        assert!(!s.can_cancel_contract());
+        s.contract.as_mut().unwrap().presentation_names[5] = "RETURN".into();
+        assert!(s.can_cancel_contract());
+        s.career.as_mut().unwrap().deployment.result = Some(false);
+        assert!(
+            !s.can_cancel_contract(),
+            "must finish debrief/salvage first"
+        );
+    }
+
+    #[test]
+    fn replacement_uses_net_worth_owned_mechs_and_exact_market_boundary() {
+        let mut s = fixture();
+        let c = s.career.as_mut().unwrap();
+        c.hangar.clear();
+        let contract = s.contract.as_ref().unwrap();
+        let price = lab::valuation(&contract.offered.mechs[0], contract.campaign_year);
+        c.balance = price - 1;
+        assert!(!mercs_campaign::ending::can_afford_replacement(c, contract));
+        c.inventory.push(mercs_campaign::career::Item {
+            class: mercs_campaign::career::ItemClass::Weapon,
+            catalog_index: 0,
+            value: 1,
+            installed: None,
+            damaged: false,
+        });
+        assert!(mercs_campaign::ending::can_afford_replacement(c, contract));
+        c.inventory.clear();
+        c.hangar.push(contract.offered.mechs[0].clone());
+        c.balance = i32::MIN;
+        assert!(mercs_campaign::ending::can_afford_replacement(c, contract));
+        c.hangar.clear();
+        s.check_replacement_mech();
+        assert_eq!(s.cinematic(), Some(Cinematic::ReplacementPoverty));
+        s.finish_cinematic();
+        assert_eq!(s.screen, Screen::Title);
+        assert!(s.career.is_none());
+    }
+
+    #[test]
+    fn failed_story_or_cancellation_save_keeps_the_pending_state() {
+        for story in [false, true] {
+            let mut s = flying(Mode::MercenaryCommander);
+            if story {
+                s.contract.as_mut().unwrap().campaign_type_selector = 4;
+                s.mission_returned(returned(PILOT_ALIVE, 2));
+                s.continue_from_debrief(&Source);
+                s.finish_cinematic();
+            } else {
+                s.contract.as_mut().unwrap().mission_pending = false;
+                s.contract.as_mut().unwrap().presentation_names[5] = "RETURN".into();
+                s.contract.as_mut().unwrap().failure_successors.clear();
+                s.review_cancellation();
+            }
+            // Use an existing save file as a directory: writes must fail.
+            s.store = SaveStore::new(s.store.path_of(AUTOSAVE));
+            let before = (s.career.clone(), s.contract.clone(), s.screen);
+            if story {
+                s.finish_story(true, &Source);
+            } else {
+                s.cancel_contract(&Source);
+            }
+            assert_eq!((s.career.clone(), s.contract.clone(), s.screen), before);
+            assert!(s.cinematic().is_none());
+            assert!(s.notice.as_ref().unwrap().contains("not saved"));
+        }
+    }
+
+    /// A career in the air in `mode`. It departs before taking the mode,
+    /// because a linear departure is the dropship's load and issue, which
+    /// these tests do not exercise.
+    fn flying(mode: Mode) -> Shell {
+        let mut s = fixture();
+        s.accept_offer(&NoSource);
+        assert!(matches!(s.depart(&NoSource), Effect::Saved(_)));
+        s.career.as_mut().unwrap().mode = mode;
+        s.finish_takeoff();
+        assert!(matches!(s.launch(), Effect::Launch(_)));
+        s
+    }
+
+    fn returned(status: u8, outcome_code: i32) -> MissionReturn {
+        MissionReturn {
+            launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
+            pilots: Vec::new(),
+            result: MissionResult {
+                tag: *b"MRES",
+                outcome_code,
+                unknown_08: -1,
+                unknown_0c: -1,
+                objectives: vec![],
+            },
+            handoff: CareerHandoff {
+                status,
+                kills_first: 0,
+                kills_second: 0,
+            },
+            damage: vec![],
+            recovery: vec![],
+        }
+    }
+
+    #[test]
+    fn commander_death_precedes_settlement_and_preserves_last_save_even_after_success() {
+        for outcome in [0, 2, 3, 4] {
+            let mut s = flying(Mode::MercenaryCommander);
+            let saved = std::fs::read(s.store.path_of(AUTOSAVE)).unwrap();
+            let before = (s.career.clone(), s.contract.clone());
+            s.mission_returned(returned(PILOT_DEAD, outcome));
+            assert_eq!(s.cinematic(), Some(Cinematic::Death));
+            assert!(!s.can_save());
+            assert!(s.debrief.is_none());
+            assert_eq!((s.career.clone(), s.contract.clone()), before);
+            s.mission_returned(returned(PILOT_ALIVE, 2));
+            assert_eq!(s.cinematic(), Some(Cinematic::Death));
+            s.finish_cinematic();
+            s.finish_cinematic();
+            assert_eq!(s.screen, Screen::Title);
+            assert!(s.career.is_none() && s.contract.is_none());
+            assert_eq!(std::fs::read(s.store.path_of(AUTOSAVE)).unwrap(), saved);
+            s.back();
+            assert_eq!(s.screen, Screen::Title, "no resume into a dead career");
+            s.open_saves();
+            s.load_selected();
+            assert!(s.career.is_some());
+            assert!(!s.contract.as_ref().unwrap().mission_pending);
+        }
+    }
+
+    #[test]
+    fn linear_death_and_ejection_debrief_once_and_keep_authored_mech_exceptions() {
+        for (mode, status, scenario, lost) in [
+            (Mode::Mercenary, PILOT_DEAD, "test", false),
+            (Mode::Mercenary, PILOT_EJECTED, "test", false),
+            (Mode::MercenaryCommander, PILOT_EJECTED, "test", true),
+            (Mode::MercenaryCommander, PILOT_EJECTED, "sig2scn1", false),
+            (Mode::MercenaryCommander, PILOT_EJECTED, "SIG4SCN1", false),
+            (Mode::MercenaryCommander, PILOT_EJECTED, "OUT3SCN1", false),
+            (Mode::MercenaryCommander, PILOT_EJECTED, "MCC4SCN1", false),
+        ] {
+            let mut s = flying(mode);
+            s.contract.as_mut().unwrap().scenario = scenario.into();
+            let count = s.career.as_ref().unwrap().hangar.len();
+            s.mission_returned(returned(status, 0));
+            assert_eq!(s.screen, Screen::Cinematic);
+            assert_eq!(s.missions_flown(), 0);
+            assert!(matches!(s.finish_cinematic(), Effect::Saved(_)));
+            assert_eq!(s.screen, Screen::Debrief);
+            let career = s.career.clone().unwrap();
+            assert_eq!(career.hangar.len(), count - usize::from(lost));
+            assert_eq!(career.player().unwrap().assigned_mech.is_none(), lost);
+            assert_eq!(
+                s.debrief.as_ref().unwrap().mechs_lost.len(),
+                usize::from(lost)
+            );
+            assert_eq!(s.missions_flown(), 1);
+            s.finish_cinematic();
+            s.mission_returned(returned(status, 0));
+            assert_eq!(s.career.as_ref().unwrap(), &career);
+            assert_eq!(s.missions_flown(), 1);
+            assert_eq!(s.store.load(AUTOSAVE).unwrap().career, career);
+        }
+    }
+
+    #[test]
+    fn surviving_pilot_never_plays_death_or_ejection_for_any_objective_result() {
+        for outcome in [0, 2, 3, 4] {
+            let mut s = flying(Mode::MercenaryCommander);
+            assert!(matches!(
+                s.mission_returned(returned(PILOT_ALIVE, outcome)),
+                Effect::Saved(_)
+            ));
+            assert_eq!(s.screen, Screen::Debrief);
+        }
+    }
+
+    #[test]
+    fn landing_is_after_committed_contract_end_and_never_repeats_settlement() {
+        let mut s = flying(Mode::MercenaryCommander);
+        s.contract.as_mut().unwrap().campaign_type_selector = 2;
+        s.mission_returned(returned(PILOT_ALIVE, 2));
+        assert!(matches!(
+            s.continue_from_debrief(&NoSource),
+            Effect::Saved(_)
+        ));
+        assert_eq!(s.cinematic(), Some(Cinematic::Landing));
+        let saved = std::fs::read(s.store.path_of(AUTOSAVE)).unwrap();
+        let career = s.career.clone();
+        s.finish_cinematic();
+        s.finish_cinematic();
+        assert_eq!(s.screen, Screen::Bridge);
+        assert!(!s.deployed());
+        assert_eq!(s.career, career);
+        assert_eq!(std::fs::read(s.store.path_of(AUTOSAVE)).unwrap(), saved);
+    }
+
+    #[test]
+    fn unpaid_costs_end_commander_session_but_zero_balance_and_linear_mode_do_not() {
+        for (mode, balance, movie) in [
+            (Mode::MercenaryCommander, -1, Some(Cinematic::Insolvency)),
+            (Mode::MercenaryCommander, 0, Some(Cinematic::Landing)),
+            (Mode::Mercenary, -1, None),
+        ] {
+            let mut s = flying(mode);
+            s.contract.as_mut().unwrap().campaign_type_selector = 2;
+            s.contract.as_mut().unwrap().failure_successors.clear();
+            s.mission_returned(returned(PILOT_ALIVE, 0));
+            s.career.as_mut().unwrap().balance = balance;
+            s.continue_from_debrief(&NoSource);
+            assert_eq!(s.cinematic(), movie);
+            if movie == Some(Cinematic::Insolvency) {
+                s.finish_cinematic();
+                assert_eq!(s.screen, Screen::Title);
+                assert!(s.career.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn loading_cancels_an_unsettled_movie() {
+        let mut s = flying(Mode::MercenaryCommander);
+        let file = s.store.load(AUTOSAVE).unwrap();
+        s.mission_returned(returned(PILOT_EJECTED, 0));
+        s.install(file);
+        s.screen = Screen::Bridge;
+        let before = s.career.clone();
+        s.finish_cinematic();
+        assert_eq!(s.career, before);
+        assert!(s.cinematic().is_none());
+    }
+}

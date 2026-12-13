@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "studio.example.prism",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "weapon"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "weapon.beam",
+      "path": "prism.json",
+      "sha256": "ad0b267597f2dba9fad2db6afdbe95597526e94152315f75c71c784ca142ee41"
+    }
+  ]
+}

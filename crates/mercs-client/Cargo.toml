@@ -1,0 +1,103 @@
+[package]
+name = "mercs-client"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# The tests' audit (2026-12-08): the instruments (tests that print a table or write a
+# picture and assert little) stay out of the suite unless this feature is on:
+# `cargo test --release -p mercs-client --features instruments -- --ignored <name>`.
+instruments = []
+default = ["sdl3"]
+# ADR 0110: the flight devices (sticks, throttles, pedals, panels) read
+# through SDL3's joystick subsystem, built from source and linked
+# statically, which needs CMake and a C compiler on the building machine
+# (the README's *Building*). A machine without CMake builds the client with
+# `--no-default-features`, and the client then sees no flight devices; the
+# pad, on `gilrs`, is unaffected.
+sdl3 = ["dep:sdl3-sys"]
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+mercs-addons = { path = "../mercs-addons" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp"] }
+cpal = "0.15"
+egui = { version = "0.32", default-features = false }
+# The cockpit's legends in the shell's own Barlow Condensed (ADR 0044, step
+# 5); egui already brings this version in.
+ab_glyph = "0.2"
+# ADR 0034: game controllers, read in the client and nowhere below it.
+gilrs = "0.11"
+# ADR 0110: the flight devices, through SDL3's joystick and HIDAPI
+# subsystems alone (no video, audio or anything else of SDL's), pinned to
+# a release a month old (SDL 3.4.18), as the trial built it. One line: the
+# architecture test reads this file a line at a time.
+sdl3-sys = { version = "=0.7.2", optional = true, default-features = false, features = ["build-from-source-static", "no-default-subsystems", "sdl-joystick", "sdl-hidapi"] }
+mercs-app = { path = "../mercs-app" }
+mercs-assets = { path = "../mercs-assets" }
+mercs-audio = { path = "../mercs-audio" }
+mercs-campaign = { path = "../mercs-campaign" }
+mercs-formats = { path = "../mercs-formats" }
+mercs-render = { path = "../mercs-render" }
+# The simulation's session (ADR 0111): the mission assembled and stepped,
+# which this client wraps and draws.
+mercs-session = { path = "../mercs-session" }
+# ADR 0114: a net game in the window, the network layer and the prediction
+# of the pilot's own Mech (path dependencies; nothing external).
+mercs-net = { path = "../mercs-net" }
+mercs-netclient = { path = "../mercs-netclient" }
+# ADR 0158: the MULTIPLAYER page's internet list, read from the master
+# server through the game's own client of it (ADR 0157).
+mercs-master = { path = "../mercs-master" }
+# ADR 0159: the dedicated server in a window (`--server-window`), its match
+# hosted in this process through the server's library, started as the
+# headless server starts it (`mercs_server::launch`).
+mercs-server = { path = "../mercs-server" }
+# ADR 0222: the co-operative campaign, the commander's lobby hosted in this
+# process (the CO-OP tab) and a player's side of it (JOIN CO-OP).
+mercs-coop = { path = "../mercs-coop" }
+mercs-shell = { path = "../mercs-shell" }
+mercs-sim = { path = "../mercs-sim" }
+# The texture key a material is found by, and the test lever's generated
+# maps (F4, ADR 0047).
+mercs-texgen = { path = "../mercs-texgen" }
+# The world's dressing drawn (D3, ADR 0050): the prop library's cache and
+# D2's scatter. A pure crate; nothing below the client reads it.
+mercs-dressing = { path = "../mercs-dressing" }
+# The city slab's faces and the structures' footprints the street props are
+# placed among (the city uplift's stage 3).
+mercs-terrain = { path = "../mercs-terrain" }
+# The VR controllers, read as a gamepad at pad.rs's seam (the plan's V6).
+mercs-xr = { path = "../mercs-xr" }
+softbuffer = "0.4"
+wgpu = "26"
+# ADR 0047 decision 10: the world's material maps as BC7, its CPU encoder
+# alone (MIT; brings `bytemuck`, already in the lock). The owner chose block
+# compression, 2026-10-11 (question 7).
+block_compression = { version = "0.10", default-features = false, features = ["bc7"] }
+# P7: the shipped BC7 blocks packed losslessly (raw deflate), unpacked at
+# load (MIT OR Zlib OR Apache-2.0; already in the lock through `png`).
+miniz_oxide = "0.9"
+winit = "0.30"
+# The player's own copy of the original soundtrack under Classic (wave 5,
+# M5): Ogg Vorbis, FLAC, MP3 and WAV, decoded in pure Rust (MPL-2.0). The
+# owner approved it on 2026-10-13. Opus stays on the vendored libopus, so
+# no Opus feature; `music::originals::Decode` is the seam that replaces it.
+symphonia = { version = "0.5.5", default-features = false, features = ["flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+
+# Android (the android lane, 2026-11-26): winit's NativeActivity backend
+# (android-activity, ndk and jni were already in the lock through winit and
+# cpal for this target; the feature adds no package). The owner allowed it on
+# fleet/android.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
+# A pad's name and vendor from Android's InputDevice (`pad_android.rs`, the
+# android lane, 2026-11-27). jni 0.21.1 is already in the lock through cpal's
+# Oboe: a dependency line, no new package.
+jni = "0.21"

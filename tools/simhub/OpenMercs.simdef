@@ -1,0 +1,108 @@
+{
+  "TelemetryBehaviour": {
+    "GameFamily": 2,
+    "DefaultMaxSpeed": 30.0,
+    "HasRumbleStripsContactSurface": false,
+    "AllowGimbleLockSanitizer": true
+  },
+  "TelemetryDefinition": {
+    "LayoutMajorVersion": 1,
+    "LayoutMinorVersion": 0,
+    "ProtocolVersion": 1,
+    "Fields": [
+      {
+        "FieldType": "YawRateDegreesPerSecond",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "PitchRateDegreesPerSecond",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "RollRateDegreesPerSecond",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalSurgeMs2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalSwayMs2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalHeaveMs2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalVelocityForwardMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalVelocityLateralMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalVelocityUpMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "FlightIsOnGround",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SpeedKmh",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineRpm",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineMaxRpm",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SuspensionVelocityFrontLeftMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SuspensionVelocityFrontRightMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SuspensionVelocityRearLeftMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SuspensionVelocityRearRightMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineStarted",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Throttle",
+        "TypeName": "StandardField"
+      }
+    ]
+  },
+  "ManagerVersion": 3,
+  "GameSignature": 1551966745,
+  "TelemetrySignature": 1715974701,
+  "Name": "OpenMercs",
+  "UniqueId": "125d1582-eae7-4e12-8d89-b9000e965e11",
+  "DefaultUDPPort": 47160,
+  "DetectionProcesses": [
+    {
+      "ProcessName": "mercs-client",
+      "FileChecks": []
+    }
+  ],
+  "SimStartCommand": null,
+  "SimStartArguments": null,
+  "UseExtractorProcess": false,
+  "ExtractorProcessCommand": null,
+  "IconPath": null
+}

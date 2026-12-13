@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "key": "dd012a645bc8f8b57c5727a0368d8ea4880273536a13d0c455f9224e486665a2",
+  "names": ["FORTPOLE"],
+  "family": "facade",
+  "kind": "",
+  "material": "weathered dark timber planks (6.0 by 6.3 m a repeat)",
+  "seed": 2144,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#503d38",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 12, "octaves": 3}},
+    "colours": ["#261d1b", "#362a26"],
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "planks", "mode": "stack", "pattern": {"courses": {"rows": 25, "columns": 2, "joint": 0.00063, "bond": "random", "bevel": 0.00159, "warp": 0.001}}, "colours": ["#362a26", "#4d3b36", "#6f564e"], "height": 0.5, "roughness": 0.8, "regions": ["wall"]},
+    {"name": "grain", "mode": "blend", "pattern": {"streaks": {"scale": [4, 512], "octaves": 4, "contrast": 1.8}}, "mask": {"from": 0.3, "to": 0.5}, "colours": ["#2e2420", "#755a52"], "opacity": 0.55, "height": 0.1, "regions": ["wall"]},
+    {"name": "knots", "mode": "carve", "pattern": {"pebbles": {"grid": 12, "per_cell": 1, "coverage": 0.15, "radius": [0.05, 0.12], "aspect": [0.4, 0.7]}}, "colours": ["#201917"], "opacity": 0.7, "height": 0.15, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [50, 3], "octaves": 4, "contrast": 2.2}}, "colours": ["#362926"], "opacity": 0.25, "roughness": 0.9, "regions": ["wall"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 2, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 2, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#261d1b"], "opacity": 0.175, "regions": ["wall"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#382b28", "#503e38", "#70574f"], "height": 0.0, "shade": 0.3}
+    ]
+  }
+}

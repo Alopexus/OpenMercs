@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "key": "f8933f1f4e1e3d397b02beb71017aac48c0f7381583b26ec2540c0e28ae4d6c1",
+  "names": ["DOOR2"],
+  "family": "facade",
+  "kind": "",
+  "material": "double glass doors in white-painted steel frames, posters behind the glass (10.5 by 6.1 m a repeat)",
+  "seed": 2133,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#575657",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 9, "octaves": 6, "warp": 0.01, "contrast": 1.3}},
+    "colours": ["#040303", "#757579", "#c6c7c9"],
+    "roughness": 0.88
+  },
+  "layers": [
+    {"name": "glass reflection", "mode": "blend", "pattern": {"fbm": {"scale": 4, "octaves": 3, "warp": 0.05}}, "colours": ["#030202", "#060404"], "opacity": 0.45, "regions": ["glass"]},
+    {"name": "glass film", "mode": "blend", "pattern": {"fbm": {"scale": 210, "octaves": 3, "contrast": 1.5}}, "mask": {"pattern": {"fbm": {"scale": 13, "octaves": 3}}, "from": 0.55, "to": 0.75}, "colours": ["#050404"], "opacity": 0.12, "roughness": 0.2, "regions": ["glass"]},
+    {"name": "frame wear", "mode": "blend", "pattern": {"fbm": {"scale": 105, "octaves": 4, "contrast": 1.6}}, "colours": ["#a8a9ab"], "opacity": 0.3, "roughness": 0.6, "regions": ["frame"]}
+  ],
+  "windows": {"format": 2, "regions": ["glass"], "lit": 0.35},
+  "structure": {
+    "upscale": "nearest",
+    "clean": 1,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "glass", "keys": ["#040303"], "paint": "#040303", "height": -0.7, "roughness": 0.06, "metal": 0.0, "shade": 0.35},
+      {"name": "frame", "keys": ["#393433", "#757579", "#c6c7c9"], "paint": "#c6c7c9", "height": -0.3, "roughness": 0.4, "shade": 0.15}
+    ]
+  }
+}

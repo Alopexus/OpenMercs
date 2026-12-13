@@ -1,0 +1,40 @@
+{
+  "about": "terrain-3's ground-sheet recipe (round twenty-four, batch 2 of the rest's census) for the 13 mountains of dou1scn1, rec2scn1 and wou1scn1: TLAMTNQA to TLAMTNWA, each placed once in each of the three scenes at the same height, each scene binding its own image (GRASS00, REC1GRO1, WOU1GRO1), nothing standing on them. Twelve are batch 1's and terrain-1's mountains authored again under new names, their full level's positions the same to the centimetre (`glbpos.py` on the exports): TLAMTNQA to QD are med1.json's TLAMTNIA to ID, RA to RD its AA to AD (the model the same, the placement turned), SA its FA, TA to VA terrain-1's out1.json's BA to DA; TLAMTNWA has no twin. Their floor levels follow the placements here: QA to QD all rest on the foot 0.15 m up their own model that batch 1 found on IA ('floor_levels' [0.15] on all four: without it the check failed QD at this density and QC at a coarser one, their foot carved to 1 cm); RA to RD are placed with the model's zero on the floor (as dom1 places AA to AD), so their floor is the model's y = 0 alone; TA and UA are placed 0.19 and 0.27 m lower than authored (as dom1 places BA and CA), so the floor crosses them there ('floor_levels' [0.19] and [0.27], out1.json's); WA is placed 1 cm up, its apron's low corner 1 cm under the model's zero on the floor ('floor_levels' [-0.01], with terrain-3's 'floor_split_up': a split between the two levels is raised to the upper, out of the check's floor band, where it counted the pieces' edges as floor border up to 27 m from the original's); the rest stand on the floor or over it (L9b's lift). The markers and spawns are the three scenes' (none over a sheet, no structure). mou1.json's fields (L8's depth, L9a's 'structure_clear', L10's 'walkable.smooth_limit' and 'smooth_excess') unchanged but for the seed, the sheets and their floor levels: batch 2 has a frame budget (about 2 ms a frame on the GTX 960 per scene with the level-of-detail sidecars), and L8's refinement measured within it (a trial with its edges 1.5 times as long, half the triangles, saved about 0.6 ms at dou1's start): docs/world-assets/geometric-rollout.md, section Batch 2.",
+  "version": 1,
+  "defaults": {
+    "style": "ground",
+    "seed": "dou1 grass mountains",
+    "refine": {"by_slope": [[10.0, 18.0], [20.0, 12.0], [32.0, 9.0], [90.1, 7.0]], "focus": {"near": 500.0, "over": 700.0, "max_grow": 3.0}},
+    "border_falloff": 30.0,
+    "marker_clear": {"radius": 25.0, "falloff": 25.0},
+    "structure_clear": {"radius": 10.0, "falloff": 20.0, "edge": 4.0},
+    "crest_drop": 8.0,
+    "crest_open": 0.3,
+    "max_gradient": 1.0,
+    "normal_smoothing": 12,
+    "walkable": {"limit": 40.0, "target": 39.5, "contact_limit": 45.0, "contact_target": 44.5, "budget": 0.6, "facing": 0.25, "rounds": 300, "shrink": 0.7, "smooth_limit": 50.0, "smooth_excess": 3.0},
+    "by_slope": {"gullies": [8.0, 30.0], "ledges": [45.0, 58.0], "rock": [45.0, 60.0], "bulk": [5.0, 30.0], "bulk_flat": 0.45},
+    "gullies": {"across": 90.0, "stretch": 4.0, "depth": 12.0, "blend": 30.0, "low": 0.4, "high": 0.8},
+    "strata": {"base": 6.0, "spread": 9.0, "soft_share": 0.45, "depth": 4.5, "edge": 4.0, "dip": [0.004, 0.002]},
+    "rock": {"across": 28.0, "depth": 7.0, "edge": 0.25, "crack_width": 0.2, "block_share": 0.7},
+    "bulk": {"across": 180.0, "stretch": 1.0, "depth": 14.0},
+    "scree": {"across": 30.0, "depth": 1.6, "slope": [12.0, 30.0], "below": 60.0},
+    "rough": {"across": 30.0, "depth": 1.2},
+    "smooth_angle": 40.0
+  },
+  "sheets": [
+    {"poly": "TLAMTNQA", "rank": 279, "floor_levels": [0.15]},
+    {"poly": "TLAMTNQB", "rank": 280, "floor_levels": [0.15]},
+    {"poly": "TLAMTNQC", "rank": 281, "floor_levels": [0.15]},
+    {"poly": "TLAMTNQD", "rank": 282, "floor_levels": [0.15]},
+    {"poly": "TLAMTNRA", "rank": 283},
+    {"poly": "TLAMTNRB", "rank": 284},
+    {"poly": "TLAMTNRC", "rank": 285},
+    {"poly": "TLAMTNRD", "rank": 286},
+    {"poly": "TLAMTNSA", "rank": 287},
+    {"poly": "TLAMTNTA", "rank": 288, "floor_levels": [0.19]},
+    {"poly": "TLAMTNUA", "rank": 289, "floor_levels": [0.27]},
+    {"poly": "TLAMTNVA", "rank": 290},
+    {"poly": "TLAMTNWA", "rank": 291, "floor_levels": [-0.01], "floor_split_up": true}
+  ]
+}

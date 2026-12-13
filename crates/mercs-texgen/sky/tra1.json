@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "tra1",
+  "scenes": [
+    "tra1scn1",
+    "tra2scn1",
+    "tra4scn1"
+  ],
+  "key": "8b6d87db27976460f4ff8134e101f1fb286d83efbefe1bb75682a92eb30668bd",
+  "material": "ring: mountain horizon panorama (east); cloud: scattered blue cloud puffs; sun: white star-flare sun",
+  "seed": 3637
+}

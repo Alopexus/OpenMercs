@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenMercs v1 tint",
+  "type": "object",
+  "properties": {
+    "rgb": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 255
+      },
+      "minItems": 3,
+      "maxItems": 3
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "rgb"
+  ]
+}

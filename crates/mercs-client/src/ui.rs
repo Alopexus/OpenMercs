@@ -1,0 +1,1915 @@
+//! The shell's UI toolkit, hosted through the device seam.
+//!
+//! [ADR 0021](../../../docs/decisions/0021-the-shell-ui-system.md): `egui`
+//! enters this crate and nowhere else, and neither `egui-winit` nor
+//! `egui-wgpu` enters at all. This module is the two things they would have
+//! been: it turns `winit` events into the toolkit's input, and it turns the
+//! toolkit's tessellated meshes into [`mesh2d`] triangles drawn into the
+//! premultiplied overlay layer the HUD draws into, which each device
+//! composites once a frame. That is the campaign plan's Route A: the shell
+//! draws on both backends with no device code of its own, whichever
+//! renderer flies under it.
+//!
+//! **Milestone 0 of the campaign plan is the spike this module exists
+//! for**: [`spike`] is the test screen, and the cost of running the toolkit
+//! and of painting its output is what the milestone measures. Nothing here
+//! is a screen of the game yet.
+//!
+//! Coordinates: the toolkit lays out in points and the layer is in pixels;
+//! [`UiHost::pixels_per_point`] is the scale between them, chosen from the
+//! frame's height so a screen keeps its proportions at 960 by 600 and at
+//! 1440p.
+//!
+//! [`mesh2d`]: mercs_render::mesh2d
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Instant;
+
+use mercs_render::mesh2d::{self, MeshStats, MeshTexture, MeshVertex};
+use mercs_render::overlay::Rect;
+use mercs_render::raster::Framebuffer;
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::keyboard::{Key as WinitKey, NamedKey};
+
+#[path = "ui_touch.rs"]
+pub mod touch;
+
+/// The toolkit's context and the state a platform integration keeps for it:
+/// the textures it has uploaded, the events gathered since the last run,
+/// the modifiers, and where the pointer is.
+pub struct UiHost {
+    context: egui::Context,
+    /// The frame height at which one point is one pixel: 720 for the
+    /// spike, the sheet's 1080 for the shell.
+    reference_height: f32,
+    textures: HashMap<egui::TextureId, Rc<MeshTexture>>,
+    events: Vec<egui::Event>,
+    dropped_files: Vec<egui::DroppedFile>,
+    modifiers: egui::Modifiers,
+    pointer: Option<egui::Pos2>,
+    started: Instant,
+    pixels_per_point: f32,
+    /// Where the focused text field is, in points, when the last run left
+    /// one focused: what the toolkit hands the platform for its input method.
+    text_field: Option<egui::Rect>,
+    /// The right stick's travel since the last run; see [`pad_look`].
+    pad_look: egui::Vec2,
+    /// The key the last pad step pushed, and how many more times it may be
+    /// pushed again to carry the focus past a surface; see
+    /// [`is_pointer_surface`].
+    pad_step: Option<(egui::Key, u8)>,
+    /// **Whether a finger is the pointer** ([`touch::touch_shell`] when the
+    /// host is made): a `WindowEvent::Touch` is fed to the toolkit only then.
+    touch: bool,
+    /// The finger that is the pointer while it is down; see
+    /// [`touch::pointer_events`].
+    finger: Option<u64>,
+    /// **The fit frame** ([`touch::fit_scale`]), in units, when the host
+    /// lays out on it rather than on [`Self::reference_height`].
+    fit: Option<egui::Vec2>,
+    /// The display's pixels per dp (winit's scale factor), for the fit
+    /// rule's floor.
+    density: f32,
+}
+
+/// What one run of the toolkit produced: the meshes to paint, the textures
+/// they reference, and the scale to paint them at. Cheap to clone and to
+/// keep on the client between the run and the frame's tail, which is where
+/// it is painted.
+#[derive(Clone)]
+pub struct UiPaint {
+    primitives: Rc<Vec<egui::ClippedPrimitive>>,
+    textures: HashMap<egui::TextureId, Rc<MeshTexture>>,
+    pixels_per_point: f32,
+    size: (u32, u32),
+}
+
+/// **A fresh name for a screen layer's contents.** Every caller that paints
+/// a new picture into a kept layer mints one of these and hands it to
+/// [`mercs_render::device::Device::screen`] with the layer, so a device that
+/// holds the layer resident knows whether what it holds is still the
+/// picture. Minted here, from one counter, rather than kept per caller: two
+/// different layers must never carry the same number, and the client has
+/// several — the mission's screen, the shell's, and the self-test's.
+pub fn next_revision() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The cost of one run, for the instrument.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UiRun {
+    /// Laying the screen out, in seconds.
+    pub run_seconds: f64,
+    /// Tessellating it into meshes, in seconds.
+    pub tessellate_seconds: f64,
+    /// Meshes and triangles produced.
+    pub meshes: usize,
+    pub triangles: usize,
+    /// Whether the toolkit asked to be run again at once (an animation or
+    /// a held control), rather than only on input.
+    pub repaint_now: bool,
+}
+
+/// Keep the name and the website separate. Only the link opens a browser.
+pub fn about_credits(ui: &mut egui::Ui, label: impl Fn(&str) -> egui::RichText) -> egui::Response {
+    use mercs_shell::about::{CREDITS, WEBSITE};
+    let [director, music, sound] = CREDITS;
+    let credit = |ui: &mut egui::Ui, line: &str, index: i32| {
+        let Some((before, after)) = line.split_once("Alopex") else {
+            ui.label(label(line));
+            return;
+        };
+        ui.label(label(before));
+        let name = ui.add(egui::Label::new(label("Alopex")).selectable(false));
+        let mut rect = name.rect;
+        if touch::kit::fitted(ui.ctx()) {
+            rect = egui::Rect::from_center_size(
+                rect.center(),
+                egui::vec2(rect.width(), touch::TARGET),
+            );
+        }
+        let id = egui::Id::new(("about-alopex", index));
+        ui.interact(rect, id, egui::Sense::click());
+        ui.label(label(after));
+    };
+    let link = ui
+        .horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            credit(ui, director.strip_suffix(WEBSITE).unwrap(), 0);
+            let text = label(WEBSITE)
+                .color(ui.visuals().hyperlink_color)
+                .underline();
+            let response = if touch::kit::fitted(ui.ctx()) {
+                ui.add(
+                    egui::Button::new(text)
+                        .frame(false)
+                        .min_size(egui::vec2(0., touch::TARGET)),
+                )
+            } else {
+                ui.add(egui::Link::new(text))
+            };
+            let response = follow_focus(response);
+            if response.clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(WEBSITE));
+            }
+            response
+        })
+        .inner;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        credit(ui, music, 1);
+    });
+    ui.label(label(sound));
+    link
+}
+
+#[cfg(not(target_os = "android"))]
+fn open_credits_site() {
+    #[cfg(target_os = "windows")]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let opener = "xdg-open";
+    // Reap the opener without holding up the frame or passing text to a shell.
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new(opener)
+            .arg(mercs_shell::about::WEBSITE)
+            .status();
+    });
+}
+
+#[cfg(target_os = "android")]
+fn open_credits_site() {
+    crate::android::open_credits_site();
+}
+
+impl UiHost {
+    #[must_use]
+    pub fn new() -> Self {
+        let context = egui::Context::default();
+        install_theme(&context);
+        let mut host = Self {
+            context,
+            reference_height: 720.0,
+            textures: HashMap::new(),
+            events: Vec::new(),
+            dropped_files: Vec::new(),
+            modifiers: egui::Modifiers::default(),
+            pointer: None,
+            started: Instant::now(),
+            pixels_per_point: 1.0,
+            text_field: None,
+            pad_look: egui::Vec2::ZERO,
+            pad_step: None,
+            touch: false,
+            finger: None,
+            fit: None,
+            density: 1.0,
+        };
+        if touch::touch_shell() {
+            host.set_touch(true);
+        }
+        host
+    }
+
+    /// **Take a finger as the pointer, or not** (made from
+    /// [`touch::touch_shell`]; a test's lever). On, the click slop is the
+    /// touch scale's ([`touch::CLICK_SLOP`], [`touch::CLICK_SECONDS`]); off,
+    /// egui's own.
+    pub fn set_touch(&mut self, on: bool) {
+        self.touch = on;
+        self.finger = None;
+        let defaults = egui::InputOptions::default();
+        self.context.options_mut(|o| {
+            o.input_options.max_click_dist = if on {
+                touch::CLICK_SLOP
+            } else {
+                defaults.max_click_dist
+            };
+            o.input_options.max_click_duration = if on {
+                touch::CLICK_SECONDS
+            } else {
+                defaults.max_click_duration
+            };
+        });
+    }
+
+    /// The toolkit's context, for a test to read what a pass left
+    /// (responses, the focus), and for the pad's B to close a touch page's
+    /// own ask (`screens::touch_ask_back`).
+    #[must_use]
+    pub fn context(&self) -> &egui::Context {
+        &self.context
+    }
+
+    /// Input for the next run, as the window would have handed it, for a
+    /// test.
+    #[cfg(test)]
+    pub fn push_events(&mut self, events: Vec<egui::Event>) {
+        self.events.extend(events);
+    }
+
+    /// **Lay out on the touch frame while the host takes touch**: the
+    /// kit's 960 x 440 fitted to the display ([`touch::fit_scale`]) in place
+    /// of the reference height. Nothing while touch is off.
+    pub fn fit_touch_frame(&mut self) {
+        if self.touch {
+            self.fit = Some(touch::FRAME);
+        }
+    }
+
+    /// [`Self::fit_touch_frame`], for a host made in a struct's literal.
+    #[must_use]
+    pub fn with_touch_frame(mut self) -> Self {
+        self.fit_touch_frame();
+        self
+    }
+
+    /// The display's pixels per dp, winit's scale factor, for the fit
+    /// rule's 44 dp floor. A window's `ScaleFactorChanged` sets it too.
+    pub fn set_display_density(&mut self, density: f64) {
+        if density.is_finite() && density > 0.0 {
+            self.density = density as f32;
+        }
+    }
+
+    /// Add the right stick's travel: its deflection, right and up positive,
+    /// times the seconds it was held.
+    pub fn add_pad_look(&mut self, travel: egui::Vec2) {
+        self.pad_look += travel;
+    }
+
+    /// **Where the focus rests**, for `MERCS_PAD_FOCUS_LOG`: the widget's
+    /// id, its rectangle in points, what it senses, and whether it is a
+    /// surface a pad step carries on past.
+    #[must_use]
+    pub fn focus_report(&self) -> Option<String> {
+        let id = self.context.memory(egui::Memory::focused)?;
+        let Some(response) = self.context.read_response(id) else {
+            return Some(format!("{id:?} (no response this pass)"));
+        };
+        Some(format!(
+            "{id:?} at {:?} click {} drag {} surface {}",
+            response.rect,
+            response.sense.senses_click(),
+            response.sense.senses_drag(),
+            is_pointer_surface(&response)
+        ))
+    }
+
+    /// The text field the last run left focused, in points: while there is
+    /// one the pad types rather than moves (see [`crate::osk`]).
+    #[must_use]
+    pub fn text_field(&self) -> Option<egui::Rect> {
+        self.text_field
+    }
+
+    /// Whether this host lays out on the touch frame (`fit_touch_frame`).
+    #[must_use]
+    pub fn fits_touch(&self) -> bool {
+        self.fit.is_some()
+    }
+
+    /// Whether the touch keyboard is open on a field ([`crate::osk`]):
+    /// the pad then types, as it does in a focused field.
+    #[must_use]
+    pub fn keyboard_open(&self) -> bool {
+        crate::osk::is_open(&self.context)
+    }
+
+    /// Text for the focused field, as a keyboard's would arrive.
+    pub fn push_text(&mut self, text: &str) {
+        self.events.push(egui::Event::Text(text.to_owned()));
+    }
+
+    /// **An event as a platform would hand it**: the server window's
+    /// remote input (`server_window::Remote`), a test's lever.
+    pub fn push_event(&mut self, event: egui::Event) {
+        self.events.push(event);
+    }
+
+    /// The pixels a point covered at the last run.
+    #[must_use]
+    pub fn scale(&self) -> f32 {
+        self.pixels_per_point
+    }
+
+    /// A key pressed and let go.
+    pub fn push_key(&mut self, key: egui::Key) {
+        for pressed in [true, false] {
+            self.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            });
+        }
+    }
+
+    /// **A key from the window**, as the toolkit's event. **A first arrow
+    /// focuses the first control**, as a pad's first step does
+    /// ([`Self::push_pad_step`]): with nothing focused egui ignores an arrow,
+    /// and the title's column waited for Tab (the owner, 2026-11-27: "a
+    /// first arrow on the title should focus the column the way a pad's
+    /// first step currently does").
+    fn push_window_key(&mut self, key: egui::Key, pressed: bool, repeat: bool) {
+        if pressed && is_arrow(key) && self.context.memory(egui::Memory::focused).is_none() {
+            self.push_key(egui::Key::Tab);
+            return;
+        }
+        self.events.push(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat,
+            modifiers: self.modifiers,
+        });
+    }
+
+    /// **A pad's menu step** (ADR 0034). With nothing focused yet, the first
+    /// direction is a `Tab`, which focuses the first control. After that a
+    /// direction moves the focus by [`Self::pad_target`], the pad's own
+    /// choice of the next control, and not by egui's arrow keys: egui's
+    /// choice weighs a control half the screen up and across as nearer than
+    /// one straight along, so on the briefing a step right from STAND DOWN
+    /// went to the video's PAUSE and nothing led on to LAUNCH (the owner,
+    /// twice, 2026-09-25). A control that drags (a slider) keeps left and
+    /// right for its own value, as egui's arrows. Accept is `Enter`, which
+    /// presses the focused control.
+    pub fn push_pad_step(&mut self, step: crate::pad_bindings::MenuNav) {
+        use crate::pad_bindings::MenuNav;
+        let focused = self.context.memory(egui::Memory::focused);
+        let drags = focused
+            .and_then(|id| self.context.read_response(id))
+            .is_some_and(|r| r.sense.senses_drag());
+        let direction = match step {
+            MenuNav::Up => Some(egui::Vec2::UP),
+            MenuNav::Down => Some(egui::Vec2::DOWN),
+            MenuNav::Left => Some(egui::Vec2::LEFT),
+            MenuNav::Right => Some(egui::Vec2::RIGHT),
+            _ => None,
+        };
+        if let (Some(id), Some(direction)) = (focused, direction)
+            && !(drags && direction.y == 0.0)
+        {
+            // **Down from a tab of the touch strip** goes to the page's
+            // first control (touch-kit-a.md, the one focus override).
+            let page = (direction == egui::Vec2::DOWN)
+                .then(|| touch::kit::down_band(&self.context, id))
+                .flatten()
+                .and_then(|band| self.first_in_band(band));
+            if let Some(next) = page.or_else(|| self.pad_target(id, direction)) {
+                self.context.memory_mut(|m| m.request_focus(next));
+            }
+            self.pad_step = None;
+            return;
+        }
+        // **A touch page's start** (touch-kit-a.md, *Start*): the first
+        // step with nothing focused lands on the control the page names, not
+        // on the first widget Tab finds. Only a touch page names one.
+        if focused.is_none()
+            && direction.is_some()
+            && let Some(start) = touch::kit::page_start_of(&self.context)
+        {
+            self.context.memory_mut(|m| m.request_focus(start));
+            self.pad_step = None;
+            return;
+        }
+        let key = match step {
+            MenuNav::Up | MenuNav::Down | MenuNav::Left | MenuNav::Right if focused.is_none() => {
+                egui::Key::Tab
+            }
+            MenuNav::Up => egui::Key::ArrowUp,
+            MenuNav::Down => egui::Key::ArrowDown,
+            MenuNav::Left => egui::Key::ArrowLeft,
+            MenuNav::Right => egui::Key::ArrowRight,
+            MenuNav::Accept => egui::Key::Enter,
+            MenuNav::Back | MenuNav::Menu => egui::Key::Escape,
+        };
+        self.push_key(key);
+        self.pad_step = matches!(
+            key,
+            egui::Key::Tab
+                | egui::Key::ArrowUp
+                | egui::Key::ArrowDown
+                | egui::Key::ArrowLeft
+                | egui::Key::ArrowRight
+        )
+        .then_some((key, SURFACE_SKIPS));
+    }
+
+    /// **The first control in a band** of the screen (`top` to `bottom`):
+    /// among the last pass's controls the pad can stop on (as
+    /// [`Self::pad_target`] takes them) whose top lies in it, the top-most,
+    /// and of those level with it (within 8) the left-most.
+    fn first_in_band(&self, (top, bottom): (f32, f32)) -> Option<egui::Id> {
+        let screen = self.context.screen_rect();
+        self.context.viewport(|viewport| {
+            let mut best: Option<(egui::Rect, egui::Id)> = None;
+            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                for widget in widgets {
+                    let rect = widget.interact_rect;
+                    if !widget.enabled
+                        || !widget.sense.is_focusable()
+                        || !rect.is_positive()
+                        || !screen.intersects(rect)
+                        || surface(widget.sense, rect)
+                        || rect.top() < top
+                        || rect.top() >= bottom
+                    {
+                        continue;
+                    }
+                    let better = best.is_none_or(|(held, _)| {
+                        rect.top() < held.top() - 8.0
+                            || (rect.top() <= held.top() + 8.0 && rect.left() < held.left())
+                    });
+                    if better {
+                        best = Some((rect, widget.id));
+                    }
+                }
+            }
+            best.map(|(_, id)| id)
+        })
+    }
+
+    /// **The control a pad step in `direction` goes to** from `from`, among
+    /// the last pass's controls that take the focus, are enabled, are on
+    /// screen and are not surfaces ([`is_pointer_surface`]). **A step keeps
+    /// to its row**, or to its column going up or down: the nearest control
+    /// that shares it wins, however far along. With none on it, the one whose
+    /// gap along the step plus three times its drift across it is least.
+    /// `None` when nothing lies that way.
+    fn pad_target(&self, from: egui::Id, direction: egui::Vec2) -> Option<egui::Id> {
+        let here = self.context.read_response(from)?.interact_rect;
+        let screen = self.context.screen_rect();
+        self.context.viewport(|viewport| {
+            let mut best: Option<((bool, f32), egui::Id)> = None;
+            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                for widget in widgets {
+                    let rect = widget.interact_rect;
+                    if widget.id == from
+                        || !widget.enabled
+                        || !widget.sense.is_focusable()
+                        || !rect.is_positive()
+                        || !screen.intersects(rect)
+                        || surface(widget.sense, rect)
+                    {
+                        continue;
+                    }
+                    let Some(score) = step_score(here, rect, direction) else {
+                        continue;
+                    };
+                    let key = (u8::from(score.0), score.1);
+                    if best.is_none_or(|(least, _)| key < (u8::from(least.0), least.1)) {
+                        best = Some((score, widget.id));
+                    }
+                }
+            }
+            best.map(|(_, id)| id)
+        })
+    }
+
+    /// Whether input has arrived since the last run, which is one of the
+    /// two reasons to run the toolkit again; the other is its own request.
+    #[must_use]
+    pub fn has_input(&self) -> bool {
+        !self.events.is_empty() || !self.dropped_files.is_empty()
+    }
+
+    /// The scale a frame of this height lays out at: one point per pixel
+    /// at 720 lines and below, and the height's ratio to 720 above it, so
+    /// the same screen fills the same share of a 1440p frame.
+    #[must_use]
+    pub fn pixels_per_point(height: u32) -> f32 {
+        (height as f32 / 720.0).max(1.0)
+    }
+
+    /// Lay out against another reference height: the token sheet's 1080
+    /// lines, so its pixel values are points and a 720p frame is the
+    /// sheet's `0.667`, below one.
+    pub fn set_reference_height(&mut self, height: f32) {
+        self.reference_height = height;
+    }
+
+    /// Feed a window event to the toolkit. Returns whether the toolkit
+    /// wants the pointer, which is when a caller should not also read the
+    /// event as game input.
+    pub fn window_event(&mut self, event: &WindowEvent) -> bool {
+        match event {
+            WindowEvent::DroppedFile(path) => {
+                self.dropped_files.push(egui::DroppedFile {
+                    path: Some(path.clone()),
+                    ..Default::default()
+                });
+                true
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let pos = egui::pos2(
+                    position.x as f32 / self.pixels_per_point,
+                    position.y as f32 / self.pixels_per_point,
+                );
+                self.pointer = Some(pos);
+                self.events.push(egui::Event::PointerMoved(pos));
+                true
+            }
+            // **A finger** (touch-0): the pointer's events, while the host
+            // takes touch. Off, as before, nothing: Windows also hands a
+            // touch screen's finger over as the mouse.
+            WindowEvent::Touch(finger) => {
+                if !self.touch {
+                    return false;
+                }
+                let pos = egui::pos2(
+                    finger.location.x as f32 / self.pixels_per_point,
+                    finger.location.y as f32 / self.pixels_per_point,
+                );
+                let events = touch::pointer_events(&mut self.finger, finger, pos, self.modifiers);
+                if let Some(egui::Event::PointerMoved(_)) = events.first() {
+                    self.pointer = Some(pos);
+                } else if matches!(events.last(), Some(egui::Event::PointerGone)) {
+                    self.pointer = None;
+                }
+                self.events.extend(events);
+                true
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.set_display_density(*scale_factor);
+                false
+            }
+            WindowEvent::CursorLeft { .. } => {
+                self.pointer = None;
+                self.events.push(egui::Event::PointerGone);
+                false
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let Some(pos) = self.pointer else {
+                    return false;
+                };
+                let button = match button {
+                    MouseButton::Left => egui::PointerButton::Primary,
+                    MouseButton::Right => egui::PointerButton::Secondary,
+                    MouseButton::Middle => egui::PointerButton::Middle,
+                    MouseButton::Back => egui::PointerButton::Extra1,
+                    MouseButton::Forward => egui::PointerButton::Extra2,
+                    MouseButton::Other(_) => return false,
+                };
+                self.events.push(egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: *state == ElementState::Pressed,
+                    modifiers: self.modifiers,
+                });
+                true
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (unit, delta) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        (egui::MouseWheelUnit::Line, egui::vec2(*x, *y))
+                    }
+                    MouseScrollDelta::PixelDelta(position) => (
+                        egui::MouseWheelUnit::Point,
+                        egui::vec2(
+                            position.x as f32 / self.pixels_per_point,
+                            position.y as f32 / self.pixels_per_point,
+                        ),
+                    ),
+                };
+                self.events.push(egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers: self.modifiers,
+                });
+                true
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                let state = modifiers.state();
+                self.modifiers = egui::Modifiers {
+                    alt: state.alt_key(),
+                    ctrl: state.control_key(),
+                    shift: state.shift_key(),
+                    mac_cmd: false,
+                    command: state.control_key(),
+                };
+                false
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let pressed = event.state == ElementState::Pressed;
+                if let Some(key) = key_of(&event.logical_key) {
+                    self.push_window_key(key, pressed, event.repeat);
+                }
+                // **The clipboard** (`clipboard`; the owner, checklist 17:
+                // "Pasting into the field doesn't work"): a field takes a
+                // paste and gives a copy as the toolkit's events, and the
+                // system's clipboard is the host's to read and write. Only
+                // while a field has the focus, so no other key reads it.
+                if pressed && self.text_field.is_some() {
+                    match clipboard_key(&event.logical_key, self.modifiers) {
+                        Some(ClipboardKey::Paste) => {
+                            if let Some(text) = crate::clipboard::text() {
+                                self.events.push(egui::Event::Paste(text));
+                            }
+                        }
+                        Some(ClipboardKey::Copy) => self.events.push(egui::Event::Copy),
+                        Some(ClipboardKey::Cut) => self.events.push(egui::Event::Cut),
+                        None => {}
+                    }
+                }
+                // A key pressed with Ctrl is a command, not typing: Windows
+                // hands Ctrl+V's "v" over as text as well, which a paste
+                // left at the field's end. AltGr arrives as Ctrl and Alt
+                // together and types.
+                let typing = !self.modifiers.ctrl || self.modifiers.alt;
+                if pressed
+                    && typing
+                    && let Some(text) = &event.text
+                    && text.chars().all(|c| !c.is_control())
+                {
+                    self.events.push(egui::Event::Text(text.to_string()));
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Run the toolkit over a screen at this frame size, apply its texture
+    /// changes, and tessellate what it drew.
+    pub fn run(
+        &mut self,
+        size: (u32, u32),
+        screen: impl FnMut(&egui::Context),
+    ) -> (UiPaint, UiRun) {
+        self.pixels_per_point = if let Some(frame) = self.fit {
+            touch::fit_scale(size, frame, self.density)
+        } else if self.reference_height == 720.0 {
+            Self::pixels_per_point(size.1)
+        } else {
+            size.1 as f32 / self.reference_height
+        };
+        // A page asks this to pick its touch layout (`touch::kit::fitted`).
+        let fitted = self.fit.is_some();
+        self.context
+            .data_mut(|d| d.insert_temp(egui::Id::new(touch::kit::FITTED), fitted));
+        let mut events = std::mem::take(&mut self.events);
+        // A tap whose press and release came in one batch: the release
+        // and what follows wait one run, so the press is seen first.
+        let held = if self.touch {
+            touch::held_from(&events).map(|at| events.split_off(at))
+        } else {
+            None
+        };
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(
+                    size.0 as f32 / self.pixels_per_point,
+                    size.1 as f32 / self.pixels_per_point,
+                ),
+            )),
+            time: Some(self.started.elapsed().as_secs_f64()),
+            modifiers: self.modifiers,
+            events,
+            dropped_files: std::mem::take(&mut self.dropped_files),
+            ..egui::RawInput::default()
+        };
+        if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
+            viewport.native_pixels_per_point = Some(self.pixels_per_point);
+        }
+        let look = std::mem::take(&mut self.pad_look);
+        self.context
+            .data_mut(|data| data.insert_temp(egui::Id::new(PAD_LOOK), look));
+        let running = Instant::now();
+        let output = self.context.run(input, screen);
+        let run_seconds = running.elapsed().as_secs_f64();
+        if let Some(mut held) = held {
+            held.append(&mut self.events);
+            self.events = held;
+        }
+        // A pad step that came to rest on a surface goes on the same way.
+        if let Some((key, left)) = self.pad_step.take() {
+            let resting = self
+                .context
+                .memory(egui::Memory::focused)
+                .and_then(|id| self.context.read_response(id));
+            if left > 0 && resting.is_some_and(|r| is_pointer_surface(&r)) {
+                self.push_key(key);
+                self.pad_step = Some((key, left - 1));
+            }
+        }
+        self.text_field = output.platform_output.ime.map(|ime| ime.rect);
+        // Only the built-in credit can leave the application. Ignore other URLs.
+        if !cfg!(test) && output.platform_output.commands.iter().any(|command|
+            matches!(command, egui::OutputCommand::OpenUrl(url) if url.url == mercs_shell::about::WEBSITE)
+        ) {
+            open_credits_site();
+        }
+        // What a field copied or cut, onto the system's clipboard.
+        for command in &output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command
+                && !text.is_empty()
+            {
+                crate::clipboard::set_text(text);
+            }
+        }
+
+        for (id, delta) in &output.textures_delta.set {
+            self.apply_texture(*id, delta);
+        }
+        let tessellating = Instant::now();
+        let primitives = self
+            .context
+            .tessellate(output.shapes, output.pixels_per_point);
+        let tessellate_seconds = tessellating.elapsed().as_secs_f64();
+        let mut report = UiRun {
+            run_seconds,
+            tessellate_seconds,
+            ..UiRun::default()
+        };
+        for primitive in &primitives {
+            if let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive {
+                report.meshes += 1;
+                report.triangles += mesh.indices.len() / 3;
+            }
+        }
+        report.repaint_now = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
+        let paint = UiPaint {
+            primitives: Rc::new(primitives),
+            textures: self.textures.clone(),
+            pixels_per_point: output.pixels_per_point,
+            size,
+        };
+        for id in &output.textures_delta.free {
+            self.textures.remove(id);
+        }
+        (paint, report)
+    }
+
+    /// A whole image, or a patch of one already held, as the toolkit's
+    /// premultiplied colour, into this host's texture table.
+    fn apply_texture(&mut self, id: egui::TextureId, delta: &egui::epaint::ImageDelta) {
+        let egui::epaint::ImageData::Color(image) = &delta.image;
+        let texels: Vec<[u8; 4]> = image.pixels.iter().map(|c| c.to_array()).collect();
+        let (width, height) = (image.size[0] as u32, image.size[1] as u32);
+        match delta.pos {
+            None => {
+                self.textures.insert(
+                    id,
+                    Rc::new(MeshTexture {
+                        width,
+                        height,
+                        texels,
+                    }),
+                );
+            }
+            Some([x, y]) => {
+                let Some(existing) = self.textures.get_mut(&id) else {
+                    return;
+                };
+                Rc::make_mut(existing).write(x as u32, y as u32, width, height, &texels);
+            }
+        }
+    }
+}
+
+impl Default for UiHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UiPaint {
+    /// Preserve the previous layer and replay only the area changed by meshes
+    /// or texture uploads. Every intersecting primitive is replayed in order,
+    /// including unchanged translucent panels above and below the changed one.
+    /// A different layout topology or frame size takes the full paint path.
+    /// `previous` must describe the pixels currently held in `target`.
+    pub fn paint_changed(&self, previous: Option<&Self>, target: &mut Framebuffer) -> bool {
+        let Some(previous) = previous.filter(|p| {
+            p.size == self.size
+                && p.pixels_per_point == self.pixels_per_point
+                && p.primitives.len() == self.primitives.len()
+        }) else {
+            target.clear_transparent();
+            self.paint(target);
+            return true;
+        };
+        let mut dirty = egui::Rect::NOTHING;
+        for (old, new) in previous.primitives.iter().zip(self.primitives.iter()) {
+            let (egui::epaint::Primitive::Mesh(a), egui::epaint::Primitive::Mesh(b)) =
+                (&old.primitive, &new.primitive)
+            else {
+                target.clear_transparent();
+                self.paint(target);
+                return true;
+            };
+            let texture_unchanged = match (
+                previous.textures.get(&a.texture_id),
+                self.textures.get(&b.texture_id),
+            ) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if old.clip_rect == new.clip_rect && a == b && texture_unchanged {
+                continue;
+            }
+            for (primitive, mesh) in [(old, a), (new, b)] {
+                let bounds = egui::Rect::from_points(
+                    &mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>(),
+                );
+                dirty = dirty.union(bounds.intersect(primitive.clip_rect));
+            }
+        }
+        if !dirty.is_positive() {
+            return false;
+        }
+        // Include fractional edge coverage and clip to the actual framebuffer.
+        let scale = self.pixels_per_point;
+        let left = ((dirty.min.x * scale).floor() as i32 - 1).clamp(0, target.width as i32);
+        let top = ((dirty.min.y * scale).floor() as i32 - 1).clamp(0, target.height as i32);
+        let right = ((dirty.max.x * scale).ceil() as i32 + 1).clamp(left, target.width as i32);
+        let bottom = ((dirty.max.y * scale).ceil() as i32 + 1).clamp(top, target.height as i32);
+        if left == right || top == bottom {
+            return false;
+        }
+        for row in target
+            .colour
+            .chunks_exact_mut(target.width as usize)
+            .take(bottom as usize)
+            .skip(top as usize)
+        {
+            row[left as usize..right as usize].fill([0; 4]);
+        }
+        self.paint_region(
+            target,
+            Some(Rect::new(left, top, right - left, bottom - top)),
+        );
+        true
+    }
+
+    /// Draw the meshes into a layer, each clipped to its own rectangle,
+    /// through [`mesh2d::draw_triangles`]. The layer is in pixels; the
+    /// meshes are in points and scale up here.
+    pub fn paint(&self, target: &mut Framebuffer) -> MeshStats {
+        self.paint_region(target, None)
+    }
+
+    fn paint_region(&self, target: &mut Framebuffer, region: Option<Rect>) -> MeshStats {
+        let scale = self.pixels_per_point;
+        let mut stats = MeshStats::default();
+        let mut vertices = Vec::new();
+        for primitive in self.primitives.iter() {
+            let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive else {
+                continue;
+            };
+            let clip = primitive.clip_rect;
+            let mut clip = Rect::new(
+                (clip.min.x * scale).floor() as i32,
+                (clip.min.y * scale).floor() as i32,
+                ((clip.max.x - clip.min.x) * scale).ceil() as i32,
+                ((clip.max.y - clip.min.y) * scale).ceil() as i32,
+            );
+            if let Some(region) = region {
+                let left = clip.x.max(region.x);
+                let top = clip.y.max(region.y);
+                let right = (clip.x + clip.width).min(region.x + region.width);
+                let bottom = (clip.y + clip.height).min(region.y + region.height);
+                if left >= right || top >= bottom {
+                    continue;
+                }
+                clip = Rect::new(left, top, right - left, bottom - top);
+            }
+            vertices.clear();
+            vertices.extend(mesh.vertices.iter().map(|v| MeshVertex {
+                x: v.pos.x * scale,
+                y: v.pos.y * scale,
+                u: v.uv.x,
+                v: v.uv.y,
+                colour: v.color.to_array(),
+            }));
+            let texture = self.textures.get(&mesh.texture_id).map(Rc::as_ref);
+            let drawn = mesh2d::draw_triangles(target, clip, texture, &vertices, &mesh.indices);
+            stats.triangles += drawn.triangles;
+            stats.tested += drawn.tested;
+            stats.written += drawn.written;
+        }
+        stats
+    }
+
+    /// Triangles across every mesh.
+    #[cfg(test)]
+    pub fn triangles(&self) -> usize {
+        self.primitives
+            .iter()
+            .filter_map(|p| match &p.primitive {
+                egui::epaint::Primitive::Mesh(mesh) => Some(mesh.indices.len() / 3),
+                egui::epaint::Primitive::Callback(_) => None,
+            })
+            .sum()
+    }
+}
+
+/// The three faces, embedded under their licences beside them in `fonts/`
+/// ([ADR 0021](../../../docs/decisions/0021-the-shell-ui-system.md)): the
+/// toolkit's bundled fonts are off, and these are every family a screen
+/// names. Weights are families of their own, since the toolkit picks a
+/// face by family and not by weight.
+fn font_definitions() -> egui::FontDefinitions {
+    use egui::{FontData, FontFamily};
+    let mut fonts = egui::FontDefinitions::empty();
+    let faces: [(&str, &[u8]); 6] = [
+        (
+            "condensed-600",
+            include_bytes!("../fonts/BarlowCondensed-SemiBold.ttf"),
+        ),
+        (
+            "condensed-700",
+            include_bytes!("../fonts/BarlowCondensed-Bold.ttf"),
+        ),
+        ("body-400", include_bytes!("../fonts/Barlow-Regular.ttf")),
+        ("body-500", include_bytes!("../fonts/Barlow-Medium.ttf")),
+        (
+            "mono-400",
+            include_bytes!("../fonts/IBMPlexMono-Regular.ttf"),
+        ),
+        (
+            "mono-500",
+            include_bytes!("../fonts/IBMPlexMono-Medium.ttf"),
+        ),
+    ];
+    for (name, bytes) in faces {
+        fonts.font_data.insert(
+            name.to_owned(),
+            std::sync::Arc::new(FontData::from_static(bytes)),
+        );
+        fonts
+            .families
+            .insert(FontFamily::Name(name.into()), vec![name.to_owned()]);
+    }
+    fonts
+        .families
+        .insert(FontFamily::Proportional, vec!["body-400".to_owned()]);
+    fonts
+        .families
+        .insert(FontFamily::Monospace, vec!["mono-400".to_owned()]);
+    fonts
+}
+
+/// The family for a row of the sheet's type ramp.
+#[must_use]
+pub fn font_id(style: &mercs_shell::theme::TypeStyle) -> egui::FontId {
+    use mercs_shell::theme::Face;
+    let family = match (style.face, style.weight) {
+        (Face::Condensed, w) if w >= 700 => "condensed-700",
+        (Face::Condensed, _) => "condensed-600",
+        (Face::Body, w) if w >= 500 => "body-500",
+        (Face::Body, _) => "body-400",
+        (Face::Mono, w) if w >= 500 => "mono-500",
+        (Face::Mono, _) => "mono-400",
+    };
+    egui::FontId::new(style.size, egui::FontFamily::Name(family.into()))
+}
+
+/// The token sheet as the toolkit's look: the fonts, the glass, the amber
+/// selection, square corners, and the ramp's body and button rows as the
+/// standard text styles. Nothing is left at the toolkit's default.
+const PAD_LOOK: &str = "pad-look";
+
+/// **The right stick in the shell** (ADR 0034): its travel since the last
+/// run, right and up positive, in stick-seconds. A screen's preview turns by
+/// the left and right of it and its reading pane scrolls by the up and down
+/// ([`pad_scroll`]); focus, which the D-pad and left stick move, reaches
+/// neither.
+#[must_use]
+pub fn pad_look(context: &egui::Context) -> egui::Vec2 {
+    context
+        .data(|data| data.get_temp(egui::Id::new(PAD_LOOK)))
+        .unwrap_or_default()
+}
+
+/// **A surface for the pointer alone**: it takes clicks and drags but is no
+/// stop for the focus. The toolkit's own senses are all focusable, so a
+/// fixed region's background or a preview the mouse turns was a stop the
+/// ring drew around and A did nothing on; the pad reaches each of those by
+/// its own path (the right stick, a section list) instead.
+pub const POINTER_ONLY: egui::Sense = egui::Sense::CLICK.union(egui::Sense::DRAG);
+
+/// **A pad step never rests on a surface.** egui makes its own scroll areas
+/// focusable: the drag-to-scroll area (`Sense::drag`) and the scroll bar
+/// (`Sense::click_and_drag`, two points wide at rest). Neither draws as a
+/// control, so a step that lands on one looks like the focus vanished. On
+/// the briefing it was worse: LAUNCH could be reached only by a step
+/// right from STAND DOWN, and that step landed on the orders' scroll bar
+/// (the owner, 2026-09-25: "the player can't reach the deploy button").
+/// The pad reaches the reading panes by the right stick instead
+/// ([`pad_scroll`]), as it does every surface [`POINTER_ONLY`] marks.
+///
+/// A surface is anything that drags without clicking, or is thinner than
+/// [`THINNEST_STOP`] across.
+#[must_use]
+pub fn is_pointer_surface(response: &egui::Response) -> bool {
+    surface(response.sense, response.rect)
+}
+
+fn surface(sense: egui::Sense, rect: egui::Rect) -> bool {
+    let drag_only = sense.senses_drag() && !sense.senses_click();
+    drag_only || rect.width().min(rect.height()) < THINNEST_STOP
+}
+
+/// How far `to` lies from `from` for a pad step in `direction`, one of the
+/// four unit steps: whether it is off the step's row (`false` sorts first,
+/// so a control on the row wins), then the gap between their edges along the
+/// step plus three times the gap between them across it. `None` when `to`
+/// is not that way at all, its centre not past `from`'s.
+fn step_score(from: egui::Rect, to: egui::Rect, direction: egui::Vec2) -> Option<(bool, f32)> {
+    if (to.center() - from.center()).dot(direction) <= 1.0 {
+        return None;
+    }
+    let gap = |a: egui::Rangef, b: egui::Rangef| (b.min - a.max).max(a.min - b.max).max(0.0);
+    let (along, across) = if direction.x == 0.0 {
+        (
+            gap(from.y_range(), to.y_range()),
+            gap(from.x_range(), to.x_range()),
+        )
+    } else {
+        (
+            gap(from.x_range(), to.x_range()),
+            gap(from.y_range(), to.y_range()),
+        )
+    };
+    Some((across > 0.0, along + 3.0 * across))
+}
+
+/// Thinner than any control this shell draws, in points: the scroll bar is
+/// two, the smallest checkbox is eighteen.
+const THINNEST_STOP: f32 = 8.0;
+/// How many surfaces one pad step may pass over before it rests anyway.
+const SURFACE_SKIPS: u8 = 4;
+
+/// A preview's turn, in radians, for a stick held fully over for a second.
+pub const PAD_TURN_PER_SECOND: f32 = 2.5;
+/// A reading pane's scroll, in points, for the same.
+const PAD_SCROLL_PER_SECOND: f32 = 900.0;
+
+/// Scroll the pane this is called inside by the right stick's up and down:
+/// up shows what is above.
+pub fn pad_scroll(ui: &egui::Ui) {
+    let travel = pad_look(ui.ctx()).y;
+    if travel != 0.0 {
+        ui.scroll_with_delta_animation(
+            egui::vec2(0.0, travel * PAD_SCROLL_PER_SECOND),
+            egui::style::ScrollAnimation::none(),
+        );
+    }
+}
+
+/// **What a hover would say, said to the focus** (ADR 0034): a stop over
+/// `response`'s rect that the pad's focus lands on, and while it is there,
+/// `text` as the tooltip a pointer would have raised. For a greyed control,
+/// which the toolkit keeps out of the focus, and a readout that is no control
+/// at all. The mouse's own hover is left as it was.
+pub fn explain_on_focus(ui: &mut egui::Ui, response: &egui::Response, text: &str) {
+    let stop = follow_focus(ui.interact(
+        response.rect,
+        response.id.with("explained"),
+        egui::Sense::focusable_noninteractive(),
+    ));
+    if stop.has_focus() {
+        stop.show_tooltip_text(text);
+    }
+}
+
+/// Whether a truncated label cut its text: laid out whole, it is wider than
+/// the label was given.
+#[must_use]
+pub fn was_cut(ui: &egui::Ui, response: &egui::Response, text: &str, font: egui::FontId) -> bool {
+    let width = ui.fonts(|fonts| {
+        fonts
+            .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE)
+            .size()
+            .x
+    });
+    width > response.rect.width() + 0.5
+}
+
+/// **A control scrolled into view as it takes the focus**, so a pad moving
+/// down a list follows the focus past the fold: the toolkit moves the focus
+/// to a row its scroll area has clipped away, and scrolls only for a pointer.
+/// The row asks its own scroll area, the only one that will listen.
+pub fn follow_focus(response: egui::Response) -> egui::Response {
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response
+}
+
+/// **The focused control, ringed in amber**, for a player moving the focus
+/// with a pad (ADR 0034). The shell's buttons name their own fill and stroke,
+/// which the toolkit then keeps in every state, so a focused button looks
+/// exactly like any other; this draws over everything instead, on the part
+/// of the control its clip leaves showing.
+pub fn draw_focus_ring(context: &egui::Context) {
+    // The touch keyboard up covers the field it types in, and draws its
+    // own ring on the pad's key.
+    if crate::osk::is_open(context) {
+        return;
+    }
+    let Some(response) = context
+        .memory(|memory| memory.focused())
+        .and_then(|id| context.read_response(id))
+    else {
+        return;
+    };
+    let rect = response.interact_rect;
+    // A surface holds the focus only for the pass before a pad step
+    // carries it on (`is_pointer_surface`); no ring for that one pass.
+    if !rect.is_positive() || is_pointer_surface(&response) {
+        return;
+    }
+    let painter = context.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("focus-ring"),
+    ));
+    // An abutting row of the touch kit asks for the ring inside it.
+    if touch::kit::wants_ring_inside(context, response.id) {
+        touch::kit::ring(&painter, rect, touch::kit::Ring::Inside);
+        return;
+    }
+    let amber = mercs_shell::theme::palette::AMBER_BRIGHT;
+    painter.rect_stroke(
+        rect.expand(2.0),
+        0.0,
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(amber.r, amber.g, amber.b)),
+        egui::StrokeKind::Outside,
+    );
+}
+
+pub fn install_theme(context: &egui::Context) {
+    use mercs_shell::theme::{controls, palette, type_ramp};
+    let colour =
+        |c: mercs_shell::theme::Colour| egui::Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a);
+    context.set_fonts(font_definitions());
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = colour(palette::PANEL_GLASS);
+    visuals.window_fill = colour(palette::PANEL_GLASS);
+    visuals.extreme_bg_color = colour(palette::FIELD_BLACK);
+    visuals.faint_bg_color = colour(palette::ROW);
+    visuals.override_text_color = Some(colour(palette::TEXT));
+    visuals.hyperlink_color = colour(palette::AMBER_BRIGHT);
+    visuals.selection.bg_fill = colour(palette::AMBER);
+    visuals.selection.stroke = egui::Stroke::new(1.0, colour(palette::ON_AMBER));
+    visuals.window_corner_radius = egui::CornerRadius::ZERO;
+    visuals.menu_corner_radius = egui::CornerRadius::ZERO;
+    let stroke = |c: mercs_shell::theme::Colour| egui::Stroke::new(1.0, colour(c));
+    let glass = |alpha: u8, border: mercs_shell::theme::Colour| egui::style::WidgetVisuals {
+        bg_fill: colour(mercs_shell::theme::Colour::white(alpha)),
+        weak_bg_fill: colour(mercs_shell::theme::Colour::white(alpha)),
+        bg_stroke: stroke(border),
+        corner_radius: egui::CornerRadius::ZERO,
+        fg_stroke: stroke(palette::TEXT),
+        expansion: 0.0,
+    };
+    visuals.widgets.noninteractive = egui::style::WidgetVisuals {
+        bg_fill: egui::Color32::TRANSPARENT,
+        weak_bg_fill: egui::Color32::TRANSPARENT,
+        bg_stroke: stroke(palette::STROKE_GLASS),
+        corner_radius: egui::CornerRadius::ZERO,
+        fg_stroke: stroke(palette::TEXT),
+        expansion: 0.0,
+    };
+    visuals.widgets.inactive = glass(controls::GLASS_FILL, palette::STROKE_CONTROL);
+    visuals.widgets.hovered = glass(controls::GLASS_FILL_HOVER, palette::STROKE_HOVER);
+    visuals.widgets.active = glass(controls::GLASS_FILL_PRESSED, palette::STROKE_HOVER);
+    visuals.widgets.open = glass(controls::GLASS_FILL_HOVER, palette::STROKE_HOVER);
+    context.set_visuals(visuals);
+    context.style_mut(|style| {
+        style.text_styles = [
+            (egui::TextStyle::Heading, font_id(&type_ramp::PANEL_TITLE)),
+            (egui::TextStyle::Body, font_id(&type_ramp::BODY)),
+            (egui::TextStyle::Monospace, font_id(&type_ramp::DATA)),
+            (egui::TextStyle::Button, font_id(&type_ramp::BUTTON_SMALL)),
+            (egui::TextStyle::Small, font_id(&type_ramp::FOOTNOTE)),
+        ]
+        .into();
+        style.spacing.button_padding = egui::vec2(16.0, 8.0);
+        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+        style.spacing.interact_size.y = mercs_shell::theme::frame::MIN_HIT;
+        style.animation_time = 0.0;
+    });
+}
+
+/// The keys the toolkit's own controls answer to. Letters and digits reach
+/// it as text; the rest of the keyboard is the game's.
+/// A key that reaches the clipboard from a text field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClipboardKey {
+    Paste,
+    Copy,
+    Cut,
+}
+
+/// **The clipboard's keys**: Ctrl+V, Ctrl+C and Ctrl+X by the letter the
+/// layout gives, and Windows' older Shift+Insert to paste (Shift+Delete is
+/// left to the field, which deletes with it as well).
+fn clipboard_key(key: &WinitKey, modifiers: egui::Modifiers) -> Option<ClipboardKey> {
+    if modifiers.alt {
+        return None;
+    }
+    match key {
+        WinitKey::Character(text) if modifiers.ctrl && !modifiers.shift => {
+            match text.to_ascii_lowercase().as_str() {
+                "v" => Some(ClipboardKey::Paste),
+                "c" => Some(ClipboardKey::Copy),
+                "x" => Some(ClipboardKey::Cut),
+                _ => None,
+            }
+        }
+        WinitKey::Named(NamedKey::Insert) if modifiers.shift && !modifiers.ctrl => {
+            Some(ClipboardKey::Paste)
+        }
+        _ => None,
+    }
+}
+
+fn key_of(key: &WinitKey) -> Option<egui::Key> {
+    Some(match key {
+        WinitKey::Named(named) => match named {
+            NamedKey::Escape => egui::Key::Escape,
+            NamedKey::Enter => egui::Key::Enter,
+            NamedKey::Tab => egui::Key::Tab,
+            NamedKey::Backspace => egui::Key::Backspace,
+            NamedKey::Delete => egui::Key::Delete,
+            NamedKey::Space => egui::Key::Space,
+            NamedKey::ArrowUp => egui::Key::ArrowUp,
+            NamedKey::ArrowDown => egui::Key::ArrowDown,
+            NamedKey::ArrowLeft => egui::Key::ArrowLeft,
+            NamedKey::ArrowRight => egui::Key::ArrowRight,
+            NamedKey::Home => egui::Key::Home,
+            NamedKey::End => egui::Key::End,
+            NamedKey::PageUp => egui::Key::PageUp,
+            NamedKey::PageDown => egui::Key::PageDown,
+            _ => return None,
+        },
+        WinitKey::Character(text) => match control_key(text) {
+            Some(key) => key,
+            None => egui::Key::from_name(&text.to_uppercase())?,
+        },
+        _ => return None,
+    })
+}
+
+fn is_arrow(key: egui::Key) -> bool {
+    matches!(
+        key,
+        egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::ArrowLeft | egui::Key::ArrowRight
+    )
+}
+
+/// **A key Android names by its character** (the android lane,
+/// 2026-11-27): winit's Android backend takes the logical key from the
+/// device's key character map first, so Tab arrives as `Character("\t")`,
+/// Enter as `"\n"`, Space as `" "`, Backspace as `"\u{8}"`, where the
+/// desktop backends send `Named(Tab)`, `Named(Enter)` and so on. Without
+/// this the title could take no focus and press no button from a keyboard
+/// on the phone. No desktop backend sends these characters as a key's
+/// logical value, so the desktop is unchanged.
+fn control_key(text: &str) -> Option<egui::Key> {
+    Some(match text {
+        "\t" => egui::Key::Tab,
+        "\n" | "\r" => egui::Key::Enter,
+        " " => egui::Key::Space,
+        "\u{8}" => egui::Key::Backspace,
+        "\u{7f}" => egui::Key::Delete,
+        "\u{1b}" => egui::Key::Escape,
+        _ => return None,
+    })
+}
+
+/// What the spike screen keeps between frames.
+#[derive(Debug, Clone)]
+pub struct SpikeState {
+    pub slider: f32,
+    pub clicks: u32,
+    pub selected: Option<usize>,
+    /// The last frame's costs, shown on the screen so a flight can read
+    /// them off the window.
+    pub last_run: UiRun,
+    pub last_paint_seconds: f64,
+    pub last_paint: MeshStats,
+    /// Laying the painted layer over the last frame, in seconds: the
+    /// steady cost, paid every frame whether or not the screen repainted.
+    pub last_composite_seconds: f64,
+    /// Repaints so far, against frames shown.
+    pub repaints: u64,
+    pub frames: u64,
+}
+
+impl Default for SpikeState {
+    fn default() -> Self {
+        Self {
+            slider: 0.35,
+            clicks: 0,
+            selected: None,
+            last_run: UiRun::default(),
+            last_paint_seconds: 0.0,
+            last_paint: MeshStats::default(),
+            last_composite_seconds: 0.0,
+            repaints: 0,
+            frames: 0,
+        }
+    }
+}
+
+/// Milestone 0's test screen: a paragraph, a scrolling list of a hundred
+/// rows, a slider, a button, and the instrument's own readout. Not a screen
+/// of the game; the thing the spike measures.
+pub fn spike(context: &egui::Context, state: &mut SpikeState) {
+    // No fade-in and no hover animation: the instrument shows the settled
+    // screen on its second pass, headless included, and a repaint is a
+    // change rather than an animation frame.
+    context.style_mut(|style| style.animation_time = 0.0);
+    let screen = context.screen_rect();
+    egui::Window::new("Shell spike")
+        .default_pos(screen.center() - egui::vec2(260.0, 240.0))
+        .default_size(egui::vec2(520.0, 480.0))
+        .resizable(true)
+        .show(context, |ui| {
+            ui.heading("Milestone 0: the toolkit through the seam");
+            ui.label(
+                "This screen is tessellated by the toolkit and rasterised on the CPU into the \
+                 overlay layer the HUD draws into, so both devices composite it once a frame. \
+                 It is painted only when it changes, and laid over every frame after that. \
+                 The readout below is what a repaint and the steady frame cost on this \
+                 machine; the plan's threshold is a millisecond over the HUD's own cost at \
+                 1440p. Press the grave key to hide it again.",
+            );
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("Slider");
+                ui.add(egui::Slider::new(&mut state.slider, 0.0..=1.0).text("share"));
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Press").clicked() {
+                    state.clicks += 1;
+                }
+                ui.label(format!("pressed {} times", state.clicks));
+            });
+            ui.separator();
+            ui.label("A hundred rows:");
+            egui::ScrollArea::vertical()
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    for row in 0..100 {
+                        let selected = state.selected == Some(row);
+                        let label = format!(
+                            "Row {row:>3}   chassis {:<10} tonnage {:>3}t",
+                            ["timbrwlf", "atlas", "commando", "crab", "sentinel"][row % 5],
+                            25 + (row * 5) % 80
+                        );
+                        if ui.selectable_label(selected, label).clicked() {
+                            state.selected = Some(row);
+                        }
+                    }
+                });
+            ui.separator();
+            let run = state.last_run;
+            ui.monospace(format!(
+                "repaint: run {:.2} ms, tessellate {:.2} ms, paint {:.2} ms",
+                run.run_seconds * 1e3,
+                run.tessellate_seconds * 1e3,
+                state.last_paint_seconds * 1e3
+            ));
+            ui.monospace(format!(
+                "every frame: composite {:.2} ms; {} repaints in {} frames",
+                state.last_composite_seconds * 1e3,
+                state.repaints,
+                state.frames
+            ));
+            ui.monospace(format!(
+                "{} meshes, {} triangles, {} fragments tested, {} written",
+                run.meshes, run.triangles, state.last_paint.tested, state.last_paint.written
+            ));
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **Android's Tab and Enter, named by their characters, are the
+    /// toolkit's Tab and Enter**, as the desktop's named keys are; a letter
+    /// stays a letter.
+    #[test]
+    fn android_control_characters_are_keys() {
+        let character = |text: &str| WinitKey::Character(text.into());
+        assert_eq!(key_of(&character("\t")), Some(egui::Key::Tab));
+        assert_eq!(key_of(&character("\n")), Some(egui::Key::Enter));
+        assert_eq!(key_of(&character(" ")), Some(egui::Key::Space));
+        assert_eq!(key_of(&character("\u{8}")), Some(egui::Key::Backspace));
+        assert_eq!(key_of(&character("\u{1b}")), Some(egui::Key::Escape));
+        assert_eq!(
+            key_of(&WinitKey::Named(NamedKey::Tab)),
+            Some(egui::Key::Tab)
+        );
+        assert_eq!(key_of(&character("q")), Some(egui::Key::Q));
+    }
+
+    /// **A first arrow focuses the first control**, as a pad's first step
+    /// does, and the next arrow moves down the column as egui's arrows do.
+    #[test]
+    fn a_first_arrow_focuses_the_column() {
+        let mut host = UiHost::new();
+        let draw = |host: &mut UiHost| {
+            let mut ids = [egui::Id::NULL; 3];
+            host.run((1920, 1080), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    ids[0] = ui.button("MERCENARY COMMANDER").id;
+                    ids[1] = ui.button("MERCENARY").id;
+                    ids[2] = ui.button("INSTANT ACTION").id;
+                });
+            });
+            ids
+        };
+        let focused = |host: &UiHost| host.context.memory(egui::Memory::focused);
+        let ids = draw(&mut host);
+        assert_eq!(focused(&host), None);
+        let press = |host: &mut UiHost, key: egui::Key| {
+            host.push_window_key(key, true, false);
+            host.push_window_key(key, false, false);
+            draw(host);
+            focused(host)
+        };
+        assert_eq!(press(&mut host, egui::Key::ArrowDown), Some(ids[0]));
+        assert_eq!(press(&mut host, egui::Key::ArrowDown), Some(ids[1]));
+    }
+
+    /// **Right from STAND DOWN is LAUNCH, with the video's buttons up and
+    /// across**, the briefing as it stands in flight: egui's own arrows went
+    /// to PAUSE, and nothing led on to LAUNCH. And down from the video's
+    /// buttons reaches the bar, and a column still walks down.
+    #[test]
+    fn a_pad_step_keeps_to_its_row() {
+        use crate::pad_bindings::MenuNav;
+        let mut host = UiHost::new();
+        let draw = |host: &mut UiHost| {
+            let mut ids = [egui::Id::NULL; 5];
+            host.run((1920, 1080), |context| {
+                egui::TopBottomPanel::bottom("bar").show(context, |ui| {
+                    ui.horizontal(|ui| {
+                        ids[0] = ui.button("STAND DOWN").id;
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ids[1] = ui.button("LAUNCH").id;
+                        });
+                    });
+                });
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.add_space(400.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(880.0);
+                        ids[2] = ui.button("PAUSE").id;
+                        ids[3] = ui.button("REPLAY").id;
+                        ids[4] = ui.button("SKIP VIDEO").id;
+                    });
+                });
+            });
+            ids
+        };
+        let ids = draw(&mut host);
+        let focused = |host: &UiHost| host.context.memory(egui::Memory::focused);
+        let walk = |host: &mut UiHost, from: egui::Id, step: MenuNav| {
+            host.context.memory_mut(|m| m.request_focus(from));
+            draw(host);
+            host.push_pad_step(step);
+            draw(host);
+            focused(host)
+        };
+        let [stand_down, launch, pause, replay, skip] = ids;
+        assert_eq!(walk(&mut host, stand_down, MenuNav::Right), Some(launch));
+        assert_eq!(walk(&mut host, launch, MenuNav::Left), Some(stand_down));
+        assert_eq!(walk(&mut host, pause, MenuNav::Right), Some(replay));
+        assert_eq!(walk(&mut host, skip, MenuNav::Down), Some(launch));
+        assert_eq!(walk(&mut host, stand_down, MenuNav::Up), Some(pause));
+        assert_eq!(
+            walk(&mut host, launch, MenuNav::Right),
+            Some(launch),
+            "nothing further right: the focus stays"
+        );
+    }
+
+    /// **A pad step carries past egui's scroll surfaces**, the briefing's
+    /// shape: STAND DOWN at the bottom left, the orders in a scroll area
+    /// above it, LAUNCH at the bottom right. One step right from STAND
+    /// DOWN is LAUNCH; it used to rest on the orders' scroll bar, which
+    /// draws as nothing.
+    #[test]
+    fn a_pad_step_carries_past_a_scroll_surface() {
+        use crate::pad_bindings::MenuNav;
+        let mut host = UiHost::new();
+        let draw = |host: &mut UiHost| {
+            let mut ids = (egui::Id::NULL, egui::Id::NULL, None);
+            host.run((1280, 720), |context| {
+                egui::TopBottomPanel::bottom("bar").show(context, |ui| {
+                    ui.horizontal(|ui| {
+                        ids.0 = ui.button("STAND DOWN").id;
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ids.1 = ui.button("LAUNCH").id;
+                        });
+                    });
+                });
+                egui::CentralPanel::default().show(context, |ui| {
+                    ui.columns(2, |columns| {
+                        egui::ScrollArea::vertical().show(&mut columns[0], |ui| {
+                            for line in 0..200 {
+                                ui.label(format!("orders line {line}"));
+                            }
+                        });
+                    });
+                });
+                ids.2 = context.memory(egui::Memory::focused);
+            });
+            ids
+        };
+        let (stand_down, launch, _) = draw(&mut host);
+        host.context.memory_mut(|m| m.request_focus(stand_down));
+        draw(&mut host);
+        host.push_pad_step(MenuNav::Right);
+        // What each pass saw while it laid out, which is the focus the pass
+        // before it left: the step, the surface for one pass, then LAUNCH.
+        let mut resting = vec![];
+        for _ in 0..6 {
+            let (_, _, focused) = draw(&mut host);
+            resting.push(focused);
+        }
+        assert_ne!(stand_down, launch);
+        assert_eq!(
+            resting[2],
+            Some(launch),
+            "LAUNCH within two passes: {resting:?}"
+        );
+        assert!(
+            resting[2..].iter().all(|id| *id == Some(launch)),
+            "and it stays there: {resting:?}"
+        );
+    }
+
+    /// A greyed button's reason is reached by the focus, which the button
+    /// itself never is.
+    #[test]
+    fn a_greyed_buttons_reason_takes_the_focus() {
+        let mut host = UiHost::new();
+        let mut stop = None;
+        let mut draw = |host: &mut UiHost| {
+            host.run((640, 480), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    let response = ui.add_enabled(false, egui::Button::new("FIT"));
+                    explain_on_focus(ui, &response, "No room in the left arm.");
+                    stop = Some(response.id.with("explained"));
+                });
+            });
+        };
+        draw(&mut host);
+        host.push_key(egui::Key::Tab);
+        draw(&mut host);
+        draw(&mut host);
+        let focused = host.context.memory(|memory| memory.focused());
+        assert_eq!(focused, stop);
+    }
+
+    /// A fixed region and a preview the mouse turns are no stops for the
+    /// focus once they sense [`POINTER_ONLY`]: every `Tab` lands on the one
+    /// button. The toolkit's own senses made both stops.
+    #[test]
+    fn a_pointer_only_surface_is_no_stop_for_the_focus() {
+        let stops = |sense: Option<egui::Sense>| {
+            let mut host = UiHost::new();
+            let mut button = None;
+            let mut draw = |host: &mut UiHost| {
+                host.run((640, 480), |context| {
+                    let mut area = egui::Area::new(egui::Id::new("region"))
+                        .fixed_pos(egui::pos2(10.0, 10.0))
+                        .constrain(false);
+                    if let Some(sense) = sense {
+                        area = area.sense(sense);
+                    }
+                    area.show(context, |ui| {
+                        ui.allocate_exact_size(
+                            egui::vec2(200.0, 100.0),
+                            sense.unwrap_or_else(egui::Sense::click_and_drag),
+                        );
+                        button = Some(ui.button("FIT").id);
+                    });
+                });
+            };
+            draw(&mut host);
+            let mut focused = Vec::new();
+            for _ in 0..4 {
+                host.push_key(egui::Key::Tab);
+                draw(&mut host);
+                draw(&mut host);
+                focused.push(host.context.memory(|memory| memory.focused()));
+            }
+            (focused, button)
+        };
+        let (focused, button) = stops(Some(POINTER_ONLY));
+        assert!(focused.iter().all(|id| *id == button), "{focused:?}");
+        let (focused, button) = stops(None);
+        assert!(
+            focused.iter().any(|id| *id != button),
+            "the toolkit's own senses are stops: {focused:?}"
+        );
+    }
+
+    /// Down on the right stick scrolls the pane that asked, and moves nothing
+    /// without it.
+    #[test]
+    fn the_right_stick_scrolls_the_pane_it_is_asked_in() {
+        let mut host = UiHost::new();
+        let draw = |host: &mut UiHost| {
+            let mut offset = 0.0;
+            host.run((640, 480), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    let output = egui::ScrollArea::vertical()
+                        .max_height(100.0)
+                        .show(ui, |ui| {
+                            pad_scroll(ui);
+                            for line in 0..100 {
+                                ui.label(format!("line {line}"));
+                            }
+                        });
+                    offset = output.state.offset.y;
+                });
+            });
+            offset
+        };
+        draw(&mut host);
+        assert_eq!(draw(&mut host), 0.0);
+        host.add_pad_look(egui::vec2(0.0, -0.5));
+        let first = draw(&mut host);
+        let scrolled = draw(&mut host);
+        assert!(
+            scrolled > 100.0,
+            "half a second down: {first} then {scrolled}"
+        );
+        assert_eq!(draw(&mut host), scrolled, "and it stays when let go");
+    }
+
+    #[test]
+    fn incremental_paint_matches_full_composition_for_texture_motion_clipping_and_removal() {
+        let white = Rc::new(MeshTexture {
+            width: 1,
+            height: 1,
+            texels: vec![[255; 4]],
+        });
+        let image_a = Rc::new(MeshTexture {
+            width: 2,
+            height: 2,
+            texels: vec![[160, 0, 0, 160], [0; 4], [0, 90, 0, 90], [0, 0, 255, 255]],
+        });
+        let image_b = Rc::new(MeshTexture {
+            width: 2,
+            height: 2,
+            texels: vec![[0; 4], [200, 160, 0, 200], [0, 0, 80, 80], [0; 4]],
+        });
+        let make = |phase: usize, scale: f32| {
+            let size = ((200.0 * scale) as u32, (160.0 * scale) as u32);
+            let mut primitives = Vec::new();
+            let mut quad = |rect: egui::Rect, clip: egui::Rect, id, colour| {
+                let mut mesh = egui::Mesh::with_texture(id);
+                mesh.add_rect_with_uv(
+                    rect,
+                    egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    colour,
+                );
+                primitives.push(egui::ClippedPrimitive {
+                    clip_rect: clip,
+                    primitive: egui::epaint::Primitive::Mesh(mesh),
+                });
+            };
+            let screen = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 160.0));
+            quad(
+                screen,
+                screen,
+                egui::TextureId::Managed(0),
+                egui::Color32::from_rgba_unmultiplied(20, 30, 45, 180),
+            );
+            if phase != 4 {
+                let x = if phase >= 2 { 80.3 } else { 20.7 };
+                let rect = egui::Rect::from_min_size(egui::pos2(x, 25.3), egui::vec2(85.7, 80.2));
+                let clip = if phase == 3 {
+                    egui::Rect::from_min_max(egui::pos2(95.2, 0.0), egui::pos2(142.1, 81.3))
+                } else {
+                    screen
+                };
+                quad(
+                    rect,
+                    clip,
+                    egui::TextureId::Managed(1),
+                    egui::Color32::WHITE,
+                );
+            }
+            // Unchanged glass above the image must be redrawn after clearing it.
+            quad(
+                egui::Rect::from_min_size(egui::pos2(10.0, 65.0), egui::vec2(170.0, 40.0)),
+                screen,
+                egui::TextureId::Managed(0),
+                egui::Color32::from_rgba_unmultiplied(60, 100, 80, 100),
+            );
+            UiPaint {
+                primitives: Rc::new(primitives),
+                pixels_per_point: scale,
+                size,
+                textures: HashMap::from([
+                    (egui::TextureId::Managed(0), white.clone()),
+                    (
+                        egui::TextureId::Managed(1),
+                        if phase == 0 {
+                            image_a.clone()
+                        } else {
+                            image_b.clone()
+                        },
+                    ),
+                ]),
+            }
+        };
+        let mut previous = None;
+        let mut cached = Framebuffer::new(200, 160);
+        for (phase, scale) in [
+            (0, 1.0),
+            (1, 1.0),
+            (2, 1.0),
+            (3, 1.0),
+            (4, 1.0),
+            (0, 1.0),
+            (0, 1.5),
+            (1, 1.5),
+        ] {
+            let paint = make(phase, scale);
+            if (cached.width, cached.height) != paint.size {
+                cached = Framebuffer::new(paint.size.0, paint.size.1);
+            }
+            assert!(paint.paint_changed(previous.as_ref(), &mut cached));
+            let mut full = Framebuffer::new(paint.size.0, paint.size.1);
+            full.clear_transparent();
+            paint.paint(&mut full);
+            assert_eq!(cached.colour, full.colour, "phase {phase}, scale {scale}");
+            assert!(
+                !paint.paint_changed(Some(&paint), &mut cached),
+                "an unchanged frame must do no work"
+            );
+            previous = Some(paint);
+        }
+    }
+
+    /// The spike screen runs headless, uploads its atlas, tessellates to
+    /// meshes, and paints something into a layer through the seam's own
+    /// rasteriser. What the milestone's headless PNG rests on.
+    #[test]
+    fn the_spike_screen_runs_headless_and_paints_into_a_layer() {
+        let mut host = UiHost::new();
+        let mut state = SpikeState::default();
+        // Two runs: the first lays the window out invisibly, as the toolkit
+        // does with a new area whose size it does not yet know, and uploads
+        // the atlas; the second is what a steady frame looks like.
+        let (_, first) = host.run((960, 600), |context| spike(context, &mut state));
+        let (paint, second) = host.run((960, 600), |context| spike(context, &mut state));
+        assert!(first.repaint_now, "a new window asks for a second pass");
+        assert!(second.triangles > 0);
+        assert!(
+            !host.textures.is_empty(),
+            "the font atlas should be resident"
+        );
+        let mut layer = Framebuffer::new(960, 600);
+        layer.clear_transparent();
+        let stats = paint.paint(&mut layer);
+        // Zero-area triangles are counted by the toolkit and skipped here.
+        assert!(stats.triangles > 0 && stats.triangles as usize <= paint.triangles());
+        assert!(stats.written > 10_000, "wrote {} fragments", stats.written);
+        let covered = layer.colour.iter().filter(|c| c[3] > 0).count();
+        assert!(covered > 10_000 && covered < 960 * 600, "covered {covered}");
+    }
+
+    /// At 1440p the screen lays out at two pixels per point and paints
+    /// about four times the fragments of the 600-line frame. The first
+    /// run at that size once painted nothing: the scale was set on the
+    /// context by hand as well as through the viewport, and the two
+    /// multiplied.
+    /// **The clipboard's keys** (the owner, checklist 17: "Pasting into
+    /// the field doesn't work"): Ctrl+V, Ctrl+C and Ctrl+X by the letter,
+    /// either case, and Shift+Insert to paste; nothing with Alt or Shift
+    /// beside Ctrl, and nothing without a modifier.
+    #[test]
+    fn the_clipboards_keys() {
+        let ctrl = egui::Modifiers {
+            ctrl: true,
+            command: true,
+            ..egui::Modifiers::default()
+        };
+        let shift = egui::Modifiers {
+            shift: true,
+            ..egui::Modifiers::default()
+        };
+        let letter = |text: &str| WinitKey::Character(text.into());
+        assert_eq!(clipboard_key(&letter("v"), ctrl), Some(ClipboardKey::Paste));
+        assert_eq!(clipboard_key(&letter("V"), ctrl), Some(ClipboardKey::Paste));
+        assert_eq!(clipboard_key(&letter("c"), ctrl), Some(ClipboardKey::Copy));
+        assert_eq!(clipboard_key(&letter("x"), ctrl), Some(ClipboardKey::Cut));
+        assert_eq!(
+            clipboard_key(&WinitKey::Named(NamedKey::Insert), shift),
+            Some(ClipboardKey::Paste)
+        );
+        assert_eq!(
+            clipboard_key(&letter("v"), egui::Modifiers::default()),
+            None
+        );
+        assert_eq!(clipboard_key(&letter("v"), shift), None);
+        assert_eq!(clipboard_key(&letter("a"), ctrl), None);
+        let ctrl_shift = egui::Modifiers {
+            shift: true,
+            ..ctrl
+        };
+        assert_eq!(clipboard_key(&letter("v"), ctrl_shift), None);
+        let ctrl_alt = egui::Modifiers { alt: true, ..ctrl };
+        assert_eq!(clipboard_key(&letter("v"), ctrl_alt), None, "AltGr types");
+    }
+
+    #[test]
+    fn the_spike_screen_paints_at_1440p() {
+        let mut host = UiHost::new();
+        let mut state = SpikeState::default();
+        let _ = host.run((960, 600), |context| spike(context, &mut state));
+        let (small, _) = host.run((960, 600), |context| spike(context, &mut state));
+        let _ = host.run((2560, 1440), |context| spike(context, &mut state));
+        let (large, run) = host.run((2560, 1440), |context| spike(context, &mut state));
+        assert_eq!(large.pixels_per_point, 2.0);
+        let mut layer = Framebuffer::new(960, 600);
+        layer.clear_transparent();
+        let small = small.paint(&mut layer);
+        let mut layer = Framebuffer::new(2560, 1440);
+        layer.clear_transparent();
+        let large = large.paint(&mut layer);
+        assert!(run.triangles > 0);
+        assert!(
+            large.written > small.written * 3 && large.written < small.written * 5,
+            "{} at 1440p against {} at 600 lines",
+            large.written,
+            small.written
+        );
+    }
+
+    /// The scale follows the frame's height, and a 1440p frame lays out
+    /// at twice the points of a 720-line one.
+    #[test]
+    fn the_scale_follows_the_height() {
+        assert_eq!(UiHost::pixels_per_point(600), 1.0);
+        assert_eq!(UiHost::pixels_per_point(720), 1.0);
+        assert_eq!(UiHost::pixels_per_point(1440), 2.0);
+    }
+}

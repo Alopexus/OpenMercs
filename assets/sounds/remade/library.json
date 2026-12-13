@@ -1,0 +1,1467 @@
+{
+  "format": 1,
+  "name": "Remade",
+  "credit": "Weapon, explosion and reactor sounds by Kh0rnz, provided by Kh0rnz for OpenMercs",
+  "about": "ADR 0208. Mono Ogg Vorbis at 44.1 kHz, quality 5. The weapons' pools are the owner's selections of 2026-12-10 (his HQ takes as alternates; Ultra and LB-X autocannons borrow the AC pool of their size; LRM 5 and 10 one pool, LRM 15 and 20 another; Streaks take the SRM file of their size; the Arrow IV its three), each cut 200 ms after its last 10 ms above -45 dB of its own peak (a 200 ms raised-cosine fade); the lasers', PPC's, death blast's and reactor's are checklist 23's picks (cut 50 ms after the last 10 ms above -60 dB, a 30 ms fade). Each pool set against the original it replaces under a -1 dBTP ceiling, a gain only. gain_db lifts or lowers a pool at playback; rate plays it quicker and higher (1.0 as recorded); pitch_spread draws each play's rate that fraction either way; max_voices is the most it sounds at once. library-checklist-23.json is the library as flown before 2026-12-10 (MERCS_AUDIO_LIBRARY_MANIFEST). After checklist 10 (2026-12-11, lane sfxa): the gait changes are the archive's again, the large laser too; the small pulse plays MW2 SPL; the cold start is the new take (stereo for the pilot's own Mech); landing_floor sounds a landing the archive leaves silent (units a tick, downward). library-checklist-10.json is the library as flown on checklist 10.",
+  "pools": {
+    "ac2": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 622,
+      "level_lufs_max_momentary": -13.5,
+      "original_lufs_max_momentary": -7.6,
+      "samples": [
+        {
+          "file": "ac-2-hq-1.ogg",
+          "source": "AC 2 HQ 1.wav",
+          "level_gain_db": -0.4,
+          "tail_trimmed_s": 3.62
+        },
+        {
+          "file": "ac-2-hq-2.ogg",
+          "source": "AC 2 HQ 2.wav",
+          "level_gain_db": -1.1,
+          "tail_trimmed_s": 3.67
+        },
+        {
+          "file": "ac-2-hq-3.ogg",
+          "source": "AC 2 HQ 3.wav",
+          "level_gain_db": -0.9,
+          "tail_trimmed_s": 3.69
+        }
+      ]
+    },
+    "ac5": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 622,
+      "level_lufs_max_momentary": -11.9,
+      "original_lufs_max_momentary": -7.6,
+      "samples": [
+        {
+          "file": "ac-5-hq-1.ogg",
+          "source": "AC 5 HQ 1.wav",
+          "level_gain_db": -1.5,
+          "tail_trimmed_s": 1.78
+        },
+        {
+          "file": "ac-5-hq-2.ogg",
+          "source": "AC 5 HQ 2.wav",
+          "level_gain_db": -1.5,
+          "tail_trimmed_s": 1.78
+        },
+        {
+          "file": "ac-5-hq-3.ogg",
+          "source": "AC 5 HQ 3.wav",
+          "level_gain_db": -1.6,
+          "tail_trimmed_s": 1.78
+        }
+      ]
+    },
+    "ac10": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 622,
+      "level_lufs_max_momentary": -9.8,
+      "original_lufs_max_momentary": -7.6,
+      "samples": [
+        {
+          "file": "ac10-hq-1.ogg",
+          "source": "AC10 HQ 1.wav",
+          "level_gain_db": -1.6,
+          "tail_trimmed_s": 1.67
+        },
+        {
+          "file": "ac10-hq-2.ogg",
+          "source": "AC10 HQ 2.wav",
+          "level_gain_db": -1.6,
+          "tail_trimmed_s": 1.68
+        },
+        {
+          "file": "ac10-hq-3.ogg",
+          "source": "AC10 HQ 3.wav",
+          "level_gain_db": -1.8,
+          "tail_trimmed_s": 1.6
+        }
+      ]
+    },
+    "ac20": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 622,
+      "level_lufs_max_momentary": -9.9,
+      "original_lufs_max_momentary": -7.6,
+      "samples": [
+        {
+          "file": "ac20-hq-1.ogg",
+          "source": "AC20 HQ 1.wav",
+          "level_gain_db": -2.2,
+          "tail_trimmed_s": 1.81
+        },
+        {
+          "file": "ac20-hq-2.ogg",
+          "source": "AC20 HQ 2.wav",
+          "level_gain_db": -2.1,
+          "tail_trimmed_s": 1.49
+        },
+        {
+          "file": "ac20-hq-3.ogg",
+          "source": "AC20 HQ 3.wav",
+          "level_gain_db": -1.9,
+          "tail_trimmed_s": 1.49
+        }
+      ]
+    },
+    "gauss": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 276,
+      "level_lufs_max_momentary": -9.5,
+      "original_lufs_max_momentary": -9.5,
+      "samples": [
+        {
+          "file": "gauss-1-hq.ogg",
+          "source": "Gauss 1 HQ.wav",
+          "level_gain_db": -2.1,
+          "tail_trimmed_s": 4.72
+        },
+        {
+          "file": "gauss-2-hq.ogg",
+          "source": "Gauss 2 HQ .wav",
+          "level_gain_db": -2.1,
+          "tail_trimmed_s": 5.06
+        }
+      ]
+    },
+    "lrm5": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 618,
+      "level_lufs_max_momentary": -9.2,
+      "original_lufs_max_momentary": -9.2,
+      "samples": [
+        {
+          "file": "mw-2-lrm-5-1.ogg",
+          "source": "MW 2 LRM 5- 1.wav",
+          "level_gain_db": -2.4,
+          "tail_trimmed_s": 0.86
+        },
+        {
+          "file": "mw-2-lrm-5-2.ogg",
+          "source": "MW 2 LRM 5- 2.wav",
+          "level_gain_db": -2.1,
+          "tail_trimmed_s": 0.86
+        },
+        {
+          "file": "mw-2-lrm-5-3.ogg",
+          "source": "MW 2 LRM 5- 3.wav",
+          "level_gain_db": -2.6,
+          "tail_trimmed_s": 0.84
+        }
+      ]
+    },
+    "lrm20": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 618,
+      "level_lufs_max_momentary": -9.2,
+      "original_lufs_max_momentary": -9.2,
+      "samples": [
+        {
+          "file": "mw-2-lrm-20-1.ogg",
+          "source": "MW 2 LRM 20-1.wav",
+          "level_gain_db": -2.6,
+          "tail_trimmed_s": 0.75
+        },
+        {
+          "file": "mw-2-lrm-20-2-recut.ogg",
+          "source": "MW 2 LRM 20- 2.wav",
+          "level_gain_db": -2.4,
+          "tail_trimmed_s": 0.79
+        },
+        {
+          "file": "mw-2-lrm-20-3.ogg",
+          "source": "MW 2 LRM 20- 3.wav",
+          "level_gain_db": -2.0,
+          "tail_trimmed_s": 0.79
+        }
+      ]
+    },
+    "srm2": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 595,
+      "level_lufs_max_momentary": -11.2,
+      "original_lufs_max_momentary": -9.8,
+      "samples": [
+        {
+          "file": "mw-2-srm-2-hq.ogg",
+          "source": "MW 2 SRM-2 HQ.wav",
+          "level_gain_db": 0.9,
+          "tail_trimmed_s": 2.27
+        }
+      ]
+    },
+    "srm4": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 608,
+      "level_lufs_max_momentary": -10.5,
+      "original_lufs_max_momentary": -10.1,
+      "samples": [
+        {
+          "file": "mw-2-srm-4-hq.ogg",
+          "source": "MW 2 SRM-4 HQ.wav",
+          "level_gain_db": 0.9,
+          "tail_trimmed_s": 1.29
+        }
+      ]
+    },
+    "srm6": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 609,
+      "level_lufs_max_momentary": -9.9,
+      "original_lufs_max_momentary": -7.8,
+      "samples": [
+        {
+          "file": "mw-2-srm-6-hq.ogg",
+          "source": "MW 2 SRM-6 HQ.wav",
+          "level_gain_db": 0.9,
+          "tail_trimmed_s": 1.18
+        }
+      ]
+    },
+    "arrow_iv": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 281,
+      "level_lufs_max_momentary": -12.3,
+      "original_lufs_max_momentary": -12.3,
+      "samples": [
+        {
+          "file": "arrow-iv-hq-1.ogg",
+          "source": "Arrow IV HQ 1.wav",
+          "level_gain_db": -2.3,
+          "tail_trimmed_s": 0.71
+        },
+        {
+          "file": "arrow-iv-hq-2.ogg",
+          "source": "Arrow IV HQ 2.wav",
+          "level_gain_db": -2.2,
+          "tail_trimmed_s": 0.82
+        },
+        {
+          "file": "arrow-iv-hq-3.ogg",
+          "source": "Arrow IV HQ 3.wav",
+          "level_gain_db": -2.6,
+          "tail_trimmed_s": 0.74
+        }
+      ]
+    },
+    "large_pulse": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 617,
+      "level_lufs_max_momentary": -9.0,
+      "original_lufs_max_momentary": -6.5,
+      "samples": [
+        {
+          "file": "mw2-lp.ogg",
+          "source": "MW2 LP.wav",
+          "level_gain_db": -1.2,
+          "tail_trimmed_s": 1.41
+        }
+      ]
+    },
+    "medium_pulse": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 623,
+      "level_lufs_max_momentary": -9.4,
+      "original_lufs_max_momentary": -7.2,
+      "samples": [
+        {
+          "file": "mw2-mpl.ogg",
+          "source": "MW2 MPL.wav",
+          "level_gain_db": -1.3,
+          "tail_trimmed_s": 0.31
+        }
+      ]
+    },
+    "ppc": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 584,
+      "level_lufs_max_momentary": -12.5,
+      "original_lufs_max_momentary": -8.8,
+      "samples": [
+        {
+          "file": "mw-2-ppc-1.ogg",
+          "source": "MW 2 PPC 1.wav",
+          "level_gain_db": -1.0,
+          "tail_trimmed_s": 0.19
+        }
+      ]
+    },
+    "mech_explosion": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 267,
+      "level_lufs_max_momentary": -10.9,
+      "original_lufs_max_momentary": -8.9,
+      "samples": [
+        {
+          "file": "mech-explosion-hq-1.ogg",
+          "source": "Mech explosion HQ 1.wav",
+          "level_gain_db": 1.6,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-2.ogg",
+          "source": "Mech explosion HQ 2.wav",
+          "level_gain_db": 2.0,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-3.ogg",
+          "source": "Mech explosion HQ 3.wav",
+          "level_gain_db": 1.5,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-4.ogg",
+          "source": "Mech explosion HQ 4.wav",
+          "level_gain_db": 1.8,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-5.ogg",
+          "source": "Mech explosion HQ 5.wav",
+          "level_gain_db": 1.8,
+          "tail_trimmed_s": 0.02
+        },
+        {
+          "file": "mech-explosion-hq-6.ogg",
+          "source": "Mech explosion HQ 6.wav",
+          "level_gain_db": 1.8,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-7.ogg",
+          "source": "Mech explosion HQ 7.wav",
+          "level_gain_db": 2.0,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-8.ogg",
+          "source": "Mech explosion HQ 8.wav",
+          "level_gain_db": 1.7,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-9.ogg",
+          "source": "Mech explosion HQ 9.wav",
+          "level_gain_db": 2.0,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "mech-explosion-hq-10.ogg",
+          "source": "Mech explosion HQ 10.wav",
+          "level_gain_db": 1.8,
+          "tail_trimmed_s": 0.0
+        }
+      ]
+    },
+    "reactor_cold_start": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 268,
+      "level_lufs_max_momentary": -10.6,
+      "original_lufs_max_momentary": -9.3,
+      "about": "Another Mech's first start-up in a mission: the new take folded to one channel, placed at the Mech.",
+      "samples": [
+        {
+          "file": "mw-2-reactor-start-up-new-mono.ogg",
+          "source": "MW 2 reactor start up  new.wav",
+          "level_gain_db": -1.1,
+          "tail_trimmed_s": 0.82
+        }
+      ]
+    },
+    "reactor_hot_start": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 268,
+      "level_lufs_max_momentary": -12.0,
+      "original_lufs_max_momentary": -9.3,
+      "samples": [
+        {
+          "file": "reactor-hot-start-v2.ogg",
+          "source": "Reactor hot start  V2.wav",
+          "level_gain_db": -1.0,
+          "tail_trimmed_s": 0.65
+        }
+      ]
+    },
+    "reactor_shutdown": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 263,
+      "level_lufs_max_momentary": -15.1,
+      "original_lufs_max_momentary": -13.1,
+      "samples": [
+        {
+          "file": "reactor-shutdown-coc-v2.ogg",
+          "source": "Reactor shutdown coc V2.wav",
+          "level_gain_db": 3.4,
+          "tail_trimmed_s": 0.0
+        }
+      ]
+    },
+    "mgun": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 621,
+      "level_lufs_max_momentary": -12.8,
+      "original_lufs_max_momentary": -12.6,
+      "about": "ADR 0275: a held loop. Plays from its start at a burst's first shot, goes round from loop_start while shots come, let go once no shot has come for the longer of hold_s and 1.25 times the last gap between shots (not before least_s), fading over release_s.",
+      "held": {
+        "hold_s": 0.15,
+        "least_s": 0.4,
+        "release_s": 0.06,
+        "together": "mgun_together"
+      },
+      "samples": [
+        {
+          "file": "lmg-loop-hq.ogg",
+          "source": "Lmg loop HQ.wav",
+          "loop_start": 29172,
+          "level_gain_db": -1.5
+        }
+      ]
+    },
+    "cmgun": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 621,
+      "level_lufs_max_momentary": -12.6,
+      "original_lufs_max_momentary": -12.6,
+      "about": "ADR 0275: a held loop, as mgun.",
+      "held": {
+        "hold_s": 0.15,
+        "least_s": 0.4,
+        "release_s": 0.06
+      },
+      "samples": [
+        {
+          "file": "hmg-loop-hq.ogg",
+          "source": "HMG Loop HQ.wav",
+          "loop_start": 23364,
+          "level_gain_db": -5.2
+        }
+      ]
+    },
+    "jump_jets": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 1,
+      "original": 243,
+      "level_lufs_max_momentary": -13.9,
+      "original_lufs_max_momentary": -7.8,
+      "stereo": true,
+      "about": "ADR 0275: the player's jets, stereo and unplaced (the owner, 2026-12-10: heard from the cockpit). Plays from its start as they light, round from loop_start while they burn; as they stop, fades over release_s and the tail plays.",
+      "held": {
+        "release_s": 0.12,
+        "tail": {
+          "file": "jump-jets-end.ogg",
+          "source": "Jump jets end.wav",
+          "level_gain_db": -0.5
+        }
+      },
+      "samples": [
+        {
+          "file": "jump-jets.ogg",
+          "source": "Jump jets.wav",
+          "loop_start": 231308,
+          "level_gain_db": -0.4
+        }
+      ]
+    },
+    "wreck_fire": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 3,
+      "original": 229,
+      "level_lufs_max_momentary": -13.2,
+      "original_lufs_max_momentary": -9.3,
+      "about": "ADR 0275: a burning wreck's fire, placed at the wreck at the original fire cards' level and range (mecfire1's sound task), rising over fade_in_s, fading over release_s as the burn ends.",
+      "held": {
+        "release_s": 1.5,
+        "fade_in_s": 1.0
+      },
+      "samples": [
+        {
+          "file": "fire-large.ogg",
+          "source": "fire_large.wav",
+          "loop_start": 34012,
+          "level_gain_db": 7.5
+        }
+      ]
+    },
+    "mgun_together": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 621,
+      "level_lufs_max_momentary": -12.7,
+      "original_lufs_max_momentary": -12.6,
+      "about": "Lane sfxc: the owner's MG loopHQ (his report of 2026-12-11: 'Perhaps use this one if two or more standard machine guns are being fired in a group simultaniously (clan MG keeps it's own sound in that scenario).'). A burst of mgun goes to it when two or more guns of one place fire on one frame; held as mgun.",
+      "held": {
+        "hold_s": 0.15,
+        "least_s": 0.4,
+        "release_s": 0.06
+      },
+      "samples": [
+        {
+          "file": "mg-loophq.ogg",
+          "source": "MG loopHQ.wav",
+          "loop_start": 21164,
+          "level_gain_db": -2.9
+        }
+      ]
+    },
+    "engine_tank": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 687,
+      "level_lufs_max_momentary": -13.0,
+      "original_lufs_max_momentary": -11.3,
+      "about": "Lane sfxc: a vehicle's engine while alive, placed at it and moving with it: TANKA (the DC main battle tank) and TANKC (the SRM Carrier), tracked. Levelled and cut as a sound task is (the emitter's law at full effects, quartered, to 500 m), the nearest six placed loops sounding; its gain set against the helicopter's rotor (687), the archive's one engine, a stand-in.",
+      "held": {
+        "release_s": 0.5,
+        "fade_in_s": 0.5
+      },
+      "samples": [
+        {
+          "file": "tank-hq.ogg",
+          "source": "Tank HQ.wav",
+          "loop_start": 22352,
+          "level_gain_db": -0.1
+        }
+      ]
+    },
+    "engine_tank_heavy": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 687,
+      "level_lufs_max_momentary": -12.7,
+      "original_lufs_max_momentary": -11.3,
+      "about": "Lane sfxc: a vehicle's engine while alive, placed at it and moving with it: TANKE (the Manticore), the tracked heavy tank. Levelled and cut as a sound task is (the emitter's law at full effects, quartered, to 500 m), the nearest six placed loops sounding; its gain set against the helicopter's rotor (687), the archive's one engine, a stand-in.",
+      "held": {
+        "release_s": 0.5,
+        "fade_in_s": 0.5
+      },
+      "samples": [
+        {
+          "file": "tank-heavy-hq.ogg",
+          "source": "Tank heavy HQ.wav",
+          "loop_start": 22440,
+          "level_gain_db": -3.1
+        }
+      ]
+    },
+    "engine_wheeled": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 687,
+      "level_lufs_max_momentary": -12.6,
+      "original_lufs_max_momentary": -11.3,
+      "about": "Lane sfxc: a vehicle's engine while alive, placed at it and moving with it: TANKB (the Armored Scout), four wheels. Levelled and cut as a sound task is (the emitter's law at full effects, quartered, to 500 m), the nearest six placed loops sounding; its gain set against the helicopter's rotor (687), the archive's one engine, a stand-in.",
+      "held": {
+        "release_s": 0.5,
+        "fade_in_s": 0.5
+      },
+      "samples": [
+        {
+          "file": "wheeled-tank-hq.ogg",
+          "source": "Wheeled tank HQ.wav",
+          "loop_start": 34892,
+          "level_gain_db": -0.4
+        }
+      ]
+    },
+    "engine_hover": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 687,
+      "level_lufs_max_momentary": -13.3,
+      "original_lufs_max_momentary": -11.3,
+      "about": "Lane sfxc: a vehicle's engine while alive, placed at it and moving with it: SAVANNA (the Savannah Master), PEGASUS and VEHICLEI (the hover truck). Levelled and cut as a sound task is (the emitter's law at full effects, quartered, to 500 m), the nearest six placed loops sounding; its gain set against the helicopter's rotor (687), the archive's one engine, a stand-in.",
+      "held": {
+        "release_s": 0.5,
+        "fade_in_s": 0.5
+      },
+      "samples": [
+        {
+          "file": "hover-vehicle-hq.ogg",
+          "source": "Hover vehicle HQ.wav",
+          "loop_start": 18612,
+          "level_gain_db": -1.5
+        }
+      ]
+    },
+    "engine_helicopter": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 3,
+      "original": 687,
+      "level_lufs_max_momentary": -11.3,
+      "original_lufs_max_momentary": -11.3,
+      "about": "Lane sfxc: a vehicle's engine while alive, placed at it and moving with it: AIRCRFTA, by its own rotor task helicptr (687), which it replaces. Levelled and cut as a sound task is (the emitter's law at full effects, quartered, to 500 m), the nearest six placed loops sounding; its gain set against the helicopter's rotor (687), the archive's one engine, a stand-in.",
+      "held": {
+        "release_s": 0.5,
+        "fade_in_s": 0.5
+      },
+      "samples": [
+        {
+          "file": "helicopter-hq.ogg",
+          "source": "Helicopter HQ.wav",
+          "loop_start": 16896,
+          "level_gain_db": -7.3
+        }
+      ]
+    },
+    "land_hard_cockpit": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 250,
+      "level_lufs_max_momentary": -10.5,
+      "original_lufs_max_momentary": -8.8,
+      "stereo": true,
+      "about": "The player's own hard landing heard from the cockpit view, in place of 250 MECMTNHD: four takes as alternates, stereo and unplaced.",
+      "samples": [
+        {
+          "file": "mech-impact-land-cockpit-1.ogg",
+          "source": "Mech impact land cockpit 1.wav"
+        },
+        {
+          "file": "mech-impact-land-cockpit-2.ogg",
+          "source": "Mech impact land cockpit 2.wav"
+        },
+        {
+          "file": "mech-impact-land-cockpit-3.ogg",
+          "source": "Mech impact land cockpit 3.wav"
+        },
+        {
+          "file": "mech-impact-land-cockpit-4.ogg",
+          "source": "Mech impact land cockpit 4.wav"
+        }
+      ]
+    },
+    "land_soft_cockpit": {
+      "gain_db": -1.5,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 251,
+      "level_lufs_max_momentary": -12.0,
+      "original_lufs_max_momentary": -10.3,
+      "stereo": true,
+      "about": "The player's own soft landing heard from the cockpit view, in place of 251 MECMTNSF: land_hard_cockpit's files at 251's level under 250's.",
+      "samples": [
+        {
+          "file": "mech-impact-land-cockpit-1.ogg",
+          "source": "Mech impact land cockpit 1.wav"
+        },
+        {
+          "file": "mech-impact-land-cockpit-2.ogg",
+          "source": "Mech impact land cockpit 2.wav"
+        },
+        {
+          "file": "mech-impact-land-cockpit-3.ogg",
+          "source": "Mech impact land cockpit 3.wav"
+        },
+        {
+          "file": "mech-impact-land-cockpit-4.ogg",
+          "source": "Mech impact land cockpit 4.wav"
+        }
+      ]
+    },
+    "land_hard": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 250,
+      "level_lufs_max_momentary": -11.2,
+      "original_lufs_max_momentary": -8.8,
+      "about": "A hard landing heard from outside (another Mech's, or the player's in the chase view), in place of 250: four takes as alternates, mono at its place.",
+      "samples": [
+        {
+          "file": "mech-impact-land-1.ogg",
+          "source": "Mech impact land 1.wav"
+        },
+        {
+          "file": "mech-impact-land-2.ogg",
+          "source": "Mech impact land 2.wav"
+        },
+        {
+          "file": "mech-impact-land-3.ogg",
+          "source": "Mech impact land 3.wav"
+        },
+        {
+          "file": "mech-impact-land-4.ogg",
+          "source": "Mech impact land 4.wav"
+        }
+      ]
+    },
+    "land_soft": {
+      "gain_db": -1.5,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 251,
+      "level_lufs_max_momentary": -12.7,
+      "original_lufs_max_momentary": -10.3,
+      "about": "A soft landing heard from outside, in place of 251: land_hard's files at 251's level under 250's.",
+      "samples": [
+        {
+          "file": "mech-impact-land-1.ogg",
+          "source": "Mech impact land 1.wav"
+        },
+        {
+          "file": "mech-impact-land-2.ogg",
+          "source": "Mech impact land 2.wav"
+        },
+        {
+          "file": "mech-impact-land-3.ogg",
+          "source": "Mech impact land 3.wav"
+        },
+        {
+          "file": "mech-impact-land-4.ogg",
+          "source": "Mech impact land 4.wav"
+        }
+      ]
+    },
+    "small_pulse": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.02,
+      "max_voices": 4,
+      "original": 623,
+      "level_lufs_max_momentary": -11.5,
+      "original_lufs_max_momentary": -7.2,
+      "about": "MW2 SPL (the owner's report, laser_beam: IN), levelled against the medium pulse's original (623); SPLAS's own original was not read.",
+      "samples": [
+        {
+          "file": "mw2-spl.ogg",
+          "source": "MW2 SPL.wav",
+          "level_gain_db": -0.1,
+          "tail_trimmed_s": 0.77
+        }
+      ]
+    },
+    "reactor_cold_start_own": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 268,
+      "level_lufs_max_momentary": -10.6,
+      "original_lufs_max_momentary": -9.3,
+      "stereo": true,
+      "about": "The player's own Mech's first start-up in a mission: the new take, stereo and unplaced (the owner: keep it stereo).",
+      "samples": [
+        {
+          "file": "mw-2-reactor-start-up-new.ogg",
+          "source": "MW 2 reactor start up  new.wav",
+          "level_gain_db": -1.1,
+          "tail_trimmed_s": 0.82
+        }
+      ]
+    },
+    "mech_arm": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 205,
+      "level_lufs_max_momentary": -11.2,
+      "original_lufs_max_momentary": -7.9,
+      "samples": [
+        {
+          "file": "mech-arm-explosion-1-hq.ogg",
+          "source": "Mech arm explosion 1 HQ.wav",
+          "level_gain_db": 2.9,
+          "tail_trimmed_s": 0.98
+        },
+        {
+          "file": "mech-arm-explosion-2-hq.ogg",
+          "source": "Mech arm explosion 2 HQ.wav",
+          "level_gain_db": 3.1,
+          "tail_trimmed_s": 0.9
+        },
+        {
+          "file": "mech-arm-explosion-3-hq.ogg",
+          "source": "Mech arm explosion 3 HQ.wav",
+          "level_gain_db": 2.4,
+          "tail_trimmed_s": 1.0
+        },
+        {
+          "file": "mech-arm-explosion-4-hq.ogg",
+          "source": "Mech arm explosion 4 HQ.wav",
+          "level_gain_db": 2.3,
+          "tail_trimmed_s": 0.89
+        },
+        {
+          "file": "mech-arm-explosion-5-hq.ogg",
+          "source": "Mech arm explosion 5 HQ.wav",
+          "level_gain_db": 2.2,
+          "tail_trimmed_s": 0.87
+        },
+        {
+          "file": "mech-arm-explosion-6-hq.ogg",
+          "source": "Mech arm explosion 6 HQ.wav",
+          "level_gain_db": 3.3,
+          "tail_trimmed_s": 0.87
+        },
+        {
+          "file": "mech-arm-explosion-7-hq.ogg",
+          "source": "Mech arm explosion 7 HQ.wav",
+          "level_gain_db": 3.0,
+          "tail_trimmed_s": 0.88
+        },
+        {
+          "file": "mech-arm-explosion-8-hq.ogg",
+          "source": "Mech arm explosion 8 HQ.wav",
+          "level_gain_db": 2.6,
+          "tail_trimmed_s": 0.89
+        },
+        {
+          "file": "mech-arm-explosion-9-hq.ogg",
+          "source": "Mech arm explosion 9 HQ.wav",
+          "level_gain_db": 3.3,
+          "tail_trimmed_s": 0.88
+        },
+        {
+          "file": "mech-arm-explosion-10-hq.ogg",
+          "source": "Mech arm explosion 10 HQ.wav",
+          "level_gain_db": 3.1,
+          "tail_trimmed_s": 0.87
+        }
+      ]
+    },
+    "mech_leg": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 205,
+      "level_lufs_max_momentary": -13.9,
+      "original_lufs_max_momentary": -7.9,
+      "samples": [
+        {
+          "file": "mech-leg-explosion-1-hq.ogg",
+          "source": "mech leg explosion 1 HQ.wav",
+          "level_gain_db": 2.9,
+          "tail_trimmed_s": 0.87
+        },
+        {
+          "file": "mech-leg-explosion-2-hq.ogg",
+          "source": "mech leg explosion 2 HQ.wav",
+          "level_gain_db": 3.0,
+          "tail_trimmed_s": 1.12
+        },
+        {
+          "file": "mech-leg-explosion-3-hq.ogg",
+          "source": "mech leg explosion 3 HQ.wav",
+          "level_gain_db": 3.4,
+          "tail_trimmed_s": 0.89
+        },
+        {
+          "file": "mech-leg-explosion-4-hq.ogg",
+          "source": "mech leg explosion 4 HQ.wav",
+          "level_gain_db": 3.5,
+          "tail_trimmed_s": 0.99
+        },
+        {
+          "file": "mech-leg-explosion-5-hq.ogg",
+          "source": "mech leg explosion 5 HQ.wav",
+          "level_gain_db": 2.4,
+          "tail_trimmed_s": 0.99
+        },
+        {
+          "file": "mech-leg-explosion-6-hq.ogg",
+          "source": "mech leg explosion 6 HQ.wav",
+          "level_gain_db": 3.2,
+          "tail_trimmed_s": 0.89
+        },
+        {
+          "file": "mech-leg-explosion-7-hq.ogg",
+          "source": "mech leg explosion 7 HQ.wav",
+          "level_gain_db": 3.2,
+          "tail_trimmed_s": 1.12
+        },
+        {
+          "file": "mech-leg-explosion-8-hq.ogg",
+          "source": "mech leg explosion 8 HQ.wav",
+          "level_gain_db": 3.1,
+          "tail_trimmed_s": 0.87
+        },
+        {
+          "file": "mech-leg-explosion-9-hq.ogg",
+          "source": "mech leg explosion 9 HQ.wav",
+          "level_gain_db": 3.6,
+          "tail_trimmed_s": 0.87
+        },
+        {
+          "file": "mech-leg-explosion-10-hq.ogg",
+          "source": "mech leg explosion 10 HQ.wav",
+          "level_gain_db": 2.5,
+          "tail_trimmed_s": 1.11
+        }
+      ]
+    },
+    "ground_explosion": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 4,
+      "original": 227,
+      "level_lufs_max_momentary": -10.6,
+      "original_lufs_max_momentary": -8.9,
+      "samples": [
+        {
+          "file": "generic-explosion-smaller-1.ogg",
+          "source": "generic explosion smaller 1.wav",
+          "level_gain_db": 1.1,
+          "tail_trimmed_s": 0.63
+        },
+        {
+          "file": "generic-explosion-smaller-2.ogg",
+          "source": "generic explosion smaller 2.wav",
+          "level_gain_db": 2.1,
+          "tail_trimmed_s": 1.51
+        },
+        {
+          "file": "generic-explosion-smaller-3.ogg",
+          "source": "generic explosion smaller 3.wav",
+          "level_gain_db": 1.5,
+          "tail_trimmed_s": 0.3
+        },
+        {
+          "file": "generic-explosion-smaller-4.ogg",
+          "source": "generic explosion smaller 4.wav",
+          "level_gain_db": 1.5,
+          "tail_trimmed_s": 0.64
+        },
+        {
+          "file": "generic-explosion-smaller-5.ogg",
+          "source": "generic explosion smaller 5.wav",
+          "level_gain_db": 2.3,
+          "tail_trimmed_s": 0.18
+        },
+        {
+          "file": "generic-explosion-smaller-6.ogg",
+          "source": "generic explosion smaller 6.wav",
+          "level_gain_db": 1.4,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "generic-explosion-smaller-7.ogg",
+          "source": "generic explosion smaller 7.wav",
+          "level_gain_db": 1.9,
+          "tail_trimmed_s": 0.58
+        },
+        {
+          "file": "generic-explosion-smaller-8.ogg",
+          "source": "generic explosion smaller 8.wav",
+          "level_gain_db": 2.7,
+          "tail_trimmed_s": 0.34
+        },
+        {
+          "file": "generic-explosion-smaller-9.ogg",
+          "source": "generic explosion smaller 9.wav",
+          "level_gain_db": 2.6,
+          "tail_trimmed_s": 0.64
+        },
+        {
+          "file": "generic-explosion-smaller-10.ogg",
+          "source": "generic explosion smaller 10.wav",
+          "level_gain_db": 2.3,
+          "tail_trimmed_s": 1.51
+        },
+        {
+          "file": "generic-explosion-smaller-11.ogg",
+          "source": "generic explosion smaller 11.wav",
+          "level_gain_db": 2.0,
+          "tail_trimmed_s": 1.45
+        },
+        {
+          "file": "generic-explosion-smaller-12.ogg",
+          "source": "generic explosion smaller 12.wav",
+          "level_gain_db": 1.3,
+          "tail_trimmed_s": 0.91
+        }
+      ]
+    },
+    "vehicle_explosion": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 267,
+      "level_lufs_max_momentary": -9.7,
+      "original_lufs_max_momentary": -8.9,
+      "samples": [
+        {
+          "file": "vehicle-explosion-sharp-1.ogg",
+          "source": "Vehicle explosion Sharp 1.wav",
+          "level_gain_db": -1.7,
+          "tail_trimmed_s": 0.23
+        },
+        {
+          "file": "vehicle-explosion-sharp-2.ogg",
+          "source": "Vehicle explosion Sharp 2.wav",
+          "level_gain_db": -3.1,
+          "tail_trimmed_s": 0.86
+        },
+        {
+          "file": "vehicle-explosion-sharp-3.ogg",
+          "source": "Vehicle explosion Sharp 3.wav",
+          "level_gain_db": -3.7,
+          "tail_trimmed_s": 0.61
+        },
+        {
+          "file": "vehicle-explosion-sharp-4.ogg",
+          "source": "Vehicle explosion Sharp 4.wav",
+          "level_gain_db": -3.1,
+          "tail_trimmed_s": 0.55
+        },
+        {
+          "file": "vehicle-explosion-sharp-5.ogg",
+          "source": "Vehicle explosion Sharp 5.wav",
+          "level_gain_db": -2.4,
+          "tail_trimmed_s": 0.25
+        },
+        {
+          "file": "vehicle-explosion-sharp-6.ogg",
+          "source": "Vehicle explosion Sharp 6.wav",
+          "level_gain_db": -2.7,
+          "tail_trimmed_s": 0.09
+        },
+        {
+          "file": "vehicle-explosion-sharp-7.ogg",
+          "source": "Vehicle explosion Sharp 7.wav",
+          "level_gain_db": -2.8,
+          "tail_trimmed_s": 0.09
+        },
+        {
+          "file": "vehicle-explosion-sharp-8.ogg",
+          "source": "Vehicle explosion Sharp 8.wav",
+          "level_gain_db": -2.2,
+          "tail_trimmed_s": 0.21
+        },
+        {
+          "file": "vehicle-explosion-sharp-9.ogg",
+          "source": "Vehicle explosion Sharp 9.wav",
+          "level_gain_db": -2.8,
+          "tail_trimmed_s": 0.66
+        },
+        {
+          "file": "vehicle-explosion-sharp-10.ogg",
+          "source": "Vehicle explosion Sharp 10.wav",
+          "level_gain_db": -2.8,
+          "tail_trimmed_s": 0.09
+        }
+      ]
+    },
+    "dropship_explosion": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 1,
+      "original": 267,
+      "level_lufs_max_momentary": -11.6,
+      "original_lufs_max_momentary": -8.9,
+      "samples": [
+        {
+          "file": "dropship-explosion-1-hd.ogg",
+          "source": "dropship explosion 1 HD.wav",
+          "level_gain_db": 0.9,
+          "tail_trimmed_s": 0.72
+        },
+        {
+          "file": "dropship-explosion-2-hd.ogg",
+          "source": "dropship explosion 2 HD .wav",
+          "level_gain_db": 0.5,
+          "tail_trimmed_s": 0.9
+        },
+        {
+          "file": "dropship-explosion-3-hd.ogg",
+          "source": "dropship explosion 3 HD.wav",
+          "level_gain_db": 1.0,
+          "tail_trimmed_s": 0.09
+        },
+        {
+          "file": "dropship-explosion-4-hd.ogg",
+          "source": "dropship explosion 4 HD .wav",
+          "level_gain_db": 0.4,
+          "tail_trimmed_s": 0.18
+        }
+      ]
+    },
+    "building_bank": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 267,
+      "level_lufs_max_momentary": -10.7,
+      "original_lufs_max_momentary": -8.9,
+      "samples": [
+        {
+          "file": "building-destroy-bank-1-hd.ogg",
+          "source": "Building destroy bank 1 HD.wav",
+          "level_gain_db": 0.3,
+          "tail_trimmed_s": 4.77
+        },
+        {
+          "file": "building-destroy-bank-2-hd.ogg",
+          "source": "Building destroy bank 2 HD.wav",
+          "level_gain_db": 1.6,
+          "tail_trimmed_s": 3.68
+        },
+        {
+          "file": "building-destroy-bank-3-hd.ogg",
+          "source": "Building destroy bank 3 HD.wav",
+          "level_gain_db": 0.4,
+          "tail_trimmed_s": 4.92
+        },
+        {
+          "file": "building-destroy-bank-4-hd.ogg",
+          "source": "Building destroy bank 4 HD.wav",
+          "level_gain_db": 1.3,
+          "tail_trimmed_s": 5.08
+        }
+      ]
+    },
+    "building_destroy": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 2,
+      "original": 267,
+      "level_lufs_max_momentary": -11.0,
+      "original_lufs_max_momentary": -8.9,
+      "samples": [
+        {
+          "file": "building-destroy-1-hd.ogg",
+          "source": "Building destroy 1 HD.wav",
+          "level_gain_db": 1.2,
+          "tail_trimmed_s": 0.6
+        },
+        {
+          "file": "building-destroy-3-hd.ogg",
+          "source": "Building destroy 3 HD.wav",
+          "level_gain_db": 0.3,
+          "tail_trimmed_s": 0.78
+        },
+        {
+          "file": "building-destroy-4-hd.ogg",
+          "source": "Building destroy 4 HD.wav",
+          "level_gain_db": 1.7,
+          "tail_trimmed_s": 0.37
+        },
+        {
+          "file": "building-destroy-5-hd.ogg",
+          "source": "Building destroy 5 HD.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 1.17
+        },
+        {
+          "file": "building-destroy-6-hd.ogg",
+          "source": "Building destroy 6 HD.wav",
+          "level_gain_db": 1.0,
+          "tail_trimmed_s": 0.8
+        },
+        {
+          "file": "building-destroy-7-hd.ogg",
+          "source": "Building destroy 7 HD.wav",
+          "level_gain_db": 0.5,
+          "tail_trimmed_s": 0.0
+        },
+        {
+          "file": "building-destroy-8-hd.ogg",
+          "source": "Building destroy 8 HD.wav",
+          "level_gain_db": -0.4,
+          "tail_trimmed_s": 3.16
+        }
+      ]
+    },
+    "nuke_close": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 1,
+      "original": 226,
+      "level_lufs_max_momentary": -11.2,
+      "original_lufs_max_momentary": -6.7,
+      "samples": [
+        {
+          "file": "nuke-1-close.ogg",
+          "source": "nuke 1 close.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 3.07
+        },
+        {
+          "file": "nuke-2-close.ogg",
+          "source": "nuke 2 close.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 3.07
+        },
+        {
+          "file": "nuke-3-close.ogg",
+          "source": "nuke 3 close.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 3.07
+        },
+        {
+          "file": "nuke-4-close.ogg",
+          "source": "nuke 4 close.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 3.07
+        }
+      ]
+    },
+    "nuke_mid": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 1,
+      "original": 226,
+      "level_lufs_max_momentary": -12.9,
+      "original_lufs_max_momentary": -6.7,
+      "samples": [
+        {
+          "file": "nuke-1-mid.ogg",
+          "source": "nuke 1 mid.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.53
+        },
+        {
+          "file": "nuke-2-mid.ogg",
+          "source": "nuke 2 mid.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.53
+        },
+        {
+          "file": "nuke-3-mid.ogg",
+          "source": "nuke 3 mid.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.53
+        }
+      ]
+    },
+    "nuke_dist": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 1,
+      "original": 226,
+      "level_lufs_max_momentary": -14.3,
+      "original_lufs_max_momentary": -6.7,
+      "samples": [
+        {
+          "file": "nuke-dist-1.ogg",
+          "source": "nuke dist 1.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.53
+        },
+        {
+          "file": "nuke-dist-2.ogg",
+          "source": "nuke dist 2.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.53
+        },
+        {
+          "file": "nuke-dist-3.ogg",
+          "source": "nuke dist 3.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.53
+        }
+      ]
+    },
+    "nuke_shockwave": {
+      "gain_db": 0.0,
+      "rate": 1.0,
+      "pitch_spread": 0.0,
+      "max_voices": 1,
+      "original": 226,
+      "level_lufs_max_momentary": -13.8,
+      "original_lufs_max_momentary": -6.7,
+      "samples": [
+        {
+          "file": "nuke-shockwave-1.ogg",
+          "source": "Nuke shockwave 1.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.73
+        },
+        {
+          "file": "nuke-shockwave-2.ogg",
+          "source": "Nuke shockwave 2.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.86
+        },
+        {
+          "file": "nuke-shockwave-3.ogg",
+          "source": "Nuke shockwave 3.wav",
+          "level_gain_db": 0.0,
+          "tail_trimmed_s": 2.06
+        }
+      ]
+    }
+  },
+  "weapons": {
+    "cLRM20": "lrm20",
+    "cLRM15": "lrm20",
+    "cLRM10": "lrm5",
+    "cLRM5": "lrm5",
+    "cSRM6": "srm6",
+    "cSRM4": "srm4",
+    "cSRM2": "srm2",
+    "cSSRM6": "srm6",
+    "cSSRM4": "srm4",
+    "cSSRM2": "srm2",
+    "cGAUSS": "gauss",
+    "cLBAC2": "ac2",
+    "cLBAC5": "ac5",
+    "cLBAC10": "ac10",
+    "cLBAC20": "ac20",
+    "cuAC2": "ac2",
+    "cuAC5": "ac5",
+    "cuAC10": "ac10",
+    "cuAC20": "ac20",
+    "cerPPC": "ppc",
+    "cLPLAS": "large_pulse",
+    "cMPLAS": "medium_pulse",
+    "cArrowIV": "arrow_iv",
+    "LRM20": "lrm20",
+    "LRM15": "lrm20",
+    "LRM10": "lrm5",
+    "LRM5": "lrm5",
+    "SRM6": "srm6",
+    "SRM4": "srm4",
+    "SRM2": "srm2",
+    "SSRM2": "srm2",
+    "GAUSS": "gauss",
+    "AC2": "ac2",
+    "AC5": "ac5",
+    "AC10": "ac10",
+    "AC20": "ac20",
+    "uAC5": "ac5",
+    "LBAC10": "ac10",
+    "erPPC": "ppc",
+    "PPC": "ppc",
+    "LPLAS": "large_pulse",
+    "MPLAS": "medium_pulse",
+    "ArrowIV": "arrow_iv",
+    "MGun": "mgun",
+    "cMGun": "cmgun",
+    "SPLAS": "small_pulse",
+    "cSPLAS": "small_pulse"
+  },
+  "vehicles": {
+    "TANKA": "engine_tank",
+    "TANKC": "engine_tank",
+    "TANKE": "engine_tank_heavy",
+    "TANKB": "engine_wheeled",
+    "SAVANNA": "engine_hover",
+    "PEGASUS": "engine_hover",
+    "VEHICLEI": "engine_hover"
+  },
+  "sound_tasks": {
+    "helicptr": "engine_helicopter",
+    "mecfire1": "wreck_fire"
+  },
+  "events": {
+    "mech_death": "mech_explosion",
+    "reactor_cold_start": "reactor_cold_start",
+    "reactor_hot_start": "reactor_hot_start",
+    "reactor_shutdown": "reactor_shutdown",
+    "jump_jets": "jump_jets",
+    "wreck_fire": "wreck_fire",
+    "land_hard_cockpit": "land_hard_cockpit",
+    "land_soft_cockpit": "land_soft_cockpit",
+    "land_hard": "land_hard",
+    "land_soft": "land_soft",
+    "reactor_cold_start_own": "reactor_cold_start_own",
+    "vehicle_death": "vehicle_explosion",
+    "dropship_death": "dropship_explosion",
+    "mech_arm_lost": "mech_arm",
+    "mech_leg_lost": "mech_leg",
+    "ground_blast": "ground_explosion",
+    "structure_bank": "building_bank",
+    "structure_large": "building_destroy",
+    "nuke_close": "nuke_close",
+    "nuke_mid": "nuke_mid",
+    "nuke_dist": "nuke_dist",
+    "nuke_shockwave": "nuke_shockwave"
+  },
+  "landing_floor": -2.0
+}

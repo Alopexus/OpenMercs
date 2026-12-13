@@ -1,0 +1,178 @@
+{
+ "about": "lut1scn1, lut2scn1 and lut5scn1's rings and skid scar made anew (docs/world-assets/terrain-anew.md, 'lut1, lut2 and lut5's craters'), each to the owner's answers of 2026-11-29. TLALUTCH (the big ring, 207 m, rim 15.8 m; five on lut1, one each on lut2 and lut5): 'a natural crater: a round rim that wanders in height, a soft apron, a bowl', of two takes 'Take 1' (the crater kind's standard, a ring of one sheet); its pit, 4 m under the floor in the original, 'Fill' (the flat floor is drawn across a pit, so a Mech in one stood sunk to its shins: the bowl's point lies on the floor, `pit` false), its inner wall no steeper than the original's 35 degrees. TLALUTCA-CG (the small rings): small natural craters at their own heights, 'Yes'; under the ruins on CA, CB and CD the new ground never over the original's (`under`). TL1CRNCH (the skid scar): natural low berms, 'Yes', then 'Bolder': the mountain kind with dow2scn1's berm's settings scaled to a ridge 2 m high (his hint: 'previously remade berms from a similar dropship crash site ... might be reusable here if simply rescaled'; the berm's mesh cannot be dropped in, a sheet made anew stays inside its own footprint), of the two bolder heights tried (2.6 m, about the original's, and 3.4 m) his pick of 2026-12-06 'The scar at 3.4m'. S_1DBODY, the aircraft's body, a structure in sheet form, stays the archive's; the scar's ridges run up under it, their ground never over the original's there.",
+ "version": 1,
+ "seed": "lut anew",
+ "scenes": [
+  "lut1scn1",
+  "lut2scn1",
+  "lut5scn1"
+ ],
+ "reference_scene": "lut2scn1",
+ "small_crater_under": 90.0,
+ "uv_tile_m": 16.0,
+ "structures": {
+  "clear": 6.0
+ },
+ "markers": {
+  "inner": 12.0,
+  "fall": 14.0,
+  "slope": 20.0
+ },
+ "crater": {
+  "slope_band_degrees": [
+   18,
+   32
+  ],
+  "standard": {
+   "rough_amp": 0.035,
+   "height_wander": 0.14,
+   "crest_wander": 0.045,
+   "drops_per_node": 0.0,
+   "wall_run": 2.4,
+   "apron_power": 1.0,
+   "scree_slope": 31.0,
+   "pit": false
+  },
+  "pronounced": {
+   "height": 1.0,
+   "wall_power": 0.85,
+   "apron_power": 1.5,
+   "rough_amp": 0.11,
+   "height_wander": 0.22,
+   "crest_wander": 0.07,
+   "terraces": 3,
+   "terrace_strength": 0.5,
+   "breach": [
+    0.55,
+    16.0
+   ],
+   "drops_per_node": 0.6,
+   "scree_slope": 33.0,
+   "wall_run": 2.0,
+   "pit": false
+  },
+  "small": {
+   "rough_amp": 0.05,
+   "rough_wavelength": 14.0,
+   "height_wander": 0.12,
+   "crest_wander": 0.04,
+   "drops_per_node": 0.0,
+   "wall_run": 2.4
+  }
+ },
+ "mountain": {
+  "standard": {},
+  "scar": {
+   "outline_sigma": 0.8,
+   "outline_inset": 0.2,
+   "mass_sigma": 0.6,
+   "peak_radius": 6.0,
+   "foot": 1.2,
+   "ridge_amp": 0.4,
+   "ridge_wavelength": 14.0,
+   "ridge2_amp": 0.12,
+   "ridge2_wavelength": 5.0,
+   "warp": 3.0,
+   "swell_amp": 0.1,
+   "swell_wavelength": 28.0,
+   "drops_per_node": 2.0,
+   "rain_radius": 1.0,
+   "rain_capacity": 1.0,
+   "rough_amp": 0.08,
+   "rough_wavelength": 1.5,
+   "spur_width": 0.0,
+   "spur_fall": 6.0,
+   "crag_radius": 8.0,
+   "soften": 0.2,
+   "foot_least": 0.8,
+   "summit": 1.6,
+   "cliff_slope": 37.0,
+   "cliff_cap": 38.0,
+   "walk_slope": 37.0,
+   "walk_cap": 38.0
+  }
+ },
+ "mesh": {
+  "crater": {
+   "standard": {
+    "cell": 0.5,
+    "spacing": 3.0,
+    "tolerance": 0.12,
+    "max_points": 4000,
+    "coarse": 12.0
+   },
+   "pronounced": {
+    "tolerance": 0.12,
+    "max_points": 5000
+   },
+   "small": {
+    "cell": 0.25,
+    "spacing": 1.5,
+    "tolerance": 0.04,
+    "max_points": 600,
+    "coarse": 5.0
+   }
+  },
+  "mountain": {
+   "standard": {
+    "cell": 0.25,
+    "spacing": 2.0,
+    "tolerance": 0.06,
+    "max_points": 3500,
+    "per_sheet": true,
+    "coarse": 6.0
+   }
+  }
+ },
+ "groups": {
+  "TLALUTCH": {
+   "kind": "crater",
+   "style": "standard"
+  },
+  "TL1CRNCH": {
+   "kind": "mountain",
+   "style": "scar",
+   "under": {
+    "drop": 0.06,
+    "clear": 1.0,
+    "fall": 2.0
+   }
+  },
+  "TLALUTCA": {
+   "kind": "crater",
+   "under": {
+    "drop": 0.06,
+    "clear": 1.0,
+    "fall": 2.0
+   }
+  },
+  "TLALUTCB": {
+   "kind": "crater",
+   "under": {
+    "drop": 0.06,
+    "clear": 1.0,
+    "fall": 2.0
+   }
+  },
+  "TLALUTCC": {
+   "kind": "crater"
+  },
+  "TLALUTCD": {
+   "kind": "crater",
+   "under": {
+    "drop": 0.06,
+    "clear": 1.0,
+    "fall": 2.0
+   }
+  },
+  "TLALUTCE": {
+   "kind": "crater"
+  },
+  "TLALUTCF": {
+   "kind": "crater"
+  },
+  "TLALUTCG": {
+   "kind": "crater"
+  }
+ }
+}

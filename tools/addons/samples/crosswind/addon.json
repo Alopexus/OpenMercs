@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "studio.example.crosswind",
+  "version": "1.0.0",
+  "engine": "=1.0.0",
+  "api": "^1",
+  "author": "OpenMercs SDK",
+  "attribution": "Original example, CC0-1.0",
+  "capabilities": [
+    "map"
+  ],
+  "dependencies": [],
+  "conflicts": [],
+  "entries": [
+    {
+      "target": "map.zcwf",
+      "path": "free.json",
+      "sha256": "699023313f1ce4ddaaa691e10d722c09608d8ae3dbbd26bbb56526c2087d2471"
+    },
+    {
+      "target": "map.zcwt",
+      "path": "team.json",
+      "sha256": "ca12c7f71c8e1d29ebfe90c2331c103ea149c9ce93856d95e0bf9eeb26d75f85"
+    }
+  ]
+}

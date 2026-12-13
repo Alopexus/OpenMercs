@@ -1,0 +1,198 @@
+{
+  "format": "openmercs-world-remake",
+  "version": 1,
+  "poly": "TMBMESAF",
+  "geometry_key": "320aaed4812c8e6f6d1380f7088f85ded860c9d127c941ec4d70cbf7d120640f",
+  "role": "terrain-sheet",
+  "colliders": [
+    "sheet-triangles"
+  ],
+  "kinds": {
+    "5": 2
+  },
+  "limit": "made anew: the outline inside the original sheet's footprint, the heights the synthesis's own; a seam shared corner for corner with the sheets beside it",
+  "blocks": [
+    "b00.tm1mesaf_1"
+  ],
+  "far_alternatives": "not remade: the world's far levels of detail stay the original's",
+  "triangles": 12818,
+  "archive_triangles": 69,
+  "collision": {
+    "relief_rule_off": "the original's: the sheet's own archive triangles (69), as today; only the drawing changes",
+    "relief_rule_on_w5": {
+      "what": "the remade sheet's own triangles: every triangle of model.glb's drawn blocks, in archive units under the root, placed as the original is",
+      "triangles": 12818,
+      "positions_sha256": "17a525d07730be62edd32cbf30252d4aa2f2e1833aa3c34cd3b52e5e73337198"
+    }
+  },
+  "materials": {
+    "ee889eb7a028b8032be481f9b660fd116fac3ea9563d412b293c34761b228986": {
+      "surface_words": [
+        24034
+      ],
+      "pixel_key": "ee889eb7a028b8032be481f9b660fd116fac3ea9563d412b293c34761b228986",
+      "image": "IVA1GROU"
+    }
+  },
+  "recipe": {
+    "kind": "mesa",
+    "style": "short",
+    "seed": "Instant Action mesas TMBMESAF",
+    "params": {
+      "outline_sigma": 3.0,
+      "outline_inset": 1.0,
+      "gentle_slope": 24.0,
+      "plateau_sigma": 3.0,
+      "plateau_relief": 1.0,
+      "rim_wander": 3.0,
+      "rim_wavelength": 64.0,
+      "rim_inside": true,
+      "rim_bias": 1.2,
+      "flute_amp": 2.0,
+      "flute_wavelength": 24.0,
+      "cap_height": 32.0,
+      "cap_slope": 85.0,
+      "wall_slope": 77.0,
+      "bed_spacing": 11.0,
+      "bed_wander": 2.0,
+      "bench_share": 0.28,
+      "talus_slope": 34.0,
+      "talus_share": 0.16,
+      "foot": 4.0,
+      "rough_amp": 0.7,
+      "rough_wavelength": 6.0
+    },
+    "mesh": {
+      "cell": 1.0,
+      "spacing": 4.0,
+      "tolerance": 0.35,
+      "max_points": 6500,
+      "per_sheet": true,
+      "coarse": 15.0
+    }
+  },
+  "stats": {
+    "group": [
+      "TMBMESAF"
+    ],
+    "style": "short",
+    "scenes": [
+      "mesa3",
+      "mesa9"
+    ],
+    "floor_reference_m": 0.0,
+    "floor_lowest_m": 0.0,
+    "triangles": 12818,
+    "vertices": 6500,
+    "group_report": {
+      "summit_original_m": 171.2995740918999,
+      "summit_m": 170.93390544746538,
+      "reach_top_original_m": 0.0,
+      "reach_top_m": 22.117456241291986,
+      "footprint_original_m2": 29900.0,
+      "footprint_m2": 28966.0,
+      "outside_original_m": 0.0,
+      "volume_original_m3": 3511144.9703867086,
+      "volume_m3": 2788069.587587483,
+      "plateaus": [
+        {
+          "original_m2": 10525.0,
+          "height_m": [
+            156.31162156333207,
+            171.29896185459916
+          ]
+        }
+      ],
+      "plateau_original_m2": 10525.0,
+      "plateau_m2": 10319.0,
+      "plateau_slope_p95_deg": 60.859539387920506,
+      "wall_m2": 12786.0,
+      "wall_slope_median_deg": 78.56379087360946,
+      "apron_original_m2": 29.0,
+      "crag_original_m2": 0.0,
+      "crag_top_original_m": 0.0,
+      "walkable_original_share": 0.3970234113712375,
+      "walkable_share": 0.5094593661534212,
+      "walk_lost_share": 0.0,
+      "slope_max_deg": 88.09628481316349,
+      "rain_moved_m3": 32918.29719668033
+    },
+    "mesh": {
+      "border_points": 180,
+      "points": 6500,
+      "triangles": 12818,
+      "rounds": 23,
+      "worst_error_m": 5.549917245958866,
+      "tolerance_m": 0.35,
+      "border_edges": 180,
+      "border_edges_off_the_outline": 0,
+      "outline_m": 718.4549424580498,
+      "faces_under_40_share": 0.5086796096777367,
+      "faces_40_to_45_share": 0.010337821536776797,
+      "faces_past_45_share": 0.4809825687854865,
+      "face_steepest_deg": 88.1463303768747,
+      "walkable_original_lost_share": 0.0,
+      "walkable_original_past_45_share": 0.0,
+      "outline_normals_degrees": [
+        15.0,
+        30.0
+      ],
+      "outline_corners": 180,
+      "outline_corners_straight_up": 37,
+      "skirt_triangles": 0
+    },
+    "markers_over": [],
+    "structure_samples": 0,
+    "cleared_nodes": 0
+  },
+  "source_export": "7490-tmbmesaf.glb",
+  "provenance": {
+    "recipe_sha256": "35ede2d379da7fbd87264436ea746ae5c84b08801a5ba1e926f9045b1acb5920",
+    "scripts_sha256": {
+      "__init__.py": "482bc5d521ac0153154e82bec4ea5e944867b418f13d8759403c6aad0ff69dc3",
+      "blocks.py": "c6ba6717d4dfd2688183e8727d018da59a02d98f3fdec5dec2ce2e11c7f79fe0",
+      "bore.py": "d7fefe5e2b3467100405c0584852a4d8e9040f147a993f24527bd83e5ef5a63a",
+      "bore_blender.py": "7914f6fe53281534a3592335d820727e5451f41dea34ec7dc225595649e65771",
+      "boulder.py": "d3928c351dcd41c3b14deaba0f9f6dc14f01bf7fa7bd80b1b6d26aa140d3631b",
+      "build.py": "01e93701467e87dfe6065e5d2ef64dc5d14cd25a7f7a9ec9cade26ce74505619",
+      "butte.py": "fd1412f302a77fa4a262b43390ab196a83e2cc55afac1446263d896271f5103d",
+      "canyon.py": "d8543359c2b9dbcba2383a6bf461caf5561ab6ba74ba3f8b0be5477ece297968",
+      "concept.py": "495d935d9a8801bb1abb657524ed523aa18f0edfa44c86baab7fb8012a4456f9",
+      "crater.py": "d605f647f764bfa485e00d21319d6be120b70602e03e128ec3ec59904c404efc",
+      "dune.py": "8189564285ff2b35614363687042cd7a172a3830276cf892827d415cc0d7f1ce",
+      "field.py": "e5472f250678e03d1eb99cfd846a3b30075597cb4301532f1275227fb21625b9",
+      "mesa.py": "f1432e4741d357839e059b66438857724e364d8b2154b97bf6d52205fac1c5ea",
+      "mesh.py": "729f0dd278d27c3f22dae67aaa9dc75515c689b247e9cb3554a2ecf55770af59",
+      "mountain.py": "22e9f20271975dcd2b29c159e8803ef594eac737ba2ced66848ea1b634ba0bf7",
+      "package.py": "b6b0349ef0829264f62c562dff95d259b46820db895a9a29276aa868b2d1d320",
+      "pillar.py": "5bf6a3eb7ca8852bb978230adb7fdeb36c49426942aa29db86a2961abbac65c5",
+      "ramp.py": "3c21fc990c6b9c239994f15f684ee6c66bf899e6dd0625fdbaabfd3961ab6c1e",
+      "review.py": "dc7a6255f5eb1349344903846f843c1e9f4520c09913c276c3367862016329dc",
+      "road.py": "624ff7e1020feca9baec78483ffe8b9a30aefd4677a6a2e6286e5520c2710b3f",
+      "road_curve.py": "394b78f3f73b92bd6ac9263c169dde1bbe8804186b28ac28f00bd2f7cab6ab43",
+      "spire.py": "636c882324760025f7b01180d19da7d175eaf27527fd4b75b4f1b8ab099c6d57"
+    },
+    "export_sha256": "f5a4d75434e7e5ccf86f271310c1d401cdc5271aff95aafdd8e737a950f67d3a",
+    "markers_sha256": {
+      "mesa3": "094f37da33545b19dc91d00abdd518ce98f59fc99c9508c1bf038a64c1ddeee2",
+      "mesa2": "c764cca471a1932d763a042f7822538a18247cee8b24c7f5fc9111613f4cdedd",
+      "mesa4": "e121cfe4ed2a563c92bfb13609989d0d6876b7b5837960d4386e8cdc920d78e1",
+      "mesa5": "2c7db7249dc5d6964b0a70846c0961ed3267a79f4bcfe53c7b8756e52697a4cf",
+      "mesa6": "cbfcc673c56028273880f5aed4b72c52e017b120c8b791321014075f5125461e",
+      "mesa7": "eb9aa0eefedb388c3880a4e5ec04c0e0b658aaff064693067116a0e822d0909a",
+      "mesa8": "47cde857c6711dbb5afc73d2ce2a05329158d690ce1cf18be9387a1511657def",
+      "mesa9": "9107403291a0900d8351f394e772d3e9b86427f3277eff6a538112eae0de863d"
+    },
+    "numpy": "2.2.6"
+  },
+  "images": "none: each material slot is named by its image's pixel key, and the client binds the player's own image (or stream T's remake) by that key",
+  "slope_band_degrees": [
+    24,
+    45
+  ],
+  "ground_profile": {
+    "class": "snow",
+    "representative": "random:iva1plt1",
+    "fallback": "original surface-word binding"
+  }
+}

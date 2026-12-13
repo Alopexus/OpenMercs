@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "sol1",
+  "scenes": [
+    "sol1scn1",
+    "sol2scn1",
+    "sol4scn1",
+    "sol5scn1",
+    "sol6scn1"
+  ],
+  "key": "a205d6da5b5533e56a2563405840cdfcd2f147584b235c9e2e1b8a58685349ba",
+  "material": "cloud: soft grey cloud layer; sun: white star-flare sun",
+  "seed": 30946
+}

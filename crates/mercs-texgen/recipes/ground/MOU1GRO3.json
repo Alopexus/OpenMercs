@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "key": "45642c02e19ce4c47f11934779d45c3db9848bec44392379ed2d7e483d274bd3",
+  "names": ["MOU1GRO3"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "grey-brown rock with snow patches: fractured stone, snow lying in hollows",
+  "seed": 2424,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#776f6b",
+  "spread": 42.9,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.005, "strength": 2.5, "tint": 0.4},
+  "base": {
+    "pattern": {"ridged": {"scale": 4, "octaves": 8, "gain": 0.55, "warp": 0.08, "contrast": 1.4}},
+    "colours": ["#3f3938", "#5a5250", "#685f5a"],
+    "height": 1.0,
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "fractures", "mode": "carve", "pattern": {"cells": {"scale": 6, "warp": 0.05, "output": "edges", "width": 0.03, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#2d2928"], "opacity": 0.8, "height": 0.5},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 128, "octaves": 4, "contrast": 1.5}}, "colours": ["#4c4644", "#6a625d"], "opacity": 0.3, "height": 0.1},
+    {"name": "snow", "mode": "blend", "pattern": {"fbm": {"scale": 6, "octaves": 7, "warp": 0.06, "contrast": 1.3}}, "mask": {"pattern": {"ridged": {"scale": 9, "octaves": 7, "warp": 0.06, "contrast": 1.3}}, "from": 0.62, "to": 0.72}, "colours": ["#c0bfbe", "#b2ada7"], "height": 0.3, "roughness": 0.75}
+  ]
+}

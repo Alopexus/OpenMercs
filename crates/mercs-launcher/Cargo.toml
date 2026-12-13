@@ -1,0 +1,19 @@
+[package]
+name = "mercs-launcher"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+egui = { version = "0.32", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp"] }
+mercs-net = { path = "../mercs-net" }
+mercs-render = { path = "../mercs-render" }
+mercs-shell = { path = "../mercs-shell" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+softbuffer = "0.4"
+winit = "0.30"
+ring = "=0.17.14"
+semver = "1"

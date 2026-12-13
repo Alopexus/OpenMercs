@@ -1,0 +1,160 @@
+name: Release rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+        default: v1.0.0
+
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.version }}
+  MERCS_JOYSTICKS: 'off'
+  MERCS_PAD: 'off'
+  MERCS_TEXTURE_CACHE_PRUNE: 'off'
+  MERCS_COOP_STUN: 'off'
+  MERCS_MASTER_URL: 'http://127.0.0.1:18791'
+  OPENMERCS_CHANNEL: local
+  CARGO_BUILD_JOBS: '2'
+  RUSTUP_TOOLCHAIN: '1.95.0'
+  CARGO_INCREMENTAL: '0'
+  WRANGLER_SEND_METRICS: 'false'
+  CLOUDFLARE_CF_FETCH_ENABLED: 'false'
+
+jobs:
+  verify:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.ENABLE_RELEASE_PROMOTION != 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.identity.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: identity
+        run: |
+          test "$TAG" = v1.0.0
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "MERCS_BUILD_ID=${GITHUB_SHA:0:10}" >> "$GITHUB_ENV"
+          python3 -m pip install cryptography==46.0.3
+          python3 tools/release/gate.py "$TAG"
+          python3 -m unittest discover -s tools/release -p 'test_*.py'
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libudev-dev
+          rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
+          cargo fetch --locked
+          cargo fmt --all --check
+          cargo clippy --release --locked --offline -j 2 --workspace --all-targets -- -D warnings
+          cargo test --release --locked --offline -j 2 --workspace --exclude mercs-server
+          cargo test --release --locked --offline -j 2 -p mercs-server -- --test-threads=1
+      - working-directory: tools/master-server
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          node dev/smoke-local.mjs
+          npx --no-install wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker"
+  native:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, target: windows-x64}
+          - {os: macos-15, target: macos-arm64}
+          - {os: windows-2025, target: android-arm64}
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      SHA: ${{ needs.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Set immutable build inputs
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$SHA"
+          rustup toolchain install 1.95.0 --profile minimal
+          if test "$RUNNER_OS" = Windows; then
+            python -m venv "$RUNNER_TEMP/venv"
+            PYTHON="$RUNNER_TEMP/venv/Scripts/python.exe"
+          else
+            python3 -m venv "$RUNNER_TEMP/venv"
+            PYTHON="$RUNNER_TEMP/venv/bin/python"
+          fi
+          echo "PYTHON=$PYTHON" >> "$GITHUB_ENV"
+          "$PYTHON" -m pip install cryptography==46.0.3
+          "$PYTHON" tools/release/pack.py --fixture-key "$RUNNER_TEMP/test.key"
+          echo "MERCS_BUILD_ID=${SHA:0:10}" >> "$GITHUB_ENV"
+          echo "OPENMERCS_UPDATE_KEYS=$(cat "$RUNNER_TEMP/test.pub")" >> "$GITHUB_ENV"
+          mkdir deliver
+      - name: Desktop with OpenXR
+        if: matrix.target != 'android-arm64'
+        shell: bash
+        run: |
+          set -eu
+          cargo fetch --locked
+          export CMAKE_x86_64_pc_windows_msvc=cmake
+          export OPENMERCS_PACKAGED=1
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/builder --remap-path-prefix=$PWD=/source"
+          cargo build --locked --offline -j 2 --release -p mercs-client -p mercs-server -p mercs-launcher -p mercs-update -p mercs-addons
+          "$PYTHON" tools/release/prepare.py --fixture-only target/release "$RUNNER_TEMP/runtime" "$SHA"
+          tool=mercs-addons
+          if test "$RUNNER_OS" = Windows; then tool=mercs-addons.exe; fi
+          key_id=$("$PYTHON" -c 'import hashlib,os; print(hashlib.sha256(bytes.fromhex(os.environ["OPENMERCS_UPDATE_KEYS"])).hexdigest()[:16])')
+          "$PYTHON" tools/release/check_updater.py "$RUNNER_TEMP/runtime/${tool/addons/update}" --revision "$SHA" --version "${TAG#v}" --channel local --key-id "$key_id"
+          "$PYTHON" tools/addons/bundle.py "$RUNNER_TEMP/runtime/$tool" "deliver/OpenMercs-SDK-$TARGET.zip"
+          if test "$RUNNER_OS" = macOS; then
+            bash tools/release/mac.sh "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/mac" "${TAG#v}" "$SHA"
+            cp "$RUNNER_TEMP/mac/"*.dmg deliver/
+          fi
+      - name: Windows private setup
+        if: matrix.target == 'windows-x64'
+        shell: powershell
+        run: |
+          ./tools/release/setup-build.ps1 -TestPolicy -Out "$PWD/deliver/OpenMercs-Setup.exe"
+          Copy-Item -LiteralPath target/release/mercs-update.exe -Destination deliver
+      - name: Android signed test APK
+        if: matrix.target == 'android-arm64'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:ANDROID_NDK_HOME="$env:ANDROID_HOME/ndk/28.2.13676358"
+          $env:JAVA_HOME=$env:JAVA_HOME_17_X64
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" 'ndk;28.2.13676358' 'build-tools;36.0.0' 'platforms;android-36'
+          if($LASTEXITCODE){throw 'Android toolchain'}
+          rustup target add aarch64-linux-android
+          if($LASTEXITCODE){throw 'Rust Android target'}
+          cargo install cargo-ndk --version 4.1.2 --locked
+          if($LASTEXITCODE){throw 'cargo-ndk install'}
+          ./tools/release/android-ci.ps1
+      - name: Pack for offline rehearsal
+        shell: bash
+        run: |
+          set -eu
+          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000002 --rules 140 --protocol 28 --target "$TARGET"
+          cp "$RUNNER_TEMP/packed/"* deliver/
+          if test "$TARGET" = android-arm64; then cd crates/mercs-client-android; fi
+          cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" "$GITHUB_WORKSPACE/tools/release/bom.py" > "$GITHUB_WORKSPACE/deliver/$TARGET-bom.json"
+          cd "$GITHUB_WORKSPACE"
+          "$PYTHON" tools/release/rehearsal.py deliver
+      - name: Verify update consent and failure recovery with matching ephemeral trust
+        if: matrix.target == 'windows-x64'
+        shell: powershell
+        run: '& $env:PYTHON tools/release/pair.py "$env:RUNNER_TEMP"'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rehearsal-${{ matrix.target }}-${{ needs.verify.outputs.sha }}
+          path: deliver/*
+          if-no-files-found: error
+          retention-days: 5

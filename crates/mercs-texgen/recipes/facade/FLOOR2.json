@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "key": "2cf24eca474633a9673d6ea1789bfca70c588bf5367f3750b7b71dd3a3ad69c8",
+  "names": ["FLOOR2"],
+  "family": "facade",
+  "kind": "",
+  "material": "red brick wall in running bond under a concrete band, with a vent strip (7.5 by 6.1 m a repeat)",
+  "seed": 2139,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#98776f",
+  "relief": 0.02,
+  "occlusion": {"radius": 0.004, "strength": 3.0, "tint": 0.4},
+  "base": {
+    "pattern": {"fbm": {"scale": 150, "octaves": 3}},
+    "colours": ["#976d61", "#9f7366"],
+    "roughness": 0.95
+  },
+  "layers": [
+    {"name": "bricks", "mode": "stack", "pattern": {"courses": {"rows": 82, "columns": 33, "joint": 0.00082, "bond": "half", "bevel": 0.00098, "warp": 0.0005}}, "colours": ["#77493b", "#845142", "#946252", "#a36c5a"], "height": 0.6, "roughness": 0.85, "regions": ["wall"]},
+    {"name": "brick face", "mode": "blend", "pattern": {"fbm": {"scale": 250, "octaves": 3, "contrast": 1.4}}, "mask": {"from": 0.3, "to": 0.5}, "colours": ["#7e5346", "#a36c5a"], "opacity": 0.3, "height": 0.05, "regions": ["wall"]},
+    {"name": "rain streaks", "mode": "blend", "pattern": {"streaks": {"scale": [62, 3], "octaves": 4, "contrast": 2.2}}, "colours": ["#72493c"], "opacity": 0.2, "roughness": 0.9, "regions": ["wall", "ledge"]},
+    {"name": "stains", "mode": "blend", "pattern": {"fbm": {"scale": 3, "octaves": 5, "warp": 0.02, "contrast": 1.6}}, "mask": {"pattern": {"fbm": {"scale": 2, "octaves": 3}}, "from": 0.45, "to": 0.7}, "colours": ["#5c392e"], "opacity": 0.14, "regions": ["wall", "ledge"]},
+    {"name": "ledge grain", "mode": "blend", "pattern": {"fbm": {"scale": 250, "octaves": 3, "contrast": 1.6}}, "colours": ["#868388", "#aea9b0"], "opacity": 0.4, "height": 0.06, "regions": ["ledge"]}
+  ],
+  "structure": {
+    "upscale": "nearest",
+    "blur": 1,
+    "clean": 2,
+    "bevel": 0.003,
+    "regions": [
+      {"name": "wall", "keys": ["#865545", "#9a6b5c"], "height": 0.0, "shade": 0.3},
+      {"name": "ledge", "keys": ["#9e9aa0", "#c8c6c9"], "paint": "#9e9aa0", "height": 0.45, "shade": 0.25}
+    ]
+  }
+}

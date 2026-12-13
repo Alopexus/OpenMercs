@@ -1,0 +1,32 @@
+{
+  "node_2": {
+    "part": "CR1LULEG",
+    "away": 27.9,
+    "seat": 50.0,
+    "why": "the owner moved the hips onto the thigh's disc, 49.7 past the archive's hinge (2026-12-01, the posed gate, crab board1): the run's seat 87 to 50; the round form left 27.9 off is the hip block's, no socket of this joint"
+  },
+  "node_6": {
+    "part": "CR1RULEG",
+    "away": 27.9,
+    "seat": 48.0,
+    "why": "the owner moved the hips onto the thigh's disc, 49.7 past the archive's hinge (2026-12-01, the posed gate, crab board1): the run's seat 78 to 48; the round form left 27.9 off is the hip block's, no socket of this joint"
+  },
+  "node_5": {
+    "part": "CR1LRTOE",
+    "away": 61.7,
+    "seat": 35.0,
+    "why": "the owner passed the foot's two plates as fitted (2026-12-01, crab board1): moved onto the ankle drum 61.7 off the rear plate seats 35 to 13 but the front plate parts from it 16 to 26, in the swing"
+  },
+  "node_9": {
+    "part": "CR1RRTOE",
+    "away": 61.7,
+    "seat": 24.0,
+    "why": "the owner passed the foot's two plates as fitted (2026-12-01, crab board1): moved onto the ankle drum 61.7 off the rear plate seats 24 to 12 but the front plate parts from it 12 to 26, in the swing"
+  },
+  "node_10": {
+    "part": "CR1_HEAD",
+    "away": 53.7,
+    "seat": 6.0,
+    "why": "the owner passed the torso as fitted (2026-12-01, crab board1): the round form 53.7 off is the hip block's; the body's seat moves 6 and it turns seated through 90 each way"
+  }
+}

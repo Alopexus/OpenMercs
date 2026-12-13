@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "key": "6277c8f4151e1e7a58121d67309b3fc997c7f5f1719e0577ec31276b86d9b27c",
+  "names": ["WOU1GRO3"],
+  "family": "ground",
+  "kind": "rock",
+  "material": "pale granite: grey speckled stone flecked with pale lichen",
+  "seed": 2525,
+  "tiles": true,
+  "alpha": "opaque",
+  "colour": "#979693",
+  "spread": 34.1,
+  "relief": 0.008,
+  "occlusion": {"radius": 0.006, "strength": 2.5, "tint": 0.5},
+  "base": {
+    "pattern": {"fbm": {"scale": 4, "octaves": 8, "gain": 0.55, "warp": 0.06, "contrast": 1.3}},
+    "colours": ["#595855", "#696764", "#9a9994", "#c1c1bd"],
+    "height": 1.0,
+    "roughness": 0.85
+  },
+  "layers": [
+    {"name": "strata", "mode": "blend", "pattern": {"ridged": {"scale": 5, "octaves": 6, "warp": 0.08, "contrast": 1.2}}, "colours": ["#696764", "#aeada8"], "opacity": 0.25, "height": 0.6},
+    {"name": "fractures", "mode": "carve", "pattern": {"cells": {"scale": 5, "warp": 0.05, "output": "edges", "width": 0.03, "wander": 0.8}}, "mask": {"pattern": {"fbm": {"scale": 4, "octaves": 3}}, "from": 0.45, "to": 0.6}, "colours": ["#3a3937"], "opacity": 0.6, "height": 0.6},
+    {"name": "grain", "mode": "blend", "pattern": {"fbm": {"scale": 128, "octaves": 4, "contrast": 1.6}}, "colours": ["#64625f", "#aeada8"], "opacity": 0.35, "height": 0.12},
+    {"name": "dark grains", "mode": "stack", "pattern": {"pebbles": {"grid": 300, "per_cell": 2, "coverage": 0.4, "radius": [0.2, 0.45], "aspect": [0.4, 0.9], "roughness": 0.25}}, "colours": ["#4a4846", "#696764"], "opacity": 0.85, "height": 0.08, "roughness": 0.8},
+    {"name": "flecks", "mode": "stack", "pattern": {"pebbles": {"grid": 300, "per_cell": 1, "coverage": 0.45, "radius": [0.2, 0.4], "aspect": [0.4, 0.9], "roughness": 0.25}}, "colours": ["#b4b3ae", "#cdcdc8"], "opacity": 0.85, "height": 0.06, "roughness": 0.5},
+    {"name": "lichen", "mode": "blend", "pattern": {"pebbles": {"grid": 160, "per_cell": 2, "coverage": 0.5, "radius": [0.25, 0.6], "aspect": [0.6, 1.0], "roughness": 0.35}}, "mask": {"pattern": {"fbm": {"scale": 6, "octaves": 4}}, "from": 0.4, "to": 0.6}, "colours": ["#8a8c6a", "#b0b088"], "opacity": 0.55, "roughness": 0.95}
+  ]
+}

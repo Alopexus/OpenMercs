@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "key": "d9650414e8a926205594d3d2de15531f4fc9dfb48a84237b6715342a2d5e4c91",
+  "names": ["THHANSON"],
+  "family": "signage",
+  "kind": "",
+  "material": "Hanson's Roughriders horned-skull shield painted on armour: enamel decal",
+  "seed": 2501,
+  "tiles": true,
+  "alpha": "graded",
+  "colour": "#31314d",
+  "relief": 0.004,
+  "occlusion": {"radius": 0.003, "strength": 2.0, "tint": 0.2},
+  "base": {
+    "pattern": {"flat": {"value": 0.0}},
+    "colours": ["#191927"],
+    "roughness": 0.4
+  },
+  "layers": [
+    {"name": "enamel grain", "mode": "blend", "pattern": {"fbm": {"scale": 256, "octaves": 2, "contrast": 1.3}}, "colours": ["#000000", "#ffffff"], "opacity": 0.04, "height": 0.05},
+    {"name": "chips", "mode": "blend", "pattern": {"fbm": {"scale": 48, "octaves": 5, "warp": 0.01, "contrast": 2.5}}, "mask": {"pattern": {"fbm": {"scale": 12, "octaves": 4, "warp": 0.02}}, "from": 0.66, "to": 0.7}, "colours": ["#3a3a3c"], "opacity": 0.8, "height": -0.3, "roughness": 0.7, "metal": 0.6},
+    {"name": "scuffs", "mode": "blend", "pattern": {"streaks": {"scale": [160, 8], "octaves": 3, "contrast": 1.8}}, "mask": {"from": 0.55, "to": 0.7}, "colours": ["#808080"], "opacity": 0.08, "roughness": 0.6}
+  ],
+  "structure": {
+    "upscale": "contour",
+    "by": "hue",
+    "cut": true,
+    "bevel": 0.002,
+    "regions": [
+      {"name": "paint 1", "keys": ["#191927"], "paint": "#191927", "height": 0.0, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 2", "keys": ["#252540"], "paint": "#252540", "height": 0.033, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 3", "keys": ["#383962"], "paint": "#383962", "height": 0.067, "roughness": 0.4, "shade": 1.0},
+      {"name": "paint 4", "keys": ["#7b7b7c"], "paint": "#7b7b7c", "height": 0.1, "roughness": 0.4, "shade": 1.0}
+    ]
+  }
+}

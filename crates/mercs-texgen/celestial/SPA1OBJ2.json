@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "SPA1OBJ2",
+  "key": "57efcedc4153ea0d98da24af53b39da4b284805578cb643447b77baf842036fb",
+  "material": "a blue planet of seas and cloud, the image's whole disc (fitted circle 58.1 texels about 64.5, 64.0); a blue atmosphere",
+  "seed": 51102,
+  "bodies": [
+    {
+      "name": "the blue planet",
+      "centre": [64.5, 64.0],
+      "radii": [58.1, 58.1],
+      "atmosphere": { "colour": [120, 165, 240], "width": 0.05, "strength": 0.6 }
+    }
+  ]
+}

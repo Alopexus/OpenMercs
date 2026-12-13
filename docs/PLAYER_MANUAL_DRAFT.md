@@ -1,0 +1,537 @@
+# OpenMercs player’s manual (draft)
+
+This guide describes the Titanium Edition. See the [launcher guide](../crates/mercs-launcher/README.md) for setup and the opening controls.
+
+## 1. What OpenMercs is, and what it is not
+
+OpenMercs is a rebuilt engine for *MechWarrior 2: Mercenaries*. It flies the original game's missions and runs its campaign between them, on current systems, from a copy of the original game that you own.
+
+It adds a second way to play. **Classic** plays by the original's rules and keeps its look. **Enhanced** keeps the same missions and adds corrections and a newer look, which section 4 lists.
+
+What it is not:
+
+- It is not the original game, and it does not contain the original game. You bring your own copy; OpenMercs reads it and never writes into it.
+- It is not finished. Section 14 and the release page say what is still open.
+
+---
+
+## 2. What you need
+
+### 2.1 The original game's files
+
+OpenMercs needs your own copy of *MechWarrior 2: Mercenaries*. The edition the project is tested with is the Titanium edition: its archive, `MW2.PRJ`, is 51,841,737 bytes. Another edition's archive is used if it reads as a MechWarrior 2 archive, and the setup window tells you it is untested. It may play, and it may not.
+
+The program looks for these, in the folder that holds `MW2.PRJ`:
+
+| In the game's folder | What it holds | Without it |
+| --- | --- | --- |
+| `MW2.PRJ` | the game's archive: its missions, Mechs, sounds and screens | the game does not start |
+| `SKYGND.PAR` | the skies' and the grounds' colours | every sky is black |
+| `MW2SHELL.DLL` | the random contracts' catalogue | a career plays, and offers no random contracts |
+| `DATABASE.MW2` | the menus' sounds | the menus are silent |
+| `SMK` (a folder) | the videos | no briefing or story video plays |
+| `Missions` (a folder) | the MercNet maps | multiplayer has only the campaign's scenes |
+| `KEATING` (a folder) | the training instructor's voice lines | the instructor is silent in training |
+
+The upper-case or lower-case spelling of a name does not matter. The first six rows are the ones the setup window checks and shows. `KEATING` is read at start-up but is not one of the rows the window shows.
+
+Where the program looks, in this order:
+
+1. Beside the program, and one folder up from it.
+2. On each drive, the folders the original's installer uses: `Program Files\Activision\Mercenaries Titanium`, `Program Files (x86)\Activision\Mercenaries Titanium`, `Activision\Mercenaries Titanium`, `Games\Mercenaries Titanium`, and `MERCS`.
+3. The folder it remembered from an earlier start (it keeps this in `install.json`, beside your saves).
+4. If it finds nothing, it asks you (section 3).
+
+### 2.2 Your computer
+
+- Windows and macOS are the systems the project is flown on; Linux builds in the project's automated checks (README, "Current status").
+- Graphics: the game has a graphics-card path and a software path beside it; Options, GRAPHICS, ADVANCED, has the renderer rows. The slowest machine the project measures on is a PC with a GTX 960 at 1920 by 1080; the settings in section 10 (quality levels, render scale) exist for machines like it.
+- Memory, disk space and the operating-system versions are not stated anywhere I could find.
+
+### 2.3 Optional
+
+- A game controller, or a stick and throttle (section 5).
+- Your own copy of the original CD's music tracks, if you want Classic's missions to play them (section 11).
+
+---
+
+## 3. Installing, and the first run
+
+There is no installer yet, and no launcher.
+
+With the folder unpacked anywhere you like:
+
+1. Start `mercs-client.exe`.
+2. If it finds your copy of the original (section 2.1), it starts. If not, a small window opens that says what OpenMercs needs and why, and lists the places it looked.
+3. Give the window your game's folder: press **BROWSE** and pick it, or paste the path, or drop the folder on the window. A folder means the `MW2.PRJ` inside it.
+4. Press **CHECK**. One row for each file in the table of section 2.1 turns green where it is found, amber where something is lost (the row says what), and red where the game cannot start. The first row also says whether the archive is the tested edition.
+5. Press **CONTINUE**. It lights once the archive is usable. The game remembers the folder and starts. **QUIT** leaves without remembering.
+
+You are asked once. Later starts go straight to the title.
+
+On Linux, **BROWSE** needs `zenity` or `kdialog` installed. Without one the window says so, and pasting or dropping still works.
+
+When you plug in a stick, a throttle or pedals for the first time, the game asks, over the main menu, which setup it is. Answer with the device's own trigger, or with the keyboard: Enter applies the setup shown, and Esc is "not now". If you choose "not now", it asks again at the next start; an answer is remembered in `controls.json`.
+
+**Where your files are kept.** Saves, `graphics.json`, `controls.json`, `install.json`, the sound settings and the logs are in a folder called `Mercs`. On Windows it is `%APPDATA%\Mercs`. Elsewhere the code uses `$XDG_DATA_HOME`, or `~/.local/share`.
+
+**Removing it.** Delete the program's folder, and the `Mercs` folder if you want your saves and settings gone too. Nothing is written into your copy of the original.
+
+---
+
+## 4. Classic and Enhanced
+
+OpenMercs has two presets. The original game had one way to play. Classic is that way, with a few visible faults corrected. Enhanced is this project's way: the same missions, with fixes and a newer look.
+
+Each preset is two things:
+
+- **Rules** (how the game plays): Options, **GAMEPLAY** tab, **Preset**.
+- **Presentation** (how it looks and sounds): Options, **PRESENTATION** tab, **Preset**.
+
+Each has **CLASSIC**, **ENHANCED** and **CUSTOM**. If you change any single option under a preset, the preset reads **CUSTOM**. You can mix: the original's rules with the modern look, or the reverse.
+
+### How to choose
+
+- When you found a career, the form asks for a **Ruleset**, CLASSIC or ENHANCED. "Options can change either later," the form says.
+- The preset is kept with the career.
+- The rules are fixed for a flight: nothing switches in the air. The mission menu (Esc) has a row, **Restart as Enhanced** or **Restart as Classic**, that ends the attempt and starts the same mission again from its start under the other preset.
+- In a net game the host's server sets the rules. You do not.
+
+### What differs
+
+The two columns below are read from the code's two presets. Each row but the last is a switch you can set on its own in Options (the last is set by the preset alone).
+
+**Rules.**
+
+| Switch in Options (GAMEPLAY) | Classic | Enhanced |
+| --- | --- | --- |
+| A leg emptied of structure | goes on the per-hit draw | holds once, then goes |
+| Armour facings follow | the legs | the torso |
+| Weapons converge | on the aim distance, as the original | on the crosshair |
+| Target at Reticle | the first press on a structure can fail | one press takes it |
+| Missiles lock | only while a guided weapon is selected | with any launcher aboard |
+| Locked missiles | steer at where the target is | lead the target |
+| Launchers fired together | share one splash crowd | each splash in full |
+| The AI's aim | fixed per opportunity | closes on its target |
+| The AI fires | into a wall in the way | holds fire while a wall is in the way |
+| An AI Mech | stands in a burning wreck's blast | keeps clear of burning wrecks |
+| Flying craft | a DropShip can crush a Mech | pass over Mechs harmlessly |
+| Ground | the original's flat floor | rolling ground and rocky unevenness |
+| City roofs | bare | have raised tiers a Mech stands on |
+
+Enhanced also changes more than the page lists (weapon timing and damage, how Mechs walk off a wall, how the AI steers round things). The project's register of departures, `docs/divergences-from-the-original.md`, lists each one.
+
+**Presentation.**
+
+| Look | Classic | Enhanced |
+| --- | --- | --- |
+| HUD | the original's | the Enhanced HUD, with the remade cockpit's own screens |
+| Mechs | the archive's models | remade models, where a chassis has one |
+| Sky | the original's dome | the modern sky: clouds, weather and distant spires |
+| Rain, snow, ash | the original's | modern, with lightning on the rain maps |
+| Cockpit view | level, the reticle riding the tilt | follows the aim, the reticle centred |
+| Palette fades | the authored lookup | arithmetic |
+| The eight-bit look | on | off |
+| Smoke and fire cards | as the original's 8-bit build draws them | left out |
+| Missile and explosion light | the original's box | fades with distance |
+| Thermal view's filter | the whole picture | the cockpit glass |
+| Helicopter rotors | a flipbook | spun |
+| Mech legs | as recovered from the original | planted feet |
+| Missions' music | your own copy of the CD tracks, from a folder you name | the remade soundtrack |
+| A track at its end | to its end, then the disc's gap | loops with no gap |
+
+Classic's picture keeps the original's artefacts that have not been corrected. The texture filter, the damage shade, the order of effects and the death card are corrected in Classic too.
+
+Nine of the original's Mech chassis have remade models: Atlas, Catapult, Centurion, Commando, Crab, IS Jenner, Kit Fox, Panther and Timber Wolf. Every other chassis draws the archive's model in both presets.
+
+---
+
+## 5. Controls
+
+### 5.1 Keyboard and mouse
+
+These are the defaults. Everything below is read from the program's key table. The keys are fixed in this build: the Controls page rebinds a controller and flight devices, not the keyboard (see 5.4).
+
+**Mouse.**
+
+<!-- BLOCK:mouse -->
+| Mouse | Does |
+| --- | --- |
+| Moving the mouse | Aims the torso |
+| Left button | Fire group 1 (held) |
+| Right button | Fire group 2 (held) |
+| Middle button (wheel click) | Fire group 3 (held) |
+| Forward thumb button | Fire group 4 (held) |
+| Back thumb button | Fire group 5 (held) |
+
+<!-- /BLOCK -->
+
+The left button is not the trigger. The trigger is `Ctrl`.
+
+**Keyboard.** A `;` joins two keys of one row that do two things. "Classic HUD" and "Enhanced HUD" name the HUD you have chosen in section 4.
+
+<!-- BLOCK:keyboard -->
+| Group | Does | Key |
+| --- | --- | --- |
+| Moving | Turn the legs left, right | A, D |
+| Moving | Full throttle while held; full-speed reverse while held | W; S |
+| Moving | Throttle up, down | = and -, or keypad + and - |
+| Moving | Reverse (a latch) | Backspace |
+| Moving | Jump jets, straight up (held) | Space |
+| Moving | Jump jets forward, back, left, right (Space held) | W, S, A, D |
+| Moving | Power the reactor down, or up again | P |
+| Moving | Override a shutdown | O |
+| Moving | Eject | Alt+E |
+| Moving | Autopilot to the nav point | H |
+| Aiming | Recentre the torso | Home |
+| Aiming | Nudge the torso (keypad 0 not held) | Keypad 4, 6, 8, 2 |
+| Aiming | Free look (held): the mouse turns the head | C |
+| Aiming | Glance left, right (cockpit view) | Keypad 7, 9 |
+| Targeting | Next target | T |
+| Targeting | Previous target | R |
+| Targeting | Nearest enemy | E |
+| Targeting | A friendly | F |
+| Targeting | Target at the reticle | Q |
+| Targeting | Clear the target | Shift+T |
+| Targeting | Inspect the target | I |
+| Targeting | Next, previous nav point | N; Shift+N |
+| Weapons | Select weapon 1 to 9; none | 1 to 9; 0 |
+| Weapons | Next weapon | Tab |
+| Weapons | Put the selected weapon in group 1 to 5 | Shift+1 to Shift+5 |
+| Weapons | The trigger: fire the selected weapon (held) | Ctrl |
+| Weapons | Fire group 1, group 2 (held) | [ and ] |
+| Weapons | Fire the current group (held) | ; |
+| Weapons | Fire the current group and move on to the next group (held) | Shift+; |
+| Weapons | Next weapon group | ' |
+| Weapons | Toggle group fire | \ |
+| Weapons | Alpha strike (every weapon) | G |
+| Weapons | Anti-missile system on, off | Shift+G |
+| Weapons | Jettison the selected weapon's ammunition | K |
+| Views | Cockpit or chase view | V |
+| Views | The free camera | Shift+V |
+| Views | Cockpit zoom; reset it | Z; Shift+Z |
+| Views | Show or hide the cockpit's structure | U |
+| Views | Light amplification | L |
+| Views | Image enhancement | Y |
+| Views | Hide, show the HUD | Page Up |
+| Views | Fullscreen on, off | Alt+Enter |
+| Radar and panes | Radar mode (Classic HUD) | F2 |
+| Radar and panes | Radar map | F3 |
+| Radar and panes | Radar zoom in, out | X; Shift+X |
+| Radar and panes | Target display mode | F4 |
+| Radar and panes | Cycle the lower-right pane | F1 |
+| Radar and panes | Toggle panes (Classic HUD): damage wireframe, heat bars, rear view, down view, weapon display | F5, F6, F7, F8, F9 |
+| Radar and panes | Cycle the other panes | Shift+F1 to Shift+F6 |
+| Radar and panes | Ordnance view: the camera follows your newest missile | F10 (Shift+F10 under the Enhanced HUD) |
+| Radar and panes | Step the dash's left, centre, right display (Enhanced HUD) | F9, F10, F11 |
+| Radar and panes | Switch the cockpit's mode, Active and Quiet (Enhanced HUD) | End |
+| Radar and panes | Objectives; reset the panes | F12; Shift+F12 |
+| The lance | Command Computer (Classic: a list picked by number; Enhanced: a radial, hold B) | B |
+| The lance | Address all points, point 2, point 3 | Alt+1, Alt+2, Alt+3 |
+| The lance | Order the addressed point | Alt+A attack, Alt+D defend, Alt+J or Alt+R join, Alt+F disengage, Alt+W engage at will, Alt+S shut down |
+| Game | Mission menu (pauses the mission) | Esc |
+| Game | After the mission ends: next viewpoint; leave | Space; Ctrl+Q |
+| Game | Recentre a tracked head (head tracking only) | Insert |
+
+<!-- /BLOCK -->
+
+Notes on the table:
+
+- **Throttle.** `W` holds full throttle while it is down; let go and the throttle is the level `=` and `-` left. `S` held is full-speed reverse and wins over `W`; let go and the Mech stops. `=` and `-` move the lever; two seconds takes it from stop to full. `Backspace` latches reverse on and off.
+- **Jump jets.** `Space` held fires them straight up. With `Space` held, `W`, `S`, `A` and `D` steer the jets forward, back, left and right, and neither turn the legs nor move the throttle.
+- **Weapon groups.** There are five groups. A weapon goes in a group with `Shift` and a number key, 1 to 5. The five mouse buttons fire groups 1 to 5.
+- **The F-keys differ by HUD.** In Classic, `F5` to `F9` toggle the panes (damage wireframe, heat bars, rear view, down view, weapon display) and `F10` is the ordnance view. Under the Enhanced HUD, `F9`, `F10` and `F11` step the dash's left, centre and right displays through their pages, and the ordnance view moves to `Shift+F10`. The Enhanced HUD's radar is always on, so `F2` does nothing there.
+- **The Command Computer.** In Classic, `B` opens a list that you pick by number. Under Enhanced, hold `B` for a radial menu: point at an order with the mouse and let go to send it. A quick tap leaves it open for a click.
+- **After a mission ends,** `Space` walks the camera over the mission's actors, and `Ctrl+Q` leaves.
+- **Outside camera.** With the chase view, keypad 0 held with other keypad keys moves the camera. Not listed above.
+
+### 5.2 A controller
+
+An Xbox, PlayStation or other standard controller works beside the keyboard and mouse, on Windows and macOS. Linux builds need the `libudev` headers.
+
+**Sticks.** The left stick turns the legs (left and right) and sets the throttle: up and down move a lever that stays where you set it. The right stick aims the torso. Options, **CONTROLS**, has sensitivity, dead zone, trigger threshold, inverted aim, swapped sticks and rumble settings.
+
+**Buttons.** Hold **View** (Xbox) or **Create** (PlayStation) for a second layer. Tap it for the autopilot. The table is the controller's default; each cell is the game's own name for the action.
+
+<!-- BLOCK:pad -->
+| Button (Xbox / PlayStation) | Pressed alone | With View (Create) held |
+| --- | --- | --- |
+| RT / R2 | Fire group 1 | Alpha strike |
+| LT / L2 | Fire group 2 | Fire group 5 |
+| RB / R1 | Fire group 3 | Next weapon group |
+| LB / L1 | Fire group 4 | Fire selected weapon |
+| A / Cross | Jump jets (stick steers) | Target nearest enemy |
+| B / Circle | Next target | Previous target |
+| X / Square | Target at reticle | Inspect target |
+| Y / Triangle | Cockpit / chase view | Override shutdown |
+| D-pad up | Next nav point | Previous nav point |
+| D-pad down | Reverse | Cycle the lower-right pane |
+| D-pad left | Next weapon | Cockpit zoom |
+| D-pad right | Radar map | Toggle group fire |
+| View / Create | tap: autopilot; hold: the second layer | - |
+| Menu / Options | Mission menu | Objectives |
+| L3 | Full stop | Jettison ammunition |
+| R3 | Recentre torso | Command Computer |
+
+<!-- /BLOCK -->
+
+In menus, the D-pad or the left stick moves, **A** (**Cross**) takes and **B** (**Circle**) goes back.
+
+### 5.3 A stick and a throttle
+
+Flight devices (sticks, throttles, pedals, button panels) are read through SDL3. The first time a device appears the game asks which setup it is (section 3) and offers a default profile for the kind of device. Under Classic the offer is one of the original's four joystick presets; under Enhanced it is a profile written for this project. Both are listed below.
+
+**One stick.**
+
+<!-- BLOCK:stick -->
+| Control | Classic flightstick | Enhanced stick (one stick alone) |
+| --- | --- | --- |
+| Stick X | turns the legs | aims the torso, left and right (at a rate) |
+| Stick Y | torso tilt (absolute) | aims the torso, up and down (at a rate) |
+| Twist | torso pan (absolute) | turns the legs |
+| Lever | throttle (the bottom of its travel is a stop) | throttle (the bottom tenth of its travel is reverse) |
+| Button 1 | Fire selected weapon | Fire group 1 |
+| Button 2 | Next weapon | Fire group 2 |
+| Button 3 | Target at reticle | Fire group 3 |
+| Button 4 | Next target | Fire group 4 |
+| Button 5 | - | Jump jets (stick steers) |
+| Button 6 | - | Next target |
+| Button 7 | - | Target at reticle |
+| Button 8 | - | Target nearest enemy |
+| Button 9 | - | Cockpit / chase view |
+| Button 10 | - | Cockpit zoom |
+| Button 11 | - | Next nav point |
+| Button 12 | - | Fire group 5 |
+| Hat 1 | glance up, down, left, right | look up, look down, look left, look right |
+| Hat 2 | - | cockpit zoom, cockpit / chase view, previous nav point, next nav point (up, down, left, right) |
+
+<!-- /BLOCK -->
+
+The Classic flightstick's throttle is the fourth axis, and its twist the third, on a stick with four axes or more. On a stick with three, the third is the throttle and there is no twist binding. The original's four presets are a Flightstick Pro, a SideWinder, a Thrustmaster and a plain joystick; the game picks one by the device's name, then by its axes, buttons and hats.
+
+**A stick with a separate throttle (Enhanced HOTAS).**
+
+<!-- BLOCK:hotas -->
+| Control | Enhanced HOTAS: the stick | Enhanced HOTAS: the throttle |
+| --- | --- | --- |
+| Axes | X and Y aim the torso, the twist turns the legs | first axis is the throttle (with a reverse zone) |
+| Button 1 | Fire group 1 | Jump jets (stick steers) |
+| Button 2 | Fire group 2 | Next target |
+| Button 3 | Fire group 3 | Target at reticle |
+| Button 4 | Fire group 4 | Target nearest enemy |
+| Button 5 | Fire group 5 | Previous target |
+| Hat 1 | look up, look down, look left, look right | cockpit zoom, cockpit / chase view, previous nav point, next nav point (up, down, left, right) |
+| Hat 2 | cockpit zoom, cockpit / chase view, previous nav point, next nav point (up, down, left, right) | - |
+
+<!-- /BLOCK -->
+
+There are further Enhanced profiles for two sticks (the right stick aims and fires, the left walks and turns), for pedals (the rudder turns the legs, and optionally the toe brakes as throttle and full stop), and for a button panel (rows of eight buttons, the display cycles first).
+
+A stick's hat looks around the cockpit: it pans under Enhanced and glances under Classic. Two identical sticks the system cannot tell apart are named on the main menu by pulling the left one's trigger.
+
+### 5.4 Rebinding
+
+Options, **CONTROLS**, rebinds every button of a controller, and each axis and button of a flight device, and saves the bindings in `controls.json`. It also loads, saves and exports a device's profile.
+
+The keyboard and mouse are not rebindable in this build.
+
+---
+
+## 6. Flying a mission
+
+### 6.1 The HUD
+
+**Classic** draws the original's HUD, which is not changed. **Enhanced** draws the Enhanced HUD over it and replaces the elements it covers. You choose it on the PRESENTATION tab. Which of its parts show is set on Options, **GRAPHICS**, **HUD**: the lance, the compass, the centre, the target, your own Mech, the weapons and the console, and the lead marker.
+
+### 6.2 Weapons and fire modes
+
+- Select a weapon with `1` to `9`, or step with `Tab`. `0` selects none. Put the selected weapon in a group with `Shift+1` to `Shift+5`.
+- **The trigger** (`Ctrl`) fires the selected weapon.
+- **A group key** fires its group. `[` and `]` are groups 1 and 2; the five mouse buttons are groups 1 to 5. `;` fires the current group.
+- **Chain fire and group fire.** Under chain fire a press fires one weapon of the group, then the next press fires the next. Under group fire a press fires every ready weapon of the group together. `\` toggles between them.
+- **Alpha strike** (`G`) fires every weapon.
+
+### 6.3 Heat
+
+The weapons you fire, and some things that hit you, heat your Mech, and the heat bar fills. Past a limit the reactor shuts down; the bar's label reads Shutdown. `O` overrides a shutdown, and an override costs you: a Mech with no ammunition loses a third of its centre torso's structure for each episode of it, and a Mech carrying ammunition risks the ammunition bin. Powering down on purpose, and up again, is `P`.
+
+### 6.4 The radar
+
+In Classic, `F2` steps the radar through three modes, `F3` shows the radar map, and `X` and `Shift+X` zoom in and out. Under the Enhanced HUD the radar is always on.
+
+### 6.5 Objectives
+
+`F12` shows the mission's objectives (on a controller, hold View and press Menu). Some missions cannot be completed until you inspect a target: hold it as your target, come within about 274 metres, and press `I`.
+
+### 6.6 Your lance
+
+Your lancemates take orders from the Command Computer (`B`). You can address all points together or one at a time, and give six orders:
+
+| Order | Shortcut (Alt held) |
+| --- | --- |
+| Attack my target | `Alt+A` |
+| Defend my target | `Alt+D` |
+| Join formation | `Alt+J` or `Alt+R` |
+| Disengage | `Alt+F` |
+| Engage at will | `Alt+W` |
+| Shut down | `Alt+S` |
+
+`Alt+1`, `Alt+2` and `Alt+3` address all points, point 2 and point 3. The Command Computer also changes the formation: echelon left or right, line abreast, line astern, V and wedge.
+
+### 6.7 The mission menu
+
+`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign), and Quit game. After a mission is over, Abort reads "Leave mission".
+
+---
+
+## 7. The career
+
+The title offers:
+
+- **MERCENARY COMMANDER**: run a company with its finances, a contract board, hiring and the MechLab.
+- **MERCENARY**: fly a linear run of missions, with no books to keep. Its HANGAR and STORE are locked.
+- **LOAD CAREER**.
+- **BACK TO THE BRIDGE**, when a career is open.
+
+A career has a company name, a commander's name and a ruleset (section 4), and one difficulty for the career: EASY, MEDIUM or HARD, on Options, **GAMEPLAY**. Medium is the default under both presets.
+
+A career's screens are tabs along the top: **BRIDGE**, **MERCNET**, **CONTRACTS**, **PERSONNEL**, **MECHLAB**, **HANGAR**, **STORE**, **REPAIR** and **CO-OP**.
+
+- **Contracts**: choose a contract, read its briefing and depart.
+- **HANGAR**: the Mech bay. The contract's Mechs for sale, and your own.
+- **MECHLAB**: edit a Mech's loadout from your inventory.
+- **STORE**: buy and sell equipment.
+- **REPAIR**: repair your Mechs, a section at a time or all in one press, for a price (free in Mercenary mode).
+- **PERSONNEL**: the people you can hire, and the ones you have.
+- **After a won mission**: the debrief, then salvage where there is some.
+- **Saves**: the Save and Load screen.
+
+Mission payment, salary, repairs and parts follow the original's rules; the project's specifications are in `docs/behavior/campaign-*.md`.
+
+---
+
+## 8. Instant Action
+
+The title's **INSTANT ACTION** starts a single mission, outside any career. There is no setup page: no choice of Mech, mission, difficulty or lance, and no seed. The button flies the first scene that assembles.
+
+If no scene can be assembled, the game says "No scene in the archive assembled."
+
+---
+
+## 9. The net game and co-op
+
+### 9.1 Joining a net game
+
+The title's **MULTIPLAYER** page:
+
+1. Type a **Callsign**.
+2. Pick a **Mech** (the server seats you in it where a seat is free; otherwise in its own choice, and the match's first line says so).
+3. Pick a game from **THIS NETWORK**, **INTERNET**, **FAVOURITES** or **RECENT**, or type **Direct connect**: a host, or `host:port` (47100 unless the host says).
+4. If the host set a **Password**, type it. It is kept until you quit and never saved.
+5. Press **JOIN**.
+
+The first connection to an address records its server's certificate; a later one must present the same one. A refusal is shown on the page in red, with its reason; a game listed as another build or another protocol refuses yours.
+
+Games on your network answer within a few seconds. You must share the host's build.
+
+### 9.2 Hosting a net game
+
+The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on the computer it runs on only (`--bind 127.0.0.1`): to let other computers join, give `--bind` the address of the network adapter they reach. Its window has a settings page, a running page and an end report. Both programs read the same options; run `mercs-server --help` for the list.
+
+### 9.3 Co-op
+
+Co-op is a career with friends. The commander hosts the career, up to three players join as members of the crew, each flies a Mech of the commander's bay that the commander assigns, and may refit it within an allowance the commander sets. The commander chooses the contract and launches; the guests fly the lance.
+
+- **Host**: in a career, open the **CO-OP** tab and press **HOST CO-OP**. Set a lobby password if you want one. **LIST ON THE INTERNET** puts the lobby on the master server's list while it forms. Players waiting to join appear with **ADMIT** and **TURN AWAY**; you assign each a Mech from your bay, set the allowance, and wait for each to mark Ready. **LAUNCH** is on the contract's briefing.
+- **Join**: on the **MULTIPLAYER** page, pick the lobby (or type its address) and press **JOIN CO-OP**. A locked lobby asks for its password first.
+
+---
+
+## 10. The options that matter
+
+**Options** has four tabs.
+
+- **GAMEPLAY**: the preset, the difficulty, the combat, AI and ground switches (section 4).
+- **PRESENTATION**: the preset, the Mechs, the picture, music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
+- **GRAPHICS**: this machine's settings, saved in `graphics.json` and not in a career. Six tabs of rows: **DISPLAY** (resolution, window mode, vertical sync, frame cap, render scale, anti-aliasing, bloom, field of view and others), **QUALITY**, **COCKPIT**, **HUD**, **VR** and **ADVANCED**. Each row has a line under it that says what it does and whether a change takes effect at once, at the next flight, or at the next start.
+- **CONTROLS**: section 5.
+
+**Quality.** A level (Low, Medium, High or Max; High on a fresh install) sets seven rows at once: the world's textures, the ground's variety, the sun's shadows, a blast's own shadows, the window glass, how often the dash's displays redraw, and how far the cockpit's own lights reach. Any of them can still be set by hand, and the page then shows no level. Beside the levels: **render scale** (the scene drawn at 50 to 100 percent of the window and scaled up; the HUD and the menus stay at the window's size), **anti-aliasing**, and the **remade textures' size** (2048, 1024 or 512), with a line saying what the choices take of the video memory. If the game runs slowly, lower the quality level, then the render scale.
+
+Classic's look keeps the original's picture whatever the quality rows say, and those rows are greyed there.
+
+`Alt+Enter` switches fullscreen.
+
+**In a flight,** `Esc`, then Options, holds the same rows.
+
+---
+
+## 11. The original soundtrack
+
+The original game's music was CD audio. OpenMercs plays either the project's remade soundtrack or your own copy of the original's tracks. The remade set is the default under Enhanced. Classic plays your copy, from a folder you name; if no folder is set, a mission under Classic plays the remade set.
+
+Options, **PRESENTATION**, **Music**:
+
+- The switch "Missions play the remade soundtrack" (off: your own copy, from the folder below).
+- **Original soundtrack folder** (this machine): a folder of the original CD's tracks.
+- **Music level**: this machine's, zero is off.
+- A track's loop: with no gap, or to its end and on at the next poll (the disc's gap).
+
+Your folder may hold Ogg Vorbis, FLAC, MP3, WAV or Opus files. The game numbers them by their track-number tag, else by the number the file's name opens with, else by the number after the word "Track" in its name. Numbered from 01, with 01 as Scalpel, makes it CD track 2: the data track is left out, so 01 plays for CD track 2 and 21 for CD track 22. A rip numbered 02 to 22, as the disc, is read as the disc. A collection numbered any other way is refused in the log rather than guessed, and two files claiming one number leave that number unplayed.
+
+Each mission plays the CD track its scene names, as the original did; training is silent.
+
+---
+
+## 12. Reporting a problem
+
+Every start keeps a log of what the program printed, in the `Mercs\logs` folder; the newest ten are kept. A crash leaves a `crash-<time>.txt` there that says what happened.
+
+To send a problem, press **REPORT A PROBLEM** at the foot of Options (any tab), or run `mercs-client --report`, which works even when the game will not start. Either makes one `report-<time>.zip` in the logs folder and opens it.
+
+**What the zip holds:**
+
+- `system.txt`: the build, your operating system and its version, your processor and memory, your graphics card, driver and version, and what is in the zip.
+- the newest three logs and the newest five crash reports. A log lists the start's command line and every developer setting that was set in the environment.
+- `graphics.json`, `controls.json` and `install.json`. `install.json` holds the path of your game's folder.
+
+Your Windows user name and your computer's name are replaced by `<user>` and `<computer>` in every file of the zip. The files on your disk are left as they are.
+
+**What the game sends: nothing.** The report is made on your disk. You attach the zip to your message yourself.
+
+---
+
+## 13. Troubleshooting
+
+Each fault below is one the project's own documents or messages name.
+
+| What you see | Why, and what to do |
+| --- | --- |
+| A small window asks where the game is installed | The search found no usable copy. Section 3. |
+| Every sky is black | `SKYGND.PAR` is not beside `MW2.PRJ`. |
+| A career offers no random contracts | `MW2SHELL.DLL` is not beside `MW2.PRJ`. |
+| The menus are silent | `DATABASE.MW2` is not beside `MW2.PRJ`. |
+| No briefing or story video | the `SMK` folder is missing. |
+| Multiplayer offers only the campaign's scenes | the `Missions` folder is missing. |
+| The training instructor is silent | the `KEATING` folder is not beside `MW2.PRJ`. |
+| The setup window says the archive is "not the edition this is tested with" | It may play, and it may not. The window still lets you continue. |
+| The game says "No scene in the archive assembled." | Instant Action found nothing to fly. Report it (section 12). |
+| Classic's missions play the remade soundtrack | No original-soundtrack folder is set, or its numbering was refused. Section 11. |
+| A row in Options is greyed under Classic | Classic's look keeps the original's, whatever is chosen. |
+| A row in Options names a setting and says it decides the row | A developer's setting is set in the environment. Remove it. |
+| The game closes at the start | Run `mercs-client --report` and send the zip (section 12). |
+| Another player cannot join your co-op lobby | The lobby listens on this computer only. The CO-OP page names the setting that changes this, `MERCS_COOP_BIND`. See [M22]. |
+| A join is refused "Another build" or "Another protocol" | The host and you run different builds. |
+| A saved career from an older build | See [M25] below. |
+
+---
+
+## 14. What is not finished
+
+What the project's own documents say is not done: the installer and the launcher; a setup page for Instant Action; a keyboard binding utility; the master server's deployment; co-op tested over a network; the Mech lights; touch controls in a flight; and a licence.
+
+---
+
+## 15. Credits
+
+See the [credits and licences](../tools/release/NOTICE.txt) or open About in the game.

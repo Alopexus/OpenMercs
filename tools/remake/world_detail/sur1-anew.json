@@ -1,0 +1,29 @@
+{
+  "about": "sur1scn1's hills made anew (docs/world-assets/terrain-anew.md, 'sur1scn1's hills'): the ten sheets TLBMTNXA to XD, YA to YD, ZA and ZB, which sur1scn1 alone places, by the terrain synthesis with the out maps' styles (tools/remake/world_detail/out1-anew.json explains the fields; the 'mountain' and 'mesh' blocks here are its own). The owner, checklist 29: 'We'll need to remake the mountains/hills for sur1scn1 just as we did for med1scn1 and out1scn1'. No marker, spawn or structure stands over any of them. They are several times the out maps' mountains (0.4 to 1.4 km across, to 378 m high), so a group's 'mesh' gives its sheets points for their area and the tolerance is half a metre. 'join': the scene places ZA and ZB a centimetre off each other's borders, so they are named as one group.",
+  "version": 1,
+  "seed": "sur1 anew",
+  "scenes": ["sur1scn1"],
+  "reference_scene": "sur1scn1",
+  "join": [["TLBMTNZA", "TLBMTNZB"]],
+  "small_crater_under": 90.0,
+  "uv_tile_m": 16.0,
+  "structures": {"clear": 6.0},
+  "markers": {"inner": 12.0, "fall": 14.0, "slope": 20.0},
+  "mountain": {
+    "standard": {"outline_sigma": 16.0, "outline_inset": 8.0, "mass_sigma": 14.0, "mass_contrast": 0.7, "crag_above": 0.58, "ridge_amp": 0.45,
+                 "ridge_octaves": 6, "ridge_sharp": 2.4, "ridge2_amp": 0.12, "drops_per_node": 4.0,
+                 "rain_radius": 2.0, "rain_capacity": 6.0, "rain_erode": 0.4, "rain_lifetime": 90,
+                 "scree_rounds": 60, "cliff_slope": 55.0, "cliff_cap": 64.0, "foot": 28.0, "foot_wander": 0.6,
+                 "soften": 0.7},
+    "crags": {"mass_sigma": 17.0, "ridge_amp": 0.6, "ridge_sharp": 2.6, "ridge2_amp": 0.28, "drops_per_node": 3.0,
+              "cliff_slope": 60.0, "cliff_cap": 68.0, "strata_amp": 0.5, "rough_amp": 0.6, "foot": 24.0}
+  },
+  "mesh": {
+    "mountain": {"standard": {"cell": 1.0, "spacing": 7.0, "tolerance": 0.5, "max_points": 10000, "per_sheet": true, "coarse": 28.0}}
+  },
+  "groups": {
+    "TLBMTNXA": {"params": {"summit": 1.026}, "mesh": {"max_points": 30000}},
+    "TLBMTNYA": {"params": {"summit": 1.042}},
+    "TLBMTNZA": {"params": {"summit": 1.044}, "mesh": {"max_points": 45000}}
+  }
+}
