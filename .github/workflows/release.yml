@@ -122,7 +122,11 @@ jobs:
         if: matrix.target == 'windows-x64'
         shell: powershell
         run: |
-          ./tools/release/setup-build.ps1 -TestPolicy -Out "$PWD/deliver/OpenMercs-Setup.exe"
+          $ErrorActionPreference = 'Stop'
+          # TestPolicy writes synthetic install state beside the installer.
+          $setup = Join-Path $env:RUNNER_TEMP 'OpenMercs-Setup.exe'
+          ./tools/release/setup-build.ps1 -TestPolicy -Out $setup
+          Copy-Item -LiteralPath $setup -Destination deliver
           Copy-Item -LiteralPath target/release/mercs-update.exe -Destination deliver
       - name: Android signed test APK
         if: matrix.target == 'android-arm64'

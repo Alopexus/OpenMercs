@@ -10,7 +10,7 @@ revision=$4
 app="$out/image/OpenMercs.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$out/AppIcon.iconset"
 for bin in mercs-client mercs-server mercs-bot mercs-launcher mercs-smacker mercs-addons mercs-update; do
-    lipo -verify_arch arm64 "$runtime/$bin"
+    lipo "$runtime/$bin" -verify_arch arm64
     install -m 755 "$runtime/$bin" "$app/Contents/MacOS/$bin"
 done
 for dir in remake shell-environments shell-music soundtrack sounds licences ia-sheets world-packages texture-cache-bc7; do
