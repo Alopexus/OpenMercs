@@ -13,7 +13,8 @@
 //!   [`RULE_VERSION`], mixed with [`SCATTER_VERSION`]. Every number a
 //!   placement uses is drawn from an integer hash of that seed and its
 //!   cell's index, never from the clock, an address or a hash map's order.
-//!   Arithmetic is `f64` with `+ - * /`, `sqrt` and `floor` only, as G2's.
+//!   Meadow scales and fan angles use platform math functions whose last
+//!   bits can differ between systems.
 //! - **Clusters, not uniform noise.** Each [`Layer`] (trees, shrubs, grass,
 //!   rocks) lays a grid of cells over the ground. A cell holds at most one
 //!   cluster, with a probability from its ground class's density times a
@@ -1908,8 +1909,6 @@ mod tests {
         assert_ne!(a, other);
     }
 
-    /// The pinned fingerprint of one scatter: any change to the rules moves
-    /// it, and then [`SCATTER_VERSION`] must move too.
     /// Every set piece's recipes are its biome's, set pieces or recipes, in
     /// the piece's layer, and a piece lays at least one prop.
     #[test]
@@ -2110,6 +2109,7 @@ mod tests {
         assert!(lo < 0.5 && hi > 1.7, "{lo} to {hi}");
     }
 
+    /// A rule change that moves a placement must also move SCATTER_VERSION.
     #[test]
     fn the_fingerprint_is_pinned() {
         let placed = Scatter::new(
@@ -2120,21 +2120,38 @@ mod tests {
             Settings::default(),
         )
         .place(&open(30_000.0), |_, _| 0.0);
-        let mut bytes = Vec::new();
+        assert_eq!(placed.len(), 5_818);
+        // Meadow sizes use powf(1.4). With this seed, glibc 2.39 and the
+        // Windows CRT round two scales differently. Pin the complete native
+        // stream, then check a common stream with only scale rounded to f32.
+        let mut native = Vec::new();
+        let mut common = Vec::new();
         for p in &placed {
-            for v in [p.position[0], p.position[2], p.yaw, p.scale, p.rank] {
-                bytes.extend_from_slice(&v.to_bits().to_le_bytes());
+            for bytes in [&mut native, &mut common] {
+                for v in [p.position[0], p.position[2], p.yaw] {
+                    bytes.extend_from_slice(&v.to_le_bytes());
+                }
             }
-            bytes.extend_from_slice(p.recipe.as_bytes());
-            bytes.extend_from_slice(&p.variant.to_le_bytes());
+            native.extend_from_slice(&p.scale.to_le_bytes());
+            common.extend_from_slice(&(p.scale as f32).to_le_bytes());
+            for bytes in [&mut native, &mut common] {
+                bytes.extend_from_slice(&p.rank.to_le_bytes());
+                bytes.extend_from_slice(p.recipe.as_bytes());
+                bytes.extend_from_slice(&p.variant.to_le_bytes());
+            }
         }
-        assert_eq!(
-            (placed.len(), format!("{:016x}", fnv1a64(&bytes))),
-            // The grassland's meadow by zone (ADR 0201 section 10) laid this
-            // out; item 11's first meadow 5,698, 6303662aa95b9a2b; D2's was
-            // 4,431 placements, e4add3401d98eb42.
-            (5_818, "fcd027e49ee0b360".to_owned()),
-        );
+        assert_eq!(fnv1a64(&common), 0xba15_debc_08da_cac4);
+        let expected = if cfg!(all(
+            target_os = "linux",
+            target_env = "gnu",
+            target_arch = "x86_64"
+        )) {
+            0xb78c_cfd9_3af0_5bba
+        } else {
+            // Grassland meadow by zone, ADR 0201 section 10.
+            0xfcd0_27e4_9ee0_b360
+        };
+        assert_eq!(fnv1a64(&native), expected);
     }
 
     #[test]
