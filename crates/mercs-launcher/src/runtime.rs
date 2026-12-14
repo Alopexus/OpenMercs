@@ -217,13 +217,13 @@ impl Install {
             .env("MERCS_SUPERVISED", "1")
             .args(args);
         match mode {
+            #[cfg(windows)]
             "vr" => {
-                #[cfg(windows)]
                 steamvr::configure(&mut command, &self.root, |key| std::env::var_os(key))?;
-                #[cfg(not(windows))]
-                if std::env::var_os("MERCS_VR").is_none() {
-                    command.env("MERCS_VR", "openxr");
-                }
+            }
+            #[cfg(not(windows))]
+            "vr" if std::env::var_os("MERCS_VR").is_none() => {
+                command.env("MERCS_VR", "openxr");
             }
             "controls" | "multiplayer" => {
                 command.env("MERCS_START_PAGE", mode);
