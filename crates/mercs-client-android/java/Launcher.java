@@ -43,9 +43,14 @@ public final class Launcher extends Activity {
         }
         String pending = get("pending"+Config.CODE);
         if (!pending.isEmpty()) {
-            prefs.edit().putString("previous",get("bundle")).putString("bundle",pending)
-                .remove("pending"+Config.CODE).apply();
-            notice = "Update installed. Previous data retained.";
+            SharedPreferences.Editor edit = prefs.edit().remove("pending"+Config.CODE);
+            if (compatibleData(pending)) {
+                edit.putString("previous",get("bundle")).putString("bundle",pending);
+                notice = "Update installed. Previous data retained.";
+            } else {
+                notice = "Select the signed release folder for this build in Updates.";
+            }
+            edit.apply();
         }
         if (!get("started").isEmpty() && !playing) notice = "Last game closed unexpectedly. See Report a problem.";
         if (prefs.getBoolean("importing",false)) notice = "Import interrupted. Choose the source again.";
@@ -86,6 +91,9 @@ public final class Launcher extends Activity {
 
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
     private String get(String key) { return prefs.getString(key,""); }
+    private boolean compatibleData(String path) {
+        return RuntimeData.current(getFilesDir(),path,Config.VERSION,Config.CODE,Config.BUILD);
+    }
     private boolean exists(String key) { return !get(key).isEmpty() && new File(get(key)).exists(); }
     private void go(int next) { page=next; notice=""; render(); }
 
@@ -299,7 +307,8 @@ public final class Launcher extends Activity {
         }
         String quality=get("quality");
         String label=quality.isEmpty()?"Game settings":quality.toUpperCase(Locale.ROOT)+" quality";
-        line(p,ready?label+"  ·  "+(exists("tracks")?"Original tracks available":"Remade soundtrack"):
+        line(p,ready?label+"  ·  "+(exists("tracks")?"Original tracks available":
+            compatibleData(get("bundle"))?"Remade soundtrack":"No soundtrack installed"):
             "Bring your own copy of Mercenaries.",14,WHITE);
     }
 
@@ -318,8 +327,8 @@ public final class Launcher extends Activity {
         resume(p);
         if (!get("original").isEmpty()&&!exists("original"))
             banner(p,"The original game is no longer in app storage. Choose Find it to copy it again.",BAD);
-        if (!exists("bundle")) {
-            banner(p,"Remade data is missing. Choose the signed release folder in Updates.",AMBER);
+        if (!compatibleData(get("bundle"))) {
+            banner(p,"Remade data is missing or incompatible. Choose the matching signed release folder in Updates.",AMBER);
             button(p,"Updates",false,()->go(8));
         }
         int[] pages=wide?new int[]{4,2,3,5}:new int[]{4,2,1,3,5,6,7,8};
@@ -562,7 +571,7 @@ public final class Launcher extends Activity {
                     button(p,"Install update",true,this::install);
                     button(p,"Later",false,()->go(0));
                 }
-                if (exists("previous")) button(p,"Restore previous data",false,()->{
+                if (compatibleData(get("previous"))) button(p,"Restore previous data",false,()->{
                     prefs.edit().putString("bundle",get("previous")).putString("previous",get("bundle")).apply();
                     go(0);
                 });
@@ -621,7 +630,8 @@ public final class Launcher extends Activity {
         }
         Intent game = new Intent(this,Game.class).putExtra("MERCS_PRJ",get("original"));
         if (exists("tracks")) game.putExtra("MERCS_ORIGINAL_MUSIC",get("tracks"));
-        if (exists("bundle")) game.putExtra("MERCS_ANDROID_BUNDLE",get("bundle"));
+        String bundle = get("bundle");
+        if (compatibleData(bundle)) game.putExtra("MERCS_ANDROID_BUNDLE",bundle);
         if (!get("quality").isEmpty()) game.putExtra("MERCS_QUALITY",get("quality"));
         if (!get("volume").isEmpty()) game.putExtra("MERCS_MUSIC_VOLUME",get("volume"));
         prefs.edit().putString("started","yes").commit();

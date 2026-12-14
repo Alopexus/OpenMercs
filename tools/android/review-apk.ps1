@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$OutputDir,
     [Parameter(Mandatory)][int]$VersionCode,
     [Parameter(Mandatory)][string]$VersionName,
-    [switch]$PackagingSmokeOnly
+    [switch]$PackagingSmokeOnly,
+    [switch]$RemadeReview
 )
 $ErrorActionPreference='Stop'
 function Assert-Tool([string]$Name) {
@@ -25,6 +26,20 @@ $source=(Resolve-Path "$PSScriptRoot/../../crates/mercs-client-android").Path
 $dir=(New-Item -ItemType Directory -Path $OutputDir).FullName
 $classes=(New-Item -ItemType Directory -Path "$dir/classes").FullName
 $xml=(Get-Content "$source/ReviewManifest.xml" -Raw).Replace('@CODE@',"$VersionCode").Replace('@VERSION@',$VersionName)
+# Android application identity is independent of Java and JNI names.
+$javaPackage='com.openmercs.review.gl1'
+$appId=$javaPackage
+$appLabel='OpenMercs Review'
+$activities='Launcher','Game','InstallResult'
+if ($RemadeReview) {
+    $appId='com.openmercs.review.remade'
+    $appLabel='OpenMercs Remade Review'
+    $xml=$xml.Replace('package="com.openmercs.review.gl1"', ('package="'+$appId+'"'))
+    $xml=$xml.Replace('android:label="OpenMercs Review"', ('android:label="'+$appLabel+'"'))
+    foreach ($activity in $activities) {
+        $xml=$xml.Replace(('android:name=".'+$activity+'"'), ('android:name="'+$javaPackage+'.'+$activity+'"'))
+    }
+}
 Set-Content "$dir/AndroidManifest.xml" $xml -Encoding Ascii
 Set-Content "$dir/Config.java" "package com.openmercs.review.gl1;
 final class Config {
@@ -80,6 +95,9 @@ Assert-Tool libraries
 Assert-Tool dex
 & "$tools/zipalign.exe" -P 16 4 $unsigned $aligned
 Assert-Tool zipalign
+# Mandatory for every APK, including packaging smoke. Verify the exact bytes to be signed.
+python -I "$PSScriptRoot/check_libc.py" $aligned --source $libs[0] --readelf "$llvm/bin/llvm-readelf.exe"
+Assert-Tool 'Android libc linkage'
 & "$tools/apksigner.bat" sign --ks $env:MERCS_REVIEW_KEYSTORE --ks-pass env:MERCS_REVIEW_PASSWORD --key-pass env:MERCS_REVIEW_PASSWORD --out $apk $aligned
 Assert-Tool signing
 & "$tools/apksigner.bat" verify --verbose --print-certs $apk
@@ -88,8 +106,17 @@ Assert-Tool verification
 Assert-Tool alignment
 $badging=& "$tools/aapt2.exe" dump badging $apk
 Assert-Tool badging
-if (!($badging -match "package: name='com.openmercs.review.gl1' versionCode='$VersionCode' versionName='$VersionName'") -or
-    !($badging -match "launchable-activity: name='com.openmercs.review.gl1.Launcher'") -or
-    !($badging -match "native-code: 'arm64-v8a'") -or ($badging -match 'application-debuggable')) {throw 'Manifest mismatch'}
+if (!($badging -cmatch [regex]::Escape("package: name='$appId' versionCode='$VersionCode' versionName='$VersionName'")) -or
+    !($badging -cmatch [regex]::Escape("application: label='$appLabel'")) -or
+    !($badging -cmatch [regex]::Escape("launchable-activity: name='$javaPackage.Launcher'"))) {throw 'Review application identity mismatch'}
+if ($RemadeReview) {
+    $tree=& "$tools/aapt2.exe" dump xmltree $apk --file AndroidManifest.xml
+    Assert-Tool xmltree
+    foreach ($activity in $activities) {
+        $qualified=[regex]::Escape($javaPackage+'.'+$activity)
+        if (!($tree -cmatch (':name\(0x01010003\)="'+$qualified+'"'))) {throw 'Review activity mismatch'}
+    }
+}
+if (!($badging -match "native-code: 'arm64-v8a'") -or ($badging -match 'application-debuggable')) {throw 'Manifest mismatch'}
 $badging
 (Get-FileHash $apk).Hash.ToLowerInvariant()

@@ -20,6 +20,7 @@ final class Release {
     private final File cache;
     private final Map<String,Media.Source> sources;
     String version;
+    String build;
     int code;
     File apk, data;
     String summary;
@@ -93,13 +94,15 @@ final class Release {
         code = m.getInt("sequence");
         int change = Trust.compare(version, Config.VERSION);
         String rev = m.getString("revision");
+        build = m.getString("build");
+        RuntimeData.compatibility(m.getInt("protocol"),m.getInt("rules"),m.getString("rollback"));
         require(m.getInt("schema")==1 && TARGET.equals(m.getString("target"))
                 && "local".equals(m.getString("channel")) && id.equals(m.getString("key_id"))
-                && rev.matches("[a-f0-9]{40}") && rev.startsWith(m.getString("build"))
-                && m.getString("build").length()==10 && m.getInt("sdk")==1 && m.getInt("master")==1
+                && rev.matches("[a-f0-9]{40}") && rev.startsWith(build)
+                && build.length()==10 && m.getInt("sdk")==1 && m.getInt("master")==1
                 && Trust.compare(m.getString("minimum_launcher"), Config.VERSION)<=0
                 && ((change>0 && code>Config.CODE) || (change==0 && code==Config.CODE
-                    && Config.BUILD.equals(m.getString("build")))));
+                    && Config.BUILD.equals(build))));
         JSONArray parts = m.getJSONArray("parts"), files = m.getJSONArray("files");
         require(parts.length()>0 && parts.length()<=64 && files.length()<=60000);
         long size = 0;
@@ -113,8 +116,11 @@ final class Release {
             throw new IOException("Insufficient space for staged release");
         List<File> verified = new ArrayList<>();
         for (int i=0; i<parts.length(); i++) verified.add(part(parts.getJSONObject(i),i));
+        if (root.getUsableSpace()<size+128*Media.MIB)
+            throw new IOException("Insufficient space after caching release parts");
         MessageDigest all = MessageDigest.getInstance("SHA-256");
         Media media = new Media(root, progress);
+        RuntimeData runtime = new RuntimeData();
         Vector<InputStream> streams = new Vector<>();
         try {
             for (File f : verified) streams.add(new FileInputStream(f));
@@ -124,14 +130,12 @@ final class Release {
                     String path = entry.getString("path");
                     File dst = media.destination(path);
                     if (path.equals("OpenMercs.apk")) apk = dst;
-                    else if (!path.equals("version.txt")) {
-                        require(path.matches("(remake|shell-music|shell-environments|sounds|soundtrack|licences|world-packages|ia-sheets|texture-cache-astc)/.+"));
-                        data = root;
-                    }
                     Files.createDirectories(dst.getParentFile().toPath());
                     try (OutputStream out = Files.newOutputStream(dst.toPath(), StandardOpenOption.CREATE_NEW)) {
                         require(transfer(in, entry, out, all, false));
                     }
+                    if (!path.equals("OpenMercs.apk") && !path.equals("version.txt"))
+                        runtime.accept(root,path);
                 }
                 require(in.read()==-1 && Trust.hex(all.digest()).equals(m.getString("content")));
             }
@@ -141,6 +145,7 @@ final class Release {
         require(apk!=null && new File(root,"version.txt").length()==version.length()
             && version.equals(new String(Files.readAllBytes(new File(root,"version.txt").toPath()),"UTF-8")));
         checkIdentity();
+        if (runtime.finish(root,version,code,build)) data = root;
         summary = version+"  /  "+size/Media.MIB+" MiB\nProtocol "+m.getInt("protocol")
                 +"   Rules "+m.getInt("rules")+"\nBuild "+m.getString("build");
         Media.discard(cache);

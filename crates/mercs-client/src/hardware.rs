@@ -666,20 +666,8 @@ fn request_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue)
     // remade assets (W4) put a mission's vertices past them. Nothing else
     // changes; a world past even these is refused at upload.
     let adapter_limits = adapter.limits();
-    // **ASTC only where there is no BC** (phase D): a phone's GPU, whose
-    // world maps then come from the shipped ASTC folder; every desktop asks
-    // for exactly what it asked before.
-    let astc = if adapter
-        .features()
-        .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-    {
-        wgpu::Features::empty()
-    } else {
-        // ASTC's HDR profile too, for the rooms' light (phase D3).
-        adapter.features()
-            & (wgpu::Features::TEXTURE_COMPRESSION_ASTC
-                | wgpu::Features::TEXTURE_COMPRESSION_ASTC_HDR)
-    };
+    // A dual-format device must request the format shipped for this platform.
+    let textures = compression::texture_features(adapter.features(), cfg!(target_os = "android"));
     let made = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("mercs-client"),
         // The timers' features, and where the GPU has them block
@@ -689,10 +677,8 @@ fn request_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue)
             | gpu_counts::wanted(adapter)
             | plumes::f16_features(adapter)
             | pipeline_cache::wanted(adapter)
-            | astc
-            | (adapter.features()
-                & (wgpu::Features::TEXTURE_COMPRESSION_BC
-                    | wgpu::Features::SHADER_EARLY_DEPTH_TEST)),
+            | textures
+            | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
         required_limits: wgpu::Limits {
             max_buffer_size: adapter_limits.max_buffer_size,
             max_storage_buffer_binding_size: adapter_limits.max_storage_buffer_binding_size,

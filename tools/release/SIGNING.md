@@ -17,6 +17,41 @@ temporary public key or review installer is unsuitable for distribution. Never r
 artifacts. The synthetic Windows predecessor uses the same compiled revision. Test a real
 upgrade and save independently.
 
+## Local Windows update identity
+
+Keep the update signer separate from the Windows publisher certificate, Android app certificate,
+catalogue keys and evidence keys. Never put a private key in Git, a working tree, a runtime,
+a build environment variable or a hosted job. Work from a trusted and independently checked
+copy of these tools on the signing host.
+
+For Windows CurrentUser protection, prepare a private directory accessible only to your
+signing account on a local volume outside source and build directories. Supply a new
+absolute path ending in .dpapi. Use a unique basename. Creation refuses to replace an
+existing pair. The public companion file ends in .pub and is the only build input.
+
+~~~powershell
+python -I tools/release/protected_key.py create $newKeyPath
+if ($LASTEXITCODE) { throw 'Creation failed' }
+python -I tools/release/protected_key.py verify $newKeyPath
+if ($LASTEXITCODE) { throw 'Public key check failed' }
+~~~
+
+The protected file is bound to a Windows profile. Before relying on it, use the interactive
+backup action with a separate encrypted offline destination and save the passphrase separately.
+Confirm the recovery copy on a trusted host. Keep public key IDs in an independent trust register.
+Do not rely on copying the .dpapi file to a different machine. All software running as the
+signing account may be able to use its keys.
+
+~~~powershell
+python -I tools/release/protected_key.py backup $keyPath --destination $encryptedPem
+if ($LASTEXITCODE) { throw 'Backup failed' }
+~~~
+
+The trusted packer accepts an absolute .dpapi path with --key and checks the matching
+public file before use. The original raw seed interface remains available for isolated test
+jobs and separate approved signers. A key ID check does not exercise live release discovery.
+Use only a separate disposable pair in an offline rehearsal.
+
 ## Separate trusted build
 
 1. Freeze one clean commit. Build from scratch on trusted machines using the locked
@@ -45,6 +80,13 @@ upgrade and save independently.
 The Android lock records `files` and `sha256` of the sorted compact JSON mapping from
 payload path to SHA-256, excluding the APK and version file. Review and pin it independently.
 APK identity and signer remain mandatory external checks.
+
+For Android, acquire the [locked mobile runtime](ANDROID_ASSETS.md) separately.
+The trusted packaging and final verification hosts need absolute ANDROID_HOME and JAVA_HOME
+paths, Android build tools 36.0.0, OPENMERCS_ANDROID_ID and OPENMERCS_ANDROID_CERT_SHA256
+from the independent release record. Supply the certificate digest as 64 lowercase hex digits.
+The APK must match this identity, the version and sequence, and pass apksigner verification.
+The review package IDs cannot enter a production manifest even with a valid asset lock.
 
 ## Seal and verify
 

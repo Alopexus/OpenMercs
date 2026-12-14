@@ -337,7 +337,10 @@ impl Feed {
         let path = dir.join("discovery.json");
         network(&path, &endpoint, 2 << 20)?;
         let json: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
-        let json = if channel() == "preview" {
+        Self::select(json, channel())
+    }
+    fn select(json: serde_json::Value, stream: &str) -> Result<Self> {
+        let json = if stream == "preview" {
             json.as_array()
                 .ok_or("expected releases")?
                 .iter()
@@ -352,6 +355,9 @@ impl Feed {
         } else {
             json
         };
+        if stream == "stable" {
+            require(json["prerelease"] == false, "prerelease on stable feed")?;
+        }
         require(
             json["draft"] == false && json["assets"].is_array(),
             "release is unavailable",
@@ -1048,6 +1054,37 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn github_stable_discovery_rejects_drafts_and_prereleases() {
+        let release = serde_json::json!({
+            "draft":false, "prerelease":false, "tag_name":"v1.0.0", "assets":[]
+        });
+        assert!(Feed::select(release.clone(), "stable").is_ok());
+        for flag in ["draft", "prerelease"] {
+            let mut bad = release.clone();
+            bad[flag] = true.into();
+            assert!(Feed::select(bad, "stable").is_err());
+        }
+        let mut missing = release;
+        missing["assets"] = serde_json::Value::Null;
+        assert!(Feed::select(missing, "stable").is_err());
+    }
+
+    #[test]
+    fn github_preview_selects_the_highest_published_rc() {
+        let candidates = serde_json::json!([
+            {"draft":false,"prerelease":true,"tag_name":"v1.0.0-rc.2","assets":[]},
+            {"draft":true,"prerelease":true,"tag_name":"v1.0.0-rc.99","assets":[]},
+            {"draft":false,"prerelease":false,"tag_name":"v2.0.0","assets":[]},
+            {"draft":false,"prerelease":true,"tag_name":"v1.0.0-rc.10","assets":[]},
+            {"draft":false,"prerelease":true,"tag_name":"v1.0.0-beta.11","assets":[]}
+        ]);
+        let Feed::Assets(found) = Feed::select(candidates, "preview").unwrap() else {
+            panic!("expected GitHub release metadata");
+        };
+        assert_eq!(found["tag_name"], "v1.0.0-rc.10");
+    }
+
     #[test]
     fn refuses_unsafe_paths_and_unsigned_channels() {
         for path in [

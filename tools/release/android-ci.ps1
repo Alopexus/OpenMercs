@@ -8,6 +8,15 @@ $env:Path="$env:JAVA_HOME/bin;$env:Path"
 & keytool -genkeypair -alias review -keyalg RSA -keysize 3072 -validity 7 -dname 'CN=Local Review' -keystore $env:MERCS_REVIEW_KEYSTORE -storetype PKCS12 -storepass:env MERCS_REVIEW_PASSWORD
 if ($LASTEXITCODE){throw 'test signing key'}
 $crate=(Resolve-Path 'crates/mercs-client-android').Path
+# Test Android import checks on the host before compiling the native code.
+$hostTests = Join-Path $env:RUNNER_TEMP 'android-host-tests'
+New-Item -ItemType Directory -Path $hostTests | Out-Null
+& "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 --release 8 -d $hostTests "$crate/java/Media.java" "$crate/java/Trust.java" "$crate/java/RuntimeData.java" tools/android/ReviewTests.java tools/android/RuntimeDataTests.java
+if ($LASTEXITCODE) {throw 'Java host tests did not compile'}
+foreach ($suite in 'ReviewTests','RuntimeDataTests') {
+    & "$env:JAVA_HOME/bin/java.exe" -cp $hostTests "com.openmercs.review.gl1.$suite"
+    if ($LASTEXITCODE) {throw 'Java host test failed'}
+}
 # Apply the Android patch to the reviewed copy already pinned by this commit.
 $vendor=New-Item -ItemType Directory -Path "$crate/vendor"
 Copy-Item -Recurse -LiteralPath 'third_party/winit-0.30.13' -Destination "$vendor/winit"

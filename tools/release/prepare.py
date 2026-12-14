@@ -39,6 +39,35 @@ def stage_rooms(folder, out, copy):
             raise ValueError(f'shell runtime mismatch: {rel}')
     return len(files)
 
+def runtime_notices(repo):
+    licences=Path('licences')
+    for folder,filename in [('libopus','COPYING'),('libsmacker','COPYING'),('fidelityfx-fsr','LICENSE.txt'),('smaa','LICENSE.txt')]:
+        yield (repo/'third_party'/folder/filename,licences/f'{filename}.{folder}')
+    for p in ['COPYING','README','smacker.c','smacker.h','smk_bitstream.c','smk_bitstream.h','smk_hufftree.c','smk_hufftree.h','smk_malloc.h','UPSTREAM.md','PATCHES.md']:
+        path=repo/'third_party/libsmacker'/p
+        yield (path,licences/'libsmacker-source'/p)
+    for item in ['crates/mercs-client/native/smacker_helper.c','tools/smacker/build-helper.cmd']:
+        yield (repo/item,licences/'libsmacker-source'/Path(item).name)
+    for notice in sorted((repo/'crates/mercs-client/fonts').glob('OFL-*.txt')):
+        yield (notice,licences/notice.name)
+    yield (repo/'third_party/winit-0.30.13/LICENSE',licences/'LICENSE.winit')
+    yield (repo/'COPYING',licences/'COPYING')
+    yield (repo/'tools/release/NOTICE.txt',licences/'NOTICE.txt')
+
+def tracked_assets(repo, fixture_only=False):
+    accepted={'remake','shell-music','sounds','soundtrack'}
+    for item in git('-C',str(repo),'ls-files','-z','--','assets').split('\0'):
+        if not item:
+            continue
+        p=Path(item)
+        rel=p.relative_to('assets')
+        if rel.name.lower()=='readme.md' or rel.as_posix()=='soundtrack/manifest.json':
+            continue
+        if rel.parts[0] in accepted or (fixture_only and rel.parts[0]=='shell-environments' and rel.parts[2:3]==('runtime',)):
+            yield repo/p,rel
+        if rel.parts[:1]==('ia-sheets',):
+            yield repo/p,rel
+
 def prepare(target,out,sha,windows,shell_runtime=None,*,desktop_assets=None,fixture_only=False):
     if sum((fixture_only, shell_runtime is not None, desktop_assets is not None)) != 1:
         raise ValueError('select exactly one reviewed runtime or fixture mode')
@@ -60,18 +89,9 @@ def prepare(target,out,sha,windows,shell_runtime=None,*,desktop_assets=None,fixt
         shutil.copyfile(p,to)
         if os.access(p,os.X_OK):
             to.chmod(0o755)
-    for item in git('ls-files','-z','--','assets').split('\0'):
-        if not item:
-            continue
-        p=Path(item)
-        rel=p.relative_to('assets')
-        if rel.name.lower()=='readme.md' or rel.as_posix()=='soundtrack/manifest.json':
-            continue
-        if rel.parts[0] in accepted or (fixture_only and rel.parts[0]=='shell-environments' and rel.parts[2:3]==('runtime',)):
-            copy(p,out/rel)
-            count+=1
-        if rel.parts[:1]==('ia-sheets',):
-            copy(p,out/rel)
+    for src,rel in tracked_assets(Path('.'),fixture_only):
+        copy(src,out/rel)
+        count+=int(rel.parts[0] != 'ia-sheets')
     if shell_runtime is not None:
         count+=stage_rooms(shell_runtime, out, copy)
     if len(list(out.glob('shell-environments/*/runtime/scene.json')))<4 or not all((out/x).is_dir() for x in accepted):
@@ -99,18 +119,8 @@ def prepare(target,out,sha,windows,shell_runtime=None,*,desktop_assets=None,fixt
         if len(helpers)!=1:
             raise ValueError('ambiguous helper, use a clean target')
     copy(helpers[0],out/helper)
-    for folder,filename in [('libopus','COPYING'),('libsmacker','COPYING'),('fidelityfx-fsr','LICENSE.txt'),('smaa','LICENSE.txt')]:
-        copy(Path('third_party')/folder/filename,out/'licences'/f'{filename}.{folder}')
-    for p in ['COPYING','README','smacker.c','smacker.h','smk_bitstream.c','smk_bitstream.h','smk_hufftree.c','smk_hufftree.h','smk_malloc.h','UPSTREAM.md','PATCHES.md']:
-        path=Path('third_party/libsmacker')/p
-        copy(path,out/'licences/libsmacker-source'/p)
-    for item in ['crates/mercs-client/native/smacker_helper.c','tools/smacker/build-helper.cmd']:
-        copy(Path(item),out/'licences/libsmacker-source'/Path(item).name)
-    for notice in sorted(Path('crates/mercs-client/fonts').glob('OFL-*.txt')):
-        copy(notice,out/'licences'/notice.name)
-    copy(Path('third_party/winit-0.30.13/LICENSE'),out/'licences/LICENSE.winit')
-    copy(Path('COPYING'),out/'licences/COPYING')
-    copy(Path('tools/release/NOTICE.txt'),out/'licences/NOTICE.txt')
+    for src,rel in runtime_notices(Path('.')):
+        copy(src,out/rel)
     print('Runtime',sha,count,'asset files, stamps agree:',*ids)
 
 if __name__=='__main__':

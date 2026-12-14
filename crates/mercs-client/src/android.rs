@@ -209,7 +209,10 @@ fn set_paths(app: &AndroidApp) {
     let internal = app.internal_data_path();
     let external = app.external_data_path();
     println!("android: internal storage {internal:?}, external files {external:?}");
-    if let Some(external) = &external {
+    // A launcher-managed game uses the selected private import. Leave external
+    // overrides and the manually pushed folder to standalone developer builds.
+    let managed = std::env::var_os("MERCS_ANDROID_MANAGED").is_some();
+    if !managed && let Some(external) = &external {
         read_env_file(external);
     }
     if let Some(dir) = &internal {
@@ -224,9 +227,16 @@ fn set_paths(app: &AndroidApp) {
             let _ = std::fs::create_dir_all(&value);
             set_default(name, &value);
         }
+        let fallback = if managed {
+            "no-release-data"
+        } else {
+            "bundled"
+        };
         let bundled = std::env::var_os("MERCS_ANDROID_BUNDLE")
-            .map_or_else(|| dir.join("bundled"), PathBuf::from);
-        if !bundled.is_dir() {
+            .map_or_else(|| dir.join(fallback), PathBuf::from);
+        if managed && !bundled.is_dir() {
+            println!("android: no compatible signed game data selected");
+        } else if !bundled.is_dir() {
             println!(
                 "android: no {}: the remade data is not here (tools/android/push-bundled.sh)",
                 bundled.display()

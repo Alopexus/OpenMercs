@@ -84,6 +84,8 @@ def check(root,revision,tag,public,receipt):
         else:
             from pack import check_android
             check_android(meta['files'])
+            from android_identity import verify_apk
+            verify_apk(root/'OpenMercs.apk', tag[1:], sequence)
             if assets.get('OpenMercs.apk')!=next(e['sha256'] for e in meta['files'] if e['path']=='OpenMercs.apk'):
                 raise ValueError('standalone and packed APK differ')
         keys=os.environ['OPENMERCS_UPDATE_KEYS'].split(',')

@@ -97,8 +97,8 @@ pub const SHIPPED_FOLDER: &str = "texture-cache-bc7";
 /// **The ASTC twin's folder** (the Android lane's phase D, the owner's word
 /// of 2026-11-29): the same maps as [`SHIPPED_FOLDER`]'s, baked as ASTC 4x4
 /// by Arm's `astcenc` on a desktop (`--probe astc-bake`), for a device that
-/// takes ASTC and not BC (Mali). Beside the executable, which on Android is
-/// the app's `files/bundled` (`bundled::launch_exe`), or [`SHIPPED_LEVER`]'s.
+/// uses ASTC. Beside the executable, which on Android resolves inside the
+/// selected app-private bundle (`bundled::launch_exe`), or [`SHIPPED_LEVER`]'s.
 pub const ASTC_SHIPPED_FOLDER: &str = "texture-cache-astc";
 
 /// **The block formats a map can go on the device as**: BC7 (the desktop's,
@@ -182,10 +182,22 @@ impl Blocks {
     }
 }
 
-/// **The format a device takes its maps as**: BC7 where it has BC (every
-/// desktop, as before), else ASTC 4x4 where it has ASTC, else none.
+/// Request one supported texture family. Android ships ASTC, desktop ships BC7.
+/// HDR is optional even on a device that can display ASTC colour maps.
+pub(super) fn texture_features(features: wgpu::Features, android: bool) -> wgpu::Features {
+    use wgpu::Features as F;
+    let bc = features & F::TEXTURE_COMPRESSION_BC;
+    if (android || bc.is_empty()) && features.contains(F::TEXTURE_COMPRESSION_ASTC) {
+        features & (F::TEXTURE_COMPRESSION_ASTC | F::TEXTURE_COMPRESSION_ASTC_HDR)
+    } else {
+        bc
+    }
+}
+
+/// The format enabled at device creation, in the same order as the package.
 #[must_use]
 pub fn device_blocks(features: wgpu::Features) -> Option<Blocks> {
+    let features = texture_features(features, cfg!(target_os = "android"));
     [Blocks::Bc7, Blocks::Astc]
         .into_iter()
         .find(|b| features.contains(b.feature()))
@@ -214,7 +226,7 @@ pub fn note_device(features: wgpu::Features) {
 static DEVICE_ASTC_HDR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// **Whether a loose map of `kind` goes on the device as ASTC** (phase D3,
-/// the shell rooms): the lever on, the device taking ASTC and not BC, and
+/// the shell rooms): the lever on, the device using ASTC, and
 /// for an HDR map its HDR profile too. Never on a desktop that takes BC.
 #[must_use]
 pub fn loose_astc(kind: Loose) -> bool {
@@ -463,7 +475,7 @@ fn ktx_half(width: u32, height: u32, texels: &[u8]) -> Vec<u8> {
 }
 
 /// **The format whose shipped folder is looked for**: ASTC where the
-/// client's device takes ASTC and not BC, or before any device on Android
+/// client's device selected ASTC, or before any device on Android
 /// (the Graphics page's `Auto` is read before the first flight); BC7
 /// otherwise, as it always was (a device that takes neither included: it
 /// draws the remade maps uncompressed where the BC7 folder is found).
@@ -960,7 +972,7 @@ pub const REKEYED_NOTE_SUFFIX: &str = REKEYED_SUFFIX;
 /// **The shipped cache's directory**: [`SHIPPED_LEVER`]'s (none where it
 /// says off), else the folder of the format the device takes
 /// ([`shipped_blocks`]: [`SHIPPED_FOLDER`], or [`ASTC_SHIPPED_FOLDER`] on a
-/// device that takes ASTC and not BC) beside the executable where it is
+/// device using ASTC) beside the executable where it is
 /// there; on Android that is the app's bundled folder
 /// (`bundled::launch_exe`). Never written.
 #[must_use]
@@ -2973,14 +2985,25 @@ mod tests {
         }
     }
 
-    /// **BC first, ASTC only without it** (phase D): every desktop keeps BC7.
     #[test]
-    fn a_device_takes_bc7_where_it_can_and_astc_only_without_bc() {
+    fn a_device_prefers_the_platform_cache_and_only_supported_features() {
         let (bc, astc) = (
             wgpu::Features::TEXTURE_COMPRESSION_BC,
             wgpu::Features::TEXTURE_COMPRESSION_ASTC,
         );
-        assert_eq!(device_blocks(bc | astc), Some(Blocks::Bc7));
+        let hdr = wgpu::Features::TEXTURE_COMPRESSION_ASTC_HDR;
+        assert_eq!(texture_features(bc | astc | hdr, true), astc | hdr);
+        assert_eq!(texture_features(bc | astc | hdr, false), bc);
+        assert_eq!(texture_features(bc | astc, true), astc);
+        assert_eq!(texture_features(bc, true), bc);
+        assert_eq!(texture_features(astc, false), astc);
+        assert!(texture_features(hdr, true).is_empty());
+        let expected = if cfg!(target_os = "android") {
+            Blocks::Astc
+        } else {
+            Blocks::Bc7
+        };
+        assert_eq!(device_blocks(bc | astc), Some(expected));
         assert_eq!(device_blocks(bc), Some(Blocks::Bc7));
         assert_eq!(device_blocks(astc), Some(Blocks::Astc));
         assert_eq!(device_blocks(wgpu::Features::empty()), None);

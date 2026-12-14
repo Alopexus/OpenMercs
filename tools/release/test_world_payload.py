@@ -123,7 +123,7 @@ class PayloadTests(unittest.TestCase):
     def test_no_edition_cache_or_original_companions_in_packages(self):
         key = self.root/'review.key'
         fixture_key(key)
-        for filename in ('local.celpack','DATABASE.MW2','SKYGND.PAR','map.MWM','MW2.PRJ'):
+        for filename in ('local.celpack','DATABASE.MW2','SKYGND.PAR','map.MWM','MW2.PRJ','identity.dpapi','identity.p12','identity.jks','identity.keystore'):
             source = self.root/('source-'+filename)
             (source/'remake').mkdir(parents=True)
             (source/'remake'/filename).write_bytes(b'fixture')

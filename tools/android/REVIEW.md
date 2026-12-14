@@ -48,11 +48,38 @@ SHA-256, v2/v3 signatures, launch activity, API 26–36 and arm64 checks. It che
 LOAD alignment, ZIP alignment and native exports. Its explicit `-PackagingSmokeOnly` switch
 permits an older native library solely to diagnose packaging. Never use that switch in CI.
 
+## Native linkage
+
+Both APK builders require unstripped arm64 input. Before signing, even for a packaging
+smoke test, they compare the embedded libmain.so against the build input and inspect both
+ELF symbol tables. The app must import libc.so and must never embed static bionic.
+A direct NDK linker must search the API-specific stub directory (26) before the generic
+arm64 library directory. Changing linker flags requires rebuilding the Android target.
+
+Recheck a signed APK offline with the matching NDK. This check is independent of signature,
+alignment, JNI and physical-device launch tests.
+
+~~~powershell
+python -I tools/android/check_libc.py $apk --readelf "$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-readelf.exe"
+if ($LASTEXITCODE) {throw 'Android libc linkage'}
+~~~
+
+## Side-by-side Remade review
+
+Use the optional -RemadeReview switch with a disposable review certificate for
+a separate install named OpenMercs Remade Review (com.openmercs.review.remade).
+The default review ID remains com.openmercs.review.gl1. Both builds keep the
+same Java classes and JNI entry points. A separate install has its own storage.
+Import your Titanium files again in the new app. Keep the old app and its data.
+
 ## Local signed update and data
 
 Use the integration tree's `tools/release/pack.py` with a fresh reviewed runtime containing
-`OpenMercs.apk` and, optionally, approved data directories at its root. Include the required
-notices. Never include originals, player tracks, saves, keys or unreviewed files. For example,
+`OpenMercs.apk`. A local APK-only fixture exercises the installer without game data.
+For remade gameplay, include the complete reviewed Android runtime, including notices,
+all 39 world roots, 281 ASTC world maps and their tracing catalogue, and four SC15 rooms
+with their 129 static ASTC sidecars and source-format room maps. Partial data is rejected.
+Never include originals, player tracks, saves, keys or unreviewed files. For example,
 with the raw Ed25519 test signing key matching a pinned public key available to the operator only:
 
 ```powershell
@@ -68,16 +95,29 @@ the folder. Budget space for both cached parts and extracted files plus Android 
 previous data. The verifier uses Android Ed25519 or the existing native verifier on older devices.
 Local rehearsal has no remote feed. The review script also accepts 1.0.0 with code 1000002, using the same isolated application ID.
 
+After importing the original game, open Updates and choose the folder containing
+`android-arm64.json`, `android-arm64.sig` and every numbered `.pack` file. The app selects
+only a completed private import for this version, version code and build. Earlier unmarked
+copies and other builds' data are retained. Reimport matching signed data after upgrading.
+Launcher-managed games ignore developer `env.txt` and manual `files/bundled` copies.
+On dual-format Android devices the game requests ASTC first. Rooms keep source-format room maps
+for devices without ASTC or ASTC HDR. The 156 excluded maps use the player's own data.
+
 ## Repeatable checks
 
 From repo root with JDK 17+ and a fresh scratch output directory:
 
 ```powershell
 $src='crates/mercs-client-android/java'
-javac -encoding UTF-8 -d $env:CHECK_OUTPUT "$src/Media.java" "$src/Trust.java" tools/android/ReviewTests.java
+javac -encoding UTF-8 -d $env:CHECK_OUTPUT "$src/Media.java" "$src/Trust.java" "$src/RuntimeData.java" tools/android/ReviewTests.java tools/android/RuntimeDataTests.java
 if ($LASTEXITCODE) {throw 'host compile'}
 java -cp $env:CHECK_OUTPUT com.openmercs.review.gl1.ReviewTests
 if ($LASTEXITCODE) {throw 'host checks'}
+java -cp $env:CHECK_OUTPUT com.openmercs.review.gl1.RuntimeDataTests
+if ($LASTEXITCODE) {throw 'runtime checks'}
+# Optional extra check on a complete Android runtime before packaging
+java -cp $env:CHECK_OUTPUT com.openmercs.review.gl1.RuntimeDataTests runtime
+if ($LASTEXITCODE) {throw 'runtime layout'}
 # Optional extra check with one corresponding public key
 java -cp $env:CHECK_OUTPUT com.openmercs.review.gl1.ReviewTests signed $env:ONE_PUBLIC_KEY
 if ($LASTEXITCODE) {throw 'signed fixture'}
@@ -97,7 +137,7 @@ Physical review still required on an authorised clean test device:
    and cancellation at Android's confirmation. Check that the old version and career remain.
    Accept the real update and reload the same career. Verify controller, keyboard, touch,
    Vulkan/ASTC fallback, memory, thermals and local multiplayer separately.
-4. Restore previous data from Updates if needed. A failed APK needs a corrective newer build
+4. Restore previous data from Updates if compatible with the installed build. A failed APK needs a corrective newer build
    with the same signing identity. Do not uninstall to roll back or overwrite saves. The review
    retains old copies, so check free space. Uninstalling deletes this app's private files.
 

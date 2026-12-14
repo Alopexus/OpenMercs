@@ -113,6 +113,9 @@ Check 'add_lib.py'
 Step 'zipalign -P 16'
 & "$BuildTools\zipalign.exe" -P 16 -f 4 $unsigned $aligned 2>&1 | ForEach-Object { "    $_" }
 Check 'zipalign'
+# Mandatory for every APK, including packaging smoke. Verify the exact bytes to be signed.
+python -I "$PSScriptRoot/check_libc.py" $aligned --source $so --readelf "$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-readelf.exe"
+Check 'Android libc linkage'
 
 Step 'apksigner sign'
 & "$BuildTools\apksigner.bat" sign --ks "$AndroidRoot\debug.keystore" --ks-pass pass:android --key-pass pass:android --out $apk $aligned 2>&1 | ForEach-Object { "    $_" }

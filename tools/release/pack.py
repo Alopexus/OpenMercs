@@ -20,9 +20,12 @@ def check_android(entries):
     if (not lock.is_file() or not any(k.startswith('texture-cache-astc/') for k in payload)
             or not any(k.startswith('world-packages/') for k in payload)
             or not any(k.startswith('shell-environments/') for k in payload)
-            or not any(e['path']=='OpenMercs.apk' for e in entries)
+            or sum(e['path']=='OpenMercs.apk' for e in entries)!=1
+            or sum(e['path']=='version.txt' for e in entries)!=1
             or len(payload)+2 != len(entries)):
         raise ValueError('Android distribution requires a reviewed ASTC content lock and APK')
+    if len({e['path'].casefold() for e in entries}) != len(entries):
+        raise ValueError('duplicate Android assets')
     expected = json.loads(lock.read_bytes())
     identity = sha(json.dumps(payload,sort_keys=True,separators=(',',':')).encode())
     if expected != dict(files=len(payload),sha256=identity):
@@ -33,11 +36,19 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
         raise ValueError("expected major.minor.patch or major.minor.patch-rc.N")
     if not re.fullmatch('[a-f0-9]{40}',revision) or not 0 < part_size <= 1_900_000_000:
         raise ValueError("revision or part size")
+    if (rules, protocol) != (140, 28):
+        raise ValueError('unexpected rules or protocol')
     if fixture_only and channel != 'local':
         raise ValueError('fixtures must stay on the local channel')
     if channel != 'local' and channel != ('preview' if '-rc.' in version else 'stable'):
         raise ValueError('channel does not match version')
-    key=Ed25519PrivateKey.from_private_bytes(keyfile.read_bytes())
+    if keyfile.resolve().is_relative_to(source.resolve()):
+        raise ValueError('signing material must be outside the package')
+    if keyfile.suffix == '.dpapi':
+        from protected_key import load
+        key = load(keyfile)
+    else:
+        key = Ed25519PrivateKey.from_private_bytes(keyfile.read_bytes())
     dest.mkdir(parents=True, exist_ok=False)
     files,parts,seen=[],[],set()
     h=hashlib.sha256()
@@ -87,7 +98,7 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
             rel=path.relative_to(source)
             if rel.parts[0] not in roots and rel.as_posix() not in executables:
                 raise ValueError(f'outside runtime allowlist: {rel}')
-            if path.suffix.lower() in {'.log','.prj','.celpack','.mw2','.par','.mwm','.smk','.pem','.key','.pdb','.zip','.env','.pfx','.sav','.rec','.ps1','.py','.lnk'} or path.name.lower() in {'graphics.json','controls.json','sound.json','launcher.json','launch.json','.git','identity.json'}:
+            if path.suffix.lower() in {'.log','.prj','.celpack','.mw2','.par','.mwm','.smk','.pem','.key','.dpapi','.p12','.jks','.keystore','.pdb','.zip','.env','.pfx','.sav','.rec','.ps1','.py','.lnk'} or path.name.lower() in {'graphics.json','controls.json','sound.json','launcher.json','launch.json','.git','identity.json'}:
                 raise ValueError(f'protected input: {rel}')
             if len(rel.parts)>1 and path.suffix.lower() in ('.exe','.dll','.so','.dylib'):
                 raise ValueError(f'nested program: {rel}')
@@ -111,6 +122,12 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
                 raise ValueError('missing or mismatched project notice: '+notice)
     if android and not fixture_only:
         check_android(files)
+        if channel != 'local':
+            from android_identity import verify_apk
+            apk = source/'OpenMercs.apk'
+            verify_apk(apk, version, sequence)
+            if sha(apk.read_bytes()) != next(f['sha256'] for f in files if f['path']=='OpenMercs.apk'):
+                raise ValueError('Android APK changed during packing')
     meta=dict(schema=1,channel=channel,version=version,revision=revision,build=revision[:10],target=platform,
               minimum_launcher="1.0.0-rc.0",rules=rules,protocol=protocol,master=1,sdk=1,content=h.hexdigest(),
               sequence=sequence,key_id=sha(bytes.fromhex(public(key)))[:16],rollback="previous-healthy",files=files,parts=parts)
@@ -123,7 +140,7 @@ if __name__=='__main__':
     p.add_argument('--fixture-key',type=Path)
     p.add_argument('--runtime',type=Path)
     p.add_argument('--out',type=Path)
-    p.add_argument('--key',type=Path)
+    p.add_argument('--key',type=Path,help='private raw Ed25519 seed or absolute Windows .dpapi key path')
     p.add_argument('--revision')
     p.add_argument('--version')
     p.add_argument('--sequence',type=int)

@@ -19,7 +19,7 @@ Each version contains a canonical UTF-8 `manifest.json` with sorted paths, sizes
 | Target | Asset route | Distribution decision |
 | --- | --- | --- |
 | Windows x64 and macOS arm64 | SC15, ordered models, BC7 and tracing catalogue | Local verification only pending derivative, artwork and model rights review |
-| Android arm64 | Separate ASTC bake and device delivery | Blocked pending reviewed ASTC inventory and device validation |
+| Android arm64 | [Android ASTC bundle](ANDROID_ASSETS.md) with shared world roots and SC15 | Requires independent content approval and device validation |
 | Common artwork, audio, music, fonts | Source checkout and platform packaging, outside this external bundle | Check provenance and applicable terms for each work and include required notices |
 
 The digest confirms identity. Redistribution still requires rights clearance. No network fetch or publishing is part of this tool.
