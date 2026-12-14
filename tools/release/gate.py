@@ -41,6 +41,10 @@ def digest(file):
     return h.hexdigest()
 
 def check(root,revision,tag,public,receipt):
+    keys = [public, *os.environ['OPENMERCS_UPDATE_KEYS'].split(',')]
+    if (len(set(keys)) != len(keys)
+            or not all(re.fullmatch('[a-f0-9]{64}', k) and len(set(bytes.fromhex(k))) > 1 for k in keys)):
+        raise ValueError('invalid or duplicate verification key')
     # Keep the private logs, original inputs and test identities off the runner.
     data=base64.b64decode(receipt['body'],validate=True)
     Ed25519PublicKey.from_public_bytes(bytes.fromhex(public)).verify(bytes.fromhex(receipt['signature']),data)
@@ -74,6 +78,13 @@ def check(root,revision,tag,public,receipt):
             from world_payload import check_release
             check_release(meta['files'])
             staged={entry['path']:entry['sha256'] for entry in meta['files']}
+            if target == 'windows-x64' and (
+                    'OpenMercs-Setup.exe' not in assets
+                    or not assets.get('mercs-update.exe')
+                    or staged.get('mercs-update.exe') != assets['mercs-update.exe']):
+                raise ValueError('missing installer or mismatched standalone updater')
+            if target == 'macos-arm64' and f'OpenMercs-{tag[1:]}-macos-arm64.dmg' not in assets:
+                raise ValueError('missing Mac disk image')
             suffix = '.exe' if target == 'windows-x64' else ''
             for component in ('client','server','bot','launcher','update','addons','smacker'):
                 if 'mercs-'+component+suffix not in staged:

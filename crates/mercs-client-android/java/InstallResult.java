@@ -19,7 +19,7 @@ public final class InstallResult extends Activity {
                 getSharedPreferences("launcher", MODE_PRIVATE).edit()
                     .remove("pending"+result.getIntExtra("code",0)).commit();
             Toast.makeText(this, status == PackageInstaller.STATUS_SUCCESS ?
-                "Installed. Open OpenMercs Review." : "Update declined or failed. Your previous files remain.",
+                "Installed. Open "+Config.LABEL+"." : "Update declined or failed. Your previous files remain.",
                 Toast.LENGTH_LONG).show();
         }
         finish();

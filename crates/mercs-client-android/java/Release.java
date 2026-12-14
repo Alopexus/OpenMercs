@@ -87,17 +87,21 @@ final class Release {
     }
 
     void stage(File root) throws Exception {
+        require(Config.APPLICATION_ID.equals(context.getPackageName()));
         byte[] bytes = read(TARGET+".json", 16<<20);
         String id = Trust.verify(Config.KEYS, bytes, read(TARGET+".sig", 64));
         JSONObject m = new JSONObject(new String(bytes, "UTF-8"));
         version = m.getString("version");
         code = m.getInt("sequence");
         int change = Trust.compare(version, Config.VERSION);
+        if ("stable".equals(Config.CHANNEL)) {
+            require("com.openmercs.game".equals(Config.APPLICATION_ID) && !version.contains("-"));
+        }
         String rev = m.getString("revision");
         build = m.getString("build");
         RuntimeData.compatibility(m.getInt("protocol"),m.getInt("rules"),m.getString("rollback"));
         require(m.getInt("schema")==1 && TARGET.equals(m.getString("target"))
-                && "local".equals(m.getString("channel")) && id.equals(m.getString("key_id"))
+                && Config.CHANNEL.equals(m.getString("channel")) && id.equals(m.getString("key_id"))
                 && rev.matches("[a-f0-9]{40}") && rev.startsWith(build)
                 && build.length()==10 && m.getInt("sdk")==1 && m.getInt("master")==1
                 && Trust.compare(m.getString("minimum_launcher"), Config.VERSION)<=0
@@ -146,6 +150,7 @@ final class Release {
             && version.equals(new String(Files.readAllBytes(new File(root,"version.txt").toPath()),"UTF-8")));
         checkIdentity();
         if (runtime.finish(root,version,code,build)) data = root;
+        else require("local".equals(Config.CHANNEL));
         summary = version+"  /  "+size/Media.MIB+" MiB\nProtocol "+m.getInt("protocol")
                 +"   Rules "+m.getInt("rules")+"\nBuild "+m.getString("build");
         Media.discard(cache);
@@ -155,7 +160,8 @@ final class Release {
         PackageManager pm = context.getPackageManager();
         PackageInfo old = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
         PackageInfo next = pm.getPackageArchiveInfo(apk.getAbsolutePath(), PackageManager.GET_SIGNATURES);
-        require(next!=null && next.packageName.equals(old.packageName) && next.versionCode==code
+        require(next!=null && Config.APPLICATION_ID.equals(next.packageName)
+                && next.packageName.equals(old.packageName) && next.versionCode==code
                 && version.equals(next.versionName) && old.signatures!=null && old.signatures.length==1
                 && Arrays.equals(old.signatures,next.signatures));
     }

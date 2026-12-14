@@ -20,6 +20,19 @@ def require_identity(badging, signatures, package, certificate, version, code):
         raise ValueError('Android distribution signer mismatch')
 
 
+def require_distribution(badging, signatures, package, certificate, version, code):
+    if package != 'com.openmercs.game':
+        raise ValueError('unexpected Android application ID')
+    require_identity(badging, signatures, package, certificate, version, code)
+    if (re.findall(r"^application: label='([^']*)'", badging, re.M) != ['OpenMercs']
+            or re.findall(r"^launchable-activity: name='([^']*)'", badging, re.M)
+            != ['com.openmercs.review.gl1.Launcher']):
+        raise ValueError('Android label or launcher mismatch')
+    for scheme in ('v2', 'v3'):
+        if not re.search(r'^Verified using '+scheme+r' scheme[^\r\n]*: true$', signatures, re.M):
+            raise ValueError('Android release signature scheme missing')
+
+
 def verify_apk(apk, version, code):
     """Use the trusted host's SDK. Never run a program supplied in the draft."""
     names = ('ANDROID_HOME', 'JAVA_HOME', 'OPENMERCS_ANDROID_ID', 'OPENMERCS_ANDROID_CERT_SHA256')
@@ -38,7 +51,9 @@ def verify_apk(apk, version, code):
             raise ValueError('Android distribution APK inspection failed')
         return result.stdout
 
+    if os.environ['OPENMERCS_ANDROID_ID'] != 'com.openmercs.game':
+        raise ValueError('expected the permanent Android application ID')
     badging = inspect(sdk / ('aapt2'+suffix), 'dump', 'badging')
     signatures = inspect(jdk / ('java'+suffix), '-jar', sdk / 'lib/apksigner.jar',
-                         'verify', '--print-certs')
-    require_identity(badging, signatures, os.environ[names[2]], os.environ[names[3]], version, code)
+                         'verify', '--verbose', '--print-certs')
+    require_distribution(badging, signatures, os.environ[names[2]], os.environ[names[3]].lower(), version, code)

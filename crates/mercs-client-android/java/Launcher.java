@@ -551,7 +551,7 @@ public final class Launcher extends Activity {
                 banner(p,"An addon that changes the rules makes a flight Custom. Players joining the same game need matching gameplay addons.",AMBER);
                 line(p,"ACTIVE PROFILE",16,AMBER);
                 line(p,"No active addons in this build.",15,WHITE);
-                line(p,"Android review accepts signed game data through Updates. Importing addon folders and changing load order are unavailable.",14,MUTED);
+                line(p,"Android accepts signed game data through Updates. Importing addon folders and changing load order are unavailable.",14,MUTED);
                 button(p,"Updates",false,()->go(8));
                 break;
             case 6:
@@ -559,12 +559,12 @@ public final class Launcher extends Activity {
                 line(p,build+"\nAndroid API "+Build.VERSION.SDK_INT+"\n"+get("originalReport")+"\n"+get("tracksReport"),14,WHITE);
                 break;
             case 7:
-                line(p,"OpenMercs Review\n"+build+"\nPlayer-supplied originals stay on this device.",14,WHITE);
+                line(p,Config.LABEL+"\n"+build+"\nPlayer-supplied originals stay on this device.",14,WHITE);
                 button(p,"Application details",false,()->external(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:"+getPackageName()))));
                 break;
             case 8:
-                line(p,"Installed   "+build+"\nLocal channel. Select the signed release folder to install data or check for an update. Select it again to resume verified parts.",14,WHITE);
+                line(p,"Installed   "+build+"\n"+("stable".equals(Config.CHANNEL)?"Stable":"Local")+" channel. Select the signed release folder to install data or check for an update. Select it again to resume verified parts.",14,WHITE);
                 button(p,"Choose release folder",false,()->pick(PACK));
                 if (offered!=null) {
                     line(p,offered.summary,16,AMBER);

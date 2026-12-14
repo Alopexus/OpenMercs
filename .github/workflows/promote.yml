@@ -1,0 +1,73 @@
+name: Publish verified draft
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+      draft_id:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+concurrency:
+  group: openmercs-stable-publication
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag }}
+  REVIEWED_SHA: ${{ inputs.revision }}
+  DRAFT_ID: ${{ inputs.draft_id }}
+  ENABLE_RELEASE_PROMOTION: ${{ vars.ENABLE_RELEASE_PROMOTION }}
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'Alopexus/OpenMercs' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.repository.default_branch == 'main' &&
+      github.run_attempt == 1 &&
+      vars.ENABLE_RELEASE_PROMOTION == 'true' &&
+      inputs.revision == github.sha && inputs.tag == 'v1.0.0'
+    environment: release-verification
+    runs-on: ubuntu-24.04
+    outputs:
+      seal: ${{ steps.verify.outputs.seal }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: verify
+        name: Verify signed evidence and download every asset
+        env:
+          DRAFT_READ_TOKEN: ${{ github.token }}
+          PRIVATE_RUN_RECEIPT: ${{ secrets.PRIVATE_RUN_RECEIPT }}
+          EVIDENCE_PUBLIC_KEY: ${{ vars.EVIDENCE_PUBLIC_KEY }}
+          OPENMERCS_UPDATE_KEYS: ${{ vars.OPENMERCS_UPDATE_KEYS }}
+          PREVIOUS_RELEASE_SEQUENCE: ${{ vars.PREVIOUS_RELEASE_SEQUENCE }}
+          OPENMERCS_ANDROID_ID: ${{ vars.OPENMERCS_ANDROID_ID }}
+          OPENMERCS_ANDROID_CERT_SHA256: ${{ vars.OPENMERCS_ANDROID_CERT_SHA256 }}
+        run: /usr/bin/python3 -I tools/release/promotion.py verify
+
+  publish:
+    needs: verify
+    if: >-
+      github.run_attempt == 1 && needs.verify.result == 'success' &&
+      needs.verify.outputs.seal != '' && vars.ENABLE_RELEASE_PROMOTION == 'true'
+    environment: release-publication
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck the frozen refs and sealed draft, then publish that release ID
+        env:
+          SEAL: ${{ needs.verify.outputs.seal }}
+          EXCLUSIVE_WRITER_SHA: ${{ vars.EXCLUSIVE_WRITER_SHA }}
+          DRAFT_PUBLISH_TOKEN: ${{ secrets.DRAFT_PUBLISH_TOKEN }}
+        run: /usr/bin/python3 -I tools/release/promotion.py publish

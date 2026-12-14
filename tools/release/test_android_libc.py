@@ -60,10 +60,16 @@ class AndroidLinkageTests(unittest.TestCase):
             gate.apk_library(apk)
 
     def test_all_packagers_check_aligned_input_before_signing(self):
-        for script in ("review-apk.ps1", "build-apk.ps1"):
-            text = (ANDROID / script).read_text(encoding="utf8")
-            check = text.index('python -I "$PSScriptRoot/check_libc.py" $aligned --source ')
-            if script == "review-apk.ps1":
-                self.assertLess(text.index("Assert-Tool zipalign"), check)
-            self.assertLess(check, text.index("apksigner.bat\" sign"))
-            self.assertIn("'Android libc linkage'", text[check:text.index("apksigner.bat\" sign")])
+        common = (ANDROID / 'apk-common.ps1').read_text(encoding='utf8')
+        debug = (ANDROID / 'build-apk.ps1').read_text(encoding='utf8')
+        review = (ANDROID / 'review-apk.ps1').read_text(encoding='utf8')
+        stable = (ANDROID / 'distribution-apk.ps1').read_text(encoding='utf8')
+        for script in (common, debug):
+            check = script.index('python -I "$PSScriptRoot/check_libc.py" $aligned --source ')
+            self.assertIn("'Android libc linkage'", script[check:])
+        self.assertLess(common.index("Assert-Tool zipalign"), common.index('check_libc.py'))
+        self.assertLess(debug.index('check_libc.py'), debug.index('apksigner.bat" sign'))
+        self.assertLess(review.index('New-UnsignedApk'), review.index('apksigner.bat" sign'))
+        self.assertIn('New-UnsignedApk -Mode Stable', stable)
+        self.assertNotIn('PackagingSmokeOnly', stable)
+        self.assertNotIn('apksigner', stable)

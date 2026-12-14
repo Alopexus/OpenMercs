@@ -106,3 +106,29 @@ open gate or stale sequence. Require independent owner approval for any transfer
 Recheck the sealed draft immediately before publication. Preserve the last healthy install,
 original saves and prior signed release. If verification fails, stop distribution and restore
 the tested healthy slot. A corrective distribution must advance the sequence.
+
+## Local candidate builds
+
+Run the existing Mac script on Apple Silicon with a fresh disposable full-content runtime,
+a new output folder, 1.0.0, the full revision and --local-candidate. This checks the locked
+rooms and terrain, uses com.openmercs.game, and copies the final ad-hoc signed executable
+bytes back into this staging folder for packing. Use only a staging copy for that operation.
+The resulting DMG is for local verification. It has no Developer ID signature or notarisation.
+
+For Android, build the locked native library first with the API-level NDK stubs ahead of
+generic system libraries. Set OPENMERCS_CHANNEL to stable and OPENMERCS_ANDROID_ID to
+com.openmercs.game. Provide only the approved public update verifier at build time.
+Run tools/android/distribution-apk.ps1 with -OutputDir set to a new path. Verify aligned.apk
+independently and record its SHA-256. On the isolated signing host, supply the reviewed
+digest as OPENMERCS_ANDROID_UNSIGNED_SHA256, and use tools/android/sign-distribution.ps1
+with -InputDir and a fresh -OutputDir. Supply the protected keystore and alias via
+OPENMERCS_ANDROID_KEYSTORE and OPENMERCS_ANDROID_ALIAS. Provision the store and key
+passwords to the signer process only, using OPENMERCS_ANDROID_STORE_PASSWORD and
+OPENMERCS_ANDROID_KEY_PASSWORD. Do not place these values in command lines, logs or source.
+Verify the output with the independent signer certificate, then pack the complete Android
+content plus OpenMercs.apk at version 1.0.0 and sequence 1000003. Previous review apps
+have independent storage and cannot update in place to this app.
+
+A candidate signature alone does not qualify an artifact for promotion. The manual
+[publishing workflow](PROMOTION.md) requires a separate existing sealed draft, independent
+approval and all release checks. Keep it disabled while any condition remains open.
