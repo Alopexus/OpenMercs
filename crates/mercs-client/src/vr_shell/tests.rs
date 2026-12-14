@@ -4,7 +4,14 @@ const CENTRE: Pose = Pose {
     position: [0.; 3],
     orientation: [0., 0., 0., 1.],
 };
-const SIZE: (u32, u32) = (1920, 1080);
+const SIZE: (u32, u32) = SHELL_SIZE;
+
+#[test]
+fn shell_canvas_and_laser_panel_are_widescreen() {
+    let panel = Panel::new(CENTRE, SIZE, [None; 2]);
+    assert_eq!(SIZE.0 * 9, SIZE.1 * 16);
+    assert!((panel.half[0] / panel.half[1] - 16. / 9.).abs() < 1e-5);
+}
 
 fn aim(x: f32, y: f32) -> Ray {
     Ray {
@@ -101,7 +108,7 @@ fn drag_has_one_owner_and_loss_needs_a_fresh_press() {
 
 #[test]
 fn each_hand_can_choose_instant_action_once() {
-    for i in [0, 1] {
+    for (i, jitter) in [(0, 0.), (1, 0.), (0, 12.), (1, 12.)] {
         let mut ui = UiHost::new();
         let mut cursor = Pointers::default();
         let mut keys = crate::osk::Keyboard::default();
@@ -109,9 +116,17 @@ fn each_hand_can_choose_instant_action_once() {
         let mut p = Panel::new(CENTRE, SIZE, [None; 2]);
         let x = (button.x * ui.scale() / SIZE.0 as f32 - 0.5) * 2. * p.half[0];
         let y = (0.5 - button.y * ui.scale() / SIZE.1 as f32) * 2. * p.half[1];
-        p.rays[i] = Some(aim(x, y));
         let mut count = 0;
-        for trigger in [0., 0., 1., 1., 0., 0.] {
+        for (trigger, dx) in [
+            (0., 0.),
+            (0., 0.),
+            (1., 0.),
+            (1., jitter),
+            (0., jitter),
+            (0., 0.),
+        ] {
+            let delta = dx * ui.scale() / SIZE.0 as f32 * 2. * p.half[0];
+            p.rays[i] = Some(aim(x + delta, y));
             let state = if i == 0 {
                 snapshot(trigger, 0.)
             } else {

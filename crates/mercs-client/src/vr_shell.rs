@@ -14,6 +14,12 @@ mod tests;
 pub use draw::Renderer;
 
 const DEPTH: f32 = 1.45;
+/// A stable 16:9 canvas for both the headset texture and its laser hit tests.
+/// Its size is independent of the desktop mirror and the headset eye buffers.
+pub const SHELL_SIZE: (u32, u32) = (1920, 1080);
+/// Squeezing a trigger moves a tracked hand farther than a mouse click.
+/// Once outside this radius the gesture remains a drag, even on returning.
+const TRIGGER_SLOP: f32 = 16.;
 const COLOURS: [Color32; 2] = [
     Color32::from_rgb(80, 228, 255),
     Color32::from_rgb(255, 184, 80),
@@ -73,6 +79,7 @@ pub struct Pointers {
     down: [bool; 2],
     armed: [bool; 2],
     capture: Option<usize>,
+    press_origin: Option<Pos2>,
     hover: Option<usize>,
     last: [Option<Pos2>; 2],
     mouse: bool,
@@ -193,6 +200,7 @@ impl Pointers {
             if let Some(i) = (0..2).find(|&i| press[i] && points[i].is_some()) {
                 self.mouse = false;
                 self.capture = Some(i);
+                self.press_origin = points[i];
                 self.key_down = self.key_at(points[i]);
             } else if !self.mouse {
                 self.hover = (0..2)
@@ -205,6 +213,16 @@ impl Pointers {
         if !self.mouse
             && let Some(i) = active
         {
+            if self.capture == Some(i)
+                && self.key_down.is_none()
+                && let Some(origin) = self.press_origin
+            {
+                if points[i].is_some_and(|p| origin.distance(p) <= TRIGGER_SLOP) {
+                    points[i] = Some(origin);
+                } else {
+                    self.press_origin = None;
+                }
+            }
             let key = self.key_at(points[i]);
             if self.key_down.is_none()
                 && let Some(pos) = points[i]
@@ -240,6 +258,7 @@ impl Pointers {
                     button(ui, pos, false);
                 }
                 self.capture = None;
+                self.press_origin = None;
                 self.hover = points[i].map(|_| i);
             }
             if points[i].is_none() {

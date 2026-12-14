@@ -2630,9 +2630,13 @@ fn shortest_arc(degrees: f32) -> f32 {
 impl Drop for App {
     fn drop(&mut self) {
         pad::set_rumble([0.0; 2]);
+        self.vr.finish_loading();
+        hardware::gpu_wait::release(
+            self.hardware.take(),
+            "tearing the flight's window device down",
+        );
         self.vr.park();
-        let held = (self.hardware.take(), self.vr.take_devices());
-        hardware::gpu_wait::release(held, "tearing the flight's devices down");
+        hardware::gpu_wait::release(self.vr.take_devices(), "tearing the flight's headset down");
     }
 }
 
@@ -16284,6 +16288,7 @@ impl ApplicationHandler for App {
         self.attached = true;
         // **The window and device the shell left** (`handover`, macOS):
         // taken up rather than a window and a device of the flight's own.
+        self.vr.finish_loading();
         let handed = handover::take().map(|(window, device)| {
             self.window = Some(window);
             device
@@ -18032,13 +18037,15 @@ impl App {
                     eyes.as_ref().map(|eyes| &eyes[..]),
                 );
                 self.client.hud_off = hud_off;
-                if let Some(eyes) = &eyes
+                if matches!(composed, Ok(Some(_)))
+                    && let Some(eyes) = &eyes
                     && let Err(reason) = self.vr.draw_comfort(device, eyes)
                 {
                     eprintln!("vr: comfort mask failed: {reason}");
                 }
                 // The switch's fade to black and the restart's back in (X1).
-                if let Some(eyes) = &eyes
+                if matches!(composed, Ok(Some(_)))
+                    && let Some(eyes) = &eyes
                     && let Err(reason) = self.restart.draw_fade(device, eyes)
                 {
                     eprintln!("vr: the switch's fade failed: {reason}");

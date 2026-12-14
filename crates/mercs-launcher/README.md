@@ -11,8 +11,14 @@ The launcher needs no login. On first launch select the original Mercenaries
 folder, check the edition and missing files, then choose **Use this copy**.
 For your own CD music select its folder under **Soundtrack**, check and save
 the folder, then select **Original CD**. The numbered tracks must identify
-the disc ordering unambiguously. Keep SteamVR running as the active OpenXR
-runtime before choosing **Start with SteamVR**.
+the disc ordering unambiguously.
+
+Start SteamVR and connect the headset before choosing **Play in SteamVR**.
+On Windows, the button and `--steamvr` find SteamVR through its OpenVR
+registration or the default Steam library. They select its 64-bit OpenXR
+runtime and loader for this game only. The desktop window mirrors the headset.
+Explicit absolute paths in `XR_RUNTIME_JSON` and `MERCS_OPENXR_LOADER` take
+precedence. On other platforms, make SteamVR the active OpenXR runtime first.
 
 ## Opening
 

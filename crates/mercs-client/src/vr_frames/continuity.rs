@@ -40,7 +40,6 @@ pub(super) struct Loading {
     #[cfg(test)]
     pub(super) presented: mpsc::Receiver<()>,
     worker: thread::JoinHandle<Box<dyn Pacer>>,
-    device: Adopted,
     pub(super) extent: (u32, u32),
 }
 
@@ -101,7 +100,6 @@ impl VrFrames {
         let Some(mut pacer) = self.pacer.take() else {
             return;
         };
-        let device = adopted(pacer.as_ref());
         let extent = pacer.eye_extent();
         let (stop, rx) = mpsc::channel();
         #[cfg(test)]
@@ -163,12 +161,11 @@ impl VrFrames {
             #[cfg(test)]
             presented,
             worker,
-            device,
             extent,
         });
     }
 
-    pub(super) fn finish_loading(&mut self) {
+    pub(crate) fn finish_loading(&mut self) {
         if let Some(loading) = self.loading.take() {
             let _ = loading.stop.send(());
             use mercs_xr::gpu_wait;
@@ -188,21 +185,10 @@ impl VrFrames {
     }
 
     pub(super) fn shared_device(&self) -> Option<(Adopted, (u32, u32))> {
-        if let Some(l) = &self.loading {
-            let d = &l.device;
-            Some((
-                Adopted {
-                    instance: d.instance.clone(),
-                    adapter: d.adapter.clone(),
-                    device: d.device.clone(),
-                    queue: d.queue.clone(),
-                },
-                l.extent,
-            ))
-        } else {
-            let p = self.pacer.as_ref()?;
-            Some((adopted(p.as_ref()), p.eye_extent()))
-        }
+        // While the loading worker owns the pacer it also owns the Vulkan
+        // queue. Never lend a second handle to the next renderer in that gap.
+        let p = self.pacer.as_ref()?;
+        Some((adopted(p.as_ref()), p.eye_extent()))
     }
 
     pub fn panel(

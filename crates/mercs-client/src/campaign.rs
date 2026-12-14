@@ -10510,6 +10510,25 @@ impl<'a> ShellApp<'a> {
             return;
         }
         set_window_size(width, height);
+        // Keep the shell in headset space. Only the mirror follows desktop
+        // resizing. Do not change the global frame dimensions for the flight.
+        if self.vr.eye_frame().is_some() && self.surface.is_none() {
+            let (w, h) = crate::vr_shell::SHELL_SIZE;
+            if (self.layer.width, self.layer.height) != (w, h) {
+                self.layer = Framebuffer::new(w, h);
+                self.frame = Framebuffer::new(w, h);
+                self.paint = None;
+                self.revision = ui::next_revision();
+                if let Some(device) = &mut self.device {
+                    device.resize_frame(w, h);
+                }
+            }
+            if let Some(device) = &mut self.device {
+                device.resize_surface(width, height);
+            }
+            self.repaint_due = true;
+            return;
+        }
         // **A fixed frame** (`render_size`): the layers keep it and only the
         // device's surface follows the window. Softbuffer, there only when
         // the device would not open, presents texel for texel, so there the
@@ -11463,9 +11482,10 @@ impl<'a> ShellApp<'a> {
 /// tearing a device down waits on its last submission inside the driver.
 impl Drop for ShellApp<'_> {
     fn drop(&mut self) {
-        self.vr.park();
+        self.vr.finish_loading();
         let held = (std::mem::take(&mut self.environment), self.device.take());
         crate::hardware::gpu_wait::release(held, "tearing the shell's device down");
+        self.vr.park();
     }
 }
 
@@ -11485,6 +11505,7 @@ impl ApplicationHandler for ShellApp<'_> {
         // **The window and device the last flight left** (`handover`,
         // macOS): taken up rather than a window and a device of the shell's
         // own.
+        self.vr.finish_loading();
         let handed = crate::handover::take().map(|(window, device)| {
             self.window = Some(window);
             self.device = Some(device);
@@ -11560,12 +11581,6 @@ impl ApplicationHandler for ShellApp<'_> {
         // Include the symbol layer for addresses without switching to a touch layout.
         self.keyboard
             .set_board(self.ui.fits_touch() || self.vr.eye_frame().is_some());
-        self.vr.loading_screen();
-        if !crate::shell_environment::scenes_enabled()
-            || crate::shell_environment::route(self.shell.screen, self.shell.deployed()).is_none()
-        {
-            self.build_hangar();
-        }
         if let Some(opened) = opened {
             match opened {
                 Ok(device) => {
@@ -11588,6 +11603,15 @@ impl ApplicationHandler for ShellApp<'_> {
             }
         }
         self.window = Some(window);
+        if self.vr.eye_frame().is_some() {
+            self.resize(size.width, size.height);
+        }
+        if !crate::shell_environment::scenes_enabled()
+            || crate::shell_environment::route(self.shell.screen, self.shell.deployed()).is_none()
+        {
+            self.vr.loading_screen();
+            self.build_hangar();
+        }
         self.repaint_due = true;
         event_loop.set_control_flow(ControlFlow::Poll);
     }
@@ -11812,7 +11836,9 @@ impl ApplicationHandler for ShellApp<'_> {
         // Under a fixed frame (`render_size`) the pointer is the frame's.
         let event = match &self.window {
             Some(window)
-                if (render_size().is_some() || crate::panel::engaged())
+                if (render_size().is_some()
+                    || crate::panel::engaged()
+                    || self.vr.eye_frame().is_some())
                     && self.surface.is_none() =>
             {
                 let size = window.inner_size();

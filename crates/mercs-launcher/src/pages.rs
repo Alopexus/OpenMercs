@@ -1119,7 +1119,11 @@ impl Pages {
                     active,
                     egui::Button::new(caption("PLAY IN STEAMVR", 14., 0.08)).min_size(vr.size()),
                 )
-                .on_hover_text("Set SteamVR as your active OpenXR runtime first.")
+                .on_hover_text(if cfg!(windows) {
+                    "Start SteamVR and connect your headset. This launch keeps your system default unchanged."
+                } else {
+                    "Set SteamVR as your active OpenXR runtime first."
+                })
                 .clicked()
             {
                 self.play("vr");

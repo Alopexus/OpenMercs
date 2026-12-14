@@ -8,6 +8,9 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+#[cfg(any(windows, test))]
+mod steamvr;
+
 #[derive(Clone)]
 pub struct Install {
     pub root: PathBuf,
@@ -214,8 +217,13 @@ impl Install {
             .env("MERCS_SUPERVISED", "1")
             .args(args);
         match mode {
-            "vr" if std::env::var_os("MERCS_VR").is_none() => {
-                command.env("MERCS_VR", "openxr");
+            "vr" => {
+                #[cfg(windows)]
+                steamvr::configure(&mut command, &self.root, |key| std::env::var_os(key))?;
+                #[cfg(not(windows))]
+                if std::env::var_os("MERCS_VR").is_none() {
+                    command.env("MERCS_VR", "openxr");
+                }
             }
             "controls" | "multiplayer" => {
                 command.env("MERCS_START_PAGE", mode);

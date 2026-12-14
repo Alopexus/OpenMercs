@@ -437,6 +437,10 @@ impl VrFrames {
         if !self.tried {
             self.start();
         }
+        // XR_KHR_vulkan_enable concurrency: xrBeginFrame, xrEndFrame and
+        // swapchain operations can submit to this same queue. Join before
+        // configuring a surface or uploading assets, not just at first draw.
+        self.finish_loading();
         Some(self.shared_device()?.0)
     }
 
@@ -1420,7 +1424,9 @@ mod eye_tests {
             .presented
             .recv_timeout(Duration::from_secs(10))
             .expect("a loading frame reached both eyes");
+        assert!(flight.shared_device().is_none());
         assert_eq!(flight.window_device().unwrap().device, device);
+        assert!(flight.loading.is_none());
         flight.set_adopted(true);
         let mut frame = flight.begin().unwrap();
         assert!(frame.elapsed.is_none());
@@ -1433,7 +1439,9 @@ mod eye_tests {
         assert!(eyes.iter().all(|p| p[0] > 150 && p[1] < 80));
         flight.park();
         let mut returned = VrFrames::resume(Mode::StandIn);
+        assert!(returned.shared_device().is_none());
         assert_eq!(returned.window_device().unwrap().device, device);
+        assert!(returned.loading.is_none());
         returned.set_adopted(true);
         hardware.resize_frame(size.0, size.1);
         assert!(hardware.begin_frame([0, 0, 0, 255]).unwrap());
