@@ -25,6 +25,7 @@ def require_distribution(badging, signatures, package, certificate, version, cod
         raise ValueError('unexpected Android application ID')
     require_identity(badging, signatures, package, certificate, version, code)
     if (re.findall(r"^application: label='([^']*)'", badging, re.M) != ['OpenMercs']
+            or re.findall(r"^application: .*?icon='([^']*)'", badging, re.M) != ['res/mipmap/openmercs.png']
             or re.findall(r"^launchable-activity: name='([^']*)'", badging, re.M)
             != ['com.openmercs.review.gl1.Launcher']):
         raise ValueError('Android label or launcher mismatch')

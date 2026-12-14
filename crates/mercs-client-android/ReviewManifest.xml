@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:label="OpenMercs Review" android:allowBackup="false"
+        android:icon="@mipmap/openmercs" android:roundIcon="@mipmap/openmercs"
         android:extractNativeLibs="true" android:enableOnBackInvokedCallback="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".Launcher" android:exported="true" android:launchMode="singleTop"

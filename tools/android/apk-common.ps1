@@ -9,6 +9,7 @@ function Assert-ApkManifest([string]$apk) {
     if (!($badging -cmatch [regex]::Escape("package: name='$appId' versionCode='$VersionCode' versionName='$VersionName'")) -or
         !($badging -cmatch [regex]::Escape("application: label='$appLabel'")) -or
         !($badging -cmatch [regex]::Escape("launchable-activity: name='$javaPackage.Launcher'"))) {throw 'Android application identity mismatch'}
+    if (!($badging -cmatch "^application: .*icon='res/mipmap/openmercs\.png'")) {throw 'Missing Android launcher icon'}
     if ($appId -cne $javaPackage) {
         $tree=& "$tools/aapt2.exe" dump xmltree $apk --file AndroidManifest.xml
         Assert-Tool xmltree
@@ -97,7 +98,12 @@ function New-UnsignedApk([ValidateSet('Review','RemadeReview','Stable')][string]
                      'IBMPlexMono-Regular.ttf','OFL-barlow.txt','OFL-barlowcondensed.txt','OFL-ibmplexmono.txt'){
         Copy-Item -LiteralPath "$source/../mercs-client/fonts/$name" -Destination $art.FullName
     }
-    & "$tools/aapt2.exe" link --manifest "$dir/AndroidManifest.xml" -I $jar -A $art.FullName -o $unsigned
+    # Reuse the desktop silhouette byte for byte for both launcher icon shapes.
+    $icons=New-Item -ItemType Directory -Path "$dir/res/mipmap" -Force
+    Copy-Item -LiteralPath "$source/../../assets/OpenMercs_Icon_64.png" -Destination "$($icons.FullName)/openmercs.png"
+    & "$tools/aapt2.exe" compile --no-crunch --dir "$dir/res" -o "$dir/icons.zip"
+    Assert-Tool 'aapt2 icon'
+    & "$tools/aapt2.exe" link --manifest "$dir/AndroidManifest.xml" -I $jar -A $art.FullName -o $unsigned "$dir/icons.zip"
     Assert-Tool aapt2
     $helper=@(Get-ChildItem "$release/build/mercs-client-android-*/out/mercs-smacker" -File)
     if ($helper.Count -ne 1) { throw 'Need exactly one Smacker helper in isolated target' }
