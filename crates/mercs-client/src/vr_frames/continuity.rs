@@ -1,6 +1,9 @@
 //! The shell and a mission have separate event-loop runs. Keep the same
 //! session, controller set, reference and frame clock between them.
+use super::loading_panel::LoadingPanel;
 use super::*;
+use crate::flight_loading::Stage;
+use mercs_render::raster::Framebuffer;
 use mercs_xr::input::{ActionReader, ActionSnapshot};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, thread};
 
@@ -36,11 +39,21 @@ impl Drop for Campaign {
 }
 
 pub(super) struct Loading {
-    stop: mpsc::Sender<()>,
+    commands: mpsc::Sender<Option<Stage>>,
     #[cfg(test)]
     pub(super) presented: mpsc::Receiver<()>,
     worker: thread::JoinHandle<Box<dyn Pacer>>,
     pub(super) extent: (u32, u32),
+}
+
+/// Stage updates come from mission assembly on the campaign thread. The
+/// worker alone draws them. No GPU resources cross back through this channel.
+pub(crate) fn loading_stage(stage: Stage) {
+    SAVED.with_borrow(|saved| {
+        if let Some(loading) = saved.as_ref().and_then(|vr| vr.loading.as_ref()) {
+            let _ = loading.commands.send(Some(stage));
+        }
+    });
 }
 
 fn adopted(pacer: &dyn Pacer) -> Adopted {
@@ -78,7 +91,7 @@ impl VrFrames {
         self.pacer.is_some() || self.loading.is_some()
     }
 
-    pub fn park(&mut self) {
+    pub fn park(&mut self, card: Option<Framebuffer>) {
         if !CAMPAIGN.get() || !self.active() {
             return;
         }
@@ -87,7 +100,7 @@ impl VrFrames {
         }
         SESSION_FOCUSED.set(false);
         LAST_HANDED.set(None);
-        self.loading_screen();
+        self.loading_screen(card);
         SAVED.set(Some(Box::new(std::mem::replace(
             self,
             Self::new(Mode::Off),
@@ -96,18 +109,30 @@ impl VrFrames {
 
     // Only the worker owns the pacer while a mission assembles. No polling
     // controls, changing the reference, or advancing the simulation here.
-    pub fn loading_screen(&mut self) {
+    pub fn loading_screen(&mut self, card: Option<Framebuffer>) {
         let Some(mut pacer) = self.pacer.take() else {
             return;
         };
         let extent = pacer.eye_extent();
-        let (stop, rx) = mpsc::channel();
+        let (commands, rx) = mpsc::channel();
+        let card = card.zip(self.head.reference().copied());
         #[cfg(test)]
         let (notify, presented) = mpsc::sync_channel(1);
         let worker = thread::spawn(move || {
             let mut horizon: Option<Horizon> = None;
+            let device = pacer.device().device.clone();
             let queue = pacer.device().queue.clone();
-            while matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+            let mut pending = card;
+            let mut panel: Option<LoadingPanel> = None;
+            let mut stage = Stage::Mission;
+            'frames: loop {
+                loop {
+                    match rx.try_recv() {
+                        Ok(Some(next)) => stage = next,
+                        Ok(None) | Err(mpsc::TryRecvError::Disconnected) => break 'frames,
+                        Err(mpsc::TryRecvError::Empty) => break,
+                    }
+                }
                 match pacer.pump() {
                     Ok(Pump::Running) => {}
                     Ok(Pump::Idle) => {
@@ -134,15 +159,22 @@ impl VrFrames {
                     .flatten()
                     .filter(|_| valid_views(pacer.as_ref()));
                 // Only begin() learns the runtime's actual swapchain format.
-                if eyes.is_some()
-                    && horizon
-                        .as_ref()
-                        .is_none_or(|h| h.format() != pacer.eye_format())
-                {
-                    horizon = Some(Horizon::new(&pacer.device().device, pacer.eye_format()));
+                if eyes.is_some() {
+                    let format = pacer.eye_format();
+                    if let Some((art, reference)) = pending.take() {
+                        panel = Some(LoadingPanel::new(&device, &queue, format, art, reference));
+                        println!("vr: loading panel at the shell's reference");
+                    }
+                    if let Some(panel) = &mut panel {
+                        panel.update(&queue, stage);
+                    } else if horizon.as_ref().is_none_or(|h| h.format() != format) {
+                        horizon = Some(Horizon::new(&device, format));
+                    }
                 }
                 if let Err(e) = pacer.end(begun, eyes.as_ref(), &mut |encoder, images, views| {
-                    if let Some(h) = &horizon {
+                    if let Some(panel) = &panel {
+                        panel.draw((&device, &queue), encoder, images, views);
+                    } else if let Some(h) = &horizon {
                         h.draw(&queue, encoder, images, views);
                     }
                 }) {
@@ -157,7 +189,7 @@ impl VrFrames {
             pacer
         });
         self.loading = Some(Loading {
-            stop,
+            commands,
             #[cfg(test)]
             presented,
             worker,
@@ -167,7 +199,7 @@ impl VrFrames {
 
     pub(crate) fn finish_loading(&mut self) {
         if let Some(loading) = self.loading.take() {
-            let _ = loading.stop.send(());
+            let _ = loading.commands.send(None);
             use mercs_xr::gpu_wait;
             match gpu_wait::bounded(
                 "returning the XR session after loading",

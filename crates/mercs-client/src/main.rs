@@ -2635,7 +2635,7 @@ impl Drop for App {
             self.hardware.take(),
             "tearing the flight's window device down",
         );
-        self.vr.park();
+        self.vr.park(None);
         hardware::gpu_wait::release(self.vr.take_devices(), "tearing the flight's headset down");
     }
 }

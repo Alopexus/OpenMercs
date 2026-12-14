@@ -80,7 +80,9 @@
 //! per frame beat between one and three.
 
 mod continuity;
+mod loading_panel;
 pub use continuity::campaign;
+pub(crate) use continuity::loading_stage;
 use continuity::{Hands, Loading};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -1415,7 +1417,19 @@ mod eye_tests {
         };
         let initial = title(&mut vr, &hardware);
         let device = vr.window_device().unwrap().device;
-        vr.park();
+        let (paint, _) = host.run(size, |ctx| {
+            crate::flight_loading::draw(ctx, "INSTANT ACTION")
+        });
+        let mut card = Framebuffer::new(size.0, size.1);
+        paint.paint(&mut card);
+        crate::flight_loading::first(&mut card);
+        assert!(hardware.begin_frame([0, 0, 0, 255]).unwrap());
+        hardware.frame_boundary();
+        hardware.screen(&card, crate::ui::next_revision());
+        hardware.present().unwrap();
+        let expected = title(&mut vr, &hardware);
+        vr.park(Some(card));
+        loading_stage(crate::flight_loading::Stage::Terrain);
         let mut flight = VrFrames::resume(Mode::StandIn);
         flight
             .loading
@@ -1427,6 +1441,13 @@ mod eye_tests {
         assert!(flight.shared_device().is_none());
         assert_eq!(flight.window_device().unwrap().device, device);
         assert!(flight.loading.is_none());
+        let (_, loading) = flight.stand_in_eyes().unwrap();
+        for i in 0..2 {
+            // The glint and stage can change, but the card must stay in
+            // the same place in each eye, with the same artwork as the shell.
+            assert!(differing_pixels(&initial[i], &expected[i]) > 5000);
+            assert!(differing_pixels(&loading[i], &expected[i]) < 4000);
+        }
         flight.set_adopted(true);
         let mut frame = flight.begin().unwrap();
         assert!(frame.elapsed.is_none());
@@ -1437,7 +1458,7 @@ mod eye_tests {
         flight.end(frame, 0, Some(&mut hardware));
         let (_, eyes) = flight.stand_in_eyes().unwrap();
         assert!(eyes.iter().all(|p| p[0] > 150 && p[1] < 80));
-        flight.park();
+        flight.park(None);
         let mut returned = VrFrames::resume(Mode::StandIn);
         assert!(returned.shared_device().is_none());
         assert_eq!(returned.window_device().unwrap().device, device);
@@ -1451,7 +1472,7 @@ mod eye_tests {
         let after = title(&mut returned, &hardware);
         assert_eq!(differing_pixels(&initial[0], &after[0]), 0);
         assert_eq!(differing_pixels(&initial[1], &after[1]), 0);
-        assert_eq!(returned.frames, 3);
+        assert_eq!(returned.frames, 4);
         returned.pacer.as_mut().unwrap().request_exit().unwrap();
         assert!(returned.begin().is_none());
         assert!(!returned.active());

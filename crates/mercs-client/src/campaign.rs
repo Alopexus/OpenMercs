@@ -11485,7 +11485,11 @@ impl Drop for ShellApp<'_> {
         self.vr.finish_loading();
         let held = (std::mem::take(&mut self.environment), self.device.take());
         crate::hardware::gpu_wait::release(held, "tearing the shell's device down");
-        self.vr.park();
+        // Hand over the actual loading artwork, without holding the window
+        // surface or a second handle to the headset's presentation queue.
+        let card = (self.loading && self.vr.eye_frame().is_some())
+            .then(|| std::mem::replace(&mut self.layer, Framebuffer::new(1, 1)));
+        self.vr.park(card);
     }
 }
 
@@ -11609,7 +11613,7 @@ impl ApplicationHandler for ShellApp<'_> {
         if !crate::shell_environment::scenes_enabled()
             || crate::shell_environment::route(self.shell.screen, self.shell.deployed()).is_none()
         {
-            self.vr.loading_screen();
+            self.vr.loading_screen(None);
             self.build_hangar();
         }
         self.repaint_due = true;

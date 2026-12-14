@@ -95,17 +95,19 @@ pub(crate) fn draw(ctx: &egui::Context, mode: &str) {
 }
 
 // A moving glint marks the current stage. No estimated percentages or delays.
-fn track(frame: &mut Framebuffer, stage: Stage, elapsed: f32) {
+/// The changed rows are the only part the headset needs to upload again.
+pub(crate) fn track(frame: &mut Framebuffer, stage: Stage, elapsed: f32) -> std::ops::Range<usize> {
     let w = frame.width as usize;
     let h = frame.height as usize;
     let left = (w as f32 * INSET).round() as usize;
     let y = (h as f32 * TRACK) as usize;
+    let rows = y..(y + (h / 160).max(2)).min(h);
     let cell = (w - left * 2) / 4;
     let length = cell.saturating_sub((cell / 20).max(1));
     let light = (elapsed * 0.78).fract() * 1.4 - 0.2;
     for i in 0..4 {
         let start = left + i * cell;
-        for row in y..(y + (h / 160).max(2)).min(h) {
+        for row in rows.clone() {
             let bar = &mut frame.colour[row * w + start..row * w + start + length];
             match i.cmp(&(stage as usize)) {
                 std::cmp::Ordering::Less => bar.fill([209, 138, 39, 255]),
@@ -125,6 +127,7 @@ fn track(frame: &mut Framebuffer, stage: Stage, elapsed: f32) {
             }
         }
     }
+    rows
 }
 
 pub(crate) fn first(frame: &mut Framebuffer) {
@@ -200,9 +203,12 @@ mod presenter {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use presenter::{finish, stage};
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn stage(_: Stage) {}
+pub(crate) use presenter::finish;
+pub(crate) fn stage(next: Stage) {
+    crate::vr_frames::loading_stage(next);
+    #[cfg(target_os = "windows")]
+    presenter::stage(next);
+}
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn finish() {}
 
