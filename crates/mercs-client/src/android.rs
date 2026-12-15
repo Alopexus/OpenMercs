@@ -876,3 +876,35 @@ pub fn open_credits_site() {
         let _ = env.exception_clear();
     }
 }
+
+/// A short tick for group changes, cruise and holds. A tablet may have no motor.
+pub fn touch_tick() {
+    use jni::objects::{JObject, JValue};
+    let app = app();
+    // SAFETY: AndroidApp owns the VM and activity global for the duration of this call.
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
+        return;
+    };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return;
+    };
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+    let result = env.with_local_frame(8, |env| -> jni::errors::Result<()> {
+        let name = env.new_string("vibrator")?;
+        let motor = env
+            .call_method(
+                &activity,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        if !motor.is_null() {
+            env.call_method(motor, "vibrate", "(J)V", &[JValue::Long(8)])?;
+        }
+        Ok(())
+    });
+    if result.is_err() {
+        let _ = env.exception_clear();
+    }
+}

@@ -17369,6 +17369,7 @@ impl ApplicationHandler for App {
     /// player comes back to *Resume*; the sound silenced; no frame asked
     /// for until `resumed`. The desktop platforms never send it.
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.client.deck.clear();
         if let Some(device) = &mut self.hardware {
             device.suspend_surface();
         }
@@ -17671,7 +17672,24 @@ impl App {
         {
             self.client.deck.clear();
         }
-        let (touch_frame, touch_reverse) = self.client.deck.frame();
+        if ui::touch::touch_shell() {
+            if let Some(window) = &self.window {
+                let ratio = self.frame.width as f32 / window.inner_size().width.max(1) as f32;
+                self.client
+                    .deck
+                    .density(window.scale_factor() as f32 * ratio);
+            }
+            self.touch_holds();
+            let (pan, tilt) = self.client.deck.take_look();
+            self.aim.pan_degrees =
+                (self.aim.pan_degrees + pan).clamp(-pan_limit.abs(), pan_limit.abs());
+            self.aim.tilt_degrees =
+                (self.aim.tilt_degrees + tilt).clamp(-tilt_range.abs(), tilt_range.abs());
+        }
+        let (touch_frame, touch_reverse) = self
+            .client
+            .deck
+            .frame((self.frame.width, self.frame.height));
         self.aim
             .follow_pad(&touch_frame, frame_seconds, pan_limit, tilt_range);
         vr_stall::mark(vr_stall::Mark::PadEnd);
@@ -20948,6 +20966,14 @@ fn build_mission(
         engine_fx::EngineFx::new(on, sky_remade::space::current().is_some(), tasks)
     };
     println!("{}", engine_fx.describe());
+    let deck = flight_touch::Deck::new(
+        runtime.pilots[0]
+            .mech
+            .slots
+            .iter()
+            .filter(|s| s.mount.class.player_selectable && !s.destroyed)
+            .map(|s| s.mount.group),
+    );
     let mut client = Client {
         remade,
         silhouettes,
@@ -21081,7 +21107,7 @@ fn build_mission(
         hud_off,
         hud_hidden: false,
         perf_lines: Vec::new(),
-        deck: flight_touch::Deck::default(),
+        deck,
         order_mark: std::cell::RefCell::new(None),
         ui_layer: None,
         menu_open: false,

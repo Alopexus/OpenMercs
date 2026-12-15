@@ -434,3 +434,101 @@ fn spawn_lance(
     }
     seated
 }
+
+// Extra IA data travels inside the generated launch so restart and replay
+// never have to reopen a design file. These keys are not BWD names.
+const MODES: &str = "@openmercs/player-modes";
+const ENEMIES: [&str; 3] = [
+    "@openmercs/enemy1",
+    "@openmercs/enemy2",
+    "@openmercs/enemy3",
+];
+
+pub fn player_modes(launch: &mut Launch, modes: [bool; 5]) {
+    if let Some(g) = &mut launch.generated {
+        g.resources
+            .insert(MODES.into(), modes.map(u8::from).to_vec());
+    }
+}
+
+pub fn enemy_design(
+    launch: &mut Launch,
+    point: usize,
+    mech: &mercs_campaign::career::Mech,
+) -> Result<(), String> {
+    let key = ENEMIES.get(point).ok_or("Unknown enemy slot.")?;
+    let g = launch
+        .generated
+        .as_mut()
+        .ok_or("Missing generated mission.")?;
+    let (bytes, _) = mercs_campaign::save::encode_coop_mech(mech, &[]);
+    g.resources.insert((*key).into(), bytes);
+    Ok(())
+}
+
+pub(crate) fn apply_designs(
+    runtime: &mut MissionRuntime,
+    report: &assembly::AssemblyReport,
+    bytes: &[u8],
+    launch: &Launch,
+    durability: f32,
+) -> Option<()> {
+    if launch.scene != mercs_campaign::instant_action::SCENE
+        || launch.player.mech.identity.is_some()
+    {
+        return Some(());
+    }
+    let Some(g) = &launch.generated else {
+        return Some(());
+    };
+    if let Some(modes) = g.resources.get(MODES) {
+        let flags: [u8; 5] = modes.as_slice().try_into().ok()?;
+        if flags.iter().any(|&x| x > 1) {
+            return None;
+        }
+        runtime.pilots[0].group_fire_by_group = flags.map(|v| v == 1);
+    }
+    let difficulty = runtime.stand_ins().difficulty;
+    for (i, key) in ENEMIES.iter().enumerate() {
+        let Some(encoded) = g.resources.get(*key) else {
+            continue;
+        };
+        let (_, empty) = mercs_campaign::save::encode_coop_mech(&launch.player.mech, &[]);
+        let (mech, _) = mercs_campaign::save::decode_coop_mech(encoded, &empty).ok()?;
+        let label = format!("Enemy {}", i + 1);
+        let mut found = false;
+        for actor in &mut runtime.ai {
+            let index = actor.actor_index;
+            if !report.actor_labels.get(index)?.eq_ignore_ascii_case(&label) {
+                continue;
+            }
+            if !report
+                .actor_configurations
+                .get(index)?
+                .eq_ignore_ascii_case(&mech.designation)
+                || mech.config.tonnage != actor.mech.spec.tonnage
+            {
+                return None;
+            }
+            let mut replacement = assembly::mech_from_config(
+                bytes,
+                &report.actor_chassis[index],
+                &mech.config,
+                &catalog,
+                durability,
+            )?;
+            inherit_mission_spawn(&mut replacement, &actor.mech);
+            mercs_sim::difficulty::apply_at_spawn(
+                &mut replacement,
+                difficulty,
+                mercs_sim::difficulty::Standing::Other,
+            );
+            actor.mech = replacement;
+            found = true;
+        }
+        if !found {
+            return None;
+        }
+    }
+    Some(())
+}

@@ -189,6 +189,8 @@ pub(crate) struct Page {
     /// The Mechs offered, the first the server's choice.
     pub mechs: Vec<Offered>,
     pub mech: usize,
+    pub review_seat: bool,
+    pub offer: Option<crate::net_play::SeatOffer>,
     /// What the last join came back with: a refusal, a lost connection.
     pub refusal: Option<Notice>,
     /// The arguments of a join pressed, and whether its "joining" line
@@ -346,8 +348,31 @@ impl Page {
         }
     }
 
+    /// Continue the held connection with the approved configuration.
+    pub(crate) fn accept_seat(&mut self) {
+        if self.offer.is_some() {
+            self.pending = Some((vec!["--confirm-seat".into()], "Accepted seat".into()));
+            self.announced = true;
+        }
+    }
+
+    pub(crate) fn decline_seat(&mut self) -> bool {
+        let Some(offer) = self.offer.take() else {
+            return false;
+        };
+        offer.declined();
+        self.pending = None;
+        self.announced = false;
+        self.start_browser();
+        true
+    }
+
     /// Close the page: discovery stops, and the master is asked nothing.
     pub(crate) fn close(&mut self) {
+        self.review_seat = false;
+        if let Some(offer) = self.offer.take() {
+            offer.declined();
+        }
         self.open = false;
         self.browser = None;
         self.servers.clear();
@@ -504,6 +529,15 @@ impl Page {
     /// last (or a join waits to be drawn).
     pub(crate) fn tick_at(&mut self, now: Instant) -> bool {
         if !self.open {
+            return false;
+        }
+        if let Some(offer) = &self.offer {
+            if let Some(why) = offer.lost() {
+                self.offer = None;
+                self.refusal = Some(why);
+                self.start_browser();
+                return true;
+            }
             return false;
         }
         self.tick_open(now);
@@ -886,6 +920,10 @@ impl Page {
     /// **Back from a join**: the page again, with why it failed if it did.
     /// Discovery starts afresh (the browser stopped while the match flew).
     pub(crate) fn returned(&mut self, outcome: Option<Notice>) {
+        self.review_seat = false;
+        if self.offer.is_some() && outcome.is_none() {
+            return;
+        }
         println!(
             "net-shell: back on the page: {}",
             outcome

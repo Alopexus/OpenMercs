@@ -6030,6 +6030,32 @@ pub fn selftest_screens(bytes: &[u8]) {
             ),
         }
     };
+    if std::env::var_os("MERCS_REVIEW_DESIGNS").is_some() {
+        let bound = bind_random_catalog(
+            Archive::open(bytes.to_vec()).unwrap(),
+            &std::env::var("MERCS_PRJ").unwrap_or_default(),
+        );
+        shell.open_instant_action_setup(&bound, 32202);
+        shoot("roster", &mut shell);
+        for (i, screen) in ["picker", "lab", "groups"].into_iter().enumerate() {
+            screens::design_bay::review(shell.instant_action.as_ref().unwrap(), &bound, i);
+            shoot(screen, &mut shell);
+            screens::design_bay::back();
+        }
+        shell.close_instant_action();
+        crate::net_shell::with(|p| {
+            p.open = true;
+            p.mechs = vec![crate::net_shell::Offered {
+                configuration: "tbr00std".into(),
+                label: "Timber Wolf (75t, tbr00std)".into(),
+            }];
+            p.name = "Pilot".into();
+            p.address = "127.0.0.1".into();
+        });
+        shoot("preferred-seat", &mut shell);
+        crate::net_shell::with(|p| p.close());
+        return;
+    }
     if std::env::var_os("MERCS_REVIEW_EDITION").is_some() {
         let path = PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
         let dll = std::fs::read(path.with_file_name("MW2SHELL.DLL")).unwrap();
@@ -10927,6 +10953,14 @@ impl<'a> ShellApp<'a> {
                 crate::pad_bindings::MenuNav::Back
                     if self.shell.screen == mercs_shell::Screen::Options
                         && screens::close_detail() => {}
+                crate::pad_bindings::MenuNav::Back if screens::design_bay::back() => {}
+                crate::pad_bindings::MenuNav::Back if crate::net_shell::with(|p| p.open) => {
+                    crate::net_shell::with(|p| {
+                        if !p.decline_seat() {
+                            p.close();
+                        }
+                    });
+                }
                 crate::pad_bindings::MenuNav::Back if page_open => {
                     crate::controls_page::with(crate::controls_page::Page::close);
                 }
@@ -10938,7 +10972,7 @@ impl<'a> ShellApp<'a> {
                 // **START on Instant Action's setup page is LAUNCH** (ADR
                 // 0274): the walk's last stop is a long way down.
                 crate::pad_bindings::MenuNav::Menu if self.shell.instant_action_open() => {
-                    let produced = self.shell.launch_instant_action(self.archive);
+                    let produced = screens::design_bay::launch(self.shell, self.archive);
                     if !matches!(produced, Effect::None) {
                         self.effect = Some(produced);
                     }
@@ -12264,6 +12298,10 @@ mod screens {
     mod shell_touch {
         include!("shell_touch.rs");
     }
+    pub(crate) mod design_bay {
+        include!("design_bay.rs");
+    }
+
     pub(crate) mod ia_page {
         include!("ia_page.rs");
     }
@@ -15437,7 +15475,13 @@ mod screens {
         if net_open {
             crate::net_shell::with(crate::net_shell::Page::tick);
         }
-        let close_net = || crate::net_shell::with(crate::net_shell::Page::close);
+        let close_net = || {
+            crate::net_shell::with(|page| {
+                if !page.decline_seat() {
+                    page.close();
+                }
+            })
+        };
         // **Instant Action's setup page** (ADR 0274), beside the title alone
         // in the wide pane: opened by INSTANT ACTION (by default; never under
         // `MERCS_INSTANT_ACTION=bet1scn1`). Its strap names the rules the
@@ -15463,7 +15507,7 @@ mod screens {
                     Choice::Multiplayer,
                     "MULTIPLAYER",
                     "LAN  ·  INTERNET  ·  DIRECT JOIN",
-                    crate::ui::touch::kit::fitted(context),
+                    true,
                 ),
                 View::NewCareer(form) if form.mode == Mode::Mercenary => {
                     (Choice::Mercenary, "MERCENARY", "A NEW CAREER", false)
@@ -15499,6 +15543,9 @@ mod screens {
                 if part == Part::Footer
                     && menu_pages::action(ui, "BACK", menu_pages::Kind::Secondary)
                 {
+                    if (net_open || ia_open) && design_bay::back() {
+                        return;
+                    }
                     if net_open {
                         close_net();
                     } else {
@@ -15508,7 +15555,7 @@ mod screens {
                 }
                 match view {
                     _ if ia_open => ia_page::page(ui, shell, archive, part, effect),
-                    _ if net_open => net_page::multiplayer(ui, part),
+                    _ if net_open => net_page::multiplayer(ui, part, Some(archive)),
                     View::NewCareer(_) => {
                         menu_pages::new_career(ui, shell, archive, part, notice, effect);
                     }
@@ -15569,6 +15616,12 @@ mod screens {
         if chosen.is_some_and(|c| !matches!(c, Choice::Options | Choice::Close)) && controls_open {
             crate::controls_page::with(crate::controls_page::Page::close);
         }
+        // A page change must go through the working copy's cancel path.
+        if chosen.is_some_and(|c| c != Choice::Close) && (ia_open || net_open) && design_bay::busy()
+        {
+            design_bay::back();
+            return;
+        }
         match chosen {
             Some(choice @ (Choice::Commander | Choice::Mercenary)) => {
                 if shell.screen != Screen::NewCareer {
@@ -15602,6 +15655,9 @@ mod screens {
                     .and_then(|v| v.trim().parse::<u32>().ok())
                     .unwrap_or_else(ia_page::clock_seed);
                 let fresh = shell.instant_action.is_none();
+                if fresh {
+                    design_bay::reset_ia();
+                }
                 shell.open_instant_action_setup(archive, seed);
                 if fresh
                     && let Some(page) = &mut shell.instant_action
@@ -15635,13 +15691,14 @@ mod screens {
                 }
                 crate::net_shell::with(|page| page.open(archive.bytes()));
             }
+            Some(Choice::Close) if (net_open || ia_open) && design_bay::back() => {}
             Some(Choice::Close) if net_open => close_net(),
             Some(Choice::Close) => back(shell),
             // The page already open.
             Some(Choice::Load) | None => {}
         }
         // Any other of the column's buttons closes the MULTIPLAYER page.
-        if chosen.is_some_and(|c| c != Choice::Multiplayer) && net_open {
+        if chosen.is_some_and(|c| !matches!(c, Choice::Multiplayer | Choice::Close)) && net_open {
             close_net();
         }
         // And the setup page, its record kept.

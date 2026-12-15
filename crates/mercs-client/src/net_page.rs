@@ -12,6 +12,7 @@
 // the internet's (the master server's, with its filters and order), the
 // favourites and the recent servers. Every row carries a star.
 
+use super::design_bay as bay;
 use super::menu_pages::{
     Kind, action, claim_focus, field, lit, note, paint_glass, secret_field, section, segments,
 };
@@ -25,7 +26,7 @@ use crate::net_shell::{List, Offered, Page, Pick, Target};
 const ROW_HEIGHT: f32 = 46.0;
 
 /// One part of the MULTIPLAYER page.
-pub(super) fn multiplayer(ui: &mut Ui, part: Part) {
+pub(super) fn multiplayer(ui: &mut Ui, part: Part, archive: Option<&Archive>) {
     // A co-op lobby held (ADR 0222 §11): the page is the lobby's.
     if crate::coop_remote::active() {
         match part {
@@ -34,9 +35,110 @@ pub(super) fn multiplayer(ui: &mut Ui, part: Part) {
         }
         return;
     }
-    crate::net_shell::with(|page| match part {
-        Part::Body => body(ui, page),
-        Part::Footer => footer(ui, page),
+    crate::net_shell::with(|page| {
+        let code = page
+            .asked_mech()
+            .map_or("", |m| &m.configuration)
+            .to_owned();
+        if let Some(source) = archive
+            && bay::overlay(ui, part, source, &code)
+        {
+            if let Some(choice) = bay::take(bay::NETWORK)
+                && let Some(i) = page
+                    .mechs
+                    .iter()
+                    .position(|m| m.configuration.eq_ignore_ascii_case(&choice))
+            {
+                page.mech = i;
+                page.refusal = None;
+            }
+            return;
+        }
+        if let Some(offer) = &page.offer {
+            let changed = offer.changed();
+            match part {
+                Part::Body => {
+                    section(
+                        ui,
+                        if changed {
+                            "REQUESTED SEAT TAKEN"
+                        } else {
+                            "READY CHECK"
+                        },
+                    );
+                    note(
+                        ui,
+                        &format!(
+                            "{}   /   {}   /   {}",
+                            page.callsign(),
+                            offer.server,
+                            offer.map()
+                        ),
+                    );
+                    note(
+                        ui,
+                        &format!("Requested   {}", bay::name(bay::NETWORK, &offer.requested)),
+                    );
+                    note(
+                        ui,
+                        &format!("Server offer   {}", offer.offered.to_uppercase()),
+                    );
+                    if changed {
+                        note(
+                            ui,
+                            "This is a different Mech. Accept it to fly, or decline to change your request.",
+                        );
+                    }
+                    if let Some(source) = archive {
+                        bay::preview(
+                            ui,
+                            source,
+                            bay::NETWORK,
+                            &offer.offered,
+                            ui.clip_rect().height() - 145.,
+                        );
+                    }
+                }
+                Part::Footer => {
+                    if action(ui, "DECLINE", Kind::Secondary) {
+                        page.decline_seat();
+                    } else if action(
+                        ui,
+                        if changed { "ACCEPT AND READY" } else { "READY" },
+                        Kind::Primary,
+                    ) {
+                        page.accept_seat();
+                    }
+                }
+            }
+            return;
+        }
+        match part {
+            Part::Body => {
+                if let Some(source) = archive {
+                    let h = ui.clip_rect().height().clamp(250., 670.) - 12.;
+                    ui.columns(2,|cols|{
+                        let left=&mut cols[0];
+                        bay::preview(left,source,bay::NETWORK,&code,h-106.);
+                        left.horizontal_wrapped(|ui|{
+                            if bay::chip(ui,"CHANGE MECH",false){
+                                bay::open(bay::NETWORK,&code,page.mechs.iter().map(|m|m.configuration.clone()),source);
+                            }
+                            if !code.is_empty()&&bay::chip(ui,"MECHLAB",false){bay::edit(bay::NETWORK,&code,source);}
+                        });
+                        if bay::custom_seat(){
+                            note(left,"Local design only. This server protocol accepts named variants. Choose a stock or host-provided variant before joining.");
+                            if bay::chip(left,"USE BASE VARIANT",false){bay::forget(bay::NETWORK);}
+                        }else{note(left,"Server seat   /   Pending");}
+                        bay::message(left);
+                        egui::ScrollArea::vertical().id_salt("network-options").max_height(h).show(&mut cols[1],|ui|body(ui,page));
+                    });
+                } else {
+                    body(ui, page);
+                }
+            }
+            Part::Footer => footer(ui, page),
+        }
     });
 }
 
@@ -49,10 +151,7 @@ fn return_to_addons(ui: &mut Ui) {
 }
 
 fn body(ui: &mut Ui, page: &mut Page) {
-    note(
-        ui,
-        "Choose a game or enter a server address.",
-    );
+    note(ui, "Choose a game or enter a server address.");
     // Why the last join came back, first: it is what he looks for.
     if let Some(refusal) = &page.refusal {
         ui.add_space(16.0);
@@ -80,11 +179,13 @@ fn body(ui: &mut Ui, page: &mut Page) {
     section(ui, "Mech");
     if let Some(next) = mech_row(ui, &page.mechs, page.mech) {
         page.mech = next;
+
+        bay::forget(bay::NETWORK);
     }
     ui.add_space(4.0);
     note(
         ui,
-        "Your preferred Mech depends on seat availability.",
+        "Stock or host-provided variants only. Review your actual seat before Ready.",
     );
     ui.add_space(24.0);
     let heading = ui.cursor();
@@ -131,10 +232,7 @@ fn body(ui: &mut Ui, page: &mut Page) {
     ui.add_space(18.0);
     secret_field(ui, "Password", &mut page.password, "none");
     ui.add_space(4.0);
-    note(
-        ui,
-        "Required for locked games. Cleared when you quit.",
-    );
+    note(ui, "Required for locked games. Cleared when you quit.");
 }
 
 fn footer(ui: &mut Ui, page: &mut Page) {
@@ -194,7 +292,15 @@ fn footer(ui: &mut Ui, page: &mut Page) {
                 }
             }
             None => {
-                if ready && action(ui, "JOIN", Kind::Primary) {
+                if ready
+                    && !bay::custom_seat()
+                    && action(
+                        ui,
+                        if failure { "RECONNECT" } else { "JOIN" },
+                        Kind::Primary,
+                    )
+                {
+                    page.review_seat = true;
                     page.join();
                 }
             }
@@ -226,10 +332,7 @@ fn lan_list(ui: &mut Ui, page: &mut Page) {
     if let Some(error) = &page.browser_error {
         note(ui, error);
     } else if page.servers.is_empty() {
-        note(
-            ui,
-            "Looking for LAN games…",
-        );
+        note(ui, "Looking for LAN games…");
     }
     let servers = page.servers.clone();
     for server in &servers {
@@ -520,9 +623,7 @@ fn kept_list(ui: &mut Ui, page: &mut Page) {
     if let Some(error) = page.internet.error() {
         note(
             ui,
-            &format!(
-                "Directory unavailable ({error}). Using saved addresses."
-            ),
+            &format!("Directory unavailable ({error}). Using saved addresses."),
         );
         ui.add_space(8.0);
     }
@@ -978,7 +1079,7 @@ mod tests {
                 egui::CentralPanel::default().show(context, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt("test-page")
-                        .show(ui, |ui| multiplayer(ui, Part::Body));
+                        .show(ui, |ui| multiplayer(ui, Part::Body, None));
                 });
                 rect = context
                     .memory(egui::Memory::focused)

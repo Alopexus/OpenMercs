@@ -1,16 +1,5 @@
-// **Instant Action's setup page** (ADR 0274; lane wr12-iapage), beside the
-// title in its wide pane, what INSTANT ACTION opens by default in both
-// presets (`MERCS_INSTANT_ACTION=bet1scn1` the button's old flight): your lance, the
-// enemy lance, the mission, the difficulty, the planet and the seed, and
-// LAUNCH. The record and its presses are the shell's
-// (`mercs_shell::instant_action`); this draws them in the menu pages' own
-// controls. A first cut for the owner to fly and mark up: no board yet.
-//
-// Each point row draws its glass with no sense of its own and puts its
-// buttons on it, so the row covers none of them (the personnel screen's
-// HIRE fault); its name area senses the pointer alone, to show the point in
-// the preview, and is no stop for the pad.
-
+// Layout B shares the selection and working copy with the multiplayer page.
+use super::design_bay as bay;
 use super::menu_pages::{Kind, action, claim_focus, lit, note, paint_glass, section, segments};
 use super::title_screen::{Part, ink, mix, tracked};
 use super::*;
@@ -21,9 +10,6 @@ use mercs_shell::instant_action::{
 /// A point row's height, and its arrow cells' width.
 const ROW: f32 = 46.0;
 const ARROW: f32 = 40.0;
-/// The preview's column.
-const PREVIEW_WIDTH: f32 = 400.0;
-const GUTTER: f32 = 28.0;
 /// The six rows' captions: the original's labels, yours first.
 const CAPTIONS: [&str; 6] = [
     "YOU", "FRIEND 1", "FRIEND 2", "ENEMY 1", "ENEMY 2", "ENEMY 3",
@@ -36,17 +22,6 @@ pub(crate) fn clock_seed() -> u32 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     (now.subsec_nanos() ^ (now.as_secs() as u32).wrapping_mul(2_654_435_761)) % 1_000_000
-}
-
-/// A configuration's chassis by its own name (`Timber Wolf`).
-fn chassis_name(configuration: &str) -> Option<String> {
-    if let Some(variant) = mercs_addons::active()
-        .ok()
-        .and_then(|a| a.variant(configuration))
-    {
-        return Some(format!("Custom {}", variant.title()));
-    }
-    crate::designations::chassis_name(configuration).map(str::to_owned)
 }
 
 pub(super) fn apply_scenario(page: &mut SetupPage, scenario: &mercs_addons::Scenario) {
@@ -106,7 +81,7 @@ fn touch_instant_action_variant_arrows_fit_and_step() {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     ui.set_width(620.);
                     id = ui.id().with(("ia-point", 0_usize)).with("variant-next");
-                    point_row(ui, page, 0);
+                    point_row(ui, page, 0, None);
                 });
             });
             host.context().read_response(id).unwrap().rect
@@ -164,7 +139,40 @@ fn addons_ridge_populates_the_editable_instant_action_setup() {
     assert_eq!(page.setup().seed, 444);
 }
 
-/// One part of the page.
+fn code(page: &SetupPage, index: usize) -> &str {
+    let point = page.point(index);
+    page.configuration(point)
+        .unwrap_or(if point == Point::Random { "?" } else { "-" })
+}
+
+fn choose(page: &mut SetupPage, index: usize, archive: &Archive) {
+    page.select(index);
+    bay::open(
+        index,
+        code(page, index),
+        page.roster.iter().flat_map(|c| c.variants.iter().cloned()),
+        archive,
+    );
+}
+fn accept(page: &mut SetupPage, index: usize, selection: &str) {
+    let point = match selection {
+        "-" => Point::Empty,
+        "?" => Point::Random,
+        _ => {
+            let Some(point) = page.roster.iter().enumerate().find_map(|(chassis, c)| {
+                c.variants
+                    .iter()
+                    .position(|v| v.eq_ignore_ascii_case(selection))
+                    .map(|variant| Point::Mech { chassis, variant })
+            }) else {
+                page.refusal = Some("That design is not available in this roster.".into());
+                return;
+            };
+            point
+        }
+    };
+    page.set_point(index, point);
+}
 pub(super) fn page(
     ui: &mut Ui,
     shell: &mut Shell,
@@ -172,341 +180,240 @@ pub(super) fn page(
     part: Part,
     effect: &mut Option<Effect>,
 ) {
-    match part {
-        Part::Body => {
-            let Some(page) = shell.instant_action.as_mut() else {
-                return;
-            };
-            if ui::touch::kit::fitted(ui.ctx()) {
-                touch_body(ui, page, archive);
-            } else {
-                body(ui, page, archive);
+    let Some(page) = &mut shell.instant_action else {
+        return;
+    };
+    let slot = page.selected;
+    if bay::overlay(ui, part, archive, code(page, slot)) {
+        if let Some(pick) = bay::take(slot) {
+            accept(page, slot, &pick);
+        }
+        return;
+    }
+    if bay::editing_mission() {
+        match part {
+            Part::Body => mission(ui, page),
+            Part::Footer => {
+                if action(ui, "DONE", Kind::Primary) {
+                    bay::back();
+                }
             }
         }
+        return;
+    }
+    match part {
+        Part::Body => body(ui, page, archive),
         Part::Footer => {
-            if let Some(page) = &shell.instant_action {
-                ui.add_space(16.0);
-                let (text, tone) = match (&page.refusal, &page.built) {
-                    (Some(refusal), _) => (refusal.clone(), palette::AMBER_BRIGHT),
-                    (None, Some(built)) => (
-                        format!(
-                            "Last launched: seed {}, {}, {}",
-                            built.seed, built.year, built.briefing
-                        ),
-                        palette::TEXT_MUTED,
-                    ),
-                    (None, None) => {
-                        let mut notes = Vec::new();
-                        if let Ok(addons) = mercs_addons::active() {
-                            if let Some(scenario) = addons.scenario() {
-                                notes.push(format!("Setup based on {}", scenario.title));
-                            }
-                            if let Some(scale) = addons.durability_scale() {
-                                notes.push(format!("Custom durability x{scale} (Enhanced only)"));
-                            }
-                        }
-                        (notes.join(" / "), palette::TEXT_MUTED)
-                    }
-                };
-                if ui::touch::kit::fitted(ui.ctx()) {
-                    if !text.is_empty() {
-                        ui.add_sized(
-                            [ui.available_width() - 210., 48.],
-                            egui::Label::new(RichText::new(text).color(colour(tone))).truncate(),
-                        );
-                    }
-                } else if !text.is_empty() {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(text)
-                                .font(ui::font_id(&type_ramp::BODY))
-                                .color(colour(tone)),
-                        )
-                        .truncate(),
-                    );
-                }
+            if let Some(why) = &page.refusal {
+                ui.add_sized(
+                    [(ui.available_width() - 390.).max(10.), 38.],
+                    egui::Label::new(RichText::new(why).color(colour(palette::DANGER))).truncate(),
+                )
+                .on_hover_text(why);
+            } else {
+                bay::message(ui);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if action(ui, "LAUNCH", Kind::Primary) {
-                    let produced = shell.launch_instant_action(archive);
+                    let produced = bay::launch(shell, archive);
                     if !matches!(produced, Effect::None) {
                         *effect = Some(produced);
                     }
                 }
+                if bay::chip(ui, "ROLL", false)
+                    && let Some(page) = &mut shell.instant_action
+                {
+                    page.roll(clock_seed());
+                }
+                if bay::chip(ui, "MISSION", false) {
+                    bay::mission();
+                }
             });
         }
     }
 }
 
-fn preview(ui: &mut Ui, page: &SetupPage, archive: &Archive, size: egui::Vec2) {
-    let point = page.point(page.selected);
-    section(
-        ui,
-        &format!(
-            "{}: {}",
-            CAPTIONS[page.selected],
-            page.label(point, chassis_name)
-        ),
-    );
-    match (page.configuration(point), point) {
-        (Some(configuration), Point::Mech { chassis, .. }) => {
-            let choice = &page.roster[chassis];
-            let row = mercs_shell::shell::HangarRow {
-                list: mercs_shell::shell::BayList::ForSale,
-                index: 0,
-                mech: mercs_shell::shell::MechLine {
-                    identity: None,
-                    designation: configuration.to_owned(),
-                    display_name: chassis_name(configuration)
-                        .unwrap_or_else(|| choice.name.clone()),
-                    chassis_key: choice.key.clone(),
-                    tonnage: choice.tonnage,
-                    era_year: 0,
-                    value: 0,
-                    repair_cost: 0,
-                    damaged: false,
-                    pilot: None,
-                    sections: Vec::new(),
-                },
-                loadout: Default::default(),
-                price: 0,
-                affordable: true,
-            };
-            super::bay_detail::preview(ui, archive, Some(&row), size);
+fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
+    if !ui.ctx().wants_keyboard_input() {
+        let pressed = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+        let slot = page.selected;
+        if pressed(egui::Key::ArrowDown) {
+            page.select((slot + 1) % 6);
         }
-        (_, Point::Random) => note(
-            ui,
-            "Random enemy from the first group. This slot may be empty.",
-        ),
-        _ => note(ui, "No Mech at this point."),
+        if pressed(egui::Key::ArrowUp) {
+            page.select((slot + 5) % 6);
+        }
+        let step = pressed(egui::Key::ArrowRight) as i32 - pressed(egui::Key::ArrowLeft) as i32;
+        if step != 0 {
+            bay::forget(slot);
+            page.cycle_chassis(slot, step);
+        }
+        if pressed(egui::Key::Enter) {
+            choose(page, slot, archive);
+        }
+        if pressed(egui::Key::L) && page.configuration(page.point(slot)).is_some() {
+            bay::edit(slot, code(page, slot), archive);
+        }
     }
-}
-
-// The title already supplies the scrolling body and a pinned action row.
-// Keep the selected point beside its preview and stack mission settings below.
-fn touch_body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
-    if let Some(why) = &page.refusal {
-        ui.colored_label(colour(palette::AMBER_BRIGHT), why);
-    }
+    let h = ui.clip_rect().height().clamp(250., 690.) - 10.;
+    let slot = page.selected;
+    let gap = 16.;
     let width = ui.available_width();
+    let left = (width - gap) * 0.52;
+    ui.spacing_mut().item_spacing.x = gap;
     ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(
-            egui::vec2(width - 240., 0.),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.set_width(width - 240.);
-                for i in 0..6 {
-                    point_row(ui, page, i);
-                }
-            },
-        );
-        ui.allocate_ui_with_layout(egui::vec2(220., 0.), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(220.);
-            preview(ui, page, archive, egui::vec2(220., 210.));
+        ui.allocate_ui_with_layout(egui::vec2(left, h), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(left);
+            ui.spacing_mut().item_spacing = egui::vec2(5., 5.);
+            bay::preview(
+                ui,
+                archive,
+                slot,
+                code(page, slot),
+                h - bay::row_height(ui) * if left < 400. { 2. } else { 1. } - 22.,
+            );
+            if point_row(ui, page, slot, Some(archive)) {
+                choose(page, slot, archive);
+            }
+        });
+        let right = width - gap - left;
+        ui.allocate_ui_with_layout(egui::vec2(right, h), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(right);
+            ui.spacing_mut().item_spacing = egui::vec2(4., 3.);
+            egui::ScrollArea::vertical()
+                .id_salt("ia-roster")
+                .max_height((h - 82.).max(140.))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for (heading, start) in [("YOUR LANCE", 0), ("ENEMY LANCE", 3)] {
+                        let mut tons = 0;
+                        let mut random = 0;
+                        for i in start..start + 3 {
+                            match page.point(i) {
+                                Point::Mech { chassis, .. } => tons += page.roster[chassis].tonnage,
+                                Point::Random => random += 1,
+                                Point::Empty => {}
+                            }
+                        }
+                        let extra = if random > 0 {
+                            format!("  + {random} random")
+                        } else {
+                            String::new()
+                        };
+                        section(ui, &format!("{heading}    {tons} t{extra}"));
+                        for (i, caption) in CAPTIONS.iter().enumerate().skip(start).take(3) {
+                            ui.horizontal(|ui| {
+                                let line =
+                                    format!("{caption}   /   {}", bay::name(i, code(page, i)));
+                                let r = bay::roster_row(
+                                    ui,
+                                    &line,
+                                    slot == i,
+                                    ui.available_width() - 74.,
+                                );
+                                if r.clicked() {
+                                    page.select(i);
+                                }
+                                if r.double_clicked()
+                                    || bay::roster_row(ui, "FIND", false, 68.).clicked()
+                                {
+                                    choose(page, i, archive);
+                                }
+                            });
+                        }
+                    }
+                });
+            ui.separator();
+            let name = MISSIONS
+                .iter()
+                .find(|(i, _)| *i == page.mission)
+                .map_or("Mission", |m| m.1);
+            let difficulty = DIFFICULTIES
+                .iter()
+                .find(|(i, _)| *i == page.difficulty)
+                .map_or("", |m| m.1);
+            if bay::row(
+                ui,
+                &format!("{name}  /  {difficulty}  /  CHANGE"),
+                false,
+                ui.available_width(),
+            )
+            .clicked()
+            {
+                bay::mission();
+            }
+            note(
+                ui,
+                &format!("{}   /   Seed {}", page.planet_label(), page.seed_text),
+            );
         });
     });
+}
+
+fn mission(ui: &mut Ui, page: &mut SetupPage) {
     section(ui, "Mission");
-    if let Some(mission) = segments(ui, &MISSIONS, page.mission) {
-        page.set_mission(mission);
+    if let Some(m) = segments(ui, &MISSIONS, page.mission) {
+        page.set_mission(m);
     }
     section(ui, "Difficulty");
-    if let Some(level) = segments(ui, &DIFFICULTIES, page.difficulty) {
-        page.set_difficulty(level);
+    if let Some(d) = segments(ui, &DIFFICULTIES, page.difficulty) {
+        page.set_difficulty(d);
     }
     note(ui, difficulty_note());
     section(ui, "Planet");
-    if let Some(step) = cycler(ui, "planet", &page.planet_label()) {
-        page.cycle_planet(step);
-    }
-    if page.planets.is_empty() {
-        note(
-            ui,
-            "No planet list. A planet will be chosen at random.",
-        );
+    if let Some(by) = cycler(ui, "planet", &page.planet_label()) {
+        page.cycle_planet(by);
     }
     section(ui, "Seed");
     seed_row(ui, page);
     note(ui, SEED_NOTE);
+    if let Some(why) = &page.refusal {
+        note(ui, why);
+    }
 }
 
-fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
-    let width = ui.available_width();
-    let left = (width - PREVIEW_WIDTH - GUTTER).max(400.0);
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(egui::vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
-            let half = (left - GUTTER) * 0.5;
-            ui.horizontal_top(|ui| {
-                for (heading, points) in [("Your lance", 0..3), ("Enemy lance", 3..6)] {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(half, 0.0),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            ui.set_width(half);
-                            section(ui, heading);
-                            for index in points {
-                                point_row(ui, page, index);
-                            }
-                        },
-                    );
-                    ui.add_space(GUTTER);
-                }
-            });
-            ui.add_space(22.0);
-            let wide = (left - GUTTER) * 0.58;
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(wide, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(wide);
-                        section(ui, "Mission");
-                        if let Some(mission) = segments(ui, &MISSIONS, page.mission) {
-                            page.set_mission(mission);
-                        }
-                        ui.add_space(14.0);
-                        section(ui, "Difficulty");
-                        if let Some(level) = segments(ui, &DIFFICULTIES, page.difficulty) {
-                            page.set_difficulty(level);
-                        }
-                        ui.add_space(4.0);
-                        note(ui, difficulty_note());
-                    },
-                );
-                ui.add_space(GUTTER);
-                let rest = (left - GUTTER - wide - GUTTER).max(260.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(rest, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_width(rest);
-                        section(ui, "Planet");
-                        let label = page.planet_label();
-                        if let Some(step) = cycler(ui, "planet", &label) {
-                            page.cycle_planet(step);
-                        }
-                        if page.planets.is_empty() {
-                            note(ui, "No planet list. A planet will be chosen at random.");
-                        }
-                        ui.add_space(14.0);
-                        section(ui, "Seed");
-                        seed_row(ui, page);
-                        ui.add_space(4.0);
-                        note(ui, SEED_NOTE);
-                    },
-                );
-            });
-        });
-        ui.add_space(GUTTER);
-        ui.allocate_ui_with_layout(
-            egui::vec2(PREVIEW_WIDTH, 0.0),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.set_width(PREVIEW_WIDTH);
-                preview(ui, page, archive, egui::vec2(PREVIEW_WIDTH, 470.0));
-            },
-        );
-    });
-}
-
-/// **One point**: its caption, the chassis between its arrows, the variant
-/// between its own.
-fn point_row(ui: &mut Ui, page: &mut SetupPage, index: usize) {
-    let touch = ui::touch::kit::fitted(ui.ctx());
-    let (row, arrow_size) = if touch { (52., 48.) } else { (ROW, ARROW) };
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, row), egui::Sense::hover());
-    let point = page.point(index);
-    let selected = page.selected == index;
-    paint_glass(
-        ui.painter(),
-        rect,
-        if selected { 0.7 } else { 0.0 },
-        if selected {
-            palette::AMBER
-        } else {
-            palette::AMBER_DIM
-        },
-    );
-    let caption = tracked(ui.painter(), CAPTIONS[index], 12.0, 0.16, false);
-    ui.painter().galley(
-        egui::pos2(rect.left() + 18.0, rect.center().y - caption.size().y * 0.5),
-        caption,
-        colour(palette::AMBER_DIM),
-    );
-    // The variant's arrows at the right, the chassis's before them.
-    let cy = rect.center().y;
-    let height = if touch { 48.0 } else { ROW - 12.0 };
-    // Eight configuration characters plus padding. Keep the touch targets intact.
-    let variant_width = if touch { 118.0 } else { 104.0 };
-    let right = rect.right() - 8.0;
-    let variant_next = egui::Rect::from_min_size(
-        egui::pos2(right - arrow_size, cy - height * 0.5),
-        egui::vec2(arrow_size, height),
-    );
-    let variant_text = egui::Rect::from_min_max(
-        egui::pos2(variant_next.left() - variant_width, variant_next.top()),
-        egui::pos2(variant_next.left(), variant_next.bottom()),
-    );
-    let variant_prev = variant_text.translate(egui::vec2(-arrow_size, 0.0));
-    let variant_prev = egui::Rect::from_min_size(variant_prev.min, egui::vec2(arrow_size, height));
-    let chassis_prev = egui::Rect::from_min_size(
-        egui::pos2(rect.left() + 104.0, cy - height * 0.5),
-        egui::vec2(arrow_size, height),
-    );
-    let chassis_next = egui::Rect::from_min_size(
-        egui::pos2(variant_prev.left() - 10.0 - arrow_size, cy - height * 0.5),
-        egui::vec2(arrow_size, height),
-    );
-    let name = egui::Rect::from_min_max(
-        egui::pos2(chassis_prev.right(), chassis_prev.top()),
-        egui::pos2(chassis_next.left(), chassis_next.bottom()),
-    );
+/// Quick browsing keeps both chassis and variant shortcuts.
+fn point_row(ui: &mut Ui, page: &mut SetupPage, index: usize, archive: Option<&Archive>) -> bool {
+    let side = bay::row_height(ui);
     let id = ui.id().with(("ia-point", index));
-    if arrow(ui, chassis_prev, id.with("chassis-prev"), "<") {
-        page.cycle_chassis(index, -1);
-    }
-    // The name shows this point in the preview: the pointer's alone.
-    let shown = ui.interact(name, id.with("name"), ui::POINTER_ONLY);
-    if shown.clicked() {
-        page.select(index);
-    }
-    let label = page.label(page.point(index), chassis_name);
-    let galley = chassis_label(ui.painter(), &label, (name.width() - 8.0).max(1.0));
-    let ink_of = match point {
-        Point::Mech { .. } => mix(palette::TEXT, palette::TEXT_TITLE, lit(ui, &shown), 1.0),
-        _ => colour(palette::TEXT_MUTED),
-    };
-    ui.painter().with_clip_rect(name).galley(
-        egui::pos2(
-            name.center().x - galley.size().x * 0.5,
-            cy - galley.size().y * 0.5,
-        ),
-        galley,
-        ink_of,
-    );
-    if arrow(ui, chassis_next, id.with("chassis-next"), ">") {
-        page.cycle_chassis(index, 1);
-    }
-    if let Some(configuration) = page.configuration(page.point(index)).map(str::to_uppercase) {
-        if arrow(ui, variant_prev, id.with("variant-prev"), "<") {
-            page.cycle_variant(index, -1);
+    let mut open = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.;
+        for (key, label, by, variant) in [
+            ("chassis-prev", "<", -1, false),
+            ("chassis-next", ">", 1, false),
+            ("variant-prev", "−", -1, true),
+            ("variant-next", "+", 1, true),
+        ] {
+            if key == "chassis-next" {
+                open = bay::chip(ui, "CHANGE MECH", false);
+            }
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+            if arrow(ui, rect, id.with(key), label) {
+                bay::forget(index);
+                if variant {
+                    page.cycle_variant(index, by);
+                } else {
+                    page.cycle_chassis(index, by);
+                }
+            }
         }
-        let galley = tracked(ui.painter(), &configuration, 14.0, 0.08, false);
-        ui.painter().galley(
-            variant_text.center() - galley.size() * 0.5,
-            galley,
-            colour(palette::TEXT),
-        );
-        if arrow(ui, variant_next, id.with("variant-next"), ">") {
-            page.cycle_variant(index, 1);
+        if let Some(source) = archive
+            && page.configuration(page.point(index)).is_some()
+            && bay::chip(ui, "MECHLAB", false)
+        {
+            bay::edit(index, code(page, index), source);
         }
-    }
-    ui.add_space(4.0);
+    });
+    open
 }
-
 /// The preview keeps the full designation and weight. In a compact row
 /// give the name priority, then elide unusually long custom names.
-fn chassis_label(painter: &egui::Painter, label: &str, width: f32) -> std::sync::Arc<egui::Galley> {
+pub(super) fn chassis_label(
+    painter: &egui::Painter,
+    label: &str,
+    width: f32,
+) -> std::sync::Arc<egui::Galley> {
     let full = tracked(painter, label, 16.0, 0.06, true);
     if full.size().x <= width {
         return full;

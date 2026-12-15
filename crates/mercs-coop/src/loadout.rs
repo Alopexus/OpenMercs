@@ -115,7 +115,7 @@ impl Draft {
         Ok(())
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), String> {
         if self.working.distribution.is_some() {
             return Err("Finish the refit first.".into());
         }
@@ -148,7 +148,26 @@ impl Draft {
             return Err("The selected slot has changed.".into());
         }
         seat.mech.config.clone_from(&self.working.mech.config);
+        if index == 0 {
+            mercs_session::launch::player_modes(launch, self.modes);
+        }
         Ok(self.modes)
+    }
+
+    pub fn apply_enemy(
+        &self,
+        launch: &mut Launch,
+        index: usize,
+        expected: &str,
+    ) -> Result<(), String> {
+        self.validate()?;
+        if launch.scene != mercs_campaign::instant_action::SCENE
+            || launch.player.mech.identity.is_some()
+            || !expected.eq_ignore_ascii_case(&self.stock.designation)
+        {
+            return Err("The selected enemy slot has changed.".into());
+        }
+        mercs_session::launch::enemy_design(launch, index, &self.working.mech)
     }
 
     /// Never silently substitute the base variant for a customised design.
@@ -313,6 +332,67 @@ mod tests {
                 .unwrap();
             assert_eq!(restored.preview().mech.config, standard);
         }
+    }
+
+    #[test]
+    #[ignore = "needs the original MERCS_PRJ"]
+    fn saved_designs_reach_only_their_ia_slots_after_launch_round_trip() {
+        use mercs_campaign::{
+            instant_action::{self, EnemyPick, EnemySkill, Setup},
+            ruleset::Ruleset,
+            save,
+        };
+        let p = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+        let source = mercs_shell::Archive::open(fs::read(&p).unwrap())
+            .unwrap()
+            .with_random_catalog(&fs::read(p.with_file_name("MW2SHELL.DLL")).unwrap())
+            .unwrap();
+        let setup = Setup {
+            player: vec!["tbr00std".into(), "cmd00std".into()],
+            enemy: vec![
+                EnemyPick::Mech("cmd00std".into()),
+                EnemyPick::Mech("cmd00std".into()),
+            ],
+            mission: 0,
+            difficulty: 1,
+            planet: None,
+            seed: 5,
+        };
+        let mut launch =
+            instant_action::build(&setup, EnemySkill::Page, &source, Ruleset::ENHANCED)
+                .unwrap()
+                .launch;
+        let mut player = Draft::new(&source, "tbr00std").unwrap();
+        player.modes[3] = true;
+        player.apply_to(&mut launch, 0).unwrap();
+        let mut enemy = Draft::new(&source, "cmd00std").unwrap();
+        let code = enemy.preview().mech.config.weapons[0].equipment_code;
+        enemy.assign(code, 5).unwrap();
+        enemy.apply_enemy(&mut launch, 1, "cmd00std").unwrap();
+        let restored = save::decode_launch(&save::encode_launch(&launch)).unwrap();
+        let rules = mercs_session::rules::FlightRules::of(restored.ruleset);
+        let built = mercs_session::assembly::assemble(
+            source.bytes(),
+            &[],
+            None,
+            Some(&restored),
+            &rules,
+            mercs_session::world_repair::options(&rules),
+        )
+        .unwrap();
+        assert_eq!(
+            built.session.runtime.pilots[0].group_fire_by_group,
+            player.modes
+        );
+        let mut matched = [false; 2];
+        for a in &built.session.runtime.ai {
+            let label = &built.report.actor_labels[a.actor_index];
+            if let Some(i) = ["Enemy 1", "Enemy 2"].iter().position(|name| label == name) {
+                matched[i] = true;
+                assert_eq!(a.mech.slots[0].mount.group == 4, i == 1);
+            }
+        }
+        assert_eq!(matched, [true, true]);
     }
 
     #[test]

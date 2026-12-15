@@ -32,6 +32,8 @@ serde_json = "1.0"
 sha2 = "0.10"
 
 [features]
+# The shared client source gates optional review fixtures on this feature.
+instruments = []
 default = []
 # ADR 0110: the flight devices (sticks, throttles, pedals, panels) read
 # through SDL3's joystick subsystem, built from source and linked

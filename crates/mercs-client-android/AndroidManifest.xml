@@ -11,6 +11,7 @@
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Back is the game's (the back-pause lane, 2026-12-04): predictive back
          off, so the back gesture reaches the client as the back key, which

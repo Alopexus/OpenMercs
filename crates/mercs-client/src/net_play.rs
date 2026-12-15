@@ -610,9 +610,15 @@ pub(crate) fn play(
     arguments: &[String],
     sound: crate::audio::SoundHost,
 ) -> Result<bool, Notice> {
-    let outcome = net_args(arguments)
-        .map_err(Notice::from)
-        .and_then(|args| run_inner(event_loop, window, true, bytes, path, args, sound));
+    let outcome = if arguments == ["--confirm-seat"] {
+        let offer =
+            crate::net_shell::with(|page| page.offer.take()).ok_or("The seat offer expired.")?;
+        enter_match(event_loop, window, true, bytes, path, offer, sound)
+    } else {
+        net_args(arguments)
+            .map_err(Notice::from)
+            .and_then(|args| run_inner(event_loop, window, true, bytes, path, args, sound))
+    };
     if let Err(notice) = &outcome {
         eprintln!("net: {}", notice.console());
     }
@@ -631,6 +637,17 @@ fn run_inner(
     args: NetArgs,
     sound: crate::audio::SoundHost,
 ) -> Result<bool, Notice> {
+    let review = shell && args.shell && crate::net_shell::with(|page| page.review_seat);
+    let mut offer = request_seat(bytes, args, review)?;
+    if offer.review {
+        offer.args.password = None;
+        crate::net_shell::with(|page| page.offer = Some(offer));
+        return Ok(false);
+    }
+    enter_match(event_loop, window, shell, bytes, path, offer, sound)
+}
+
+fn request_seat(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, Notice> {
     println!("net: build {BUILD}");
     let (server, found) = match (&args.server, args.find) {
         (Some(address), _) => (
@@ -780,6 +797,100 @@ fn run_inner(
             ],
         ));
     }
+
+    let requested = args.mech.clone().unwrap_or_default();
+    let review = review && settings.coop_people.is_empty();
+    let offered = if !review {
+        String::new()
+    } else if let Some(seat) = welcome.seats.get(slot) {
+        seat.configuration.clone()
+    } else if welcome.seats.is_empty() {
+        // Scripted scenes don't carry a map seat list. Resolve the exact
+        // actor from the authenticated launch with the server's own helper.
+        let built = mercs_session::net_game::assemble_scene(bytes, &settings, slot + 1)
+            .ok_or("The scene could not assign your seat.")?;
+        mercs_server::world_view::slot_mechs(&built.session, &built.report)
+            .get(slot)
+            .cloned()
+            .ok_or("The host returned an invalid slot.")?
+    } else {
+        return Err("No such seat in this map.".into());
+    };
+    Ok(SeatOffer {
+        client,
+        welcome,
+        args,
+        requested,
+        offered,
+        review,
+        server: server.to_string(),
+    })
+}
+
+/// The server holds the seat until Ready or disconnect. Keep the actual
+/// connection and Welcome together so consent can't race a second allocation.
+pub(crate) struct SeatOffer {
+    client: NetClient,
+    welcome: ServerWelcome,
+    args: NetArgs,
+    pub requested: String,
+    pub offered: String,
+    pub server: String,
+    review: bool,
+}
+impl SeatOffer {
+    pub fn changed(&self) -> bool {
+        seat_changed(&self.requested, &self.offered)
+    }
+    pub fn map(&self) -> &str {
+        &self.welcome.map
+    }
+    pub fn declined(self) {
+        self.client.disconnect("pilot declined the seat");
+    }
+    pub fn lost(&self) -> Option<Notice> {
+        while let Some(event) = self.client.poll() {
+            match event {
+                NetEvent::Disconnected { reason, .. } => {
+                    return Some(lost_notice("Seat offer ended", &reason));
+                }
+                NetEvent::Reliable { bytes, .. } => {
+                    if let Ok(ServerReliable::Refusal(r)) = ServerReliable::decode(&bytes) {
+                        return Some(refusal_notice(&r, true));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+fn enter_match(
+    event_loop: &mut winit::event_loop::EventLoop<()>,
+    window: &mut Option<std::sync::Arc<winit::window::Window>>,
+    shell: bool,
+    bytes: &[u8],
+    path: &str,
+    offer: SeatOffer,
+    sound: crate::audio::SoundHost,
+) -> Result<bool, Notice> {
+    if offer.review
+        && let Some(why) = offer.lost()
+    {
+        return Err(why);
+    }
+    let SeatOffer {
+        client,
+        welcome,
+        args,
+        offered,
+        review,
+        ..
+    } = offer;
+    let settings =
+        MatchSettings::decode(&welcome.launch).map_err(|e| format!("the welcome's match: {e}"))?;
+    let slot = usize::from(welcome.slot);
     // The prediction's sandbox, as the bot builds it.
     let started = Instant::now();
     let map = if welcome.seats.is_empty() {
@@ -893,6 +1004,16 @@ fn run_inner(
         "net: the match built in {:.2} s",
         started.elapsed().as_secs_f64()
     );
+    if review && !offered.eq_ignore_ascii_case(&built.client.player_configuration) {
+        client.disconnect("offered seat and local configuration differ");
+        return Err(Notice::new(
+            "Seat mismatch",
+            [format!(
+                "The server offered {offered}, but the local configuration is {}. Reconnect to review the seat.",
+                built.client.player_configuration
+            )],
+        ));
+    }
     // Ready: the client holds the map, and the sheets it installed.
     client.send_reliable(
         ClientReliable::Ready(ClientReady {
@@ -962,6 +1083,80 @@ fn run_inner(
         )),
         None => Ok(quit),
     }
+}
+
+fn seat_changed(asked: &str, actual: &str) -> bool {
+    !asked.is_empty() && !asked.eq_ignore_ascii_case(actual)
+}
+#[cfg(test)]
+#[test]
+fn substitute_requires_explicit_confirmation_before_ready() {
+    assert!(!seat_changed("tbr00std", "TBR00STD"));
+    assert!(!seat_changed("", "cmd00std"));
+    assert!(seat_changed("tbr00std", "tbr01std"));
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires an isolated loopback test server and MERCS_PRJ"]
+fn review_a_real_server_offer_before_ready() {
+    let endpoint = std::env::var("MERCS_TEST_SEAT").unwrap();
+    let address: std::net::SocketAddr = endpoint.parse().unwrap();
+    assert!(address.ip().is_loopback());
+    let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+    let join = || {
+        net_args(&[
+            "--connect".into(),
+            endpoint.clone(),
+            "--net-shell".into(),
+            "--mech".into(),
+            "cmd00std".into(),
+        ])
+        .unwrap()
+    };
+    let request = || request_seat(&bytes, join(), true);
+    if std::env::var_os("MERCS_TEST_FULL").is_some() {
+        let Err(why) = request() else {
+            panic!("A full game admitted another player")
+        };
+        println!("{}", why.console());
+        assert!(why.console().to_lowercase().contains("full") || why.console().contains("taken"));
+        return;
+    }
+    let first = request().unwrap();
+    assert!(first.changed());
+    println!(
+        "{} requested, {} offered. Declining.",
+        first.requested, first.offered
+    );
+    first.declined();
+    std::thread::sleep(Duration::from_millis(500));
+    let offer = request().unwrap();
+    assert!(offer.changed());
+    assert!(offer.lost().is_none());
+    crate::net_shell::with(|page| {
+        page.offer = Some(offer);
+        page.accept_seat();
+    });
+    assert_eq!(crate::net_shell::take_join().unwrap(), ["--confirm-seat"]);
+    let accepted = crate::net_shell::with(|page| page.offer.take().unwrap());
+    accepted.client.send_reliable(
+        ClientReliable::Ready(ClientReady {
+            mwm_hash: accepted.welcome.mwm_hash,
+            packages: Vec::new(),
+        })
+        .encode(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Some(NetEvent::Datagram { .. }) = accepted.client.wait(Duration::from_millis(200)) {
+            println!("READY confirmed by the server for {}", accepted.offered);
+            std::thread::sleep(Duration::from_secs(4));
+            accepted.client.disconnect("local review complete");
+            return;
+        }
+    }
+    panic!("no server snapshot after Ready");
 }
 
 /// **What the player is told of his Mech** at the match's start (ADR

@@ -792,6 +792,7 @@ pub fn start_on(
             );
             // Sections the career's Mechs lost before are lost from the
             // start, as the original's start-of-mission sweep has them.
+            crate::launch::apply_designs(&mut runtime, &report, bytes, launch, rules.durability)?;
             runtime.settle_launch_damage();
         } else {
             println!(

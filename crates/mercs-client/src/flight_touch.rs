@@ -1,40 +1,115 @@
-//! Flight receives raw contacts in render-frame coordinates. The HUD and hit
-//! tests share the same inset layout. A finger keeps its original control
-//! until lift, including outside the window. No simulated keyboard releases.
+//! Layout B. All hit targets and drawing use the same landscape dp space.
+//! Contacts capture on down. No motion event is allowed to acquire a button.
 use crate::{FlightCommand as Cmd, instrument::Canvas, pad_bindings::PadFrame};
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use std::time::{Duration, Instant};
 use winit::{event::TouchPhase, keyboard::KeyCode};
 
+fn limited(v: Vec2, max: f32) -> Vec2 {
+    v.normalized() * v.length().min(max)
+}
+
+const HOLD: Duration = Duration::from_millis(300);
+const SPEED: [f32; 5] = [0.5, 0.75, 1., 1.5, 2.];
+const OPACITY: [u8; 4] = [55, 70, 85, 100];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
     Drive,
     Look,
+    Fire,
+    Chip,
     Group(usize),
     Jump,
     Command(Cmd),
+    Tray,
     Orders,
+    Back,
     Address(i32),
     Order(usize),
-    Scale,
+    Settings,
+    Setting(usize, usize),
+    Defaults,
+    Done,
     Chat(KeyCode),
     Letter(char),
     Shift,
+    Disabled,
 }
 #[derive(Clone, Copy)]
 struct Contact {
     id: u64,
     key: Key,
-    axis: Vec2,
+    origin: Pos2,
+    last: Pos2,
+    since: Instant,
+    long: bool,
+    dragged: bool,
 }
-
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    #[default]
+    Closed,
+    Tray,
+    Orders,
+    Settings,
+}
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Preferences {
+    left: bool,
+    scale: usize,
+    opacity: usize,
+    speed: usize,
+    invert: bool,
+    haptics: bool,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            left: false,
+            scale: 1,
+            opacity: 2,
+            speed: 2,
+            invert: false,
+            haptics: true,
+        }
+    }
+}
+impl Preferences {
+    fn load() -> Self {
+        crate::pad_bindings::path()
+            .and_then(|p| std::fs::read(p.with_file_name("flight-touch.json")).ok())
+            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+            .filter(|p| p.scale < 3 && p.opacity < OPACITY.len() && p.speed < SPEED.len())
+            .unwrap_or_default()
+    }
+    fn save(self) {
+        if !cfg!(test)
+            && let Some(p) = crate::pad_bindings::path()
+            && let Some(folder) = p.parent()
+        {
+            let file = folder.join("flight-touch.json");
+            if let Err(e) = std::fs::create_dir_all(folder)
+                .and_then(|_| std::fs::write(file, serde_json::to_vec(&self)?))
+            {
+                eprintln!("touch settings: {e}");
+            }
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Deck {
     held: Vec<Contact>,
-    // Preserve a short group or jump tap delivered entirely between steps.
     pending: Vec<Key>,
-    orders: bool,
+    panel: Panel,
+    hidden: bool,
     shift: bool,
-    scale: usize,
+    cruise: bool,
+    prefs: Preferences,
+    density: f32,
+    look: Vec2,
+    group: usize,
+    hover: Option<usize>,
+    note: Option<(String, Instant)>,
 }
 #[derive(Default, Clone, Copy)]
 struct Mode {
@@ -43,184 +118,316 @@ struct Mode {
     team: bool,
     over: bool,
     address: i32,
+    hot: bool,
+    groups: [bool; 5],
 }
-
+#[derive(Clone, Copy)]
 struct Button {
     key: Key,
     label: &'static str,
     rect: Rect,
 }
-
+impl Button {
+    fn contains(&self, p: Pos2) -> bool {
+        if matches!(self.key, Key::Fire | Key::Jump) {
+            self.rect.center().distance(p) <= self.rect.width() / 2.
+        } else {
+            self.rect.contains(p)
+        }
+    }
+}
 impl Deck {
+    pub fn new(groups: impl Iterator<Item = u8>) -> Self {
+        let group = usize::from(groups.filter(|&g| g < 5).min().unwrap_or(0));
+        Self {
+            group,
+            prefs: Preferences::load(),
+            ..Default::default()
+        }
+    }
+    pub fn density(&mut self, d: f32) {
+        self.density = d;
+    }
     pub fn clear(&mut self) {
         self.held.clear();
         self.pending.clear();
-        self.orders = false;
+        self.panel = Panel::Closed;
         self.shift = false;
+        self.cruise = false;
+        self.look = Vec2::ZERO;
+        self.hover = None;
+    }
+    fn scale(&self) -> f32 {
+        [0.9, 1., 1.12][self.prefs.scale]
+    }
+    fn unit(&self, size: (u32, u32)) -> f32 {
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        let density = if self.density > 0. {
+            self.density
+        } else {
+            (h / 440.).min(w / 960.)
+        };
+        density.min(w / 660.).min(h / 404.).max(0.01)
+    }
+    fn message(&mut self, text: impl Into<String>) {
+        self.note = Some((text.into(), Instant::now() + Duration::from_secs(2)));
+    }
+    fn tick(&self) {
+        #[cfg(target_os = "android")]
+        if self.prefs.haptics {
+            crate::android::touch_tick();
+        }
     }
     fn layout(&self, size: (u32, u32), mode: Mode, mut add: impl FnMut(Button)) {
         use Key::*;
-        let (w, h) = (size.0 as f32, size.1 as f32);
-        let unit = (w / 14.0).min(h / 7.8) * [1., 1.12, 0.9][self.scale];
-        let (left, right, top, bottom) = (w * 0.055, w * 0.945, h * 0.055, h * 0.93);
-        let mut button = |key, label, x, y, width, height| {
-            add(Button {
-                key,
-                label,
-                rect: Rect::from_center_size(pos2(x, y), vec2(width, height) * unit),
-            });
-        };
+        if self.hidden && !mode.typing {
+            return;
+        }
+        let unit = self.unit(size);
+        let (w, h) = (size.0 as f32 / unit, size.1 as f32 / unit);
+        let k = self.scale();
+        // Leave cutout room at either end, including after a landscape rotation.
+        let (l, r, b) = (44., w - 44., h - 28.);
+        let z = b - 236.;
+        let fx = (r - 250.).max(w * 0.4 + 56.);
+        let fy = b - 10. - 46. * k;
+        let chip = fy - 46. * k - 14. - 48.;
+        let mut button =
+            |key: Key, label: &'static str, x: f32, y: f32, width: f32, height: f32| {
+                let mirror = self.prefs.left && !mode.typing && self.panel != Panel::Settings;
+                let x = if mirror { w - x - width } else { x };
+                add(Button {
+                    key,
+                    label,
+                    rect: Rect::from_min_size(pos2(x * unit, y * unit), vec2(width, height) * unit),
+                });
+            };
         if mode.typing {
-            let mut row = |y: f32, items: &[(Key, &'static str)]| {
-                let dx = unit * 10. / items.len() as f32;
-                for (i, &(key, label)) in items.iter().enumerate() {
+            let key_w = (r - l - 72.) / 10.;
+            for (row, letters) in ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm,.?"]
+                .iter()
+                .enumerate()
+            {
+                for (i, ch) in letters.chars().enumerate() {
                     button(
-                        key,
-                        label,
-                        w / 2. + (i as f32 + 0.5 - items.len() as f32 / 2.) * dx,
-                        bottom - (y + 0.5) * unit,
-                        dx / unit,
-                        1.,
+                        Letter(if self.shift {
+                            ch.to_ascii_uppercase()
+                        } else {
+                            ch
+                        }),
+                        "",
+                        l + (i as f32 + (10 - letters.len()) as f32 * 0.5) * (key_w + 8.),
+                        b - 272. + row as f32 * 56.,
+                        key_w,
+                        48.,
                     );
                 }
-            };
-            for (y, letters) in [
-                (4., "1234567890"),
-                (3., "qwertyuiop"),
-                (2., "asdfghjkl"),
-                (1., "zxcvbnm,.?"),
-            ] {
-                row(
-                    y,
-                    &letters
-                        .chars()
-                        .map(|ch| {
-                            (
-                                Letter(if self.shift {
-                                    ch.to_ascii_uppercase()
-                                } else {
-                                    ch
-                                }),
-                                "",
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                );
             }
-            let mut last = vec![
+            let mut keys = vec![
                 (Chat(KeyCode::Escape), "CANCEL"),
                 (Shift, "SHIFT"),
                 (Letter(' '), "SPACE"),
                 (Chat(KeyCode::Backspace), "DEL"),
             ];
             if mode.team {
-                last.push((Chat(KeyCode::Tab), "TEAM/ALL"));
+                keys.push((Chat(KeyCode::Tab), "TEAM/ALL"));
             }
-            last.push((Chat(KeyCode::Enter), "SEND"));
-            row(0., &last);
+            keys.push((Chat(KeyCode::Enter), "SEND"));
+            let dx = (r - l + 8.) / keys.len() as f32;
+            for (i, (key, label)) in keys.into_iter().enumerate() {
+                button(key, label, l + i as f32 * dx, b - 48., dx - 8., 48.);
+            }
             return;
         }
-        let top_keys = [
-            (Cmd::MissionMenu, "PAUSE"),
-            (Cmd::Objectives, "GOALS"),
-            (Cmd::ToggleView, "VIEW"),
-            (Cmd::RecentreTorso, "CENTER"),
-            (Cmd::NextNavPoint, "NAV"),
-        ];
+        if self.panel == Panel::Settings {
+            let x = w / 2. - 206.;
+            let top = (h - 328.) / 2.;
+            for (row, labels) in [
+                &["LEFT", "RIGHT"][..],
+                &["SMALL", "STANDARD", "LARGE"],
+                &["55%", "70%", "85%", "100%"],
+                &["0.5x", "0.75x", "1x", "1.5x", "2x"],
+                &["INVERT Y", "HAPTICS"],
+            ]
+            .iter()
+            .enumerate()
+            {
+                let dx = 328. / labels.len() as f32;
+                for (i, label) in labels.iter().enumerate() {
+                    button(
+                        Setting(row, i),
+                        label,
+                        x + 92. + i as f32 * dx,
+                        top + row as f32 * 56.,
+                        dx - 8.,
+                        48.,
+                    );
+                }
+            }
+            button(Defaults, "RESTORE DEFAULTS", x, top + 280., 234., 48.);
+            button(Done, "DONE", x + 242., top + 280., 170., 48.);
+            return;
+        }
+        button(Drive, "DRIVE", l, z, w * 0.4 - l, 236.);
+        button(Look, "DRAG TO LOOK", w * 0.52, z, r - w * 0.52, 236.);
+        button(Command(Cmd::MissionMenu), "PAUSE", l, 12., 56., 48.);
+        let jump_x = if z - 12. - 80. * k < 68. {
+            l + 64.
+        } else {
+            l + 64. - 40. * k
+        };
+        button(Jump, "JUMP", jump_x, z - 12. - 80. * k, 80. * k, 80. * k);
+        button(Command(Cmd::TargetNext), "NEXT", r - 64., z - 60., 64., 48.);
+        button(
+            Tray,
+            if self.panel == Panel::Closed {
+                "..."
+            } else {
+                "X"
+            },
+            r - 120.,
+            z - 60.,
+            48.,
+            48.,
+        );
+        if mode.hot && self.panel == Panel::Closed {
+            button(
+                Command(Cmd::ShutdownOverride),
+                "OVERRIDE",
+                r - 268.,
+                z - 60.,
+                136.,
+                48.,
+            );
+        }
         if mode.over {
             button(
                 Command(Cmd::LeaveMission),
-                "EXIT",
-                left + 5.5 * unit,
-                top + unit * 0.5,
-                1.,
-                1.,
+                "EXIT MISSION",
+                w / 2. - 90.,
+                16.,
+                180.,
+                56.,
             );
         }
-        for (i, (cmd, label)) in top_keys.into_iter().enumerate() {
-            button(
-                Command(cmd),
-                label,
-                left + (0.5 + i as f32) * unit,
-                top + unit * 0.5,
-                1.,
-                1.,
-            );
+        if self.panel != Panel::Orders {
+            button(Fire, "FIRE", fx - 46. * k, fy - 46. * k, 92. * k, 92. * k);
         }
-        button(Scale, "SIZE", left + 6.5 * unit, top + unit * 0.5, 1., 1.);
-        if mode.chat {
-            button(
-                Chat(KeyCode::Enter),
-                "CHAT",
-                left + 7.5 * unit,
-                top + unit * 0.5,
-                1.,
-                1.,
-            );
-        }
-        let y = bottom - 1.48 * unit;
-        button(Drive, "DRIVE", left + 1.48 * unit, y, 2.96, 2.96);
-        button(Look, "LOOK", right - 1.48 * unit, y, 2.96, 2.96);
-        for (i, label) in ["G1", "G2", "G3", "G4", "G5"].into_iter().enumerate() {
-            button(
-                Group(i),
-                label,
-                w / 2. + (i as f32 - 2.) * unit,
-                bottom - 0.5 * unit,
-                1.,
-                1.,
-            );
-        }
-        button(Jump, "JUMP", left + 0.5 * unit, bottom - 3.5 * unit, 1., 1.);
-        button(
-            Orders,
-            "ORDERS",
-            left + 2. * unit,
-            bottom - 3.5 * unit,
-            2.,
-            1.,
-        );
-        button(
-            Command(Cmd::TargetPrevious),
-            "PREV",
-            right - 2.25 * unit,
-            bottom - 3.5 * unit,
-            1.5,
-            1.,
-        );
-        button(
-            Command(Cmd::TargetNext),
-            "TARGET",
-            right - 0.75 * unit,
-            bottom - 3.5 * unit,
-            1.5,
-            1.,
-        );
-        if self.orders {
-            for (i, label) in ["ALL", "PT 2", "PT 3"].into_iter().enumerate() {
-                button(
-                    Address(i as i32),
-                    label,
-                    w / 2. + (i as f32 - 1.) * 1.6 * unit,
-                    bottom - 3.5 * unit,
-                    1.6,
-                    1.,
-                );
+        let x = r - 352.;
+        match self.panel {
+            Panel::Closed => {
+                button(Chip, "", fx - 36., chip, 72., 48.);
+                if self.held.iter().any(|c| c.key == Chip && c.long) {
+                    let dx = (r - fx + 44.) / 5.;
+                    for i in 0..5 {
+                        button(
+                            Group(i),
+                            "",
+                            fx - 36. + dx * i as f32,
+                            chip - 56.,
+                            dx - 8.,
+                            48.,
+                        );
+                    }
+                }
             }
-            for (i, label) in ["AT WILL", "ATTACK", "JOIN", "DEFEND", "BREAK", "SHUT"]
+            Panel::Tray => {
+                for (i, (key, label)) in [
+                    (Command(Cmd::Objectives), "GOALS"),
+                    (Command(Cmd::NextNavPoint), "NAV"),
+                    (Command(Cmd::ToggleView), "VIEW"),
+                    (Command(Cmd::RecentreTorso), "CENTER"),
+                    (Settings, "CONTROLS"),
+                    if mode.chat {
+                        (Chat(KeyCode::Enter), "CHAT")
+                    } else {
+                        (Disabled, "MP ONLY")
+                    },
+                    (Orders, "ORDERS"),
+                    (Command(Cmd::Inspect), "INSPECT"),
+                ]
                 .into_iter()
                 .enumerate()
-            {
-                button(
-                    Order(i + 1),
-                    label,
-                    w / 2. + ((i % 3) as f32 - 1.) * 1.6 * unit,
-                    bottom - (2.5 - (i / 3) as f32) * unit,
-                    1.6,
-                    1.,
-                );
+                {
+                    button(
+                        key,
+                        label,
+                        x + (i % 4) as f32 * 88.,
+                        z + 4. + (i / 4) as f32 * 56.,
+                        80.,
+                        48.,
+                    );
+                }
             }
+            Panel::Orders => {
+                for (i, (key, label)) in [
+                    (Back, "BACK"),
+                    (Address(0), "ALL"),
+                    (Address(1), "PT 2"),
+                    (Address(2), "PT 3"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    button(key, label, x + i as f32 * 88., z + 18., 80., 48.);
+                }
+                for (i, label) in ["AT WILL", "ATTACK", "JOIN", "DEFEND", "BREAK", "SHUT DOWN"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    button(
+                        Order(i + 1),
+                        label,
+                        x + (i % 3) as f32 * 117.,
+                        z + 74. + (i / 3) as f32 * 56.,
+                        109.,
+                        48.,
+                    );
+                }
+            }
+            Panel::Settings => unreachable!(),
         }
+    }
+    fn hit(&self, size: (u32, u32), mode: Mode, p: Pos2) -> Option<Key> {
+        let mut key = None;
+        self.layout(size, mode, |b| {
+            if b.contains(p) {
+                key = Some(b.key)
+            }
+        });
+        key
+    }
+    fn holds(&mut self, now: Instant) -> Option<Cmd> {
+        let mut target = false;
+        let mut hide = false;
+        let mut buzz = false;
+        for c in &mut self.held {
+            if c.long || c.dragged || now.saturating_duration_since(c.since) < HOLD {
+                continue;
+            }
+            match c.key {
+                Key::Command(Cmd::MissionMenu) => hide = true,
+                Key::Command(Cmd::TargetNext) => target = true,
+                Key::Chip => {}
+                _ => continue,
+            }
+            c.long = true;
+            buzz = true;
+        }
+        if buzz {
+            self.tick();
+        }
+        if hide {
+            self.clear();
+            self.hidden = true;
+            self.message("CONTROLS HIDDEN  /  TAP TO SHOW");
+            return None;
+        }
+        target.then_some(Cmd::TargetAtReticle)
+    }
+    fn notch(&self, c: Contact, unit: f32) -> bool {
+        let v = (c.last - c.origin) / (unit * 67.2 * self.scale());
+        v.y < -1.3 && v.x.abs() < 0.5
     }
     fn event(
         &mut self,
@@ -230,156 +437,467 @@ impl Deck {
         phase: TouchPhase,
         p: Pos2,
     ) -> Option<Key> {
-        let old = self
-            .held
-            .iter()
-            .position(|c| c.id == id)
-            .map(|i| self.held.swap_remove(i));
-        if phase == TouchPhase::Cancelled {
-            if let Some(contact) = old {
-                self.pending.retain(|&key| key != contact.key);
+        use Key::*;
+        use TouchPhase::*;
+        if phase == Cancelled || !p.is_finite() {
+            self.clear();
+            return None;
+        }
+        if self.hidden && !mode.typing {
+            if phase == Started {
+                self.hidden = false;
+                self.message("CONTROLS ON");
             }
             return None;
         }
-        let mut hit = None;
-        self.layout(size, mode, |b| {
-            let captured = if phase == TouchPhase::Started {
-                b.rect.contains(p)
+        let unit = self.unit(size);
+        if phase == Started {
+            if self.held.iter().any(|c| c.id == id) {
+                return None;
+            }
+            let mut hit = self.hit(size, mode, p);
+            if matches!(self.panel, Panel::Tray | Panel::Orders)
+                && !matches!(
+                    hit,
+                    Some(
+                        Tray | Settings
+                            | Disabled
+                            | Orders
+                            | Back
+                            | Address(_)
+                            | Order(_)
+                            | Chat(_)
+                            | Command(
+                                Cmd::Inspect
+                                    | Cmd::Objectives
+                                    | Cmd::NextNavPoint
+                                    | Cmd::ToggleView
+                                    | Cmd::RecentreTorso
+                            )
+                    )
+                )
+            {
+                self.panel = Panel::Closed;
+                hit = self.hit(size, mode, p);
+            }
+            let key = hit?;
+            if self.held.iter().any(|c| c.key == key) || matches!(key, Disabled | Group(_)) {
+                return None;
+            }
+            if key == Drive {
+                self.cruise = false;
+            }
+            if matches!(key, Jump | Fire) {
+                let pulse = if key == Fire { Group(self.group) } else { Jump };
+                if !self.pending.contains(&pulse) {
+                    self.pending.push(pulse);
+                }
+            }
+            self.held.push(Contact {
+                id,
+                key,
+                origin: p,
+                last: p,
+                since: Instant::now(),
+                long: false,
+                dragged: false,
+            });
+            return None;
+        }
+        let index = self.held.iter().position(|c| c.id == id)?;
+        let mut c = self.held[index];
+        let previous = c;
+        c.last = p;
+        c.dragged |= p.distance(c.origin) > 8. * unit;
+        if matches!(c.key, Look | Fire) && c.dragged {
+            self.look += (p - if previous.dragged {
+                previous.last
             } else {
-                old.is_some_and(|c| c.key == b.key)
-            };
-            if captured {
-                hit = Some(b);
-            }
-        });
-        let b = hit?;
-        let key = b.key;
-        if phase == TouchPhase::Ended {
-            return (!matches!(key, Key::Drive | Key::Look | Key::Group(_) | Key::Jump)
-                && b.rect.contains(p))
-            .then_some(key);
+                c.origin
+            }) / unit;
         }
-        if !p.is_finite() || self.held.iter().any(|c| c.key == key) {
+        if c.key == Drive && self.notch(c, unit) && !self.notch(previous, unit) {
+            self.tick();
+        }
+        let hit = self.hit(size, mode, p);
+        if c.key == Chip && c.long {
+            let hover = match hit {
+                Some(Group(i)) => Some(i),
+                _ => None,
+            };
+            if hover != self.hover && hover.is_some() {
+                self.tick();
+            }
+            self.hover = hover;
+        }
+        if phase != Ended {
+            self.held[index] = c;
             return None;
         }
-        let v = (p - b.rect.center()) / (b.rect.width() * 0.36);
-        let axis = |x: f32| x.signum() * ((x.abs() - 0.12) / 0.88).clamp(0., 1.);
-        if phase == TouchPhase::Started
-            && matches!(key, Key::Jump | Key::Group(_))
-            && !self.pending.contains(&key)
-        {
-            self.pending.push(key);
+        self.held.swap_remove(index);
+        if c.key == Drive {
+            self.cruise = self.notch(c, unit);
+            return None;
         }
-        self.held.push(Contact {
-            id,
-            key,
-            axis: vec2(axis(v.x), axis(v.y)),
-        });
+        if c.key == Chip && c.long {
+            self.group = self.hover.take().unwrap_or(self.group);
+            return None;
+        }
+        if hit != Some(c.key) || c.long || matches!(c.key, Jump | Fire | Look) {
+            return None;
+        }
+        match c.key {
+            Chip => {
+                if let Some(next) = crate::next_group(mode.groups, Some(self.group as u8)) {
+                    self.group = usize::from(next);
+                    self.tick();
+                }
+            }
+            Tray => {
+                self.panel = if self.panel == Panel::Closed {
+                    Panel::Tray
+                } else {
+                    Panel::Closed
+                }
+            }
+            Back => self.panel = Panel::Tray,
+            Orders => self.panel = Panel::Orders,
+            Settings => {
+                self.clear();
+                self.panel = Panel::Settings;
+            }
+            Done => self.clear(),
+            Setting(..) | Defaults => {
+                let prefs = &mut self.prefs;
+                match c.key {
+                    Setting(0, n) => prefs.left = n == 0,
+                    Setting(1, n) => prefs.scale = n,
+                    Setting(2, n) => prefs.opacity = n,
+                    Setting(3, n) => prefs.speed = n,
+                    Setting(4, 0) => prefs.invert ^= true,
+                    Setting(4, 1) => prefs.haptics ^= true,
+                    _ => *prefs = Preferences::default(),
+                }
+                prefs.save();
+            }
+            Shift => self.shift ^= true,
+            key => {
+                if !matches!(key, Address(_)) {
+                    self.panel = Panel::Closed;
+                }
+                if matches!(key, Command(Cmd::MissionMenu) | Chat(KeyCode::Enter)) {
+                    self.clear();
+                }
+                return Some(key);
+            }
+        }
         None
     }
     pub fn stepped(&mut self) {
         self.pending.clear();
     }
-
-    pub fn frame(&self) -> (PadFrame, bool) {
-        let mut frame = PadFrame::default();
+    pub fn take_look(&mut self) -> (f32, f32) {
+        let delta = std::mem::take(&mut self.look) * SPEED[self.prefs.speed];
+        (
+            -0.6 * delta.x,
+            if self.prefs.invert { 0.4 } else { -0.4 } * delta.y,
+        )
+    }
+    pub fn frame(&self, size: (u32, u32)) -> (PadFrame, bool) {
+        let mut f = PadFrame::default();
         let mut reverse = false;
-        for key in &self.pending {
-            frame.connected = true;
-            match *key {
-                Key::Group(n) => frame.groups[n] = true,
-                Key::Jump => frame.jump = true,
+        if self.cruise {
+            f.connected = true;
+            f.throttle_level = Some(1.);
+        }
+        for &key in &self.pending {
+            f.connected = true;
+            match key {
+                Key::Group(n) => f.groups[n] = true,
+                Key::Jump => f.jump = true,
                 _ => {}
             }
         }
         for c in &self.held {
-            frame.connected = true;
+            let delta = (c.last - c.origin) / (self.unit(size) * self.scale());
+            f.connected = true;
             match c.key {
-                Key::Group(n) => frame.groups[n] = true,
-                Key::Jump => frame.jump = true,
+                Key::Fire => f.groups[self.group] = true,
                 Key::Drive => {
-                    frame.turn = -c.axis.x;
-                    frame.throttle_level = Some(c.axis.y.abs());
-                    reverse = c.axis.y > 0.;
+                    let axis = |x: f32| x.signum() * ((x.abs() / 67.2 - 0.12) / 0.88).clamp(0., 1.);
+                    f.turn = -axis(delta.x);
+                    f.throttle_level = Some(axis(delta.y).abs());
+                    reverse = delta.y > 8.;
                 }
-                Key::Look => {
-                    frame.pan_rate = -c.axis.x * crate::AIM_KEY_PAN_DEGREES_PER_SECOND;
-                    frame.tilt_rate = -c.axis.y * crate::AIM_KEY_TILT_DEGREES_PER_SECOND;
+                Key::Jump => {
+                    f.jump = true;
+                    if delta.length() > 8. {
+                        if delta.x.abs() > delta.y.abs() {
+                            f.jet_left = delta.x < 0.;
+                            f.jet_right = !f.jet_left;
+                        } else {
+                            f.jet_forward = delta.y < 0.;
+                            f.jet_back = !f.jet_forward;
+                        }
+                    }
                 }
                 _ => {}
             }
         }
-        (frame, reverse)
+        (f, reverse)
     }
+
     fn paint(&self, c: &mut Canvas<'_>, mode: Mode) {
-        self.layout(c.size, mode, |b| {
-            let held = self.held.iter().find(|a| a.key == b.key);
-            let lit = held.is_some()
-                || b.key == Key::Address(mode.address)
-                || (b.key == Key::Orders && self.orders)
-                || (b.key == Key::Shift && self.shift);
-            let ink = if lit {
-                [255, 205, 106, 255]
-            } else {
-                [225, 235, 229, 220]
-            };
-            let stick = matches!(b.key, Key::Drive | Key::Look);
-            let u = b.rect.height() / if stick { 2.96 } else { 1. };
-            let r = b.rect.shrink(u * 0.04);
-            let bounds = [r.left(), r.top(), r.right(), r.bottom()];
-            let radius = if stick { u * 1.35 } else { u * 0.14 };
+        use Key::*;
+        let size = c.size;
+        let u = self.unit(size);
+        let width = size.0 as f32;
+        let mid = pos2(width * 0.5, size.1 as f32 * 0.5);
+        let opacity = OPACITY[self.prefs.opacity] as u16;
+        let tone = |r, g, b, a: u16| [r, g, b, (a * opacity / 100) as u8];
+        let gold = tone(242, 178, 51, 255);
+        let white = tone(246, 241, 225, 255);
+        let muted = tone(197, 205, 211, 170);
+        let dark = tone(9, 14, 18, 212);
+        let bounds = |r: Rect| [r.left(), r.top(), r.right(), r.bottom()];
+        let point = |p: Pos2| [p.x, p.y];
+        if self.panel == Panel::Settings {
             c.fill_rect(
-                bounds,
+                bounds(Rect::from_center_size(mid, vec2(440., 378.) * u)),
+                12. * u,
+                [7, 12, 16, 244],
+            );
+            c.text_centred(
+                point(mid - vec2(0., 177.) * u),
+                12. * u,
+                "TOUCH CONTROLS   /   HOLD PAUSE TO HIDE",
+                gold,
+            );
+            for (i, label) in ["HAND", "SIZE", "OPACITY", "LOOK SPEED", "TOGGLES"]
+                .iter()
+                .enumerate()
+            {
+                c.text_centred(
+                    point(mid + vec2(-164., -140. + 56. * i as f32) * u),
+                    11. * u,
+                    label,
+                    muted,
+                );
+            }
+        }
+        if self.panel == Panel::Orders {
+            let x = if self.prefs.left {
+                224. * u
+            } else {
+                width - 224. * u
+            };
+            c.text_centred(
+                [x, size.1 as f32 - 256. * u],
+                12. * u,
+                "ORDERS  /  RECIPIENT",
+                gold,
+            );
+        }
+        self.layout(size, mode, |b| {
+            let held = self.held.iter().find(|a| a.key == b.key);
+            let center = b.rect.center();
+            let p = self.prefs;
+            let selected = match b.key {
+                Address(n) => mode.address == n,
+                Shift => self.shift,
+                Group(n) => self.hover == Some(n) || self.group == n,
+                Setting(0, n) => n == usize::from(!p.left),
+                Setting(1, n) => n == p.scale,
+                Setting(2, n) => n == p.opacity,
+                Setting(3, n) => n == p.speed,
+                Setting(4, 0) => p.invert,
+                Setting(4, _) => p.haptics,
+                Tray => self.panel != Panel::Closed,
+                _ => false,
+            };
+            let lit = held.is_some() || selected;
+            let ink = if b.key == Disabled || matches!(b.key,Group(n) if !mode.groups[n]) {
+                muted
+            } else if lit || matches!(b.key, Fire | Chip) {
+                gold
+            } else {
+                white
+            };
+            if matches!(b.key, Drive | Look) {
+                if b.key == Drive {
+                    let at = held.map_or(center, |a| a.origin);
+                    let radius = 84. * u * self.scale();
+                    c.disc(point(at), radius, tone(10, 15, 19, 65));
+                    c.circle(
+                        point(at),
+                        radius,
+                        1.5 * u,
+                        if held.is_some() || self.cruise {
+                            gold
+                        } else {
+                            muted
+                        },
+                    );
+                    c.circle(point(at), radius * 0.12, u, muted);
+                    if let Some(a) = held {
+                        let displacement = limited(a.last - at, radius * 0.8);
+                        c.disc(point(at + displacement), 19. * u, tone(247, 178, 55, 196));
+                        c.text_centred(
+                            [at.x, at.y - radius - 9. * u],
+                            12. * u,
+                            "CRUISE",
+                            if self.notch(*a, u) { gold } else { muted },
+                        );
+                    } else {
+                        c.text_centred(
+                            [at.x, at.y + 32. * u],
+                            13. * u,
+                            if self.cruise {
+                                "CRUISE  /  TAP TO END"
+                            } else {
+                                "DRIVE"
+                            },
+                            if self.cruise { gold } else { muted },
+                        );
+                    }
+                } else if self.panel == Panel::Closed && self.hover.is_none() {
+                    let x = if p.left {
+                        b.rect.left() + 96. * u
+                    } else {
+                        b.rect.right() - 96. * u
+                    };
+                    for sign in [-1., 1.] {
+                        for sy in [-1., 1.] {
+                            let q = pos2(x + sign * 84. * u, center.y + sy * 64. * u);
+                            c.line(point(q), point(q - vec2(sign * 14. * u, 0.)), u, muted);
+                            c.line(point(q), point(q - vec2(0., sy * 14. * u)), u, muted);
+                        }
+                    }
+                    c.text_centred([x, center.y + 47. * u], 11. * u, b.label, muted);
+                }
+                return;
+            }
+            let round = matches!(b.key, Jump | Fire);
+            let r = if round {
+                b.rect.shrink(8. * u * self.scale())
+            } else {
+                b.rect
+            };
+            let radius = if round { r.width() / 2. } else { 7. * u };
+            let alert = b.key == Command(Cmd::ShutdownOverride);
+            c.fill_rect(
+                bounds(r),
                 radius,
-                if lit {
-                    [94, 58, 24, 180]
+                if alert {
+                    tone(185, 39, 38, 255)
+                } else if lit {
+                    tone(102, 66, 15, 230)
                 } else {
-                    [10, 19, 24, 135]
+                    dark
                 },
             );
-            c.stroke_rect(bounds, (u * 0.023).max(1.), radius, ink);
-            let center = r.center();
-            if stick {
-                let thumb = center
-                    + held.map_or(Vec2::ZERO, |a| {
-                        a.axis.normalized() * a.axis.length().min(1.)
-                    }) * u;
-                c.disc([thumb.x, thumb.y], u * 0.39, [220, 169, 84, 110]);
+            c.stroke_rect(
+                bounds(r),
+                if lit { 2.5 * u } else { u },
+                radius,
+                if alert { white } else { ink },
+            );
+            if matches!(b.key, Chip | Command(Cmd::MissionMenu | Cmd::TargetNext)) {
+                c.line(
+                    [r.right() - 12. * u, r.top() + 5. * u],
+                    [r.right() - 5. * u, r.top() + 12. * u],
+                    2. * u,
+                    gold,
+                );
             }
-            let letter;
-            let label = match b.key {
-                Key::Letter(ch) if ch != ' ' => {
-                    letter = ch.to_string();
-                    &letter
-                }
-                _ => b.label,
+            let text = match b.key {
+                Letter(ch) if ch != ' ' => ch.to_string(),
+                Chip => format!("G{}", self.group + 1),
+                Group(i) => format!("G{}", i + 1),
+                _ => b.label.to_owned(),
             };
-            let font = if label.len() == 1 {
-                0.45
-            } else if label.len() > 4 {
-                0.225
+            let px = if matches!(b.key, Chip | Fire | Group(_)) {
+                19.
             } else {
-                0.28
+                13.
+            } * u;
+            let fit = (r.width() - 6. * u) / c.atlas.width(px, &text).max(1.);
+            let sub = match b.key {
+                Fire => Some(format!("G{}", self.group + 1)),
+                Jump => Some("STEER".into()),
+                Command(Cmd::TargetNext) => Some("TARGET".into()),
+                Command(Cmd::ShutdownOverride) => Some("SHUTDOWN COMING".into()),
+                _ => None,
             };
-            let mut px = u * font;
-            let width = c.atlas.width(px, label);
-            if width > r.width() * 0.9 {
-                px *= r.width() * 0.9 / width;
+            let y = if sub.is_some() || b.key == Chip {
+                center.y - 6. * u
+            } else {
+                center.y
+            };
+            c.text_centred([center.x, y], px * fit.min(1.), &text, ink);
+            if let Some(sub) = sub {
+                c.text_centred([center.x, center.y + 11. * u], 10. * u, &sub, white);
             }
-            c.text_centred([center.x, center.y], px, label, ink);
+            if b.key == Chip {
+                for (i, used) in mode.groups.iter().enumerate() {
+                    let at = [center.x + (i as f32 - 2.) * 10. * u, center.y + 12. * u];
+                    let col = if i == self.group { gold } else { muted };
+                    if *used {
+                        c.disc(at, 3. * u, col);
+                    } else {
+                        c.circle(at, 3. * u, u, col);
+                    }
+                }
+            }
+            if b.key == Jump
+                && let Some(a) = held
+            {
+                c.circle(point(a.origin), 64. * u, u, gold);
+                c.disc(
+                    point(a.origin + limited(a.last - a.origin, 51. * u)),
+                    10. * u,
+                    gold,
+                );
+            }
+            if b.key == Group(0)
+                && let Some(n) = self.hover
+            {
+                let readout = center + vec2(if p.left { 64. } else { -64. }, 0.) * u;
+                c.disc(point(readout), 30. * u, dark);
+                c.text_centred(point(readout), 24. * u, &format!("G{}", n + 1), gold);
+            }
         });
+        if let Some((text, until)) = &self.note
+            && Instant::now() < *until
+        {
+            c.text_centred([mid.x, 40. * u], 14. * u, text, gold);
+        }
     }
 }
 
 impl crate::Client {
     fn touch_mode(&self) -> Mode {
         let chat = self.net.as_ref().and_then(|n| n.chat.as_ref());
+        let mech = &self.runtime.pilots[0].mech;
+        let mut groups = [false; 5];
+        for slot in &mech.slots {
+            if !slot.destroyed
+                && slot.mount.class.player_selectable
+                && let Some(group) = groups.get_mut(usize::from(slot.mount.group))
+            {
+                *group = true;
+            }
+        }
         Mode {
             chat: chat.is_some(),
             team: chat.is_some_and(crate::match_chat::Chat::team_enabled),
             typing: self.typing(),
             over: self.runtime.mission_over(),
             address: self.addressed.0,
+            hot: mech.heat.overheat_since.is_some()
+                && !mech.heat.shut_down
+                && !mech.heat.shutdown_inhibited,
+            groups,
         }
     }
     pub fn paint_touch(&self, c: &mut Canvas<'_>) {
@@ -388,37 +906,50 @@ impl crate::Client {
 }
 
 impl crate::App {
+    pub fn touch_holds(&mut self) {
+        if let Some(cmd) = self.client.deck.holds(Instant::now()) {
+            self.command(cmd);
+        }
+    }
     pub fn touch_flight(&mut self, t: &winit::event::Touch) {
+        self.touch_holds();
         let mode = self.client.touch_mode();
         let size = (self.frame.width, self.frame.height);
-        let Some(key) = self.client.deck.event(
+        let group = self.client.deck.group;
+        let key = self.client.deck.event(
             size,
             mode,
             t.id,
             t.phase,
             pos2(t.location.x as f32, t.location.y as f32),
-        ) else {
-            return;
-        };
+        );
+        if group != self.client.deck.group {
+            let selected = self.client.deck.group;
+            let index = self.client.runtime.pilots[0]
+                .mech
+                .slots
+                .iter()
+                .position(|s| {
+                    usize::from(s.mount.group) == selected
+                        && !s.destroyed
+                        && s.mount.class.player_selectable
+                });
+            if index.is_some() {
+                self.client.select_weapon(index);
+            }
+        }
         match key {
-            Key::Command(cmd) => self.command(cmd),
-            Key::Orders => self.client.deck.orders ^= true,
-            Key::Address(slot) => {
+            Some(Key::Command(cmd)) => self.command(cmd),
+            Some(Key::Address(slot)) => {
                 self.client.addressed = crate::AddressedPoint(slot);
                 self.client.sim_input(crate::SimInput::AddressPoint(slot));
             }
-            Key::Order(command) => {
+            Some(Key::Order(command)) => {
                 let addressee = self.client.addressed.0;
                 self.client
                     .sim_input(crate::SimInput::IssueOrder { addressee, command });
-                self.client.deck.orders = false;
             }
-            Key::Scale => {
-                self.client.deck.scale = (self.client.deck.scale + 1) % 3;
-                self.client.deck.clear();
-            }
-            Key::Shift => self.client.deck.shift ^= true,
-            Key::Chat(_) | Key::Letter(_) => {
+            Some(key @ (Key::Chat(_) | Key::Letter(_))) => {
                 if let Some(net) = self.client.net.as_mut() {
                     let (code, text) = match key {
                         Key::Chat(code) => (code, None),
@@ -440,7 +971,6 @@ impl crate::App {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,59 +989,158 @@ mod tests {
     #[test]
     fn flight_touch_captures_and_releases_independent_fingers() {
         let mut d = Deck::default();
-        let mode = Mode::default();
+        let m = Mode::default();
         let drive = center(&d, Key::Drive);
-        let look = center(&d, Key::Look);
-        for (i, key) in [
-            Key::Drive,
-            Key::Look,
-            Key::Group(1),
-            Key::Group(4),
-            Key::Jump,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            d.event(SIZE, mode, i as u64, Started, center(&d, key));
+        let look = pos2(1690., 650.);
+        let fire = center(&d, Key::Fire);
+        for (id, p) in [(0, drive), (1, look)] {
+            d.event(SIZE, m, id, Started, p);
         }
-        d.event(SIZE, mode, 0, Moved, drive + vec2(-140., 140.));
-        d.event(SIZE, mode, 1, Moved, look + vec2(140., -140.));
-        let (f, reverse) = d.frame();
-        assert!(f.turn > 0.99 && f.throttle_level == Some(1.) && reverse);
-        assert!(f.pan_rate < 0. && f.tilt_rate > 0. && f.jump);
-        assert_eq!(f.groups, [false, true, false, false, true]);
-        d.event(SIZE, mode, 0, Moved, look - vec2(0., 140.));
-        let (f, reverse) = d.frame();
-        assert!(f.turn < 0. && !reverse);
-        d.event(SIZE, mode, 2, Cancelled, drive);
-        d.event(SIZE, mode, 1, Ended, pos2(-30., -30.));
-        let (f, _) = d.frame();
-        assert_eq!(f.groups, [false, false, false, false, true]);
-        assert_eq!((f.pan_rate, f.tilt_rate), (0., 0.));
-        d.clear();
-        d.event(SIZE, mode, 0, Moved, look);
-        assert!(!d.frame().0.connected);
+        assert_eq!(d.frame(SIZE).0.throttle_level, Some(0.));
+        d.event(SIZE, m, 0, Moved, drive + vec2(-150., 150.));
+        d.event(SIZE, m, 1, Moved, fire);
+        let (frame, reverse) = d.frame(SIZE);
+        assert!(frame.turn > 0.99 && reverse && frame.throttle_level == Some(1.));
+        assert!(!frame.groups[0]);
+        assert!(d.take_look().0 > 0.);
+        assert_eq!(d.take_look(), (0., 0.));
+        d.event(SIZE, m, 1, Ended, fire);
+        d.event(SIZE, m, 2, Started, fire);
+        d.event(SIZE, m, 2, Moved, look);
+        assert!(d.take_look().0 < 0. && d.frame(SIZE).0.groups[0]);
+        d.event(SIZE, m, 2, Cancelled, look);
+        d.event(SIZE, m, 0, Moved, drive);
+        assert!(!d.frame(SIZE).0.connected);
     }
-
     #[test]
     fn flight_touch_short_taps_survive_only_until_a_step() {
         let mut d = Deck::default();
-        let mode = Mode::default();
-        for key in [Key::Jump, Key::Group(2)] {
+        for key in [Key::Jump, Key::Fire] {
             let p = center(&d, key);
-            d.event(SIZE, mode, 3, Started, p);
-            d.event(SIZE, mode, 3, Ended, p);
+            d.event(SIZE, Mode::default(), 1, Started, p);
+            d.event(SIZE, Mode::default(), 1, Ended, p);
         }
-        assert!(d.frame().0.jump && d.frame().0.groups[2]);
+        assert!(d.frame(SIZE).0.jump && d.frame(SIZE).0.groups[0]);
         d.stepped();
-        assert!(!d.frame().0.connected);
+        assert!(!d.frame(SIZE).0.connected);
     }
-
+    #[test]
+    fn flight_touch_cruise_steer_and_hide() {
+        let mut d = Deck::default();
+        let mode = Mode::default();
+        let p = center(&d, Key::Drive);
+        d.event(SIZE, mode, 1, Started, p);
+        d.event(SIZE, mode, 1, Ended, p - vec2(0., 220.));
+        assert!(d.cruise);
+        let j = center(&d, Key::Jump);
+        d.event(SIZE, mode, 2, Started, j);
+        d.event(SIZE, mode, 2, Moved, j + vec2(50., 0.));
+        assert!(d.frame(SIZE).0.jet_right);
+        let pause = center(&d, Key::Command(Cmd::MissionMenu));
+        d.event(SIZE, mode, 1, Started, pause);
+        d.holds(Instant::now() + HOLD);
+        assert!(d.hidden && !d.cruise && !d.frame(SIZE).0.connected);
+        d.event(SIZE, mode, 3, Started, j);
+        assert!(!d.hidden && !d.frame(SIZE).0.jump);
+    }
+    #[test]
+    fn flight_touch_long_hold_slides_or_cancels() {
+        let mut d = Deck::default();
+        let m = Mode {
+            groups: [true, false, true, false, false],
+            ..Default::default()
+        };
+        let p = center(&d, Key::Chip);
+        d.event(SIZE, m, 1, Started, p);
+        d.event(SIZE, m, 1, Ended, p);
+        assert_eq!(d.group, 2);
+        for expected in [None, Some(4)] {
+            d.event(SIZE, m, 1, Started, p);
+            d.holds(Instant::now() + HOLD);
+            let end = expected.map_or(Pos2::ZERO, |i| center(&d, Key::Group(i)));
+            d.event(SIZE, m, 1, Moved, end);
+            d.event(SIZE, m, 1, Ended, end);
+            assert_eq!(d.group, expected.unwrap_or(2));
+        }
+        let next = center(&d, Key::Command(Cmd::TargetNext));
+        d.event(SIZE, m, 1, Started, next);
+        assert_eq!(d.holds(Instant::now() + HOLD), Some(Cmd::TargetAtReticle));
+        assert_eq!(d.event(SIZE, m, 1, Ended, next), None);
+    }
+    #[test]
+    fn flight_touch_buttons_need_the_same_press_and_release() {
+        let mut d = Deck::default();
+        let mode = Mode::default();
+        for key in [
+            Key::Command(Cmd::MissionMenu),
+            Key::Command(Cmd::TargetNext),
+        ] {
+            let p = center(&d, key);
+            d.event(SIZE, mode, 1, Started, p);
+            assert_eq!(d.event(SIZE, mode, 1, Ended, Pos2::ZERO), None);
+            d.event(SIZE, mode, 1, Started, p);
+            assert_eq!(d.event(SIZE, mode, 1, Ended, p), Some(key));
+        }
+    }
+    #[test]
+    fn flight_touch_keeps_controls_separate_and_inset() {
+        for size in [(960, 440), (1280, 720), (2400, 1080), (1024, 768)] {
+            for scale in 0..3 {
+                for left in [true, false] {
+                    for panel in [Panel::Closed, Panel::Orders, Panel::Tray, Panel::Settings] {
+                        let d = Deck {
+                            panel,
+                            prefs: Preferences {
+                                scale,
+                                left,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        };
+                        for typing in [true, false] {
+                            let mut cells = Vec::<Button>::new();
+                            let m = Mode {
+                                typing,
+                                chat: true,
+                                team: true,
+                                hot: true,
+                                over: true,
+                                ..Default::default()
+                            };
+                            d.layout(size, m, |b| {
+                                if matches!(b.key, Key::Drive | Key::Look) {
+                                    return;
+                                }
+                                let r = b.rect;
+                                let u = d.unit(size);
+                                assert!(r.width().min(r.height()) >= 47.9 * u);
+                                assert!(
+                                    r.left() >= 24. * u
+                                        && r.right() <= size.0 as f32 - 24. * u
+                                        && r.bottom() <= size.1 as f32 - 20. * u
+                                );
+                                for other in &cells {
+                                    assert!(
+                                        !r.shrink(0.1).intersects(other.rect),
+                                        "{:?} {:?} {size:?}",
+                                        b.key,
+                                        other.key
+                                    );
+                                }
+                                cells.push(b);
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn flight_touch_and_pad_release_separately() {
         let mut d = Deck::default();
         let drive = center(&d, Key::Drive);
-        d.event(SIZE, Mode::default(), 7, Started, drive + vec2(140., -140.));
+        d.event(SIZE, Mode::default(), 7, Started, drive);
+        d.event(SIZE, Mode::default(), 7, Moved, drive + vec2(150., -150.));
         let pad = PadFrame {
             connected: true,
             turn: 0.4,
@@ -521,7 +1150,7 @@ mod tests {
         let sample = |deck: &Deck| {
             let mut actions = crate::Keys::default().actions(crate::Aim::default(), 90., 90.);
             crate::merge_pad(&mut actions, &pad, false);
-            crate::merge_pad(&mut actions, &deck.frame().0, false);
+            crate::merge_pad(&mut actions, &deck.frame(SIZE).0, false);
             actions
         };
         let both = sample(&d);
@@ -529,69 +1158,6 @@ mod tests {
         d.event(SIZE, Mode::default(), 7, Ended, drive);
         let after = sample(&d);
         assert!(after.jump && after.turn == 0.4 && after.throttle == 0.);
-    }
-
-    #[test]
-    fn flight_touch_buttons_need_the_same_press_and_release() {
-        let mut d = Deck::default();
-        let mode = Mode::default();
-        for key in [
-            Key::Orders,
-            Key::Command(Cmd::MissionMenu),
-            Key::Command(Cmd::TargetNext),
-            Key::Scale,
-        ] {
-            let p = center(&d, key);
-            assert_eq!(d.event(SIZE, mode, 7, Started, p), None);
-            assert_eq!(d.event(SIZE, mode, 7, Cancelled, p), None);
-            assert_eq!(d.event(SIZE, mode, 7, Ended, p), None);
-            d.event(SIZE, mode, 7, Started, p);
-            assert_eq!(d.event(SIZE, mode, 7, Ended, Pos2::ZERO), None);
-            d.event(SIZE, mode, 7, Started, p);
-            assert_eq!(d.event(SIZE, mode, 7, Ended, p), Some(key));
-        }
-    }
-
-    #[test]
-    fn flight_touch_keeps_controls_separate_and_inset() {
-        for size in [(960, 440), (1280, 720), (2400, 1080), (1024, 768)] {
-            for scale in 0..3 {
-                for typing in [false, true] {
-                    let d = Deck {
-                        orders: true,
-                        scale,
-                        ..Deck::default()
-                    };
-                    let mode = Mode {
-                        chat: true,
-                        typing,
-                        team: true,
-                        over: true,
-                        address: 0,
-                    };
-                    let mut cells = Vec::<Button>::new();
-                    d.layout(size, mode, |b| {
-                        let rect = b.rect.shrink(0.1);
-                        assert!(
-                            rect.left() > size.0 as f32 * 0.05
-                                && rect.right() < size.0 as f32 * 0.95
-                                && rect.top() > size.1 as f32 * 0.05
-                                && rect.bottom() < size.1 as f32 * 0.95
-                        );
-                        for other in &cells {
-                            assert!(
-                                !rect.intersects(other.rect),
-                                "{:?} and {:?} overlap",
-                                b.key,
-                                other.key
-                            );
-                        }
-                        cells.push(b);
-                    });
-                    assert!(cells.len() > 20);
-                }
-            }
-        }
     }
 
     #[test]

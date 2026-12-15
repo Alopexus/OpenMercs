@@ -147,7 +147,15 @@ impl FieldKind {
 /// the pages' own (`store_screen`, `roster_screen`, `mechlab_screen`); the
 /// insignia path and the music folder are not here (board 5: gone on the
 /// phone, the platform's pickers instead).
-pub const FIELDS: [FieldKind; 12] = [
+pub const FIELDS: [FieldKind; 13] = [
+    FieldKind::new(
+        "Find Mech",
+        "FIND MECH",
+        "Chassis, variant or saved design",
+        Variant::Search,
+        Action::Done,
+        None,
+    ),
     FieldKind::new(
         "Company name",
         "COMPANY NAME",
@@ -965,6 +973,30 @@ impl Keyboard {
                 paint_context_line(&painter, &frame, kind.context, pad.then_some(self.action));
                 if kind.variant == Variant::Chat {
                     paint_chat_strip(&painter, &frame, &field.strip);
+                } else if kind.variant == Variant::Search && kind.label == "Find Mech" {
+                    for (i, line) in field.strip.iter().take(3).enumerate() {
+                        let rect =
+                            frame.rect(board::LEFT + i as f32 * 304., board::STRIP_TOP, 296., 48.);
+                        let r = ui.interact(rect, field.id.with(("match", i)), egui::Sense::CLICK);
+                        painter.rect_filled(rect, 2., egui::Color32::from_black_alpha(180));
+                        let text = kit::text(
+                            &painter,
+                            line,
+                            kit::size::BODY,
+                            kit::Face::Body,
+                            0.,
+                            Some(280.),
+                        );
+                        painter.with_clip_rect(rect).galley(
+                            rect.left_center() + egui::vec2(8., -text.size().y / 2.),
+                            text,
+                            kit::colour(mercs_shell::theme::palette::AMBER),
+                        );
+                        if r.clicked() {
+                            context.data_mut(|d| d.insert_temp(field.id.with("suggestion"), i));
+                            close = true;
+                        }
+                    }
                 }
                 // The keys' panel, flush to the bottom.
                 let panel_top = frame.bottom_rect(0.0, board::PANEL_TOP, 0.0, 0.0).top();
