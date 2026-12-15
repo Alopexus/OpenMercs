@@ -12,7 +12,7 @@
 // the internet's (the master server's, with its filters and order), the
 // favourites and the recent servers. Every row carries a star.
 
-use super::design_bay as bay;
+use super::design_bay;
 use super::menu_pages::{
     Kind, action, claim_focus, field, lit, note, paint_glass, secret_field, section, segments,
 };
@@ -41,9 +41,9 @@ pub(super) fn multiplayer(ui: &mut Ui, part: Part, archive: Option<&Archive>) {
             .map_or("", |m| &m.configuration)
             .to_owned();
         if let Some(source) = archive
-            && bay::overlay(ui, part, source, &code)
+            && design_bay::overlay(ui, part, source, &code)
         {
-            if let Some(choice) = bay::take(bay::NETWORK)
+            if let Some(choice) = design_bay::take(design_bay::NETWORK)
                 && let Some(i) = page
                     .mechs
                     .iter()
@@ -77,7 +77,10 @@ pub(super) fn multiplayer(ui: &mut Ui, part: Part, archive: Option<&Archive>) {
                     );
                     note(
                         ui,
-                        &format!("Requested   {}", bay::name(bay::NETWORK, &offer.requested)),
+                        &format!(
+                            "Requested   {}",
+                            design_bay::name(design_bay::NETWORK, &offer.requested)
+                        ),
                     );
                     note(
                         ui,
@@ -90,10 +93,10 @@ pub(super) fn multiplayer(ui: &mut Ui, part: Part, archive: Option<&Archive>) {
                         );
                     }
                     if let Some(source) = archive {
-                        bay::preview(
+                        design_bay::preview(
                             ui,
                             source,
-                            bay::NETWORK,
+                            design_bay::NETWORK,
                             &offer.offered,
                             ui.clip_rect().height() - 145.,
                         );
@@ -119,18 +122,18 @@ pub(super) fn multiplayer(ui: &mut Ui, part: Part, archive: Option<&Archive>) {
                     let h = ui.clip_rect().height().clamp(250., 670.) - 12.;
                     ui.columns(2,|cols|{
                         let left=&mut cols[0];
-                        bay::preview(left,source,bay::NETWORK,&code,h-106.);
+                        design_bay::preview(left,source,design_bay::NETWORK,&code,h-106.);
                         left.horizontal_wrapped(|ui|{
-                            if bay::chip(ui,"CHANGE MECH",false){
-                                bay::open(bay::NETWORK,&code,page.mechs.iter().map(|m|m.configuration.clone()),source);
+                            if design_bay::chip(ui,"CHANGE MECH",false){
+                                design_bay::open(design_bay::NETWORK,&code,page.mechs.iter().map(|m|m.configuration.clone()),source);
                             }
-                            if !code.is_empty()&&bay::chip(ui,"MECHLAB",false){bay::edit(bay::NETWORK,&code,source);}
+                            if !code.is_empty()&&design_bay::chip(ui,"MECHLAB",false){design_bay::edit(design_bay::NETWORK,&code,source);}
                         });
-                        if bay::custom_seat(){
+                        if design_bay::custom_seat(){
                             note(left,"Local design only. This server protocol accepts named variants. Choose a stock or host-provided variant before joining.");
-                            if bay::chip(left,"USE BASE VARIANT",false){bay::forget(bay::NETWORK);}
+                            if design_bay::chip(left,"USE BASE VARIANT",false){design_bay::forget(design_bay::NETWORK);}
                         }else{note(left,"Server seat   /   Pending");}
-                        bay::message(left);
+                        design_bay::message(left);
                         egui::ScrollArea::vertical().id_salt("network-options").max_height(h).show(&mut cols[1],|ui|body(ui,page));
                     });
                 } else {
@@ -180,7 +183,7 @@ fn body(ui: &mut Ui, page: &mut Page) {
     if let Some(next) = mech_row(ui, &page.mechs, page.mech) {
         page.mech = next;
 
-        bay::forget(bay::NETWORK);
+        design_bay::forget(design_bay::NETWORK);
     }
     ui.add_space(4.0);
     note(
@@ -293,7 +296,7 @@ fn footer(ui: &mut Ui, page: &mut Page) {
             }
             None => {
                 if ready
-                    && !bay::custom_seat()
+                    && !design_bay::custom_seat()
                     && action(
                         ui,
                         if failure { "RECONNECT" } else { "JOIN" },

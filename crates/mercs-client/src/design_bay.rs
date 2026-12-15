@@ -582,7 +582,11 @@ fn draw_preview(ui: &mut Ui, archive: &Archive, d: &Design, height: f32, candida
             d.tons(),
             if d.clan() { "CLAN" } else { "IS" },
             d.origin(),
-            if candidate { "  /  NOT CHOSEN YET" } else { "" }
+            if candidate && !ui::touch::kit::fitted(ui.ctx()) {
+                "  /  NOT CHOSEN YET"
+            } else {
+                ""
+            }
         ),
     );
     let entry = mercs_shell::shell::HangarRow {
@@ -616,7 +620,7 @@ fn draw_preview(ui: &mut Ui, archive: &Archive, d: &Design, height: f32, candida
         let guns = &draft.preview().mech.config.weapons;
         if ui::touch::kit::fitted(ui.ctx()) {
             ui.painter().text(
-                rect.left_bottom(),
+                rect.left_bottom() - egui::vec2(0., 6.),
                 egui::Align2::LEFT_BOTTOM,
                 format!("{} FITTED", guns.len()),
                 egui::FontId::new(14., egui::FontFamily::Name("condensed-700".into())),
@@ -914,10 +918,21 @@ impl Editor {
                 ),
             );
         });
-        let names = ["LA", "LT", "CT", "RT", "RA", "LL", "RL", "HD"];
+        let names = mercs_shell::shell::SECTION_NAMES;
         ui.horizontal_wrapped(|ui| {
             for (i, label) in names.iter().enumerate() {
-                if chip(ui, label, self.section == i) {
+                let short = match *label {
+                    "Head" => "HD",
+                    "Left arm" => "LA",
+                    "Right arm" => "RA",
+                    "Left torso" => "LT",
+                    "Centre torso" => "CT",
+                    "Right torso" => "RT",
+                    "Left leg" => "LL",
+                    "Right leg" => "RL",
+                    other => other,
+                };
+                if chip(ui, short, self.section == i) {
                     self.section = i;
                 }
             }

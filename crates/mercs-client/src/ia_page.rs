@@ -1,5 +1,5 @@
 // Layout B shares the selection and working copy with the multiplayer page.
-use super::design_bay as bay;
+use super::design_bay;
 use super::menu_pages::{Kind, action, claim_focus, lit, note, paint_glass, section, segments};
 use super::title_screen::{Part, ink, mix, tracked};
 use super::*;
@@ -147,7 +147,7 @@ fn code(page: &SetupPage, index: usize) -> &str {
 
 fn choose(page: &mut SetupPage, index: usize, archive: &Archive) {
     page.select(index);
-    bay::open(
+    design_bay::open(
         index,
         code(page, index),
         page.roster.iter().flat_map(|c| c.variants.iter().cloned()),
@@ -184,18 +184,18 @@ pub(super) fn page(
         return;
     };
     let slot = page.selected;
-    if bay::overlay(ui, part, archive, code(page, slot)) {
-        if let Some(pick) = bay::take(slot) {
+    if design_bay::overlay(ui, part, archive, code(page, slot)) {
+        if let Some(pick) = design_bay::take(slot) {
             accept(page, slot, &pick);
         }
         return;
     }
-    if bay::editing_mission() {
+    if design_bay::editing_mission() {
         match part {
             Part::Body => mission(ui, page),
             Part::Footer => {
                 if action(ui, "DONE", Kind::Primary) {
-                    bay::back();
+                    design_bay::back();
                 }
             }
         }
@@ -211,22 +211,22 @@ pub(super) fn page(
                 )
                 .on_hover_text(why);
             } else {
-                bay::message(ui);
+                design_bay::message(ui);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if action(ui, "LAUNCH", Kind::Primary) {
-                    let produced = bay::launch(shell, archive);
+                    let produced = design_bay::launch(shell, archive);
                     if !matches!(produced, Effect::None) {
                         *effect = Some(produced);
                     }
                 }
-                if bay::chip(ui, "ROLL", false)
+                if design_bay::chip(ui, "ROLL", false)
                     && let Some(page) = &mut shell.instant_action
                 {
                     page.roll(clock_seed());
                 }
-                if bay::chip(ui, "MISSION", false) {
-                    bay::mission();
+                if design_bay::chip(ui, "MISSION", false) {
+                    design_bay::mission();
                 }
             });
         }
@@ -245,14 +245,14 @@ fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
         }
         let step = pressed(egui::Key::ArrowRight) as i32 - pressed(egui::Key::ArrowLeft) as i32;
         if step != 0 {
-            bay::forget(slot);
+            design_bay::forget(slot);
             page.cycle_chassis(slot, step);
         }
         if pressed(egui::Key::Enter) {
             choose(page, slot, archive);
         }
         if pressed(egui::Key::L) && page.configuration(page.point(slot)).is_some() {
-            bay::edit(slot, code(page, slot), archive);
+            design_bay::edit(slot, code(page, slot), archive);
         }
     }
     let h = ui.clip_rect().height().clamp(250., 690.) - 10.;
@@ -265,12 +265,12 @@ fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
         ui.allocate_ui_with_layout(egui::vec2(left, h), Layout::top_down(Align::Min), |ui| {
             ui.set_width(left);
             ui.spacing_mut().item_spacing = egui::vec2(5., 5.);
-            bay::preview(
+            design_bay::preview(
                 ui,
                 archive,
                 slot,
                 code(page, slot),
-                h - bay::row_height(ui) * if left < 400. { 2. } else { 1. } - 22.,
+                h - design_bay::row_height(ui) * if left < 400. { 2. } else { 1. } - 22.,
             );
             if point_row(ui, page, slot, Some(archive)) {
                 choose(page, slot, archive);
@@ -303,9 +303,11 @@ fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
                         section(ui, &format!("{heading}    {tons} t{extra}"));
                         for (i, caption) in CAPTIONS.iter().enumerate().skip(start).take(3) {
                             ui.horizontal(|ui| {
-                                let line =
-                                    format!("{caption}   /   {}", bay::name(i, code(page, i)));
-                                let r = bay::roster_row(
+                                let line = format!(
+                                    "{caption}   /   {}",
+                                    design_bay::name(i, code(page, i))
+                                );
+                                let r = design_bay::roster_row(
                                     ui,
                                     &line,
                                     slot == i,
@@ -315,7 +317,7 @@ fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
                                     page.select(i);
                                 }
                                 if r.double_clicked()
-                                    || bay::roster_row(ui, "FIND", false, 68.).clicked()
+                                    || design_bay::roster_row(ui, "FIND", false, 68.).clicked()
                                 {
                                     choose(page, i, archive);
                                 }
@@ -332,7 +334,7 @@ fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
                 .iter()
                 .find(|(i, _)| *i == page.difficulty)
                 .map_or("", |m| m.1);
-            if bay::row(
+            if design_bay::row(
                 ui,
                 &format!("{name}  /  {difficulty}  /  CHANGE"),
                 false,
@@ -340,7 +342,7 @@ fn body(ui: &mut Ui, page: &mut SetupPage, archive: &Archive) {
             )
             .clicked()
             {
-                bay::mission();
+                design_bay::mission();
             }
             note(
                 ui,
@@ -374,7 +376,7 @@ fn mission(ui: &mut Ui, page: &mut SetupPage) {
 
 /// Quick browsing keeps both chassis and variant shortcuts.
 fn point_row(ui: &mut Ui, page: &mut SetupPage, index: usize, archive: Option<&Archive>) -> bool {
-    let side = bay::row_height(ui);
+    let side = design_bay::row_height(ui);
     let id = ui.id().with(("ia-point", index));
     let mut open = false;
     ui.horizontal_wrapped(|ui| {
@@ -386,11 +388,11 @@ fn point_row(ui: &mut Ui, page: &mut SetupPage, index: usize, archive: Option<&A
             ("variant-next", "+", 1, true),
         ] {
             if key == "chassis-next" {
-                open = bay::chip(ui, "CHANGE MECH", false);
+                open = design_bay::chip(ui, "CHANGE MECH", false);
             }
             let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
             if arrow(ui, rect, id.with(key), label) {
-                bay::forget(index);
+                design_bay::forget(index);
                 if variant {
                     page.cycle_variant(index, by);
                 } else {
@@ -400,9 +402,9 @@ fn point_row(ui: &mut Ui, page: &mut SetupPage, index: usize, archive: Option<&A
         }
         if let Some(source) = archive
             && page.configuration(page.point(index)).is_some()
-            && bay::chip(ui, "MECHLAB", false)
+            && design_bay::chip(ui, "MECHLAB", false)
         {
-            bay::edit(index, code(page, index), source);
+            design_bay::edit(index, code(page, index), source);
         }
     });
     open
