@@ -125,6 +125,37 @@ pub fn authored_text(raw: &str, player: &str) -> String {
     out
 }
 
+/// Exact internal NEWS and CTNT fields in Titanium, after layout escapes.
+/// Test the text, not the mission ID: other editions may supply real copy.
+pub fn dispatch_placeholder(text: &str) -> bool {
+    matches!(
+        text.trim(),
+        "How are you reading this? I shouldn't be read! Ack!!! I'm a bug!! Bzzzz."
+            | "None, why are you reading this?! Oops! Bug! Report me! Bzzzzzzzzz."
+    ) || text.split_whitespace().eq(
+        "The undersigned will bequeath his/her soul to Jack Mamais to become lead programmer of any game created by Jack Mamais.".split_whitespace()
+    )
+}
+
+impl Dispatch {
+    /// Saved and newly delivered mail use the same flattened fields.
+    /// Only drop a record if removing placeholders leaves no correspondence.
+    pub(crate) fn cleaned(mut self) -> Option<Self> {
+        let news = dispatch_placeholder(&self.news);
+        let body = dispatch_placeholder(&self.body);
+        if news {
+            self.news.clear();
+        }
+        if body {
+            self.body.clear();
+        }
+        if (news || body) && self.news.trim().is_empty() && self.body.trim().is_empty() {
+            return None;
+        }
+        Some(self)
+    }
+}
+
 pub fn push_dispatch(dispatches: &mut Vec<Dispatch>, contract: &Contract, player: &str) {
     if dispatches
         .last()
@@ -132,12 +163,15 @@ pub fn push_dispatch(dispatches: &mut Vec<Dispatch>, contract: &Contract, player
     {
         return;
     }
-    dispatches.push(Dispatch {
-        definition: contract.definition.clone(),
-        campaign_year: contract.campaign_year,
-        faction: contract.presentation_names[4].clone(),
-        news: authored_text(&contract.news_text, player),
-        body: authored_text(&contract.body_text, player),
-        read: false,
-    });
+    dispatches.extend(
+        Dispatch {
+            definition: contract.definition.clone(),
+            campaign_year: contract.campaign_year,
+            faction: contract.presentation_names[4].clone(),
+            news: authored_text(&contract.news_text, player),
+            body: authored_text(&contract.body_text, player),
+            read: false,
+        }
+        .cleaned(),
+    );
 }

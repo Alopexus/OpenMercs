@@ -1051,7 +1051,7 @@ fn lab_engine(
             } else {
                 "standard engine fitted".to_owned()
             },
-            view.engine_refusal,
+            view.engine_refusal.as_deref(),
         ),
         (
             "ARMOUR SPACE",

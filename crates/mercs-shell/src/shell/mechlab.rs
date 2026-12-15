@@ -119,7 +119,7 @@ pub struct MechLabView {
     pub armour_points_allowed: i32,
     pub allowance_refusals: [Option<&'static str>; 2],
     pub movement_refusals: [Option<&'static str>; 2],
-    pub engine_refusal: Option<&'static str>,
+    pub engine_refusal: Option<String>,
     pub double_heat_sinks: bool,
     pub distribution: Option<lab::DistributedRefit>,
     pub assignment_refusal: Option<&'static str>,
@@ -200,7 +200,7 @@ impl Shell {
                 .clone()
                 .set_alternate_engine(!view.alternate_engine)
                 .err()
-                .map(lab::EditRefusal::message);
+                .map(lab::EditRefusal::detail);
             view.distribution = draft.distribution;
             if draft.distribution.is_some() {
                 view.accept_refusal = Some(lab::EditRefusal::IncompleteRefit.message());
@@ -378,7 +378,7 @@ impl Shell {
             view.accept_refusal = Some(reason);
             view.allowance_refusals = [Some(reason); 2];
             view.movement_refusals = [Some(reason); 2];
-            view.engine_refusal = Some(reason);
+            view.engine_refusal = Some(reason.into());
             view.assignment_refusal = Some(reason);
             for section in &mut view.sections {
                 section.armour_refusals = [Some(reason); 4];
@@ -564,8 +564,6 @@ impl Shell {
                 self.lab_working =
                     Some(lab::WorkingCopy::new(mech, &career.inventory, career.mode));
                 self.lab_working.as_mut().unwrap().trim_cursor = self.lab_trim_cursor;
-                self.lab_working.as_mut().unwrap().classic_engine_overwrite =
-                    std::env::var("MERCS_ENGINE_REFIT").is_ok_and(|v| v == "classic");
             }
         }
     }
@@ -615,7 +613,7 @@ impl Shell {
                 self.notice = None;
                 Effect::None
             }
-            Err(why) => self.refuse(why.message()),
+            Err(why) => self.refuse(why.detail()),
         }
     }
 

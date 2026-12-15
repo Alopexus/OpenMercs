@@ -118,14 +118,17 @@ pub(super) fn read(bytes: &[u8]) -> Result<CareerRecords, SaveError> {
         });
     }
     for _ in 0..count(&mut c, "dispatch count", 21)? {
-        r.dispatches.push(Dispatch {
-            definition: c.str("dispatch definition")?,
-            campaign_year: c.i32("dispatch year")?,
-            faction: c.str("dispatch faction")?,
-            news: c.str("dispatch news")?,
-            body: c.str("dispatch body")?,
-            read: c.bool("dispatch read")?,
-        });
+        r.dispatches.extend(
+            Dispatch {
+                definition: c.str("dispatch definition")?,
+                campaign_year: c.i32("dispatch year")?,
+                faction: c.str("dispatch faction")?,
+                news: c.str("dispatch news")?,
+                body: c.str("dispatch body")?,
+                read: c.bool("dispatch read")?,
+            }
+            .cleaned(),
+        );
     }
     if c.at != bytes.len() {
         return Err(c.invalid("trailing bytes"));
@@ -170,6 +173,27 @@ mod tests {
                 read: true,
             }],
         }
+    }
+
+    #[test]
+    fn old_dispatch_history_keeps_real_text_order_and_read_flags() {
+        let mut r = example();
+        let first = r.dispatches[0].clone();
+        let mut next = first.clone();
+        next.definition = "MCC1CAM1".into();
+        next.news =
+            "How are you reading this? I shouldn't be read! Ack!!! I'm a bug!! Bzzzz.".into();
+        next.read = false;
+        r.dispatches.push(Dispatch {
+            definition: "LUT2CAM1".into(),
+            body: String::new(),
+            ..next.clone()
+        });
+        r.dispatches.push(next.clone());
+        let cleaned = read(&write(&r)).unwrap();
+        next.news.clear();
+        assert_eq!(cleaned.dispatches, [first, next]);
+        assert_eq!(read(&write(&cleaned)).unwrap(), cleaned);
     }
 
     #[test]

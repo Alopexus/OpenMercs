@@ -814,6 +814,19 @@ mod tests {
     }
 
     #[test]
+    fn remapped_reverse_releases_the_same_command() {
+        let mut flight = Flight::default();
+        let (row, slot) = flight.profile.find("KeyS").unwrap();
+        *flight.profile.slot_mut(row, slot) = binding("Alt+F12");
+        for down in [true, false] {
+            assert_eq!(
+                flight.change("F12".into(), down, false, down),
+                Some((Command::Key(KeyCode::KeyS, false, false), down))
+            );
+        }
+    }
+
+    #[test]
     fn keyboard_profile_conflicts_cancel_and_round_trip() {
         let mut e = Editor::default();
         let (i, s) = e.profile.find("KeyT").unwrap();

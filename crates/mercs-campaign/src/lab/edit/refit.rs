@@ -189,47 +189,59 @@ impl WorkingCopy {
         Ok(())
     }
 
-    /// 0x10012D5B. ADR 0025 keeps a refused return atomic by default; the
-    /// explicit comparison policy restores the original overwrite on refusal.
+    /// Reserve only usable empty slots. A conversion does not move equipment
+    /// or change cooling, inventory, or the order of the weapon records.
     pub fn set_alternate_engine(&mut self, alternate: bool) -> Result<(), EditRefusal> {
         self.edit(|draft| {
-            if has_alternate_engine(&draft.mech.config) == alternate {
-                return Err(EditRefusal::AlreadyInstalled);
-            }
             if draft.mech.config.pieces.len() < 4 {
                 return Err(EditRefusal::NoSuchSection);
             }
+            if has_alternate_engine(&draft.mech.config) == alternate {
+                return Err(EditRefusal::AlreadyInstalled);
+            }
+            let sides = [1, 3];
+            let pieces = &mut draft.mech.config.pieces;
             if alternate {
-                let count = if draft.mech.technology_base == 1 {
+                let required = if draft.mech.technology_base == 1 {
                     3
                 } else {
                     2
                 };
-                for section in [3, 1] {
-                    for slot in 0..count {
-                        let code = draft.mech.config.pieces[section].critical_slots[slot];
-                        if code != 0 && code != u16::MAX {
-                            if let Err(why) = draft.remove_inner(code) {
-                                if !draft.classic_engine_overwrite {
-                                    return Err(why);
-                                }
-                            }
-                        }
+                let free = sides.map(|side| {
+                    pieces[side]
+                        .active_critical_slots()
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, &code)| {
+                            let original = draft.baseline.config.pieces[side].critical_slots[index];
+                            (code == 0 && !(7251..=7699).contains(&original)).then_some(index)
+                        })
+                        .collect::<Vec<_>>()
+                });
+                let [left, right] = free.each_ref().map(Vec::len);
+                if left < required || right < required {
+                    return Err(EditRefusal::EngineSpace {
+                        required,
+                        left,
+                        right,
+                    });
+                }
+                for (side, indices) in sides.into_iter().zip(free) {
+                    for index in indices.into_iter().take(required) {
+                        pieces[side].critical_slots[index] = 7850;
                     }
                 }
-                for section in [3, 1] {
-                    draft.mech.config.pieces[section].critical_slots[..count].fill(7850);
-                }
             } else {
-                for section in [3, 1] {
-                    for code in &mut draft.mech.config.pieces[section].critical_slots {
+                for side in sides {
+                    let piece = &mut pieces[side];
+                    let active = piece.active_critical_slots().len();
+                    for code in &mut piece.critical_slots[..active] {
                         if *code == 7850 {
                             *code = 0;
                         }
                     }
                 }
             }
-            draft.refresh_cooling();
             Ok(())
         })
     }
@@ -239,11 +251,29 @@ impl WorkingCopy {
 mod tests {
     use super::*;
 
-    #[test]
-    fn engine_conversion_rolls_back_the_first_return_when_the_second_is_refused() {
+    fn packed(tech: i32, left: usize, right: usize) -> WorkingCopy {
         let mut owned = super::super::super::tests::mech("cmd", 3025);
-        owned.config.pieces[3].critical_slots[0] = 9551;
-        owned.config.pieces[1].critical_slots[0] = 9552;
+        owned.technology_base = tech;
+        owned.config.base_cooling = 17;
+        for (side, count) in [(1, left), (3, right)] {
+            let piece = &mut owned.config.pieces[side];
+            piece.critical_slot_count = 9;
+            piece.critical_slots[..9].copy_from_slice(&[
+                5601,
+                8001,
+                3501,
+                8002,
+                u16::MAX,
+                8003,
+                9551,
+                8004,
+                7251,
+            ]);
+            for index in [1, 3, 5, 7].into_iter().take(count) {
+                piece.critical_slots[index] = 0;
+            }
+            piece.critical_slots[11] = 7850; // inactive tail
+        }
         let stock = vec![
             Item {
                 class: ItemClass::Ammunition,
@@ -252,29 +282,57 @@ mod tests {
                 installed: None,
                 damaged: false
             };
-            199
+            200
         ];
         let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
-        let before = draft.clone();
-        assert_eq!(draft.set_alternate_engine(true), Err(EditRefusal::Capacity));
-        assert_eq!(draft, before, "the first returned CASE must roll back too");
-        draft.classic_engine_overwrite = true;
-        draft.set_alternate_engine(true).unwrap();
-        assert!(has_alternate_engine(&draft.mech.config));
-        assert_eq!(
-            draft.inventory.len(),
-            200,
-            "classic loses the second return after the inventory fills"
-        );
-        assert_eq!(
-            draft
-                .inventory
-                .iter()
-                .filter(|i| i.class == ItemClass::Equipment)
-                .count(),
-            1
-        );
-        let mut full = WorkingCopy::new(&owned, &draft.inventory, Mode::MercenaryCommander);
+        draft.mech.config.pieces[1].critical_slots[8] = 0; // protected baseline
+        draft
+    }
+
+    #[test]
+    fn xl_uses_scattered_slots_and_round_trips_with_full_stock() {
+        for (tech, n) in [(1, 3), (0, 2)] {
+            let mut draft = packed(tech, n, n + 1);
+            let before = draft.clone();
+            for _ in 0..3 {
+                draft.set_alternate_engine(true).unwrap();
+                assert!(has_alternate_engine(&draft.mech.config));
+                for side in [1, 3] {
+                    let mut expected = before.mech.config.pieces[side].critical_slots;
+                    for index in [1, 3, 5].into_iter().take(n) {
+                        expected[index] = 7850;
+                    }
+                    assert_eq!(draft.mech.config.pieces[side].critical_slots, expected);
+                }
+                draft.set_alternate_engine(false).unwrap();
+                assert_eq!(draft.mech.config, before.mech.config);
+                assert_eq!(draft.inventory, before.inventory);
+            }
+        }
+    }
+
+    #[test]
+    fn xl_shortage_reports_both_sides_without_mutating_either() {
+        for (tech, required) in [(1, 3), (0, 2)] {
+            for (left, right) in [(required - 1, 4), (4, required - 1), (0, 0)] {
+                let mut draft = packed(tech, left, right);
+                let before = draft.clone();
+                assert_eq!(
+                    draft.set_alternate_engine(true),
+                    Err(EditRefusal::EngineSpace {
+                        required,
+                        left,
+                        right
+                    })
+                );
+                assert_eq!(draft, before);
+            }
+        }
+    }
+
+    #[test]
+    fn manual_removal_still_requires_capacity() {
+        let mut full = packed(1, 3, 3);
         full.mech.config.pieces[1].critical_slots[0] = 9000;
         let before = full.clone();
         assert_eq!(full.remove_critical(1, 0), Err(EditRefusal::Capacity));

@@ -83,8 +83,9 @@ pub struct Flight {
     pub learning: Option<Learning>,
     /// Where the flight's bindings come from, read as the page opens.
     pub source: Option<Source>,
-    /// The action the add list shows, by its index in [`actions`].
-    pub adding: usize,
+    pub picking: bool,
+    pub search: String,
+    pub adding: Option<Action>,
     /// The name typed for a saved or exported profile.
     pub profile_name: String,
     /// The folder the controls file and the profiles live in, over the
@@ -244,6 +245,7 @@ impl Page {
         self.flight.capture = None;
         self.flight.conflict = None;
         self.flight.learning = None;
+        self.flight.picking = false;
         self.flight.row = None;
         self.flight.source = Some(match Source::lever() {
             Some(_) => Source::read().0,
@@ -767,6 +769,22 @@ impl Page {
         });
     }
 
+    pub fn action_matches(&self) -> Vec<Action> {
+        let query = self.flight.search.trim().to_lowercase();
+        actions()
+            .into_iter()
+            .filter(|action| {
+                action.label().to_lowercase().contains(&query)
+                    || action.name().to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    pub fn choose_action(&mut self, action: Action) {
+        self.flight.adding = Some(action);
+        self.flight.picking = false;
+    }
+
     /// **Wait for the control the player moves** for `action`, on any
     /// device.
     pub fn bind_by_moving(&mut self, action: Action) {
@@ -778,7 +796,7 @@ impl Page {
         self.flight.conflict = None;
         self.flight.learning = None;
         self.status = Some(format!(
-            "Move the control for {}: press a button, push a hat, or move an axis a quarter of its travel. CANCEL gives up.",
+            "{} — Press a button, move a hat or move an axis.",
             action.label()
         ));
     }
@@ -807,6 +825,13 @@ impl Page {
         let Some(capture) = &mut self.flight.capture else {
             return;
         };
+        // A reconnected lever may have changed position while unplugged.
+        capture.start.retain(|old| {
+            self.flight
+                .devices
+                .iter()
+                .any(|d| d.identity == old.identity)
+        });
         for device in &self.flight.devices {
             if !capture.start.iter().any(|d| d.identity == device.identity) {
                 capture.start.push(device.clone());
@@ -839,6 +864,14 @@ impl Page {
         }
     }
 
+    fn device_label<'a>(&'a self, identity: &'a str) -> &'a str {
+        self.flight
+            .devices
+            .iter()
+            .find(|d| d.identity == identity)
+            .map_or(identity, |d| d.name.as_str())
+    }
+
     fn found(&mut self, (identity, control, sign): (String, Control, f32)) {
         let Some(capture) = self.flight.capture.take() else {
             return;
@@ -869,9 +902,11 @@ impl Page {
             .map(|i| self.controls.bindings[*i].action.label())
             .collect();
         self.status = Some(format!(
-            "{} already does {}: REPLACE it, KEEP BOTH, or CANCEL.",
+            "{} · {} already does {}. Add {}?",
+            self.device_label(&identity),
             control.label(),
-            taken.join(", ")
+            taken.join(", "),
+            capture.action.label()
         ));
         self.flight.conflict = Some(Conflict {
             binding,
@@ -900,8 +935,9 @@ impl Page {
         let absolute =
             binding.mode == Mode::Absolute && matches!(binding.control, Control::Axis(_));
         let said = format!(
-            "Bound: {} on {}.",
+            "Bound {} on {} · {}.",
             binding.action.label(),
+            self.device_label(&identity),
             binding.control.label()
         );
         let list = &mut self.controls.bindings;
@@ -928,9 +964,14 @@ impl Page {
         self.remember(&identity);
         self.flight.conflict = None;
         self.flight.row = Some(index);
-        self.saved(said);
         if absolute {
             self.start_learning(index);
+            self.saved(format!(
+                "{said} {}",
+                self.status.as_deref().unwrap_or_default()
+            ));
+        } else {
+            self.saved(said);
         }
     }
 
@@ -1723,6 +1764,34 @@ mod tests {
         page.flight.script_read = true;
         page.take_devices(devices);
         page
+    }
+
+    #[test]
+    fn search_selects_last_action_and_reconnect_rearms_capture() {
+        let mut held = stick("throttle");
+        held.buttons[0] = true;
+        let mut page = open_page(vec![held.clone()]);
+        page.flight.search = " SEARCHL ".into();
+        let action = *actions().last().unwrap();
+        assert_eq!(page.action_matches(), [action]);
+        page.choose_action(action);
+        page.bind_by_moving(page.flight.adding.unwrap());
+        page.take_devices(vec![held.clone()]);
+        page.take_devices(vec![]);
+        held.axes[0] = 1.;
+        page.take_devices(vec![held.clone()]);
+        assert!(page.controls.bindings.is_empty());
+        held.buttons[0] = false;
+        page.take_devices(vec![held.clone()]);
+        held.buttons[0] = true;
+        page.take_devices(vec![held]);
+        let path = std::env::temp_dir().join(format!("mercs-picker-{}.json", std::process::id()));
+        page.controls.save_to(&path).unwrap();
+        page.controls = Controls::load_from(&path);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(page.controls.bindings[0].action, action);
+        assert_eq!(page.controls.bindings[0].control, Control::Button(0));
+        assert!(page.flight.learning.is_none());
     }
 
     /// **Binding by moving**: noise binds nothing; an axis moved a quarter

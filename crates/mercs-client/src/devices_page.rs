@@ -6,7 +6,7 @@
 // this draws them and turns the clicks into its calls.
 
 use super::*;
-use crate::controls_page::{Answer, Group, Page, View, actions};
+use crate::controls_page::{Answer, Group, Page, View};
 use crate::devices::DeviceSnapshot;
 use crate::devices::bindings::{
     Action, AxisTarget, Binding, CURVE, Control, DEAD_ZONE, Mode, REVERSE_ZONE, SATURATION, Source,
@@ -40,6 +40,7 @@ pub(super) fn view_strip(ui: &mut Ui, page: &mut Page) {
 /// **The other half of the page shown** (the strip's press, the desktop's
 /// and the touch page's): what waited on the half left behind is given up.
 pub(super) fn show_view(page: &mut Page, view: View) {
+    page.flight.picking = false;
     page.flight.view = view;
     page.keyboard_mouse.cancel();
     page.status = None;
@@ -67,6 +68,50 @@ pub(super) fn flight_devices(ui: &mut Ui, page: &mut Page) {
         panel(&mut columns[1], "Bindings", |ui| {
             // The prompt must stay visible when rebinding a row far down the list.
             waiting(ui, page);
+            if page.flight.picking {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut page.flight.search)
+                            .hint_text("Find an action")
+                            .desired_width(180.),
+                    );
+                    if glass(ui, "CANCEL") {
+                        page.flight.picking = false;
+                    }
+                });
+                device_scroll(ui, "flight-actions", height, |ui| {
+                    let matches = page.action_matches();
+                    if matches.is_empty() {
+                        muted(ui, "No matching actions.");
+                    }
+                    for action in matches {
+                        if ui
+                            .selectable_label(Some(action) == page.flight.adding, action.label())
+                            .clicked()
+                        {
+                            page.choose_action(action);
+                        }
+                    }
+                });
+                return;
+            }
+            if page.flight.selected.is_some()
+                && page.flight.capture.is_none()
+                && page.flight.conflict.is_none()
+                && page.flight.learning.is_none()
+            {
+                ui.horizontal_wrapped(|ui| {
+                    if glass(ui, "CHOOSE ACTION") {
+                        page.flight.picking = true;
+                    }
+                    if let Some(action) = page.flight.adding {
+                        body(ui, action.label());
+                        if glass(ui, "BIND INPUT") {
+                            page.bind_by_moving(action);
+                        }
+                    }
+                });
+            }
             let id = ("bindings", page.flight.selected.clone());
             device_scroll(ui, id, height, |ui| {
                 ui.with_layout(plain, |ui| bindings_panel(ui, page));
@@ -564,7 +609,7 @@ fn bindings_panel(ui: &mut Ui, page: &mut Page) {
     if indices.is_empty() {
         muted(
             ui,
-            "Nothing bound. APPLY a profile, or pick an action below and move the control you want for it.",
+            "Nothing bound. APPLY a profile, or choose an action and select BIND INPUT.",
         );
     }
     let mut ask = None;
@@ -662,17 +707,6 @@ fn bindings_panel(ui: &mut Ui, page: &mut Page) {
         None => {}
     }
     ui.add_space(8.0);
-    let all = actions();
-    page.flight.adding %= all.len();
-    ui.horizontal(|ui| {
-        body(ui, "Add");
-        let mut adding = page.flight.adding;
-        chooser(ui, all[adding].label(), &mut adding, all.len());
-        page.flight.adding = adding;
-        if glass(ui, "BIND: MOVE THE CONTROL") {
-            page.bind_by_moving(all[adding]);
-        }
-    });
     muted(
         ui,
         "A hat bound to nothing glances (Classic) or looks about (Enhanced) as the preset does; bind its four directions to anything, glances among them.",

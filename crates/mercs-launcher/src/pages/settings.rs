@@ -136,39 +136,86 @@ fn options(ui: &mut Ui, row: &Row) -> Option<Change> {
             pick.filter(|i| Some(*i) != *at).map(Change::Choice)
         }
         Control::Track(low, high, value, words) => {
-            let draft = ui.id().with("preview");
-            let mut number = ui.data(|d| d.get_temp::<u8>(draft)).unwrap_or(*value);
-            ui.monospace(if number != *value {
-                number.to_string()
-            } else {
-                words.clone()
-            });
-            ui.spacing_mut().slider_width = 160.;
-            ui.spacing_mut().interact_size.y = 22.;
-            ui.spacing_mut().slider_rail_height = 6.;
-            let visuals = ui.visuals_mut();
-            visuals.slider_trailing_fill = true;
-            visuals.selection.bg_fill = AMBER;
-            let w = &mut visuals.widgets;
-            for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-                v.bg_fill = Color::from_rgb(143, 150, 162);
-                v.fg_stroke = egui::Stroke::NONE;
-            }
-            w.inactive.bg_fill = Color::from_rgb(47, 49, 53);
-            w.inactive.fg_stroke = egui::Stroke::new(3., Color::from_rgb(143, 150, 162));
-            let slider = ui.add(egui::Slider::new(&mut number, *low..=*high).show_value(false));
-            if slider.dragged() {
-                ui.data_mut(|d| d.insert_temp(draft, number));
-            } else {
-                ui.data_mut(|d| d.remove::<u8>(draft));
-                if (slider.changed() || slider.drag_stopped()) && number != *value {
-                    return Some(Change::Number(number));
-                }
-            }
-            None
+            numeric_track(ui, &row.id, *low, *high, *value, words)
+                .1
+                .map(Change::Number)
         }
         Control::Steps(words, lower, higher) => step(ui, words, *lower, *higher).map(Change::Step),
     }
+}
+
+/// The row lays out right to left. Reserve the readout before placing the
+/// rail so that even a short preview or a changed aspect ratio cannot move it.
+fn numeric_track(
+    ui: &mut Ui,
+    id: &str,
+    low: u8,
+    high: u8,
+    value: u8,
+    words: &str,
+) -> (egui::Response, Option<u8>) {
+    let draft = ui.id().with(("preview", id));
+    let waiting = ui.id().with(("submitted", id));
+    let enabled = ui.is_enabled();
+    let mut number = ui.data_mut(|d| {
+        if enabled {
+            d.remove::<u8>(waiting);
+        }
+        d.get_temp::<u8>(draft)
+            .or_else(|| d.get_temp::<u8>(waiting))
+            .unwrap_or(value)
+    });
+    let width = if id == "FoliageDistance" { 230. } else { 170. };
+    let (readout, _) = ui.allocate_exact_size(vec2(width, 24.), egui::Sense::hover());
+    ui.spacing_mut().slider_width = 160.;
+    ui.spacing_mut().interact_size.y = 22.;
+    ui.spacing_mut().slider_rail_height = 6.;
+    let visuals = ui.visuals_mut();
+    visuals.slider_trailing_fill = true;
+    visuals.selection.bg_fill = AMBER;
+    let w = &mut visuals.widgets;
+    for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+        v.bg_fill = Color::from_rgb(143, 150, 162);
+        v.fg_stroke = egui::Stroke::NONE;
+    }
+    w.inactive.bg_fill = Color::from_rgb(47, 49, 53);
+    w.inactive.fg_stroke = egui::Stroke::new(3., Color::from_rgb(143, 150, 162));
+
+    let slider = ui.add(
+        egui::Slider::new(&mut number, low..=high)
+            .smart_aim(false)
+            .show_value(false),
+    );
+    let label = if number == value {
+        words.to_owned()
+    } else {
+        match id {
+            "FieldOfView" => format!("{number}°"),
+            "FoliageDistance" => format!("{}%", u16::from(number) * 5),
+            _ => format!("{number}%"),
+        }
+    };
+    ui.put(
+        readout,
+        egui::Label::new(RichText::new(&label).monospace()).truncate(),
+    )
+    .on_hover_text(label);
+    let commit = ui.is_enabled()
+        && !slider.dragged()
+        && (slider.changed() || slider.drag_stopped())
+        && number != value;
+    ui.data_mut(|d| {
+        if slider.dragged() {
+            d.insert_temp(draft, number);
+        } else {
+            d.remove::<u8>(draft);
+        }
+        // The launcher disables the page while the client saves and replies.
+        if commit {
+            d.insert_temp(waiting, number);
+        }
+    });
+    (slider, commit.then_some(number))
 }
 
 fn step(ui: &mut Ui, words: &str, lower: bool, higher: bool) -> Option<i8> {
@@ -503,5 +550,91 @@ impl Pages {
         divider(ui);
         section(ui, "KEYBOARD AND MOUSE");
         self.keyboard_mouse.draw(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, PointerButton, Pos2, RawInput};
+
+    #[test]
+    fn numeric_tracks_stay_put_and_commit_once() {
+        for zoom in [1., 1.5, 2.] {
+            for (id, lo, hi, value, label) in [
+                ("FieldOfView", 45, 80, 60, "60° (91° across)"),
+                ("RenderScale", 50, 100, 100, "100% (off)"),
+                ("FoliageDistance", 6, 80, 20, "100% (a 50 cm tuft to 150 m)"),
+            ] {
+                let ctx = egui::Context::default();
+                ctx.set_zoom_factor(zoom);
+                let frame = |events: Vec<Event>| {
+                    let mut result = None;
+                    let _ = ctx.run(
+                        RawInput {
+                            events,
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                Pos2::ZERO,
+                                vec2(880., 300.),
+                            )),
+                            ..Default::default()
+                        },
+                        |ctx| {
+                            egui::CentralPanel::default().show(ctx, |ui| {
+                                row(ui, "Setting", 56., |ui| {
+                                    let (r, change) = numeric_track(ui, id, lo, hi, value, label);
+                                    r.request_focus();
+                                    result = Some((
+                                        r.rect,
+                                        change,
+                                        ui.data(|d| {
+                                            d.get_temp::<u8>(ui.id().with(("preview", id)))
+                                        }),
+                                    ));
+                                });
+                            });
+                        },
+                    );
+                    result.unwrap()
+                };
+                frame(vec![]);
+                let rail = frame(vec![]).0;
+                let point = |fraction: f32| {
+                    egui::pos2(rail.left() + rail.width() * fraction, rail.center().y)
+                };
+                let button = |pos, pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                let p = point(0.5);
+                frame(vec![Event::PointerMoved(p), button(p, true)]);
+                let mut last = lo;
+                for i in (50..=99).chain((1..99).rev()) {
+                    let (rect, commit, preview) =
+                        frame(vec![Event::PointerMoved(point(i as f32 / 100.))]);
+                    assert_eq!(rect, rail);
+                    assert_eq!(commit, None);
+                    let n = preview.unwrap();
+                    if i == 99 {
+                        assert_eq!(n, hi);
+                    }
+                    assert!(n.abs_diff(last) <= 2 || last == lo);
+                    last = n;
+                }
+                assert_eq!(last, lo);
+                assert_eq!(frame(vec![button(point(0.01), false)]).1, Some(lo));
+                assert_eq!(frame(vec![]).1, None);
+                let key = Event::Key {
+                    key: egui::Key::ArrowLeft,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                };
+                assert_eq!(frame(vec![key]).1, Some(value - 1));
+            }
+        }
     }
 }

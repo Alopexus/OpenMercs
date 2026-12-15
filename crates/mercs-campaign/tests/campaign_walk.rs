@@ -235,15 +235,19 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
         if lab::has_alternate_engine(&engine.mech.config) {
             engine.set_alternate_engine(false).unwrap();
         }
+        let standard = engine.clone();
         match engine.set_alternate_engine(true) {
             Ok(()) => {
                 assert!(lab::has_alternate_engine(&engine.mech.config));
                 let count = if chassis.technology_base == 1 { 3 } else { 2 };
                 for section in [1, 3] {
-                    assert!(
-                        engine.mech.config.pieces[section].critical_slots[..count]
+                    assert_eq!(
+                        engine.mech.config.pieces[section]
+                            .active_critical_slots()
                             .iter()
-                            .all(|c| *c == 7850)
+                            .filter(|&&c| c == 7850)
+                            .count(),
+                        count
                     );
                 }
                 assert_eq!(
@@ -252,9 +256,15 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
                 );
                 engine.set_alternate_engine(false).unwrap();
                 assert!(!lab::has_alternate_engine(&engine.mech.config));
+                assert_eq!(engine.mech.config, standard.mech.config);
+                assert_eq!(engine.inventory, standard.inventory);
                 engines += 1;
             }
-            Err(why) => engine_refused.push(format!("{name}: {why:?}")),
+            Err(why) => {
+                assert!(matches!(why, lab::EditRefusal::EngineSpace { .. }));
+                assert_eq!(engine, standard);
+                engine_refused.push(format!("{name}: {why:?}"));
+            }
         }
         for (action, code) in [(7, 9500u16), (8, 9000u16)] {
             let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);

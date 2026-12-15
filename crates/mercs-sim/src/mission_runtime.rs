@@ -3015,6 +3015,8 @@ pub struct MissionRuntime {
     /// falls to the relief and is not caught on the plane over it. Every
     /// actor's step asks under it. See [`crate::actor_ground`].
     pub actor_ground: crate::actor_ground::ActorGround,
+    /// Older flights clipped low vehicles against the relief ahead of them.
+    pub follow_relief: bool,
     /// **Where a chassis's root stands over its own origin in plan** (both
     /// presets, `RULE` version 106, ADR 0213): as the archive authors it
     /// by default, so every harness and the soak measure the models they
@@ -4003,6 +4005,7 @@ impl MissionRuntime {
             splash_crowd: crate::splash_crowd::SplashCrowd::Shared,
             shot_ground: crate::shot_ground::ShotGround::Plane,
             actor_ground: crate::actor_ground::ActorGround::Plane,
+            follow_relief: true,
             chassis_roots: crate::chassis_roots::ChassisRoots::Authored,
             state_entry: crate::state_entry::StateEntry::Held,
             torso_draw: crate::torso_draw::TorsoDraw::Salted,
@@ -16844,6 +16847,20 @@ impl MissionRuntime {
             ) else {
                 continue;
             };
+            // A low chassis (Savanna: 109 clearance, 500 radius) can see
+            // walkable rising terrain inside the forward extension. Backing
+            // off the whole radius every tick cancels its drive. Support has
+            // already settled the step. Keep testing for walls behind it.
+            if self.follow_relief
+                && mech.supported
+                && !mech.wreck_falls
+                && clearance < mech.spec.collision_radius
+                && hit.distance >= travel
+                && hit.normal.y > collision::GROUND_CONTACT_NORMAL_Y
+                && self.relief.as_ref().is_some_and(|r| r.is_relief(index))
+            {
+                continue;
+            }
             if nearest.is_some_and(|(closest, _, _)| closest <= hit.distance) {
                 continue;
             }

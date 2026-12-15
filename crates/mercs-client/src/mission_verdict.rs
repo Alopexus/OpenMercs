@@ -755,6 +755,7 @@ mod tests {
             remade_sheets: Vec::new(),
             relief_recipe: None,
             relief_features: None,
+            follow_relief: false,
             roof_tiers: None,
             addons: None,
         };

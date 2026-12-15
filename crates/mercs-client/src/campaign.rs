@@ -7081,7 +7081,13 @@ pub fn selftest_devices_page(bytes: &[u8]) {
             count: page.controls.bindings.len(),
         });
         page.take_devices(vec![rest.clone(), pedals.clone()]);
-        page.bind_by_moving(Action::Look(LookAction::GlanceDown));
+        page.flight.picking = true;
+        page.flight.search = "light".into();
+    });
+    shoot("search", &mut shell);
+    crate::controls_page::with(|page| {
+        page.choose_action(Action::Look(LookAction::GlanceDown));
+        page.bind_by_moving(page.flight.adding.unwrap());
     });
     shoot("waiting", &mut shell);
     crate::controls_page::with(|page| {

@@ -2049,6 +2049,14 @@ impl Shell {
         // A dispatch keeps its text flattened. Where the archive still has
         // the definition, its own markup gives the layout; a random
         // contract's body is its generated briefing, which it does not.
+        let field = |bytes: &[u8], saved: &str| {
+            let raw = authored::decode(bytes);
+            if mercs_campaign::records::dispatch_placeholder(&authored_text(&raw, "")) {
+                self.lay_out(saved)
+            } else {
+                self.lay_out(&raw)
+            }
+        };
         let (news, body) =
             selected_dispatch
                 .as_ref()
@@ -2058,8 +2066,8 @@ impl Shell {
                         .filter(|_| !progression::is_random(&d.definition))
                     {
                         Some(definition) => (
-                            self.lay_out(&authored::decode(&definition.news)),
-                            self.lay_out(&authored::decode(&definition.body)),
+                            field(&definition.news, &d.news),
+                            field(&definition.body, &d.body),
                         ),
                         None => (self.lay_out(&d.news), self.lay_out(&d.body)),
                     }
@@ -2516,6 +2524,7 @@ fn dispatch_line(d: &Dispatch) -> DispatchLine {
         headline: d
             .news
             .lines()
+            .chain(d.body.lines())
             .map(str::trim)
             .find(|l| !l.is_empty())
             .map_or_else(|| "Dispatch".to_owned(), |l| l.chars().take(96).collect()),

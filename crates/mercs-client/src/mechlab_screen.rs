@@ -1173,11 +1173,14 @@ pub(super) fn draw(
                         } else {
                             "FIT XL"
                         },
-                        view.engine_refusal,
+                        view.engine_refusal.as_deref(),
                     ) {
                         shell.lab_engine_type(!view.alternate_engine);
                     }
                 });
+                if let Some(reason)=view.engine_refusal.as_deref() {
+                    muted(ui,reason);
+                }
                 ui.horizontal(|ui| {
                     muted(ui, "ARMOUR SPACE");
                     if step(ui, "−", view.allowance_refusals[0]) {

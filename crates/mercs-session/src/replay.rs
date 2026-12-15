@@ -76,6 +76,7 @@ pub fn assemble(bytes: &[u8], flight: Flight) -> Result<Assembled, String> {
     crate::relief_recipe::pin_features(None);
     let mut built = built.ok_or_else(|| "the recording's mission did not assemble".to_owned())?;
     let runtime = &mut built.session.runtime;
+    runtime.follow_relief = header.follow_relief;
     runtime.speech = header.speech;
     runtime.path_fly_on = header.path_fly_on;
     runtime.autopilot_throttles_up = header.autopilot_throttles_up;
@@ -186,6 +187,7 @@ mod tests {
             remade_sheets: Vec::new(),
             relief_recipe: None,
             relief_features: None,
+            follow_relief: false,
             roof_tiers,
             addons: None,
         };

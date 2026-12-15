@@ -162,6 +162,13 @@ fn refit_kits_purchase_assign_commit_and_reload_through_the_shell() {
     );
     shell.select_tab(Tab::MechLab);
     let purchased = shell.career.as_ref().unwrap().clone();
+    // Before distributing the kit, the two sides have space. Undo must
+    // leave the owned design and the kit untouched.
+    shell.lab_engine_type(true);
+    assert!(shell.mechlab_view(&source).alternate_engine);
+    shell.discard_mechlab();
+    assert_eq!(shell.career.as_ref().unwrap(), &purchased);
+    shell.select_tab(Tab::MechLab);
     let kit = purchased
         .inventory
         .iter()
@@ -231,8 +238,16 @@ fn refit_kits_purchase_assign_commit_and_reload_through_the_shell() {
     shell.load_selected();
     assert_eq!(shell.career.as_ref().unwrap().hangar[0].config, committed);
     shell.select_tab(Tab::MechLab);
+    // The first-fit distribution filled a side torso. Never evict the
+    // kit to make the engine fit, even after saving and reopening the lab.
+    let reason = shell.mechlab_view(&source).engine_refusal.unwrap();
+    assert!(
+        reason.contains("Left") && reason.contains("right"),
+        "{reason}"
+    );
     shell.lab_engine_type(true);
-    assert!(shell.mechlab_view(&source).alternate_engine);
+    assert_eq!(shell.notice.as_ref(), Some(&reason));
+    assert!(!shell.mechlab_view(&source).alternate_engine);
     shell.discard_mechlab();
     assert_eq!(shell.career.as_ref().unwrap().hangar[0].config, committed);
     to_briefing(&mut shell, &source);

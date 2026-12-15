@@ -928,7 +928,18 @@ fn controls_devices(ui: &mut Ui, frame: &Frame, page: &mut crate::controls_page:
         ui.spacing_mut().item_spacing.y = 0.0;
         controls_device_list(ui, page);
     });
-    scroll_region(ui, right, "touch-controls-bindings", |ui| {
+    // Each mode keeps its own offset, including a prompt opened from a distant row.
+    let pane = if page.flight.picking {
+        "touch-actions"
+    } else if page.flight.capture.is_some()
+        || page.flight.learning.is_some()
+        || page.flight.conflict.is_some()
+    {
+        "touch-capture"
+    } else {
+        "touch-controls-bindings"
+    };
+    scroll_region(ui, right, pane, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         controls_bindings(ui, page);
     });
@@ -1395,7 +1406,43 @@ fn controls_axis_bar(painter: &egui::Painter, rect: egui::Rect, value: f32) {
 /// grouped by the kind of control, and the add row with BIND: MOVE THE
 /// CONTROL.
 fn controls_bindings(ui: &mut Ui, page: &mut crate::controls_page::Page) {
-    use crate::controls_page::{Answer, Group, actions};
+    use crate::controls_page::{Answer, Group};
+    if page.flight.picking {
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 56.), egui::Sense::hover());
+        controls_field(
+            ui,
+            rect.shrink2(egui::vec2(12., 4.)),
+            egui::Id::new("touch-action-search"),
+            "Find an action",
+            &mut page.flight.search,
+            "Search",
+        );
+        if controls_flow_button(ui, egui::Id::new("touch-action-back"), "CANCEL", None) {
+            page.flight.picking = false;
+        }
+        let matches = page.action_matches();
+        if matches.is_empty() {
+            controls_note(
+                ui,
+                "No matching actions.",
+                kit::size::BODY,
+                Face::Body,
+                palette::TEXT_MUTED,
+            );
+        }
+        for action in matches {
+            if controls_flow_button(
+                ui,
+                egui::Id::new(("touch-action", action.name())),
+                action.label(),
+                None,
+            ) {
+                page.choose_action(action);
+            }
+        }
+        return;
+    }
     let status = page.status.clone().unwrap_or_default();
     if page.flight.capture.is_some() {
         controls_note(ui, &status, kit::size::BODY, Face::Body, palette::AMBER);
@@ -1469,6 +1516,27 @@ fn controls_bindings(ui: &mut Ui, page: &mut crate::controls_page::Page) {
         );
         return;
     };
+    if page.flight.capture.is_some()
+        || page.flight.learning.is_some()
+        || page.flight.conflict.is_some()
+    {
+        return;
+    }
+    if controls_flow_button(ui, egui::Id::new("touch-choose"), "CHOOSE ACTION", None) {
+        page.flight.picking = true;
+    }
+    if let Some(action) = page.flight.adding {
+        controls_note(
+            ui,
+            action.label(),
+            kit::size::BODY,
+            Face::Body,
+            palette::AMBER,
+        );
+        if controls_flow_button(ui, egui::Id::new("touch-controls-bind"), "BIND INPUT", None) {
+            page.bind_by_moving(action);
+        }
+    }
     let indices = page.bindings_of(&identity);
     if let Some(row) = page.flight.row
         && row < page.controls.bindings.len()
@@ -1478,7 +1546,7 @@ fn controls_bindings(ui: &mut Ui, page: &mut crate::controls_page::Page) {
     if indices.is_empty() {
         controls_note(
             ui,
-            "Nothing bound. APPLY a profile, or pick an action below and move the control you want for it.",
+            "Nothing bound. APPLY a profile, or choose an action and select BIND INPUT.",
             kit::size::BODY,
             Face::Body,
             palette::TEXT_MUTED,
@@ -1533,23 +1601,6 @@ fn controls_bindings(ui: &mut Ui, page: &mut crate::controls_page::Page) {
         for index in rows {
             controls_binding_row(ui, page, index);
         }
-    }
-    let all = actions();
-    page.flight.adding %= all.len();
-    page.flight.adding = controls_chooser(
-        ui,
-        "Add",
-        all[page.flight.adding].label(),
-        page.flight.adding,
-        all.len(),
-    );
-    if controls_flow_button(
-        ui,
-        egui::Id::new("touch-controls-bind"),
-        "BIND: MOVE THE CONTROL",
-        None,
-    ) {
-        page.bind_by_moving(all[page.flight.adding]);
     }
     controls_note(
         ui,

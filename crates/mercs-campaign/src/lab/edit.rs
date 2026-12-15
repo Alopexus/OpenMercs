@@ -69,6 +69,11 @@ pub enum EditRefusal {
     NoSuchItem,
     FixedCritical,
     NoSpace,
+    EngineSpace {
+        required: usize,
+        left: usize,
+        right: usize,
+    },
     DamagedStock,
     Capacity,
     WeaponLimit,
@@ -85,11 +90,28 @@ pub enum EditRefusal {
 
 impl EditRefusal {
     #[must_use]
+    pub fn detail(self) -> String {
+        if let Self::EngineSpace {
+            required,
+            left,
+            right,
+        } = self
+        {
+            format!(
+                "Cannot fit XL. Need {required} free slots per torso. Left {left} free, right {right} free."
+            )
+        } else {
+            self.message().to_owned()
+        }
+    }
+
+    #[must_use]
     pub fn message(self) -> &'static str {
         match self {
             Self::NoSuchSection => "No such section.",
             Self::NoSuchItem => "No such item.",
             Self::FixedCritical => "This structural critical cannot be removed.",
+            Self::EngineSpace { .. } => "Cannot fit XL engine. Free slots in both side torsos.",
             Self::NoSpace => "Insufficient critical slots for this item.",
             Self::DamagedStock => "Repair this item before fitting it.",
             Self::Capacity => "Removing this item would exceed dropship capacity.",
@@ -121,9 +143,6 @@ pub struct WorkingCopy {
     /// Session-global in the original, retained across Mechs by the shell.
     pub trim_cursor: usize,
     pub distribution: Option<DistributedRefit>,
-    /// ADR 0025: comparison lever for the original engine writer's overwrite
-    /// after a refused inventory return. Default refits roll back on refusal.
-    pub classic_engine_overwrite: bool,
 }
 
 impl WorkingCopy {
@@ -145,7 +164,6 @@ impl WorkingCopy {
                 .sum(),
             trim_cursor: 0,
             distribution: None,
-            classic_engine_overwrite: false,
         }
     }
 

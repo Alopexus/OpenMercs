@@ -750,6 +750,8 @@ struct Keys {
     /// `0x1003A9C5` — a control this project does not carry — so this toggles
     /// instead, which is the honest approximation and is labelled as one.
     reverse: bool,
+    /// S was driving backwards and the throttle ramp has not settled yet.
+    braking_from_reverse: bool,
 }
 
 /// **The discrete flight commands the keyboard and the pad share**, so one
@@ -980,6 +982,15 @@ impl Keys {
         } else {
             (self.forward, self.back)
         }
+    }
+
+    /// Apply after merging every device, before recording the frame. Releasing
+    /// S clears the requested level immediately, but the unsigned drive ramp
+    /// still has thrust. Keep its sign until neutral or a new drive demand.
+    fn coast_from_reverse(&mut self, actions: &mut ActionState, commanded_speed: f32) {
+        self.braking_from_reverse = self.stopping()
+            || (self.braking_from_reverse && actions.throttle == 0.0 && commanded_speed < 0.0);
+        actions.reverse |= self.braking_from_reverse;
     }
 
     /// Whether `S` is stopping the Mech, as the throttle reads it.
@@ -17715,6 +17726,10 @@ impl App {
         merge_pad(&mut actions, &touch_frame, self.keys.stopping());
         actions.reverse |= touch_reverse;
         merge_devices(&mut actions, &device_frame);
+        self.keys.coast_from_reverse(
+            &mut actions,
+            self.client.runtime.pilots[0].mech.commanded_speed(),
+        );
         // The held fire groups of every device take turns ([`next_group`]).
         // The keys' and buttons' groups do not fire while the radial is open.
         let mut held: [bool; 5] = std::array::from_fn(|group| {
@@ -21369,6 +21384,7 @@ fn replay_mission(
     sheet_collision::pin(None);
     let mut built = built?;
     let client = &mut built.client;
+    client.runtime.follow_relief = header.follow_relief;
     client.runtime.speech = header.speech;
     client.runtime.path_fly_on = header.path_fly_on;
     client.runtime.autopilot_throttles_up = header.autopilot_throttles_up;
@@ -21462,6 +21478,7 @@ fn flight_recording(
         remade_sheets: Vec::new(),
         relief_recipe: None,
         relief_features: None,
+        follow_relief: runtime.follow_relief,
         roof_tiers: None,
     };
     println!("flight: recording to {}", path.display());
@@ -25533,6 +25550,98 @@ mod tests {
         assert_eq!(aim.throttle, 0.0, "S clears the level");
         let let_go = Keys::default().actions(aim, 90.0, 90.0);
         assert_eq!((let_go.throttle, let_go.reverse), (0.0, false));
+    }
+
+    #[test]
+    fn reverse_release_coasts_without_a_forward_pulse() {
+        use mercs_sim::movement::Vector3;
+        let controller = mercs_app::controller::PlayerController::new(90.);
+        for fps in [30, 60, 120] {
+            for grade in [0., 0.08, -0.08] {
+                for preset in [0., 0.7] {
+                    let mut rt = crate::net_puppet::tests::copy();
+                    let mech = &mut rt.pilots[0].mech;
+                    mech.spec.actor_class = 1;
+                    mech.slope_pull = mercs_sim::slope_pull::SlopePull::Pulled;
+                    let mut keys = Keys::default();
+                    let mut aim = Aim {
+                        throttle: preset,
+                        ..Default::default()
+                    };
+                    let mut frame = ActionState::default();
+                    let mut released_at = 0.;
+                    for tick in 0..181 * 19 {
+                        if tick == 181 * 15 {
+                            released_at = mech.position.z;
+                            assert!(mech.motion_z.velocity < 0.);
+                        }
+                        if tick == 0 || tick * fps / 181 != (tick - 1) * fps / 181 {
+                            keys.back = (181 * 11..181 * 15).contains(&tick);
+                            aim.advance(keys, (0., 0.), 1. / fps as f32, 90., 90.);
+                            frame = keys.actions(aim, 90., 90.);
+                            merge_pad(
+                                &mut frame,
+                                &pad_bindings::PadFrame {
+                                    connected: true,
+                                    throttle_level: Some(0.),
+                                    ..Default::default()
+                                },
+                                keys.stopping(),
+                            );
+                            keys.coast_from_reverse(&mut frame, mech.commanded_speed());
+                            if tick >= 181 * 15 {
+                                assert_eq!((aim.throttle, frame.throttle), (0., 0.));
+                            }
+                        }
+                        let input = controller.intent(&frame);
+                        mech.step_over_sloped_support(
+                            &input,
+                            1,
+                            |at| grade * at.z,
+                            |_| {
+                                Some(Vector3 {
+                                    x: 0.,
+                                    y: 1.,
+                                    z: -grade,
+                                })
+                            },
+                        );
+                        if tick >= 181 * 15 {
+                            assert!(mech.commanded_speed() <= 0.);
+                            assert!(mech.motion_z.velocity <= 0.);
+                            assert!(mech.position.z <= released_at);
+                        }
+                    }
+                    println!(
+                        "fps={fps} grade={grade} preset={preset} coast={} final speed={}",
+                        mech.position.z - released_at,
+                        mech.motion_z.velocity
+                    );
+                    assert!(!frame.reverse);
+                    assert!(mech.motion_z.velocity.abs() < 0.01);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn forward_input_overrides_coasting_without_changing_the_toggle() {
+        for level in [0.35, 1.] {
+            let mut keys = Keys {
+                braking_from_reverse: true,
+                ..Default::default()
+            };
+            let mut actions = ActionState {
+                throttle: level,
+                ..Default::default()
+            };
+            keys.coast_from_reverse(&mut actions, -1.);
+            assert!(!actions.reverse && !keys.braking_from_reverse);
+            keys.reverse = true;
+            let mut toggled = keys.actions(Aim::default(), 90., 90.);
+            keys.coast_from_reverse(&mut toggled, 0.);
+            assert!(toggled.reverse && keys.reverse);
+        }
     }
 
     /// **The two sounds of checklist 8's items 4 and 5, as decisions** (the

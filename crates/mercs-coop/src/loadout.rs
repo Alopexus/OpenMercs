@@ -88,8 +88,7 @@ impl Draft {
         if self.changes.len() >= MAX_EDITS {
             return Err("Design edit limit reached.".into());
         }
-        edit.apply(&mut self.working)
-            .map_err(|e| e.message().to_string())?;
+        edit.apply(&mut self.working).map_err(|e| e.detail())?;
         self.changes.push(edit);
         Ok(())
     }
@@ -280,6 +279,40 @@ mod tests {
         assert!(matches("WOLF tbr", "Timber Wolf", "TBR00STD", ""));
         assert!(matches("blue", "Timber Wolf", "TBR00STD", "Blue Bay"));
         assert!(!matches("blue", "Timber Wolf", "TBR00STD", ""));
+    }
+
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn custom_xl_reopens_with_equipment_and_groups_intact() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        for variant in ["cmd00std", "tbr00std"] {
+            let mut draft = Draft::new(&archive, variant).unwrap();
+            if lab::has_alternate_engine(&draft.preview().mech.config) {
+                draft
+                    .edit(LabEdit::AlternateEngine { alternate: false })
+                    .unwrap();
+            }
+            let code = draft.preview().mech.config.weapons[0].equipment_code;
+            draft.assign(code, 5).unwrap();
+            draft.modes[4] = true;
+            let standard = draft.preview().mech.config.clone();
+            draft
+                .edit(LabEdit::AlternateEngine { alternate: true })
+                .unwrap();
+            let path =
+                std::env::temp_dir().join(format!("xl-{variant}-{}.omd", std::process::id()));
+            draft.save(&path, "XL", true).unwrap();
+            let (_, mut restored) = Draft::load(&archive, &path).unwrap();
+            fs::remove_file(path).unwrap();
+            assert_eq!(restored.preview(), draft.preview());
+            assert_eq!(restored.modes, draft.modes);
+            restored
+                .edit(LabEdit::AlternateEngine { alternate: false })
+                .unwrap();
+            assert_eq!(restored.preview().mech.config, standard);
+        }
     }
 
     #[test]

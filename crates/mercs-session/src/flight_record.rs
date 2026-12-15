@@ -269,6 +269,9 @@ pub struct Header {
     /// none takes the defaults (`crate::relief_recipe::features_of_recording`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relief_features: Option<String>,
+    /// Grounded low vehicles follow walkable relief. Missing in older recordings.
+    #[serde(default)]
+    pub follow_relief: bool,
     /// **The layout the city roofs' tiers were raised by** (ADR 0108,
     /// `mercs_terrain::roofs::TIER_VERSION`): none for a flight with no
     /// tiers, and for one made by their first build, which a replay raises
@@ -663,6 +666,7 @@ mod tests {
             remade_sheets: Vec::new(),
             relief_recipe: None,
             relief_features: None,
+            follow_relief: false,
             roof_tiers: None,
             addons: None,
         };
