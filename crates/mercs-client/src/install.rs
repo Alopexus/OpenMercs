@@ -110,7 +110,7 @@ impl Item {
 
 /// The loose files and folders the game reads beside the archive: each
 /// one's name, what it holds, and what is lost without it.
-const BESIDE: [(&str, &str, &str); 5] = [
+const BESIDE: [(&str, &str, &str); 6] = [
     (
         "SKYGND.PAR",
         "the skies' and the grounds' colours",
@@ -123,6 +123,11 @@ const BESIDE: [(&str, &str, &str); 5] = [
     ),
     ("DATABASE.MW2", "the menus' sounds", "the menus are silent"),
     ("SMK", "the videos", "no briefing or story video plays"),
+    (
+        "KEATING",
+        "training audio",
+        "Sgt. Unther's training voice lines will be unavailable",
+    ),
     (
         "Missions",
         "the MercNet maps",
@@ -140,6 +145,75 @@ pub struct Report {
 }
 
 impl Report {
+    /// Import is stricter than discovery. Preserve separately recognised
+    /// preview editions and never register an unknown build as Titanium.
+    pub fn verify_import(mut self) -> Self {
+        use crate::machine::titanium;
+        let folder = self.archive.parent().unwrap_or(Path::new("."));
+        let state = &self.items[0].state;
+        if matches!(state, State::Preview(_) | State::Missing) {
+            return self;
+        }
+        if matches!(state, State::Untested) {
+            let reason = std::fs::read(&self.archive)
+                .ok()
+                .and_then(|data| titanium::mismatch(ARCHIVE, &data))
+                .unwrap_or_else(|| "Unknown archive.".to_owned());
+            self.items[0].state = State::Unreadable(format!("{reason} {}", titanium::HELP));
+        }
+        let missions = entry(folder, "Missions");
+        let mut missing = Vec::new();
+        for &(name, len, _, _) in titanium::FILES {
+            if name == ARCHIVE {
+                continue;
+            }
+            let mission = name.strip_prefix("Missions/");
+            let file = match mission {
+                Some(map) => missions.as_ref().and_then(|dir| entry(dir, map)),
+                None => entry(folder, name),
+            };
+            let problem = match file {
+                None if mission.is_some() => {
+                    missing.push(name);
+                    continue;
+                }
+                None => Some("Required file missing.".to_string()),
+                Some(path) => match std::fs::metadata(&path) {
+                    Ok(m) if m.len() > len + 1024 * 1024 => {
+                        Some(format!("Expected {len} bytes, got {}.", m.len()))
+                    }
+                    _ => match std::fs::read(path) {
+                        Ok(data) => titanium::mismatch(name, &data),
+                        Err(e) => Some(format!("Cannot read file. {e}")),
+                    },
+                },
+            };
+            if let Some(reason) = problem {
+                let item = Item {
+                    name,
+                    what: "Titanium verification",
+                    without: "",
+                    state: State::Unreadable(format!("{reason} {}", titanium::HELP)),
+                };
+                if let Some(old) = self.items.iter_mut().find(|i| i.name == name) {
+                    *old = item
+                } else {
+                    self.items.push(item)
+                }
+            }
+        }
+        if !missing.is_empty()
+            && let Some(item) = self
+                .items
+                .iter_mut()
+                .find(|i| i.name == "Missions" && i.found())
+        {
+            item.state =
+                State::Unreadable(format!("Missing optional maps: {}", missing.join(", ")));
+        }
+        self
+    }
+
     /// **Whether the game can start from it**: the archive is there and
     /// reads as one. A missing loose file costs what its line says and
     /// stops nothing.
@@ -206,10 +280,14 @@ fn archive_state(archive: &Path) -> State {
             "found, but it is not a MechWarrior 2 archive: {error}"
         ));
     }
-    fingerprint(
+    let state = fingerprint(
         bytes.len() as u64,
         &hex(&mercs_texgen::key::sha256(&[&bytes])),
-    )
+    );
+    if state == State::Tested && crate::machine::crc32::crc32(&bytes) != 0xE975_F27A {
+        return State::Unreadable("MW2.PRJ failed Titanium CRC-32 verification.".into());
+    }
+    state
 }
 
 use mercs_campaign::random_contract::{FX, ORIGINAL};
@@ -247,15 +325,38 @@ pub fn check(archive: &Path) -> Report {
     }];
     let folder = archive.parent().unwrap_or(Path::new("."));
     for (name, what, without) in BESIDE {
+        let found = entry(folder, name);
+        let extension = match name {
+            "SMK" => Some("smk"),
+            "KEATING" => Some("sfl"),
+            _ => None,
+        };
+        let state = match (found, extension) {
+            (None, _) => State::Missing,
+            (Some(dir), Some(ext))
+                if !std::fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|entry| {
+                        entry
+                            .path()
+                            .extension()
+                            .is_some_and(|s| s.eq_ignore_ascii_case(ext))
+                            && std::fs::File::open(entry.path())
+                                .and_then(|f| f.metadata())
+                                .is_ok_and(|m| m.is_file() && m.len() > 0)
+                    }) =>
+            {
+                State::Unreadable(format!("No readable .{ext} files. {without}."))
+            }
+            _ => State::Found,
+        };
         items.push(Item {
             name,
             what,
             without,
-            state: if entry(folder, name).is_some() {
-                State::Found
-            } else {
-                State::Missing
-            },
+            state,
         });
     }
     Report {
@@ -540,6 +641,25 @@ mod tests {
     /// archive is not usable; a file that is no archive says so; the loose
     /// files are found whatever their case and stop nothing when missing.
     #[test]
+    fn bad_titanium_files_are_reported_together_without_touching_the_copy() {
+        let dir = scratch("bad-titanium");
+        let archive = dir.join(ARCHIVE);
+        std::fs::write(&archive, b"fixture").unwrap();
+        std::fs::write(dir.join("mw2shell.dll"), b"changed").unwrap();
+        std::fs::write(dir.join("database.mw2"), b"changed").unwrap();
+        let mut report = check(&archive);
+        report.items[0].state = State::Tested;
+        let checked = report.verify_import();
+        assert!(!checked.usable());
+        for name in ["DATABASE.MW2", "MW2SHELL.DLL", "SKYGND.PAR"] {
+            let bad = checked.items.iter().find(|i| i.name == name).unwrap();
+            assert!(bad.needed() && !bad.found() && bad.words().contains("Quadrilogy"));
+        }
+        assert_eq!(std::fs::read(dir.join("mw2shell.dll")).unwrap(), b"changed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_check_says_what_is_there_and_what_is_lost() {
         let dir = scratch("check");
         let archive = dir.join(ARCHIVE);
@@ -571,7 +691,18 @@ mod tests {
                 .map(|i| i.state.clone())
         };
         assert_eq!(state("SKYGND.PAR"), Some(State::Found));
-        assert_eq!(state("SMK"), Some(State::Found));
+        assert!(matches!(state("SMK"), Some(State::Unreadable(_))));
+        assert_eq!(state("KEATING"), Some(State::Missing));
+        std::fs::write(dir.join("smk/intro.SmK"), b"movie").unwrap();
+        std::fs::create_dir(dir.join("keating")).unwrap();
+        std::fs::write(dir.join("keating/training.SfL"), b"speech").unwrap();
+        assert!(
+            check(&archive)
+                .items
+                .iter()
+                .filter(|i| matches!(i.name, "SMK" | "KEATING"))
+                .all(Item::found)
+        );
         assert_eq!(state("MW2SHELL.DLL"), Some(State::Missing));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -678,6 +809,8 @@ mod tests {
         let bytes = archive_bytes().expect("MERCS_PRJ");
         let real = PathBuf::from(std::env::var_os(LEVER).unwrap());
         let report = check(&real);
+        let verified = report.clone().verify_import();
+        assert!(verified.usable(), "{:?}", verified.lines());
         assert_eq!(report.items[0].state, State::Tested, "{:?}", report.lines());
         assert!(report.usable());
         assert!(report.items.iter().all(Item::found), "{:?}", report.lines());
@@ -689,6 +822,7 @@ mod tests {
         changed[last] ^= 1;
         std::fs::write(dir.join(ARCHIVE), &changed).unwrap();
         let other = check(&dir.join(ARCHIVE));
+        assert!(!other.clone().verify_import().usable());
         assert_eq!(other.items[0].state, State::Untested);
         assert!(
             other.usable(),

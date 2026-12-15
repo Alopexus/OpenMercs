@@ -20,6 +20,7 @@ pub(super) fn view_strip(ui: &mut Ui, page: &mut Page) {
         for (view, text) in [
             (View::Controller, "CONTROLLER"),
             (View::FlightDevices, "FLIGHT DEVICES"),
+            (View::KeyboardMouse, "KEYBOARD & MOUSE"),
         ] {
             let on = page.flight.view == view;
             let text = RichText::new(text).size(18.0).color(colour(if on {
@@ -40,6 +41,7 @@ pub(super) fn view_strip(ui: &mut Ui, page: &mut Page) {
 /// and the touch page's): what waited on the half left behind is given up.
 pub(super) fn show_view(page: &mut Page, view: View) {
     page.flight.view = view;
+    page.keyboard_mouse.cancel();
     page.status = None;
     page.capturing = None;
     page.flight.capture = None;

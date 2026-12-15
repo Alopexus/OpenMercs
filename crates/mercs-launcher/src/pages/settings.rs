@@ -479,11 +479,7 @@ impl Pages {
     }
 
     pub(super) fn controls(&mut self, ui: &mut Ui) {
-        reading(
-            ui,
-            "Keyboard and mouse, gamepads, flight sticks, throttles and pedals, and VR controllers",
-        );
-        section(ui, "GAMEPAD");
+        section(ui, "GAMEPAD AND FLIGHT DEVICES");
         ui.label(format!(
             "{} saved pad bindings. Device detection runs in the game.",
             self.state.bindings.len()
@@ -495,12 +491,6 @@ impl Pages {
             if controls.clicked() {
                 self.play("controls");
             }
-            ui.label(
-                RichText::new("No binding is changed here.")
-                    .monospace()
-                    .size(11.)
-                    .color(MUTED),
-            );
         });
         ui.collapsing("SAVED BINDINGS", |ui| {
             ui.spacing_mut().item_spacing.y = 0.;
@@ -510,5 +500,8 @@ impl Pages {
                 });
             }
         });
+        divider(ui);
+        section(ui, "KEYBOARD AND MOUSE");
+        self.keyboard_mouse.draw(ui);
     }
 }

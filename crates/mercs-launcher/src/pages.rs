@@ -138,7 +138,7 @@ const RAIL: [(Page, &str); 10] = [
     (Page::Display, "DISPLAY"),
     (Page::Sound, "SOUNDTRACK"),
     (Page::Rules, "GAME RULES"),
-    (Page::Controls, "CONTROLLERS"),
+    (Page::Controls, "CONTROLS"),
     (Page::Files, "GAME FILES"),
     (Page::Addons, "ADDONS"),
     (Page::Network, "MULTIPLAYER"),
@@ -338,6 +338,7 @@ pub struct Pages {
     source: String,
     addons: addons::Panel,
     textures: textures::Panel,
+    keyboard_mouse: crate::keyboard_mouse::Editor,
 }
 
 impl Pages {
@@ -398,6 +399,7 @@ impl Pages {
             source: String::new(),
             addons: addons::Panel::default(),
             textures: Default::default(),
+            keyboard_mouse: Default::default(),
         }
     }
 
@@ -443,6 +445,12 @@ impl Pages {
 
     pub fn running(&self) -> bool {
         self.child.is_some()
+    }
+    pub fn capture_binding(&mut self, event: &winit::event::WindowEvent) -> bool {
+        self.page == Page::Controls
+            && !self.busy()
+            && self.lease.is_some()
+            && self.keyboard_mouse.event(event)
     }
     pub fn busy(&self) -> bool {
         self.running()
@@ -527,6 +535,7 @@ impl Pages {
             match child.try_wait() {
                 Ok(Some(code)) => {
                     self.child = None;
+                    self.keyboard_mouse.reload();
                     self.focus = true;
                     self.notice = match code.code() {
                         Some(0) => String::new(),
@@ -952,6 +961,9 @@ impl Pages {
             );
             if response.clicked() {
                 self.page = page;
+                if page == Page::Controls {
+                    self.keyboard_mouse.reload();
+                }
                 self.confirmation = None;
             }
         }
@@ -1332,10 +1344,10 @@ impl Pages {
             ),
             ("DISPLAY", self.display_name(), Page::Display, "DISPLAY ›"),
             (
-                "CONTROLLER",
-                format!("{} saved pad bindings", self.state.bindings.len()),
+                "CONTROLS",
+                "Keyboard, mouse and controllers".to_owned(),
                 Page::Controls,
-                "CONTROLLERS ›",
+                "CONTROLS ›",
             ),
         ];
         ui.spacing_mut().item_spacing = vec2(32., 20.);
@@ -1390,6 +1402,9 @@ impl Pages {
                         .clicked()
                     {
                         self.page = *page;
+                        if self.page == Page::Controls {
+                            self.keyboard_mouse.reload();
+                        }
                     }
                 }
             });
@@ -1484,6 +1499,8 @@ mod tests {
             frame(&mut host, &mut pages, "disc-import");
             pages.setup = None;
             pages.original.clear();
+            pages.page = Page::Controls;
+            frame(&mut host, &mut pages, "keyboard-mouse");
             pages.page = Page::About;
             frame(&mut host, &mut pages, "about");
             pages.license = Some(mercs_shell::about::License::Engine);

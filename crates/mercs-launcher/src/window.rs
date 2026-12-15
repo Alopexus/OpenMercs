@@ -146,7 +146,9 @@ impl ApplicationHandler for WindowApp {
             }
             WindowEvent::DroppedFile(ref path) => self.pages.dropped(path.clone()),
             _ => {
-                self.host.window_event(&event);
+                if !self.pages.capture_binding(&event) {
+                    self.host.window_event(&event);
+                }
             }
         }
         if !matches!(&event, WindowEvent::RedrawRequested)

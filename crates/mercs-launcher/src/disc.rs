@@ -1,5 +1,6 @@
 //! Read just the ISO 9660 game files. No mount, installer or legacy code.
 //! MDF support is deliberately limited to contiguous Mode 1 data sectors.
+use crate::machine::titanium;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -139,20 +140,53 @@ impl<R: Read + Seek> Disc<R> {
         Ok(result)
     }
     fn selection(&mut self, root: Entry) -> io::Result<BTreeMap<String, Entry>> {
-        let root = self.list(root)?;
-        let sub = root
-            .get("MERCS")
+        // Titanium carries both INSTALL/8BIT and INSTALL/16BIT. Search
+        // directory records only and never use a disc path as an output name.
+        let mut pending = vec![(Vec::<String>::new(), root)];
+        let mut folders = BTreeMap::new();
+        let mut visited = std::collections::BTreeSet::new();
+        let mut budget = 8 * 1024 * 1024usize;
+        while let Some((path, dir)) = pending.pop() {
+            if !visited.insert(dir.lba) {
+                continue;
+            }
+            budget = budget.checked_sub(dir.len).ok_or_else(invalid)?;
+            let entries = self.list(dir)?;
+            if path.len() < 4 {
+                for (name, entry) in &entries {
+                    if entry.dir {
+                        if pending.len() + visited.len() >= 256 {
+                            return Err(invalid());
+                        }
+                        let mut child = path.clone();
+                        child.push(name.clone());
+                        pending.push((child, *entry));
+                    }
+                }
+            }
+            folders.insert(path, entries);
+        }
+        let candidates: Vec<_> = folders
+            .iter()
+            .filter(|(_, files)| files.get("MW2.PRJ").is_some_and(|e| !e.dir))
+            .collect();
+        let preferred: Vec<_> = candidates
+            .iter()
             .copied()
-            .map(|d| self.list(d))
-            .transpose()?
-            .unwrap_or_default();
-        let game = match (root.contains_key("MW2.PRJ"), sub.contains_key("MW2.PRJ")) {
-            (true, false) => &root,
-            (false, true) => &sub,
+            .filter(|(path, _)| path.last().is_some_and(|n| n == "16BIT"))
+            .collect();
+        let (path, game) = match (candidates.as_slice(), preferred.as_slice()) {
+            ([one], _) | (_, [one]) => *one,
+            ([], _) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "No MW2.PRJ found in this image. Select the original Titanium disc.",
+                ));
+            }
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    "Expected one loose MW2.PRJ at the disc root or in MERCS.",
+                    "Multiple game folders found. Select the installed Titanium folder to choose a copy.",
                 ));
             }
         };
@@ -165,12 +199,32 @@ impl<R: Read + Seek> Disc<R> {
                 files.insert(name.to_owned(), file);
             }
         }
-        for (dir, ext) in [("SMK", "SMK"), ("MISSIONS", "MWM")] {
-            if let Some(&entry) = game.get(dir).or_else(|| root.get(dir)) {
-                for (name, file) in self.list(entry)? {
-                    if !file.dir && allowed(&name, ext) {
-                        files.insert(format!("{dir}/{name}"), file);
+        for (dir, ext) in [("SMK", "SMK"), ("KEATING", "SFL"), ("MISSIONS", "MWM")] {
+            let mut bases = vec![path.clone()];
+            if dir != "MISSIONS" {
+                let mut parent = path.clone();
+                while parent.pop().is_some() {
+                    bases.push(parent.clone());
+                    let mut data = parent.clone();
+                    data.push("DATA".into());
+                    bases.push(data);
+                }
+            } else if path.last().is_some_and(|p| p == "MERCS") {
+                bases.push(Vec::new());
+            }
+            for mut base in bases {
+                base.push(dir.into());
+                let Some(entries) = folders.get(&base) else {
+                    continue;
+                };
+                let before = files.len();
+                for (name, file) in entries {
+                    if !file.dir && file.len > 0 && allowed(name, ext) {
+                        files.insert(format!("{dir}/{name}"), *file);
                     }
+                }
+                if files.len() > before {
+                    break;
                 }
             }
         }
@@ -221,24 +275,20 @@ fn extract(path: &Path, root: &Path) -> io::Result<PathBuf> {
     // archive, arbitrary filenames, installers, patches or CD audio.
     let mut contents = Vec::new();
     let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut problems = Vec::new();
+    let mut titanium_disc = false;
     for (name, entry) in files {
         let bytes = disc.read(entry)?;
         if name == "MW2.PRJ" {
             let hash =
                 mercs_net::identity::hex(&mercs_net::identity::sha256(&bytes)).to_ascii_uppercase();
-            if !matches!(
+            titanium_disc = !matches!(
                 hash.as_str(),
                 "75D905D0544E0031517A70003EA69D8798D46BB5F68106F25BA0CDAF51500A55"
                     | "6DF836E267FFA5E48B59226754330D4B6134302DDA4983444DE1A41BE9704007"
-                    | "1F4410C0B80F5AB62BFF64F1919B44E9123D8822365C4E77FD0D10A7FA178985"
-            ) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Unrecognised PRJ. Use an installed folder for untested editions.",
-                ));
-            }
+            );
         }
-        if name == "MW2SHELL.DLL" {
+        if name == "MW2SHELL.DLL" && !titanium_disc {
             let hash = mercs_net::identity::hex(&mercs_net::identity::sha256(&bytes));
             if !matches!(
                 hash.as_str(),
@@ -256,6 +306,30 @@ fn extract(path: &Path, root: &Path) -> io::Result<PathBuf> {
         digest.update(&(bytes.len() as u64).to_le_bytes());
         digest.update(&bytes);
         contents.push((name, bytes));
+    }
+    if titanium_disc {
+        for &(name, _, _, _) in titanium::FILES {
+            match contents
+                .iter()
+                .find(|(file, _)| file.eq_ignore_ascii_case(name))
+            {
+                Some((_, bytes)) => {
+                    if let Some(reason) = titanium::mismatch(name, bytes) {
+                        problems.push(format!("{name} - {reason}"));
+                    }
+                }
+                None if !name.starts_with("Missions/") => {
+                    problems.push(format!("{name} is missing."))
+                }
+                None => {}
+            }
+        }
+        if !problems.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}\n{}", problems.join("\n"), titanium::HELP),
+            ));
+        }
     }
     let dest = root.join(mercs_net::identity::hex(digest.finish().as_ref()));
     if dest.exists() {
@@ -278,12 +352,24 @@ fn extract(path: &Path, root: &Path) -> io::Result<PathBuf> {
         .as_nanos();
     let temp = root.join(format!("pending-{}-{nonce}", std::process::id()));
     fs::create_dir(&temp)?;
-    for (name, data) in &contents {
-        let file = temp.join(name);
-        fs::create_dir_all(file.parent().unwrap())?;
-        File::create_new(&file)?.write_all(data)?;
+    let stage = || -> io::Result<()> {
+        for (name, data) in &contents {
+            let file = temp.join(name);
+            fs::create_dir_all(file.parent().unwrap())?;
+            File::create_new(&file)?.write_all(data)?;
+            if fs::read(&file)? != *data {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{name} failed verification after copying."),
+                ));
+            }
+        }
+        fs::rename(&temp, &dest)
+    };
+    if let Err(error) = stage() {
+        let _ = fs::remove_dir_all(&temp);
+        return Err(error);
     }
-    fs::rename(&temp, &dest)?;
     Ok(dest)
 }
 
@@ -300,6 +386,73 @@ mod tests {
         b[32] = name.len() as u8;
         b[33..33 + name.len()].copy_from_slice(name);
     }
+    #[test]
+    fn nested_image_prefers_titanium_and_finds_shared_media() {
+        let mut image = vec![0u8; 32 * BLOCK];
+        let mut folder = |lba: usize, entries: &[(u32, bool, &[u8])]| {
+            let mut offset = BLOCK * lba;
+            for &(child, dir, name) in entries {
+                record_at(&mut image[offset..], child, 2048, dir, name);
+                offset += 33 + name.len();
+            }
+        };
+        folder(17, &[(18, true, b"install"), (19, true, b"SMK")]);
+        folder(
+            18,
+            &[
+                (20, true, b"16bit"),
+                (21, true, b"8BIT"),
+                (22, true, b"DATA"),
+            ],
+        );
+        folder(19, &[(24, false, b"INTRO.SMK;1")]);
+        folder(20, &[(25, false, b"MW2.PRJ;1")]);
+        folder(21, &[(26, false, b"MW2.PRJ;1")]);
+        folder(22, &[(23, true, b"KEATING")]);
+        folder(
+            23,
+            &[(27, false, b"TRA1001S.SFL;1"), (28, false, b"SETUP.EXE;1")],
+        );
+        let root = Entry {
+            lba: 17,
+            len: BLOCK,
+            dir: true,
+        };
+        let mut d = Disc {
+            input: io::Cursor::new(image),
+            stride: BLOCK as u64,
+            offset: 0,
+            blocks: 32,
+        };
+        let files = d.selection(root).unwrap();
+        assert_eq!(files["MW2.PRJ"].lba, 25);
+        assert_eq!(files["SMK/INTRO.SMK"].lba, 24);
+        assert_eq!(files["KEATING/TRA1001S.SFL"].lba, 27);
+        assert_eq!(files.len(), 3);
+    }
+
+    #[test]
+    #[ignore = "needs MERCS_TITANIUM_DISC pointing to an original disc image"]
+    fn import_original_titanium_image() {
+        let path = PathBuf::from(std::env::var_os("MERCS_TITANIUM_DISC").unwrap());
+        let root = std::env::temp_dir().join(format!("openmercs-disc-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let installed = extract(&path, &root).unwrap();
+        for &(name, _, _, _) in titanium::FILES {
+            let data = fs::read(installed.join(name.to_uppercase())).unwrap();
+            assert_eq!(titanium::mismatch(name, &data), None, "{name}");
+        }
+        for dir in ["KEATING", "SMK"] {
+            println!(
+                "{dir} files: {}",
+                fs::read_dir(installed.join(dir)).unwrap().count()
+            );
+            assert!(fs::read_dir(installed.join(dir)).unwrap().count() > 0);
+        }
+        assert_eq!(extract(&path, &root).unwrap(), installed);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn cooked_and_raw_images_are_bounded() {
         for stride in [2048, 2352, 2448] {

@@ -29,7 +29,9 @@ pub mod own;
 mod pcm;
 mod sflx;
 
-pub use mixer::{FIRST_HELD_VOICE, FIRST_OWN_VOICE, HELD_VOICES, MIXER_VOICES, Mixer};
+pub use mixer::{
+    FIRST_HELD_VOICE, FIRST_OWN_VOICE, HELD_VOICES, MIXER_VOICES, Mixer, WARNING_VOICE,
+};
 pub use pcm::PcmBlocks;
 
 /// Concurrent voices the recovered mixer runs.

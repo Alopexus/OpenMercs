@@ -1,0 +1,867 @@
+//! Shared desktop controls. Bind physical inputs to the existing flight commands.
+//! Menu navigation and text entry keep their normal operating system bindings.
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::PathBuf, sync::OnceLock};
+use winit::{
+    event::{MouseScrollDelta, WindowEvent},
+    keyboard::{KeyCode, PhysicalKey},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Key(KeyCode, bool, bool),
+    Group(usize),
+}
+
+#[derive(Debug, Clone)]
+struct Action {
+    name: &'static str,
+    category: &'static str,
+    command: Command,
+    defaults: [Option<Binding>; 2],
+    continuous: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Binding {
+    input: String,
+    #[serde(default)]
+    toggle: bool,
+}
+
+fn binding(input: &str) -> Option<Binding> {
+    (!input.is_empty()).then(|| Binding {
+        input: input.to_owned(),
+        toggle: false,
+    })
+}
+
+fn chord(key: &str, shift: bool, alt: bool) -> String {
+    format!(
+        "{}{}{key}",
+        if alt { "Alt+" } else { "" },
+        if shift { "Shift+" } else { "" }
+    )
+}
+
+fn catalogue() -> &'static [Action] {
+    use KeyCode::*;
+    static LIST: OnceLock<Vec<Action>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut rows = Vec::new();
+        let mut add = |category, name, key, modifier: &str, other: &str, continuous| {
+            let shift = modifier == "Shift";
+            let alt = modifier == "Alt";
+            rows.push(Action {
+                name,
+                category,
+                command: Command::Key(key, shift, alt),
+                defaults: [
+                    binding(&chord(&format!("{key:?}"), shift, alt)),
+                    binding(other),
+                ],
+                continuous,
+            });
+        };
+        for (name, key, other) in [
+            ("Forward", KeyW, ""),
+            ("Reverse", KeyS, ""),
+            ("Turn left", KeyA, ""),
+            ("Turn right", KeyD, ""),
+            ("Increase throttle", Equal, "NumpadAdd"),
+            ("Decrease throttle", Minus, "NumpadSubtract"),
+            ("Jump jets", Space, ""),
+            ("Free look", KeyC, ""),
+            ("Pan left", Numpad4, ""),
+            ("Pan right", Numpad6, ""),
+            ("Tilt up", Numpad8, ""),
+            ("Tilt down", Numpad2, ""),
+            ("Camera modifier", Numpad0, ""),
+            ("Glance left / raise", Numpad7, ""),
+            ("Glance right", Numpad9, ""),
+            ("Lower camera", Numpad1, ""),
+        ] {
+            add("Movement and look", name, key, "", other, true);
+        }
+        for (name, key) in [
+            ("Toggle reverse", Backspace),
+            ("Autopilot", KeyH),
+            ("Reactor power", KeyP),
+            ("Shutdown override", KeyO),
+            ("Recentre torso", Home),
+            ("Recentre head", Insert),
+            ("Recentre VR headset", Numpad5),
+            ("Zoom", KeyZ),
+            ("Switch view", KeyV),
+            ("Cockpit structure", KeyU),
+            ("Cockpit mode", End),
+            ("Light amplification", KeyL),
+            ("Image enhancement", KeyY),
+            ("Show HUD", PageUp),
+            ("Shot marks", KeyM),
+        ] {
+            add("Systems and view", name, key, "", "", false);
+        }
+        add("Systems and view", "Reset zoom", KeyZ, "Shift", "", false);
+        add("Systems and view", "Free camera", KeyV, "Shift", "", false);
+        add(
+            "Weapon controls",
+            "Fire selected weapon",
+            ControlLeft,
+            "",
+            "ControlRight",
+            true,
+        );
+        add(
+            "Weapon controls",
+            "Fire selected group",
+            Semicolon,
+            "",
+            "",
+            true,
+        );
+        add(
+            "Weapon controls",
+            "Fire and cycle groups",
+            Semicolon,
+            "Shift",
+            "",
+            true,
+        );
+        for (name, key) in [
+            ("Next weapon", Tab),
+            ("Next weapon group", Quote),
+            ("Toggle group fire", Backslash),
+            ("Alpha strike", KeyG),
+            ("Jettison ammunition", KeyK),
+            ("Clear selection", Digit0),
+            ("Select weapon 1", Digit1),
+            ("Select weapon 2", Digit2),
+            ("Select weapon 3", Digit3),
+            ("Select weapon 4", Digit4),
+            ("Select weapon 5", Digit5),
+            ("Select weapon 6", Digit6),
+            ("Select weapon 7", Digit7),
+            ("Select weapon 8", Digit8),
+            ("Select weapon 9", Digit9),
+        ] {
+            add("Weapon controls", name, key, "", "", false);
+        }
+        for (name, key) in [
+            ("Assign group 1", Digit1),
+            ("Assign group 2", Digit2),
+            ("Assign group 3", Digit3),
+            ("Assign group 4", Digit4),
+            ("Assign group 5", Digit5),
+            ("Toggle AMS", KeyG),
+        ] {
+            add("Weapon controls", name, key, "Shift", "", false);
+        }
+        for (name, key) in [
+            ("Target under reticle", KeyQ),
+            ("Next target", KeyT),
+            ("Previous target", KeyR),
+            ("Nearest enemy", KeyE),
+            ("Nearest friendly", KeyF),
+            ("Inspect", KeyI),
+            ("Next nav point", KeyN),
+            ("Radar zoom in", KeyX),
+            ("Radar mode", F2),
+            ("Radar map", F3),
+            ("Objectives", F12),
+            ("Cycle display", F1),
+            ("Target display", F4),
+            ("Damage display", F5),
+            ("HTAL bars", F6),
+            ("Rear view", F7),
+            ("Down view", F8),
+            ("Left display", F9),
+            ("Centre display", F10),
+            ("Right display", F11),
+        ] {
+            add("Navigation and displays", name, key, "", "", false);
+        }
+        for (name, key) in [
+            ("Clear target", KeyT),
+            ("Previous nav point", KeyN),
+            ("Radar zoom out", KeyX),
+            ("Reset displays", F12),
+            ("Ordnance view", F10),
+            ("Cycle target display", F1),
+            ("Cycle display 2", F2),
+            ("Cycle display 3", F3),
+            ("Cycle display 4", F4),
+            ("Cycle display 5", F5),
+            ("Cycle display 6", F6),
+        ] {
+            add("Navigation and displays", name, key, "Shift", "", false);
+        }
+        add("Commands", "Command menu", KeyB, "", "", false);
+        for (name, key) in [
+            ("Eject", KeyE),
+            ("All lancemates", Digit1),
+            ("Lancemate 2", Digit2),
+            ("Lancemate 3", Digit3),
+            ("Engage at will", KeyW),
+            ("Attack my target", KeyA),
+            ("Regroup", KeyJ),
+            ("Defend my target", KeyD),
+            ("Disengage", KeyF),
+            ("Shutdown order", KeyS),
+        ] {
+            add(
+                "Commands",
+                name,
+                key,
+                "Alt",
+                if key == KeyJ { "Alt+KeyR" } else { "" },
+                false,
+            );
+        }
+        for (i, (name, mouse, alternate)) in [
+            ("Fire group 1", "MouseLeft", "BracketLeft"),
+            ("Fire group 2", "MouseRight", "BracketRight"),
+            ("Fire group 3", "MouseMiddle", ""),
+            ("Fire group 4", "MouseForward", ""),
+            ("Fire group 5", "MouseBack", ""),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            rows.push(Action {
+                name,
+                category: "Weapon controls",
+                command: Command::Group(i),
+                defaults: [binding(mouse), binding(alternate)],
+                continuous: true,
+            });
+        }
+        // Keep the default movement bindings near the top.
+        rows.sort_by_key(|row| match row.category {
+            "Movement and look" => 0,
+            "Systems and view" => 1,
+            "Weapon controls" => 2,
+            "Navigation and displays" => 3,
+            _ => 4,
+        });
+        rows
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+struct Profile {
+    version: u8,
+    sensitivity: f64,
+    horizontal: f64,
+    vertical: f64,
+    zoom: f64,
+    invert_y: bool,
+    smoothing: bool,
+    assignments: BTreeMap<String, [Option<Binding>; 2]>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            sensitivity: 1.,
+            horizontal: 1.,
+            vertical: 1.,
+            zoom: 1.,
+            invert_y: false,
+            smoothing: false,
+            assignments: BTreeMap::new(),
+        }
+    }
+}
+
+fn path() -> Result<PathBuf, String> {
+    use crate::machine::paths;
+    paths::env_path("MERCS_CONTROLS")
+        .or_else(|| paths::data_dir().map(|p| p.join("Mercs/controls.json")))
+        .map(|p| p.with_extension("keyboard.json"))
+        .ok_or_else(|| "No settings folder available.".into())
+}
+
+impl Profile {
+    fn load() -> Result<Self, String> {
+        let path = path()?;
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let p: Self =
+            serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if p.version != 1
+            || [p.sensitivity, p.horizontal, p.vertical, p.zoom]
+                .iter()
+                .any(|v| !(0.05..=5.0).contains(v))
+        {
+            return Err("Unsupported keyboard and mouse settings.".into());
+        }
+        Ok(p)
+    }
+
+    fn save(&self) -> Result<(), String> {
+        self.save_to(path()?)
+    }
+    fn save_to(&self, path: PathBuf) -> Result<(), String> {
+        let data = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+        fs::create_dir_all(path.parent().unwrap())
+            .and_then(|()| fs::write(&temp, data))
+            .and_then(|()| fs::rename(&temp, &path))
+            .map_err(|e| format!("Cannot save controls. {e}"))
+    }
+
+    fn slots<'a>(&'a self, row: &'a Action) -> &'a [Option<Binding>; 2] {
+        self.assignments.get(row.name).unwrap_or(&row.defaults)
+    }
+
+    fn slot_mut(&mut self, index: usize, slot: usize) -> &mut Option<Binding> {
+        let row = &catalogue()[index];
+        &mut self
+            .assignments
+            .entry(row.name.into())
+            .or_insert_with(|| row.defaults.clone())[slot]
+    }
+
+    fn find(&self, input: &str) -> Option<(usize, usize)> {
+        catalogue().iter().enumerate().find_map(|(i, row)| {
+            self.slots(row)
+                .iter()
+                .position(|b| b.as_ref().is_some_and(|b| b.input == input))
+                .map(|s| (i, s))
+        })
+    }
+}
+
+fn physical(event: &WindowEvent) -> Option<(String, bool)> {
+    match event {
+        WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+            let PhysicalKey::Code(key) = event.physical_key else {
+                return None;
+            };
+            Some((format!("{key:?}"), event.state.is_pressed()))
+        }
+        WindowEvent::MouseInput { state, button, .. } => {
+            Some((format!("Mouse{button:?}"), state.is_pressed()))
+        }
+        WindowEvent::MouseWheel { delta, .. } => {
+            let y = match delta {
+                MouseScrollDelta::LineDelta(_, y) => f64::from(*y),
+                MouseScrollDelta::PixelDelta(p) => p.y,
+            };
+            (y != 0.).then(|| (if y > 0. { "WheelUp" } else { "WheelDown" }.into(), true))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+pub struct Flight {
+    profile: Profile,
+    held: BTreeMap<String, usize>,
+    toggled: std::collections::BTreeSet<(usize, usize)>,
+    residual: (f64, f64),
+}
+
+impl Flight {
+    pub fn load() -> Self {
+        Self {
+            profile: Profile::load().unwrap_or_else(|e| {
+                eprintln!("Controls: {e}");
+                Profile::default()
+            }),
+            ..Self::default()
+        }
+    }
+    pub fn clear(&mut self) {
+        self.held.clear();
+        self.toggled.clear();
+        self.residual = (0., 0.);
+    }
+    pub fn event(
+        &mut self,
+        event: &WindowEvent,
+        shift: bool,
+        alt: bool,
+    ) -> Option<(Command, bool)> {
+        let (input, down) = physical(event)?;
+        self.change(input, down, shift, alt)
+    }
+    fn active(&self, index: usize) -> bool {
+        self.held.values().any(|&i| i == index) || self.toggled.iter().any(|&(i, _)| i == index)
+    }
+    fn change(
+        &mut self,
+        input: String,
+        down: bool,
+        shift: bool,
+        alt: bool,
+    ) -> Option<(Command, bool)> {
+        if !down {
+            let i = self.held.remove(&input)?;
+            return (!self.active(i)).then_some((catalogue()[i].command, false));
+        }
+        if self.held.contains_key(&input) {
+            return None;
+        }
+        let (i, s) = self
+            .profile
+            .find(&chord(&input, shift, alt))
+            .or_else(|| self.profile.find(&input))?;
+        let row = &catalogue()[i];
+        let before = self.active(i);
+        if row.continuous && self.profile.slots(row)[s].as_ref()?.toggle {
+            if !self.toggled.remove(&(i, s)) {
+                self.toggled.insert((i, s));
+            }
+        } else if !input.starts_with("Wheel") {
+            self.held.insert(input, i);
+        } else if row.continuous {
+            return None;
+        } else {
+            return Some((row.command, true));
+        }
+        let after = self.active(i);
+        (before != after).then_some((row.command, after))
+    }
+
+    pub fn motion(&mut self, delta: (f64, f64), zoomed: bool, seconds: f32) -> (f64, f64) {
+        let p = &self.profile;
+        let gain = p.sensitivity * if zoomed { p.zoom } else { 1. };
+        let x = delta.0 * gain * p.horizontal + self.residual.0;
+        let y = delta.1 * gain * p.vertical * if p.invert_y { -1. } else { 1. } + self.residual.1;
+        let keep = if p.smoothing {
+            (-f64::from(seconds.max(0.0)) / 0.025).exp()
+        } else {
+            0.
+        };
+        self.residual = (x * keep, y * keep);
+        (x - self.residual.0, y - self.residual.1)
+    }
+}
+
+fn label(input: &str) -> String {
+    input
+        .replace("Key", "")
+        .replace("Digit", "")
+        .replace("Mouse", "Mouse ")
+        .replace("Wheel", "Wheel ")
+        .replace("Numpad", "Pad ")
+        .replace("Control", "Ctrl ")
+}
+
+#[derive(Default, Debug)]
+pub struct Editor {
+    profile: Profile,
+    search: String,
+    waiting: Option<(usize, usize)>,
+    pending: Option<(Profile, String)>,
+    shift: bool,
+    alt: bool,
+    message: String,
+    invalid: bool,
+    dirty: bool,
+}
+
+impl Editor {
+    pub fn reload(&mut self) {
+        *self = Self::default();
+        match Profile::load() {
+            Ok(profile) => self.profile = profile,
+            Err(e) => {
+                self.invalid = true;
+                self.message = e;
+            }
+        }
+    }
+    pub fn cancel(&mut self) {
+        self.waiting = None;
+        self.pending = None;
+    }
+    pub fn event(&mut self, event: &WindowEvent) -> bool {
+        if let WindowEvent::ModifiersChanged(m) = event {
+            self.shift = m.state().shift_key();
+            self.alt = m.state().alt_key();
+        }
+        if matches!(event, WindowEvent::Focused(false)) {
+            self.cancel();
+            self.shift = false;
+            self.alt = false;
+        }
+        let Some((i, s)) = self.waiting else {
+            return false;
+        };
+        let Some((input, down)) = physical(event) else {
+            return false;
+        };
+        if !down {
+            return true;
+        }
+        match input.as_str() {
+            "Escape" => {
+                self.waiting = None;
+                self.message.clear();
+            }
+            "ShiftLeft" | "ShiftRight" | "AltLeft" | "AltRight" => {}
+            "Enter" | "NumpadEnter" | "Backquote" | "SuperLeft" | "SuperRight" => {
+                self.message = "Reserved for menus, chat or the system.".into()
+            }
+            _ => {
+                let input = chord(&input, self.shift, self.alt);
+                if input.contains("Wheel") && catalogue()[i].continuous {
+                    self.message = "Select a key or mouse button for this held action.".into();
+                } else {
+                    self.waiting = None;
+                    self.assign(i, s, input);
+                }
+            }
+        }
+        true
+    }
+
+    fn assign(&mut self, i: usize, s: usize, input: String) {
+        let mut next = self.profile.clone();
+        let mut conflict = None;
+        if let Some((other, slot)) = next.find(&input) {
+            if (other, slot) == (i, s) {
+                return;
+            }
+            conflict = Some(format!(
+                "{} is assigned to {}. Move it to {}?",
+                label(&input),
+                catalogue()[other].name,
+                catalogue()[i].name
+            ));
+            *next.slot_mut(other, slot) = None;
+        }
+        *next.slot_mut(i, s) = binding(&input);
+        if let Some(message) = conflict {
+            self.pending = Some((next, message));
+        } else {
+            self.profile = next;
+            self.dirty = true;
+        }
+    }
+
+    fn reset_row(&mut self, i: usize) {
+        let row = &catalogue()[i];
+        let mut next = self.profile.clone();
+        let mut conflicts = Vec::new();
+        for b in row.defaults.iter().flatten() {
+            if let Some((j, s)) = next.find(&b.input)
+                && j != i
+            {
+                conflicts.push(catalogue()[j].name);
+                *next.slot_mut(j, s) = None;
+            }
+        }
+        next.assignments.remove(row.name);
+        if conflicts.is_empty() {
+            self.profile = next;
+            self.dirty = true;
+        } else {
+            self.pending = Some((
+                next,
+                format!(
+                    "Restore {} and remove conflicting bindings from {}?",
+                    row.name,
+                    conflicts.join(", ")
+                ),
+            ));
+        }
+    }
+
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        if self.invalid {
+            ui.colored_label(egui::Color32::LIGHT_RED, &self.message);
+            ui.label("Using defaults. The unreadable profile has been left untouched.");
+            if ui.button("Reload profile").clicked() {
+                self.reload();
+            }
+            return;
+        }
+        if let Some((i, _)) = self.waiting {
+            ui.strong(format!("Binding {}", catalogue()[i].name));
+            ui.label("Press a key or mouse button, or scroll the wheel. Shift and Alt are optional. Esc cancels.");
+            ui.label(&self.message);
+            ui.ctx().request_repaint();
+            return;
+        }
+        if let Some((_, message)) = &self.pending {
+            ui.strong(message);
+            ui.horizontal(|ui| {
+                if ui.button("Confirm").clicked() {
+                    self.profile = self.pending.take().unwrap().0;
+                    self.dirty = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    self.cancel();
+                }
+            });
+            ui.ctx().request_repaint();
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Sensitivity");
+            self.dirty |= ui
+                .add(
+                    egui::Slider::new(&mut self.profile.sensitivity, 0.05..=5.0)
+                        .step_by(0.05)
+                        .fixed_decimals(2),
+                )
+                .changed();
+            if ui.button("Reset mouse").clicked() {
+                self.profile = Profile {
+                    assignments: std::mem::take(&mut self.profile.assignments),
+                    ..Profile::default()
+                };
+                self.dirty = true;
+            }
+            self.dirty |= ui
+                .checkbox(&mut self.profile.invert_y, "Invert Y")
+                .changed();
+            self.dirty |= ui
+                .checkbox(&mut self.profile.smoothing, "Smoothing")
+                .changed();
+        });
+        ui.collapsing("Axis and zoom sensitivity", |ui| {
+            egui::Grid::new("mouse-settings").show(ui, |ui| {
+                for (text, value) in [
+                    ("Horizontal", &mut self.profile.horizontal),
+                    ("Vertical", &mut self.profile.vertical),
+                    ("Zoom multiplier", &mut self.profile.zoom),
+                ] {
+                    ui.label(text);
+                    self.dirty |= ui
+                        .add(
+                            egui::Slider::new(value, 0.05..=5.0)
+                                .step_by(0.05)
+                                .fixed_decimals(2),
+                        )
+                        .changed();
+                    ui.end_row();
+                }
+            });
+        });
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("Find an action or input")
+                    .desired_width(200.),
+            );
+            if ui.button("Reset all").clicked() {
+                ui.ctx().request_repaint();
+                self.pending = Some((
+                    Profile::default(),
+                    "Restore all keyboard and mouse defaults?".into(),
+                ));
+            }
+            if !self.message.is_empty() {
+                ui.label(&self.message);
+            }
+        });
+        ui.label("Select either binding to change it. Use × to clear it. Toggle stays on until you press again.");
+        let query = self.search.trim().to_lowercase();
+        let mut category = "";
+        for (i, row) in catalogue().iter().enumerate() {
+            let slots = self.profile.slots(row).clone();
+            if !query.is_empty()
+                && !row.category.to_lowercase().contains(&query)
+                && !row.name.to_lowercase().contains(&query)
+                && !slots
+                    .iter()
+                    .flatten()
+                    .any(|b| label(&b.input).to_lowercase().contains(&query))
+            {
+                continue;
+            }
+            if category != row.category {
+                category = row.category;
+                ui.separator();
+                ui.strong(category);
+            }
+            ui.push_id(i, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_sized([158., 26.], egui::Label::new(row.name));
+                    for (s, slot) in slots.iter().enumerate() {
+                        let name = slot
+                            .as_ref()
+                            .map_or_else(|| "Bind".into(), |b| label(&b.input));
+                        ui.push_id(s, |ui| {
+                            if ui.add_sized([105., 26.], egui::Button::new(name)).clicked() {
+                                self.message.clear();
+                                ui.ctx().request_repaint();
+                                self.waiting = Some((i, s));
+                            }
+                            if ui
+                                .add_enabled(slot.is_some(), egui::Button::new("×"))
+                                .on_hover_text("Clear this input")
+                                .clicked()
+                            {
+                                *self.profile.slot_mut(i, s) = None;
+                                self.dirty = true;
+                            }
+                            if row.continuous
+                                && let Some(b) = slot
+                            {
+                                let mut toggle = b.toggle;
+                                if ui.checkbox(&mut toggle, "Toggle").changed()
+                                    && let Some(binding) = self.profile.slot_mut(i, s)
+                                {
+                                    binding.toggle = toggle;
+                                    self.dirty = true;
+                                }
+                            }
+                        });
+                    }
+                    let default = row
+                        .defaults
+                        .iter()
+                        .flatten()
+                        .map(|b| label(&b.input))
+                        .collect::<Vec<_>>()
+                        .join(" / ");
+                    if ui
+                        .small_button("Reset")
+                        .on_hover_text(format!("Default · {default}"))
+                        .clicked()
+                    {
+                        self.reset_row(i);
+                    }
+                });
+            });
+        }
+        if self.waiting.is_some() || self.pending.is_some() {
+            ui.ctx().request_repaint();
+        }
+        if self.dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
+            self.dirty = false;
+            self.message = match self.profile.save() {
+                Ok(()) => "Saved".into(),
+                Err(e) => e,
+            };
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_default_has_one_owner_and_releases_with_modifiers_changed() {
+        let mut inputs = std::collections::BTreeSet::new();
+        let mut names = std::collections::BTreeSet::new();
+        for row in catalogue() {
+            assert!(names.insert(row.name));
+            for b in row.defaults.iter().flatten() {
+                assert!(inputs.insert(&b.input), "{}", b.input);
+                let mut f = Flight::default();
+                let input = b.input.split('+').next_back().unwrap();
+                assert_eq!(
+                    f.change(
+                        input.into(),
+                        true,
+                        b.input.starts_with("Shift+"),
+                        b.input.starts_with("Alt+")
+                    ),
+                    Some((row.command, true))
+                );
+                assert_eq!(f.change(input.into(), true, false, false), None);
+                assert_eq!(
+                    f.change(input.into(), false, false, false),
+                    Some((row.command, false))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn alternate_mouse_and_keyboard_hold_and_toggle_independently() {
+        let mut f = Flight::default();
+        let group = Command::Group(0);
+        assert_eq!(
+            f.change("MouseLeft".into(), true, false, false),
+            Some((group, true))
+        );
+        assert_eq!(f.change("BracketLeft".into(), true, false, false), None);
+        assert_eq!(f.change("MouseLeft".into(), false, false, false), None);
+        assert_eq!(
+            f.change("BracketLeft".into(), false, false, false),
+            Some((group, false))
+        );
+        let (i, s) = f.profile.find("KeyC").unwrap();
+        f.profile.slot_mut(i, s).as_mut().unwrap().toggle = true;
+        let look = catalogue()[i].command;
+        assert_eq!(
+            f.change("KeyC".into(), true, false, false),
+            Some((look, true))
+        );
+        assert_eq!(f.change("KeyC".into(), false, false, false), None);
+        assert_eq!(
+            f.change("KeyC".into(), true, false, false),
+            Some((look, false))
+        );
+        f.clear();
+        assert!(!f.active(i));
+    }
+
+    #[test]
+    fn keyboard_profile_conflicts_cancel_and_round_trip() {
+        let mut e = Editor::default();
+        let (i, s) = e.profile.find("KeyT").unwrap();
+        e.assign(i, s, "KeyW".into());
+        assert!(e.pending.is_some());
+        e.cancel();
+        assert_eq!(e.profile, Profile::default());
+        e.assign(i, s, "KeyW".into());
+        e.profile = e.pending.take().unwrap().0;
+        assert_eq!(e.profile.find("KeyW"), Some((i, s)));
+        e.assign(i, 1, "WheelUp".into());
+        e.profile.invert_y = true;
+        e.profile.zoom = 0.5;
+        let file =
+            std::env::temp_dir().join(format!("openmercs-keyboard-{}.json", std::process::id()));
+        e.profile.save_to(file.clone()).unwrap();
+        let mut f = Flight {
+            profile: serde_json::from_slice(&fs::read(&file).unwrap()).unwrap(),
+            ..Default::default()
+        };
+        fs::remove_file(file).unwrap();
+        assert_eq!(f.profile, e.profile);
+        for _ in 0..2 {
+            assert_eq!(
+                f.change("WheelUp".into(), true, false, false),
+                Some((catalogue()[i].command, true))
+            );
+        }
+        assert_eq!(f.motion((12., 4.), true, 0.01), (6., -2.));
+    }
+
+    #[test]
+    fn mouse_gain_does_not_depend_on_the_frame_rate() {
+        for hz in [30, 60, 120] {
+            let mut f = Flight::default();
+            f.profile.sensitivity = 1.5;
+            f.profile.vertical = 2.;
+            let mut total = (0., 0.);
+            for _ in 0..hz {
+                let (x, y) = f.motion(
+                    (120. / f64::from(hz), 60. / f64::from(hz)),
+                    false,
+                    1. / hz as f32,
+                );
+                total.0 += x;
+                total.1 += y;
+            }
+            assert_eq!(total, (180., 180.));
+        }
+    }
+}

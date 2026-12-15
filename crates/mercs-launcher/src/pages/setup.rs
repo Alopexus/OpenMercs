@@ -152,10 +152,19 @@ impl Pages {
                         "MW2SHELL.DLL" => "The random contracts catalogue",
                         "DATABASE.MW2" => "The menu sounds",
                         "SMK" => "The videos",
+                        "KEATING" => "Sgt. Unther's training voice lines",
                         "Missions" => "The MercNet maps",
                         _ => "Game files",
                     },
-                    if *found { GOOD } else { AMBER },
+                    if *found {
+                        GOOD
+                    } else if !self.media.usable
+                        && !matches!(name.as_str(), "SMK" | "KEATING" | "Missions")
+                    {
+                        BAD
+                    } else {
+                        AMBER
+                    },
                 ),
             };
             ui.separator();
@@ -271,7 +280,7 @@ impl Pages {
             } else if !report {
                 ui.label(
                     RichText::new(
-                        "CONTINUE lights once MW2.PRJ is found and reads as the game’s archive.",
+                        "CONTINUE becomes available after the game files pass verification.",
                     )
                     .monospace()
                     .size(11.)
@@ -289,7 +298,7 @@ impl Pages {
             {
                 "CONTINUE remembers this folder. Missing optional files do not prevent play."
             } else {
-                "Check a folder with a readable Mercenaries MW2.PRJ to continue."
+                "Resolve the file errors above and check the selected copy again."
             };
             ui.label(RichText::new(note).monospace().size(12.).color(MUTED));
         } else if self.previous_media.is_none() {

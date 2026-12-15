@@ -53,7 +53,30 @@ use winit::window::{CursorGrabMode, Window, WindowId};
 
 /// How long a finished mission stays on screen before the shell takes
 /// the window back, after the runtime's own two-second ending.
-pub const ENDING_HOLD: Duration = Duration::from_millis(1500);
+pub const ENDING_HOLD: Duration = Duration::from_secs(2);
+
+/// The simulation has already shown the outcome for two seconds. Only a
+/// campaign waits for its last spoken line. Bound the wait if audio stalls.
+pub fn return_due(campaign: bool, elapsed: Duration, quiet: Option<Duration>) -> bool {
+    if !campaign {
+        return elapsed >= Duration::from_secs(1);
+    }
+    elapsed >= Duration::from_secs(15)
+        || (elapsed >= ENDING_HOLD && quiet.is_some_and(|t| t >= Duration::from_millis(500)))
+}
+
+#[test]
+fn shell_return_respects_the_outcome_and_voice_tail() {
+    let ms = Duration::from_millis;
+    assert!(!return_due(false, ms(999), None));
+    assert!(return_due(false, ms(1000), None));
+    assert!(!return_due(true, ms(1999), Some(ms(1999))));
+    assert!(return_due(true, ms(2000), Some(ms(2000))));
+    assert!(!return_due(true, ms(6000), None));
+    assert!(!return_due(true, ms(6499), Some(ms(499))));
+    assert!(return_due(true, ms(6500), Some(ms(500))));
+    assert!(return_due(true, ms(15000), None));
+}
 
 /// A campaign mission in flight, on the client's handler.
 pub struct Flight {
@@ -11746,6 +11769,14 @@ impl ApplicationHandler for ShellApp<'_> {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         crate::input_log::note("shell", &event);
+        if crate::controls_page::with(|page| {
+            page.open
+                && page.flight.view == crate::controls_page::View::KeyboardMouse
+                && page.keyboard_mouse.event(&event)
+        }) {
+            self.repaint_due = true;
+            return;
+        }
         // Android's back is the shell's (`shell_back`).
         #[cfg(target_os = "android")]
         if let Some(key) = crate::android::back_key(&event) {
@@ -13084,6 +13115,10 @@ mod screens {
             egui::ScrollArea::vertical()
                 .id_salt(("controls-page", page.flight.view))
                 .show(ui, |ui| {
+                    if page.flight.view == crate::controls_page::View::KeyboardMouse {
+                        page.keyboard_mouse.draw(ui);
+                        return;
+                    }
                     if page.flight.view == crate::controls_page::View::FlightDevices {
                         devices_page::flight_devices(ui, page);
                         return;

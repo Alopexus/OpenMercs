@@ -2987,6 +2987,11 @@ impl NetPlay {
         self.spectating.is_some()
     }
 
+    /// A spectator can see another pilot's HUD but has no local warning to play.
+    pub(crate) fn local_pilot_flying(&self) -> bool {
+        self.ending == PilotEnding::Flying && self.ended.is_none() && self.disconnected.is_none()
+    }
+
     /// The spectator's swap undone.
     fn unswap_watched(&mut self, runtime: &mut mercs_sim::mission_runtime::MissionRuntime) {
         if let Some(p) = self.spectating.take()

@@ -81,6 +81,7 @@ fn media(given: Option<PathBuf>, remember: bool) -> Result<Reply, String> {
     } else {
         return Ok(Reply::Media(Media::default()));
     };
+    let report = report.verify_import();
     let usable = report.usable();
     if remember && usable {
         install::remember(&report.archive)?;
@@ -233,7 +234,7 @@ fn handle(request: Request) -> Result<Reply, String> {
     match request {
         Request::Textures { archive, prepare } => {
             graphics::activate();
-            if !install::check(&archive).usable() {
+            if !install::check(&archive).verify_import().usable() {
                 return Err("Check original media in Game Files, then retry.".into());
             }
             let bytes = std::fs::read(&archive)

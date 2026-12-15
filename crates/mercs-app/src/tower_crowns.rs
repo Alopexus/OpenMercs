@@ -287,6 +287,70 @@ pub fn apply(world: &mut MissionWorld, archive: &[u8], crowns: Crowns) -> Report
     report
 }
 
+/// Generated cities use single boxes, without the separate wall beneath
+/// a crown that campaign towers have. Some boxes bind a transparent ROOF
+/// strip over the entire wall. TRANCITY carries palette values as UVs.
+/// Keep the correction local to those faces, including their remade channel.
+pub(crate) fn generated_facades(world: &mut MissionWorld) {
+    let mut materials = HashMap::new();
+    for channel in 0x100..=0x1ff {
+        if let Ok(slot) = world.bindings.resolve_registry_id(channel)
+            && let Some(&Some(image)) = world.image_index.get(slot)
+            && let Some(Some(name)) = world.image_names.get(image)
+            && (is_family(name, "WINDOW") || name == "ROOFTOP0")
+        {
+            materials.entry(name.as_str()).or_insert((image, channel));
+        }
+    }
+    for ((resource, key), range) in &world.placement_faces {
+        if !matches!(resource.as_str(), "CITY1" | "CITY2" | "TRANCITY") || range.len() != 5 {
+            continue;
+        }
+        for face in &mut world.faces[range.clone()] {
+            let plain = resource == "TRANCITY" && face.image.is_none() && face.channel == 0x1f0;
+            let name = face
+                .image
+                .and_then(|id| world.image_names[id].as_deref())
+                .unwrap_or("");
+            if !plain && !is_family(name, "ROOF") && name != "ROOFTOP0" {
+                continue;
+            }
+            let points = face.live_positions();
+            let horizontal = points.iter().all(|p| (p.y - points[0].y).abs() < 1.);
+            if horizontal && !plain {
+                continue;
+            }
+            let material = if horizontal {
+                "ROOFTOP0".to_owned()
+            } else if is_family(name, "ROOF") {
+                format!("WINDOW{}", &name[4..])
+            } else {
+                format!("WINDOW{}", key.rem_euclid(6) + 1)
+            };
+            let Some(&(image, channel)) = materials.get(material.as_str()) else {
+                continue;
+            };
+            if plain {
+                // Match the tile scale of CITY1's authored 64-pixel window walls.
+                let origin = points[0];
+                let mut uv = face.texels;
+                for (texel, p) in uv.iter_mut().zip(points) {
+                    let dx = p.x - origin.x;
+                    let dz = p.z - origin.z;
+                    *texel = if horizontal {
+                        [dx / 40., dz / 40.]
+                    } else {
+                        [dx.hypot(dz) / 40., p.y / 40.]
+                    };
+                }
+                face.texels = uv;
+            }
+            face.image = Some(image);
+            face.channel = channel;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

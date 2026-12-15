@@ -30,6 +30,7 @@ use crate::pad_bindings::{Controls, KnownDevice, Layer, MODIFIER, PadAction};
 #[derive(Debug, Default)]
 pub struct Page {
     pub open: bool,
+    pub keyboard_mouse: crate::keyboard_mouse::Editor,
     pub controls: Controls,
     /// The action waiting for the next button pressed.
     pub capturing: Option<PadAction>,
@@ -58,6 +59,7 @@ pub enum View {
     #[default]
     Controller,
     FlightDevices,
+    KeyboardMouse,
 }
 
 /// **The flight devices' half of the page**: the devices as the shell last
@@ -231,6 +233,7 @@ impl Page {
     /// Open with the saved controls.
     pub fn open(&mut self) {
         self.open = true;
+        self.keyboard_mouse.reload();
         self.controls = match &self.flight.home {
             Some(home) => Controls::load_from(&home.join("controls.json")),
             None => Controls::load(),
@@ -262,6 +265,7 @@ impl Page {
 
     pub fn close(&mut self) {
         self.open = false;
+        self.keyboard_mouse.cancel();
         self.capturing = None;
         self.flight.capture = None;
         self.flight.conflict = None;
@@ -1236,7 +1240,7 @@ impl Page {
 /// `mode rate|absolute`, `learn`, `done`, `skip`, `cancel`, `profile
 /// <name>`, `save <name>`, `load <name>`, `export <name>`, `say <text>`
 /// (a line in the log, for a capture to wait on), and `quit`. The Head
-/// tracking row's: `view controller|devices` (the half shown), `head
+/// tracking row's: `view controller|devices|keyboard` (the tab shown), `head
 /// on|off` (its box) and `head_address <text>` (typed into its field and
 /// applied). A long page grouped (phase 4, second part): `live on|off` (the
 /// picked device's live view shown or folded), `unbound show|hide` (its
@@ -1349,7 +1353,8 @@ impl Step {
             "view" => Self::View(match rest {
                 "controller" => View::Controller,
                 "devices" => View::FlightDevices,
-                _ => return Err(format!("view: controller or devices, not {rest:?}")),
+                "keyboard" => View::KeyboardMouse,
+                _ => return Err(format!("unknown controls view {rest:?}")),
             }),
             "head" => Self::Head(rest == "on"),
             "head_address" => Self::HeadAddress(rest.to_owned()),

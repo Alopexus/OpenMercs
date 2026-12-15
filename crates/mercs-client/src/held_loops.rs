@@ -806,6 +806,7 @@ impl SoundHost {
     /// **Every held loop stopped at once**: a new flight's library.
     pub(super) fn stop_held(&mut self) {
         let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        mixer.stop(mercs_audio::WARNING_VOICE);
         for voice in mercs_audio::FIRST_HELD_VOICE..mercs_audio::MIXER_VOICES {
             mixer.stop(voice);
         }

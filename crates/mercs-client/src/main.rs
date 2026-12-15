@@ -63,6 +63,7 @@ mod falls;
 mod feet_trace;
 mod first_connect_page;
 mod footprints;
+mod keyboard_mouse;
 use mercs_session::flight_record;
 mod flight_loading;
 mod flight_switch;
@@ -3581,14 +3582,13 @@ impl Client {
         // voice channel and stops whatever was on it, so committing them first
         // matches the original's pump, which runs its queue ahead of the frame's
         // one-shot requests.
-        // **The ending's flush, before the step's own lines.** `0x100263BB`
-        // cuts the computer off about a second and a half into the ending so
-        // a ten-second line does not run over the debrief; the runtime clears
-        // the bar's half and this drops the device's, the waiting queue
-        // included.
+        // Campaign debrief waits for the voice channel. Keep the final
+        // line audible even after the simulation clears its message bar.
         if self.sim.runtime.voice_flushes > self.voice_flushes {
             self.voice_flushes = self.sim.runtime.voice_flushes;
-            self.sound.flush_voice();
+            if self.mission_verdict.direct {
+                self.sound.flush_voice();
+            }
         }
         for line in self.sim.runtime.spoken.drain(..) {
             self.sound.speak(&line);
@@ -16127,6 +16127,7 @@ struct App {
     session: Session,
     recorder: Recorder,
     keys: Keys,
+    keyboard_mouse: keyboard_mouse::Flight,
     /// The held aim the keys nudge and the mouse moves; see [`Aim`].
     aim: Aim,
     /// The autopilot's last throttle write this client took as the held
@@ -16228,9 +16229,10 @@ struct App {
     ui_frames: u64,
     ui_seconds: (f64, f64, f64, f64),
     /// A campaign mission: the loop ends when the mission is over or
-    /// the player leaves, and the shell reads the result. `None` for
-    /// instant action, which flies until the window closes.
+    /// the player leaves, and the shell reads the result.
     campaign: Option<campaign::Flight>,
+    instant_over_since: Option<Instant>,
+    voice_quiet_since: Option<Instant>,
     /// Whether `resumed` has attached the devices to the window.
     attached: bool,
     /// Whether the hold's line has been said; the loop turns again after
@@ -16520,6 +16522,7 @@ impl ApplicationHandler for App {
                     self.client.deck.clear();
                 }
                 if !typing && self.client.typing() {
+                    self.keyboard_mouse.clear();
                     self.keys = Keys {
                         reverse: self.keys.reverse,
                         ..Default::default()
@@ -16586,6 +16589,8 @@ impl ApplicationHandler for App {
             // The reverse latch is a setting rather than a hold and stays.
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
+                self.keyboard_mouse.clear();
+                self.mouse_delta = (0.0, 0.0);
                 self.keys = Keys {
                     reverse: self.keys.reverse,
                     ..Keys::default()
@@ -16603,7 +16608,7 @@ impl ApplicationHandler for App {
             // so a release the window never saw (a lone Alt putting a
             // Windows window into its menu mode, a key let go elsewhere) left
             // one held; and a held Alt turns `D`, `A` and `W` into lance
-            // orders. Each change the system reports now sets all three.
+            // orders. Track Alt and Shift as modifiers and Ctrl as a binding.
             WindowEvent::ModifiersChanged(modifiers) => {
                 let mut state = modifiers.state();
                 if let Some(chat) = self.client.net.as_mut().and_then(|net| net.chat.as_mut()) {
@@ -16611,7 +16616,7 @@ impl ApplicationHandler for App {
                 }
                 self.keys.alt = state.alt_key();
                 self.keys.shift = state.shift_key();
-                self.keys.fire = state.control_key();
+                // Ctrl is a rebindable input, handled by its physical key events.
                 if key_trace() {
                     println!(
                         "keys: modifiers alt {} shift {} ctrl {}",
@@ -16619,23 +16624,78 @@ impl ApplicationHandler for App {
                     );
                 }
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                let down = event.state == ElementState::Pressed;
-                let PhysicalKey::Code(code) = event.physical_key else {
+            WindowEvent::KeyboardInput { .. }
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. } => {
+                use keyboard_mouse::Command;
+                // Keep menu, chat and system shortcuts physical. The rest
+                // resolve to the same flight actions as before rebinding.
+                let mut system = None;
+                match &event {
+                    WindowEvent::KeyboardInput { event: key, .. } => {
+                        let PhysicalKey::Code(code) = key.physical_key else {
+                            return;
+                        };
+                        if key.repeat {
+                            return;
+                        }
+                        if matches!(
+                            code,
+                            KeyCode::Escape
+                                | KeyCode::ShiftLeft
+                                | KeyCode::ShiftRight
+                                | KeyCode::AltLeft
+                                | KeyCode::AltRight
+                                | KeyCode::Backquote
+                                | KeyCode::Enter
+                                | KeyCode::NumpadEnter
+                        ) || (key.state.is_pressed()
+                            && self.client.command_menu.is_open()
+                            && matches!(
+                                code,
+                                KeyCode::Digit1
+                                    | KeyCode::Digit2
+                                    | KeyCode::Digit3
+                                    | KeyCode::Digit4
+                                    | KeyCode::Digit5
+                                    | KeyCode::Digit6
+                            ))
+                            || self.client.searchlight.bound(code)
+                        {
+                            system = Some((
+                                Command::Key(code, self.keys.shift, self.keys.alt),
+                                key.state.is_pressed(),
+                            ));
+                        }
+                    }
+                    WindowEvent::MouseInput {
+                        state: ElementState::Pressed,
+                        button,
+                        ..
+                    } if self.client.radial_on() && self.client.command_menu.is_open() => {
+                        if *button == MouseButton::Left {
+                            self.client.radial_click();
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+                let Some((command, down)) = system.or_else(|| {
+                    self.keyboard_mouse
+                        .event(&event, self.keys.shift, self.keys.alt)
+                }) else {
                     return;
                 };
-                if key_trace() && !event.repeat {
-                    println!(
-                        "keys: {code:?} {} (alt {}, shift {}, ctrl {}, left {}, right {}, forward {})",
-                        if down { "down" } else { "up" },
-                        self.keys.alt,
-                        self.keys.shift,
-                        self.keys.fire,
-                        self.keys.left,
-                        self.keys.right,
-                        self.keys.forward
-                    );
+                if key_trace() {
+                    println!("keys: {command:?} {}", if down { "down" } else { "up" });
                 }
+                let (code, shift, alt) = match command {
+                    Command::Group(i) => {
+                        self.keys.groups[i] = down;
+                        return;
+                    }
+                    Command::Key(code, shift, alt) => (code, shift, alt),
+                };
                 match code {
                     // **The Command Computer**, `b` — `STARMATE_MENU` in the
                     // shipped `GAMEKEY.MAP`, whose arm opens panel 1. The
@@ -16645,10 +16705,9 @@ impl ApplicationHandler for App {
                     // **In Enhanced, `B` held or tapped opens the radial**
                     // (ADR 0231): a repeat is not a press, and the let-go
                     // picks. Classic keeps the press's list (above).
-                    KeyCode::KeyB if self.client.radial_on() && !event.repeat => {
+                    KeyCode::KeyB if self.client.radial_on() => {
                         self.radial_key(down);
                     }
-                    KeyCode::KeyB if self.client.radial_on() => {}
                     KeyCode::KeyB if down => self.command(FlightCommand::CommandComputer),
                     KeyCode::Escape if down && self.client.command_menu.is_open() => {
                         if self.client.radial_on() {
@@ -16661,9 +16720,7 @@ impl ApplicationHandler for App {
                     // its orders, which is `STARMATE_SET_ALL`, `_SET_PT2` and
                     // `_SET_PT3` — the module posts the addressed pilot's
                     // check-in on each, and so does this.
-                    KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3
-                        if down && self.keys.alt =>
-                    {
+                    KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 if down && alt => {
                         // `_SET_PT2` and `_SET_PT3` address formation slots
                         // `1` and `2` — the labels are one above the slots, and
                         // these are the two the voice path accepts.
@@ -16692,7 +16749,7 @@ impl ApplicationHandler for App {
                     | KeyCode::KeyF
                     | KeyCode::KeyW
                     | KeyCode::KeyS
-                        if down && self.keys.alt =>
+                        if down && alt =>
                     {
                         let command = match code {
                             KeyCode::KeyW => 1,
@@ -16826,7 +16883,7 @@ impl ApplicationHandler for App {
                     | KeyCode::Digit3
                     | KeyCode::Digit4
                     | KeyCode::Digit5
-                        if down && self.keys.shift =>
+                        if down && shift =>
                     {
                         self.keys.assign_weapon_group = Some(match code {
                             KeyCode::Digit1 => 0,
@@ -16875,7 +16932,7 @@ impl ApplicationHandler for App {
                     // (`TOGGLE_AMS`, `RULE` 112, ADR 0227): the original's
                     // `ctrl+a` is the trigger and a leg here, so it sits
                     // beside the alpha strike, ahead of `G`'s arm.
-                    KeyCode::KeyG if down && self.keys.shift => {
+                    KeyCode::KeyG if down && shift => {
                         self.command(FlightCommand::ToggleAms);
                     }
                     KeyCode::KeyG if down => self.command(FlightCommand::AlphaStrike),
@@ -16905,7 +16962,7 @@ impl ApplicationHandler for App {
                     // because `\` is this client's third fire group; and
                     // `FIRE_CYCLE_WEAPON_GROUP` is `p` there and `SHIFT+;`
                     // here, because `p` is pause.
-                    KeyCode::Semicolon if self.keys.shift => {
+                    KeyCode::Semicolon if shift => {
                         self.keys.fire_cycle_group = down;
                     }
                     KeyCode::Semicolon => self.keys.fire_current_group = down,
@@ -16924,7 +16981,7 @@ impl ApplicationHandler for App {
                     // original's binding and Ctrl is this client's fire key,
                     // the same collision that put `RESET_TARGETTING` on
                     // `SHIFT+t`.
-                    KeyCode::KeyZ if down && self.keys.shift => {
+                    KeyCode::KeyZ if down && shift => {
                         self.client.cockpit_zoom = 0;
                     }
                     KeyCode::KeyZ if down => self.command(FlightCommand::CockpitZoom),
@@ -16935,13 +16992,13 @@ impl ApplicationHandler for App {
                     // `vr_head::RECENTRE_KEY`): the original's `Keypad5` set
                     // the pilot's look and the torso straight
                     // (`INPUTW.MAP`); without a headset it does nothing.
-                    vr_head::RECENTRE_KEY if down && !event.repeat => {
+                    vr_head::RECENTRE_KEY if down => {
                         vr_head::request_recentre(vr_head::Recentre::Key);
                     }
                     // F12 shows objectives; O overrides shutdown;
                     // Shift+F12 resets the panes. Resolve modifiers together.
                     KeyCode::KeyO | KeyCode::F12 => {
-                        match cockpit_keys::shortcut(code, self.keys.shift, down, event.repeat) {
+                        match cockpit_keys::shortcut(code, shift, down, false) {
                             Some(cockpit_keys::Shortcut::Objectives) => {
                                 self.command(FlightCommand::Objectives);
                             }
@@ -16966,7 +17023,7 @@ impl ApplicationHandler for App {
                     // **`PageUp` hides the HUD and shows it again** (the
                     // owner, 2026-10-01). The original's grey `PageUp` is
                     // `jumpjet_fire_right` in `INPUTW.MAP`, not built here.
-                    KeyCode::PageUp if down && !event.repeat => {
+                    KeyCode::PageUp if down => {
                         self.client.hud_hidden = !self.client.hud_hidden;
                     }
                     // **`F10` and `F11` are free**: the renderer switch
@@ -16976,7 +17033,7 @@ impl ApplicationHandler for App {
                     // switch left flights on 2026-11-12, his word.
                     // **`Alt+Enter` switches fullscreen**: an instrument, not a
                     // key the original has. See [`toggle_fullscreen`].
-                    KeyCode::Enter | KeyCode::NumpadEnter if down && self.keys.alt => {
+                    KeyCode::Enter | KeyCode::NumpadEnter if down && alt => {
                         if let Some(window) = &self.window {
                             toggle_fullscreen(window);
                         }
@@ -16994,22 +17051,22 @@ impl ApplicationHandler for App {
                     // `0x10026889`, `0x100268CD`, `0x10026910`, `0x10026996`,
                     // `0x10026952` — which are panes 1, 4, 5, 6, 3 and 2 in
                     // `hud_original::PANES` order; `MFDS_RESET` on `SHIFT+F12`.
-                    KeyCode::F1 if down && self.keys.shift => {
+                    KeyCode::F1 if down && shift => {
                         self.command(FlightCommand::CycleOtherPane(1));
                     }
-                    KeyCode::F2 if down && self.keys.shift => {
+                    KeyCode::F2 if down && shift => {
                         self.command(FlightCommand::CycleOtherPane(4));
                     }
-                    KeyCode::F3 if down && self.keys.shift => {
+                    KeyCode::F3 if down && shift => {
                         self.command(FlightCommand::CycleOtherPane(5));
                     }
-                    KeyCode::F4 if down && self.keys.shift => {
+                    KeyCode::F4 if down && shift => {
                         self.command(FlightCommand::CycleOtherPane(6));
                     }
-                    KeyCode::F5 if down && self.keys.shift => {
+                    KeyCode::F5 if down && shift => {
                         self.command(FlightCommand::CycleOtherPane(3));
                     }
-                    KeyCode::F6 if down && self.keys.shift => {
+                    KeyCode::F6 if down && shift => {
                         self.command(FlightCommand::CycleOtherPane(2));
                     }
                     // `MFD_CYCLE` on `F1` cycles the bottom-right pane
@@ -17036,7 +17093,7 @@ impl ApplicationHandler for App {
                     // **`ORDINANCE_VIEW` is `F10`** in Classic, as the
                     // original's `GAMEKEY.MAP`, and `Shift+F10` under the
                     // Enhanced HUD (the owner, 2026-10-01).
-                    KeyCode::F10 if down && (self.keys.shift || !enhanced_hud::enabled()) => {
+                    KeyCode::F10 if down && (shift || !enhanced_hud::enabled()) => {
                         self.command(FlightCommand::OrdnanceView);
                     }
                     KeyCode::F10 if down && enhanced_hud::enabled() => self.client.step_mfd(1),
@@ -17055,7 +17112,7 @@ impl ApplicationHandler for App {
                     // `N` was this client's second key for `NEXT_RADAR_MODE`
                     // alongside `F2`; that alias goes, because the recovered
                     // binding wins.
-                    KeyCode::KeyN if down && self.keys.shift => {
+                    KeyCode::KeyN if down && shift => {
                         self.command(FlightCommand::PreviousNavPoint);
                     }
                     KeyCode::KeyN if down => self.command(FlightCommand::NextNavPoint),
@@ -17072,7 +17129,7 @@ impl ApplicationHandler for App {
                     // `hud_original::RadarZoom`, which explains why, and
                     // `docs/GOAL_HUD_KEYS.md` for the owner's decision about
                     // whether the out key should instead double.
-                    KeyCode::KeyX if down && self.keys.shift => {
+                    KeyCode::KeyX if down && shift => {
                         self.command(FlightCommand::RadarZoomOut);
                     }
                     KeyCode::KeyX if down => self.command(FlightCommand::RadarZoomIn),
@@ -17085,7 +17142,7 @@ impl ApplicationHandler for App {
                     // keys*): the action table at `0x10095148` names them
                     // and the map file gives each a key. `T` used to be
                     // this client's stand-in and did what `Q` does here.
-                    KeyCode::KeyT if down && self.keys.shift => {
+                    KeyCode::KeyT if down && shift => {
                         // `RESET_TARGETTING` is `CTRL+t` in the original
                         // and Ctrl is this client's fire key, so the
                         // reset takes shift instead.
@@ -17094,16 +17151,14 @@ impl ApplicationHandler for App {
                     KeyCode::KeyT if down => self.command(FlightCommand::TargetNext),
                     // **In a replay `R` starts and stops a take** (`scene`): the
                     // pilot's keys do nothing to a replayed Mech.
-                    KeyCode::KeyR
-                        if down && !event.repeat && self.client.flight_playback.is_some() =>
-                    {
+                    KeyCode::KeyR if down && self.client.flight_playback.is_some() => {
                         self.client.toggle_take();
                     }
                     KeyCode::KeyR if down => self.command(FlightCommand::TargetPrevious),
                     // **`EJECT` is `Alt+E`**, the shipped `GAMEKEY.MAP`'s
                     // `CTRL+ALT+e` without the Ctrl that fires here (the
                     // owner, 2026-10-01). One press, not a repeat.
-                    KeyCode::KeyE if down && self.keys.alt && !event.repeat => {
+                    KeyCode::KeyE if down && alt => {
                         self.command(FlightCommand::Eject);
                     }
                     KeyCode::KeyE if down => self.command(FlightCommand::TargetNearest),
@@ -17151,9 +17206,7 @@ impl ApplicationHandler for App {
                     // slot's state, which is outside the state machine. There
                     // is no undo; that is the point of the key.
                     // **In a replay `K` marks the camera as a keyframe** (`scene`).
-                    KeyCode::KeyK
-                        if down && !event.repeat && self.client.flight_playback.is_some() =>
-                    {
+                    KeyCode::KeyK if down && self.client.flight_playback.is_some() => {
                         self.client.mark_key(self.view);
                     }
                     KeyCode::KeyK if down => self.command(FlightCommand::JettisonAmmo),
@@ -17163,7 +17216,7 @@ impl ApplicationHandler for App {
                     // before it draws. It hides the cockpit structure and
                     // not the cockpit view, which is `V` here.
                     KeyCode::KeyU if down => self.command(FlightCommand::CockpitStructure),
-                    key if down && !event.repeat && self.client.searchlight.bound(key) => {
+                    key if down && self.client.searchlight.bound(key) => {
                         self.command(FlightCommand::Searchlight);
                     }
                     // **`INFRARED` is `l`**, the shipped `GAMEKEY.MAP`'s
@@ -17201,41 +17254,11 @@ impl ApplicationHandler for App {
                     // **`Shift+V` is the free camera** (the original's
                     // `FREEEYE_VIEW`, a debug build's; the owner's key,
                     // 2026-10-01), and `V` from it returns to the cockpit.
-                    KeyCode::KeyV if down && self.keys.shift => {
+                    KeyCode::KeyV if down && shift => {
                         self.command(FlightCommand::FreeCamera);
                     }
                     KeyCode::KeyV if down => self.command(FlightCommand::ToggleView),
                     _ => {}
-                }
-            }
-            // **The five mouse buttons are the five fire groups**, which is
-            // the owner's testing layout of 2026-09-11 and a candidate preset:
-            // left, right and middle are groups one to three, and the two thumb
-            // buttons — the ones a browser binds to forward and back — are four
-            // and five. Held rather than latched, like the keyboard's, because
-            // the one-shot-per-press latch lives in the simulation.
-            //
-            // **The left button is no longer the trigger.** It was, and a
-            // button cannot be both without firing twice; `CTRL` keeps the
-            // trigger.
-            WindowEvent::MouseInput { state, button, .. } => {
-                // **The open radial takes the mouse's presses** (ADR 0231):
-                // the left button picks and no button fires; a let-go still
-                // lets its group go.
-                let pressed = state == ElementState::Pressed;
-                let taken =
-                    pressed && self.client.radial_on() && self.client.command_menu.is_open();
-                if taken && button == MouseButton::Left {
-                    self.client.radial_click();
-                }
-                let held = pressed && !taken;
-                match button {
-                    MouseButton::Left => self.keys.groups[0] = held,
-                    MouseButton::Right => self.keys.groups[1] = held,
-                    MouseButton::Middle => self.keys.groups[2] = held,
-                    MouseButton::Forward => self.keys.groups[3] = held,
-                    MouseButton::Back => self.keys.groups[4] = held,
-                    MouseButton::Other(_) => {}
                 }
             }
             // The framebuffer follows the window, so the picture is rendered at
@@ -17347,18 +17370,33 @@ impl ApplicationHandler for App {
             return;
         }
         // The hold waits while the menu is up; closing it lets it expire.
-        if let Some(flight) = &self.campaign
+        let over = self
+            .campaign
+            .as_ref()
+            .and_then(|f| f.over_since)
+            .or(self.instant_over_since);
+        if let Some(since) = over
             && !self.menu.is_open()
-            && flight
-                .over_since
-                .is_some_and(|since| since.elapsed() > campaign::ENDING_HOLD)
+            && !lifecycle::off_screen()
         {
-            if !self.handed_back {
-                self.handed_back = true;
-                println!("mission: the hold is spent; handing the window to the shell");
+            let now = Instant::now();
+            if self.client.sound.speaking() {
+                self.voice_quiet_since = None;
+            } else {
+                self.voice_quiet_since.get_or_insert(now);
             }
-            handover::finish(event_loop, self.window.as_ref(), &mut self.hardware);
-            return;
+            if campaign::return_due(
+                self.campaign.is_some(),
+                now.duration_since(since),
+                self.voice_quiet_since.map(|t| now.duration_since(t)),
+            ) {
+                if !self.handed_back {
+                    self.handed_back = true;
+                    println!("mission: the hold is spent; handing the window to the shell");
+                    handover::finish(event_loop, self.window.as_ref(), &mut self.hardware);
+                }
+                return;
+            }
         }
         if lifecycle::off_screen() {
             return;
@@ -17537,7 +17575,10 @@ impl App {
         );
         // **Free look** takes the mouse while `C` is held, and the torso
         // keeps its aim.
-        let mouse = std::mem::take(&mut self.mouse_delta);
+        let raw = std::mem::take(&mut self.mouse_delta);
+        let mouse =
+            self.keyboard_mouse
+                .motion(raw, self.client.view_zoom(self.view) > 1.0, frame_seconds);
         self.client
             .steer_free_look(self.keys.free_look, mouse, frame_seconds);
         let mouse = if self.keys.free_look {
@@ -17551,7 +17592,7 @@ impl App {
         let mouse = if radial_open {
             self.client
                 .radial
-                .mouse(mouse, radial_command::Levers::get().dead_zone);
+                .mouse(raw, radial_command::Levers::get().dead_zone);
             (0.0, 0.0)
         } else {
             mouse
@@ -17755,6 +17796,11 @@ impl App {
                 self.session.finish();
                 if let Some(flight) = &mut self.campaign {
                     flight.over_since.get_or_insert_with(Instant::now);
+                } else if self.shell_behind
+                    && self.client.net.is_none()
+                    && self.client.flight_playback.is_none()
+                {
+                    self.instant_over_since.get_or_insert_with(Instant::now);
                 }
                 // **Said out loud, once.** The owner reported a campaign
                 // mission that never handed the window back and no way to
@@ -17770,11 +17816,12 @@ impl App {
                         self.client.sim.runtime.mission_end.reason(),
                         match &self.campaign {
                             Some(_) => format!(
-                                "the shell takes the window back in {:.1} s",
+                                "campaign debrief after at least {:.1} s and the final voice line",
                                 campaign::ENDING_HOLD.as_secs_f32()
                             ),
-                            None =>
-                                "instant action, so the window stays until it is closed".to_string(),
+                            None if self.instant_over_since.is_some() =>
+                                "returning to Instant Action in 1 s".to_string(),
+                            None => "no automatic shell return".to_string(),
                         }
                     );
                 }
@@ -18247,6 +18294,11 @@ impl App {
         {
             net.touch_chat(KeyCode::Escape, None);
         }
+        self.keyboard_mouse.clear();
+        self.keys = Keys {
+            reverse: self.keys.reverse,
+            ..Keys::default()
+        };
         self.menu.open();
         self.menu_repaint = true;
         self.menu_paused = self.session.phase() == Phase::Running;
@@ -19197,6 +19249,11 @@ impl App {
     /// Show or hide the spike screen, and give the cursor to the toolkit
     /// or back to the aim with it.
     fn toggle_ui(&mut self) {
+        self.keyboard_mouse.clear();
+        self.keys = Keys {
+            reverse: self.keys.reverse,
+            ..Keys::default()
+        };
         self.ui_shown = !self.ui_shown;
         if let Some(window) = &self.window {
             window.set_cursor_visible(self.ui_shown);
@@ -21401,6 +21458,7 @@ impl App {
             )),
             recorder: Recorder::new(0),
             keys: Keys::default(),
+            keyboard_mouse: keyboard_mouse::Flight::load(),
             aim: Aim::default(),
             adopted_throttle_latch: None,
             group_turn: None,
@@ -21452,6 +21510,8 @@ impl App {
             campaign,
             attached: false,
             handed_back: false,
+            instant_over_since: None,
+            voice_quiet_since: None,
             menu: mission_menu::MissionMenu::default(),
             menu_ui: ui::UiHost::new().with_touch_frame(),
             menu_repaint: true,

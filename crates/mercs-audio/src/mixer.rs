@@ -21,14 +21,17 @@ use crate::{Device, MAX_VOICES, SILENCE, emitter::EMITTER_SLOTS, own::OWN_VOICES
 /// Every voice the mixer holds: the [`MAX_VOICES`] the one-shot policy
 /// allocates, then the [`EMITTER_SLOTS`] the sound tasks' runner holds, at
 /// indices `MAX_VOICES..` (the original's slots 8 to 15; see
-/// [`crate::emitter`]), then the [`OWN_VOICES`] the project's own sounds
+/// [`crate::emitter`]), the [`WARNING_VOICE`], then the [`OWN_VOICES`] the project's own sounds
 /// play on, at [`FIRST_OWN_VOICE`]`..` (see [`crate::own`]), then the
 /// [`HELD_VOICES`] a sound library's held loops play on, at
 /// [`FIRST_HELD_VOICE`]`..`.
-pub const MIXER_VOICES: usize = MAX_VOICES + EMITTER_SLOTS + OWN_VOICES + HELD_VOICES;
+pub const MIXER_VOICES: usize = FIRST_HELD_VOICE + HELD_VOICES;
+
+/// The local player's warning cannot be stolen by a one-shot or a library loop.
+pub const WARNING_VOICE: usize = MAX_VOICES + EMITTER_SLOTS;
 
 /// The index of the first voice for the project's own sounds.
-pub const FIRST_OWN_VOICE: usize = MAX_VOICES + EMITTER_SLOTS;
+pub const FIRST_OWN_VOICE: usize = WARNING_VOICE + 1;
 
 /// **Voices for a sound library's held loops** (ADR 0275): a machine gun's
 /// burst, the player's jump jets and their tail, a burning wreck's fire.

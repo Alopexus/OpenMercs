@@ -654,6 +654,16 @@ impl crate::Client {
         // of 25 to 90 ms were in this pass).
         crate::lit_split::skip();
         let listener = self.sound_listener(view);
+        // Sample once per presented frame, after all local or network steps.
+        let runtime = &self.sim.runtime;
+        let flying = self.net.as_ref().map_or_else(
+            || runtime.mission_end.reason().is_none(),
+            |net| net.local_pilot_flying(),
+        );
+        self.sound.set_incoming(
+            flying && mercs_app::hud::incoming_active(runtime, &self.group_teams),
+            held,
+        );
         self.sound_tasks
             .update(&mut self.sound, &self.sim.runtime, listener, held);
         crate::lit_split::mark("sound: tasks");

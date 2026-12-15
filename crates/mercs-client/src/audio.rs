@@ -31,13 +31,13 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use mercs_audio::{
     Allocation, BlockDecoder, MAX_VOICES, Mixer, PcmBlocks, PolicyTable, StreamState, VoiceSlot,
-    VoiceStream, classic_allocate, classic_playback_rate, classic_request_options,
+    VoiceStream, WARNING_VOICE, classic_allocate, classic_playback_rate, classic_request_options,
 };
 use mercs_formats::prj_directory;
 use mercs_formats::snds::{self, SflxBlockDecoder, SflxDecodeMode, SndsResource};
 use mercs_sim::audio::{
-    FULL_VOLUME, PAN_CENTRE, Placement, RequestRefused, SPOKEN_LINE_OPTIONS, SoundRequest,
-    SpokenLine, UNITS_PER_METRE, sound_descriptors,
+    ENEMY_FIRE_SOUND, FULL_VOLUME, PAN_CENTRE, Placement, RequestRefused, SPOKEN_LINE_OPTIONS,
+    SoundRequest, SpokenLine, UNITS_PER_METRE, sound_descriptors,
 };
 use mercs_sim::movement::Vector3;
 
@@ -448,6 +448,8 @@ pub struct SoundHost {
     output_rate: u32,
     channels: usize,
     bank: SoundBank,
+    /// Decoded once per flight, outside the audio callback.
+    warning: Option<PcmBlocks>,
     description: String,
     /// Frames the null device has yet to drain, so its voices still complete.
     null_backlog: f32,
@@ -655,6 +657,7 @@ impl SoundHost {
             output_rate: NULL_DEVICE_RATE,
             channels: NULL_DEVICE_CHANNELS,
             description: format!("null device; {} sound resources", bank.resources()),
+            warning: bank.file_sample(ENEMY_FIRE_SOUND),
             bank,
             null_backlog: 0.0,
             dump: std::env::var("MERCS_AUDIO_DUMP")
@@ -1326,7 +1329,12 @@ impl SoundHost {
         listener: Vector3,
         listener_heading_degrees: f32,
     ) {
-        if self.repeated_start_up(request) || self.jets_held(request) {
+        // Both the local simulation and the server still send ENEMYFIR
+        // events. Only the persistent warning may play it during flight.
+        if request.resource == ENEMY_FIRE_SOUND
+            || self.repeated_start_up(request)
+            || self.jets_held(request)
+        {
             return;
         }
         let mut request = *request;
@@ -1397,9 +1405,7 @@ impl SoundHost {
 
     fn request_at_gain(&mut self, request: &SoundRequest, gain: f32, pool: Option<usize>) {
         self.requested += 1;
-        if self.muted.contains(&request.resource)
-            || (!self.solo.is_empty() && !self.solo.contains(&request.resource))
-        {
+        if self.silenced_by_filter(request.resource) {
             self.silenced += 1;
             return;
         }
@@ -1616,6 +1622,41 @@ impl SoundHost {
             .set_paused(paused);
     }
 
+    fn silenced_by_filter(&self, resource: i32) -> bool {
+        self.muted.contains(&resource) || (!self.solo.is_empty() && !self.solo.contains(&resource))
+    }
+
+    /// One uninterrupted sample loop per warning interval. The mixer holds
+    /// its cursor through a pause and fades the last 10 ms on release.
+    pub fn set_incoming(&mut self, active: bool, held: bool) {
+        let Some(pcm) = &self.warning else { return };
+        let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+        if !active || self.silenced_by_filter(ENEMY_FIRE_SOUND) {
+            if held {
+                mixer.stop(WARNING_VOICE);
+            } else {
+                mixer.release(WARNING_VOICE, 0.010);
+            }
+            return;
+        }
+        if !held && (!mixer.is_playing(WARNING_VOICE) || mixer.releasing(WARNING_VOICE)) {
+            Self::start_loop(&mut mixer, WARNING_VOICE, pcm, 1.0);
+            mixer.set_pan(WARNING_VOICE, 64.0 / 127.0);
+        }
+        mixer.set_held(WARNING_VOICE, held);
+    }
+
+    fn start_loop(mixer: &mut Mixer, voice: usize, pcm: &PcmBlocks, gain: f32) {
+        use mercs_audio::Device;
+        mixer.stop(voice);
+        mixer.set_sample_type(voice, mercs_audio::SAMPLE_TYPE_MONO_8);
+        mixer.set_playback_rate(voice, pcm.rate());
+        mixer.submit(voice, 0, pcm.samples());
+        mixer.set_looping(voice, true);
+        mixer.set_gain(voice, gain);
+        mixer.start(voice);
+    }
+
     /// **Open a sound task's voice** in its own slot (`0..EMITTER_SLOTS`),
     /// the resource's samples whole and looping, as the update allocates a
     /// file sample and sets its loop count to zero (`0x10007428`,
@@ -1628,19 +1669,12 @@ impl SoundHost {
         if slot >= mercs_audio::emitter::EMITTER_SLOTS {
             return false;
         }
-        use mercs_audio::Device;
         let Some(pcm) = self.bank.file_sample(resource) else {
             return false;
         };
         let voice = MAX_VOICES + slot;
         let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
-        mixer.stop(voice);
-        mixer.set_sample_type(voice, mercs_audio::SAMPLE_TYPE_MONO_8);
-        mixer.set_playback_rate(voice, pcm.rate());
-        mixer.submit(voice, 0, pcm.samples());
-        mixer.set_looping(voice, true);
-        mixer.set_gain(voice, 0.0);
-        mixer.start(voice);
+        Self::start_loop(&mut mixer, voice, &pcm, 0.0);
         true
     }
 
@@ -2035,6 +2069,84 @@ mod tests {
         std::env::var("MERCS_PRJ")
             .ok()
             .and_then(|p| std::fs::read(p).ok())
+    }
+
+    fn render_warning(host: &SoundHost, frames: usize) -> Vec<f32> {
+        let mut out = vec![0.0; frames];
+        host.mixer
+            .lock()
+            .unwrap()
+            .render(&mut out, 1, NULL_DEVICE_RATE);
+        out
+    }
+
+    #[test]
+    fn incoming_warning_holds_one_cursor_and_releases_between_intervals() {
+        let mut host = SoundHost::null(&[]);
+        host.set_incoming(true, false);
+        assert!(!host.mixer.lock().unwrap().is_playing(WARNING_VOICE));
+        host.warning = Some(PcmBlocks::from_samples(vec![150, 160, 170, 180], 11025));
+        host.set_incoming(true, false);
+        let first = render_warning(&host, 4);
+        assert!(first[0] > 0.0 && first[0] != first[1]);
+        for frame in 0..13 {
+            host.set_incoming(true, false);
+            assert_eq!(render_warning(&host, 1)[0], first[frame % 4]);
+        }
+        host.set_incoming(true, true);
+        assert_eq!(render_warning(&host, 9), vec![0.0; 9]);
+        host.set_incoming(true, false);
+        assert_eq!(render_warning(&host, 1)[0], first[1]);
+        host.set_paused(true);
+        assert_eq!(render_warning(&host, 9), vec![0.0; 9]);
+        host.set_paused(false);
+        assert_eq!(render_warning(&host, 1)[0], first[2]);
+        host.set_incoming(false, false);
+        let tail = render_warning(&host, 120);
+        assert!(tail[0] > tail[100] && tail[100] > 0.0);
+        assert!(tail[111..].iter().all(|&v| v == 0.0));
+        assert!(!host.mixer.lock().unwrap().is_playing(WARNING_VOICE));
+        host.set_incoming(true, false);
+        assert_eq!(render_warning(&host, 4), first);
+        host.set_incoming(false, false);
+        host.set_incoming(true, false);
+        assert_eq!(render_warning(&host, 4), first);
+        host.set_library(None);
+        assert_eq!(render_warning(&host, 4), vec![0.0; 4]);
+        host.muted.push(ENEMY_FIRE_SOUND);
+        host.set_incoming(true, false);
+        assert_eq!(render_warning(&host, 4), vec![0.0; 4]);
+    }
+
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn incoming_warning_overlaps_match_one_copy_of_the_archive_sample() {
+        let mut host = SoundHost::null(&archive().expect("set MERCS_PRJ"));
+        let frames = host.warning.as_ref().unwrap().samples().len();
+        let request = SoundRequest {
+            resource: ENEMY_FIRE_SOUND,
+            options: 0,
+            cue: Default::default(),
+            position: None,
+            placement: Placement {
+                delay_ticks: 0,
+                volume: FULL_VOLUME,
+                pan: PAN_CENTRE,
+            },
+        };
+        host.set_incoming(true, false);
+        let single = render_warning(&host, frames);
+        assert!(single.iter().any(|&v| v.abs() > 0.01));
+        for chunk in single.chunks(317) {
+            for _ in 0..3 {
+                host.request_heard_from(&request, Vector3::default(), 0.0);
+            }
+            host.set_incoming(true, false);
+            assert_eq!(render_warning(&host, chunk.len()), chunk);
+            assert_eq!(host.live_voices(), 0, "no duplicate one-shots");
+        }
+        host.set_incoming(false, false);
+        assert!(render_warning(&host, 256)[128..].iter().all(|&v| v == 0.0));
     }
 
     /// **One line speaks at a time, and its second clip follows the first.**

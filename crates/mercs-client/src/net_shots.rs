@@ -828,6 +828,25 @@ mod tests {
         Vector3 { x, y, z }
     }
 
+    #[test]
+    fn incoming_warning_follows_overlapping_network_updates() {
+        let mut runtime = crate::net_puppet::tests::copy();
+        let teams = [Some(0), Some(1)];
+        let mut shots = OthersShots::default();
+        for count in [0, 1, 3, 2, 1, 0, 2, 0] {
+            shots.flying.resize_with(count, || Flying {
+                projectile: bolt(v(0.0, 0.0, 500.0), v(0.0, 0.0, -100.0)),
+                shooter: 7,
+                kind: 4,
+                ends_in: None,
+                ends_at: None,
+            });
+            runtime.projectiles = ProjectilePool::new();
+            shots.draw_into(&mut runtime.projectiles);
+            assert_eq!(mercs_app::hud::incoming_active(&runtime, &teams), count > 0);
+        }
+    }
+
     /// A drawn shot flies at its speed under its fall, and a missile sheds
     /// its trail once a reference frame along the whole move since.
     #[test]

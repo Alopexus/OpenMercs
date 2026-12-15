@@ -139,6 +139,66 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the installed archive and its shell catalogue (MERCS_PRJ)"]
+    fn instant_action_buildings_have_visible_facades() {
+        let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+        let archive = mercs_shell::Archive::open(std::fs::read(&path).unwrap())
+            .unwrap()
+            .with_random_catalog(&std::fs::read(path.with_file_name("MW2SHELL.DLL")).unwrap())
+            .unwrap();
+        let resources = mercs_assets::mission_runtime::bwd_resources(archive.bytes());
+        for seed in [5, 10] {
+            let setup = Setup {
+                player: vec!["tbr00std".into()],
+                enemy: vec![EnemyPick::Random],
+                mission: 0,
+                difficulty: 0,
+                planet: None,
+                seed,
+            };
+            let mission =
+                instant_action::build(&setup, EnemySkill::Page, &archive, Ruleset::ENHANCED)
+                    .unwrap();
+            let mut overlay = resources.clone();
+            overlay.extend(mission.launch.generated.unwrap().resources);
+            let closure =
+                mercs_assets::mission_runtime::closure_of(&overlay, &mission.launch.scene);
+            let w = mercs_app::world::assemble(archive.bytes(), &closure);
+            let mut walls = 0;
+            for ((name, key), range) in &w.placement_faces {
+                if !matches!(name.as_str(), "CITY1" | "CITY2" | "TRANCITY") {
+                    continue;
+                }
+                for face in &w.faces[range.clone()] {
+                    let p = face.live_positions();
+                    if p.iter().all(|v| (v.y - p[0].y).abs() < 1.) {
+                        continue;
+                    }
+                    walls += 1;
+                    let id = face
+                        .image
+                        .unwrap_or_else(|| panic!("{name}#{key} missing image"));
+                    let material = w.image_names[id].as_deref().unwrap();
+                    assert!(
+                        !material.starts_with("ROOF"),
+                        "{name}#{key} uses {material}"
+                    );
+                    let slot = w.bindings.resolve_registry_id(face.channel).unwrap();
+                    assert_eq!(w.image_index[slot], Some(id));
+                    for axis in [0, 1] {
+                        assert!(
+                            face.texels[..face.corners]
+                                .iter()
+                                .any(|uv| uv[axis] != face.texels[0][axis])
+                        );
+                    }
+                }
+            }
+            assert!(walls >= 40, "seed {seed} has {walls} walls");
+        }
+    }
+
+    #[test]
     #[ignore = "local Instant Action sheet review with MERCS_PRJ and shell catalog"]
     fn instant_action_sheet_review() {
         use crate::{sheet_collision, world_assets};

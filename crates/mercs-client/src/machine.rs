@@ -7,8 +7,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "crc32.rs"]
+pub mod crc32;
 #[path = "data_paths.rs"]
 pub mod paths;
+#[path = "titanium.rs"]
+pub mod titanium;
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Preset {

@@ -88,7 +88,7 @@ impl Setup {
             self.report = None;
             return;
         }
-        self.report = Some(install::check(&install::archive_in(Path::new(typed))));
+        self.report = Some(install::check(&install::archive_in(Path::new(typed))).verify_import());
     }
 
     /// A folder or a file dropped on the window: it fills the field and

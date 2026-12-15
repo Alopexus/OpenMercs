@@ -6,6 +6,9 @@
 mod clipboard;
 #[path = "../../mercs-client/src/folder_dialog.rs"]
 mod folder_dialog;
+#[allow(dead_code)]
+#[path = "../../mercs-client/src/keyboard_mouse.rs"]
+mod keyboard_mouse;
 #[path = "../../mercs-client/src/machine.rs"]
 mod machine;
 #[allow(dead_code)]

@@ -2480,6 +2480,15 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
     world.restored = restorer.finish(&mut world.registry);
     world.crowns = crate::tower_crowns::apply(&mut world, archive, options.tower_crowns);
     world.image_names = crate::tower_crowns::image_names(archive, &world);
+    if closure.first().is_some_and(|(scene, _)| {
+        let name = scene.as_bytes();
+        name.len() == 8
+            && name[..3].eq_ignore_ascii_case(b"ran")
+            && name[3].is_ascii_digit()
+            && name[4..].eq_ignore_ascii_case(b"scn1")
+    }) {
+        crate::tower_crowns::generated_facades(&mut world);
+    }
     world.face_tasks = crate::face_tasks::FaceTasks::bind(closure, &world.placement_faces);
     world
 }

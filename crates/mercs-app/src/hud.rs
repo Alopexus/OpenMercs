@@ -1541,11 +1541,26 @@ pub fn steering_at(
 /// ADR 0123 widened ADR 0119's "targets him" to "aimed at him or passing
 /// near him".
 fn incoming(runtime: &MissionRuntime, teams: &[Option<u32>]) -> [Option<Incoming>; INCOMING] {
+    let mut found: Vec<Incoming> = incoming_indicators(runtime, teams).collect();
+    found.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    std::array::from_fn(|index| found.get(index).copied())
+}
+
+/// The audio host needs only the first active indicator, even with the HUD hidden.
+#[must_use]
+pub fn incoming_active(runtime: &MissionRuntime, teams: &[Option<u32>]) -> bool {
+    incoming_indicators(runtime, teams).next().is_some()
+}
+
+fn incoming_indicators<'a>(
+    runtime: &'a MissionRuntime,
+    teams: &'a [Option<u32>],
+) -> impl Iterator<Item = Incoming> + 'a {
     let player = runtime.player_shot_source();
     let (centre, radius) = player_sphere(runtime);
     let rule = incoming_rule();
-    let mut found: Vec<Incoming> = closing_missiles(runtime, teams)
-        .filter(|(shot, _)| {
+    closing_missiles(runtime, teams)
+        .filter(move |(shot, _)| {
             warns_of(
                 shot,
                 player,
@@ -1555,7 +1570,7 @@ fn incoming(runtime: &MissionRuntime, teams: &[Option<u32>]) -> [Option<Incoming
                 steering_at(runtime, shot),
             )
         })
-        .map(|(shot, distance)| {
+        .map(move |(shot, distance)| {
             let (east, north) = legs_frame(runtime, shot.position);
             Incoming {
                 east,
@@ -1563,9 +1578,6 @@ fn incoming(runtime: &MissionRuntime, teams: &[Option<u32>]) -> [Option<Incoming
                 distance,
             }
         })
-        .collect();
-    found.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-    std::array::from_fn(|index| found.get(index).copied())
 }
 
 /// **The player's hit sphere**, centre and radius: the broad-phase sphere

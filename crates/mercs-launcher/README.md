@@ -68,6 +68,16 @@ verification, repair and rollback. Save compatibility can limit rollback.
 
 ## Settings
 
+Open **Controls** in the launcher or **Options → Controls → Keyboard & Mouse**
+in the desktop game. Select a binding, then press a key or mouse button.
+Shift and Alt can be combined with a key or button. Scroll to bind a wheel
+direction to a single-press action. Escape cancels capture. Use **Toggle**
+on a held action to keep it active until the next press.
+
+The two editors share `controls.keyboard.json` next to `controls.json`.
+The mouse sliders are multipliers. A value of 1.00 keeps the default rate.
+The launcher reloads these settings when the game closes.
+
 `launcher.json` schema 1 lives beside `install.json`, `graphics.json`,
 `sound.json` and `controls.json`. `MERCS_LAUNCHER` selects another path.
 The profile lease prevents another launcher writer. The game inherits
