@@ -642,6 +642,15 @@ impl VrFrames {
         (self.horizon.take(), self.pacer.take())
     }
 
+    /// A desktop-only device can fail independently of the headset.
+    /// Only retire the session if the shell was using its device.
+    pub fn release_lost_device(&mut self) {
+        if self.adopted {
+            println!("vr: shared device lost, continuing on the desktop");
+            mercs_xr::gpu_wait::release(self.take_devices(), "releasing the lost headset device");
+        }
+    }
+
     fn drop_pacer(&mut self, why: &str) {
         self.uninstall();
         // The device lives on in the window's hardware device, which holds
@@ -1381,6 +1390,25 @@ mod eye_tests {
         frames.set_adopted(true);
         assert_eq!(frames.eye_frame(), Some((2 * extent.0, extent.1)));
         Some((frames, pair))
+    }
+
+    #[test]
+    fn vr_shell_device_loss_retires_only_a_shared_session() {
+        let _watch = watchdog("VR shell device loss");
+        let Some((mut vr, hardware)) = shared((64, 64), 90.) else {
+            eprintln!("vr: stand-in Vulkan unavailable, skipping");
+            return;
+        };
+        vr.set_adopted(false);
+        vr.release_lost_device();
+        assert!(vr.active());
+        vr.set_adopted(true);
+        hardware.lose_for_test("stand-in headset");
+        vr.release_lost_device();
+        assert!(!vr.active());
+        assert!(vr.eye_frame().is_none());
+        assert!(vr.begin().is_none());
+        assert!(vr.window_device().is_none());
     }
 
     #[test]

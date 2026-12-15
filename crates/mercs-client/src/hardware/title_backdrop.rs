@@ -559,6 +559,20 @@ impl Title {
         matches!(self.loading, Loading::Decoding(_))
     }
 
+    /// **The device it was resident on is gone** (lost, see
+    /// `Hardware::lost`): its pipelines and planes go with it, and the next
+    /// [`Self::ready`] that wants it decodes it again for the new device. A
+    /// backdrop that failed is tried again too, since a dead device fails
+    /// whatever it is asked to make. One still decoding carries on: what it
+    /// prepares is the processor's, and goes up on whichever device is
+    /// there when it ends.
+    pub fn reset_device(&mut self) {
+        if matches!(self.loading, Loading::Ready(_) | Loading::Failed) {
+            self.loading = Loading::Idle;
+            self.last = None;
+        }
+    }
+
     /// Start making the backdrop if the title `wants` it, make it resident
     /// once its planes are decoded, and answer whether it is ready to draw.
     pub fn ready(&mut self, h: &Hardware, wants: bool) -> bool {

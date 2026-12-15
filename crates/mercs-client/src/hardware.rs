@@ -1001,6 +1001,66 @@ enum Tail {
     Vignette,
 }
 
+/// **A lost device, said and kept** (2026-12-15).
+///
+/// wgpu 26 drops a lost device's errors without a report, leaving them to
+/// the device-lost callback: an acquire then fails as a generic surface
+/// error, and every resource made after the loss is invalid, so the first
+/// word in the log is a later `create_view` on one of them. A tester's GTX
+/// 1070 showed exactly that: 120 surface failures with "no device error was
+/// reported", then the office's `shell hard shadow` "invalid" and 502 more,
+/// on a frozen screen. wgpu-core also loses a device on a hard out-of-memory,
+/// which its message names. The callback prints the loss once, with that
+/// message, records it as the device's last report for [`retry_surface`],
+/// and keeps it for [`Hardware::lost`], by which the shell opens a new device.
+#[derive(Clone, Default)]
+struct DeviceLoss(std::sync::Arc<std::sync::Mutex<Option<String>>>);
+
+impl DeviceLoss {
+    fn watch(
+        device: &wgpu::Device,
+        last_error: &std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    ) -> Self {
+        let loss = Self::default();
+        let kept = loss.clone();
+        let last = last_error.clone();
+        device.set_device_lost_callback(move |reason, message| {
+            // A device destroyed on purpose is not a loss; a test's is
+            // marked before it destroys ([`Hardware::lose_for_test`]).
+            let Some(said) = loss_message(reason, &message) else {
+                return;
+            };
+            eprintln!("renderer: {said}");
+            *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(said.clone());
+            kept.mark(said);
+        });
+        loss
+    }
+
+    fn mark(&self, said: String) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert(said);
+    }
+
+    fn get(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// What a device-lost callback says, or `None` for a device destroyed on
+/// purpose.
+fn loss_message(reason: wgpu::DeviceLostReason, message: &str) -> Option<String> {
+    match reason {
+        wgpu::DeviceLostReason::Destroyed => None,
+        _ if message.trim().is_empty() => {
+            Some("the graphics device was lost (the driver gave no reason)".into())
+        }
+        _ => Some(format!("the graphics device was lost: {}", message.trim())),
+    }
+}
+
 /// Consecutive generic surface failures tolerated before a refusal: about
 /// two seconds of frames.
 const SURFACE_RETRIES: u32 = 120;
@@ -1062,6 +1122,8 @@ struct Gpu {
     /// The last error the device reported outside an error scope, so a
     /// surface refusal can name its cause: wgpu's own "generic error" does not.
     last_error: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// **Why the device was lost**, once it has been: see [`DeviceLoss`].
+    lost: DeviceLoss,
     /// The profile's per-pass timers, off but on its headless device.
     timer: gpu_timer::GpuTimer,
     /// The modern shadows' map (N18), one texel where they are off.
@@ -1112,6 +1174,7 @@ impl Gpu {
             eprintln!("renderer: the hardware device reported an error: {error}");
             *recorded.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
         }));
+        let lost = DeviceLoss::watch(&device, &last_error);
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let [map_entry, compare_entry] = shadow_map::layout_entries();
         let pass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1207,6 +1270,7 @@ impl Gpu {
             blank,
             blank_frame,
             last_error,
+            lost,
             timer: gpu_timer::GpuTimer::off(),
             shadow,
             ground_noise,
@@ -2391,6 +2455,31 @@ impl Hardware {
     #[must_use]
     pub fn resident_images(&self) -> usize {
         self.textures.iter().flatten().count()
+    }
+
+    /// **Why the device was lost**, once it has been ([`DeviceLoss`]).
+    /// Nothing made or drawn on it reaches the window again, so its owner
+    /// drops it and opens another.
+    #[must_use]
+    pub fn lost(&self) -> Option<String> {
+        self.gpu.lost.get()
+    }
+
+    /// **A loss on purpose**, for testing the recovery
+    /// (`MERCS_SHELL_LOSE_DEVICE`): the device is destroyed, which leaves it
+    /// as a lost one is (every later resource invalid, every acquire a
+    /// generic failure). wgpu reports a destroyed device as destroyed rather
+    /// than lost, so the loss is marked here first.
+    pub fn lose_for_test(&self, why: &str) {
+        let said = format!("the graphics device was lost: {why}");
+        eprintln!("renderer: {said}");
+        *self
+            .gpu
+            .last_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(said.clone());
+        self.gpu.lost.mark(said);
+        self.gpu.device.destroy();
     }
 
     /// The screen layer's traffic: uploads paid, and frames it was
@@ -4284,6 +4373,58 @@ mod tests {
                 "{word:?}"
             );
         }
+    }
+
+    /// A loss says wgpu's message, a silent one says so, and a device
+    /// destroyed on purpose is not a loss.
+    #[test]
+    fn a_lost_device_is_named_and_a_destroyed_one_is_not() {
+        assert_eq!(
+            loss_message(wgpu::DeviceLostReason::Unknown, " Device is lost \n").as_deref(),
+            Some("the graphics device was lost: Device is lost")
+        );
+        assert_eq!(
+            loss_message(wgpu::DeviceLostReason::Unknown, "").as_deref(),
+            Some("the graphics device was lost (the driver gave no reason)")
+        );
+        assert_eq!(
+            loss_message(wgpu::DeviceLostReason::Destroyed, "anything"),
+            None
+        );
+    }
+
+    /// **A device lost on purpose stays lost** and names why: the shell's
+    /// recovery reads [`Hardware::lost`], and wgpu's later "destroyed"
+    /// callback must not clear it. The surface-refusal line reads the same
+    /// report. Needs an adapter, so ignored by default.
+    #[test]
+    #[ignore = "needs a GPU or a fallback adapter"]
+    fn a_device_lost_on_purpose_reports_it_and_keeps_it() {
+        let device = Hardware::headless(8, 8).expect("an adapter");
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                wait.recv_timeout(std::time::Duration::from_secs(120))
+            {
+                eprintln!("the device-loss GPU test: no result in 120 s; aborting");
+                std::process::abort();
+            }
+        });
+        assert_eq!(device.lost(), None);
+        device.lose_for_test("by the test");
+        // wgpu runs the destroyed callback once its queue is empty.
+        let _ = device.gpu.device.poll(wgpu::PollType::Wait);
+        let said = Some("the graphics device was lost: by the test".to_owned());
+        assert_eq!(device.lost(), said);
+        assert_eq!(
+            *device
+                .gpu
+                .last_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+            said
+        );
+        let _ = done.send(());
     }
 
     #[test]

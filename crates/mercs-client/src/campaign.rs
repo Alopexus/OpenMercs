@@ -10447,6 +10447,10 @@ struct ShellApp<'a> {
     hangar: Option<crate::hangar::Hangar>,
     /// Whether the device has been given the hangar's images.
     hangar_resident: bool,
+    /// **A new device being opened after a loss** (`recover_device`): when
+    /// to try next and how many tries have failed. `None` while the device
+    /// is well.
+    reopening: Option<(std::time::Instant, u32)>,
     /// How far the view has drifted around the hall, in radians.
     hangar_turn: f32,
     /// **The title's live backdrop** (`crate::title_scene`), drawn by the
@@ -10623,6 +10627,7 @@ impl<'a> ShellApp<'a> {
             refused: false,
             hangar: None,
             hangar_resident: false,
+            reopening: None,
             hangar_turn: 0.0,
             title: crate::hardware::title_backdrop::Title::default(),
             title_up: false,
@@ -11433,6 +11438,95 @@ impl<'a> ShellApp<'a> {
         }
     }
 
+    /// **A lost device is dropped and a new one opened** (2026-12-15).
+    ///
+    /// A device the driver has lost takes nothing further: its surface fails
+    /// every acquire and everything made on it is invalid, so a shell that
+    /// kept it froze on its last picture while its music played on (a
+    /// tester's GTX 1070 in the office). So the device goes, with all the
+    /// shell holds on it: the room and its Mechs (`Environment::reset_device`,
+    /// as when a flight hands its device back), the title's backdrop and the
+    /// hangar's images. A new device opens on the same window, and each goes
+    /// up again the way it first did; the screen's layer uploads on the new
+    /// device's first composite. A device the driver is still resetting can
+    /// refuse to open, so one is tried every [`REOPEN_EVERY`] up to
+    /// [`REOPEN_TRIES`] times, and then the shell presents through softbuffer
+    /// as it does where no device ever opened.
+    ///
+    /// A headset sharing the lost device cannot submit another frame.
+    /// End that session and continue on the desktop.
+    ///
+    /// True while there is no device to draw this frame on.
+    fn recover_device(&mut self) -> bool {
+        if let Some(device) = &self.device
+            && lose_device_due()
+        {
+            self.vr.finish_loading();
+            device.lose_for_test("on purpose, MERCS_SHELL_LOSE_DEVICE");
+        }
+        if let Some(reason) = self.device.as_ref().and_then(hardware::Hardware::lost) {
+            eprintln!("shell: {reason}; dropping it and opening a new one");
+            self.environment.reset_device();
+            self.title.reset_device();
+            self.title_live = false;
+            self.world_ready = false;
+            self.hangar_resident = false;
+            self.vr.release_lost_device();
+            let lost = self.device.take();
+            crate::hardware::gpu_wait::release(lost, "dropping the lost device");
+            self.reopening = Some((std::time::Instant::now(), 0));
+        }
+        let Some((at, tries)) = self.reopening else {
+            return false;
+        };
+        self.repaint_due = true;
+        if std::time::Instant::now() < at {
+            return true;
+        }
+        let Some(window) = self.window.clone() else {
+            return true;
+        };
+        match hardware::Hardware::open(window.clone(), self.layer.width, self.layer.height) {
+            Ok(device) => {
+                println!(
+                    "shell: presenting through a new device after the loss, {}",
+                    device.report
+                );
+                self.device = Some(device);
+                self.reopening = None;
+                self.refused = false;
+                let size = window.inner_size();
+                self.resize(size.width, size.height);
+                true
+            }
+            Err(reason) if tries + 1 < REOPEN_TRIES => {
+                eprintln!(
+                    "shell: a new device would not open ({reason}); trying again in {} s",
+                    REOPEN_EVERY.as_secs()
+                );
+                self.reopening = Some((std::time::Instant::now() + REOPEN_EVERY, tries + 1));
+                true
+            }
+            Err(reason) => {
+                eprintln!(
+                    "shell: no new device after {REOPEN_TRIES} tries ({reason}); presenting through softbuffer"
+                );
+                self.reopening = None;
+                let size = window.inner_size();
+                let surface = softbuffer::Context::new(window.clone())
+                    .and_then(|context| softbuffer::Surface::new(&context, window));
+                match surface {
+                    Ok(surface) => {
+                        self.surface = Some(surface);
+                        self.resize(size.width, size.height);
+                    }
+                    Err(e) => self.refuse(&format!("softbuffer would not start either: {e}")),
+                }
+                true
+            }
+        }
+    }
+
     /// Say once why a screen is not reaching the glass.
     ///
     /// **It used to say nothing at all.** Every arm of [`Self::present`] was
@@ -11474,6 +11568,36 @@ impl<'a> ShellApp<'a> {
         event_loop.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
     }
+}
+
+/// Tries at opening a new device after a loss before the shell falls back to
+/// softbuffer (`ShellApp::recover_device`).
+const REOPEN_TRIES: u32 = 5;
+
+/// The wait between those tries: a driver that has just reset can take a few
+/// seconds to give out devices again.
+const REOPEN_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// **`MERCS_SHELL_LOSE_DEVICE=<seconds>`**: whether the shell's device is to
+/// be lost on purpose now, once a run, that many seconds after the first
+/// frame a shell had a device for (`ShellApp::recover_device`).
+fn lose_device_due() -> bool {
+    static AT: std::sync::OnceLock<Option<std::time::Instant>> = std::sync::OnceLock::new();
+    static FIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let at = *AT.get_or_init(|| {
+        let seconds = std::env::var("MERCS_SHELL_LOSE_DEVICE")
+            .ok()?
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|s| s.is_finite() && *s >= 0. && *s < 86_400.)?;
+        println!(
+            "shell: the device will be lost on purpose after {seconds} s (MERCS_SHELL_LOSE_DEVICE)"
+        );
+        Some(std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds))
+    });
+    at.is_some_and(|at| std::time::Instant::now() >= at)
+        && !FIRED.swap(true, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// **The shell's device torn down by the deadline** (wave 3, H2), however the
@@ -11647,6 +11771,11 @@ impl ApplicationHandler for ShellApp<'_> {
                 crate::handover::finish(event_loop, self.window.as_ref(), &mut self.device);
             }
             WindowEvent::RedrawRequested => {
+                // Recover before starting an XR frame or uploading a room.
+                // The panel and the device that presents it must stay paired.
+                if self.recover_device() {
+                    return;
+                }
                 // **The frame rate cap** (`frame_limit`): nothing without one.
                 let mut frame = self.vr.begin();
                 if let Some(device) = &mut self.device
