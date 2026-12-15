@@ -7072,6 +7072,11 @@ mod tests {
             page.take_devices(vec![one.clone(), stick("b", 3, 1)]);
             page.controls.bindings = Profile::ClassicSideWinder.bindings(&one);
             page.flight.selected = Some("a".to_owned());
+            // BIND INPUT is available only after choosing an action.
+            page.flight.search = "searchl".into();
+            let matches = page.action_matches();
+            assert_eq!(matches.len(), 1);
+            page.choose_action(matches[0]);
         });
         let walked = walk(&mut host, &mut page);
         let device = |identity: &str| egui::Id::new(("touch-controls-device", identity));
@@ -7109,7 +7114,8 @@ mod tests {
             ),
             ("MODE", row("Mode")),
             ("DEAD ZONE", row("Dead zone at idle")),
-            ("BIND", egui::Id::new("touch-controls-bind")),
+            ("CHOOSE ACTION", egui::Id::new("touch-choose")),
+            ("BIND INPUT", egui::Id::new("touch-controls-bind")),
             ("BACK", back),
         ]
         .into_iter()
