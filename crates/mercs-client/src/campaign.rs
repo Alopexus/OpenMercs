@@ -13109,6 +13109,11 @@ mod screens {
             // **The flight devices' half** (ADR 0110, phase 3), over
             // the pad's on a strip of its own.
             devices_page::view_strip(ui, page);
+            // Flight devices already have two independent scroll areas.
+            if page.flight.view == crate::controls_page::View::FlightDevices {
+                devices_page::flight_devices(ui, page);
+                return;
+            }
             // **Both halves scroll** (devices-p3): under the strip, the
             // pad's panel ran past the foot of the page (its Head tracking
             // row unseen), and six devices hid the picked one's live view.
@@ -13117,10 +13122,6 @@ mod screens {
                 .show(ui, |ui| {
                     if page.flight.view == crate::controls_page::View::KeyboardMouse {
                         page.keyboard_mouse.draw(ui);
-                        return;
-                    }
-                    if page.flight.view == crate::controls_page::View::FlightDevices {
-                        devices_page::flight_devices(ui, page);
                         return;
                     }
                     let kind = page.kind();

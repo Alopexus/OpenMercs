@@ -49,6 +49,7 @@ pub enum State {
     Tested,
     /// The archive, and it reads as one, but it is not the tested one.
     Untested,
+    QuadrilogyCatalogue,
     Preview(&'static str),
     /// A loose file or folder, there.
     Found,
@@ -82,7 +83,11 @@ impl Item {
     pub fn found(&self) -> bool {
         matches!(
             self.state,
-            State::Tested | State::Untested | State::Preview(_) | State::Found
+            State::Tested
+                | State::Untested
+                | State::Preview(_)
+                | State::Found
+                | State::QuadrilogyCatalogue
         )
     }
 
@@ -101,6 +106,9 @@ impl Item {
                     .to_owned()
             }
             State::Found => "found".to_owned(),
+            State::QuadrilogyCatalogue => {
+                "Verified Quadrilogy catalogue (Titanium compatible).".into()
+            }
             State::Missing if self.needed() => "missing".to_owned(),
             State::Missing => format!("missing: {}", self.without),
             State::Unreadable(why) => why.clone(),
@@ -183,6 +191,13 @@ impl Report {
                         Some(format!("Expected {len} bytes, got {}.", m.len()))
                     }
                     _ => match std::fs::read(path) {
+                        Ok(data) if titanium::quadrilogy(name, &data) => {
+                            if let Some(item) = self.items.iter_mut().find(|item| item.name == name)
+                            {
+                                item.state = State::QuadrilogyCatalogue;
+                            }
+                            None
+                        }
                         Ok(data) => titanium::mismatch(name, &data),
                         Err(e) => Some(format!("Cannot read file. {e}")),
                     },

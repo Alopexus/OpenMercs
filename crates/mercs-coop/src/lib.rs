@@ -15,6 +15,7 @@
 //!   client's lobby page and the headless player).
 
 pub mod edits;
+pub mod loadout;
 pub mod lobby;
 pub mod mission_return;
 pub mod page;

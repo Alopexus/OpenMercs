@@ -124,7 +124,7 @@ fn repair_toggle(
     // The cost at the right, the condition word before it.
     let (cost, cost_ink) = if !section.damaged {
         ("-".to_owned(), palette::TEXT_MUTED)
-    } else if section.short_of_stock {
+    } else if section.short_of_stock && !view.deployed {
         ("NO STOCK".to_owned(), palette::MONEY_NEG)
     } else {
         (repair_screen::price(view, section.charge), palette::TEXT)
@@ -413,7 +413,7 @@ pub(super) fn repair(
                 if view.parts.iter().any(|part| part.missing) {
                     para(
                         ui,
-                        "A section short of stock is left by a one-press repair. Buy the part in the Store to repair it.",
+                        if view.deployed { "Sections short of stock receive armour and structure only. Deferred parts cost nothing now." } else { "A section short of stock is left by a one-press repair. Buy the part in the Store to repair it." },
                         kit::size::BODY,
                         Face::Body,
                         palette::TEXT_MUTED,

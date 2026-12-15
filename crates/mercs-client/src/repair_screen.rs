@@ -347,7 +347,7 @@ fn order(ui: &mut Ui, shell: &mut Shell, view: &RepairView) {
                 if view.parts.iter().any(|part| part.missing) {
                     muted(
                         ui,
-                        "A section short of stock is left by a one-press repair. Buy the part in the Store to repair it.",
+                        if view.deployed { "Sections short of stock receive armour and structure only. Deferred parts cost nothing now." } else { "A section short of stock is left by a one-press repair. Buy the part in the Store to repair it." },
                     );
                 }
             });
@@ -425,7 +425,7 @@ fn section_row(
                     } else {
                         palette::AMBER
                     },
-                    &if section.short_of_stock {
+                    &if section.short_of_stock && !view.deployed {
                         "NO STOCK".to_owned()
                     } else {
                         price(view, section.charge)

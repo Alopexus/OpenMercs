@@ -34,13 +34,39 @@ pub struct RepairPlan {
     pub refusal: Option<String>,
 }
 
-/// Copy-only preview. Whole sections are restored together so restoring their
-/// structure cannot silently resurrect equipment without sourcing it.
+/// Copy-only preview. On deployment a section short of stock can still
+/// receive its structural work, with replacements deferred until available.
 pub fn repair_plan(
     career: &Career,
     mech: &Mech,
     reference: &MekConfig,
     selected: [bool; 8],
+) -> RepairPlan {
+    let full = plan_sections(career, mech, reference, selected, [false; 8]);
+    if !career.deployment.is_deployed() || !full.needs.iter().any(|n| n.missing) {
+        return full;
+    }
+    // Requote the other sections so stock reserved by a deferred section
+    // remains available to them. Keep the shortages for the order summary.
+    let mut deferred = [false; 8];
+    for need in &full.needs {
+        deferred[need.section] |= need.missing;
+    }
+    let mut plan = plan_sections(career, mech, reference, selected, deferred);
+    for mut need in full.needs.into_iter().filter(|n| deferred[n.section]) {
+        need.stock_index = None;
+        need.charge = 0;
+        plan.needs.push(need);
+    }
+    plan
+}
+
+fn plan_sections(
+    career: &Career,
+    mech: &Mech,
+    reference: &MekConfig,
+    selected: [bool; 8],
+    structure_only: [bool; 8],
 ) -> RepairPlan {
     let mut plan = RepairPlan {
         working: mech.config.clone(),
@@ -55,6 +81,7 @@ pub fn repair_plan(
     let component_reference = mech.repair_config.as_ref().unwrap_or(&mech.config);
     let table = record_criticals(component_reference);
     let mut restored_raw = BTreeSet::new();
+    let mut lost = BTreeSet::new();
     let mut sinks = 0;
     let mut jets = 0;
     for (section, selected) in selected.into_iter().enumerate() {
@@ -72,6 +99,18 @@ pub fn repair_plan(
         working.rear_armor = target.rear_armor;
         working.internal = target.internal;
         if target.internal <= 0 {
+            continue;
+        }
+        if structure_only[section] {
+            // Older career files can retain the original slot entries on
+            // a destroyed section. Raising its internal value would bring
+            // those entries back to life without paying for them.
+            if piece.internal <= 0 {
+                let active = piece.active_critical_slots().len();
+                let cells = &mut working.critical_slots[..active];
+                lost.extend(cells.iter().copied().filter(|&code| code != 0));
+                cells.fill(0);
+            }
             continue;
         }
         for (slot, &code) in table[section]
@@ -156,6 +195,19 @@ pub fn repair_plan(
                 missing: consumes && stock_index.is_none(),
             });
         }
+    }
+    if !lost.is_empty() {
+        for piece in &plan.working.pieces {
+            for code in piece.active_critical_slots() {
+                lost.remove(code);
+            }
+        }
+        plan.working
+            .weapons
+            .retain(|w| !lost.contains(&(w.equipment_code as u16)));
+        plan.working
+            .ammunition
+            .retain(|a| !lost.contains(&(a.ammunition_code as u16)));
     }
     for weapon in &component_reference.weapons {
         if restored_raw.contains(&(weapon.equipment_code as u16))
@@ -279,6 +331,12 @@ pub fn repair_commit(
     if let Some(reason) = plan.refusal {
         return Err(reason);
     }
+    if !plan.pending && plan.needs.iter().any(|n| n.missing) {
+        return Err("Armour and structure are intact. Replacements are still unavailable.".into());
+    }
+    if plan.needs.iter().any(|n| n.missing) && career.hangar[index].repair_config.is_none() {
+        career.hangar[index].repair_config = Some(reference.clone());
+    }
     let mut indices: Vec<_> = plan.needs.iter().filter_map(|n| n.stock_index).collect();
     indices.sort_unstable();
     indices.dedup();
@@ -401,6 +459,89 @@ mod tests {
             "repeat/zero-cost commit does not charge twice"
         );
     }
+    #[test]
+    fn deployment_defers_missing_parts_without_charging_or_restoring_them() {
+        let (mut career, reference) = fixture();
+        career.deployment.depart("test".into()).unwrap();
+        let bin = career.inventory.remove(1);
+        let mut selected = [false; 8];
+        selected[2] = true;
+        let before = career.clone();
+        let plan = repair_plan(&career, &career.hangar[0], &reference, selected);
+        assert!(plan.pending && plan.refusal.is_none());
+        assert!(
+            plan.needs
+                .iter()
+                .all(|n| n.charge == 0 && n.stock_index.is_none())
+        );
+        assert_eq!(plan.charge, plan.structure_charge);
+        assert_eq!(career, before);
+        career.balance = plan.charge - 1;
+        let poor = career.clone();
+        assert!(repair_commit(&mut career, 0, &reference, selected).is_err());
+        assert_eq!(career, poor);
+        career.balance = before.balance;
+        repair_commit(&mut career, 0, &reference, selected).unwrap();
+        assert_eq!(career.balance, before.balance - plan.charge);
+        assert_eq!(career.inventory, before.inventory);
+        assert_eq!(
+            repair_levels(&career.hangar[0].config),
+            repair_levels(&reference)
+        );
+        assert!(
+            career.hangar[0].config.pieces[2]
+                .active_critical_slots()
+                .iter()
+                .all(|&code| code == 0)
+        );
+        assert_eq!(career.hangar[0].repair_config.as_ref(), Some(&reference));
+        let repaired = career.clone();
+        assert!(repair_commit(&mut career, 0, &reference, selected).is_err());
+        assert_eq!(career, repaired);
+        career.inventory.push(bin);
+        let rest = repair_plan(&career, &career.hangar[0], &reference, selected);
+        assert_eq!(rest.structure_charge, 0);
+        repair_commit(&mut career, 0, &reference, selected).unwrap();
+        assert_eq!(career.hangar[0].config, reference);
+        assert!(career.inventory.is_empty());
+    }
+
+    #[test]
+    fn a_spent_bin_on_a_surviving_limb_stays_missing_across_save_and_reload() {
+        use crate::{ruleset::Ruleset, save};
+        let (mut career, mut reference) = fixture();
+        career.deployment.depart("test".into()).unwrap();
+        reference.pieces[4].critical_slots[0] = 10000;
+        reference.pieces[4].critical_slot_count = 1;
+        reference.pieces[2].critical_slots[2] = 0;
+        career.hangar[0].config = reference.clone();
+        career.hangar[0].repair_config = Some(reference.clone());
+        career.hangar[0].config.ammunition.clear();
+        career.hangar[0].config.ammunition_count = 0;
+        let arm = &mut career.hangar[0].config.pieces[4];
+        arm.critical_slots[0] = 0;
+        arm.armor -= 1;
+        career.inventory.clear();
+        let mut selected = [false; 8];
+        selected[4] = true;
+        let mut before = career.hangar[0].config.clone();
+        let receipt = repair_commit(&mut career, 0, &reference, selected).unwrap();
+        assert_eq!(receipt.balance_delta, -ARMOUR_POINT_VALUE);
+        before.pieces[4].armor += 1;
+        assert_eq!(career.hangar[0].config, before);
+        // The outstanding work must still be available on returning to port.
+        career.deployment.dock();
+        let saved = save::SaveFile::new(career, Ruleset::ENHANCED, None);
+        let loaded = save::decode(&save::encode(&saved)).unwrap();
+        let m = &loaded.career.hangar[0];
+        assert!(crate::combat::section_missing(
+            &m.config,
+            m.repair_config.as_ref().unwrap(),
+            4
+        ));
+        assert_eq!(m.config.pieces[4].armor, reference.pieces[4].armor);
+    }
+
     #[test]
     fn shortage_damaged_stock_and_abandon_leave_every_record_unchanged() {
         let (mut career, reference) = fixture();

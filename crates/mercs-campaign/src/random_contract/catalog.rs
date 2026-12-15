@@ -2,7 +2,7 @@
 //! Addresses and consumers: docs/behavior/campaign-random-contracts.md.
 use mercs_formats::pe;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalog {
     pub environments: Vec<String>,
     pub planets: Vec<String>,
@@ -130,7 +130,8 @@ impl Catalog {
 // Stored pointers are already native to the selected image.
 fn layout(hash: u64) -> Option<(u32, u32, u32)> {
     match hash {
-        0x3082f8984f7cc91e => Some((0, 0x100b7100, 0x100b7084)),
+        // Original Titanium and the verified Quadrilogy catalogue.
+        0x3082f8984f7cc91e | 0x19e2328ac64d8f20 => Some((0, 0x100b7100, 0x100b7084)),
         0xa1aea47e2dc18aa2 => Some((0x3f850, 0x10076c4c, 0x10076cdc)),
         0x399a81d38d45ac6b => Some((0x13f48, 0x100a3214, 0x100a3198)),
         _ => None,
@@ -142,6 +143,23 @@ fn only_verified_catalogues_have_a_layout() {
     assert!(Catalog::from_shell(&[0; 512]).is_err());
     assert_eq!(layout(0xa1aea47e2dc18aa3), None);
     assert_eq!(layout(0x3082f8984f7cc91e).unwrap().0, 0);
+    assert_eq!(layout(0x19e2328ac64d8f20), layout(0x3082f8984f7cc91e));
+    assert_eq!(layout(0x19e2328ac64d8f21), None);
     assert!(layout(0xa1aea47e2dc18aa2).is_some());
     assert!(layout(0x399a81d38d45ac6b).is_some());
+}
+
+#[test]
+#[ignore = "requires original MERCS_PRJ and MERCS_QUADRILOGY_SHELL"]
+fn quadrilogy_has_the_same_full_catalogue() {
+    let prj = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+    let original = std::fs::read(prj.with_file_name("MW2SHELL.DLL")).unwrap();
+    let mut variant = std::fs::read(std::env::var_os("MERCS_QUADRILOGY_SHELL").unwrap()).unwrap();
+    assert_ne!(original, variant);
+    assert_eq!(
+        Catalog::from_shell(&original).unwrap(),
+        Catalog::from_shell(&variant).unwrap()
+    );
+    variant[0] ^= 1;
+    assert!(Catalog::from_shell(&variant).is_err());
 }

@@ -142,7 +142,7 @@ fn item_row(ui: &mut Ui, item: &Item) {
         egui::Sense::hover(),
     );
     let tone = match (&item.state, item.needed()) {
-        (State::Tested | State::Found, _) => palette::MONEY_POS,
+        (State::Tested | State::Found | State::QuadrilogyCatalogue, _) => palette::MONEY_POS,
         (State::Preview(_) | State::Untested, _) | (State::Missing, false) => palette::AMBER_BRIGHT,
         (State::Missing | State::Unreadable(_), _) => palette::MONEY_NEG,
     };
@@ -170,7 +170,10 @@ fn item_row(ui: &mut Ui, item: &Item) {
         colour(tone),
     );
     painter.galley(
-        egui::pos2(rect.left() + ITEM_COLUMN, rect.bottom() - words.size().y - 7.0),
+        egui::pos2(
+            rect.left() + ITEM_COLUMN,
+            rect.bottom() - words.size().y - 7.0,
+        ),
         words,
         colour(tone),
     );

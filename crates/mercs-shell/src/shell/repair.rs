@@ -25,6 +25,7 @@ pub struct RepairSection {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RepairView {
+    pub deployed: bool,
     pub mechs: Vec<MechLine>,
     pub selected: usize,
     pub balance: i32,
@@ -142,9 +143,8 @@ enum Whole {
     },
 }
 
-/// Plan every damaged section of the Mech at `index`. A section whose repair
-/// wants stock the company does not hold is dropped from the plan and named,
-/// so the rest can go ahead; the manual queue refuses the whole Mech instead.
+/// At base a stock shortage skips that section. On deployment keep its
+/// structure work and name the outstanding parts in both quotes.
 fn plan_whole(career: &Career, index: usize, source: &impl ResourceSource) -> Whole {
     let Some(mech) = career.hangar.get(index) else {
         return Whole::Nothing;
@@ -160,11 +160,16 @@ fn plan_whole(career: &Career, index: usize, source: &impl ResourceSource) -> Wh
     let mut left = Vec::new();
     if plan.needs.iter().any(|n| n.missing) {
         for need in plan.needs.iter().filter(|n| n.missing) {
-            if std::mem::take(&mut selection[need.section]) {
+            if !left.contains(&SECTION_NAMES[need.section]) {
                 left.push(SECTION_NAMES[need.section]);
             }
+            if !career.deployment.is_deployed() {
+                selection[need.section] = false;
+            }
         }
-        plan = lab::repair_plan(career, mech, &reference, selection);
+        if !career.deployment.is_deployed() {
+            plan = lab::repair_plan(career, mech, &reference, selection);
+        }
     }
     if let Some(reason) = plan.refusal {
         return Whole::Refused(reason);
@@ -180,7 +185,13 @@ fn plan_whole(career: &Career, index: usize, source: &impl ResourceSource) -> Wh
     }
 }
 
-fn short_reason(left: &[&str]) -> String {
+fn short_reason(left: &[&str], deployed: bool) -> String {
+    if deployed {
+        return format!(
+            "{}: armour and structure only. Parts still required.",
+            left.join(", ")
+        );
+    }
     format!("{} not repaired, no replacement stock.", left.join(", "))
 }
 
@@ -200,7 +211,7 @@ fn quote_whole(career: &Career, index: usize, source: &impl ResourceSource) -> B
             short: if left.is_empty() {
                 Vec::new()
             } else {
-                vec![(name(), short_reason(&left))]
+                vec![(name(), short_reason(&left, career.deployment.is_deployed()))]
             },
             refused: Vec::new(),
         },
@@ -239,7 +250,8 @@ fn bulk_repair(career: &mut Career, order: &[usize], source: &impl ResourceSourc
                 done.repaired += 1;
                 done.charge = done.charge.saturating_add(charge);
                 if !left.is_empty() {
-                    done.short.push((name, short_reason(&left)));
+                    done.short
+                        .push((name, short_reason(&left, career.deployment.is_deployed())));
                 }
             }
             Err(reason) => done.refused.push((name, reason)),
@@ -338,6 +350,11 @@ impl Shell {
             return self.refuse("No repair reference is available.");
         };
         let pilot = pilot_of(career, self.selection.mech);
+        let partial = career.deployment.is_deployed()
+            && lab::repair_plan(career, mech, &reference, self.repair_selection)
+                .needs
+                .iter()
+                .any(|n| n.missing);
         match lab::repair_commit(
             career,
             self.selection.mech,
@@ -349,8 +366,13 @@ impl Shell {
                 self.repair_selection = [false; 8];
                 self.lab_working = None;
                 self.notice = Some(format!(
-                    "Repairs complete: {} C-bills.",
-                    -receipt.balance_delta
+                    "Repairs complete: {} C-bills.{}",
+                    -receipt.balance_delta,
+                    if partial {
+                        " Missing parts are still required."
+                    } else {
+                        ""
+                    }
                 ));
                 Effect::None
             }
@@ -403,6 +425,7 @@ impl Shell {
             return RepairView::default();
         };
         let mut view = RepairView {
+            deployed: career.deployment.is_deployed(),
             mechs: career
                 .hangar
                 .iter()
@@ -460,6 +483,10 @@ impl Shell {
         view.balance_after = career.balance.wrapping_sub(plan.charge);
         view.pending = self.repair_selection.iter().any(|s| *s);
         view.refusal = plan.refusal;
+        if view.deployed && view.pending && !plan.pending && plan.needs.iter().any(|n| n.missing) {
+            view.refusal =
+                Some("Armour and structure are intact. Replacements are still unavailable.".into());
+        }
         view.stock_consumed = plan
             .needs
             .iter()
@@ -473,6 +500,10 @@ impl Shell {
         } else {
             lab::repair_plan(career, mech, &reference, damaged).needs
         };
+        let mut deferred = [false; 8];
+        for part in &parts {
+            deferred[part.section] |= view.deployed && part.missing;
+        }
         view.parts = parts
             .into_iter()
             .map(|n| RepairPart {
@@ -488,10 +519,14 @@ impl Shell {
                         damaged: false,
                     })
                 },
-                source: match n.sourcing {
-                    lab::Sourcing::FromStock => "STOCK / no charge",
-                    lab::Sourcing::FromStockAndCharged => "STOCK + CHARGE",
-                    lab::Sourcing::Charged => "CHARGE / no stock",
+                source: if deferred[n.section] {
+                    "DEFERRED"
+                } else {
+                    match n.sourcing {
+                        lab::Sourcing::FromStock => "STOCK / no charge",
+                        lab::Sourcing::FromStockAndCharged => "STOCK + CHARGE",
+                        lab::Sourcing::Charged => "CHARGE / no stock",
+                    }
                 },
                 charge: n.charge,
                 missing: n.missing,
@@ -691,9 +726,51 @@ mod tests {
         assert_eq!(shell.notice.as_deref(), Some("Nothing to repair."));
     }
 
-    /// **A Mech missing stock for one section is repaired everywhere else**,
-    /// and the press says what was left. Queued by hand, the same Mech is
-    /// refused whole.
+    #[test]
+    fn dropship_queue_and_bulk_repair_keep_a_missing_part_outstanding() {
+        let source = super::super::tests::NoSource;
+        for queue in [false, true] {
+            let mut shell = bay(1_000_000, vec![damaged("Holed", true)], 1);
+            shell
+                .career
+                .as_mut()
+                .unwrap()
+                .deployment
+                .depart("test".into())
+                .unwrap();
+            if queue {
+                shell.queue_all_repairs();
+            }
+            let preview = shell.repair_view(&source);
+            let charge = if queue {
+                preview.charge
+            } else {
+                preview.this_mech.charge
+            };
+            assert!(preview.refusal.is_none() && charge > 0);
+            assert!(
+                preview
+                    .parts
+                    .iter()
+                    .any(|p| p.missing && p.source == "DEFERRED")
+            );
+            if queue {
+                shell.commit_repairs(&source);
+            } else {
+                shell.repair_scope(RepairScope::Selected, &source);
+            }
+            let career = shell.career.as_ref().unwrap();
+            assert_eq!(career.balance, 1_000_000 - charge);
+            let torso = &career.hangar[0].config.pieces[1];
+            assert_eq!(
+                (torso.internal, torso.armor, torso.critical_slots[0]),
+                (3, 7, 0)
+            );
+            assert!(shell.repair_view(&source).sections[1].damaged);
+            assert_eq!(shell.repair_view(&source).this_mech.charge, 0);
+        }
+    }
+
     #[test]
     fn a_section_short_of_stock_is_left_and_the_rest_repaired() {
         let source = super::super::tests::NoSource;

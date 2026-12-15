@@ -36,6 +36,27 @@ fn close(a: f32, b: f32) -> bool {
 }
 
 #[test]
+fn hotas_group_cycle_is_an_edge_and_selected_group_is_held() {
+    let mut binder = binder(
+        r#"
+        { "device":"s", "control":"button 0", "action":"NextWeaponGroup" },
+        { "device":"s", "control":"button 1", "action":"FireCurrentGroup" }
+    "#,
+    );
+    let mut device = stick("s", vec![], vec![false; 2], vec![]);
+    binder.frame(std::slice::from_ref(&device));
+    device.buttons.fill(true);
+    let first = binder.frame(std::slice::from_ref(&device));
+    assert_eq!(first.pressed, [PadAction::NextWeaponGroup]);
+    assert!(first.fire_current_group);
+    let held = binder.frame(std::slice::from_ref(&device));
+    assert!(held.pressed.is_empty() && held.fire_current_group);
+    device.buttons.fill(false);
+    let up = binder.frame(&[device]);
+    assert!(!up.fire_current_group && up.pressed.is_empty());
+}
+
+#[test]
 fn the_file_reads_with_modes_from_control_and_action() {
     let b = Bindings::parse(
         r#"{ "version": 1, "bindings": [

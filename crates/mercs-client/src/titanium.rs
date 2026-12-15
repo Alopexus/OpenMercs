@@ -1,6 +1,15 @@
 //! Verified against both the Titanium 16-bit disc tree and its installed files.
 use super::crc32::crc32;
-pub const HELP: &str = "Use original Mercenaries Titanium files. MechVM, the Quadrilogy repack or a damaged copy can change these files.";
+pub const HELP: &str = "Use original Mercenaries Titanium files. MechVM, other Quadrilogy versions or a damaged copy can change these files.";
+const QUADRILOGY_SHA256: &str = "71bd4593014ba317b88ec17bbd13fe86fca3ca0eab9833dc32b55157c0dd4b4a";
+
+pub fn quadrilogy(name: &str, bytes: &[u8]) -> bool {
+    name.eq_ignore_ascii_case("MW2SHELL.DLL")
+        && bytes.len() == 881_152
+        && crc32(bytes) == 0x7F4C_A200
+        && mercs_net::identity::hex(&mercs_net::identity::sha256(bytes))
+            .eq_ignore_ascii_case(QUADRILOGY_SHA256)
+}
 pub const FILES: &[(&str, u64, u32, &str)] = &[
     (
         "DATABASE.MW2",
@@ -107,6 +116,9 @@ pub const FILES: &[(&str, u64, u32, &str)] = &[
 ];
 
 pub fn mismatch(name: &str, bytes: &[u8]) -> Option<String> {
+    if quadrilogy(name, bytes) {
+        return None;
+    }
     let &(_, len, crc, sha) = FILES.iter().find(|row| row.0.eq_ignore_ascii_case(name))?;
     let actual = crc32(bytes);
     if len != bytes.len() as u64 || crc != actual {
@@ -122,6 +134,16 @@ pub fn mismatch(name: &str, bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "needs MERCS_QUADRILOGY_SHELL"]
+    fn quadrilogy_is_only_an_exception_for_the_verified_catalogue() {
+        let mut bytes = std::fs::read(std::env::var_os("MERCS_QUADRILOGY_SHELL").unwrap()).unwrap();
+        assert!(quadrilogy("mw2shell.dll", &bytes));
+        assert!(mismatch("MW2SHELL.DLL", &bytes).is_none());
+        assert!(mismatch("DATABASE.MW2", &bytes).is_some());
+        bytes[100] ^= 1;
+        assert!(mismatch("MW2SHELL.DLL", &bytes).is_some());
+    }
     #[test]
     fn titanium_integrity_is_per_file() {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);

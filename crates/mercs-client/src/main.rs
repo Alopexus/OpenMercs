@@ -1237,6 +1237,39 @@ fn next_group(held: [bool; 5], last: Option<u8>) -> Option<u8> {
         .and_then(|group| u8::try_from(group).ok())
 }
 
+/// Resolve a group change against the actual selectable slots in HUD order.
+/// The enhanced controls keep an explicit selection, separate from the
+/// simulation's cursor for a numbered button.
+fn next_group_slot(
+    slots: impl Iterator<Item = (u8, bool)>,
+    selected: Option<usize>,
+) -> Option<usize> {
+    let mut first = [None; 5];
+    let mut current = None;
+    for (index, (group, selectable)) in slots.enumerate() {
+        if let Some(slot) = first.get_mut(usize::from(group)) {
+            if selected == Some(index) {
+                current = Some(group);
+            }
+            if selectable {
+                slot.get_or_insert(index);
+            }
+        }
+    }
+    let group = next_group(first.map(|slot| slot.is_some()), current)?;
+    first[usize::from(group)]
+}
+
+fn merge_selected_group(actions: &mut ActionState, held: &mut [bool; 5], selected: Option<u8>) {
+    if actions.fire_current_group
+        && !actions.next_weapon_group
+        && let Some(group) = selected.and_then(|g| held.get_mut(usize::from(g)))
+    {
+        *group = true;
+        actions.fire_current_group = false;
+    }
+}
+
 /// **The pad's held controls, laid over the keyboard's.** A control is held if
 /// either device holds it; an axis takes whichever is further from centre; the
 /// spring throttle is a floor under the keyboard's (not while `S` reverses).
@@ -17684,12 +17717,23 @@ impl App {
         merge_devices(&mut actions, &device_frame);
         // The held fire groups of every device take turns ([`next_group`]).
         // The keys' and buttons' groups do not fire while the radial is open.
-        let held: [bool; 5] = std::array::from_fn(|group| {
+        let mut held: [bool; 5] = std::array::from_fn(|group| {
             (self.keys.groups[group] && !radial_open)
                 || (pad_frame.connected && pad_frame.groups[group])
                 || touch_frame.groups[group]
                 || device_frame.groups[group]
         });
+        if !self.client.runtime.group_keys.one_cursor() && !radial_open {
+            let mech = &self.client.runtime.pilots[0].mech;
+            let selected = self
+                .client
+                .controller
+                .selected_weapon()
+                .or(mech.group_cursor)
+                .and_then(|i| mech.slots.get(i))
+                .map(|slot| slot.mount.group);
+            merge_selected_group(&mut actions, &mut held, selected);
+        }
         actions.fire_group = next_group(held, self.group_turn);
         // **And every one of them** (`RULE` 137, ADR 0272): the simulation
         // reads the held keys under 137 alone, where each fires its own
@@ -18563,7 +18607,27 @@ impl App {
         match command {
             FlightCommand::NextWeapon => self.client.cycle_weapon(),
             FlightCommand::AlphaStrike => self.keys.fire_all = true,
-            FlightCommand::NextWeaponGroup => self.keys.next_weapon_group = true,
+            FlightCommand::NextWeaponGroup => {
+                if self.client.runtime.group_keys.one_cursor() {
+                    self.keys.next_weapon_group = true;
+                } else {
+                    let mech = &self.client.runtime.pilots[0].mech;
+                    let selected = self
+                        .client
+                        .controller
+                        .selected_weapon()
+                        .or(mech.group_cursor);
+                    let slots = mech.slots.iter().map(|slot| {
+                        (
+                            slot.mount.group,
+                            slot.mount.class.player_selectable && !slot.destroyed,
+                        )
+                    });
+                    if let Some(index) = next_group_slot(slots, selected) {
+                        self.client.select_weapon(Some(index));
+                    }
+                }
+            }
             FlightCommand::ToggleGroupFire => self.keys.toggle_group_fire = true,
             FlightCommand::FullStop => self.aim.throttle = 0.0,
             FlightCommand::Reverse => self.keys.reverse = !self.keys.reverse,
@@ -25536,6 +25600,34 @@ mod tests {
             rule,
             true
         ));
+    }
+
+    #[test]
+    fn group_selection_skips_empty_and_lost_rows_and_wraps() {
+        let slots = [
+            (2, true),
+            (0, true),
+            (2, true),
+            (1, false),
+            (4, false),
+            (4, true),
+            (3, false),
+        ];
+        let step = |slot| next_group_slot(slots.into_iter(), slot);
+        assert_eq!(step(None), Some(1));
+        assert_eq!(step(Some(1)), Some(0));
+        assert_eq!(step(Some(2)), Some(5));
+        assert_eq!(step(Some(5)), Some(1));
+        assert_eq!(next_group_slot([(4, false)].into_iter(), None), None);
+        let mut actions = ActionState {
+            fire_current_group: true,
+            ..Default::default()
+        };
+        let mut held = [true, false, false, false, false];
+        merge_selected_group(&mut actions, &mut held, Some(2));
+        assert_eq!(held, [true, false, true, false, false]);
+        assert!(!actions.fire_current_group);
+        assert_eq!(next_group(held, Some(0)), Some(2));
     }
 
     /// **Held fire groups take turns** (the owner, 2026-12-01): one held

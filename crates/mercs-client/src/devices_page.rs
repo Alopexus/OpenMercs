@@ -55,14 +55,39 @@ pub(super) fn flight_devices(ui: &mut Ui, page: &mut Page) {
     // Top-down, not the columns' justified layout: there a wrapped line is
     // spread letter by letter across the panel.
     let plain = egui::Layout::top_down(egui::Align::Min);
+    // The outer page may be scrolled. Its remaining height changes with
+    // scroll offset, so derive both viewports from the screen instead.
+    let height = (ui.ctx().screen_rect().height() * 0.46).clamp(240., 560.);
     ui.columns(2, |columns| {
         panel(&mut columns[0], "Devices", |ui| {
-            ui.with_layout(plain, |ui| devices_panel(ui, page));
+            device_scroll(ui, "devices", height, |ui| {
+                ui.with_layout(plain, |ui| devices_panel(ui, page));
+            });
         });
         panel(&mut columns[1], "Bindings", |ui| {
-            ui.with_layout(plain, |ui| bindings_panel(ui, page));
+            // The prompt must stay visible when rebinding a row far down the list.
+            waiting(ui, page);
+            let id = ("bindings", page.flight.selected.clone());
+            device_scroll(ui, id, height, |ui| {
+                ui.with_layout(plain, |ui| bindings_panel(ui, page));
+            });
         });
     });
+}
+
+fn device_scroll(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    height: f32,
+    body: impl FnOnce(&mut Ui),
+) -> egui::Rect {
+    egui::ScrollArea::both()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .min_scrolled_height(height)
+        .max_height(height)
+        .show(ui, body)
+        .inner_rect
 }
 
 /// A choice stepped through with `<` and `>`, as the pad steps it.
@@ -449,7 +474,13 @@ fn profiles(ui: &mut Ui, page: &mut Page, device: &DeviceSnapshot) {
         body(ui, "Name");
         let name =
             ui.add(egui::TextEdit::singleline(&mut page.flight.profile_name).desired_width(200.0));
-        crate::osk::offer(ui.ctx(), &name, "Profile name", &page.flight.profile_name, false);
+        crate::osk::offer(
+            ui.ctx(),
+            &name,
+            "Profile name",
+            &page.flight.profile_name,
+            false,
+        );
         if glass(ui, "SAVE") {
             let name = page.flight.profile_name.clone();
             page.save_profile(&device.identity, &name);
@@ -525,20 +556,11 @@ enum RowAsk {
 }
 
 fn bindings_panel(ui: &mut Ui, page: &mut Page) {
-    waiting(ui, page);
     let Some(identity) = page.flight.selected.clone() else {
         muted(ui, "Pick a device on the left.");
         return;
     };
     let indices = page.bindings_of(&identity);
-    // **The open row's settings first**, under the prompt: below a long list
-    // they ran past the foot of the panel.
-    if let Some(row) = page.flight.row
-        && row < page.controls.bindings.len()
-    {
-        settings(ui, page, row);
-        ui.add_space(12.0);
-    }
     if indices.is_empty() {
         muted(
             ui,
@@ -547,93 +569,88 @@ fn bindings_panel(ui: &mut Ui, page: &mut Page) {
     }
     let mut ask = None;
     let mut fold = None;
-    // About seven rows; the page scrolls, so the panel's height is no
-    // measure here. **Grouped by the kind of control** (phase 4, second
-    // part), each group folding to its line: a panel's buttons out of the
-    // way of its axes and hats.
-    egui::ScrollArea::vertical()
-        .id_salt("device-bindings")
-        .max_height(300.0)
-        .show(ui, |ui| {
-            for group in Group::ALL {
-                let rows: Vec<usize> = indices
-                    .iter()
-                    .copied()
-                    .filter(|i| Group::of(page.controls.bindings[*i].control) == group)
-                    .collect();
-                if rows.is_empty() {
-                    continue;
-                }
-                let folded = page.flight.folded[group.index()];
-                ui.horizontal(|ui| {
-                    label(
-                        ui,
-                        &type_ramp::LIST_SUB,
-                        palette::TEXT_MUTED,
-                        &format!("{} ({})", group.label(), rows.len()),
-                    );
-                    if glass(ui, if folded { "SHOW" } else { "HIDE" }) {
-                        fold = Some((group, !folded));
-                    }
-                });
-                if folded {
-                    continue;
-                }
-                egui::Grid::new(("device-bindings-grid", group.index()))
-                    .num_columns(4)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for index in &rows {
-                            let index = *index;
-                            let binding = page.controls.bindings[index].clone();
-                            data(ui, &binding.control.label());
-                            let twice = !page.conflicts_of(index).is_empty();
-                            ui.horizontal(|ui| {
-                                body(
-                                    ui,
-                                    &format!("{}{}", binding.action.label(), mode_word(&binding)),
-                                );
-                                if twice {
-                                    label(ui, &type_ramp::LIST_SUB, palette::DANGER, "bound twice");
-                                }
-                            });
-                            match output(page, index) {
-                                Some(value) => axis_bar(ui, value, None),
-                                None => {
-                                    let on = held(page, &binding);
-                                    label(
-                                        ui,
-                                        &type_ramp::DATA,
-                                        if on {
-                                            palette::AMBER
-                                        } else {
-                                            palette::TEXT_MUTED
-                                        },
-                                        if on { "held" } else { "-" },
-                                    );
-                                }
-                            }
-                            ui.horizontal(|ui| {
-                                let open = page.flight.row == Some(index);
-                                if glass(ui, if open { "CLOSE" } else { "SETTINGS" }) {
-                                    ask = Some(if open {
-                                        RowAsk::Close
-                                    } else {
-                                        RowAsk::Open(index)
-                                    });
-                                }
-                                if glass(ui, "REBIND") {
-                                    ask = Some(RowAsk::Rebind(index));
-                                }
-                                if glass(ui, "CLEAR") {
-                                    ask = Some(RowAsk::Clear(index));
-                                }
-                            });
-                            ui.end_row();
-                        }
-                    });
+    // Use the column's viewport. Nesting a second scroll area here let its
+    // height collapse to a single row when the device list was scrolled.
+    for group in Group::ALL {
+        let rows: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|i| Group::of(page.controls.bindings[*i].control) == group)
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
+        let folded = page.flight.folded[group.index()];
+        ui.horizontal(|ui| {
+            label(
+                ui,
+                &type_ramp::LIST_SUB,
+                palette::TEXT_MUTED,
+                &format!("{} ({})", group.label(), rows.len()),
+            );
+            if glass(ui, if folded { "SHOW" } else { "HIDE" }) {
+                fold = Some((group, !folded));
             }
         });
+        if folded {
+            continue;
+        }
+        for index in &rows {
+            let index = *index;
+            ui.push_id(("binding", index), |ui| {
+                let binding = page.controls.bindings[index].clone();
+                ui.horizontal_wrapped(|ui| {
+                    data(ui, &binding.control.label());
+                    let twice = !page.conflicts_of(index).is_empty();
+                    ui.horizontal(|ui| {
+                        body(
+                            ui,
+                            &format!("{}{}", binding.action.label(), mode_word(&binding)),
+                        );
+                        if twice {
+                            label(ui, &type_ramp::LIST_SUB, palette::DANGER, "bound twice");
+                        }
+                    });
+                    match output(page, index) {
+                        Some(value) => axis_bar(ui, value, None),
+                        None => {
+                            let on = held(page, &binding);
+                            label(
+                                ui,
+                                &type_ramp::DATA,
+                                if on {
+                                    palette::AMBER
+                                } else {
+                                    palette::TEXT_MUTED
+                                },
+                                if on { "held" } else { "-" },
+                            );
+                        }
+                    }
+                    ui.horizontal(|ui| {
+                        let open = page.flight.row == Some(index);
+                        if glass(ui, if open { "CLOSE" } else { "SETTINGS" }) {
+                            ask = Some(if open {
+                                RowAsk::Close
+                            } else {
+                                RowAsk::Open(index)
+                            });
+                        }
+                        if glass(ui, "REBIND") {
+                            ask = Some(RowAsk::Rebind(index));
+                        }
+                        if glass(ui, "CLEAR") {
+                            ask = Some(RowAsk::Clear(index));
+                        }
+                    });
+                });
+                if page.flight.row == Some(index) {
+                    settings(ui, page, index);
+                }
+                ui.separator();
+            });
+        }
+    }
     if let Some((group, folded)) = fold {
         page.flight.folded[group.index()] = folded;
     }
@@ -852,6 +869,71 @@ pub(super) fn keep_settings(
 mod tests {
     use super::*;
     use crate::devices::{DeviceKind, Hat};
+
+    #[test]
+    fn hotas_panes_keep_independent_scroll_positions() {
+        use egui::{Event, Modifiers, MouseWheelUnit};
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(600.);
+        let device = DeviceSnapshot {
+            identity: "review-stick".into(),
+            name: "Flight stick".into(),
+            kind: DeviceKind::Unknown,
+            vendor: None,
+            product: None,
+            axes: vec![0.; 8],
+            buttons: vec![false; 64],
+            hats: vec![Hat::Centre; 2],
+        };
+        let mut page = Page::default();
+        page.flight.selected = Some(device.identity.clone());
+        page.controls.bindings = Profile::ClassicSideWinder.bindings(&device);
+        page.flight.devices.push(device);
+        let before = page.controls.bindings.clone();
+        for (i, x) in [100., 740., 100., 740., 100.].into_iter().enumerate() {
+            for _ in 0..3 {
+                host.push_event(Event::PointerMoved(egui::pos2(x, 140.)));
+                host.push_event(Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: egui::vec2(0., -64.),
+                    modifiers: Modifiers::NONE,
+                });
+                let (paint, _) = host.run((960, 600), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| flight_devices(ui, &mut page));
+                });
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                    let mut buffer = mercs_render::raster::Framebuffer::new(960, 600);
+                    paint.paint(&mut buffer);
+                    let png = mercs_render::png::encode_rgba(960, 600, &buffer.colour);
+                    std::fs::write(
+                        std::path::PathBuf::from(dir).join(format!("hotas-{i}.png")),
+                        png,
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        assert_eq!(page.controls.bindings, before);
+    }
+
+    #[test]
+    fn scroll_height_is_independent_of_parent_space_and_content() {
+        let ctx = egui::Context::default();
+        crate::ui::install_theme(&ctx);
+        for (space, rows) in [(600., 48), (32., 48), (80., 1), (600., 48)] {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.set_max_height(space);
+                    let rect = device_scroll(ui, "bindings", 300., |ui| {
+                        for i in 0..rows {
+                            ui.label(format!("Control {i}"));
+                        }
+                    });
+                    assert!((rect.height() - 300.).abs() < 1., "{rect:?}");
+                });
+            });
+        }
+    }
 
     /// **Opening a binding's settings changes nothing**: a Classic lever's
     /// 120/1202 stop is kept to the last digit and nothing is saved until a

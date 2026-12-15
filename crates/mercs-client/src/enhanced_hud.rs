@@ -1695,6 +1695,7 @@ fn centre(pen: &mut Pen<'_, '_>, hud: &HudState, blink: bool, boot: Option<&crat
     }
     // The groups' lines, beside the left bracket.
     let left = -BRACKET_OUT;
+    let selected_group = hud.weapons.iter().find(|w| w.selected).map(|w| w.group);
     for (k, line) in groups_of(hud).iter().enumerate() {
         let y = LINES_TOP + LINE_STEP * k as f32;
         let square = [at(left - 34.0, y - 10.0), at(left - 14.0, y + 10.0)];
@@ -1729,6 +1730,11 @@ fn centre(pen: &mut Pen<'_, '_>, hud: &HudState, blink: bool, boot: Option<&crat
                 ON_FILL,
                 Align::Centre,
             );
+        }
+        if selected_group == line.group.checked_sub(1) {
+            let [l, t, r, b] = rect;
+            let d = 3.0 * s;
+            pen.frame([l - d, t - d, r + d, b + d], 1.5 * s, YELLOW);
         }
         let rise = pen.c.atlas.cap_height(20.0 * s) / 2.0;
         let name = at(left - 44.0, y);
