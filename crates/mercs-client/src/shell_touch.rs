@@ -1436,9 +1436,16 @@ pub(super) fn departure(
                 plain
                     .iter()
                     .filter(|l| {
-                        ["Runs ", "A generated", "Projected return", "The company waits", "No dates", "This campaign"]
-                            .iter()
-                            .any(|start| l.text.starts_with(start))
+                        [
+                            "Runs ",
+                            "A generated",
+                            "Projected return",
+                            "The company waits",
+                            "No dates",
+                            "This campaign",
+                        ]
+                        .iter()
+                        .any(|start| l.text.starts_with(start))
                     })
                     .map(|l| (l.text.as_str(), palette::TEXT_MUTED)),
             );
@@ -5010,11 +5017,23 @@ mod tests {
                 line(false, "Runs 1 August 3044 to 15 December 3044."),
                 line(false, "The company waits 17 days for the start."),
                 line(false, "Projected return: 15 December 3044."),
-                line(true, "FEDERATED COMMONWEALTH CAMPAIGN CONTRACT is offered again afterwards, but the company would be back 15 December 3044, after its listed start of 1 December 3044."),
-                line(true, "MERCENARY TRAINING CAMPAIGN - HANSON'S ROUGHRIDERS leaves the board when this job is taken."),
-                line(false, "A listed start is a planning date. The contract data names no application deadline."),
+                line(
+                    true,
+                    "FEDERATED COMMONWEALTH CAMPAIGN CONTRACT is offered again afterwards, but the company would be back 15 December 3044, after its listed start of 1 December 3044.",
+                ),
+                line(
+                    true,
+                    "MERCENARY TRAINING CAMPAIGN - HANSON'S ROUGHRIDERS leaves the board when this job is taken.",
+                ),
+                line(
+                    false,
+                    "A listed start is a planning date. The contract data names no application deadline.",
+                ),
                 line(true, "One outcome of this contract ends the career."),
-                line(false, "Taking a job replaces this board with the one its story branch opens."),
+                line(
+                    false,
+                    "Taking a job replaces this board with the one its story branch opens.",
+                ),
                 line(false, "Generated jobs are drawn afresh for the next board."),
             ],
         }
@@ -5260,7 +5279,10 @@ mod tests {
         let mut view = salvage_fixture();
         view.confirm = Some(mercs_shell::shell::SalvageLeaveView {
             everything: false,
-            kept: vec!["2 parts taken into stores".into(), "Atlas, stored as a Mech".into()],
+            kept: vec![
+                "2 parts taken into stores".into(),
+                "Atlas, stored as a Mech".into(),
+            ],
             lost: (1..=6)
                 .map(|n| format!("{n} recoverable parts on Hulk {n}"))
                 .collect(),
@@ -5271,7 +5293,11 @@ mod tests {
             egui::Id::new("touch-ask-safe"),
             &[],
         );
-        assert_eq!(pressables.len(), 2, "the two answers and nothing behind them");
+        assert_eq!(
+            pressables.len(),
+            2,
+            "the two answers and nothing behind them"
+        );
         let (phone, density) = kit::DISPLAYS[0];
         let mut answers = Vec::new();
         for (_, rect) in &pressables {
@@ -5286,7 +5312,10 @@ mod tests {
             answers.push(act);
         }
         assert!(answers.contains(&Some(Act::SalvageReview)), "{answers:?}");
-        assert!(answers.contains(&Some(Act::SalvageLeaveRemaining)), "{answers:?}");
+        assert!(
+            answers.contains(&Some(Act::SalvageLeaveRemaining)),
+            "{answers:?}"
+        );
         let lost = view.confirm.as_ref().unwrap().lost.clone();
         assert_eq!(
             listed(&lost),

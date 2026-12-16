@@ -1210,10 +1210,10 @@ fn lab_groups(
         // One row: its name and second line at the left, five cells at
         // the right, each given its place by `cell`.
         let row = |ui: &mut Ui,
-                       name: &str,
-                       second: &str,
-                       tint: Option<theme::Colour>,
-                       cell: &mut dyn FnMut(&mut Ui, usize, egui::Rect)| {
+                   name: &str,
+                   second: &str,
+                   tint: Option<theme::Colour>,
+                   cell: &mut dyn FnMut(&mut Ui, usize, egui::Rect)| {
             let (row, _) =
                 ui.allocate_exact_size(egui::vec2(904.0, kit::ROW_TWO), egui::Sense::hover());
             let body = egui::Rect::from_min_size(

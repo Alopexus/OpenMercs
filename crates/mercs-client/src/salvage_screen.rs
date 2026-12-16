@@ -673,7 +673,10 @@ mod tests {
             frame(&mut host, vec![]);
         }
         let (_, review, leave) = frame(&mut host, vec![]);
-        assert!(review.is_positive() && leave.is_positive(), "{review:?} {leave:?}");
+        assert!(
+            review.is_positive() && leave.is_positive(),
+            "{review:?} {leave:?}"
+        );
         assert!(leave.left() > review.right(), "REVIEW comes first");
         let at = leave.center();
 
@@ -698,10 +701,17 @@ mod tests {
         keyed.push_events(vec![key(egui::Key::Enter, true)]);
         keyed.run((1920, 1080), |_| {});
         assert_eq!(frame(&mut keyed, vec![]).0, None);
-        assert_eq!(frame(&mut keyed, vec![key(egui::Key::Enter, false)]).0, None);
+        assert_eq!(
+            frame(&mut keyed, vec![key(egui::Key::Enter, false)]).0,
+            None
+        );
         frame(&mut keyed, vec![]);
         assert_eq!(
-            frame(&mut keyed, vec![key(egui::Key::Enter, true), key(egui::Key::Enter, false)]).0,
+            frame(
+                &mut keyed,
+                vec![key(egui::Key::Enter, true), key(egui::Key::Enter, false)]
+            )
+            .0,
             Some(LeaveAnswer::Review),
             "the question opens with REVIEW focused"
         );
@@ -711,7 +721,10 @@ mod tests {
         frame(&mut host, vec![]);
         frame(&mut host, vec![]);
         let at = review.center();
-        frame(&mut host, vec![egui::Event::PointerMoved(at), button(at, true)]);
+        frame(
+            &mut host,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
         assert_eq!(
             frame(&mut host, vec![button(at, false)]).0,
             Some(LeaveAnswer::Review)
@@ -720,7 +733,11 @@ mod tests {
         frame(&mut host, vec![]);
         frame(&mut host, vec![]);
         assert_eq!(
-            frame(&mut host, vec![key(egui::Key::Escape, true), key(egui::Key::Escape, false)]).0,
+            frame(
+                &mut host,
+                vec![key(egui::Key::Escape, true), key(egui::Key::Escape, false)]
+            )
+            .0,
             Some(LeaveAnswer::Review)
         );
     }
