@@ -3340,6 +3340,7 @@ impl Simulation for Client {
         self.hear_every_landing();
         self.observe_atmospherics();
         self.observe_engines();
+        self.trace_engines();
         self.hear_requests();
         self.feel(footfalls);
         lit_split::mark("step: client");
@@ -5107,15 +5108,22 @@ impl Client {
 
     /// **What the step left for the engines' fire and smoke**
     /// ([`engine_fx`], ADR 0249): each path task's craft that has engines,
-    /// placed as it is carried (none while it is unposed or held unseen),
-    /// and each living AI actor whose chassis has them, placed as its body
-    /// is drawn; each with the ground under its lowest nozzle.
+    /// placed as it is carried, and each living AI actor whose chassis has
+    /// them, placed as its body is drawn; each with the ground under its
+    /// lowest nozzle. **Only a craft the world draws** (item 26): none while
+    /// its task leaves it unposed or held unseen
+    /// ([`held_craft::hidden`]), nor an actor the cages hide
+    /// ([`cages::hides_actor`], as the world's actor loop skips it); and a
+    /// craft whose object is destroyed ([`held_craft::destroyed`]), or whose
+    /// Mech record is, is handed over as dead, which stops its engines on
+    /// that step for good ([`engine_fx::EngineFx::observe`]).
     fn observe_engines(&mut self) {
         if !self.engine_fx.on() {
             return;
         }
         let runtime = &self.sim.runtime;
         let support = &runtime.support;
+        let mut dead = Vec::new();
         #[allow(clippy::cast_possible_truncation)]
         let ground = |place: &mercs_sim::path_motion::Rigid, model: &engine_fx::Model| -> f64 {
             let low = model
@@ -5131,13 +5139,16 @@ impl Client {
             let Some(model) = self.engine_fx.task_model(index) else {
                 continue;
             };
-            if task.unposed
-                || self
-                    .world
-                    .path_tasks
-                    .get(index)
-                    .is_some_and(|world| held_craft::hides(world, task))
-            {
+            if held_craft::destroyed(task, &runtime.world) {
+                dead.push(engine_fx::Who::Task(index));
+                continue;
+            }
+            let hidden = self
+                .world
+                .path_tasks
+                .get(index)
+                .map_or(task.unposed, |world| held_craft::hidden(world, task));
+            if hidden {
                 continue;
             }
             let place = incline::path(task, &runtime.support)
@@ -5151,9 +5162,6 @@ impl Client {
         }
         for ai in &runtime.ai {
             let mech = &ai.mech;
-            if mech.destroyed {
-                continue;
-            }
             let Some(model) = self
                 .actor_chassis
                 .get(ai.actor_index)
@@ -5161,6 +5169,13 @@ impl Client {
             else {
                 continue;
             };
+            if mech.destroyed {
+                dead.push(engine_fx::Who::Actor(ai.actor_index));
+                continue;
+            }
+            if cages::hides_actor(runtime, ai.actor_index) {
+                continue;
+            }
             let incline = self.vehicle_incline(ai.actor_index);
             let place = engine_fx::frame_of(|p| {
                 let q = mech.body_point(mercs_sim::movement::Vector3 {
@@ -5186,8 +5201,136 @@ impl Client {
         }
         let player = runtime.pilots[0].mech.position;
         let tick = runtime.tick;
-        self.engine_fx
-            .observe(&seen, [player.x, player.y, player.z].map(f64::from), tick);
+        self.engine_fx.observe(
+            &seen,
+            &dead,
+            [player.x, player.y, player.z].map(f64::from),
+            tick,
+        );
+    }
+
+    /// **`MERCS_ENGINE_FX_TRACE`** (item 26's instrument): every craft the
+    /// engines could see, a path task's with an engine model and every AI
+    /// actor whose chassis has one, with where it is, whether its task has
+    /// posed it, whether the hold leaves it unseen, whether its object (or
+    /// its Mech record) is destroyed, whether the world draws it, and how
+    /// hard its engines burn. A line each a second, and on the tick any of
+    /// those changes.
+    fn trace_engines(&mut self) {
+        if !engine_fx::tracing() {
+            return;
+        }
+        let tick = self.sim.runtime.tick;
+        let second = tick % 181 == 0;
+        let mut lines = Vec::new();
+        for index in 0..self.sim.runtime.path_tasks.len() {
+            let Some(model) = self.engine_fx.task_model(index) else {
+                continue;
+            };
+            let runtime = &self.sim.runtime;
+            let task = &runtime.path_tasks[index];
+            let Some(authored) = self.world.path_tasks.get(index) else {
+                continue;
+            };
+            let held = held_craft::hides(authored, task);
+            let destroyed = task.hidden_by.iter().any(|handle| {
+                runtime
+                    .world
+                    .flags(*handle)
+                    .is_some_and(|flags| flags.contains(ContactFlags::DESTRUCTION_B))
+            });
+            // The world's own answer: the faces it draws for this task, its
+            // carried subtree less what the destroyed statics' pass skips.
+            let standing = self
+                .static_faces
+                .iter()
+                .filter(|entry| task.hidden_by.contains(&entry.handle))
+                .any(|entry| {
+                    !runtime
+                        .world
+                        .flags(entry.handle)
+                        .is_some_and(|flags| flags.contains(ContactFlags::DESTRUCTION_B))
+                });
+            let drawn = !task.unposed && !held && (task.hidden_by.is_empty() || standing);
+            let place = incline::path(task, &runtime.support)
+                .multiply(&task.load_inverse.orthogonal_inverse());
+            let origin = place.apply([0.0; 3]);
+            let at = origin.map(|c| c / 100.0);
+            #[allow(clippy::cast_possible_truncation)]
+            let under = f64::from(runtime.support.height_below(
+                origin[0] as f32,
+                origin[2] as f32,
+                (origin[1] - 100.0) as f32,
+            )) / 100.0;
+            let who = engine_fx::Who::Task(index);
+            let fx = self.engine_fx.state_of(who);
+            let burning = fx.is_some_and(|(level, _, _)| level > 0.0);
+            let states = [task.unposed, held, destroyed, drawn, burning];
+            if self.engine_fx.trace_changed(who, states) || second {
+                lines.push(format!(
+                    "engine trace: tick {tick} ({:.2} s) task {index} {} #{} {} at ({:.1}, {:.1}, {:.1}) m, the support {:.1} m under its origin; unposed {} held-unseen {} moving {} destroyed {} drawn {}; {}",
+                    f64::from(tick) / 181.0,
+                    authored.resource,
+                    authored.key,
+                    model.names[0],
+                    at[0],
+                    at[1],
+                    at[2],
+                    at[1] - under,
+                    task.unposed,
+                    held,
+                    mercs_app::held_craft::moving(task),
+                    destroyed,
+                    drawn,
+                    fx.map_or("flames: not seen".to_owned(), |(level, lit, over)| format!(
+                        "flames: level {level:.2} lit {lit} over the ground {over:.1} m"
+                    )),
+                ));
+            }
+        }
+        let actors: Vec<(usize, &'static engine_fx::Model)> = self
+            .sim
+            .runtime
+            .ai
+            .iter()
+            .filter_map(|ai| {
+                let name = self.actor_chassis.get(ai.actor_index)?;
+                let model = engine_fx::model_named(name, engine_fx::Frame::Chassis)?;
+                Some((ai.actor_index, model))
+            })
+            .collect();
+        for (actor, model) in actors {
+            let Some(ai) = self.sim.runtime.ai.iter().find(|a| a.actor_index == actor) else {
+                continue;
+            };
+            let mech = &ai.mech;
+            let caged = cages::hides_actor(&self.sim.runtime, actor);
+            let at = [mech.position.x, mech.position.y, mech.position.z].map(|c| c / 100.0);
+            let who = engine_fx::Who::Actor(actor);
+            let fx = self.engine_fx.state_of(who);
+            let burning = fx.is_some_and(|(level, _, _)| level > 0.0);
+            let states = [false, caged, mech.destroyed, !caged, burning];
+            if self.engine_fx.trace_changed(who, states) || second {
+                lines.push(format!(
+                    "engine trace: tick {tick} ({:.2} s) actor {actor} {:?} {} {} at ({:.1}, {:.1}, {:.1}) m; caged {caged} destroyed {} drawn {}; {}",
+                    f64::from(tick) / 181.0,
+                    self.actor_labels.get(actor).map_or("", String::as_str),
+                    self.actor_chassis.get(actor).map_or("", String::as_str),
+                    model.names[0],
+                    at[0],
+                    at[1],
+                    at[2],
+                    mech.destroyed,
+                    !caged,
+                    fx.map_or("flames: not seen".to_owned(), |(level, lit, over)| format!(
+                        "flames: level {level:.2} lit {lit} over the ground {over:.1} m"
+                    )),
+                ));
+            }
+        }
+        for line in lines {
+            println!("{line}");
+        }
     }
 
     /// **What the step left for the atmospherics** ([`atmospherics`]):
@@ -8556,7 +8699,7 @@ impl Client {
                     entry.radius + task.lift.abs() as f32,
                     // **buz1's DropShip, unseen until its task moves it**
                     // (G11), as an unposed one is.
-                    task.unposed || held_craft::hides(authored, task),
+                    held_craft::hidden(authored, task),
                     (&entry.grounded[..], task.grounded()),
                 )
             })
@@ -9972,8 +10115,7 @@ impl Client {
             .zip(&self.world.path_tasks)
             .find(|((moving, _), _)| inside(&moving.ranges, first))
             .map(|((_, task), authored)| (task, authored));
-        if carried.is_some_and(|(task, authored)| task.unposed || held_craft::hides(authored, task))
-        {
+        if carried.is_some_and(|(task, authored)| held_craft::hidden(authored, task)) {
             return None;
         }
         let carried = carried.map(|(task, _)| task);
@@ -21011,7 +21153,7 @@ fn build_mission(
     // task's craft model by its node's POLY name.
     let engine_fx = {
         let on = engine_fx::chosen(&rules.presentation);
-        let tasks = if on {
+        let tasks = if on || engine_fx::tracing() {
             engine_fx::EngineFx::task_models(bytes, &closure, &world)
         } else {
             Vec::new()
@@ -22985,6 +23127,22 @@ fn main() {
                     .collect()
             })
             .unwrap_or_default();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let destroy_tasks: Vec<(usize, u32)> = std::env::var("MERCS_SELFTEST_DESTROY_TASK")
+            .ok()
+            .map(|v| {
+                v.split(',')
+                    .filter_map(|s| {
+                        let (task, second) = s.split_once('@')?;
+                        let second: f32 = second.trim().parse().ok()?;
+                        Some((
+                            task.trim().parse().ok()?,
+                            (second * 60.0).round().max(1.0) as u32,
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut profile = FrameProfile::default();
         let mut interval = FrameProfile::default();
         let mut step_seconds = 0f64;
@@ -23684,6 +23842,33 @@ fn main() {
                     client.sim.runtime.tick,
                     client.sky.rates()
                 );
+            }
+            // `MERCS_SELFTEST_DESTROY_TASK=<task>@<second>,...`: the object
+            // path task `<task>` carries destroyed at that second of the
+            // run's frames, as a hit that takes its last hit point would
+            // (`destroy_static_for_review`), for a still of a craft's death
+            // (item 26).
+            for (task, at) in &destroy_tasks {
+                if *at == frame + 1 {
+                    let handles = client
+                        .sim
+                        .runtime
+                        .path_tasks
+                        .get(*task)
+                        .map(|t| t.hidden_by.clone())
+                        .unwrap_or_default();
+                    let piece = (0..client.sim.runtime.scenery_statics.len()).find(|&i| {
+                        client.sim.runtime.scenery_statics[i]
+                            .is_some_and(|link| handles.contains(&link.handle))
+                    });
+                    let destroyed =
+                        piece.is_some_and(|i| client.sim.runtime.destroy_static_for_review(i));
+                    println!(
+                        "selftest: path task {task}'s object destroyed at frame {frame}, tick {}: {destroyed} (scenery piece {piece:?})",
+                        client.sim.runtime.tick
+                    );
+                    client.hear_requests();
+                }
             }
             if let Some((_, second)) = stills_at.iter().find(|(at, _)| *at == frame + 1)
                 && let Some(device) = hardware_device.as_mut()

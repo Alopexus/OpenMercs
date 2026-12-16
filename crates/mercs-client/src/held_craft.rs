@@ -47,6 +47,29 @@ pub fn hides(world: &WorldPathTask, task: &MovingPlacement) -> bool {
         && !mercs_app::held_craft::moving(task)
 }
 
+/// **Whether the world leaves this path task's object out before anything
+/// destroys it**: its task's last pose was not a number, or it is a held
+/// craft its task has not yet moved. What every picture of a carried object
+/// asks: the world's faces, the remade statics, the target view.
+#[must_use]
+pub fn hidden(world: &WorldPathTask, task: &MovingPlacement) -> bool {
+    task.unposed || hides(world, task)
+}
+
+/// **Whether the object this path task carries is destroyed**: a static
+/// standing on it carries the destruction bit. The runtime then stops the
+/// task where it was (`step_path_tasks`, the original's walk skipping a
+/// hidden object) and the world hides the object's standing faces and shows
+/// its destroyed form (`Client::world_seen`).
+#[must_use]
+pub fn destroyed(task: &MovingPlacement, contacts: &mercs_sim::world::World) -> bool {
+    task.hidden_by.iter().any(|handle| {
+        contacts
+            .flags(*handle)
+            .is_some_and(|flags| flags.contains(mercs_sim::sensors::ContactFlags::DESTRUCTION_B))
+    })
+}
+
 /// One line for the load log, when the mission has such a craft.
 #[must_use]
 pub fn describe(tasks: &[WorldPathTask]) -> Option<String> {

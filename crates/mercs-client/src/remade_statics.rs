@@ -440,7 +440,7 @@ impl Statics {
                 else {
                     continue;
                 };
-                if task.unposed || crate::held_craft::hides(authored, task) {
+                if crate::held_craft::hidden(authored, task) {
                     continue;
                 }
                 let carried = crate::incline::path(task, &runtime.support);

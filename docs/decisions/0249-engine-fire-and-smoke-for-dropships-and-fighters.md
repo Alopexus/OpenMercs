@@ -225,3 +225,50 @@ none popped with height at the frames' spacing. The weak parts of the first
 build stay and are the checklist's: the dust darker than the remade ground, no
 light under a ship in daylight, faint jet trails, engines dark until a craft
 moves.
+
+## Amendment, 2026-12-17: only a craft the world draws burns, and a destroyed one stops at the event (Batch 5, item 26)
+
+**The report.** A tester on Rebel Evac (`mcc4scn1`; `mcc7scn1` places the same
+craft): a DropShip's engine flames played from an empty place, and went on in
+the air after it was destroyed (his still: flame plumes over a rooftop, no
+ship, a debris burst in the sky).
+
+**Measured first** (`MERCS_ENGINE_FX_TRACE=1`, a line from the client's step
+each second and on any change; the table and its runs are the lane's
+`26a-craft.md`). The flames see one craft on each scene, `MCC4ARE4` #1
+(`V_BDROPC`), and no actor. It waits 63 m over the support, unseen (G12), for
+72,800 ticks; first moves at tick 72,802, its flames lighting on that tick
+and not before; lifts to 1,945.8 m by 424 s and hangs there burning at the
+hover's half. **Destroyed** (a self-test lever, below), its task stops where
+it was and the world hides it, but the flames asked only whether the task was
+unposed or held unseen: they burned on at the hover's half where it died, to
+the end of the mission (stills: nine flames in the empty sky among the
+wreck's pieces, the tester's picture). It never lands; the hold is in the air,
+so it stays unseen until it moves (the plan's default).
+
+**The rule.** `Client::observe_engines` hands the flames a craft only where the
+world draws it, by the same questions the drawing asks: a path task's object
+neither `held_craft::hidden` (unposed, or a held craft not yet moving: the
+three pictures of a carried object now ask this one function) nor
+`held_craft::destroyed` (a static on it carries the destruction bit, as the
+runtime's `step_path_tasks` and the sound tasks ask), and an actor neither
+destroyed nor hidden in spa2's cages (`cages::hides_actor`, as the world's
+actor loop skips it; no actor with engines is caged in the corpus). A craft
+destroyed is handed over as dead: `EngineFx::observe` lets it go on that step
+(no flame, light, wash or new smoke; the puffs already thrown clear within
+seconds) and **latches** it, so it is never seen again whatever its wreck does
+after. Presentation only: nothing is written to the simulation, so no
+recording moves; Classic draws none of it.
+
+**Levers.** `MERCS_ENGINE_FX_TRACE=1`, the trace. `MERCS_SELFTEST_DESTROY_TASK=
+<task>@<second>,...`: under `--selftest`, the object path task `<task>`
+carries destroyed at that second of the run's frames
+(`destroy_static_for_review`, as a hit that takes its last hit point), for a
+still of a craft's death; nothing in a flight reads it.
+
+**Tests.** `engine_fx::tests::rebel_evacs_dropship_burns_only_while_it_is_drawn`
+(archive, ignored): on both scenes, no flame while held, nine flames and one
+light lifting (the control), none from the step it is destroyed and for
+30 s after; it failed before the rule ("mcc4scn1: no flame from the step it
+died"). `a_dead_craft_stops_burning_on_its_step_and_stays_out`: the latch,
+with a second craft burning on beside it.

@@ -38,7 +38,7 @@
 //! [`LEVER`]`=off` leaves it all out; [`TUNE_LEVER`] scales the flames, the
 //! smoke, the ground's dust and the light for a look without a build.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mercs_render::device::{Plume, PlumeKind};
 use mercs_render::math::Vec3;
@@ -54,6 +54,18 @@ pub const LEVER: &str = "MERCS_ENGINE_FX";
 /// and the extra smoke under a DropShip near the ground (`ground=0` is the
 /// smoke as first flown).
 pub const TUNE_LEVER: &str = "MERCS_ENGINE_FX_TUNE";
+/// `MERCS_ENGINE_FX_TRACE=1` prints, from the client's step, every craft the
+/// engines could see: once a second, and on the tick any of them changes
+/// whether it is posed, held unseen, destroyed, drawn or burning (item 26's
+/// instrument). With [`LEVER`]`=off` it still lists them, none burning.
+pub const TRACE_LEVER: &str = "MERCS_ENGINE_FX_TRACE";
+
+/// Whether [`TRACE_LEVER`] asks for the trace.
+#[must_use]
+pub fn tracing() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var(TRACE_LEVER).is_ok_and(|v| !matches!(v.trim(), "" | "0")))
+}
 
 /// Simulation ticks a second.
 const STEPS_PER_SECOND: f64 = 181.0;
@@ -542,9 +554,29 @@ pub struct EngineFx {
     /// self-test's line.
     burning_steps: u64,
     most_burning: usize,
+    /// [`TRACE_LEVER`]'s memory: each craft's states at its last line.
+    traced: HashMap<Who, [bool; 5]>,
+    /// **The craft destroyed**, latched on the step each was first handed
+    /// over as dead (item 26): never seen again, whatever its wreck does
+    /// after.
+    dead: HashSet<Who>,
 }
 
 impl EngineFx {
+    /// **A craft's engines as the last step left them**, for the trace: how
+    /// hard they burn, whether lit, and its lowest nozzle's height over the
+    /// ground (metres); `None` for a craft not seen.
+    #[must_use]
+    pub fn state_of(&self, who: Who) -> Option<(f32, bool, f64)> {
+        self.craft.get(&who).map(|c| (c.level, c.lit, c.over))
+    }
+
+    /// Whether the trace's states for `who` changed since its last line,
+    /// remembering them.
+    pub fn trace_changed(&mut self, who: Who, states: [bool; 5]) -> bool {
+        self.traced.insert(who, states) != Some(states)
+    }
+
     /// **A flight's engines**: `on` as [`chosen`] says, each path task's
     /// model by the POLY name `poly_of` gives its node.
     #[must_use]
@@ -654,16 +686,27 @@ impl EngineFx {
         (self.burning_steps, self.most_burning)
     }
 
-    /// **What a step left**: each craft seen at `tick`, the player at
-    /// `player`. Craft not seen are let go.
-    pub fn observe(&mut self, seen: &[Seen], player: [f64; 3], tick: i32) {
+    /// **What a step left**: each craft seen at `tick` (the world draws
+    /// it), each destroyed at or before it (`dead`), the player at `player`.
+    /// Craft not seen are let go: no flame, light, smoke or wash of theirs
+    /// from this step, the puffs already thrown left to clear. **A dead craft
+    /// is latched** (item 26): its engines stop on the step it is first
+    /// handed over and it is never seen again, though a caller hand it over
+    /// as seen later (a wreck keeps changing after its death).
+    pub fn observe(&mut self, seen: &[Seen], dead: &[Who], player: [f64; 3], tick: i32) {
         if !self.on {
             return;
+        }
+        for who in dead {
+            self.dead.insert(*who);
         }
         for craft in self.craft.values_mut() {
             craft.seen = false;
         }
         for s in seen {
+            if self.dead.contains(&s.who) {
+                continue;
+            }
             let origin = s.place.apply([0.0; 3]);
             let lowest = s
                 .model
@@ -1146,7 +1189,7 @@ mod tests {
                 place: at(y),
                 ground: 0.0,
             }];
-            fx.observe(&seen, [0.0; 3], tick);
+            fx.observe(&seen, &[], [0.0; 3], tick);
             if (y - 20.0).abs() < 0.03 {
                 let (_, full) = fx.plumes(
                     [0.0, 5_000.0, -20_000.0],
@@ -1172,7 +1215,7 @@ mod tests {
                 place: at(0.0),
                 ground: 0.0,
             }];
-            fx.observe(&seen, [0.0; 3], tick);
+            fx.observe(&seen, &[], [0.0; 3], tick);
             puffs = puffs.max(fx.held().0);
             tick += 1;
         }
@@ -1230,7 +1273,7 @@ mod tests {
                     place: at(y),
                     ground: 0.0,
                 }];
-                fx.observe(&seen, [0.0; 3], tick);
+                fx.observe(&seen, &[], [0.0; 3], tick);
             }
             fx.puffs
         };
@@ -1301,6 +1344,7 @@ mod tests {
                     place: r,
                     ground: 0.0,
                 }],
+                &[],
                 [x, y, 0.0],
                 *tick,
             );
@@ -1354,6 +1398,192 @@ mod tests {
             for name in model.names {
                 assert!(names.insert(*name), "{name} twice");
             }
+        }
+    }
+
+    /// **A craft handed over as dead stops at once, for good** (item 26's
+    /// latch): a lander hovering 100 m up burns and lights; on the step it is
+    /// first handed over as dead it draws no flame and no light and throws
+    /// nothing more, and seen again after (a wreck a caller still places)
+    /// it stays out. The control: another craft hovering beside it burns on.
+    #[test]
+    fn a_dead_craft_stops_burning_on_its_step_and_stays_out() {
+        let mut fx = EngineFx::new(true, false, vec![Some(ship()), Some(ship())]);
+        // The first 100 m up; the other 200 m up (too high to light the
+        // ground) and 300 m along.
+        let seen = |who: usize| {
+            let mut place = at(if who == 0 { 100.0 } else { 200.0 });
+            if who == 1 {
+                place.rows[0][3] = 300.0 * M;
+            }
+            Seen {
+                who: Who::Task(who),
+                model: ship(),
+                place,
+                ground: 0.0,
+            }
+        };
+        let streaks = |fx: &EngineFx, tick: i32| {
+            let (_, full) = fx.plumes(
+                [0.0, 5_000.0, -20_000.0],
+                f64::from(tick),
+                [120; 3],
+                [0.0; 2],
+            );
+            full.iter()
+                .filter(|p| matches!(p.kind, PlumeKind::Streak { .. }))
+                .count()
+        };
+        let mut tick = 0;
+        for _ in 0..181 {
+            fx.observe(&[seen(0), seen(1)], &[], [0.0; 3], tick);
+            tick += 1;
+        }
+        assert_eq!(streaks(&fx, tick), 8, "both hovering: four flames each");
+        assert_eq!(
+            fx.lights(tick, true).len(),
+            1,
+            "the lower one lights the ground"
+        );
+        // Dead, and still handed over as seen on the same step and after.
+        fx.observe(&[seen(0), seen(1)], &[Who::Task(0)], [0.0; 3], tick);
+        assert!(fx.state_of(Who::Task(0)).is_none(), "let go on its step");
+        assert_eq!(streaks(&fx, tick), 4, "only the other's flames");
+        assert_eq!(fx.lights(tick, true).len(), 0, "its light out");
+        let death = tick;
+        for _ in 0..181 {
+            tick += 1;
+            fx.observe(&[seen(0), seen(1)], &[], [0.0; 3], tick);
+            assert!(fx.state_of(Who::Task(0)).is_none(), "latched");
+        }
+        assert_eq!(streaks(&fx, tick), 4);
+        let later: Vec<&Puff> = fx.puffs.iter().filter(|p| p.tick > death).collect();
+        assert!(!later.is_empty(), "the other still smokes");
+        assert!(
+            later.iter().all(|p| p.at[0] > 150.0 * M),
+            "no new smoke from the dead one"
+        );
+        assert!(fx.state_of(Who::Task(1)).is_some_and(|(l, _, _)| l > 0.0));
+    }
+
+    /// **Rebel Evac's DropShip burns only while it is drawn** (item 26, the
+    /// tester's report on `mcc4scn1`; `mcc7scn1` places the same craft):
+    /// `MCC4ARE4` #1 waits 63 m up, unseen (G12), for 72,800 ticks, then
+    /// lifts to 1,946 m and hangs there. Its engines burn nothing while the
+    /// hold hides it; they burn once it is drawn and climbing (the control:
+    /// the instrument sees them); and from the step its object is destroyed
+    /// (as a hit that takes its last hit point, the task then stopping where
+    /// it was) there is no flame, no light and no new smoke of it, for good.
+    /// Before the fix the wreck's place burned at the hover's level for the
+    /// rest of the mission.
+    #[test]
+    #[ignore = "needs original MW2.PRJ"]
+    #[allow(clippy::cast_possible_truncation)]
+    fn rebel_evacs_dropship_burns_only_while_it_is_drawn() {
+        use mercs_app::runner::Simulation;
+        let path = std::env::var("MERCS_PRJ").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        for scene in ["mcc4scn1", "mcc7scn1"] {
+            let Some(crate::MissionBuild { mut client, .. }) = crate::build_mission(
+                &bytes,
+                &path,
+                &[scene.to_owned()],
+                None,
+                None,
+                crate::audio::SoundHost::null(&bytes),
+            ) else {
+                panic!("{scene} should build")
+            };
+            assert!(
+                client.engine_fx.on(),
+                "{scene}: the engines drawn (Enhanced)"
+            );
+            let index = client
+                .world
+                .path_tasks
+                .iter()
+                .position(|t| t.resource.eq_ignore_ascii_case("MCC4ARE4") && t.key == 1)
+                .expect("the DropShip's task");
+            let who = Who::Task(index);
+            let idle = mercs_app::input::ActionState::default();
+            let burning = |client: &crate::Client| {
+                client
+                    .engine_fx
+                    .state_of(who)
+                    .is_some_and(|(level, _, _)| level > 0.0)
+            };
+            // An eye 200 m east of where the ship waits, well within the
+            // flames' reach.
+            let streaks = |client: &crate::Client| {
+                let (_, full) = client.engine_fx.plumes(
+                    [-71_000.0, 6_300.0, -82_100.0],
+                    f64::from(client.sim.runtime.tick),
+                    [120; 3],
+                    [0.0; 2],
+                );
+                full.iter()
+                    .filter(|p| matches!(p.kind, PlumeKind::Streak { .. }))
+                    .count()
+            };
+            // The wait: held unseen, no flame.
+            for _ in 0..2_000 {
+                Simulation::step(&mut client, &idle);
+            }
+            assert!(
+                !burning(&client),
+                "{scene}: no flame while the hold hides it"
+            );
+            assert_eq!(streaks(&client), 0, "{scene}: no streak while held");
+            // The lift: drawn and burning (the control).
+            while client.sim.runtime.tick < 74_000 {
+                Simulation::step(&mut client, &idle);
+            }
+            assert!(
+                mercs_app::held_craft::moving(&client.sim.runtime.path_tasks[index]),
+                "{scene}: lifting by tick 74,000"
+            );
+            assert!(burning(&client), "{scene}: its engines burn as it lifts");
+            assert_eq!(
+                streaks(&client),
+                9,
+                "{scene}: a flame at each of its nine bells"
+            );
+            let lights = |client: &crate::Client| {
+                client.engine_fx.lights(client.sim.runtime.tick, true).len()
+            };
+            assert_eq!(lights(&client), 1, "{scene}: it lights the ground under it");
+            // The kill.
+            let handles = client.sim.runtime.path_tasks[index].hidden_by.clone();
+            let piece = (0..client.sim.runtime.scenery_statics.len())
+                .find(|&i| {
+                    client.sim.runtime.scenery_statics[i]
+                        .is_some_and(|link| handles.contains(&link.handle))
+                })
+                .expect("the DropShip's static");
+            assert!(client.sim.runtime.destroy_static_for_review(piece));
+            Simulation::step(&mut client, &idle);
+            assert!(!burning(&client), "{scene}: no flame from the step it died");
+            assert_eq!(
+                streaks(&client),
+                0,
+                "{scene}: no streak from the step it died"
+            );
+            assert_eq!(
+                lights(&client),
+                0,
+                "{scene}: no light from the step it died"
+            );
+            let puffs = client.engine_fx.held().0;
+            for _ in 0..(30.0 * STEPS_PER_SECOND) as i32 {
+                Simulation::step(&mut client, &idle);
+                assert!(!burning(&client), "{scene}: none after it died either");
+            }
+            assert_eq!(streaks(&client), 0, "{scene}: none 30 s on");
+            assert_eq!(
+                client.engine_fx.held().0,
+                0,
+                "{scene}: its smoke ({puffs} puffs at the death) gone, none new"
+            );
         }
     }
 
