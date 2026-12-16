@@ -426,12 +426,15 @@ fn a_linear_departure_loads_the_successor_and_issues_it() {
     s.accept_offer(&source);
     assert_eq!(s.screen, Screen::Departure);
     assert_eq!(s.departure_view(&source).definition, "Novice1");
+    // The review reads the definition for its terms (item 25); the
+    // departure itself loads it once.
+    let reviewed = source.reads.get();
     assert!(
         matches!(s.depart(&source), Effect::Saved(_)),
         "{:?}",
         s.notice
     );
-    assert_eq!(source.reads.get(), 1);
+    assert_eq!(source.reads.get() - reviewed, 1);
     let career = s.career.as_ref().unwrap();
     assert_eq!(s.contract.as_ref().unwrap().definition, "Novice1");
     assert!(s.contract.as_ref().unwrap().last_mission_success);

@@ -9,6 +9,8 @@ pub struct DepartureView {
     /// The current date and what this departure means for it and for the
     /// other offers, as the board showed them.
     pub calendar: CalendarView,
+    /// The contract's terms as the board showed them (item 25).
+    pub terms: Terms,
 }
 
 impl Shell {
@@ -144,7 +146,15 @@ impl Shell {
         Effect::None
     }
     pub(super) fn departure_view(&self, source: &impl ResourceSource) -> DepartureView {
+        let terms = match (&self.departure_offer, &self.departure) {
+            (Some(offer), _) => super::terms_of_offer(offer, source),
+            (None, Some(name)) => progression::load_definition(name, source)
+                .map(|contract| super::terms_of(&contract, source))
+                .unwrap_or_default(),
+            (None, None) => Terms::default(),
+        };
         DepartureView {
+            terms,
             calendar: self.departure_calendar(source),
             definition: self.departure.clone().unwrap_or_default(),
             lance: self

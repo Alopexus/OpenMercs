@@ -60,5 +60,6 @@ pub mod ruleset;
 pub mod salvage;
 pub mod save;
 pub mod settlement;
+pub mod terms;
 
 pub mod random_contract;

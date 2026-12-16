@@ -1005,14 +1005,10 @@ pub(super) fn contracts(
                         egui::Sense::hover(),
                     );
                     let title = format!("{} · {}", offer.definition.to_uppercase(), offer.faction);
-                    let sub = offer.refusal.clone().unwrap_or_else(|| {
-                        format!(
-                            "{} · pays {} · scene {}",
-                            offer.dates,
-                            figure(offer.award_a),
-                            offer.scenario
-                        )
-                    });
+                    let sub = offer
+                        .refusal
+                        .clone()
+                        .unwrap_or_else(|| super::offer_summary(offer));
                     let selected = offer.index == board.selected;
                     let id = egui::Id::new(("touch-offer", offer.index));
                     let refused = offer.refusal.is_some();
@@ -1069,17 +1065,9 @@ pub(super) fn contracts(
                     ui.add_space(8.0);
                     let mut lines = vec![
                         format!("Year        {}", detail.campaign_year),
-                        format!("Pay         {}", figure(detail.award_a)),
                         format!("Scene       {}", detail.scenario),
-                        format!(
-                            "Salvage     {}",
-                            if detail.salvage_allowed {
-                                "allowed"
-                            } else {
-                                "none"
-                            }
-                        ),
                     ];
+                    lines.extend(super::term_lines(&detail.terms, 12, "allowed"));
                     if !deployed {
                         lines.push(format!(
                             "For sale    {} Mechs, {} items",
@@ -1114,22 +1102,26 @@ pub(super) fn contracts(
                         ui.add_space(8.0);
                     }
                     if board.board_open {
-                        read_line(
-                            ui,
-                            &touch_ramp().data,
-                            palette::TEXT,
-                            &format!(
+                        let mut lines = vec![match detail.terms.generated {
+                            Some((pay, salvage)) => format!(
                                 "{} · {} · pays {} · salvage {}",
                                 detail.definition.to_uppercase(),
                                 detail.campaign_year,
-                                figure(detail.award_a),
-                                if detail.salvage_allowed {
-                                    "allowed"
-                                } else {
-                                    "none"
-                                }
+                                figure(pay),
+                                if salvage { "allowed" } else { "none" }
                             ),
-                        );
+                            None => format!(
+                                "{} · {}",
+                                detail.definition.to_uppercase(),
+                                detail.campaign_year
+                            ),
+                        }];
+                        if detail.terms.generated.is_none() {
+                            lines.extend(super::term_lines(&detail.terms, 16, "allowed"));
+                        }
+                        for text in lines {
+                            read_line(ui, &touch_ramp().data, palette::TEXT, &text);
+                        }
                         ui.add_space(10.0);
                         calendar_lines(ui, &board.calendar);
                         ui.add_space(10.0);
@@ -1307,25 +1299,9 @@ pub(super) fn briefing(
                         );
                     }
                     ui.add_space(12.0);
-                    read_line(
-                        ui,
-                        &touch_ramp().data,
-                        palette::TEXT,
-                        &format!("Pay      {}", figure(detail.award_a)),
-                    );
-                    read_line(
-                        ui,
-                        &touch_ramp().data,
-                        palette::TEXT,
-                        &format!(
-                            "Salvage  {}",
-                            if detail.salvage_allowed {
-                                "allowed on success"
-                            } else {
-                                "none"
-                            }
-                        ),
-                    );
+                    for text in super::term_lines(&detail.terms, 9, "allowed on success") {
+                        read_line(ui, &touch_ramp().data, palette::TEXT, &text);
+                    }
                 },
             );
         } else {
@@ -1538,6 +1514,37 @@ pub(super) fn departure(
                 false,
             );
             y += 40.0;
+        }
+        // The terms as the board showed them (item 25), under the lance:
+        // the left column is the page's notes, and full.
+        let terms = super::term_lines(&departure.terms, 12, "allowed");
+        if !terms.is_empty() {
+            y += 12.0;
+            line(
+                &painter,
+                egui::pos2(right, y),
+                "THE TERMS",
+                kit::size::LABEL,
+                Face::CondensedLight,
+                0.12,
+                palette::AMBER_DIM,
+                None,
+            );
+            y += 18.0;
+            for words in &terms {
+                y = line(
+                    &painter,
+                    egui::pos2(right, y),
+                    words,
+                    kit::size::BODY,
+                    Face::Body,
+                    0.0,
+                    palette::TEXT,
+                    Some(width),
+                )
+                .bottom()
+                    + 6.0;
+            }
         }
         let bar = kit::bottom_bar(ui, *frame, None);
         let depart = egui::Id::new("touch-depart");
@@ -5059,8 +5066,24 @@ mod tests {
             scenario: "1".into(),
             award_a: 300_000,
             salvage_allowed: true,
+            terms: terms(),
             body_blocks: words("The contract's text."),
             ..Default::default()
+        }
+    }
+
+    /// An authored contract's terms at their fullest: the evaluation's
+    /// three fields and the briefing's mission pay, as the archive words
+    /// them.
+    fn terms() -> mercs_shell::shell::Terms {
+        mercs_shell::shell::Terms {
+            generated: None,
+            declared: mercs_campaign::terms::Declared {
+                maximum_pay: Some("1,500,000 C-Bills plus bounty and bonus.".into()),
+                minimum_pay: Some("Bounty".into()),
+                salvage_rights: Some("Excellent".into()),
+            },
+            mission_pay: Some("250,000 C-Bills plus bounty and bonus.".into()),
         }
     }
 
@@ -5263,6 +5286,7 @@ mod tests {
                     random: false,
                     launchable: true,
                     award_a: 450_000,
+                    terms: terms(),
                     campaign_year: 3044,
                     scenario: "3".into(),
                     dates: "1 June 3044 to 15 July 3044".into(),
@@ -5416,6 +5440,7 @@ mod tests {
             }],
             can_depart: true,
             calendar: calendar(),
+            terms: terms(),
         };
         check(
             "departure",
@@ -7608,6 +7633,10 @@ mod tests {
                 random: false,
                 launchable: true,
                 award_a: 450_000,
+                terms: mercs_shell::shell::Terms {
+                    generated: Some((450_000, false)),
+                    ..Default::default()
+                },
                 campaign_year: 3044,
                 scenario: "3".into(),
                 dates: "One calendar month".into(),
@@ -7629,6 +7658,7 @@ mod tests {
             lance: Vec::new(),
             can_depart: true,
             calendar: Default::default(),
+            terms: terms(),
         };
         let debrief_view = mercs_shell::shell::DebriefView {
             record: Some(record()),

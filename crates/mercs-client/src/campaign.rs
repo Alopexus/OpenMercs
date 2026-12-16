@@ -12701,6 +12701,40 @@ mod screens {
         if value < 0 { format!("− {out}") } else { out }
     }
 
+    /// **A contract's terms before its mission is flown** (item 25), one
+    /// line each with its label padded to `width`: a generated contract's
+    /// pay and salvage, which are what it settles (`allowed` the word for
+    /// salvage it may offer); an authored contract's declared fields, only
+    /// those it declares, each in its own words.
+    fn term_lines(terms: &mercs_shell::shell::Terms, width: usize, allowed: &str) -> Vec<String> {
+        match terms.generated {
+            Some((pay, salvage)) => vec![
+                format!("{:<width$}{}", "Pay", money(pay)),
+                format!(
+                    "{:<width$}{}",
+                    "Salvage",
+                    if salvage { allowed } else { "none" }
+                ),
+            ],
+            None => terms
+                .declared_lines()
+                .into_iter()
+                .map(|(label, value)| format!("{label:<w$}{value}", w = width.max(16)))
+                .collect(),
+        }
+    }
+
+    /// An offer line's second row: its dates, the pay its terms name (none
+    /// where an authored contract declares none) and its scene.
+    fn offer_summary(offer: &mercs_shell::shell::OfferLine) -> String {
+        let pays = offer
+            .terms
+            .offer_pay(money)
+            .map(|pay| format!(" · pays {pay}"))
+            .unwrap_or_default();
+        format!("{}{pays} · scene {}", offer.dates, offer.scenario)
+    }
+
     fn label(ui: &mut Ui, style: &theme::TypeStyle, colour_of: theme::Colour, text: &str) {
         ui.label(
             RichText::new(text)
@@ -14173,6 +14207,9 @@ mod screens {
                 egui::CentralPanel::default().show(context, |ui| {
                     panel(ui, "Depart Starport", |ui| {
                         body(ui, &departure.definition.to_uppercase());
+                        for line in term_lines(&departure.terms, 12, "allowed") {
+                            data(ui, &line);
+                        }
                         calendar_block(ui, &departure.calendar);
                         ui.add_space(8.0);
                         muted(ui, "Commit to this contract and its intervening missions. Purchases, hiring and sales resume when the contract is resolved.");
@@ -14483,15 +14520,7 @@ mod screens {
                                             if let Some(reason) = &offer.refusal {
                                                 muted(ui, reason);
                                             } else {
-                                                muted(
-                                                    ui,
-                                                    &format!(
-                                                        "{} · pays {} · scene {}",
-                                                        offer.dates,
-                                                        money(offer.award_a),
-                                                        offer.scenario
-                                                    ),
-                                                );
+                                                muted(ui, &offer_summary(offer));
                                             }
                                         }) {
                                             shell.select_offer(offer.index);
@@ -14512,19 +14541,10 @@ mod screens {
                                     muted(ui, "The story's next contract; the board is closed.");
                                     ui.add_space(8.0);
                                     data(ui, &format!("Year        {}", detail.campaign_year));
-                                    data(ui, &format!("Pay         {}", money(detail.award_a)));
                                     data(ui, &format!("Scene       {}", detail.scenario));
-                                    data(
-                                        ui,
-                                        &format!(
-                                            "Salvage     {}",
-                                            if detail.salvage_allowed {
-                                                "allowed"
-                                            } else {
-                                                "none"
-                                            }
-                                        ),
-                                    );
+                                    for line in term_lines(&detail.terms, 12, "allowed") {
+                                        data(ui, &line);
+                                    }
                                     if !shell.deployed() {
                                         data(
                                             ui,
@@ -14548,20 +14568,37 @@ mod screens {
                                     match &board.detail {
                                         Some(detail) => {
                                             if board.board_open {
-                                                data(
-                                                    ui,
-                                                    &format!(
-                                                        "{} · {} · pays {} · salvage {}",
-                                                        detail.definition.to_uppercase(),
-                                                        detail.campaign_year,
-                                                        money(detail.award_a),
-                                                        if detail.salvage_allowed {
-                                                            "allowed"
-                                                        } else {
-                                                            "none"
-                                                        }
+                                                match detail.terms.generated {
+                                                    Some((pay, salvage)) => data(
+                                                        ui,
+                                                        &format!(
+                                                            "{} · {} · pays {} · salvage {}",
+                                                            detail.definition.to_uppercase(),
+                                                            detail.campaign_year,
+                                                            money(pay),
+                                                            if salvage {
+                                                                "allowed"
+                                                            } else {
+                                                                "none"
+                                                            }
+                                                        ),
                                                     ),
-                                                );
+                                                    None => {
+                                                        data(
+                                                            ui,
+                                                            &format!(
+                                                                "{} · {}",
+                                                                detail.definition.to_uppercase(),
+                                                                detail.campaign_year
+                                                            ),
+                                                        );
+                                                        for line in
+                                                            term_lines(&detail.terms, 16, "allowed")
+                                                        {
+                                                            data(ui, &line);
+                                                        }
+                                                    }
+                                                }
                                                 ui.add_space(8.0);
                                                 calendar_block(ui, &board.calendar);
                                                 ui.add_space(8.0);
@@ -14670,18 +14707,10 @@ mod screens {
                                 ui.add_space(4.0);
                             }
                             ui.add_space(12.0);
-                            data(ui, &format!("Pay      {}", money(briefing.detail.award_a)));
-                            data(
-                                ui,
-                                &format!(
-                                    "Salvage  {}",
-                                    if briefing.detail.salvage_allowed {
-                                        "allowed on success"
-                                    } else {
-                                        "none"
-                                    }
-                                ),
-                            );
+                            for line in term_lines(&briefing.detail.terms, 9, "allowed on success")
+                            {
+                                data(ui, &line);
+                            }
                         });
                     });
                 });

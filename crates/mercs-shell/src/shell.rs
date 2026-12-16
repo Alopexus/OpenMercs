@@ -2167,7 +2167,7 @@ impl Shell {
             let selected = self.selection.offer.min(offers.len().saturating_sub(1));
             let detail = offers.get(selected).map(|line| {
                 progression::load_offer(&contract.offers[selected], source)
-                    .map(|c| contract_detail(&c, &self.player_name(), &self.company_name()))
+                    .map(|c| contract_detail(&c, &self.player_name(), &self.company_name(), source))
                     .unwrap_or_else(|_| ContractDetail {
                         definition: line.definition.clone(),
                         ..ContractDetail::default()
@@ -2190,6 +2190,7 @@ impl Shell {
                     contract,
                     &self.player_name(),
                     &self.company_name(),
+                    source,
                 )),
                 mission_pending: contract.mission_pending,
                 calendar: self.contract_calendar(),
@@ -2262,7 +2263,7 @@ impl Shell {
             orders_page,
             journal,
             video: contract.presentation_names[0].clone(),
-            detail: contract_detail(contract, &self.player_name(), &self.company_name()),
+            detail: contract_detail(contract, &self.player_name(), &self.company_name(), source),
             lance,
             can_launch: refusal.is_none() && !contract.mission_pending,
             refusal,
@@ -2616,9 +2617,90 @@ fn offer_line(index: usize, offer: &Offer, source: &impl ResourceSource) -> Offe
         launchable: offer.launchable,
         award_a: loaded.as_ref().map_or(0, |c| c.award_a),
         campaign_year: loaded.as_ref().map_or(0, |c| c.campaign_year),
+        terms: loaded
+            .as_ref()
+            .map(|c| terms_of(c, source))
+            .unwrap_or_default(),
         scenario: loaded.map_or_else(String::new, |c| c.scenario),
         dates: calendar::offer_dates(offer, source),
     }
+}
+
+/// **What a contract's screens say of its terms before the mission is
+/// flown** (item 25). A generated contract's terms are generated, and are
+/// what it settles: its award and the salvage gate's answer. An authored
+/// contract's are what it declares, its evaluation's fields and its
+/// briefing's `Mission Pay:`, each the field's own text
+/// ([`mercs_campaign::terms`]). What the debrief settles (the award fields,
+/// the salvage gate) is not read here and is unchanged; the Jandex contract
+/// declares 5,000,000 C-Bills and settles 0, as its story has it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Terms {
+    /// A generated contract's pay (`award_a`) and whether its debrief may
+    /// offer salvage. `None` for an authored contract.
+    pub generated: Option<(i32, bool)>,
+    /// What an authored contract's evaluation declares.
+    pub declared: mercs_campaign::terms::Declared,
+    /// What its mission's briefing declares as `Mission Pay:`.
+    pub mission_pay: Option<String>,
+}
+
+impl Terms {
+    /// An authored contract's lines, label and the field's own text, in the
+    /// evaluation's order with the mission's pay before the salvage rights.
+    /// A field the contract does not declare is left out: never a computed 0
+    /// or "none".
+    #[must_use]
+    pub fn declared_lines(&self) -> Vec<(&'static str, &str)> {
+        [
+            ("Maximum pay", self.declared.maximum_pay.as_deref()),
+            ("Minimum pay", self.declared.minimum_pay.as_deref()),
+            ("Mission pay", self.mission_pay.as_deref()),
+            ("Salvage rights", self.declared.salvage_rights.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(label, value)| value.map(|value| (label, value)))
+        .collect()
+    }
+
+    /// The pay an offer's line names: a generated contract's award, in the
+    /// screen's own figures; an authored one's declared maximum pay, else
+    /// its mission pay; `None` where it declares neither.
+    #[must_use]
+    pub fn offer_pay(&self, figure: impl Fn(i32) -> String) -> Option<String> {
+        match self.generated {
+            Some((pay, _)) => Some(figure(pay)),
+            None => self
+                .declared
+                .maximum_pay
+                .clone()
+                .or_else(|| self.mission_pay.clone()),
+        }
+    }
+}
+
+/// [`Terms`] of a loaded contract.
+pub(crate) fn terms_of(contract: &Contract, source: &impl ResourceSource) -> Terms {
+    if contract.generated.is_some() {
+        return Terms {
+            generated: Some((contract.award_a, salvage::allowed(&contract.definition))),
+            ..Terms::default()
+        };
+    }
+    Terms {
+        generated: None,
+        declared: mercs_campaign::terms::declared(&contract.body_text),
+        mission_pay: briefing_orders(contract, |name| source.briefing_orders(name))
+            .and_then(|orders| mercs_campaign::terms::mission_pay(&orders)),
+    }
+}
+
+/// [`Terms`] of a board's offer, as its line and its departure show them;
+/// the default where the offer cannot load.
+pub fn terms_of_offer(offer: &Offer, source: &impl ResourceSource) -> Terms {
+    progression::load_offer(offer, source)
+        .map(|contract| terms_of(&contract, source))
+        .unwrap_or_default()
 }
 
 /// **An authored contract's briefing text**, proofread: the resource the
@@ -2646,7 +2728,12 @@ pub(crate) fn briefing_orders(
         })
 }
 
-fn contract_detail(contract: &Contract, player: &str, company: &str) -> ContractDetail {
+fn contract_detail(
+    contract: &Contract,
+    player: &str,
+    company: &str,
+    source: &impl ResourceSource,
+) -> ContractDetail {
     // Proofread for display (item 18): the contract keeps its text as read.
     // A generated mission's briefing matches no row and passes through.
     let body_text = proofread::correct(&contract.definition, Field::Body, &contract.body_text);
@@ -2663,6 +2750,7 @@ fn contract_detail(contract: &Contract, player: &str, company: &str) -> Contract
         news: authored_text(&news_text, player),
         body: authored_text(&body_text, player),
         salvage_allowed: salvage::allowed(&contract.definition),
+        terms: terms_of(contract, source),
         mechs_for_sale: contract.offered.mechs.len(),
         people_offered: contract.offered.crew.len() + contract.offered.support.len(),
         items_for_sale: contract.offered.items.len(),
@@ -2878,6 +2966,8 @@ pub struct OfferLine {
     pub random: bool,
     pub launchable: bool,
     pub award_a: i32,
+    /// What the offer's line says of its pay (item 25).
+    pub terms: Terms,
     pub campaign_year: i32,
     pub scenario: String,
     /// The offer's own period: its listed dates, a generated mission's one
@@ -2898,7 +2988,11 @@ pub struct ContractDetail {
     pub body: String,
     /// The body, laid out.
     pub body_blocks: Vec<Block>,
+    /// The salvage gate's answer, which the debrief settles by. The screens
+    /// before a mission show [`Self::terms`] instead (item 25).
     pub salvage_allowed: bool,
+    /// The terms the screens before the mission show.
+    pub terms: Terms,
     pub mechs_for_sale: usize,
     pub people_offered: usize,
     pub items_for_sale: usize,

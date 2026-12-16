@@ -16,14 +16,38 @@ fn archive() -> Archive {
 
 /// A new Commander company docked at a board that offers `offers`.
 fn company(archive: &Archive, offers: &[&str], tag: &str) -> Shell {
-    let root = std::env::temp_dir().join(format!(
+    company_as(
+        archive,
+        offers,
+        tag,
+        mercs_campaign::career::Mode::MercenaryCommander,
+        mercs_campaign::ruleset::Preset::Enhanced,
+    )
+}
+
+/// The save folder of the company made with `tag`.
+fn store_of(tag: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
         "mercs-contract-screens-{tag}-{}",
         std::process::id()
-    ));
+    ))
+}
+
+/// A new company of this career mode and preset, docked at a board that
+/// offers `offers`.
+fn company_as(
+    archive: &Archive,
+    offers: &[&str],
+    tag: &str,
+    mode: mercs_campaign::career::Mode,
+    preset: mercs_campaign::ruleset::Preset,
+) -> Shell {
+    let root = store_of(tag);
     let _ = std::fs::remove_dir_all(&root);
     let mut shell = Shell::new(SaveStore::new(root));
     shell.new_career();
-    shell.form.mode = mercs_campaign::career::Mode::MercenaryCommander;
+    shell.form.mode = mode;
+    shell.form.preset = preset;
     shell.form.unit_name = "Screen Walk".into();
     shell.form.player_name = "Pilot".into();
     assert!(matches!(shell.found_company(archive), Effect::Saved(_)));
@@ -150,6 +174,242 @@ fn a_dispatch_with_no_news_says_so() {
         assert!(
             !texts.iter().any(|t| t == "No news with this contract."),
             "touch {touch}: {texts:?}"
+        );
+    }
+}
+
+/// The touch Briefing's right column on its LANCE page, where the terms are.
+const LANCE: &[(&str, bool)] = &[(screens::TOUCH_BRIEFING_LANCE, true)];
+
+/// Every text the four screens before a mission draw for offer `index`,
+/// screen by screen, desktop then touch: the board (its offer line and the
+/// contract page beside it), the departure review, the contract page once
+/// deployed and the dropship's briefing. The company is deployed after.
+fn before_the_mission(
+    shell: &mut Shell,
+    archive: &Archive,
+    index: usize,
+) -> Vec<(&'static str, bool, Vec<String>)> {
+    let mut out = Vec::new();
+    let mut shoot = |shell: &mut Shell, name: &'static str, flags: &[(&str, bool)]| {
+        for touch in [false, true] {
+            out.push((name, touch, drawn(shell, archive, touch, flags)));
+        }
+    };
+    shell.select_tab(Tab::Contracts);
+    shell.select_offer(index);
+    shoot(shell, "board", &[]);
+    shell.accept_offer(archive);
+    assert_eq!(shell.screen, Screen::Departure, "{:?}", shell.notice);
+    shoot(shell, "departure", &[]);
+    assert!(
+        matches!(shell.depart(archive), Effect::Saved(_)),
+        "{:?}",
+        shell.notice
+    );
+    shell.finish_takeoff();
+    shell.select_tab(Tab::Contracts);
+    shoot(shell, "contract page", &[]);
+    seat(shell);
+    shell.select_tab(Tab::Bridge);
+    shell.accept_offer(archive);
+    assert_eq!(shell.screen, Screen::Briefing, "{:?}", shell.notice);
+    shoot(shell, "dropship", LANCE);
+    out
+}
+
+/// Seat the player in the company's first Mech, if unseated.
+fn seat(shell: &mut Shell) {
+    let career = shell.career.as_ref().unwrap();
+    let player = career.player().unwrap();
+    if player.assigned_mech.is_none()
+        && let (Some(person), Some(mech)) = (
+            player.identity,
+            career.hangar.first().and_then(|m| m.identity),
+        )
+    {
+        shell.assign(person, mech);
+    }
+}
+
+/// A computed term the screens must not show before a mission: a pay of 0
+/// or a salvage of none.
+fn computed(text: &str) -> bool {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    words.windows(2).any(|pair| {
+        matches!(
+            (pair[0].as_str(), pair[1].as_str()),
+            ("pays" | "pay", "0") | ("salvage", "none")
+        )
+    })
+}
+
+/// **Item 25: the Jandex contract reads as it declares until it is flown.**
+/// `MASBCAM1` promises 5,000,000 C-Bills and declares no salvage rights;
+/// its award fields are 0 and the salvage gate answers no. On the board,
+/// the departure review, the contract page and the dropship, on the desktop
+/// and on touch, under both presets and both career modes, the screens show
+/// the 5,000,000 and nothing that says 0 or none. `SIG1CAM1` shows its
+/// declared "Excellent" salvage rights the same way.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn jandex_reads_as_it_declares_before_it_is_flown() {
+    use mercs_campaign::career::Mode;
+    use mercs_campaign::ruleset::Preset;
+    let archive = archive();
+    for mode in [Mode::MercenaryCommander, Mode::Mercenary] {
+        for preset in [Preset::Classic, Preset::Enhanced] {
+            for (index, name, must) in [(0, "masbcam1", "5,000,000"), (1, "sig1cam1", "Excellent")]
+            {
+                let tag = format!("terms-{name}-{mode:?}-{preset:?}");
+                let mut shell = company_as(&archive, &["masbcam1", "sig1cam1"], &tag, mode, preset);
+                for (screen, touch, texts) in before_the_mission(&mut shell, &archive, index) {
+                    let at = format!("{name} {mode:?} {preset:?} {screen} touch {touch}");
+                    assert!(
+                        texts.iter().any(|t| t.contains(must)),
+                        "{at}: no {must}: {texts:?}"
+                    );
+                    if name == "masbcam1" {
+                        assert!(
+                            texts
+                                .iter()
+                                .any(|t| t.contains("5,000,000 C-Bills plus bounty and bonus.")),
+                            "{at}: {texts:?}"
+                        );
+                    }
+                    let shown: Vec<&String> = texts.iter().filter(|t| computed(t)).collect();
+                    assert!(shown.is_empty(), "{at}: a computed term: {shown:?}");
+                }
+            }
+        }
+    }
+}
+
+fn result(success: bool) -> MissionReturn {
+    MissionReturn {
+        launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
+        pilots: Vec::new(),
+        result: MissionResult {
+            tag: *b"MRES",
+            outcome_code: if success {
+                mercs_sim::result::OUTCOME_SUCCESS
+            } else {
+                0
+            },
+            unknown_08: -1,
+            unknown_0c: -1,
+            objectives: Vec::new(),
+        },
+        handoff: CareerHandoff {
+            status: 1,
+            kills_first: 0,
+            kills_second: 0,
+        },
+        damage: Vec::new(),
+        recovery: Vec::new(),
+    }
+}
+
+/// **Item 25: what Jandex settles is unchanged, and a save taken before
+/// launch shows the same screens.** `MASBCAM1`'s award fields are 0 and 0
+/// and the salvage gate answers no for it, so flown to either outcome it
+/// pays no compensation and offers no salvage, and the debrief says so. The
+/// contract page and the dropship read the same, desktop and touch, after
+/// the company is saved at the Bridge before launch and the save is loaded
+/// into a fresh shell.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn jandex_settles_as_before_and_a_save_before_launch_reads_the_same() {
+    let archive = archive();
+    for success in [true, false] {
+        let tag = format!("settle-{success}");
+        let mut shell = company(&archive, &["masbcam1"], &tag);
+        deploy(&mut shell, &archive, 0);
+        seat(&mut shell);
+        let screens = |shell: &mut Shell| {
+            let mut texts = Vec::new();
+            shell.select_tab(Tab::Contracts);
+            for touch in [false, true] {
+                texts.push(drawn(shell, &archive, touch, &[]));
+            }
+            shell.select_tab(Tab::Bridge);
+            shell.accept_offer(&archive);
+            assert_eq!(shell.screen, Screen::Briefing, "{:?}", shell.notice);
+            for touch in [false, true] {
+                texts.push(drawn(shell, &archive, touch, LANCE));
+            }
+            shell.stand_down();
+            texts
+        };
+        shell.notice = None;
+        let before = screens(&mut shell);
+        shell.set_slot_name("Before_Jandex");
+        assert!(
+            matches!(shell.save_here(), Effect::Saved(_)),
+            "{:?}",
+            shell.notice
+        );
+        let mut loaded = Shell::new(SaveStore::new(store_of(&tag)));
+        loaded.open_saves();
+        let slot = SaveStore::new(store_of(&tag))
+            .slots()
+            .iter()
+            .position(|s| s.slot == "Before_Jandex")
+            .expect("the save before launch");
+        loaded.select_slot(slot);
+        assert!(
+            matches!(loaded.load_selected(), Effect::Loaded(_)),
+            "{:?}",
+            loaded.notice
+        );
+        loaded.screen = Screen::Bridge;
+        loaded.notice = None;
+        assert_eq!(screens(&mut loaded), before, "the loaded save's screens");
+        // Flown: today's settlement.
+        let contract = loaded.contract.clone().unwrap();
+        assert_eq!((contract.award_a, contract.award_b), (0, 0));
+        let balance = loaded.career.as_ref().unwrap().balance;
+        loaded.accept_offer(&archive);
+        let Effect::Launch(_) = loaded.launch() else {
+            panic!("the launch was refused: {:?}", loaded.notice);
+        };
+        loaded.mission_returned(result(success));
+        while loaded.cinematic().is_some() {
+            loaded.finish_cinematic();
+        }
+        let View::Debrief(debrief) = loaded.view(&archive) else {
+            panic!("not the debrief: {:?}", loaded.screen);
+        };
+        let record = debrief.record.expect("the debrief's record");
+        assert_eq!(record.success, success);
+        assert_eq!(record.settlement.compensation, 0, "the award fields");
+        assert_eq!(record.settlement.gross_payment, 0, "no objectives flown");
+        assert!(!record.salvage_allowed, "the gate");
+        assert!(loaded.career.as_ref().unwrap().pending_salvage.is_empty());
+        assert_eq!(
+            record.settlement.balance_before, balance,
+            "the settlement starts from the balance"
+        );
+        assert_eq!(
+            record.settlement.balance_after,
+            balance - record.settlement.expenses,
+            "only the running costs move the balance"
+        );
+        let texts = drawn(&mut loaded, &archive, false, &[]);
+        assert!(
+            texts.iter().any(|t| t == "Salvage: none on this contract."),
+            "{texts:?}"
+        );
+        println!(
+            "JANDEX {}: compensation {}, expenses {}, balance {} -> {}",
+            if success { "won" } else { "lost" },
+            record.settlement.compensation,
+            record.settlement.expenses,
+            record.settlement.balance_before,
+            record.settlement.balance_after
         );
     }
 }

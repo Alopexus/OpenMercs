@@ -96,8 +96,9 @@ and hold the same three names on BET1, so nothing is missing there.
 - The briefing's text follows the original's rule for every definition and both presets: this is
   a correction of a reading, not a departure. A random contract keeps its generated briefing.
 
-## Left to item 25
+## Item 25
 
 "Pays 0" and "Salvage none" on SIG1's board line, contract page and dropship, beside a contract
-that declares 3,000,000 C-Bills and excellent salvage rights, are the computed lines item 25
-replaces.
+that declares 3,000,000 C-Bills and excellent salvage rights, were the computed lines item 25
+replaced with the declared terms ([contract terms](contract-terms.md)). The table above records
+the screens as they were before it.
