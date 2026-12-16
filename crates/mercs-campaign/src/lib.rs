@@ -41,6 +41,7 @@
 //! the project.
 
 pub mod authored;
+pub mod calendar;
 pub mod career;
 pub mod catalog;
 pub mod combat;

@@ -128,6 +128,7 @@ impl Shell {
             career.records.contracts_completed =
                 career.records.contracts_completed.saturating_add(1);
         }
+        calendar::complete(&mut career);
         career.deployment.dock();
         career.terminated = !continue_playing;
         if continue_playing {

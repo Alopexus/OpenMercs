@@ -548,6 +548,28 @@ fn read_line(ui: &mut Ui, style: &theme::TypeStyle, ink: theme::Colour, words: &
     ui.add(egui::Label::new(styled(words, style, ink)).wrap());
 }
 
+/// The career's date and what the contract in view means for it (item 17),
+/// as the desktop's block: the date, then each line, a warning brighter.
+fn calendar_lines(ui: &mut Ui, calendar: &mercs_shell::shell::CalendarView) {
+    if calendar.date.is_empty() {
+        return;
+    }
+    read_line(
+        ui,
+        &touch_ramp().data,
+        palette::TEXT,
+        &format!("Current date  {}", calendar.date),
+    );
+    for line in &calendar.lines {
+        let ink = if line.warning {
+            palette::AMBER_BRIGHT
+        } else {
+            palette::TEXT_MUTED
+        };
+        read_line(ui, &touch_ramp().data, ink, &line.text);
+    }
+}
+
 /// One line of a two-line row: its words, size, face and ink.
 #[derive(Clone, Copy)]
 struct Words<'a> {
@@ -963,7 +985,7 @@ pub(super) fn contracts(
                     let sub = offer.refusal.clone().unwrap_or_else(|| {
                         format!(
                             "{} · pays {} · scene {}",
-                            offer.campaign_year,
+                            offer.dates,
                             figure(offer.award_a),
                             offer.scenario
                         )
@@ -1045,6 +1067,8 @@ pub(super) fn contracts(
                     for text in lines {
                         read_line(ui, &touch_ramp().data, palette::TEXT, &text);
                     }
+                    ui.add_space(8.0);
+                    calendar_lines(ui, &board.calendar);
                 },
             );
         }
@@ -1083,6 +1107,8 @@ pub(super) fn contracts(
                                 }
                             ),
                         );
+                        ui.add_space(10.0);
+                        calendar_lines(ui, &board.calendar);
                         ui.add_space(10.0);
                     }
                     authored_in(ui, &detail.body_blocks, Register::Orders, &touch_ramp());
@@ -1386,10 +1412,35 @@ pub(super) fn departure(
         )
         .bottom()
             + 8.0;
-        let mut notes = vec![(
+        // The date and what this departure means for it (item 17): every
+        // warning, and the two lines that say how long and when back. The
+        // board showed the rest; this page has no scroll.
+        let dated = format!("Current date  {}", departure.calendar.date);
+        let mut notes: Vec<(&str, theme::Colour)> = Vec::new();
+        if !departure.calendar.date.is_empty() {
+            notes.push((&dated, palette::TEXT));
+            let (warnings, plain): (Vec<_>, Vec<_>) =
+                departure.calendar.lines.iter().partition(|l| l.warning);
+            notes.extend(
+                plain
+                    .iter()
+                    .filter(|l| {
+                        ["Runs ", "A generated", "Projected return", "The company waits", "No dates", "This campaign"]
+                            .iter()
+                            .any(|start| l.text.starts_with(start))
+                    })
+                    .map(|l| (l.text.as_str(), palette::TEXT_MUTED)),
+            );
+            notes.extend(
+                warnings
+                    .iter()
+                    .map(|l| (l.text.as_str(), palette::AMBER_BRIGHT)),
+            );
+        }
+        notes.push((
             "Commit to this contract and its intervening missions. Purchases, hiring and sales resume when the contract is resolved.",
             palette::TEXT,
-        )];
+        ));
         if commander {
             notes.push((
                 "Complete customisation at Starport. Repairs and duty assignments remain available aboard ship.",
@@ -4892,6 +4943,29 @@ mod tests {
         vec![Block::Paragraph(text.to_owned())]
     }
 
+    /// A selected offer's date lines at their fullest: a wait, a return, a
+    /// date warning with its note, a board change and an ending.
+    fn calendar() -> mercs_shell::shell::CalendarView {
+        let line = |warning: bool, text: &str| mercs_shell::shell::CalendarLine {
+            warning,
+            text: text.to_owned(),
+        };
+        mercs_shell::shell::CalendarView {
+            date: "15 July 3044".into(),
+            lines: vec![
+                line(false, "Runs 1 August 3044 to 15 December 3044."),
+                line(false, "The company waits 17 days for the start."),
+                line(false, "Projected return: 15 December 3044."),
+                line(true, "FEDERATED COMMONWEALTH CAMPAIGN CONTRACT is offered again afterwards, but the company would be back 15 December 3044, after its listed start of 1 December 3044."),
+                line(true, "MERCENARY TRAINING CAMPAIGN - HANSON'S ROUGHRIDERS leaves the board when this job is taken."),
+                line(false, "A listed start is a planning date. The contract data names no application deadline."),
+                line(true, "One outcome of this contract ends the career."),
+                line(false, "Taking a job replaces this board with the one its story branch opens."),
+                line(false, "Generated jobs are drawn afresh for the next board."),
+            ],
+        }
+    }
+
     fn detail() -> mercs_shell::shell::ContractDetail {
         mercs_shell::shell::ContractDetail {
             definition: "Training Campaign".into(),
@@ -5050,11 +5124,13 @@ mod tests {
                     award_a: 450_000,
                     campaign_year: 3044,
                     scenario: "3".into(),
+                    dates: "1 June 3044 to 15 July 3044".into(),
                 })
                 .collect(),
             selected: 0,
             detail: Some(detail()),
             mission_pending: false,
+            calendar: calendar(),
         };
         check(
             "contracts",
@@ -5134,6 +5210,7 @@ mod tests {
                 tonnage: 0,
             }],
             can_depart: true,
+            calendar: calendar(),
         };
         check(
             "departure",
@@ -7198,10 +7275,12 @@ mod tests {
                 award_a: 450_000,
                 campaign_year: 3044,
                 scenario: "3".into(),
+                dates: "One calendar month".into(),
             }],
             selected: 0,
             detail: Some(detail()),
             mission_pending: false,
+            calendar: Default::default(),
         };
         let briefing_view = mercs_shell::shell::BriefingView {
             orders_page: words("The orders."),
@@ -7214,6 +7293,7 @@ mod tests {
             definition: "Training Campaign".into(),
             lance: Vec::new(),
             can_depart: true,
+            calendar: Default::default(),
         };
         let debrief_view = mercs_shell::shell::DebriefView {
             record: Some(record()),

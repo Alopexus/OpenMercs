@@ -82,6 +82,11 @@ pub const TAG_LIVERY: [u8; 4] = *b"LVRY";
 /// single-player save is byte for byte what it was, and kept verbatim by a
 /// build that predates it (an unknown chunk), so no format bump.
 pub const TAG_COOP: [u8; 4] = *b"COOP";
+/// The career's calendar (tester feedback item 17), optional and
+/// independent as `COOP` is: written only when the career has one, kept
+/// verbatim by a build that predates it, so no format bump. A save without
+/// it is a career from before the calendar, and the shell estimates one.
+pub const TAG_CALENDAR: [u8; 4] = *b"CLND";
 pub const TAG_HEAD: [u8; 4] = *b"HEAD";
 pub const TAG_RULESET: [u8; 4] = *b"RULE";
 pub const TAG_CAREER: [u8; 4] = *b"CARE";
@@ -1480,6 +1485,39 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
             body.u32(joiner.kills);
         }
         push_chunk(&mut out, TAG_COOP, &body.bytes);
+    }
+    if let Some(calendar) = &career.calendar {
+        let stamp = calendar.stamp();
+        let mut body = Body::default();
+        body.u16(1);
+        body.i32(stamp.date.year);
+        body.u8(stamp.date.month);
+        body.u8(stamp.date.day);
+        body.u8(match stamp.precision {
+            crate::calendar::Precision::Day => 0,
+            crate::calendar::Precision::Month => 1,
+            crate::calendar::Precision::Year => 2,
+        });
+        body.u8(calendar.anchor_day());
+        // The deployment being counted: its serial, what it takes, and what
+        // has been charged. Always the same width, zeros where absent.
+        let signed = calendar.signed();
+        body.bool(signed.is_some());
+        body.u32(signed.map_or(0, |s| s.serial));
+        let (kind, window) = match signed.map(|s| s.job) {
+            None | Some(crate::calendar::Job::Undated) => (0, None),
+            Some(crate::calendar::Job::Generated) => (1, None),
+            Some(crate::calendar::Job::Authored(window)) => (2, Some(window)),
+        };
+        body.u8(kind);
+        for date in [window.map(|w| w.begin), window.map(|w| w.end)] {
+            body.i32(date.map_or(0, |d| d.year));
+            body.u8(date.map_or(0, |d| d.month));
+            body.u8(date.map_or(0, |d| d.day));
+        }
+        body.bool(signed.is_some_and(|s| s.on_station));
+        body.bool(signed.is_some_and(|s| s.charged));
+        push_chunk(&mut out, TAG_CALENDAR, &body.bytes);
     }
     for chunk in &file.unknown {
         push_chunk(&mut out, chunk.tag, &chunk.body);
@@ -3119,6 +3157,7 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     let mut crest = None;
     let mut liveries: Option<std::collections::BTreeMap<_, _>> = None;
     let mut coop: Option<crate::coop::CoopRoster> = None;
+    let mut calendar = None;
     let mut pending_salvage = Vec::new();
     let mut deployment = None;
     let mut history = None;
@@ -3467,6 +3506,75 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                 }
                 coop = Some(read);
             }
+            TAG_CALENDAR => {
+                let mut cursor = Cursor {
+                    chunk: "CLND",
+                    bytes: body,
+                    at: 0,
+                };
+                cursor.version(1)?;
+                if calendar.is_some() {
+                    return Err(cursor.invalid("duplicate calendar chunk"));
+                }
+                let date = crate::calendar::Date {
+                    year: cursor.i32("calendar year")?,
+                    month: cursor.u8("calendar month")?,
+                    day: cursor.u8("calendar day")?,
+                };
+                let precision = match cursor.u8("calendar precision")? {
+                    0 => crate::calendar::Precision::Day,
+                    1 => crate::calendar::Precision::Month,
+                    2 => crate::calendar::Precision::Year,
+                    _ => return Err(cursor.invalid("calendar precision")),
+                };
+                let anchor_day = cursor.u8("calendar anchor day")?;
+                let present = cursor.bool("calendar deployment present")?;
+                let serial = cursor.u32("calendar deployment serial")?;
+                let kind = cursor.u8("calendar deployment kind")?;
+                let mut dates = [crate::calendar::Date {
+                    year: 0,
+                    month: 0,
+                    day: 0,
+                }; 2];
+                for date in &mut dates {
+                    date.year = cursor.i32("calendar deployment date")?;
+                    date.month = cursor.u8("calendar deployment date")?;
+                    date.day = cursor.u8("calendar deployment date")?;
+                }
+                let on_station = cursor.bool("calendar start reached")?;
+                let charged = cursor.bool("calendar deployment charged")?;
+                if cursor.at != body.len() {
+                    return Err(cursor.invalid("calendar chunk length"));
+                }
+                let job = match kind {
+                    0 => crate::calendar::Job::Undated,
+                    1 => crate::calendar::Job::Generated,
+                    2 => crate::calendar::Job::Authored(crate::calendar::Window {
+                        begin: dates[0],
+                        end: dates[1],
+                    }),
+                    _ => return Err(cursor.invalid("calendar deployment kind")),
+                };
+                // An absent deployment is all zeros, so one state is one
+                // byte sequence.
+                let blank = serial == 0 && kind == 0 && !on_station && !charged;
+                if (!present && !blank)
+                    || (present && serial == 0)
+                    || (kind != 2 && dates.iter().any(|d| (d.year, d.month, d.day) != (0, 0, 0)))
+                {
+                    return Err(cursor.invalid("calendar deployment"));
+                }
+                let signed = present.then_some(crate::calendar::Signed {
+                    serial,
+                    job,
+                    on_station,
+                    charged,
+                });
+                calendar = Some(
+                    crate::calendar::Calendar::from_fields(date, precision, anchor_day, signed)
+                        .ok_or_else(|| cursor.invalid("calendar date"))?,
+                );
+            }
             TAG_CREST => {
                 let mut cursor = Cursor {
                     chunk: "CRST",
@@ -3554,6 +3662,7 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     career.crest = crest;
     career.liveries = liveries.unwrap_or_default();
     career.coop = coop.unwrap_or_default();
+    career.calendar = calendar;
     // Each player is one of the career's crew records, never the commander's.
     if career.coop.joiners.iter().any(|j| {
         !career
@@ -6049,6 +6158,7 @@ fn read_career(cursor: &mut Cursor<'_>) -> Result<Career, SaveError> {
         crest: None,
         liveries: Default::default(),
         coop: Default::default(),
+        calendar: None,
         pending_salvage: Vec::new(),
         mode,
         slot_name,
@@ -11806,5 +11916,193 @@ mod tests {
         let old = encode(&fixture());
         let old = decode(&old).unwrap();
         assert!(old.career.crest.is_none() && old.career.pending_salvage.is_empty());
+    }
+
+    /// **The career's calendar survives a save** (item 17): the date, how
+    /// well it is known, the day it keeps and what it has charged. A career
+    /// without one writes no chunk and saves byte for byte as before, a
+    /// reader that predates the chunk carries it as an unknown one, and a
+    /// malformed, duplicate or newer chunk is refused by name.
+    #[test]
+    fn the_calendar_survives_save_and_rejects_bad_chunks() {
+        use crate::calendar::{Calendar, Date, Job, Window};
+        let before = encode(&fixture());
+        assert!(find_chunk_opt(&before, TAG_CALENDAR).is_none());
+        assert_eq!(decode(&before).unwrap().career.calendar, None);
+        let mut file = fixture();
+        let mut calendar = Calendar::known(Date::new(3045, 1, 31).unwrap());
+        calendar.sign(6, Job::Generated);
+        calendar.settle_flown(6);
+        file.career.calendar = Some(calendar);
+        let bytes = encode(&file);
+        let decoded = decode(&bytes).unwrap();
+        assert_eq!(decoded, file);
+        assert_eq!(encode(&decoded), bytes);
+        let saved = decoded.career.calendar.unwrap();
+        assert_eq!(saved.stamp().label(), "28 February 3045");
+        let mut next = saved;
+        assert!(!next.settle_flown(6), "what is charged stays charged");
+        next.sign(7, Job::Generated);
+        next.settle_flown(7);
+        assert_eq!(next.stamp().label(), "31 March 3045", "the kept day");
+        // A signed contract's own dates are saved as signed, with how far
+        // the deployment has got.
+        let window = Window {
+            begin: Date::new(3044, 12, 1).unwrap(),
+            end: Date::new(3045, 1, 15).unwrap(),
+        };
+        let mut on_contract = Calendar::estimated(3044, 11);
+        on_contract.sign(3, Job::Authored(window));
+        on_contract.settle_flown(3);
+        for calendar in [
+            on_contract,
+            Calendar::estimated(3044, 6),
+            Calendar::year_only(3039),
+        ] {
+            file.career.calendar = Some(calendar);
+            assert_eq!(decode(&encode(&file)).unwrap(), file);
+        }
+        file.career.calendar = Some(on_contract);
+        let mut resumed = decode(&encode(&file)).unwrap().career.calendar.unwrap();
+        assert!(resumed.complete(3));
+        assert_eq!(resumed.stamp().label(), "15 January 3045");
+        // Everything else in the save is where it was: the chunk is added
+        // after the known ones and nothing before it moves.
+        assert_eq!(&bytes[..before.len()], &before[..]);
+        struct Record {
+            version: u16,
+            date: (u8, u8),
+            precision: u8,
+            anchor: u8,
+            signed: (u8, u32, u8),
+            window: [(i32, u8, u8); 2],
+            extra: &'static [u8],
+        }
+        let good_record = || Record {
+            version: 1,
+            date: (2, 28),
+            precision: 0,
+            anchor: 31,
+            signed: (1, 4, 2),
+            window: [(3045, 1, 1), (3045, 3, 1)],
+            extra: &[],
+        };
+        let body = |record: &Record| {
+            let mut body = Vec::new();
+            body.extend_from_slice(&record.version.to_le_bytes());
+            body.extend_from_slice(&3045i32.to_le_bytes());
+            body.extend_from_slice(&[record.date.0, record.date.1, record.precision]);
+            body.push(record.anchor);
+            body.push(record.signed.0);
+            body.extend_from_slice(&record.signed.1.to_le_bytes());
+            body.push(record.signed.2);
+            for (year, month, day) in record.window {
+                body.extend_from_slice(&year.to_le_bytes());
+                body.extend_from_slice(&[month, day]);
+            }
+            body.extend_from_slice(&[1, 0]);
+            body.extend_from_slice(record.extra);
+            body
+        };
+        let mut good = before.clone();
+        push_chunk(&mut good, TAG_CALENDAR, &body(&good_record()));
+        assert!(decode(&good).unwrap().career.calendar.is_some());
+        let bad: [(&str, Record); 11] = [
+            (
+                "no such day",
+                Record {
+                    date: (2, 30),
+                    ..good_record()
+                },
+            ),
+            (
+                "no such month",
+                Record {
+                    date: (13, 1),
+                    ..good_record()
+                },
+            ),
+            (
+                "precision",
+                Record {
+                    precision: 3,
+                    ..good_record()
+                },
+            ),
+            (
+                "an estimate with a day",
+                Record {
+                    precision: 1,
+                    ..good_record()
+                },
+            ),
+            (
+                "anchor",
+                Record {
+                    anchor: 0,
+                    ..good_record()
+                },
+            ),
+            (
+                "trailing",
+                Record {
+                    extra: &[9],
+                    ..good_record()
+                },
+            ),
+            (
+                "newer",
+                Record {
+                    version: 2,
+                    ..good_record()
+                },
+            ),
+            (
+                "job kind",
+                Record {
+                    signed: (1, 4, 3),
+                    ..good_record()
+                },
+            ),
+            (
+                "no serial",
+                Record {
+                    signed: (1, 0, 2),
+                    ..good_record()
+                },
+            ),
+            (
+                "absent yet filled",
+                Record {
+                    signed: (0, 4, 2),
+                    ..good_record()
+                },
+            ),
+            (
+                "an end before its start",
+                Record {
+                    window: [(3045, 3, 1), (3045, 1, 1)],
+                    ..good_record()
+                },
+            ),
+        ];
+        for (label, record) in &bad {
+            let mut invalid = before.clone();
+            push_chunk(&mut invalid, TAG_CALENDAR, &body(record));
+            assert!(decode(&invalid).is_err(), "{label}");
+        }
+        let mut short = before.clone();
+        push_chunk(&mut short, TAG_CALENDAR, &body(&good_record())[..9]);
+        assert!(decode(&short).is_err(), "short");
+        let mut twice = good.clone();
+        push_chunk(&mut twice, TAG_CALENDAR, &body(&good_record()));
+        assert!(decode(&twice).is_err(), "a second chunk");
+        // A mod's chunk beside it is still carried.
+        let mut modded = good.clone();
+        push_chunk(&mut modded, *b"MODX", &[1, 2, 3]);
+        let loaded = decode(&modded).unwrap();
+        assert_eq!(loaded.unknown.len(), 1);
+        assert!(loaded.career.calendar.is_some());
+        assert_eq!(decode(&encode(&loaded)).unwrap(), loaded);
     }
 }

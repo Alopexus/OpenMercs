@@ -6,6 +6,9 @@ pub struct DepartureView {
     pub definition: String,
     pub lance: Vec<LanceLine>,
     pub can_depart: bool,
+    /// The current date and what this departure means for it and for the
+    /// other offers, as the board showed them.
+    pub calendar: CalendarView,
 }
 
 impl Shell {
@@ -140,8 +143,9 @@ impl Shell {
         self.screen = Screen::Departure;
         Effect::None
     }
-    pub(super) fn departure_view(&self, _source: &impl ResourceSource) -> DepartureView {
+    pub(super) fn departure_view(&self, source: &impl ResourceSource) -> DepartureView {
         DepartureView {
+            calendar: self.departure_calendar(source),
             definition: self.departure.clone().unwrap_or_default(),
             lance: self
                 .career
@@ -232,6 +236,22 @@ impl Shell {
         if career.deployment.depart(name.clone()).is_none() {
             return self.refuse("Cannot allocate another deployment.");
         }
+        // Sign the deployment's time as the contract just loaded states it:
+        // a generated mission's month, or the dates in its own text. A
+        // career that reached here with no calendar has only its year.
+        let job = if next.generated.is_some() {
+            mercs_campaign::calendar::Job::Generated
+        } else {
+            mercs_campaign::calendar::window(&next.body_text).map_or(
+                mercs_campaign::calendar::Job::Undated,
+                mercs_campaign::calendar::Job::Authored,
+            )
+        };
+        career.calendar.get_or_insert_with(|| {
+            mercs_campaign::calendar::opening(next.campaign_year, &[], None)
+        });
+        calendar::sign(&mut career, job);
+        calendar::linear_estimate(&mut career, &next.scenario);
         if self
             .contract
             .as_ref()

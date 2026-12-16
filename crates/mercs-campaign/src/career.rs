@@ -132,6 +132,10 @@ pub struct Career {
     /// The co-operative campaign's players (ADR 0222), empty in single
     /// player; saved in the `COOP` chunk only when it holds one.
     pub coop: crate::coop::CoopRoster,
+    /// The career's date (tester feedback item 17), saved in the `CLND`
+    /// chunk. `None` only in a career saved before the calendar, until the
+    /// shell gives it one from what that career can still show.
+    pub calendar: Option<crate::calendar::Calendar>,
     pub pending_salvage: Vec<crate::salvage::Recovery>,
     pub mode: Mode,
     /// The save slot's display name, career `+0x0002`.
@@ -184,6 +188,7 @@ impl Career {
             crest: None,
             liveries: Default::default(),
             coop: Default::default(),
+            calendar: None,
             pending_salvage: Vec::new(),
             mode,
             slot_name: slot_name.to_owned(),
@@ -397,7 +402,9 @@ pub struct Contract {
     pub generated: Option<crate::random_contract::Generated>,
     /// The definition's archive resource name.
     pub definition: String,
-    /// Declared by every definition; there is no advancing calendar.
+    /// Declared by every definition. It prices the market and seeds the
+    /// generator and never advances; the career's date is
+    /// [`Career::calendar`].
     pub campaign_year: i32,
     /// Career `+0x0126`, populated from the header chunk with no recovered
     /// consumer; carried as it is.

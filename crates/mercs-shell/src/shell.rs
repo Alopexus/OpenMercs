@@ -39,6 +39,8 @@ use mercs_sim::result::{CareerHandoff, MissionResult, OutcomeClass};
 use std::path::PathBuf;
 
 mod bay_roster;
+mod calendar;
+pub use calendar::{CalendarLine, CalendarView};
 mod career_records;
 mod cinematics;
 mod coop;
@@ -753,6 +755,8 @@ impl Shell {
         self.roster = Default::default();
         self.selection = Selection::default();
         self.screen = Screen::Bridge;
+        // The career opens on a date: its earliest listed start, estimated.
+        self.prepare_calendar(source);
         match self.write_slot(&slot) {
             Ok(path) => {
                 if self.form.mode == Mode::MercenaryCommander {
@@ -1058,6 +1062,9 @@ impl Shell {
             .filter_map(|p| p.identity.map(|id| (id, p.name.clone())))
             .collect();
         career.deployment.result = Some(success);
+        // The flown result settles: a generated mission's month is charged
+        // here, once, and an authored contract reaches its listed start.
+        calendar::settle(career);
         contract.last_mission_success = success;
         contract.mission_pending = false;
         let expense_breakdown = settlement::expense_breakdown(career, contract);
@@ -1195,12 +1202,14 @@ impl Shell {
                     career.records.contracts_completed =
                         career.records.contracts_completed.saturating_add(1);
                 }
+                calendar::complete(&mut career);
                 career.deployment.dock();
                 contract.board_open = true;
                 contract.offers = progression::offers(&career, &contract, source);
                 None
             }
             Next::Ending => {
+                calendar::complete(&mut career);
                 career.terminated = true;
                 screen = Screen::Ending;
                 None
@@ -1233,6 +1242,7 @@ impl Shell {
             if reissue {
                 progression::issue_novice(&mut career, &mut contract.offered);
             }
+            calendar::linear_estimate(&mut career, &contract.scenario);
         }
         career.deployment.result = None;
         career.deployment.launched.clear();
@@ -1882,11 +1892,21 @@ impl Shell {
             unit_name: career.map_or_else(String::new, |c| c.unit_name.clone()),
             balance: career.map_or(0, |c| c.balance),
             shows_balance: career.is_some_and(|c| c.mode == Mode::MercenaryCommander),
+            // The company's date where it has one; a career not yet given
+            // its calendar shows the contract's declared year as before.
             place: self
                 .contract
                 .as_ref()
-                .map(|c| format!("{} · {}", c.faction_name(), c.campaign_year))
+                .map(|c| {
+                    let date = self.date_label();
+                    if date.is_empty() {
+                        format!("{} · {}", c.faction_name(), c.campaign_year)
+                    } else {
+                        format!("{} · {date}", c.faction_name())
+                    }
+                })
                 .unwrap_or_default(),
+            date: self.date_label(),
             tabs: Tab::ALL
                 .iter()
                 .map(|tab| TabView {
@@ -2037,6 +2057,7 @@ impl Shell {
             attention,
             latest: self.dispatches().last().map(dispatch_line),
             board_open: contract.is_some_and(|c| c.board_open),
+            calendar: self.contract_calendar(),
         }
     }
 
@@ -2111,6 +2132,7 @@ impl Shell {
                 selected,
                 detail,
                 mission_pending: contract.mission_pending,
+                calendar: self.offer_calendar(selected, source),
             }
         } else {
             ContractsView {
@@ -2123,6 +2145,7 @@ impl Shell {
                     &self.company_name(),
                 )),
                 mission_pending: contract.mission_pending,
+                calendar: self.contract_calendar(),
             }
         }
     }
@@ -2548,6 +2571,7 @@ fn offer_line(index: usize, offer: &Offer, source: &impl ResourceSource) -> Offe
         award_a: loaded.as_ref().map_or(0, |c| c.award_a),
         campaign_year: loaded.as_ref().map_or(0, |c| c.campaign_year),
         scenario: loaded.map_or_else(String::new, |c| c.scenario),
+        dates: calendar::offer_dates(offer, source),
     }
 }
 
@@ -2641,6 +2665,9 @@ pub struct TabView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TopBar {
+    /// The career's date as written (item 17): `15 July 3044`, or an
+    /// estimate marked as one. Empty with no career.
+    pub date: String,
     pub unit_name: String,
     pub balance: i32,
     /// The linear mode hides the readout, as the sheet says.
@@ -2716,6 +2743,8 @@ pub struct BridgeView {
     pub attention: Vec<Attention>,
     pub latest: Option<DispatchLine>,
     pub board_open: bool,
+    /// The current date, and a deployed company's contract dates.
+    pub calendar: CalendarView,
 }
 
 impl Default for BridgeView {
@@ -2742,6 +2771,7 @@ impl Default for BridgeView {
             attention: Vec::new(),
             latest: None,
             board_open: false,
+            calendar: CalendarView::default(),
         }
     }
 }
@@ -2769,6 +2799,9 @@ pub struct OfferLine {
     pub award_a: i32,
     pub campaign_year: i32,
     pub scenario: String,
+    /// The offer's own period: its listed dates, a generated mission's one
+    /// month, or that no dates are on record.
+    pub dates: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -2797,6 +2830,9 @@ pub struct ContractsView {
     pub selected: usize,
     pub detail: Option<ContractDetail>,
     pub mission_pending: bool,
+    /// The current date and, on an open board, what taking the selected
+    /// offer would mean for the date and for the other offers.
+    pub calendar: CalendarView,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

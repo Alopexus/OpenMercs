@@ -479,31 +479,163 @@ pub fn after_debrief(
     contract: &Contract,
     success: bool,
 ) -> Result<Next, ProgressionError> {
+    selected(
+        career.mode,
+        contract.campaign_type_selector,
+        success,
+        &contract.success_successors,
+        &contract.failure_successors,
+    )
+}
+
+/// [`after_debrief`]'s rule on its five inputs, so the board can ask what a
+/// definition it has not loaded would select.
+pub fn selected(
+    mode: Mode,
+    selector: i32,
+    success: bool,
+    success_successors: &[String],
+    failure_successors: &[String],
+) -> Result<Next, ProgressionError> {
     let first = |list: &[String]| list.first().cloned().ok_or(ProgressionError::NoSuccessor);
     let is_death = |list: &[String]| list.first().is_some_and(|n| n.eq_ignore_ascii_case(DEATH));
-    match career.mode {
-        Mode::Mercenary => Ok(match (contract.campaign_type_selector, success) {
-            (1, true) => Next::Load(first(&contract.success_successors)?),
+    match mode {
+        Mode::Mercenary => Ok(match (selector, success) {
+            (1, true) => Next::Load(first(success_successors)?),
             (2 | 3, true) => Next::NoviceReset,
             _ => Next::Unchanged,
         }),
-        Mode::MercenaryCommander => Ok(match (contract.campaign_type_selector, success) {
-            (0, _) => Next::Load(first(&contract.success_successors)?),
-            (1, true) => Next::Load(first(&contract.success_successors)?),
+        Mode::MercenaryCommander => Ok(match (selector, success) {
+            (0, _) => Next::Load(first(success_successors)?),
+            (1, true) => Next::Load(first(success_successors)?),
             (1, false) => {
-                if is_death(&contract.failure_successors) {
+                if is_death(failure_successors) {
                     Next::Ending
                 } else {
-                    Next::Load(first(&contract.failure_successors)?)
+                    Next::Load(first(failure_successors)?)
                 }
             }
-            (2, false) if is_death(&contract.failure_successors) => Next::Ending,
+            (2, false) if is_death(failure_successors) => Next::Ending,
             (2, _) => Next::Board,
-            (3, true) => Next::Load(first(&contract.success_successors)?),
+            (3, true) => Next::Load(first(success_successors)?),
             (3, false) => Next::Board,
             _ => Next::Unchanged,
         }),
     }
+}
+
+/// Where a deployment can lead, read off the definitions without flying it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Aftermath {
+    /// Each board the deployment can end on, as the definitions it would
+    /// offer, in the order the walk met them and without repeats.
+    pub boards: Vec<Vec<String>>,
+    /// One outcome on the way ends the career.
+    pub may_end_career: bool,
+    /// The deployment reaches the story's last contract.
+    pub completes_story: bool,
+    /// A definition on the way is missing or names no successor, so what
+    /// follows it is not known.
+    pub unresolved: bool,
+}
+
+/// **What taking the contract `root` leads to** in the career mode: every
+/// definition its missions can load, over both outcomes of each, down to the
+/// boards they open. The rule is [`selected`], the same one the debrief
+/// applies, and the story's last contract is the selector the shell answers
+/// with its completion (`campaign_type_selector` 4). Nothing is loaded into
+/// the career and no offer is generated.
+pub fn aftermath(root: &str, source: &impl ResourceSource) -> Aftermath {
+    let mut aftermath = Aftermath::default();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut queue = vec![root.to_ascii_lowercase()];
+    while let Some(name) = queue.pop() {
+        // The shipped stories stay well under this; a cycle is cut by `seen`.
+        if !seen.insert(name.clone()) || seen.len() > 64 {
+            continue;
+        }
+        let Some(definition) = source.definition(&name) else {
+            aftermath.unresolved = true;
+            continue;
+        };
+        let Some(header) = &definition.header else {
+            aftermath.unresolved = true;
+            continue;
+        };
+        if header.campaign_type_selector == 4 {
+            aftermath.completes_story = true;
+            continue;
+        }
+        for success in [true, false] {
+            match selected(
+                Mode::MercenaryCommander,
+                header.campaign_type_selector,
+                success,
+                &definition.success_successors,
+                &definition.failure_successors,
+            ) {
+                Ok(Next::Load(next)) => queue.push(next.to_ascii_lowercase()),
+                Ok(Next::Board) => {
+                    let board = if success {
+                        definition.success_successors.clone()
+                    } else {
+                        definition.failure_successors.clone()
+                    };
+                    if !aftermath.boards.contains(&board) {
+                        aftermath.boards.push(board);
+                    }
+                }
+                Ok(Next::Ending) => aftermath.may_end_career = true,
+                Ok(Next::NoviceReset | Next::Unchanged) | Err(_) => aftermath.unresolved = true,
+            }
+        }
+    }
+    aftermath
+}
+
+/// A definition's verified work period, read from its own body
+/// ([`crate::calendar::window`]). A random contract's template is never
+/// read: its offer is a generated mission, which lasts one month.
+pub fn window_of(name: &str, source: &impl ResourceSource) -> Option<crate::calendar::Window> {
+    if is_random(name) {
+        return None;
+    }
+    let definition = source.definition(name)?;
+    crate::calendar::window(&crate::authored::decode(&definition.body))
+}
+
+/// What kind of time an offer takes: a generated mission's month, an
+/// authored contract's own dates, or no dates on record.
+pub fn offer_job(offer: &Offer, source: &impl ResourceSource) -> crate::calendar::Job {
+    if offer.random {
+        crate::calendar::Job::Generated
+    } else {
+        window_of(&offer.definition, source).map_or(
+            crate::calendar::Job::Undated,
+            crate::calendar::Job::Authored,
+        )
+    }
+}
+
+/// The same for the deployment under way, whose dates are its root's: the
+/// definition the company departed on, whatever successor it flies now.
+pub fn deployment_job(
+    career: &Career,
+    contract: &Contract,
+    source: &impl ResourceSource,
+) -> crate::calendar::Job {
+    if contract.generated.is_some() {
+        return crate::calendar::Job::Generated;
+    }
+    let root = career
+        .deployment
+        .root
+        .as_deref()
+        .unwrap_or(&contract.definition);
+    window_of(root, source).map_or(
+        crate::calendar::Job::Undated,
+        crate::calendar::Job::Authored,
+    )
 }
 
 /// The novice reset of `0x1001C7CD` and `0x1001C8F6`: the hangar keeps only
@@ -968,6 +1100,121 @@ mod tests {
         assert_eq!(
             after_debrief(&novice, &contract, true),
             Ok(Next::NoviceReset)
+        );
+    }
+
+    /// The board's walk: a chain's loads are followed over both outcomes to
+    /// the boards they open, an ending is named, and nothing is generated.
+    #[test]
+    fn the_aftermath_of_a_contract_is_every_board_it_can_end_on() {
+        let mut source = source();
+        let chain = |selector, success: &[&str], failure: &[&str]| Definition {
+            header: Some(header(selector, "bet1scn1")),
+            success_successors: success.iter().map(|s| (*s).to_owned()).collect(),
+            failure_successors: failure.iter().map(|s| (*s).to_owned()).collect(),
+            ..Definition::default()
+        };
+        let mut add = |name: &str, definition: Definition| {
+            source.definitions.insert(name.into(), definition);
+        };
+        add("bet1cam1", chain(1, &["bet2cam1"], &["bet4cam1"]));
+        add("bet2cam1", chain(1, &["bet3cam1"], &["bet5cam1"]));
+        add("bet4cam1", chain(1, &["bet3cam1"], &["bet5cam1"]));
+        add(
+            "bet3cam1",
+            chain(2, &["Mcc1Cam1", "Ran3Cam1"], &["Mcc1Cam1", "Ran3Cam1"]),
+        );
+        add(
+            "bet5cam1",
+            chain(2, &["Mcc1Cam1", "Ran3Cam1"], &["TraWCam1"]),
+        );
+        add(
+            "ran1cam1",
+            chain(2, &["Tra1Cam1", "Ran2Cam1"], &["Tra1Cam1", "Ran2Cam1"]),
+        );
+        add("gra4cam1", chain(2, &["Sol1Cam1"], &["DEATH"]));
+        add("lut3cam1", chain(1, &["lut4cam1"], &["lut4cam1"]));
+        let after = aftermath("BET1CAM1", &source);
+        assert_eq!(
+            after.boards,
+            [
+                vec!["Mcc1Cam1".to_owned(), "Ran3Cam1".to_owned()],
+                vec!["TraWCam1".to_owned()],
+            ]
+        );
+        assert!(!after.may_end_career && !after.completes_story && !after.unresolved);
+        let after = aftermath("ran1cam1", &source);
+        assert_eq!(
+            after.boards,
+            [vec!["Tra1Cam1".to_owned(), "Ran2Cam1".to_owned()]]
+        );
+        let after = aftermath("gra4cam1", &source);
+        assert!(after.may_end_career);
+        assert_eq!(after.boards, [vec!["Sol1Cam1".to_owned()]]);
+        // LUT4CAM1 in the fixture is the story's last (selector 1 there, so
+        // made 4 here), and a missing definition is unknown, not a board.
+        let mut last = source.definition("lut4cam1").unwrap();
+        last.header.as_mut().unwrap().campaign_type_selector = 4;
+        source.definitions.insert("lut4cam1".into(), last);
+        let after = aftermath("lut3cam1", &source);
+        assert!(after.completes_story && after.boards.is_empty());
+        assert!(aftermath("nosuch", &source).unresolved);
+    }
+
+    /// A contract's dates are its own body's, a random offer is a generated
+    /// month, and a deployment's dates are its root's.
+    #[test]
+    fn a_jobs_time_is_its_generated_month_or_its_roots_own_dates() {
+        use crate::calendar::{Date, Job, Window};
+        let mut source = source();
+        let dated = Definition {
+            header: Some(header(1, "bet1scn1")),
+            body: b"\\lTITLE\\n\nCOMSTAR CONTRACT EVALUATION\\n\n\\tBegin Date:\\t\\tAugust 1, 3044\\n\n\\tEnd Date:\\t\\tDecember 15, 3044\\n\n".to_vec(),
+            success_successors: vec!["bet2cam1".into()],
+            ..Definition::default()
+        };
+        source.definitions.insert("bet1cam1".into(), dated.clone());
+        source.definitions.insert("ranvcam1".into(), dated);
+        source.definitions.insert(
+            "bet2cam1".into(),
+            Definition {
+                header: Some(header(2, "bet2scn1")),
+                ..Definition::default()
+            },
+        );
+        let window = Window {
+            begin: Date::new(3044, 8, 1).unwrap(),
+            end: Date::new(3044, 12, 15).unwrap(),
+        };
+        assert_eq!(window_of("BET1CAM1", &source), Some(window));
+        assert_eq!(window_of("bet2cam1", &source), None);
+        assert_eq!(
+            window_of("ranvcam1", &source),
+            None,
+            "a template is not read"
+        );
+        let offer = |definition: &str, random| Offer {
+            generated: None,
+            generation_error: None,
+            definition: definition.into(),
+            faction: String::new(),
+            random,
+            launchable: true,
+        };
+        assert_eq!(
+            offer_job(&offer("bet1cam1", false), &source),
+            Job::Authored(window)
+        );
+        assert_eq!(offer_job(&offer("bet2cam1", false), &source), Job::Undated);
+        assert_eq!(offer_job(&offer("ranvcam1", true), &source), Job::Generated);
+        // The second mission of the deployment still answers with the root's.
+        let (mut career, _) =
+            start_career(Mode::MercenaryCommander, "s", "u", "p", &source).unwrap();
+        career.deployment.depart("bet1cam1".into()).unwrap();
+        let second = load_definition("bet2cam1", &source).unwrap();
+        assert_eq!(
+            deployment_job(&career, &second, &source),
+            Job::Authored(window)
         );
     }
 

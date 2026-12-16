@@ -10138,6 +10138,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
     loop {
         crate::resident_world::textures::traced::start(archive.bytes());
         shell.prepare_random_offers(&archive);
+        shell.prepare_calendar(&archive);
         let (effect, _transition) = {
             let mut front = ShellApp::new(&archive, &mut shell, window.take());
             front.opening = opening.take();
@@ -12459,6 +12460,23 @@ mod screens {
         label(ui, &type_ramp::DATA, palette::TEXT, text);
     }
 
+    /// The career's date and what the contract in view means for it (item
+    /// 17): the date as a figure, then each line, a warning in the ink a
+    /// figure that needs weighing takes.
+    fn calendar_block(ui: &mut Ui, calendar: &mercs_shell::shell::CalendarView) {
+        if calendar.date.is_empty() {
+            return;
+        }
+        data(ui, &format!("Current date  {}", calendar.date));
+        for line in &calendar.lines {
+            if line.warning {
+                label(ui, &type_ramp::LIST_SUB, palette::AMBER_BRIGHT, &line.text);
+            } else {
+                muted(ui, &line.text);
+            }
+        }
+    }
+
     /// The reading register: amber body on the darker glass, the measure
     /// held by the panel's width.
     fn reading(ui: &mut Ui, text: &str) {
@@ -13747,6 +13765,7 @@ mod screens {
             shell.ruleset.presentation.mech_models == MechModels::Remade,
         );
         shell.prepare_random_offers(archive);
+        shell.prepare_calendar(archive);
         crate::addon_contract::prepare(shell, archive);
         let view = shell.view(archive);
         // The main menu's drawing says it is up (`main_menu`), for the
@@ -13871,6 +13890,8 @@ mod screens {
                 egui::CentralPanel::default().show(context, |ui| {
                     panel(ui, "Depart Starport", |ui| {
                         body(ui, &departure.definition.to_uppercase());
+                        calendar_block(ui, &departure.calendar);
+                        ui.add_space(8.0);
                         muted(ui, "Commit to this contract and its intervening missions. Purchases, hiring and sales resume when the contract is resolved.");
                         if shell.career.as_ref().is_some_and(|c| c.mode == mercs_campaign::career::Mode::MercenaryCommander) {
                             muted(ui, "Complete customisation at Starport. Repairs and duty assignments remain available aboard ship.");
@@ -13935,6 +13956,7 @@ mod screens {
                         panel(&mut columns[0], "Company", |ui| {
                             body(ui, &bridge.unit_name);
                             muted(ui, &format!("Commander {}", bridge.commander));
+                            calendar_block(ui, &bridge.calendar);
                             if !bridge.history_from_founding {
                                 muted(ui, "Earlier career totals are not recorded.");
                             }
@@ -14178,7 +14200,7 @@ mod screens {
                                                     ui,
                                                     &format!(
                                                         "{} · pays {} · scene {}",
-                                                        offer.campaign_year,
+                                                        offer.dates,
                                                         money(offer.award_a),
                                                         offer.scenario
                                                     ),
@@ -14226,6 +14248,8 @@ mod screens {
                                         );
                                         data(ui, &format!("For hire    {}", detail.people_offered));
                                     }
+                                    ui.add_space(8.0);
+                                    calendar_block(ui, &board.calendar);
                                 }
                             },
                         );
@@ -14251,6 +14275,8 @@ mod screens {
                                                         }
                                                     ),
                                                 );
+                                                ui.add_space(8.0);
+                                                calendar_block(ui, &board.calendar);
                                                 ui.add_space(8.0);
                                             }
                                             authored(ui, &detail.body_blocks, Register::Orders);
