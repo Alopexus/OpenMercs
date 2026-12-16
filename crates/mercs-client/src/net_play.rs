@@ -640,14 +640,25 @@ fn run_inner(
     args: NetArgs,
     sound: crate::audio::SoundHost,
 ) -> Result<bool, Notice> {
+    let Some(offer) = seat_or_offer(bytes, args, shell)? else {
+        return Ok(false);
+    };
+    enter_match(event_loop, window, shell, bytes, path, offer, sound)
+}
+
+/// **The join up to the match's window**: the seat asked for. From the
+/// title's page with the seat to be reviewed, the offer is left on the page
+/// with its connection held (its password dropped) and `None` is answered;
+/// otherwise the offer, to fly.
+fn seat_or_offer(bytes: &[u8], args: NetArgs, shell: bool) -> Result<Option<SeatOffer>, Notice> {
     let review = shell && args.shell && crate::net_shell::with(|page| page.review_seat);
     let mut offer = request_seat(bytes, args, review)?;
     if offer.review {
         offer.args.password = None;
         crate::net_shell::with(|page| page.offer = Some(offer));
-        return Ok(false);
+        return Ok(None);
     }
-    enter_match(event_loop, window, shell, bytes, path, offer, sound)
+    Ok(Some(offer))
 }
 
 /// **Ask the server for a seat**, each failure diagnosed where it happens
@@ -4605,5 +4616,650 @@ mod tests {
             bar.lines(),
             [Some("The match is over."), Some("You win with 2.")]
         );
+    }
+
+    // ------------------------------------- the troubleshooter (item 22)
+
+    use crate::net_diagnosis::Recheck;
+    use crate::net_shell::{self, Page, RECHECK_LIMIT, Target};
+    use mercs_server::host::{self, Admin, HostConfig, HostHandle};
+    use std::sync::atomic::AtomicBool;
+
+    /// **Every failure's notice fits the window made for it**: with its
+    /// diagnosis under its words none needs a window taller than 720, each
+    /// says the step it failed at, and a plain notice keeps the old size.
+    #[test]
+    fn every_failure_notice_fits_its_window() {
+        let book = Book {
+            servers: mercs_net::book::ServerBook::default(),
+            file: Some(std::path::PathBuf::from(
+                r"C:\Users\Someone With A Long Name\AppData\Roaming\Mercs\servers.txt",
+            )),
+        };
+        let mut notices = vec![
+            unreachable_notice(&[
+                "192.168.7.32:47100: connection refused: timed out".to_owned(),
+                "[fe80::1c2d:3e4f:5a6b:7c8d]:47100: connection refused: timed out".to_owned(),
+            ]),
+            certificate_changed_notice("games.example.org:47100", &[7; 32], &book),
+            lost_notice("Could not join the match", "timed out")
+                .because(Phase::Handshake, Reason::Lost(Lost::Silent)),
+            lost_notice(
+                "Seat offer ended",
+                "closed by peer: kicked by the host (code 0)",
+            )
+            .because(Phase::Review, Reason::Lost(Lost::Closed)),
+            lost_notice("The connection to the server was lost", "reset by peer")
+                .because(Phase::Match, Reason::Lost(Lost::Reset)),
+            Notice::new(
+                "Could not join the match",
+                ["The server did not answer the join within 10 s.".to_owned()],
+            )
+            .because(Phase::Handshake, Reason::NoWelcome),
+            Notice::from("--connect not an address: invalid socket address")
+                .because(Phase::Address, Reason::BadAddress),
+        ];
+        for reason in [
+            RefuseReason::Protocol,
+            RefuseReason::Build,
+            RefuseReason::Archive,
+            RefuseReason::Map,
+            RefuseReason::Packages,
+            RefuseReason::Full,
+            RefuseReason::BadName,
+            RefuseReason::Identity,
+            RefuseReason::Password,
+            RefuseReason::Banned,
+        ] {
+            for shell in [true, false] {
+                notices.push(refusal_notice(
+                    &Refusal {
+                        reason,
+                        detail: "openmercs 1.0.0 962cdf855e here, openmercs 1.0.0 1f343bc17d there"
+                            .to_owned(),
+                    },
+                    shell,
+                ));
+            }
+        }
+        for notice in &notices {
+            let diagnosis = notice.diagnosis.expect("diagnosed where it is made");
+            let step = notice.step_line().expect("its step");
+            assert!(step.contains(&diagnosis.code()), "{step}");
+            assert!(notice.console().contains(" Next: "), "{}", notice.console());
+            let height = net_notice::height_for(notice);
+            assert!(
+                (340.0..=720.0).contains(&height),
+                "{}: a window {height} high",
+                notice.title
+            );
+        }
+        assert_eq!(
+            net_notice::height_for(&Notice::from("The match ended.")),
+            340.0
+        );
+    }
+
+    const LOOPBACK_RUN: &str = "archive-backed, on the loopback: MERCS_PRJ, a disposable settings \
+                                directory (APPDATA) and MERCS_NET_IDENTITY; one test at a time";
+
+    /// The archive, read once the run is seen to be its own: an identity
+    /// file of the run's (the player's is neither read nor made).
+    fn isolated_archive() -> Vec<u8> {
+        assert!(
+            std::env::var_os("MERCS_NET_IDENTITY").is_some(),
+            "MERCS_NET_IDENTITY names the run's own identity file"
+        );
+        let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
+        std::fs::read(path).expect("the archive")
+    }
+
+    /// A real match host on the loopback at `bind`, over a net game on
+    /// bet1scn1 with one pilot's seat and no watcher's place.
+    fn host_at(bytes: &[u8], bind: SocketAddr, edit: impl FnOnce(&mut HostConfig)) -> HostHandle {
+        assert!(bind.ip().is_loopback());
+        let settings = mercs_server::match_settings(
+            bytes,
+            "bet1scn1",
+            "cat00std",
+            mercs_campaign::ruleset::Ruleset::ENHANCED,
+        )
+        .expect("the configuration is in the archive");
+        let session = mercs_session::net_game::assemble_pilots(bytes, &settings, 1)
+            .expect("the match assembles")
+            .session;
+        let terms = mercs_net::msg::HandshakeTerms {
+            build: host::BUILD.to_owned(),
+            prj_hash: mercs_server::archive_hash(bytes),
+            mwm_hash: [0; 32],
+            packages: Vec::new(),
+        };
+        let mut config = HostConfig::new(bind, terms);
+        config.map = "bet1scn1".to_owned();
+        config.launch = settings.encode();
+        config.ruleset = mercs_campaign::save::encode_ruleset(&settings.ruleset());
+        config.watchers = 0;
+        edit(&mut config);
+        // A port just left by another host is free within a moment.
+        let waited = Instant::now();
+        while bind.port() != 0
+            && std::net::UdpSocket::bind(bind).is_err()
+            && waited.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let host = host::start(config, session).expect("the host starts");
+        assert!(host.local_addr().ip().is_loopback());
+        println!("troubleshooter: a host at {}", host.local_addr());
+        host
+    }
+
+    fn any_loopback() -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], 0))
+    }
+
+    /// A loopback port nothing listens on.
+    fn closed_port() -> SocketAddr {
+        let socket = std::net::UdpSocket::bind(any_loopback()).expect("a loopback socket");
+        socket.local_addr().expect("its address")
+    }
+
+    /// No certificate on record for `at`, as on a first visit (a port used
+    /// by an earlier run of these tests may be on the run's book).
+    fn first_visit(at: SocketAddr) {
+        let mut book = Book::open();
+        let _ = book.servers.forget_fingerprint(&at.to_string());
+        book.save();
+    }
+
+    /// **The MULTIPLAYER page as the title opens it**, with the address
+    /// typed and discovery asking the loopback alone.
+    fn open_page(bytes: &[u8], at: SocketAddr) {
+        net_shell::with(|p| {
+            *p = Page::default();
+            p.open_at(
+                bytes,
+                mercs_net::discovery::BrowserOptions {
+                    targets: vec![closed_port()],
+                    ..Default::default()
+                },
+            );
+            p.name = "Tester".to_owned();
+            p.address = at.to_string();
+            p.typed_address();
+        });
+    }
+
+    /// JOIN, as the footer's button presses it.
+    fn press_join() {
+        net_shell::with(|p| {
+            p.review_seat = true;
+            p.join();
+        });
+    }
+
+    fn press_retry() {
+        net_shell::with(|p| assert!(p.retry(), "RETRY is offered"));
+    }
+
+    /// **The join the page pressed, carried as the shell's loop carries
+    /// it** (`play`, up to the match's window): its line drawn, its
+    /// arguments taken, the seat asked for; an offer is left on the page
+    /// for review, a failure is brought back to it and answered here.
+    /// Every address a join goes to is noted in `used`.
+    fn carry(bytes: &[u8], used: &mut Vec<SocketAddr>) -> Option<Notice> {
+        net_shell::with(|p| {
+            let _ = p.joining();
+        });
+        let arguments = net_shell::take_join().expect("a join pressed");
+        let address = value(&arguments, "--connect").expect("where it goes");
+        used.push(mercs_net::book::parse_address(address).expect("an address"));
+        let args = net_args(&arguments).expect("the page's arguments");
+        match seat_or_offer(bytes, args, true) {
+            Ok(None) => {
+                net_shell::with(|p| p.returned(None));
+                None
+            }
+            Ok(Some(_)) => panic!("a join from the page reviews its seat"),
+            Err(notice) => {
+                println!("troubleshooter: {}", notice.console());
+                net_shell::with(|p| p.returned(Some(notice.clone())));
+                Some(notice)
+            }
+        }
+    }
+
+    /// The page's looks until `done` or `limit`; the longest one took.
+    fn page_until(done: impl Fn(&Page) -> bool, limit: Duration) -> Duration {
+        let started = Instant::now();
+        let mut longest = Duration::ZERO;
+        loop {
+            let look = Instant::now();
+            let finished = net_shell::with(|p| {
+                let _ = p.tick_at(Instant::now());
+                done(p)
+            });
+            longest = longest.max(look.elapsed());
+            if finished {
+                return longest;
+            }
+            assert!(started.elapsed() < limit, "the page never got there");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// CHECK AGAIN pressed and waited for: what it found, how long it
+    /// took, and the longest the page's own look took meanwhile.
+    fn check_again() -> (Recheck, Duration, Duration) {
+        let asked = Instant::now();
+        net_shell::with(|p| {
+            p.troubleshoot(true);
+            assert!(p.start_recheck(), "CHECK AGAIN is offered");
+        });
+        let longest = page_until(
+            |p| p.troubleshoot.result.is_some(),
+            RECHECK_LIMIT + Duration::from_secs(3),
+        );
+        let found = net_shell::with(|p| p.troubleshoot.result).expect("an answer");
+        (found, asked.elapsed(), longest)
+    }
+
+    fn diagnosis_on_page() -> crate::net_diagnosis::Diagnosis {
+        net_shell::with(|p| p.diagnosis()).expect("a diagnosed failure on the page")
+    }
+
+    fn pinned_for(at: SocketAddr) -> Option<[u8; 32]> {
+        Book::open().servers.fingerprint(&at.to_string())
+    }
+
+    fn loopback_only(used: &[SocketAddr]) {
+        assert!(!used.is_empty());
+        assert!(
+            used.iter().all(|at| at.ip().is_loopback()),
+            "every address a join went to is the loopback's: {used:?}"
+        );
+    }
+
+    /// Another pilot, seated: his own identity, his hello, his welcome.
+    fn occupant(host: &HostHandle, bytes: &[u8]) -> NetClient {
+        let key = Identity::generate().expect("an identity");
+        let client = NetClient::connect(
+            host.local_addr(),
+            Some(host.fingerprint()),
+            TransportOptions::default(),
+        )
+        .expect("the occupant connects");
+        client.send_reliable(
+            ClientReliable::Hello(Box::new(ClientHello {
+                protocol: PROTOCOL_VERSION,
+                build: BUILD.to_owned(),
+                addons: mercs_server::content_offer().expect("the profile").digest,
+                prj_hash: mercs_net::identity::sha256(bytes),
+                display_name: "Occupant".to_owned(),
+                mech: String::new(),
+                public_key: key.public_key(),
+                proof: key.prove(&client.keying_material()),
+                password: mercs_net::identity::password_proof(&client.keying_material(), ""),
+            }))
+            .encode(),
+        );
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until {
+            if let Some(NetEvent::Reliable { bytes, .. }) = client.wait(Duration::from_millis(100))
+                && let Ok(ServerReliable::Welcome(w)) = ServerReliable::decode(&bytes)
+            {
+                assert!(!w.watching(), "the occupant holds the pilot's seat");
+                return client;
+            }
+        }
+        panic!("the occupant was not welcomed");
+    }
+
+    /// **Nothing answers, and then the server starts** (the plan's "no
+    /// reply" row): the failure names no cause; CHECK AGAIN finds no reply
+    /// inside its limit without holding the page, and an answer once a
+    /// server is there, asking for no seat and recording no certificate;
+    /// RETRY is then offered the seat at the same address. A server with
+    /// another certificate at that address is refused, the check says so,
+    /// and nothing forgets the certificate on record.
+    #[test]
+    #[ignore = "archive-backed, on the loopback: MERCS_PRJ, a disposable settings directory (APPDATA) and MERCS_NET_IDENTITY; one test at a time"]
+    fn a_silent_address_is_checked_and_joined_once_its_server_starts() {
+        println!("troubleshooter: {LOOPBACK_RUN}");
+        let bytes = isolated_archive();
+        let mut used = Vec::new();
+        let at = closed_port();
+        first_visit(at);
+        open_page(&bytes, at);
+        press_join();
+        let notice = carry(&bytes, &mut used).expect("nothing answers");
+        let diagnosis = notice.diagnosis.expect("diagnosed");
+        assert_eq!(diagnosis.code(), "connecting/no-reply");
+        assert!(
+            diagnosis
+                .elapsed
+                .is_some_and(|e| e >= Duration::from_secs(1))
+        );
+        let said = format!(
+            "{} {}",
+            diagnosis.reason.known(),
+            diagnosis.advice(true).join(" ")
+        );
+        assert!(said.contains("cannot tell why"), "{said}");
+        for cause in ["is blocked", "is blocking", "is down", "is offline"] {
+            assert!(!said.contains(cause), "{cause}: no cause is asserted");
+        }
+        net_shell::with(|p| {
+            assert_eq!(p.diagnosis(), Some(diagnosis));
+            assert_eq!(p.target(), Some(Target::Address(at.to_string())));
+            assert!(p.retry_available() && p.recheck_available());
+        });
+
+        // CHECK AGAIN with nothing there.
+        let (found, took, longest) = check_again();
+        assert_eq!(found, Recheck::NoReply);
+        assert!(
+            took <= RECHECK_LIMIT + Duration::from_millis(1_500),
+            "bounded: {took:?}"
+        );
+        assert!(
+            longest < Duration::from_millis(250),
+            "the page is not held while it checks: a look took {longest:?}"
+        );
+
+        // The server starts there: the check finds it, and takes nothing.
+        let server = host_at(&bytes, at, |_| {});
+        let (found, _, _) = check_again();
+        assert!(matches!(found, Recheck::Answered(_)), "{found:?}");
+        assert_eq!(pinned_for(at), None, "a check records no certificate");
+        assert!(
+            net_shell::with(|p| p.summary())
+                .expect("a summary")
+                .contains("Checked again: answered\n")
+        );
+
+        // RETRY: the same address, the seat offered for review.
+        press_retry();
+        assert!(carry(&bytes, &mut used).is_none(), "seated on the retry");
+        assert_eq!(used[0], used[1], "the same address");
+        net_shell::with(|p| {
+            let offer = p.offer.as_ref().expect("the seat offered for review");
+            assert_eq!(offer.server, at.to_string());
+            assert_eq!(offer.map(), "bet1scn1");
+            assert!(offer.lost().is_none());
+            assert!(p.refusal.is_none() && !p.troubleshoot.open);
+        });
+        let pinned = pinned_for(at).expect("pinned on first use");
+        assert_eq!(pinned, server.fingerprint());
+        net_shell::with(|p| assert!(p.decline_seat()));
+        server.stop();
+        let report = server.join();
+        // The host saw two connections: the check's, which said no hello,
+        // gave no name and was given no place, and the join's.
+        let seated: Vec<&str> = report
+            .clients
+            .iter()
+            .filter(|c| c.slot.is_some() || c.pilot.is_some())
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(seated, ["Tester"], "the check held no place");
+        let checks: Vec<_> = report
+            .clients
+            .iter()
+            .filter(|c| c.name.is_empty())
+            .collect();
+        assert_eq!(checks.len(), 1, "one connection for the one check");
+        assert!(checks[0].refused.is_none() && !checks[0].timed_out);
+
+        // Another server at that address, with another certificate.
+        let other = host_at(&bytes, at, |_| {});
+        assert_ne!(other.fingerprint(), pinned);
+        press_join();
+        let notice = carry(&bytes, &mut used).expect("a changed certificate is refused");
+        assert_eq!(
+            notice.diagnosis.map(|d| d.code()).as_deref(),
+            Some("certificate/certificate-changed")
+        );
+        let diagnosis = diagnosis_on_page();
+        assert!(!diagnosis.retry_may_help());
+        assert!(diagnosis.advice(true)[0].starts_with("Do not accept it on trust"));
+        assert!(!net_shell::with(|p| p.recheck_available()));
+        assert_eq!(
+            probe(&Target::Address(at.to_string()), &AtomicBool::new(false)),
+            Recheck::CertificateDiffers
+        );
+        assert_eq!(
+            pinned_for(at),
+            Some(pinned),
+            "nothing forgot the certificate"
+        );
+        net_shell::with(Page::close);
+        other.stop();
+        let _ = other.join();
+        loopback_only(&used);
+    }
+
+    /// **A refusal is told as the server gave it, and the matching
+    /// correction or wait gets a seat** (the plan's refusal row): a wrong
+    /// password, corrected on the page and retried; a full server, retried
+    /// when its pilot leaves; and a full server that offers a watcher's
+    /// place.
+    #[test]
+    #[ignore = "archive-backed, on the loopback: MERCS_PRJ, a disposable settings directory (APPDATA) and MERCS_NET_IDENTITY; one test at a time"]
+    fn a_refusal_is_corrected_or_waited_out_and_then_seated() {
+        println!("troubleshooter: {LOOPBACK_RUN}");
+        let bytes = isolated_archive();
+        let mut used = Vec::new();
+
+        // A wrong password.
+        let server = host_at(&bytes, any_loopback(), |c| {
+            c.password = Some("mercs".to_owned());
+        });
+        let at = server.local_addr();
+        first_visit(at);
+        open_page(&bytes, at);
+        net_shell::with(|p| p.password = "hunter2".to_owned());
+        press_join();
+        let notice = carry(&bytes, &mut used).expect("a wrong password is refused");
+        assert_eq!(notice.title, "The server refused to seat you");
+        let diagnosis = diagnosis_on_page();
+        assert_eq!(diagnosis.code(), "handshake/refused-password");
+        assert!(!diagnosis.retry_may_help());
+        assert!(diagnosis.advice(true).join(" ").contains("Password field"));
+        net_shell::with(|p| {
+            assert!(
+                !p.recheck_available(),
+                "the server answered: nothing to check"
+            );
+            assert_eq!(p.target(), Some(Target::Address(at.to_string())));
+            assert_eq!(p.password, "hunter2", "the request is kept as typed");
+            let summary = p.summary().expect("a summary");
+            for held in ["hunter2", "Tester", "127.0.0.1", &at.port().to_string()] {
+                assert!(!summary.contains(held), "{held} in {summary}");
+            }
+            // Corrected in the Password field, and retried.
+            p.password = "mercs".to_owned();
+        });
+        press_retry();
+        assert!(
+            carry(&bytes, &mut used).is_none(),
+            "seated with the password"
+        );
+        net_shell::with(|p| {
+            assert_eq!(
+                p.offer.as_ref().map(|o| o.server.clone()),
+                Some(at.to_string())
+            );
+            assert!(p.decline_seat());
+            p.close();
+        });
+        server.stop();
+        let _ = server.join();
+
+        // A full server: its one seat is another pilot's.
+        let server = host_at(&bytes, any_loopback(), |c| {
+            c.rejoin_grace = Duration::ZERO;
+        });
+        let at = server.local_addr();
+        first_visit(at);
+        open_page(&bytes, at);
+        let other = occupant(&server, &bytes);
+        press_join();
+        let _ = carry(&bytes, &mut used).expect("no seat is free");
+        let diagnosis = diagnosis_on_page();
+        assert_eq!(diagnosis.code(), "handshake/refused-full");
+        assert!(diagnosis.retry_may_help());
+        assert!(diagnosis.advice(true)[0].contains("when a seat is free"));
+        press_retry();
+        let _ = carry(&bytes, &mut used).expect("still full");
+        assert_eq!(diagnosis_on_page().code(), "handshake/refused-full");
+        // Its pilot leaves, and the same request is seated.
+        other.disconnect("left");
+        let waited = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            press_retry();
+            if carry(&bytes, &mut used).is_none() {
+                break;
+            }
+            assert!(
+                waited.elapsed() < Duration::from_secs(10),
+                "the seat was never freed"
+            );
+        }
+        net_shell::with(|p| {
+            let offer = p.offer.as_ref().expect("the freed seat offered");
+            assert!(!offer.changed() && offer.lost().is_none());
+            assert!(p.decline_seat());
+            p.close();
+        });
+        server.stop();
+        let _ = server.join();
+
+        // Full, with a watcher's place: told at the seat step.
+        let server = host_at(&bytes, any_loopback(), |c| {
+            c.watchers = 1;
+        });
+        let at = server.local_addr();
+        first_visit(at);
+        open_page(&bytes, at);
+        let _other = occupant(&server, &bytes);
+        press_join();
+        let notice = carry(&bytes, &mut used).expect("no pilot's seat is free");
+        assert_eq!(notice.title, "The match is full");
+        assert_eq!(diagnosis_on_page().code(), "seat/no-free-seat");
+        assert!(net_shell::with(|p| p.retry_available()));
+        net_shell::with(Page::close);
+        server.stop();
+        let _ = server.join();
+        loopback_only(&used);
+    }
+
+    /// **A lost connection keeps the request and comes back with a seat
+    /// asked for afresh** (the plan's last row): the offer under review
+    /// ended by the host, the stale offer released and RETRY offered a
+    /// seat again; READY and the match's first snapshot; the connection
+    /// lost in the match and the same request reconnected to the place
+    /// the server kept; and the server gone during a review, after which
+    /// RETRY finds no reply and says no more than that.
+    #[test]
+    #[ignore = "archive-backed, on the loopback: MERCS_PRJ, a disposable settings directory (APPDATA) and MERCS_NET_IDENTITY; one test at a time"]
+    fn a_lost_offer_and_a_lost_match_come_back_with_a_fresh_seat() {
+        println!("troubleshooter: {LOOPBACK_RUN}");
+        let bytes = isolated_archive();
+        let mut used = Vec::new();
+        let server = host_at(&bytes, any_loopback(), |_| {});
+        let at = server.local_addr();
+        first_visit(at);
+        open_page(&bytes, at);
+        press_join();
+        assert!(carry(&bytes, &mut used).is_none(), "a seat to review");
+
+        // The host ends the connection while the seat is on review.
+        for line in server.admin(Admin::Kick("Tester".to_owned())) {
+            println!("troubleshooter: host: {line}");
+        }
+        page_until(|p| p.refusal.is_some(), Duration::from_secs(15));
+        let diagnosis = diagnosis_on_page();
+        assert_eq!(diagnosis.phase, Phase::Review);
+        assert!(matches!(diagnosis.reason, Reason::Lost(_)), "{diagnosis:?}");
+        assert!(diagnosis.advice(true)[0].contains("has been released"));
+        net_shell::with(|p| {
+            assert!(p.offer.is_none(), "the stale offer is let go");
+            assert_eq!(p.target(), Some(Target::Address(at.to_string())));
+            assert!(p.retry_available());
+            // READY has nothing to accept.
+            p.accept_seat();
+        });
+        assert!(net_shell::take_join().is_none());
+
+        // RETRY: a seat asked for and reviewed afresh, then READY.
+        press_retry();
+        assert!(carry(&bytes, &mut used).is_none(), "seated afresh");
+        net_shell::with(|p| {
+            assert!(p.offer.as_ref().is_some_and(|o| o.lost().is_none()));
+            p.accept_seat();
+        });
+        assert_eq!(net_shell::take_join().unwrap(), ["--confirm-seat"]);
+        let accepted = net_shell::with(|p| p.offer.take()).expect("the accepted offer");
+        let slot = accepted.welcome.slot;
+        accepted.client.send_reliable(
+            ClientReliable::Ready(ClientReady {
+                mwm_hash: accepted.welcome.mwm_hash,
+                packages: Vec::new(),
+            })
+            .encode(),
+        );
+        let until = Instant::now() + Duration::from_secs(10);
+        let mut snapshot = false;
+        while !snapshot && Instant::now() < until {
+            snapshot = matches!(
+                accepted.client.wait(Duration::from_millis(200)),
+                Some(NetEvent::Datagram { .. })
+            );
+        }
+        assert!(snapshot, "in the match: the server's first snapshot");
+
+        // The connection ends in the match; the page is told as the
+        // match's window tells it, and the same request reconnects.
+        accepted.client.disconnect("the link failed");
+        drop(accepted);
+        net_shell::with(|p| {
+            p.returned(Some(
+                lost_notice("The connection to the server was lost", "timed out")
+                    .because(Phase::Match, Reason::Lost(Lost::of("timed out"))),
+            ));
+        });
+        let diagnosis = diagnosis_on_page();
+        assert_eq!(diagnosis.code(), "match/lost-silent");
+        assert!(diagnosis.advice(true)[0].contains("keeps a pilot's place"));
+        std::thread::sleep(Duration::from_millis(500));
+        press_retry();
+        assert!(carry(&bytes, &mut used).is_none(), "reconnected");
+        net_shell::with(|p| {
+            let offer = p.offer.as_ref().expect("a seat to review again");
+            assert_eq!(offer.welcome.slot, slot, "the place the server kept");
+            assert!(offer.lost().is_none());
+        });
+
+        // The server goes while the seat is on review.
+        server.stop();
+        let _ = server.join();
+        page_until(|p| p.refusal.is_some(), Duration::from_secs(20));
+        assert_eq!(diagnosis_on_page().phase, Phase::Review);
+        assert!(net_shell::with(|p| p.offer.is_none()));
+        press_retry();
+        let notice = carry(&bytes, &mut used).expect("nothing answers now");
+        assert_eq!(
+            notice.diagnosis.map(|d| d.code()).as_deref(),
+            Some("connecting/no-reply")
+        );
+        net_shell::with(|p| {
+            assert_eq!(p.target(), Some(Target::Address(at.to_string())));
+            assert!(p.retry_available(), "the request is still there to retry");
+            p.close();
+        });
+        assert_eq!(used.len(), 4);
+        loopback_only(&used);
     }
 }

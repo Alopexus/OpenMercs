@@ -110,8 +110,6 @@ const TITLE_COLOUR: [u8; 3] = [0xf0, 0xb0, 0x40];
 const TEXT_COLOUR: [u8; 3] = [0xe0, 0xe0, 0xd8];
 const HINT_COLOUR: [u8; 3] = [0x90, 0x90, 0x88];
 const DIAGNOSIS_PX: f32 = 17.0;
-/// The window's height with a diagnosis under the paragraphs.
-const DIAGNOSED_HEIGHT: f64 = 480.0;
 const HINT: &str = "Enter or Esc closes this window.";
 /// How long a self-test leaves the window up after its shot.
 const SHOT_HOLD: Duration = Duration::from_millis(1_500);
@@ -154,11 +152,7 @@ impl ApplicationHandler for NoticeApp {
             .with_title(format!("OpenMercs: {}", self.notice.title))
             .with_inner_size(winit::dpi::LogicalSize::new(
                 WIDTH,
-                if self.notice.diagnosis.is_some() {
-                    DIAGNOSED_HEIGHT
-                } else {
-                    HEIGHT
-                },
+                height_for(&self.notice),
             ))
             .with_resizable(false);
         let window = match event_loop.create_window(attributes) {
@@ -262,36 +256,81 @@ pub(crate) fn render(notice: &Notice, width: u32, height: u32, scale: f32) -> Ve
         height,
     };
     let margin = MARGIN * scale;
-    let room = width as f32 - 2.0 * margin;
+    let (lines, _) = laid(notice, &font, width as f32, scale);
+    for line in &lines {
+        frame.text(&font, line.px, margin, line.y, &line.text, line.colour);
+    }
+    let foot = height as f32 - margin * 0.75;
+    frame.text(&font, TEXT_PX * scale, margin, foot, HINT, HINT_COLOUR);
+    frame.pixels
+}
+
+/// One line of the notice as it is drawn: its size, its baseline, its
+/// words and its colour.
+struct Laid {
+    px: f32,
+    y: f32,
+    text: String,
+    colour: [u8; 3],
+}
+
+/// **The notice laid out** in a window `width` wide: the heading, each
+/// paragraph wrapped to the width, and under them the diagnosis as the
+/// MULTIPLAYER page gives it (the step that failed, then what to try;
+/// smaller, so a refusal's own words lead). With the lines, the baseline
+/// of the last.
+fn laid(notice: &Notice, font: &FontRef, width: f32, scale: f32) -> (Vec<Laid>, f32) {
+    let margin = MARGIN * scale;
+    let room = width - 2.0 * margin;
+    let mut lines = Vec::new();
     let mut y = margin;
-    for line in wrap(&font, TITLE_PX * scale, &notice.title, room) {
+    let mut put = |px: f32, y: f32, text: String, colour: [u8; 3]| {
+        lines.push(Laid {
+            px,
+            y,
+            text,
+            colour,
+        });
+    };
+    for line in wrap(font, TITLE_PX * scale, &notice.title, room) {
         y += TITLE_PX * scale;
-        frame.text(&font, TITLE_PX * scale, margin, y, &line, TITLE_COLOUR);
+        put(TITLE_PX * scale, y, line, TITLE_COLOUR);
     }
     y += TEXT_PX * scale * 0.6;
     for paragraph in &notice.lines {
         y += TEXT_PX * scale * 0.4;
-        for line in wrap(&font, TEXT_PX * scale, paragraph, room) {
+        for line in wrap(font, TEXT_PX * scale, paragraph, room) {
             y += TEXT_PX * scale * 1.2;
-            frame.text(&font, TEXT_PX * scale, margin, y, &line, TEXT_COLOUR);
+            put(TEXT_PX * scale, y, line, TEXT_COLOUR);
         }
     }
-    // The diagnosis, as the MULTIPLAYER page gives it: the step that
-    // failed, then what to try. Smaller, so a refusal's own words lead.
     if let Some(diagnosis) = &notice.diagnosis {
         let px = DIAGNOSIS_PX * scale;
         y += px * 0.8;
         let step = notice.step_line().unwrap_or_default();
         for paragraph in std::iter::once(step.as_str()).chain(diagnosis.advice(false)) {
-            for line in wrap(&font, px, paragraph, room) {
+            for line in wrap(font, px, paragraph, room) {
                 y += px * 1.25;
-                frame.text(&font, px, margin, y, &line, HINT_COLOUR);
+                put(px, y, line, HINT_COLOUR);
             }
         }
     }
-    let foot = height as f32 - margin * 0.75;
-    frame.text(&font, TEXT_PX * scale, margin, foot, HINT, HINT_COLOUR);
-    frame.pixels
+    (lines, y)
+}
+
+/// **The window's height for this notice**, logical pixels: [`HEIGHT`],
+/// or as much more as its words and its diagnosis need to stay clear of
+/// the closing hint at the foot.
+pub(crate) fn height_for(notice: &Notice) -> f64 {
+    let font = FontRef::try_from_slice(crate::instrument::FACE).expect("the shell's font parses");
+    let (_, end) = laid(notice, &font, WIDTH as f32, 1.0);
+    HEIGHT.max(f64::from(end + hint_room()).ceil())
+}
+
+/// What the foot keeps under the last line: a line's gap, the closing
+/// hint and its margin.
+fn hint_room() -> f32 {
+    TEXT_PX * 0.8 + TEXT_PX * 1.2 + MARGIN * 0.75
 }
 
 struct Frame {
@@ -412,6 +451,56 @@ mod tests {
         assert!(lit(TEXT_COLOUR) > 50, "the paragraph");
         assert!(lit(HINT_COLOUR) > 50, "the hint");
         assert!(lit(BACKGROUND) > (w * h / 2) as usize);
+    }
+
+    /// **A diagnosed notice draws its diagnosis clear of the closing
+    /// hint**: the window grows for it. The heading and paragraphs are
+    /// where they were without one.
+    #[test]
+    fn a_diagnosis_is_drawn_under_the_words_and_above_the_hint() {
+        use crate::net_diagnosis::{Phase, Reason};
+        let plain = Notice::new(
+            "Could not reach the server",
+            ["Connecting to 127.0.0.1:47100: timed out.".to_owned()],
+        );
+        let diagnosed = plain.clone().because(Phase::Connecting, Reason::NoReply);
+        assert_eq!(height_for(&plain), HEIGHT);
+        let font = face();
+        let (before, _) = laid(&plain, &font, WIDTH as f32, 1.0);
+        let (after, end) = laid(&diagnosed, &font, WIDTH as f32, 1.0);
+        assert!(after.len() > before.len() + 3, "the step and each advice");
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!((a.y, &a.text, a.px), (b.y, &b.text, b.px));
+        }
+        let step = &after[before.len()];
+        assert_eq!(
+            step.text,
+            "Failed while: reaching the server [connecting/no-reply]"
+        );
+        assert!(
+            after
+                .iter()
+                .any(|l| l.text.starts_with("Check with the host"))
+        );
+        assert!(
+            after
+                .iter()
+                .all(|l| width_of(&font, l.px, &l.text) <= WIDTH as f32 - 2.0 * MARGIN)
+        );
+        // Drawn: the rows of the diagnosis hold its grey; the rows between
+        // its last line and the hint hold nothing.
+        let (w, h) = (WIDTH as u32, height_for(&diagnosed) as u32);
+        let pixels = render(&diagnosed, w, h, 1.0);
+        let row = |y: u32| &pixels[(y * w * 3) as usize..((y + 1) * w * 3) as usize];
+        let grey = |y: u32| row(y).chunks_exact(3).any(|p| p == HINT_COLOUR);
+        let empty = |y: u32| row(y).chunks_exact(3).all(|p| p == BACKGROUND);
+        let first = (step.y - DIAGNOSIS_PX) as u32;
+        assert!((first..end as u32).any(grey), "the diagnosis drawn");
+        let hint_top = (h as f32 - MARGIN * 0.75 - TEXT_PX * 1.1) as u32;
+        let below = end as u32 + (DIAGNOSIS_PX * 0.5) as u32;
+        assert!(below < hint_top, "{below} and the hint at {hint_top}");
+        assert!((below..hint_top).all(empty), "nothing over the hint");
+        assert!((hint_top..h).any(grey), "the hint");
     }
 
     #[test]

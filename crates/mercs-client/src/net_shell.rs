@@ -226,7 +226,7 @@ pub(crate) struct Page {
     /// What asks the selected address once more. The real one opens a
     /// connection and closes it ([`crate::net_play::probe`]); a unit test
     /// answers for it.
-    probe: Option<Probe>,
+    pub(crate) probe: Option<Probe>,
 }
 
 /// What asks an address whether it answers: the join's target, and the
@@ -421,6 +421,10 @@ impl Page {
     /// Close the page: discovery stops, and the master is asked nothing.
     pub(crate) fn close(&mut self) {
         self.review_seat = false;
+        // The troubleshooter's check is no longer wanted, and its panel
+        // does not wait open for the next failure.
+        self.cancel_recheck();
+        self.troubleshoot = Troubleshoot::default();
         if let Some(offer) = self.offer.take() {
             offer.declined();
         }
@@ -845,7 +849,7 @@ impl Page {
         let Some(text) = self.summary() else {
             return false;
         };
-        self.troubleshoot.copied = crate::clipboard::set_text(&text);
+        self.troubleshoot.copied = put_on_clipboard(&text);
         self.troubleshoot.copied
     }
 
@@ -1235,6 +1239,26 @@ impl Page {
         if let Err(e) = std::fs::write(file, text) {
             println!("net-shell: {}: {e}", file.display());
         }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// **A unit test's clipboard**: what COPY SUMMARY last put, in place of
+    /// the clipboard of whoever runs the tests.
+    pub(crate) static COPIED: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// The text onto the clipboard (a unit test's own: [`COPIED`]).
+fn put_on_clipboard(text: &str) -> bool {
+    #[cfg(test)]
+    {
+        COPIED.with(|copied| *copied.borrow_mut() = Some(text.to_owned()));
+        true
+    }
+    #[cfg(not(test))]
+    {
+        crate::clipboard::set_text(text)
     }
 }
 
@@ -1878,5 +1902,436 @@ mod tests {
         look_until_frame(&mut p, Instant::now(), 200).expect("the game drawn without input");
         assert_eq!(p.servers.len(), 1);
         assert_eq!(p.servers[0].info.name, "Loop");
+    }
+
+    // ------------------------------------------------ the troubleshooter
+
+    use crate::net_diagnosis::{Lost, Phase, Reason};
+    use mercs_net::msg::RefuseReason;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// A silent address, as `net_play` tells it: its words name the
+    /// address, its diagnosis does not.
+    fn no_reply() -> Notice {
+        Notice::new(
+            "Could not reach the server",
+            ["Connecting to 192.168.7.32:47100: timed out.".to_owned()],
+        )
+        .because(Phase::Connecting, Reason::NoReply)
+        .timed(Phase::Seat, Duration::from_millis(10_200))
+    }
+
+    fn refused(reason: RefuseReason) -> Notice {
+        Notice::new(
+            "The server refused to seat you",
+            [reason.explain().to_owned()],
+        )
+        .because(Phase::Handshake, Reason::Refused(reason))
+    }
+
+    /// **The page's join comes back failed**, as the shell's loop brings it
+    /// back: JOIN pressed, its line drawn, its arguments taken, and
+    /// `notice` returned. Answers the arguments the join left with.
+    fn failed(p: &mut Page, notice: Notice) -> Vec<String> {
+        p.review_seat = true;
+        p.join();
+        let _ = p.joining();
+        let (arguments, _) = p.pending.take().expect("a join under way");
+        p.announced = false;
+        // Closed while it is brought back: a unit test's page starts no
+        // discovery of its own.
+        p.open = false;
+        p.returned(Some(notice));
+        p.open = true;
+        arguments
+    }
+
+    /// The page's ticks until `done`, for at most five seconds.
+    fn tick_until(p: &mut Page, done: impl Fn(&Page) -> bool) -> bool {
+        let started = Instant::now();
+        let mut drawn = false;
+        while !done(p) {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the page never got there"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+            drawn |= p.tick_at(Instant::now());
+        }
+        drawn
+    }
+
+    /// **TROUBLESHOOT and BACK**: a failed join carries its diagnosis to
+    /// the page; the panel opens and closes; BACK puts the notice away and
+    /// keeps the game, the Mech, the callsign and the password.
+    #[test]
+    fn back_puts_the_notice_away_and_keeps_the_selection() {
+        let mut p = page();
+        p.address = "192.168.7.32:47100".to_owned();
+        p.password = "hunter2".to_owned();
+        p.name = "Natasha".to_owned();
+        p.mech = 1;
+        failed(&mut p, no_reply());
+        let diagnosis = p.diagnosis().expect("the failure diagnosed");
+        assert_eq!(diagnosis.code(), "connecting/no-reply");
+        assert_eq!(diagnosis.elapsed, Some(Duration::from_millis(10_200)));
+        assert!(!p.troubleshoot.open, "the panel waits to be asked for");
+        assert!(p.retry_available() && p.recheck_available());
+        p.troubleshoot(true);
+        assert!(p.troubleshoot.open);
+        p.troubleshoot(false);
+        assert!(!p.troubleshoot.open && p.refusal.is_some());
+        p.troubleshoot(true);
+        p.dismiss_refusal();
+        assert!(p.refusal.is_none() && p.diagnosis().is_none());
+        assert!(!p.troubleshoot.open, "the panel goes with its notice");
+        assert_eq!(
+            p.target(),
+            Some(Target::Address("192.168.7.32:47100".to_owned()))
+        );
+        assert_eq!(
+            (p.password.as_str(), p.name.as_str(), p.mech),
+            ("hunter2", "Natasha", 1)
+        );
+        // With no notice there is nothing to troubleshoot or retry.
+        p.troubleshoot(true);
+        assert!(!p.troubleshoot.open);
+        assert!(!p.retry_available() && !p.retry());
+        assert!(!p.recheck_available() && !p.start_recheck());
+        assert!(p.pending.is_none());
+    }
+
+    /// **RETRY is the same join again**: to the game still selected, with
+    /// the Mech, the callsign and the password as they stand, and the seat
+    /// to be reviewed afresh. A correction typed since rides it.
+    #[test]
+    fn retry_runs_the_same_join_again_with_the_seat_reviewed_afresh() {
+        let mut p = page();
+        p.password = "hunter2".to_owned();
+        p.name = "Natasha".to_owned();
+        p.mech = 1;
+        p.servers = vec![found(&["192.168.7.32:47199"], 0, &[])];
+        let pick = Pick::Lan(p.servers[0].game_addr);
+        p.select(pick.clone());
+        let first = failed(&mut p, refused(RefuseReason::Full));
+        assert!(!p.review_seat, "the failed join's review is over");
+        assert!(p.retry_available());
+        p.troubleshoot(true);
+        assert!(p.retry());
+        assert_eq!(p.selected, Some(pick.clone()));
+        assert!(p.review_seat, "the seat is asked for and shown afresh");
+        assert!(p.refusal.is_none() && !p.troubleshoot.open);
+        let (again, _) = p.pending.clone().expect("the join under way");
+        assert_eq!(again, first, "the same request");
+        for carried in [
+            "192.168.7.32:47100",
+            "--fingerprint",
+            "Natasha",
+            "tbr00std",
+            "hunter2",
+        ] {
+            assert!(again.iter().any(|a| a == carried), "{carried} in {again:?}");
+        }
+        // Under way: there is nothing to retry.
+        assert!(!p.retry_available() && !p.retry());
+        // The password refused, corrected, retried: the new one rides.
+        let _ = p.joining();
+        p.pending = None;
+        p.announced = false;
+        p.returned(Some(refused(RefuseReason::Password)));
+        assert!(p.retry_available(), "after a correction it can change");
+        assert!(!p.diagnosis().unwrap().retry_may_help());
+        p.password = "mercs".to_owned();
+        assert!(p.retry());
+        let (corrected, _) = p.pending.clone().unwrap();
+        assert_eq!(
+            &corrected[corrected.len() - 2..],
+            ["--net-password", "mercs"]
+        );
+        assert_eq!(p.selected, Some(pick));
+    }
+
+    /// **A co-op mission's join is its lobby's to make again**: the page
+    /// tells the failure and offers BACK, and no RETRY of its own.
+    #[test]
+    fn no_retry_of_its_own_after_a_co_op_mission_join() {
+        let mut p = page();
+        p.address = "192.168.7.32:47100".to_owned();
+        p.join_with(
+            vec!["--connect".to_owned(), "192.168.7.32:47311".to_owned()],
+            "the lance's mission".to_owned(),
+        );
+        assert!(p.pending.take().is_some());
+        p.announced = false;
+        p.returned(Some(
+            Notice::new(
+                "Connection to the server lost",
+                ["The server stopped answering.".to_owned()],
+            )
+            .because(Phase::Match, Reason::Lost(Lost::Silent)),
+        ));
+        assert!(
+            p.refusal.is_some() && p.target().is_some(),
+            "the failure is told, an address still typed"
+        );
+        assert!(!p.retry_available() && !p.retry());
+        assert!(p.pending.is_none(), "no join left for the mission's port");
+        p.dismiss_refusal();
+        assert!(p.refusal.is_none());
+        // The page's own join afterwards is its own to retry.
+        failed(&mut p, no_reply());
+        assert!(p.retry_available());
+    }
+
+    /// **CHECK AGAIN asks the selected game's address, once**: on its own
+    /// thread, one check at a time, and what it found is drawn without
+    /// input and written into the summary. A refusal the server gave in
+    /// words is not checked: the server answered.
+    #[test]
+    fn check_again_asks_the_selected_address_once() {
+        static ASKED: Mutex<Vec<Target>> = Mutex::new(Vec::new());
+        fn answers(target: &Target, _cancel: &AtomicBool) -> Recheck {
+            ASKED.lock().unwrap().push(target.clone());
+            Recheck::Answered(Duration::from_millis(42))
+        }
+        let mut p = page();
+        p.probe = Some(answers);
+        p.address = "192.168.7.32:47100".to_owned();
+        failed(&mut p, no_reply());
+        let _ = p.tick_at(Instant::now());
+        assert!(p.start_recheck());
+        assert!(p.rechecking().is_some());
+        assert!(
+            !p.recheck_available() && !p.start_recheck(),
+            "one at a time"
+        );
+        let drawn = tick_until(&mut p, |p| p.troubleshoot.result.is_some());
+        assert!(drawn, "the answer asks for its frame");
+        assert_eq!(
+            p.troubleshoot.result,
+            Some(Recheck::Answered(Duration::from_millis(42)))
+        );
+        assert!(p.rechecking().is_none() && p.recheck_available());
+        assert_eq!(
+            *ASKED.lock().unwrap(),
+            [Target::Address("192.168.7.32:47100".to_owned())],
+            "the selected address, and nothing else"
+        );
+        assert!(p.summary().unwrap().contains("Checked again: answered\n"));
+        // The server said no in words: it answers, and there is nothing
+        // for a check to add.
+        p.dismiss_refusal();
+        failed(&mut p, refused(RefuseReason::Password));
+        assert!(!p.recheck_available() && !p.start_recheck());
+        assert_eq!(ASKED.lock().unwrap().len(), 1);
+    }
+
+    /// A probe that waits to be let go, then says whether it had been
+    /// cancelled by then.
+    macro_rules! held_probe {
+        ($go:ident, $ended:ident, $probe:ident) => {
+            static $go: AtomicBool = AtomicBool::new(false);
+            static $ended: Mutex<Option<bool>> = Mutex::new(None);
+            fn $probe(_target: &Target, cancel: &AtomicBool) -> Recheck {
+                let started = Instant::now();
+                while !$go.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(20) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                *$ended.lock().unwrap() = Some(cancel.load(Ordering::SeqCst));
+                Recheck::Answered(Duration::from_millis(7))
+            }
+        };
+    }
+
+    /// The held probe's thread ended; whether it had been told to stop.
+    fn ended(flag: &Mutex<Option<bool>>) -> bool {
+        let started = Instant::now();
+        loop {
+            if let Some(cancelled) = *flag.lock().unwrap() {
+                // Its answer is sent after this is set.
+                std::thread::sleep(Duration::from_millis(20));
+                return cancelled;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the probe ended"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// **CANCEL CHECK**: the answer is no longer wanted. The probe is told
+    /// so, its late answer is never shown, and another check can be asked
+    /// for. Closing the panel, BACK and closing the page cancel it too.
+    #[test]
+    fn a_cancelled_check_shows_nothing_when_its_answer_comes() {
+        held_probe!(GO, ENDED, held);
+        let mut p = page();
+        p.probe = Some(held);
+        p.address = "192.168.7.32:47100".to_owned();
+        failed(&mut p, no_reply());
+        p.troubleshoot(true);
+        assert!(p.start_recheck());
+        let _ = p.tick_at(Instant::now());
+        assert!(p.rechecking().is_some(), "still asking");
+        p.cancel_recheck();
+        assert!(p.rechecking().is_none());
+        assert!(p.recheck_available(), "another may be asked for");
+        GO.store(true, Ordering::SeqCst);
+        assert!(ended(&ENDED), "the probe was told to stop");
+        let _ = p.tick_at(Instant::now());
+        assert_eq!(p.troubleshoot.result, None, "a cancelled answer is dropped");
+        assert!(p.refusal.is_some() && p.troubleshoot.open);
+        // Each way out of the panel cancels the check under way.
+        for way in 0..3 {
+            p.troubleshoot(true);
+            assert!(p.start_recheck(), "way {way}");
+            match way {
+                0 => p.troubleshoot(false),
+                1 => p.dismiss_refusal(),
+                _ => p.close(),
+            }
+            assert!(p.rechecking().is_none(), "way {way}");
+            assert_eq!(p.troubleshoot.result, None);
+            if way == 1 {
+                failed(&mut p, no_reply());
+            }
+        }
+        assert!(!p.troubleshoot.open, "a closed page's panel is closed");
+    }
+
+    /// **A late answer for a game no longer selected is dropped**: the
+    /// selection changed by the player, and the picked game gone from its
+    /// list, while the check was out.
+    #[test]
+    fn an_answer_for_a_game_no_longer_selected_is_dropped() {
+        held_probe!(GO, ENDED, held);
+        let mut p = page();
+        p.probe = Some(held);
+        p.servers = vec![
+            found(&["192.168.7.32:47199"], 0, &[]),
+            found(&["192.168.7.40:47199"], 0, &[]),
+        ];
+        let (first, second) = (p.servers[0].game_addr, p.servers[1].game_addr);
+        // The game gone from the list while the check is out: the pick
+        // gives way, and the answer has no game to be about.
+        p.select(Pick::Lan(first));
+        failed(&mut p, no_reply());
+        assert!(p.start_recheck());
+        p.servers.remove(0);
+        GO.store(true, Ordering::SeqCst);
+        assert!(!ended(&ENDED), "not cancelled: its answer does come");
+        let _ = p.tick_at(Instant::now());
+        assert_eq!(p.selected, None);
+        assert!(p.rechecking().is_none());
+        assert_eq!(p.troubleshoot.result, None, "dropped unread");
+        // The player picks another game while a check is out.
+        GO.store(false, Ordering::SeqCst);
+        *ENDED.lock().unwrap() = None;
+        p.dismiss_refusal();
+        p.select(Pick::Lan(second));
+        failed(&mut p, no_reply());
+        assert!(p.start_recheck());
+        p.address = "192.168.7.99".to_owned();
+        p.typed_address();
+        assert!(p.rechecking().is_none() && p.refusal.is_none());
+        GO.store(true, Ordering::SeqCst);
+        assert!(ended(&ENDED), "told to stop when the selection changed");
+        let _ = p.tick_at(Instant::now());
+        assert_eq!(p.troubleshoot.result, None);
+        assert_eq!(p.target(), Some(Target::Address("192.168.7.99".to_owned())));
+    }
+
+    /// **The check is bounded**: an answer not here a second past its
+    /// limit is not waited for, and reads as no reply with no cause given.
+    #[test]
+    fn a_check_past_its_limit_reads_as_no_reply() {
+        held_probe!(GO, ENDED, held);
+        let mut p = page();
+        p.probe = Some(held);
+        p.address = "192.168.7.32:47100".to_owned();
+        failed(&mut p, no_reply());
+        assert!(p.start_recheck());
+        let now = Instant::now();
+        let _ = p.tick_at(now + RECHECK_LIMIT);
+        assert!(p.rechecking().is_some(), "within its limit and a second");
+        assert!(p.tick_at(now + RECHECK_LIMIT + Duration::from_secs(2)));
+        assert!(p.rechecking().is_none());
+        assert_eq!(p.troubleshoot.result, Some(Recheck::NoReply));
+        assert!(Recheck::NoReply.said().contains("cannot tell why"));
+        GO.store(true, Ordering::SeqCst);
+        assert!(ended(&ENDED), "and its probe was told to stop");
+        let _ = p.tick_at(Instant::now());
+        assert_eq!(p.troubleshoot.result, Some(Recheck::NoReply));
+    }
+
+    /// **The summary of a page that holds a password, an address, a
+    /// callsign, a Mech and a certificate has none of them**, and reaches
+    /// the clipboard only on COPY SUMMARY.
+    #[test]
+    fn the_summary_leaves_out_what_the_page_holds() {
+        COPIED.with(|copied| *copied.borrow_mut() = None);
+        let mut p = page();
+        p.password = "hunter2".to_owned();
+        p.name = "Natasha".to_owned();
+        p.mech = 1;
+        p.servers = vec![found(&["192.168.7.32:47199"], 0, &[])];
+        p.servers[0].info.name = "Kell Hounds".to_owned();
+        p.servers[0].info.fingerprint = [0xab; 32];
+        p.select(Pick::Lan(p.servers[0].game_addr));
+        let arguments = failed(&mut p, no_reply());
+        assert!(
+            arguments.iter().any(|a| a == "hunter2")
+                && arguments.iter().any(|a| a.contains("abab")),
+            "the join itself carried them: {arguments:?}"
+        );
+        p.troubleshoot(true);
+        let summary = p.summary().expect("a diagnosed failure");
+        // Every line but the build's own stamp, which is this binary's.
+        let said: String = summary
+            .lines()
+            .filter(|line| !line.starts_with("Build: "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for held in [
+            "hunter2",
+            "Natasha",
+            "192.168",
+            "47100",
+            "47199",
+            "Kell",
+            "abab",
+            "tbr00std",
+            "Timber",
+            "Pilot 1A2B",
+        ] {
+            assert!(!said.contains(held), "{held} in {said}");
+        }
+        assert!(summary.starts_with("OpenMercs connection summary\nBuild: "));
+        assert!(
+            summary.contains("Reason: connecting/no-reply\n"),
+            "{summary}"
+        );
+        assert!(summary.contains("Elapsed: 10.2 s\n"), "{summary}");
+        assert!(summary.contains("Check with the host that the server is running."));
+        assert_eq!(
+            COPIED.with(|copied| copied.borrow().clone()),
+            None,
+            "nothing is copied by showing it"
+        );
+        assert!(!p.troubleshoot.copied);
+        assert!(p.copy_summary());
+        assert!(p.troubleshoot.copied);
+        assert_eq!(COPIED.with(|copied| copied.borrow().clone()), Some(summary));
+        // The panel reopened says nothing was copied since.
+        p.troubleshoot(false);
+        p.troubleshoot(true);
+        assert!(!p.troubleshoot.copied);
+        // A notice that is no diagnosed failure has no summary to copy.
+        p.refusal = Some(Notice::from("The match ended."));
+        COPIED.with(|copied| *copied.borrow_mut() = None);
+        assert!(p.summary().is_none() && !p.copy_summary());
+        assert_eq!(COPIED.with(|copied| copied.borrow().clone()), None);
     }
 }

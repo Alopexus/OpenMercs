@@ -431,7 +431,7 @@ The title's **MULTIPLAYER** page:
 4. If the host set a **Password**, type it. It is kept until you quit and never saved.
 5. Press **JOIN**.
 
-The first connection to an address records its server's certificate; a later one must present the same one. A refusal is shown on the page in red, with its reason; a game listed as another build or another protocol refuses yours.
+The first connection to an address records its server's certificate; a later one must present the same one. A refusal is shown on the page in red, with its reason; a game listed as another build or another protocol refuses yours. Under a failed join the page offers **TROUBLESHOOT** (the step that failed, what is known and what to try), **RETRY** (the same join again, the seat reviewed afresh) and **BACK** (the notice put away, your selection kept). In the troubleshooter, **CHECK AGAIN** asks the selected game's address once, for up to four seconds, and **COPY SUMMARY** copies a summary that leaves out addresses, names, passwords and keys; nothing is sent anywhere.
 
 Games on your network answer within a few seconds. You must share the host's build.
 

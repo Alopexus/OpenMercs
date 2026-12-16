@@ -932,10 +932,10 @@ fn short_mech(mech: &Offered) -> String {
 /// RETRY runs the same join again to the game still selected, with the
 /// Mech, callsign and password as they stand, and asks for the seat afresh.
 /// BACK puts the notice away and keeps the selection. The panel says the
-/// step that failed, what is known and what to try, in
-/// [`crate::net_diagnosis`]'s words; offers one bounded check of the
-/// selected address, which can be cancelled; and copies a redacted summary
-/// when, and only when, its button is pressed.
+/// step that failed, then offers one bounded check of the selected
+/// address, which can be cancelled, and a redacted summary, copied when and
+/// only when its button is pressed; under them, what is known and what to
+/// try, in [`crate::net_diagnosis`]'s words.
 fn troubleshooter(ui: &mut Ui, page: &mut Page) {
     let open = page.troubleshoot.open;
     ui.add_space(8.0);
@@ -953,7 +953,9 @@ fn troubleshooter(ui: &mut Ui, page: &mut Page) {
         {
             page.troubleshoot(!open);
         }
-        if page.retry_available() && !design_bay::custom_seat() && action(ui, "RETRY", Kind::Primary)
+        if page.retry_available()
+            && !design_bay::custom_seat()
+            && action(ui, "RETRY", Kind::Primary)
         {
             page.retry();
         }
@@ -981,6 +983,45 @@ fn troubleshooter(ui: &mut Ui, page: &mut Page) {
             note(ui, "Step that failed");
             line(ui, diagnosis.phase.said(), palette::TEXT);
             ui.add_space(8.0);
+            // The panel's actions before its reading: a pad's step goes
+            // only to a control on screen, and on a phone's height the
+            // reading alone is taller than the screen.
+            let checking = page.rechecking();
+            let checkable = checking.is_some() || page.recheck_available();
+            ui.horizontal_wrapped(|ui| {
+                if checking.is_some() {
+                    if action(ui, "CANCEL CHECK", Kind::Secondary) {
+                        page.cancel_recheck();
+                    }
+                } else if checkable && action(ui, "CHECK AGAIN", Kind::Secondary) {
+                    page.start_recheck();
+                }
+                if action(
+                    ui,
+                    if page.troubleshoot.copied {
+                        "SUMMARY COPIED"
+                    } else {
+                        "COPY SUMMARY"
+                    },
+                    Kind::Secondary,
+                ) {
+                    page.copy_summary();
+                }
+            });
+            if let Some(elapsed) = checking {
+                line(
+                    ui,
+                    &format!(
+                        "Checking the selected address\u{2026} {:.0} s",
+                        elapsed.as_secs_f32()
+                    ),
+                    palette::AMBER_BRIGHT,
+                );
+                ui.ctx().request_repaint();
+            } else if let Some(result) = page.troubleshoot.result {
+                line(ui, &result.said(), palette::AMBER_BRIGHT);
+            }
+            ui.add_space(8.0);
             note(ui, "What is known");
             line(ui, diagnosis.reason.known(), palette::TEXT);
             ui.add_space(8.0);
@@ -995,51 +1036,16 @@ fn troubleshooter(ui: &mut Ui, page: &mut Page) {
                     "Retrying without changing that will get the same answer.",
                 );
             }
-            // One bounded check of the selected address, when it can add
-            // something.
-            if let Some(elapsed) = page.rechecking() {
-                ui.add_space(8.0);
-                line(
-                    ui,
-                    &format!(
-                        "Checking the selected address\u{2026} {:.0} s",
-                        elapsed.as_secs_f32()
-                    ),
-                    palette::AMBER_BRIGHT,
-                );
-                if action(ui, "CANCEL CHECK", Kind::Secondary) {
-                    page.cancel_recheck();
-                }
-                ui.ctx().request_repaint();
-            } else if page.recheck_available() {
-                ui.add_space(8.0);
-                if action(ui, "CHECK AGAIN", Kind::Secondary) {
-                    page.start_recheck();
-                }
+            ui.add_space(8.0);
+            if checkable {
                 note(
                     ui,
-                    "Asks the selected game's address once, for up to 4 seconds. No seat is requested and nothing else is contacted.",
+                    "CHECK AGAIN asks the selected game's address once, for up to 4 seconds. No seat is requested and nothing else is contacted.",
                 );
-            }
-            if let Some(result) = page.troubleshoot.result {
-                ui.add_space(4.0);
-                line(ui, &result.said(), palette::AMBER_BRIGHT);
-            }
-            ui.add_space(8.0);
-            if action(
-                ui,
-                if page.troubleshoot.copied {
-                    "SUMMARY COPIED"
-                } else {
-                    "COPY SUMMARY"
-                },
-                Kind::Secondary,
-            ) {
-                page.copy_summary();
             }
             note(
                 ui,
-                "The summary has this build, the step, the time and the advice. It leaves out addresses, names, passwords and keys, and goes nowhere unless you paste it.",
+                "COPY SUMMARY copies this build, the step, the time and the advice. It leaves out addresses, names, passwords and keys, and goes nowhere unless you paste it.",
             );
         });
 }
@@ -1324,5 +1330,446 @@ mod tests {
             page.recent.clear();
             page.scroll_to_list = false;
         });
+    }
+
+    // ------------------------------------------------ the troubleshooter
+
+    use crate::net_diagnosis::{Phase, Reason, Recheck};
+    use crate::ui::touch::kit;
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+
+    /// What one pass of the page drew and offered.
+    struct Seen {
+        /// Every text drawn, and where.
+        texts: Vec<(String, egui::Rect)>,
+        /// Every pressable of the pass before (the same layout).
+        pressables: Vec<egui::Rect>,
+        screen: egui::Rect,
+        focus: Option<egui::Rect>,
+    }
+
+    impl Seen {
+        fn says(&self, text: &str) -> bool {
+            self.texts.iter().any(|(said, _)| said == text)
+        }
+
+        fn at(&self, text: &str) -> Option<egui::Rect> {
+            self.texts
+                .iter()
+                .find(|(said, _)| said == text)
+                .map(|(_, rect)| *rect)
+        }
+
+        /// The button that carries `label`.
+        fn button(&self, label: &str) -> egui::Rect {
+            let words = self
+                .at(label)
+                .unwrap_or_else(|| panic!("no {label} drawn among {:?}", self.words()));
+            *self
+                .pressables
+                .iter()
+                .filter(|rect| rect.contains(words.center()))
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap_or_else(|| panic!("{label} at {words:?} is on nothing pressable"))
+        }
+
+        fn words(&self) -> Vec<&str> {
+            self.texts.iter().map(|(said, _)| said.as_str()).collect()
+        }
+    }
+
+    /// Every text the pass has drawn so far.
+    fn drawn(context: &egui::Context) -> Vec<(String, egui::Rect)> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => out.push((
+                    text.galley.job.text.clone(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        layers.push(egui::LayerId::background());
+        layers.sort_by_key(|layer| (layer.order as u8, layer.id.value()));
+        layers.dedup();
+        let mut out = Vec::new();
+        context.graphics(|graphics| {
+            for layer in layers {
+                if let Some(list) = graphics.get(layer) {
+                    for clipped in list.all_entries() {
+                        walk(&clipped.shape, &mut out);
+                    }
+                }
+            }
+        });
+        out
+    }
+
+    /// One pass of the page's body in its scroll area, with these events.
+    fn look(host: &mut crate::ui::UiHost, size: (u32, u32), events: Vec<egui::Event>) -> Seen {
+        host.push_events(events);
+        let mut seen = Seen {
+            texts: Vec::new(),
+            pressables: Vec::new(),
+            screen: egui::Rect::NOTHING,
+            focus: None,
+        };
+        let _ = host.run(size, |context| {
+            seen.pressables = kit::pressables(context)
+                .into_iter()
+                .map(|(_, rect)| rect)
+                .collect();
+            egui::CentralPanel::default().show(context, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("test-page")
+                    .show(ui, |ui| multiplayer(ui, Part::Body, None));
+            });
+            seen.texts = drawn(context);
+            seen.screen = context.screen_rect();
+            seen.focus = context
+                .memory(egui::Memory::focused)
+                .and_then(|id| context.read_response(id))
+                .map(|r| r.rect);
+        });
+        seen
+    }
+
+    /// The page settled: two passes, the second's sight.
+    fn settled(host: &mut crate::ui::UiHost, size: (u32, u32)) -> Seen {
+        let _ = look(host, size, Vec::new());
+        look(host, size, Vec::new())
+    }
+
+    /// A press and its release at `at`, and the page after it.
+    fn press(host: &mut crate::ui::UiHost, size: (u32, u32), at: egui::Pos2) -> Seen {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(true)],
+            vec![button(false)],
+            vec![egui::Event::PointerGone],
+        ] {
+            let _ = look(host, size, events);
+        }
+        settled(host, size)
+    }
+
+    fn answers(_target: &Target, _cancel: &AtomicBool) -> Recheck {
+        Recheck::Answered(Duration::from_millis(42))
+    }
+
+    /// The page with a join to the address typed just failed for want of
+    /// any reply, a password and a callsign on it, and a test's probe.
+    fn failed_page() {
+        crate::net_shell::with(|page| {
+            *page = Page::default();
+            page.open = true;
+            page.probe = Some(answers);
+            page.default_name = "Pilot 1A2B".to_owned();
+            page.name = "Natasha".to_owned();
+            page.address = "192.168.7.32:47100".to_owned();
+            page.password = "hunter2".to_owned();
+            page.refusal = Some(
+                crate::net_notice::Notice::new(
+                    "Could not reach the server",
+                    ["Connecting to 192.168.7.32:47100: timed out.".to_owned()],
+                )
+                .because(Phase::Connecting, Reason::NoReply)
+                .timed(Phase::Seat, Duration::from_millis(10_200)),
+            );
+        });
+    }
+
+    /// The page's own looks until the check's answer is in.
+    fn await_check() {
+        let started = Instant::now();
+        while crate::net_shell::with(|page| {
+            let _ = page.tick_at(Instant::now());
+            page.troubleshoot.result.is_none()
+        }) {
+            assert!(started.elapsed() < Duration::from_secs(5), "no answer");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// **The troubleshooter worked from the page with the pointer**: the
+    /// notice says its step; TROUBLESHOOT opens the step, what is known and
+    /// what to try; CHECK AGAIN shows what it found; COPY SUMMARY copies the
+    /// redacted summary; RETRY starts the same join; BACK puts the notice
+    /// away with the address still typed.
+    #[test]
+    fn the_troubleshooter_is_worked_from_the_page() {
+        let size = (1280, 1800);
+        failed_page();
+        let mut host = crate::ui::UiHost::new();
+        let seen = settled(&mut host, size);
+        assert!(
+            seen.says("COULD NOT REACH THE SERVER"),
+            "{:?}",
+            seen.words()
+        );
+        assert!(seen.says("Failed while: reaching the server [connecting/no-reply]"));
+        assert!(!seen.says("What is known"), "the panel waits to be asked");
+        let (retry, back) = (seen.button("RETRY"), seen.button("BACK"));
+        assert!(!retry.intersects(back));
+
+        let seen = press(&mut host, size, seen.button("TROUBLESHOOT").center());
+        for said in [
+            "Step that failed",
+            "Reaching the server",
+            "What is known",
+            "What to try",
+            "1. Check with the host that the server is running.",
+            "2. Confirm the address and the game's port with the host.",
+            "HIDE TROUBLESHOOTING",
+        ] {
+            assert!(seen.says(said), "{said} among {:?}", seen.words());
+        }
+        assert!(
+            seen.texts
+                .iter()
+                .any(|(said, _)| said.contains("The attempt cannot tell why")),
+            "no cause is asserted"
+        );
+        assert!(
+            !seen.says("Retrying without changing that will get the same answer."),
+            "a retry may help here"
+        );
+
+        let seen = press(&mut host, size, seen.button("CHECK AGAIN").center());
+        assert!(
+            crate::net_shell::with(
+                |page| page.rechecking().is_some() || page.troubleshoot.result.is_some()
+            ),
+            "the check asked for: {:?}",
+            seen.words()
+        );
+        await_check();
+        let seen = settled(&mut host, size);
+        assert!(
+            seen.says("The server answers now (in 42 ms). Retry the join."),
+            "{:?}",
+            seen.words()
+        );
+
+        crate::net_shell::COPIED.with(|copied| *copied.borrow_mut() = None);
+        let seen = press(&mut host, size, seen.button("COPY SUMMARY").center());
+        let copied = crate::net_shell::COPIED
+            .with(|copied| copied.borrow().clone())
+            .expect("copied on the press");
+        assert!(seen.says("SUMMARY COPIED"));
+        assert!(copied.contains("Reason: connecting/no-reply\n"));
+        assert!(copied.contains("Checked again: answered\n"));
+        for held in ["hunter2", "Natasha", "192.168", "47100"] {
+            assert!(!copied.contains(held), "{held} in {copied}");
+        }
+
+        let _ = press(&mut host, size, seen.button("RETRY").center());
+        crate::net_shell::with(|page| {
+            assert!(page.refusal.is_none() && !page.troubleshoot.open);
+            assert!(page.review_seat, "the seat is reviewed afresh");
+            assert_eq!(page.joining().as_deref(), Some("192.168.7.32:47100"));
+            assert_eq!(page.password, "hunter2");
+        });
+
+        // BACK: the notice put away, what was typed kept.
+        failed_page();
+        let seen = settled(&mut host, size);
+        let seen = press(&mut host, size, seen.button("BACK").center());
+        assert!(!seen.says("COULD NOT REACH THE SERVER"));
+        assert!(!seen.says("TROUBLESHOOT"));
+        crate::net_shell::with(|page| {
+            assert!(page.refusal.is_none());
+            assert_eq!(page.address, "192.168.7.32:47100");
+            assert_eq!(page.password, "hunter2");
+            assert!(page.joining().is_none(), "BACK joins nothing");
+        });
+    }
+
+    /// **A failure a retry cannot change says so**, offers no check of the
+    /// address, and a notice with no diagnosis offers BACK alone.
+    #[test]
+    fn a_refusal_needing_a_change_says_so_and_offers_no_check() {
+        let size = (1280, 1800);
+        failed_page();
+        crate::net_shell::with(|page| {
+            page.refusal = Some(
+                crate::net_notice::Notice::new(
+                    "The server refused to seat you",
+                    ["The password is missing or wrong.".to_owned()],
+                )
+                .because(
+                    Phase::Handshake,
+                    Reason::Refused(mercs_net::msg::RefuseReason::Password),
+                ),
+            );
+            page.troubleshoot(true);
+        });
+        let mut host = crate::ui::UiHost::new();
+        let seen = settled(&mut host, size);
+        assert!(
+            seen.says("Asking the server for a seat"),
+            "{:?}",
+            seen.words()
+        );
+        assert!(seen.says("1. Type the host's password in the Password field, then retry."));
+        assert!(seen.says("Retrying without changing that will get the same answer."));
+        assert!(!seen.says("CHECK AGAIN"), "the server answered");
+        assert!(seen.says("COPY SUMMARY") && seen.says("RETRY"));
+        crate::net_shell::with(|page| {
+            page.refusal = Some(crate::net_notice::Notice::from("The match ended."));
+        });
+        let seen = settled(&mut host, size);
+        assert!(seen.says("BACK") && seen.says("RETRY"));
+        assert!(!seen.says("TROUBLESHOOT") && !seen.says("What is known"));
+    }
+
+    /// **The page with the panel open, on the touch frame**: on each of the
+    /// kit's displays every control of the troubleshooter is at least the
+    /// kit's smallest target, none lies over another, and no text or
+    /// control runs off the side; on the display itself the pad walks down
+    /// to the panel's last control, which scrolls into view and is
+    /// pressed; and a tap on BACK puts the notice away.
+    #[test]
+    fn the_open_troubleshooter_fits_the_touch_frame() {
+        use crate::pad_bindings::MenuNav;
+        let controls = [
+            "HIDE TROUBLESHOOTING",
+            "RETRY",
+            "BACK",
+            "CHECK AGAIN",
+            "COPY SUMMARY",
+        ];
+        for (size, density) in kit::DISPLAYS {
+            // The display's width with height enough for the whole page:
+            // the layout as it is, none of it scrolled away.
+            let tall = (size.0, size.0 * 2);
+            failed_page();
+            crate::net_shell::with(|page| {
+                page.troubleshoot(true);
+                page.troubleshoot.result = Some(Recheck::NoReply);
+            });
+            let mut host = kit::test_host(720.0, density);
+            let seen = settled(&mut host, tall);
+            assert!(
+                (seen.screen.width() - 960.0).abs() < 24.0,
+                "the kit's width: {:?}",
+                seen.screen
+            );
+            let side = seen.screen.x_range();
+            let rects: Vec<egui::Rect> = controls.iter().map(|label| seen.button(label)).collect();
+            for (label, rect) in controls.iter().zip(&rects) {
+                assert!(
+                    rect.width().min(rect.height()) >= 47.9,
+                    "{size:?}: {label} at {rect:?} is under the smallest target"
+                );
+                assert!(
+                    side.contains(rect.left()) && side.contains(rect.right()),
+                    "{size:?}: {label} at {rect:?} runs off {side:?}"
+                );
+            }
+            for (i, a) in rects.iter().enumerate() {
+                for (j, b) in rects.iter().enumerate().skip(i + 1) {
+                    assert!(
+                        !a.intersects(*b),
+                        "{size:?}: {} over {}",
+                        controls[i],
+                        controls[j]
+                    );
+                }
+            }
+            for (said, rect) in &seen.texts {
+                assert!(
+                    rect.left() >= side.min - 0.5 && rect.right() <= side.max + 0.5,
+                    "{size:?}: {said:?} at {rect:?} runs off {side:?}"
+                );
+            }
+            assert!(
+                seen.says("Still no answer at that address. The check cannot tell why."),
+                "{:?}",
+                seen.words()
+            );
+
+            // The display itself: the pad's walk from its first step (Up,
+            // Down, Left, Right, again from each stop reached) comes to
+            // every control of the troubleshooter, and A presses the one
+            // it stands on.
+            failed_page();
+            crate::net_shell::with(|page| page.troubleshoot(true));
+            crate::net_shell::COPIED.with(|copied| *copied.borrow_mut() = None);
+            let mut host = kit::test_host(720.0, density);
+            let _ = settled(&mut host, size);
+            host.push_pad_step(MenuNav::Down);
+            let _ = settled(&mut host, size);
+            let focused = |host: &crate::ui::UiHost| host.context().memory(egui::Memory::focused);
+            let start = focused(&host).expect("the pad's first step focuses a control");
+            let mut stops = std::collections::HashSet::from([start]);
+            let mut reached = std::collections::HashMap::new();
+            let mut queue = vec![start];
+            while let Some(from) = queue.pop() {
+                for step in [MenuNav::Up, MenuNav::Down, MenuNav::Left, MenuNav::Right] {
+                    host.context().memory_mut(|m| m.request_focus(from));
+                    let _ = settled(&mut host, size);
+                    host.push_pad_step(step);
+                    let seen = settled(&mut host, size);
+                    let Some(to) = focused(&host) else { continue };
+                    if stops.insert(to) {
+                        queue.push(to);
+                    }
+                    for label in controls {
+                        let on = seen.at(label).is_some_and(|words| {
+                            seen.focus.is_some_and(|focus| {
+                                focus.contains(words.center()) && seen.screen.contains_rect(focus)
+                            })
+                        });
+                        if on {
+                            reached.insert(label, to);
+                        }
+                    }
+                }
+            }
+            for label in controls {
+                assert!(
+                    reached.contains_key(label),
+                    "{size:?}: the pad never comes to {label} in view; it reaches {:?}",
+                    reached.keys().collect::<Vec<_>>()
+                );
+            }
+            host.context()
+                .memory_mut(|m| m.request_focus(reached["COPY SUMMARY"]));
+            let _ = settled(&mut host, size);
+            host.push_pad_step(MenuNav::Accept);
+            let _ = settled(&mut host, size);
+            assert!(
+                crate::net_shell::COPIED.with(|copied| copied.borrow().is_some()),
+                "{size:?}: A on COPY SUMMARY copies"
+            );
+
+            // A finger on BACK.
+            failed_page();
+            let mut host = kit::test_host(720.0, density);
+            let seen = settled(&mut host, size);
+            let back = seen.button("BACK");
+            assert!(seen.screen.contains_rect(back), "{size:?}: BACK in view");
+            let _ = press(&mut host, size, back.center());
+            assert!(
+                crate::net_shell::with(
+                    |page| page.refusal.is_none() && page.address == "192.168.7.32:47100"
+                ),
+                "{size:?}: BACK by touch"
+            );
+        }
     }
 }
