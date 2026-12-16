@@ -849,7 +849,8 @@ pub fn objectives_text(
         let Some(record) = table.and_then(|table| table.records.get(index)) else {
             continue;
         };
-        let description = record.description.trim();
+        // Proofread for display (tester feedback item 18).
+        let description = mercs_formats::proofread::objective(record.description.trim());
         if description.is_empty() {
             continue;
         }
@@ -1234,7 +1235,8 @@ fn objective_rows(
         .enumerate()
         .filter(|(_, state)| state.visible)
         .filter_map(|(index, state)| {
-            let description = table.records.get(index)?.description.trim();
+            let description =
+                mercs_formats::proofread::objective(table.records.get(index)?.description.trim());
             (!description.is_empty()).then_some((index, state, description))
         });
     for (row, (index, state, description)) in rows.iter_mut().zip(listed) {

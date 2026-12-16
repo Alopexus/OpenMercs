@@ -10139,6 +10139,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
         crate::resident_world::textures::traced::start(archive.bytes());
         shell.prepare_random_offers(&archive);
         shell.prepare_calendar(&archive);
+        shell.mend_archive_text(&archive);
         let (effect, _transition) = {
             let mut front = ShellApp::new(&archive, &mut shell, window.take());
             front.opening = opening.take();
@@ -13766,6 +13767,7 @@ mod screens {
         );
         shell.prepare_random_offers(archive);
         shell.prepare_calendar(archive);
+        shell.mend_archive_text(archive);
         crate::addon_contract::prepare(shell, archive);
         let view = shell.view(archive);
         // The main menu's drawing says it is up (`main_menu`), for the

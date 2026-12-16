@@ -149,6 +149,32 @@ fn the_text_corpus() {
                 }
             }
         }
+        // Mission objectives: the description each `MTBL` record shows.
+        if let Some(entry) = group.resources.iter().find(|e| e.id == symbol.resource_id)
+            && let Ok(content) =
+                mercs_formats::prj_directory::resource_content(source.bytes(), entry)
+            && let Ok(file) = mercs_formats::bwd::parse(content)
+        {
+            for chunk in file.chunks.iter().filter(|c| c.tag == "MTBL") {
+                let Ok(chunk_bytes) = mercs_formats::bwd::chunk_bytes(content, chunk) else {
+                    continue;
+                };
+                let Ok(table) = mercs_formats::mtbl::parse(chunk_bytes) else {
+                    continue;
+                };
+                for (index, record) in table.records.iter().enumerate() {
+                    if !record.description.trim().is_empty() {
+                        writeln!(
+                            corpus,
+                            "{name}\tobjective.{}.{index}\t{}",
+                            table.group_index,
+                            escape(&record.description)
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
         if let Some(orders) = source.briefing_orders(&name) {
             writeln!(corpus, "{name}\torders\t{}", escape(&orders)).unwrap();
         }
@@ -167,4 +193,62 @@ fn the_text_corpus() {
     }
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(std::path::Path::new(&out).join("corpus.tsv"), corpus).unwrap();
+}
+
+/// Item 18's census: every byte above ASCII that sits inside words, in
+/// every resource of the `BWD` and `MEK` groups, with its resource and the
+/// text around it. It says which readers meet Windows-1252 punctuation.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn high_bytes_inside_words() {
+    let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+    let bytes = std::fs::read(path).unwrap();
+    let mut total = BTreeMap::new();
+    for tag in ["BWD", "MEK"] {
+        let group = mercs_formats::prj_directory::parse_group(&bytes, tag).unwrap();
+        let names: BTreeMap<u16, String> = group
+            .symbols
+            .iter()
+            .map(|s| (s.resource_id, s.name.to_ascii_lowercase()))
+            .collect();
+        for entry in &group.resources {
+            let Ok(content) = mercs_formats::prj_directory::resource_content(&bytes, entry) else {
+                continue;
+            };
+            let name = names.get(&entry.id).cloned().unwrap_or_default();
+            let letter = |b: u8| b.is_ascii_alphabetic() || b == b' ';
+            for at in 2..content.len().saturating_sub(2) {
+                let b = content[at];
+                if b >= 0x80
+                    && content[at - 1].is_ascii_alphabetic()
+                    && content[at - 2].is_ascii_alphabetic()
+                    && letter(content[at + 1])
+                    && letter(content[at + 2])
+                {
+                    let from = at.saturating_sub(24);
+                    let to = (at + 16).min(content.len());
+                    // The chunk the byte is in: the nearest four capitals before it.
+                    let chunk = (0..at.saturating_sub(3))
+                        .rev()
+                        .take(8192)
+                        .find(|&i| content[i..i + 4].iter().all(u8::is_ascii_uppercase))
+                        .map(|i| String::from_utf8_lossy(&content[i..i + 4]).into_owned())
+                        .unwrap_or_default();
+                    *total.entry((tag, chunk.clone(), b)).or_insert(0usize) += 1;
+                    println!(
+                        "{tag} {name:<9} {chunk} {b:#04x} {:?}",
+                        authored::decode(
+                            &content[from..to]
+                                .iter()
+                                .map(|&c| if c == 0 { b'|' } else { c })
+                                .collect::<Vec<_>>()
+                        )
+                    );
+                }
+            }
+        }
+    }
+    for ((tag, chunk, byte), count) in total {
+        println!("TOTAL {tag} {chunk} {byte:#04x} {count}");
+    }
 }

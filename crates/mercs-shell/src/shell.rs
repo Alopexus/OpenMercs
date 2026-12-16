@@ -35,6 +35,7 @@ use mercs_campaign::salvage;
 use mercs_campaign::save::SaveFile;
 use mercs_campaign::settlement::{self, Settlement};
 use mercs_formats::mek::MekConfig;
+use mercs_formats::proofread::{self, Field};
 use mercs_sim::result::{CareerHandoff, MissionResult, OutcomeClass};
 use std::path::PathBuf;
 
@@ -57,6 +58,8 @@ pub use deployment::{DepartureView, Service};
 mod hangar_loadout;
 mod mechlab;
 mod mechlab_equipment;
+#[cfg(test)]
+mod proofread_tests;
 mod recovery;
 mod repair;
 mod roster;
@@ -1115,7 +1118,7 @@ impl Shell {
                 .objectives
                 .iter()
                 .map(|o| ObjectiveLine {
-                    description: o.description.clone(),
+                    description: proofread::objective(&o.description).into_owned(),
                     succeeded: o.succeeded,
                     mandatory: o.mandatory,
                     elapsed_seconds: o.elapsed_seconds,
@@ -2070,12 +2073,14 @@ impl Shell {
         // A dispatch keeps its text flattened. Where the archive still has
         // the definition, its own markup gives the layout; a random
         // contract's body is its generated briefing, which it does not.
-        let field = |bytes: &[u8], saved: &str| {
+        // Either way the text is proofread for display by its definition
+        // and field (item 18); the dispatch keeps what was delivered.
+        let field = |name: &str, kind: Field, bytes: &[u8], saved: &str| {
             let raw = authored::decode(bytes);
             if mercs_campaign::records::dispatch_placeholder(&authored_text(&raw, "")) {
-                self.lay_out(saved)
+                self.lay_out(&proofread::correct(name, kind, saved))
             } else {
-                self.lay_out(&raw)
+                self.lay_out(&proofread::correct(name, kind, &raw))
             }
         };
         let (news, body) =
@@ -2087,10 +2092,13 @@ impl Shell {
                         .filter(|_| !progression::is_random(&d.definition))
                     {
                         Some(definition) => (
-                            field(&definition.news, &d.news),
-                            field(&definition.body, &d.body),
+                            field(&d.definition, Field::News, &definition.news, &d.news),
+                            field(&d.definition, Field::Body, &definition.body, &d.body),
                         ),
-                        None => (self.lay_out(&d.news), self.lay_out(&d.body)),
+                        None => (
+                            self.lay_out(&proofread::correct(&d.definition, Field::News, &d.news)),
+                            self.lay_out(&proofread::correct(&d.definition, Field::Body, &d.body)),
+                        ),
                     }
                 });
         MercNetView {
@@ -2184,13 +2192,18 @@ impl Shell {
             .generated
             .as_ref()
             .map(|g| g.briefing.clone())
-            .or_else(|| source.briefing_orders(&contract.presentation_names[0]));
+            .or_else(|| {
+                let name = &contract.presentation_names[0];
+                source
+                    .briefing_orders(name)
+                    .map(|raw| proofread::correct(name, Field::Orders, &raw).into_owned())
+            });
         let (player, company) = (self.player_name(), self.company_name());
         let (orders_page, journal) = raw.as_deref().map_or_else(
             || {
                 (
                     authored::layout(
-                        &contract.body_text,
+                        &proofread::correct(&contract.definition, Field::Body, &contract.body_text),
                         authored::Names {
                             player: &player,
                             company: &company,
@@ -2544,10 +2557,9 @@ fn dispatch_line(d: &Dispatch) -> DispatchLine {
         definition: d.definition.clone(),
         campaign_year: d.campaign_year,
         faction: d.faction.clone(),
-        headline: d
-            .news
+        headline: proofread::correct(&d.definition, Field::News, &d.news)
             .lines()
-            .chain(d.body.lines())
+            .chain(proofread::correct(&d.definition, Field::Body, &d.body).lines())
             .map(str::trim)
             .find(|l| !l.is_empty())
             .map_or_else(|| "Dispatch".to_owned(), |l| l.chars().take(96).collect()),
@@ -2576,8 +2588,12 @@ fn offer_line(index: usize, offer: &Offer, source: &impl ResourceSource) -> Offe
 }
 
 fn contract_detail(contract: &Contract, player: &str, company: &str) -> ContractDetail {
+    // Proofread for display (item 18): the contract keeps its text as read.
+    // A generated mission's briefing matches no row and passes through.
+    let body_text = proofread::correct(&contract.definition, Field::Body, &contract.body_text);
+    let news_text = proofread::correct(&contract.definition, Field::News, &contract.news_text);
     ContractDetail {
-        body_blocks: authored::layout(&contract.body_text, authored::Names { player, company }),
+        body_blocks: authored::layout(&body_text, authored::Names { player, company }),
         definition: contract.definition.clone(),
         faction: contract.faction_name().to_owned(),
         campaign_year: contract.campaign_year,
@@ -2585,8 +2601,8 @@ fn contract_detail(contract: &Contract, player: &str, company: &str) -> Contract
         award_a: contract.award_a,
         award_b: contract.award_b,
         expense_period_multiplier: contract.expense_period_multiplier,
-        news: authored_text(&contract.news_text, player),
-        body: authored_text(&contract.body_text, player),
+        news: authored_text(&news_text, player),
+        body: authored_text(&body_text, player),
         salvage_allowed: salvage::allowed(&contract.definition),
         mechs_for_sale: contract.offered.mechs.len(),
         people_offered: contract.offered.crew.len() + contract.offered.support.len(),

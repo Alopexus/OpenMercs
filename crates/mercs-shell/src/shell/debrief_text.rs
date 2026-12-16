@@ -55,7 +55,8 @@ impl Shell {
             // authored.
             None => source
                 .briefing_orders(&record.text_name)
-                .map(|raw| debrief::with_table(&record.text_name, raw, self.debrief_table)),
+                .map(|raw| debrief::with_table(&record.text_name, raw, self.debrief_table))
+                .map(|raw| proofread::correct(&record.text_name, Field::Orders, &raw).into_owned()),
         };
         let (player, company) = (self.player_name(), self.company_name());
         let names = authored::Names {

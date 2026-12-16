@@ -140,11 +140,13 @@ pub(super) fn draw(
     } else {
         roster.support_capacity
     };
-    let query = roster.query.to_lowercase();
+    // Typographic marks fold to typed ones on both sides, so a straight
+    // apostrophe finds the archive's curly one (item 18).
+    let query = mercs_campaign::authored::search_key(&roster.query);
     let visible = |p: &&PersonLine| {
         query.is_empty()
-            || p.name.to_lowercase().contains(&query)
-            || p.biography.to_lowercase().contains(&query)
+            || mercs_campaign::authored::search_key(&p.name).contains(&query)
+            || mercs_campaign::authored::search_key(&p.biography).contains(&query)
     };
     let person = owned.get(selected).filter(visible);
     let hire = offered.get(roster.selected_offered).filter(visible);

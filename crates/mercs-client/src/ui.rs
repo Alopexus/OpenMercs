@@ -1444,6 +1444,38 @@ pub fn spike(context: &egui::Context, state: &mut SpikeState) {
 mod tests {
     use super::*;
 
+    /// **Every face draws the archive's punctuation** (item 18): the
+    /// campaign's prose is Windows-1252, whose apostrophes, quotation
+    /// marks, dashes and ellipsis are characters above ASCII, and each of
+    /// the six embedded faces has a glyph of its own for every one, so no
+    /// screen needs a fallback and none shows a blank or a box.
+    #[test]
+    fn every_face_draws_windows_1252_punctuation_and_accents() {
+        let mut host = UiHost::new();
+        let mut missing = Vec::new();
+        host.run((1280, 720), |context| {
+            for face in [
+                "condensed-600",
+                "condensed-700",
+                "body-400",
+                "body-500",
+                "mono-400",
+                "mono-500",
+            ] {
+                let font = egui::FontId::new(16.0, egui::FontFamily::Name(face.into()));
+                // The marks the archive uses, the rest of the code page's
+                // punctuation, and accented letters of Latin-1.
+                for c in "‘’“”–—…•€™‹›«»¿¡éèêëáàâäíïóôöúùûüñçÉÜÑß".chars()
+                {
+                    if !context.fonts(|fonts| fonts.has_glyph(&font, c)) {
+                        missing.push((face, c));
+                    }
+                }
+            }
+        });
+        assert!(missing.is_empty(), "no glyph for {missing:?}");
+    }
+
     /// **Android's Tab and Enter, named by their characters, are the
     /// toolkit's Tab and Enter**, as the desktop's named keys are; a letter
     /// stays a letter.

@@ -612,11 +612,11 @@ pub(super) fn personnel_person(
 ) -> Option<&mercs_shell::shell::PersonLine> {
     use mercs_shell::shell::PersonnelFamily;
     let crew = view.family == PersonnelFamily::Crew;
-    let query = view.query.to_lowercase();
+    let query = mercs_campaign::authored::search_key(&view.query);
     let visible = |p: &&mercs_shell::shell::PersonLine| {
         query.is_empty()
-            || p.name.to_lowercase().contains(&query)
-            || p.biography.to_lowercase().contains(&query)
+            || mercs_campaign::authored::search_key(&p.name).contains(&query)
+            || mercs_campaign::authored::search_key(&p.biography).contains(&query)
     };
     if offered {
         let list = if crew {
@@ -869,11 +869,11 @@ fn personnel_page(
             }
         }
         // The list: rows of 56, whole rows shown.
-        let query = view.query.to_lowercase();
+        let query = mercs_campaign::authored::search_key(&view.query);
         let visible = |p: &mercs_shell::shell::PersonLine| {
             query.is_empty()
-                || p.name.to_lowercase().contains(&query)
-                || p.biography.to_lowercase().contains(&query)
+                || mercs_campaign::authored::search_key(&p.name).contains(&query)
+                || mercs_campaign::authored::search_key(&p.biography).contains(&query)
         };
         let (people, chosen) = if hiring {
             (offered, view.selected_offered)

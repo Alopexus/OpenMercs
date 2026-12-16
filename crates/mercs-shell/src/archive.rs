@@ -151,9 +151,11 @@ impl Archive {
     }
 }
 
+/// A personnel record's text. The bytes are Windows-1252 as the campaign's
+/// other prose is (the biographies write their apostrophes as `0x92`), so
+/// they go through the one decoder; read as UTF-8 each became U+FFFD.
 fn text(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
+    mercs_campaign::authored::decode(bytes)
 }
 
 impl ResourceSource for Archive {

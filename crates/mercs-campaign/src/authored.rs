@@ -42,6 +42,56 @@ pub fn decode(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// **Mend text an earlier build read as UTF-8.** That reader turned each
+/// Windows-1252 byte above ASCII into U+FFFD, and a hired pilot's biography
+/// was saved that way. Given the same field read properly from the archive,
+/// this answers with it when, and only when, it is the saved text with its
+/// marks restored: every other character equal, each U+FFFD standing where
+/// the archive has a character above ASCII. Anything else (a different
+/// edition's text, a name the player typed, a question mark that was
+/// always a question mark) is not the same field and comes back `None`.
+#[must_use]
+pub fn mend_lossy(saved: &str, authoritative: &str) -> Option<String> {
+    if !saved.contains('\u{FFFD}') {
+        return None;
+    }
+    let mut saved_chars = saved.chars();
+    for right in authoritative.chars() {
+        let was = saved_chars.next()?;
+        let matches = if right.is_ascii() {
+            was == right
+        } else {
+            was == '\u{FFFD}'
+        };
+        if !matches {
+            return None;
+        }
+    }
+    saved_chars
+        .next()
+        .is_none()
+        .then(|| authoritative.to_owned())
+}
+
+/// **Text as a search compares it**: lower case, with typographic quotes,
+/// dashes and the ellipsis as the keys a player types, so `christian's`
+/// finds `Christian’s`. For matching only; a screen shows the text as it is.
+#[must_use]
+pub fn search_key(text: &str) -> String {
+    let mut key = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '‘' | '’' | '‚' | '‹' | '›' => key.push('\''),
+            '“' | '”' | '„' => key.push('"'),
+            '–' | '—' => key.push('-'),
+            '…' => key.push_str("..."),
+            '\u{A0}' => key.push(' '),
+            _ => key.extend(c.to_lowercase()),
+        }
+    }
+    key
+}
+
 /// What an objective line asks for, by its authored label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectiveKind {
@@ -353,6 +403,59 @@ pub fn plain(blocks: &[Block]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bytes as the archive writes them: the apostrophe is 0x92, the quotes
+    /// 0x93 and 0x94, the dashes 0x96 and 0x97, and Latin-1 letters stand.
+    #[test]
+    fn windows_1252_punctuation_and_accents_decode_to_their_characters() {
+        assert_eq!(
+            decode(b"Christian\x92s combat experience is limited to \x85"),
+            "Christian’s combat experience is limited to …"
+        );
+        assert_eq!(
+            decode(b"\x91a\x92 \x93b\x94 1\x962 c\x97d"),
+            "‘a’ “b” 1–2 c—d"
+        );
+        assert_eq!(decode(b"Caf\xE9 M\xFCller na\xEFve"), "Café Müller naïve");
+        // A real question mark, a straight apostrophe and a literal escape
+        // are what they were.
+        assert_eq!(decode(b"Who's there? \\p\\n"), "Who's there? \\p\\n");
+        assert_eq!(decode(b"ends\0 here"), "ends");
+    }
+
+    #[test]
+    fn a_lossy_save_is_mended_only_by_the_same_field() {
+        let right = "Christian’s combat experience — “limited”. Why?";
+        let lossy =
+            String::from_utf8_lossy(b"Christian\x92s combat experience \x97 \x93limited\x94. Why?")
+                .into_owned();
+        assert_eq!(lossy.matches('\u{FFFD}').count(), 4);
+        assert_eq!(mend_lossy(&lossy, right).as_deref(), Some(right));
+        // Mended text has nothing left to mend, so a second pass is nothing.
+        assert_eq!(mend_lossy(right, right), None);
+        // Another text of the same shape is not this field.
+        assert_eq!(
+            mend_lossy(&lossy, "Christina’s combat experience — “limited”. Why?"),
+            None
+        );
+        assert_eq!(mend_lossy(&lossy, &right[..20]), None);
+        assert_eq!(mend_lossy(&lossy[..12], right), None);
+        // A real question mark is never taken for a lost character, and a
+        // lost character is never matched by a plain one.
+        assert_eq!(mend_lossy("Why\u{FFFD}", "Why?"), None);
+        assert_eq!(mend_lossy("Who? Me\u{FFFD}", "Who’ Me’"), None);
+    }
+
+    #[test]
+    fn a_search_folds_typographic_marks_to_typed_ones() {
+        let text = "Christian’s “Tusk” — née Fulton… CAFÉ";
+        let key = search_key(text);
+        assert_eq!(key, "christian's \"tusk\" - née fulton... café");
+        assert!(key.contains(&search_key("Christian's")));
+        assert!(key.contains(&search_key("christian’s")));
+        assert!(key.contains(&search_key("\"tusk\"")));
+        assert!(!key.contains(&search_key("christians")));
+    }
 
     const NAMES: Names<'static> = Names {
         player: "Kell",

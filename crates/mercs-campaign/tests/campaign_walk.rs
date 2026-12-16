@@ -570,8 +570,7 @@ impl Archive {
 }
 
 fn text(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
+    mercs_campaign::authored::decode(bytes)
 }
 
 impl ResourceSource for Archive {

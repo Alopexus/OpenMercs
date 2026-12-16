@@ -45,10 +45,17 @@ impl Shell {
             .generated
             .as_ref()
             .map(|g| g.briefing.clone())
-            .or_else(|| crate::archive::orders_from(archive, &contract.presentation_names[0]));
+            .or_else(|| {
+                let name = &contract.presentation_names[0];
+                crate::archive::orders_from(archive, name)
+                    .map(|raw| proofread::correct(name, Field::Orders, &raw).into_owned())
+            });
         let page = match orders {
             Some(raw) => authored::briefing(&raw, names).0,
-            None => authored::layout(&contract.body_text, names),
+            None => authored::layout(
+                &proofread::correct(&contract.definition, Field::Body, &contract.body_text),
+                names,
+            ),
         };
         Some((contract.scenario.clone(), authored::plain(&page)))
     }

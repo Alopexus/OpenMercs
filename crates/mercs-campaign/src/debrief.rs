@@ -202,7 +202,7 @@ pub fn table(result: &MissionResult, handoff: CareerHandoff, rates: [i32; 3], mo
             Row {
                 time: settlement::display_time(o.elapsed_seconds),
                 kind,
-                objective: collapse(&o.description),
+                objective: collapse(&mercs_formats::proofread::objective(&o.description)),
                 status: if o.succeeded { "Successful" } else { "Failed" },
                 reward: reward.filter(|_| career),
             }

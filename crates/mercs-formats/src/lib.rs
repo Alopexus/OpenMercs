@@ -28,6 +28,7 @@ pub mod personnel;
 pub mod poly;
 pub mod prj;
 pub mod prj_directory;
+pub mod proofread;
 pub mod save;
 pub mod skygnd;
 pub mod snds;

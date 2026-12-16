@@ -7,6 +7,18 @@ pub enum PersonnelFamily {
     Support,
     Company,
 }
+/// A biography as the roster shows it: proofread by its archive resource
+/// (item 18), then flattened. The record keeps its text as read.
+fn shown_biography(resource: Option<&str>, biography: &str, player: &str) -> String {
+    match resource {
+        Some(resource) => authored_text(
+            &proofread::correct(resource, Field::Biography, biography),
+            player,
+        ),
+        None => authored_text(biography, player),
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct RosterState {
     pub family: PersonnelFamily,
@@ -15,6 +27,72 @@ pub(super) struct RosterState {
     pub offered: usize,
 }
 impl Shell {
+    /// **Mend personnel text an earlier build saved with its marks lost**
+    /// (item 18): a hired pilot's or an offered one's name, lines and
+    /// biography, where the record still names its archive resource and the
+    /// archive's field is the saved one with its Windows-1252 marks
+    /// restored ([`authored::mend_lossy`]). A record with no resource, a
+    /// field that does not match and a name the player typed are left
+    /// alone. A career with nothing lost reads nothing, and mended text has
+    /// nothing left to mend. Returns how many fields were mended.
+    pub fn mend_archive_text(&mut self, source: &impl ResourceSource) -> usize {
+        fn mend(field: &mut String, right: &str) -> usize {
+            match authored::mend_lossy(field, right) {
+                Some(mended) => {
+                    *field = mended;
+                    1
+                }
+                None => 0,
+            }
+        }
+        const LOST: char = '\u{FFFD}';
+        let mut mended = 0;
+        let offered = self.contract.as_mut().map(|c| &mut c.offered);
+        let (offered_crew, offered_support) = match offered {
+            Some(offered) => (&mut offered.crew[..], &mut offered.support[..]),
+            None => (&mut [][..], &mut [][..]),
+        };
+        let (crew, support) = match &mut self.career {
+            Some(career) => (&mut career.crew[..], &mut career.support[..]),
+            None => (&mut [][..], &mut [][..]),
+        };
+        for person in crew.iter_mut().chain(offered_crew) {
+            let lost = [
+                &person.name,
+                &person.text_a,
+                &person.text_b,
+                &person.biography,
+            ]
+            .iter()
+            .any(|field| field.contains(LOST));
+            if !lost {
+                continue;
+            }
+            let Some(right) = person.resource.as_deref().and_then(|r| source.person(r)) else {
+                continue;
+            };
+            mended += mend(&mut person.name, &right.name)
+                + mend(&mut person.text_a, &right.text_a)
+                + mend(&mut person.text_b, &right.text_b)
+                + mend(&mut person.biography, &right.biography);
+        }
+        for record in support.iter_mut().chain(offered_support) {
+            let lost = [&record.name, &record.text, &record.biography]
+                .iter()
+                .any(|field| field.contains(LOST));
+            if !lost {
+                continue;
+            }
+            let Some(right) = record.resource.as_deref().and_then(|r| source.person(r)) else {
+                continue;
+            };
+            mended += mend(&mut record.name, &right.name)
+                + mend(&mut record.text, &right.text_a)
+                + mend(&mut record.biography, &right.biography);
+        }
+        mended
+    }
+
     pub fn toggle_support(&mut self, identity: Identity) -> Effect {
         if !self.require_service(Service::Support) {
             return Effect::None;
@@ -146,7 +224,11 @@ impl Shell {
                     salary: p.salary,
                     attributes: p.attributes,
                     assigned: mech_name(p.assigned_mech),
-                    biography: authored_text(&p.biography, &self.player_name()),
+                    biography: shown_biography(
+                        p.resource.as_deref(),
+                        &p.biography,
+                        &self.player_name(),
+                    ),
                 })
                 .collect(),
             support: career
@@ -161,7 +243,11 @@ impl Shell {
                     salary: s.salary,
                     attributes: s.attributes,
                     assigned: None,
-                    biography: authored_text(&s.biography, &self.player_name()),
+                    biography: shown_biography(
+                        s.resource.as_deref(),
+                        &s.biography,
+                        &self.player_name(),
+                    ),
                 })
                 .collect(),
             offered_crew: contract
@@ -179,7 +265,11 @@ impl Shell {
                             salary: p.salary,
                             attributes: p.attributes,
                             assigned: None,
-                            biography: authored_text(&p.biography, &self.player_name()),
+                            biography: shown_biography(
+                                p.resource.as_deref(),
+                                &p.biography,
+                                &self.player_name(),
+                            ),
                         })
                         .collect()
                 })
@@ -199,7 +289,11 @@ impl Shell {
                             salary: s.salary,
                             attributes: s.attributes,
                             assigned: None,
-                            biography: authored_text(&s.biography, &self.player_name()),
+                            biography: shown_biography(
+                                s.resource.as_deref(),
+                                &s.biography,
+                                &self.player_name(),
+                            ),
                         })
                         .collect()
                 })
@@ -222,7 +316,7 @@ impl Shell {
 
 #[cfg(test)]
 mod livery_tests {
-    use super::super::tests::{bay, mech};
+    use super::super::tests::{NoSource, bay, mech};
     use super::*;
     use mercs_campaign::livery::Livery;
 
@@ -262,5 +356,113 @@ mod livery_tests {
         shell.set_livery(identity, bad);
         assert!(shell.take_notice().is_some());
         assert!(shell.career.as_ref().unwrap().liveries.is_empty());
+    }
+
+    /// The archive as it reads now, for one pilot.
+    struct Fulton;
+    const BIOGRAPHY: &[u8] =
+        b"Career History:  Christian\x92s combat experience is limited to a single battle. Why?";
+    impl ResourceSource for Fulton {
+        fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
+            None
+        }
+        fn mek(&self, _: &str) -> Option<MekConfig> {
+            None
+        }
+        fn person(&self, name: &str) -> Option<progression::AuthoredPerson> {
+            name.eq_ignore_ascii_case("PILOT32")
+                .then(|| progression::AuthoredPerson {
+                    family: progression::Family::Crew,
+                    name: "Christian Fulton".into(),
+                    attributes: [0; 8],
+                    salary: 0,
+                    text_a: "Tusk".into(),
+                    text_b: String::new(),
+                    biography: authored::decode(BIOGRAPHY),
+                })
+        }
+    }
+
+    /// A biography saved by the build that read it as UTF-8 is mended from
+    /// the archive, on the roster and in the hiring hall, once; nothing
+    /// else is touched.
+    #[test]
+    fn a_biography_saved_with_its_apostrophes_lost_is_mended_from_the_archive() {
+        let lossy = String::from_utf8_lossy(BIOGRAPHY).into_owned();
+        assert!(lossy.contains("Christian\u{FFFD}s"));
+        let person = |resource: Option<&str>, name: &str, biography: &str| Person {
+            resource: resource.map(str::to_owned),
+            name: name.into(),
+            identity: None,
+            assigned_mech: None,
+            attributes: [0; 8],
+            salary: 0,
+            text_a: String::new(),
+            text_b: String::new(),
+            biography: biography.into(),
+            is_player: false,
+        };
+        let mut shell = bay(1_000_000, 0);
+        let career = shell.career.as_mut().unwrap();
+        career
+            .crew
+            .push(person(Some("pilot32"), "Christian Fulton", &lossy));
+        // The same pilot from another edition, whose text differs.
+        career.crew.push(person(
+            Some("pilot32"),
+            "Christian Fulton",
+            "Christian\u{FFFD}s other life.",
+        ));
+        // A pilot with no archive record, and a typed name with a real
+        // question mark and a lost character of its own.
+        career.crew.push(person(None, "Who? Me\u{FFFD}", &lossy));
+        shell.contract.as_mut().unwrap().offered.crew.push(person(
+            Some("PILOT32"),
+            "Christian Fulton",
+            &lossy,
+        ));
+        let before = shell.career.clone().unwrap();
+        assert_eq!(shell.mend_archive_text(&Fulton), 2);
+        let career = shell.career.as_ref().unwrap();
+        let hired = &career.crew[career.crew.len() - 3];
+        assert_eq!(
+            hired.biography,
+            "Career History:  Christian’s combat experience is limited to a single battle. Why?"
+        );
+        assert_eq!(
+            career.crew[career.crew.len() - 2],
+            before.crew[before.crew.len() - 2]
+        );
+        assert_eq!(
+            career.crew[career.crew.len() - 1],
+            before.crew[before.crew.len() - 1]
+        );
+        assert_eq!(career.balance, before.balance);
+        let offered = &shell.contract.as_ref().unwrap().offered.crew;
+        assert!(offered.last().unwrap().biography.contains("Christian’s"));
+        // The roster shows it, and a typed apostrophe finds it.
+        let View::Personnel(view) = ({
+            shell.screen = Screen::Personnel;
+            shell.view(&Fulton)
+        }) else {
+            panic!("not the roster");
+        };
+        let line = view
+            .crew
+            .iter()
+            .find(|line| {
+                line.biography
+                    .contains("Christian’s combat experience is limited to")
+            })
+            .expect("the mended biography on the roster");
+        assert!(
+            authored::search_key(&line.biography)
+                .contains(&authored::search_key("christian's combat"))
+        );
+        // A second pass, and a pass with no archive, change nothing.
+        let mended = (shell.career.clone(), shell.contract.clone());
+        assert_eq!(shell.mend_archive_text(&Fulton), 0);
+        assert_eq!(shell.mend_archive_text(&NoSource), 0);
+        assert_eq!((shell.career.clone(), shell.contract.clone()), mended);
     }
 }
