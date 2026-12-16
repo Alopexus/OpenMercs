@@ -1246,31 +1246,130 @@ pub(super) fn custom_seat() -> bool {
     BAY.with_borrow(|b| b.slots[NETWORK].is_some())
 }
 
-/// Deterministic states for the shell screenshot harness.
-pub(crate) fn review(page: &mercs_shell::instant_action::SetupPage, source: &Archive, step: usize) {
-    let Some(code) = page.configuration(page.point(0)) else {
-        return;
-    };
-    if step == 0 {
+/// Deterministic states for the shell screenshot harness, by the still's
+/// name; `false` for a name it does not know. Each starts from the roster.
+pub(crate) fn review(
+    page: &mercs_shell::instant_action::SetupPage,
+    source: &Archive,
+    state: &str,
+) -> bool {
+    review_close();
+    let slot = page.selected;
+    let point = page.point(slot);
+    let code = page.configuration(point).unwrap_or(
+        if point == mercs_shell::instant_action::Point::Random {
+            SPECIAL_RANDOM
+        } else {
+            SPECIAL_EMPTY
+        },
+    );
+    let picker = |edit: &dyn Fn(&mut Picker)| {
         open(
-            0,
+            slot,
             code,
             page.roster.iter().flat_map(|c| c.variants.iter().cloned()),
             source,
         );
         BAY.with_borrow_mut(|b| {
             if let ViewMode::Picker(p) = &mut b.screen {
-                p.query = "mad cat".into();
+                edit(p);
             }
         });
-    } else {
-        edit(0, code, source);
+    };
+    let lab = |change: &dyn Fn(&mut Editor)| {
+        edit(slot, code, source);
         BAY.with_borrow_mut(|b| {
             if let ViewMode::Lab(lab) = &mut b.screen {
-                lab.tab = step - 1;
+                change(lab);
             }
         });
+    };
+    let mode = |lab: &mut Editor| {
+        lab.change("G2 mode: group".into(), |d| {
+            d.modes[1] = true;
+            Ok(())
+        });
+    };
+    match state {
+        "picker" => picker(&|p| p.query = "mad cat".into()),
+        "picker-open" => picker(&|_| {}),
+        "picker-keyboard" => picker(&|p| p.query = "hat".into()),
+        "picker-filters" => picker(&|p| {
+            p.class = 3;
+            p.tech = 2;
+        }),
+        "picker-none" => picker(&|p| p.query = "zeuss".into()),
+        "lab" => lab(&|_| {}),
+        "groups" => lab(&|lab| lab.tab = 1),
+        "changes" => lab(&|lab| {
+            mode(lab);
+            lab.tab = 2;
+        }),
+        "lab-refused" => lab(&|lab| {
+            for _ in 0..4 {
+                let movement = lab.draft.preview().mech.config.movement + 1;
+                lab.edit(format!("Walk {movement}"), LabEdit::Movement { movement });
+            }
+        }),
+        "lab-discard" => lab(&|lab| {
+            mode(lab);
+            lab.dialog = Dialog::Discard;
+        }),
+        "lab-save" => lab(&|lab| {
+            mode(lab);
+            lab.title = "Ridge Runner II".into();
+            lab.dialog = Dialog::Save;
+        }),
+        "lab-replace" => lab(&|lab| {
+            mode(lab);
+            lab.title = "Brawler".into();
+            lab.dialog = Dialog::Replace(PathBuf::from("brawler.omd"));
+        }),
+        "lab-import" => lab(&|lab| {
+            lab.import = "night-raider.omd".into();
+            lab.dialog = Dialog::Import;
+            if let Err(why) = read_design(source, std::path::Path::new("night-raider.omd")) {
+                lab.message = why;
+            }
+        }),
+        // The roster after APPLY: this slot flies an edited, unsaved copy.
+        "applied" => BAY.with_borrow_mut(|b| {
+            if let Ok(mut draft) = Draft::new(source, code) {
+                draft.modes[1] = true;
+                b.slots[slot] = Some(Design {
+                    code: code.to_ascii_lowercase(),
+                    draft: Some(draft),
+                    ..Default::default()
+                });
+            }
+        }),
+        _ => return false,
     }
+    true
+}
+/// Back to the roster for the harness's next still: no question asked, and
+/// nothing applied.
+pub(crate) fn review_close() {
+    BAY.with_borrow_mut(|b| {
+        b.screen = ViewMode::Roster;
+        b.pending = None;
+        b.status.clear();
+    });
+}
+/// The multiplayer page's preferred seat as an edited local copy of `code`
+/// (or stock again, with `None`), for the net-shell harness's still.
+pub(crate) fn review_network(source: &Archive, code: Option<&str>) {
+    BAY.with_borrow_mut(|b| {
+        b.slots[NETWORK] = code.and_then(|code| {
+            let mut draft = Draft::new(source, code).ok()?;
+            draft.modes[1] = true;
+            Some(Design {
+                code: code.to_ascii_lowercase(),
+                draft: Some(draft),
+                ..Default::default()
+            })
+        });
+    });
 }
 
 #[cfg(test)]

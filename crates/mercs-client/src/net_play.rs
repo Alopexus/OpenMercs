@@ -862,6 +862,62 @@ fn request_seat_inner(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatO
     })
 }
 
+/// **A seat held for review, for `--selftest-net-shell`'s stills** (item
+/// 31): a match host on the loopback (bet1scn1, one Catapult seat), the
+/// page's own JOIN to it asking for `mech`, and the offer left on the page
+/// as a join from the title leaves it. The host is answered, for the caller
+/// to stop once its still is taken.
+pub(crate) fn review_offer(
+    bytes: &[u8],
+    mech: &str,
+) -> Result<mercs_server::host::HostHandle, String> {
+    use mercs_server::host::{self, HostConfig};
+    let ruleset = mercs_campaign::ruleset::Ruleset::ENHANCED;
+    let settings = mercs_server::match_settings(bytes, "bet1scn1", "cat00std", ruleset)
+        .ok_or("the Catapult's configuration is not in the archive")?;
+    let session = mercs_session::net_game::assemble_pilots(bytes, &settings, 1)
+        .ok_or("the match did not assemble")?
+        .session;
+    let terms = mercs_net::msg::HandshakeTerms {
+        build: host::BUILD.to_owned(),
+        prj_hash: mercs_server::archive_hash(bytes),
+        mwm_hash: [0; 32],
+        packages: Vec::new(),
+    };
+    let mut config = HostConfig::new(SocketAddr::from(([127, 0, 0, 1], 0)), terms);
+    config.map = "bet1scn1".to_owned();
+    config.launch = settings.encode();
+    config.ruleset = mercs_campaign::save::encode_ruleset(&settings.ruleset());
+    config.watchers = 0;
+    let host = host::start(config, session).map_err(|e| e.to_string())?;
+    let at = host.local_addr();
+    crate::net_shell::with(|page| {
+        page.address = at.to_string();
+        page.typed_address();
+        if let Some(i) = page.mechs.iter().position(|m| m.configuration == mech) {
+            page.mech = i;
+        }
+        page.review_seat = true;
+        page.join();
+        let _ = page.joining();
+    });
+    let outcome = crate::net_shell::take_join()
+        .ok_or_else(|| "no join was pressed".to_owned())
+        .and_then(|arguments| net_args(&arguments))
+        .and_then(|args| seat_or_offer(bytes, args, true).map_err(|n| n.console()));
+    match outcome {
+        Ok(None) => Ok(host),
+        Ok(Some(_)) => {
+            host.stop();
+            Err("the join did not wait for its review".to_owned())
+        }
+        Err(why) => {
+            host.stop();
+            Err(why)
+        }
+    }
+}
+
 /// The server holds the seat until Ready or disconnect. Keep the actual
 /// connection and Welcome together so consent can't race a second allocation.
 pub(crate) struct SeatOffer {

@@ -6037,11 +6037,51 @@ pub fn selftest_screens(bytes: &[u8]) {
         );
         shell.open_instant_action_setup(&bound, 32202);
         shoot("roster", &mut shell);
-        for (i, screen) in ["picker", "lab", "groups"].into_iter().enumerate() {
-            screens::design_bay::review(shell.instant_action.as_ref().unwrap(), &bound, i);
+        // Item 31's states, each from the roster: the selector (as it
+        // opens, searched, filtered, with nothing found, and on the touch
+        // frame under its keyboard), the working copy and its dialogs.
+        for screen in [
+            "picker",
+            "picker-open",
+            "picker-filters",
+            "picker-none",
+            "picker-keyboard",
+            "lab",
+            "groups",
+            "changes",
+            "lab-refused",
+            "lab-discard",
+            "lab-save",
+            "lab-replace",
+            "lab-import",
+            "applied",
+        ] {
+            let keyboard = screen == "picker-keyboard";
+            if keyboard && !touch_frame {
+                continue;
+            }
+            screens::design_bay::review(shell.instant_action.as_ref().unwrap(), &bound, screen);
+            if keyboard {
+                // A pass first, so the search field has offered itself.
+                shoot(screen, &mut shell);
+                touch_open.set(Some("Find Mech"));
+                touch_keys.set(Some(crate::osk::Keyboard::default()));
+            }
             shoot(screen, &mut shell);
-            screens::design_bay::back();
+            touch_keys.set(None);
+            screens::design_bay::review_close();
         }
+        // An enemy point's selector, which also lists RANDOM and EMPTY.
+        if let Some(page) = &mut shell.instant_action {
+            page.select(4);
+        }
+        screens::design_bay::review(
+            shell.instant_action.as_ref().unwrap(),
+            &bound,
+            "picker-open",
+        );
+        shoot("picker-enemy", &mut shell);
+        screens::design_bay::review_close();
         shell.close_instant_action();
         crate::net_shell::with(|p| {
             p.open = true;
@@ -8116,6 +8156,10 @@ pub fn selftest_net_shell(bytes: &[u8]) {
     crate::net_shell::NO_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
     let host = std::cell::RefCell::new(ui::UiHost::new());
     host.borrow_mut().set_reference_height(theme::frame::HEIGHT);
+    // The touch shell's frame where `MERCS_TOUCH_SHELL` asks, as the other
+    // harnesses take it: without it this page's touch stills were the
+    // desktop layout shrunk to the phone's frame (item 31).
+    host.borrow_mut().fit_touch_frame();
     let size = (frame_width(), frame_height());
     let _ = std::fs::create_dir_all(&directory);
     let mut notice: Option<String> = None;
@@ -8274,6 +8318,12 @@ pub fn selftest_net_shell(bytes: &[u8]) {
         &mut |press, shell| nudge(press, shell),
         &mut shell,
     );
+    selftest_net_join(
+        bytes,
+        &archive,
+        &mut |name, shell| shoot(name, shell),
+        &mut shell,
+    );
     // **REPORT A PROBLEM with a relay configured** (go-live plan, section 16):
     // the form over the Options page, a stand-in's address and a small zip.
     // Nothing is sent: the still is of the form before SEND.
@@ -8294,6 +8344,85 @@ pub fn selftest_net_shell(bytes: &[u8]) {
     drop(responder);
     let _ = std::fs::remove_dir_all(&root);
     println!("selftest-net-shell: ok");
+}
+
+/// **The join's states as stills** (item 31, beside the design's Net
+/// board): a failure with the troubleshooter open, a local design that the
+/// hello cannot name, and the seat a server offers for review, the same Mech
+/// as asked for and another. The seat is a real one: a match host on the
+/// loopback, joined by the page's own JOIN, declined after its still. That
+/// part writes the run's certificate book and identity, so it is taken only
+/// where `MERCS_NET_IDENTITY` names a disposable one.
+fn selftest_net_join(
+    bytes: &[u8],
+    archive: &Archive,
+    shoot: &mut dyn FnMut(&str, &mut Shell),
+    shell: &mut Shell,
+) {
+    use crate::net_diagnosis::{Phase, Reason};
+    let nobody = std::net::UdpSocket::bind("127.0.0.1:0").ok();
+    let quiet = || mercs_net::discovery::BrowserOptions {
+        targets: nobody.iter().filter_map(|s| s.local_addr().ok()).collect(),
+        ..mercs_net::discovery::BrowserOptions::default()
+    };
+    let reopen = || {
+        // The pad's and the keys' presses before this may have opened the
+        // working copy over the page: each still starts from the page.
+        screens::design_bay::review_close();
+        crate::net_shell::with(|page| {
+            page.close();
+            page.open_at(bytes, quiet());
+            page.name = "Hanson".to_owned();
+            page.address = "192.168.7.32:47100".to_owned();
+            page.typed_address();
+            page.mech = page
+                .mechs
+                .iter()
+                .position(|m| m.configuration == "tbr00std")
+                .unwrap_or(0);
+        });
+    };
+    reopen();
+    crate::net_shell::with(|page| {
+        page.returned(Some(
+            crate::net_notice::Notice::new(
+                "Could not reach the server",
+                ["Connecting to 192.168.7.32:47100: timed out.".to_owned()],
+            )
+            .because(Phase::Connecting, Reason::NoReply)
+            .timed(Phase::Seat, Duration::from_millis(10_200)),
+        ));
+        page.troubleshoot(true);
+    });
+    shoot("join-troubleshooter", shell);
+    reopen();
+    screens::design_bay::review_network(archive, Some("tbr00std"));
+    shoot("join-local-design", shell);
+    screens::design_bay::review_network(archive, None);
+    if std::env::var_os("MERCS_NET_IDENTITY").is_none() {
+        println!(
+            "selftest-net-shell: no MERCS_NET_IDENTITY: the seat review's stills are left out"
+        );
+        return;
+    }
+    for (name, mech) in [
+        ("join-seat-other", "tbr00std"),
+        ("join-seat-asked", "cat00std"),
+    ] {
+        reopen();
+        match crate::net_play::review_offer(bytes, mech) {
+            Ok(host) => {
+                shoot(name, shell);
+                crate::net_shell::with(|page| {
+                    page.decline_seat();
+                });
+                host.stop();
+                let _ = host.join();
+            }
+            Err(why) => println!("selftest-net-shell: {name}: {why}"),
+        }
+    }
+    reopen();
 }
 
 /// What `--selftest-net-shell` presses on the page: a pad's step, a key,
