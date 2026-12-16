@@ -1658,6 +1658,17 @@ Enhanced keeps its three rounds and shared counter. The Options preset
 and the `classic` override both select `One`. See ADR 0276 for replay
 timing and the career migration.
 
+Version 141 (the tester batch's item 27, the artillery on Crystal Storm)
+appends one byte after 138's: **how an AI actor in `target` aims its
+torso**, `Rules::target_aim`, 0 its legs (`Legs`: a plain pilot's torso not
+asked and its window taken against its legs, this project before 141), 1
+**every pilot's torso asked for the pan its legs are short by and its window
+taken against the torso** (`Torso`, **both columns**), as the original's
+two aim routines do (`0x10005633`, `0x100053AF`). A recovery: an emplacement
+in `target`, whose legs never turn, turns its guns. A save that predates it
+takes its column's; a recording that predates it replays as flown (the
+legs). No lever. See [0281](0281-an-ai-actor-in-target-turns-its-torso-onto-its-target.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

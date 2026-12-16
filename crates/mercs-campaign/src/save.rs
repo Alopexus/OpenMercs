@@ -59,9 +59,9 @@ use crate::ruleset::{
     Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes,
     SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement,
     SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
-    StructureFooting, TankArmour, TankDrive, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw,
-    TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire, WeaponPace,
-    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
+    TorsoDraw, TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire,
+    WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1069,7 +1069,13 @@ const HEAD_VERSION: u16 = 1;
 /// now fits three rounds to its cycle. A recording keeps the stored value.
 /// 140 (checklist 12, items 2-3) returns Classic to 0 without adding
 /// bytes. Distinguish a 139 Classic career from an explicit Cycle today.
-const RULESET_VERSION: u16 = 140;
+/// 141 (the tester batch's item 27, the artillery on Crystal Storm) appends
+/// one byte after 138's: **how an AI actor in `target` aims its torso**, 0
+/// its legs (a plain pilot's torso not asked), 1 every pilot's torso turned
+/// onto its target, the original's aim routines (both columns 1; ADR 0281).
+/// A save that predates it takes its column's. **A recording that predates
+/// it replays as flown**: the legs.
+const RULESET_VERSION: u16 = 141;
 /// The version from which Classic's column is the sweep with the original's
 /// chain trigger and one cursor (`RULE` 133): a Classic career saved at 129
 /// to 132 stored the sweep as its column.
@@ -2303,6 +2309,13 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         MachineGunRounds::Three => 1,
         MachineGunRounds::Cycle => 2,
     });
+    // Version 141: one byte. 0 an AI actor in `target` takes its window
+    // against its legs, a plain pilot's torso not asked; 1 every pilot's
+    // torso turns onto its target (`mercs_sim::target_aim`).
+    body.u8(match rules.target_aim {
+        TargetAim::Legs => 0,
+        TargetAim::Torso => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -2846,6 +2859,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 138: a machine gun's one round a unit.
     if version < 138 {
         ruleset.rules.machine_gun_rounds = MachineGunRounds::One;
+    }
+    // Flown before version 141: a plain pilot in `target` aims by its legs.
+    if version < 141 {
+        ruleset.rules.target_aim = TargetAim::Legs;
     }
     Ok(ruleset)
 }
@@ -4412,6 +4429,8 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         bot_react: Rules::ENHANCED.bot_react,
         // From version 138; read there, or the column's.
         machine_gun_rounds: Rules::ENHANCED.machine_gun_rounds,
+        // From version 141; read there, or the column's.
+        target_aim: Rules::ENHANCED.target_aim,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -5767,6 +5786,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 141: how an AI actor in `target` aims its torso.
+    let target_aim = if version >= 141 {
+        Some(cursor.code("target aim", |c| match c {
+            0 => Some(TargetAim::Legs),
+            1 => Some(TargetAim::Torso),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -5910,6 +5939,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         open_probe: open_probe.unwrap_or(OpenProbe::Boxed),
         bot_react: bot_react.unwrap_or(BotReact::Pilot),
         machine_gun_rounds: machine_gun_rounds.unwrap_or(Rules::CLASSIC.machine_gun_rounds),
+        target_aim: target_aim.unwrap_or(Rules::CLASSIC.target_aim),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6019,6 +6049,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         open_probe: open_probe.unwrap_or(column.open_probe),
         bot_react: bot_react.unwrap_or(column.bot_react),
         machine_gun_rounds: machine_gun_rounds.unwrap_or(column.machine_gun_rounds),
+        target_aim: target_aim.unwrap_or(column.target_aim),
         ..rules
     };
     let as_classic = Presentation {
@@ -6959,7 +6990,7 @@ mod tests {
     /// From `0xcefd_435e_eb81_5c46` by version 139. This Enhanced
     /// fixture changes only the version and keeps its existing value 1.
     /// From `0xa2eb_e922_365c_f1c5` by version 140, again only the version.
-    const FIXTURE_FINGERPRINT: u64 = 0xb782_28ff_618d_4aa8;
+    const FIXTURE_FINGERPRINT: u64 = 0x4247_b824_029c_9b11;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -6979,6 +7010,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 141's target aim, the torso");
                 assert_eq!(
                     body.pop(),
                     Some(1),
@@ -8679,6 +8711,7 @@ mod tests {
                     open_probe: preset.rules.open_probe,
                     bot_react: preset.rules.bot_react,
                     machine_gun_rounds: preset.rules.machine_gun_rounds,
+                    target_aim: preset.rules.target_aim,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -8835,6 +8868,7 @@ mod tests {
                         open_probe: flat_flown.rules.open_probe,
                         bot_react: flat_flown.rules.bot_react,
                         machine_gun_rounds: flat_flown.rules.machine_gun_rounds,
+                        target_aim: flat_flown.rules.target_aim,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9111,6 +9145,7 @@ mod tests {
                     open_probe: preset.rules.open_probe,
                     bot_react: preset.rules.bot_react,
                     machine_gun_rounds: preset.rules.machine_gun_rounds,
+                    target_aim: preset.rules.target_aim,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9160,7 +9195,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                138.. => 86,
+                141.. => 87,
+                138..=140 => 86,
                 136..=137 => 85,
                 132..=135 => 84,
                 131 => 83,
@@ -9358,6 +9394,7 @@ mod tests {
                         open_probe: preset.rules.open_probe,
                         bot_react: preset.rules.bot_react,
                         machine_gun_rounds: preset.rules.machine_gun_rounds,
+                        target_aim: preset.rules.target_aim,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -9511,6 +9548,7 @@ mod tests {
                         open_probe: preset.rules.open_probe,
                         bot_react: preset.rules.bot_react,
                         machine_gun_rounds: preset.rules.machine_gun_rounds,
+                        target_aim: preset.rules.target_aim,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -9716,6 +9754,7 @@ mod tests {
                 open_probe: old_enhanced.rules.open_probe,
                 bot_react: old_enhanced.rules.bot_react,
                 machine_gun_rounds: old_enhanced.rules.machine_gun_rounds,
+                target_aim: old_enhanced.rules.target_aim,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10061,6 +10100,7 @@ mod tests {
                     open_probe: OpenProbe::Drawn,
                     bot_react: BotReact::Kept,
                     machine_gun_rounds: MachineGunRounds::One,
+                    target_aim: TargetAim::Legs,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10833,6 +10873,11 @@ mod tests {
             ),
             Rule::since(139, 0, vec![field!(machine_gun_rounds: MachineGunRounds)]),
             Rule::since(140, 0, vec![field!(machine_gun_rounds: MachineGunRounds)]),
+            Rule::since(
+                141,
+                1,
+                vec![field!(target_aim: TargetAim; columns TargetAim::Torso, TargetAim::Torso; stores TargetAim::Legs; replays TargetAim::Legs)],
+            ),
         ]
     }
 
@@ -11072,6 +11117,8 @@ mod tests {
         let old = decode_ruleset(include_bytes!("../tests/fixtures/classic139.rule")).unwrap();
         let mut expected = Ruleset::CLASSIC;
         expected.rules.machine_gun_rounds = MachineGunRounds::Cycle;
+        // A recording made before 141 replays a plain pilot's legs.
+        expected.rules.target_aim = TargetAim::Legs;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11080,6 +11127,8 @@ mod tests {
         // A separate presentation choice does not change the rules preset.
         let mut file = fixture();
         file.ruleset = old;
+        // A career saved at 139 stores no target aim: its column's (141).
+        file.ruleset.rules.target_aim = Rules::CLASSIC.target_aim;
         file.ruleset.presentation = Ruleset::ENHANCED.presentation;
         let load = |file: &SaveFile| decode(&ruleset_at(&encode(file), 139)).unwrap().ruleset;
         let migrated = load(&file);
@@ -11725,6 +11774,7 @@ mod tests {
             open_probe: OpenProbe::Drawn,
             bot_react: BotReact::Kept,
             machine_gun_rounds: MachineGunRounds::One,
+            target_aim: TargetAim::Legs,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -11819,6 +11869,7 @@ mod tests {
             open_probe: OpenProbe::Drawn,
             bot_react: BotReact::Kept,
             machine_gun_rounds: MachineGunRounds::One,
+            target_aim: TargetAim::Legs,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

@@ -181,6 +181,15 @@ Mechs, and `MechState` runs them through its emplacement arm
 - **The AI** is a Mech's. The tilt it asks for is ADR 0018's fix, not a
   recovery, and an emplacement asks for the elevation itself because its tilt
   node is not halved.
+- **In `target` it turns its guns** (`RULE` 141, ADR 0281, both presets):
+  the original's aim routines ask every actor's torso for the pan its legs
+  are short by and take the window against the torso (`0x10005633`), and an
+  emplacement's legs never turn, so that pan is what brings its guns round.
+  Before 141 this project asked it of a leading pilot alone, and an
+  emplacement in `target` (its target beyond 350 m) fired only when the
+  target walked into ten degrees of its hull: `mcc3scn1`'s artillery opened
+  31 to 49 s after the lance was found, 1.4 to 4.5 s under
+  the rule.
 
 - **Muzzles and hit boxes turn as the nodes are drawn**: the pan about the pan
   node, and the tilt about the tilt node for what hangs off it

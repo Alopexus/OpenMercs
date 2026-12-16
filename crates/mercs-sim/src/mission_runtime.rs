@@ -3314,6 +3314,11 @@ pub struct MissionRuntime {
     /// soak and every recording made before 118 aim as they did. See
     /// [`crate::ai_lead`].
     pub ai_lead: crate::ai_lead::AiLead,
+    /// **How an AI actor in `target` aims its torso** (`RULE` version 141,
+    /// ADR 0281, both columns): a plain pilot's legs by default, so every
+    /// harness, the soak and every recording made before 141 aim as they
+    /// did. See [`crate::target_aim`].
+    pub target_aim: crate::target_aim::TargetAim,
     /// **Whether an AI pilot whose record has a mode fires through the group
     /// trigger** (`RULE` version 119, ADR 0241, both columns): the cursor's
     /// slot only by default, so every harness, the soak and every recording
@@ -4105,6 +4110,7 @@ impl MissionRuntime {
             path_keep_off_distance: crate::path_keep_off::KEEP_OFF,
             stripped_wreck: crate::stripped_wreck::StrippedWreck::WholeBox,
             ai_lead: crate::ai_lead::AiLead::Unled,
+            target_aim: crate::target_aim::TargetAim::Legs,
             ai_group_fire: crate::ai_group_fire::AiGroupFire::Cursor,
             ai_backoff: crate::ai_backoff::AiBackoff::Forward,
             ai_standoff: crate::ai_standoff::AiStandoff::Flat,
@@ -7703,7 +7709,13 @@ impl MissionRuntime {
             // aim by (`0x1000A35D`), the leading one's ahead of the target, so
             // with the legs on the target the torso swings by the lead, and
             // its window is taken against the torso, as `attack`'s is.
-            let aimed = if lead.leading {
+            //
+            // **And so does every pilot under `RULE` 141** (both columns,
+            // [`crate::target_aim`]): the plain routine `0x10005633` writes
+            // the same pan from the bearing it is handed and takes its window
+            // against the torso's pan `+0x6C`, so an emplacement, whose legs
+            // never turn, swings its turret onto its target.
+            let aimed = if self.target_aim.turns_torso(lead.leading) {
                 let legs =
                     Self::bearing_error(lead.bearing_degrees, self.ai[index].mech.heading_degrees);
                 let limit = self.ai[index].mech.spec.torso_pan_limit_degrees.abs();
@@ -9419,18 +9431,29 @@ impl MissionRuntime {
             let delay = self.random.modulo(AI_FIRE_FIRST_DECISION_MODULUS);
             self.ai[index].next_fire_decision_tick =
                 Some(tick + delay * AI_FIRE_DECISION_STEP_TICKS);
+            self.trace_fire(index, |t| t.scheduled += 1);
             return false;
         };
         if tick < due {
+            self.trace_fire(index, |t| t.not_due += 1);
             return false;
         }
         let draw = self
             .random
             .modulo(self.ai[index].config.fire_decision_modulus);
         self.ai[index].next_fire_decision_tick = Some(tick + draw * AI_FIRE_DECISION_STEP_TICKS);
-        draw == 0
-            && bearing_error_degrees.abs() <= self.ai_bearing_window(index)
-            && elevation_error_degrees.abs() <= AI_AIM_WINDOW_DEGREES
+        let bearing = bearing_error_degrees.abs() <= self.ai_bearing_window(index);
+        let elevation = elevation_error_degrees.abs() <= AI_AIM_WINDOW_DEGREES;
+        self.trace_fire(index, |t| {
+            if draw != 0 {
+                t.draw_refused += 1;
+            } else if !bearing {
+                t.bearing_out += 1;
+            } else if !elevation {
+                t.elevation_out += 1;
+            }
+        });
+        draw == 0 && bearing && elevation
     }
 
     /// **The window in bearing an AI actor fires in**: one degree for a
@@ -10451,7 +10474,10 @@ impl MissionRuntime {
                     self.roll_ai_missile_lock(index);
                 }
             }
-            None => self.ai[index].input.fire = false,
+            None => {
+                self.ai[index].input.fire = false;
+                self.trace_fire(index, |t| t.weapon_held += 1);
+            }
         }
         self.ai[index].input.missile_lock = if self.ai[index].missile_locked {
             self.seeker_id(target)
@@ -30997,6 +31023,62 @@ mod tests {
         let unled = run(6, AiLead::Unled);
         assert_ne!(run(6, AiLead::Bearing), unled, "a leading pilot");
         assert_ne!(run(6, AiLead::BearingAndPitch), unled, "a leading pilot");
+    }
+
+    /// **An emplacement in `target` turns its guns onto its target under
+    /// `RULE` 141** (ADR 0281, `0x10005633`'s pan command and its window
+    /// against the torso): a turret 500 m off, its target 143 degrees off its
+    /// hull's heading. Under [`crate::target_aim::TargetAim::Torso`] its
+    /// turret comes round within ten degrees of the bearing and the gate
+    /// passes shots; under the rule before, the turret is never asked to pan
+    /// and every decision that comes due is refused by the bearing window.
+    #[test]
+    fn an_emplacement_in_target_turns_its_guns_onto_its_target() {
+        use crate::target_aim::TargetAim;
+        let run = |rule: TargetAim| {
+            let mut runtime = engagement(&[(30_000.0, 40_000.0)]);
+            runtime.ai[0].mech.spec.actor_class = crate::mech::EMPLACEMENT_CLASS;
+            runtime.ai[0].mech.spec.torso_pan_limit_degrees = 361.0;
+            let ppc = crate::weapon_catalog::class(
+                crate::weapon_catalog::index_of("PPC").expect("the class"),
+            )
+            .expect("the class");
+            runtime.ai[0].mech.spec.weapons = vec![WeaponMount::ungrouped(ppc)];
+            runtime.ai[0].mech.slots = vec![crate::weapons::WeaponSlot::new(
+                runtime.ai[0].mech.spec.weapons[0],
+            )];
+            runtime.target_aim = rule;
+            runtime.relief_ai.fire_trace = Some(Vec::new());
+            let mut in_target = 0;
+            for _ in 0..4_000 {
+                runtime.step(&MechInput::default());
+                if runtime.ai[0].state() == AiState::Target as i16 {
+                    in_target += 1;
+                }
+            }
+            assert!(in_target > 1_000, "the turret is in target: {in_target}");
+            let mech = &runtime.ai[0].mech;
+            let bearing = MissionRuntime::bearing_degrees(mech.position, Vector3::default());
+            let off = MissionRuntime::bearing_error(bearing, mech.torso_heading_degrees());
+            let trace = runtime.relief_ai.fire_trace.as_ref().expect("the trace")[0];
+            (mech.position, off, trace)
+        };
+        let (at, off, trace) = run(TargetAim::Torso);
+        assert_eq!(
+            at,
+            Vector3 {
+                x: 30_000.0,
+                y: 0.0,
+                z: 40_000.0
+            },
+            "an emplacement never moves"
+        );
+        assert!(off.abs() < 10.0, "the turret is on its target: {off}");
+        assert!(trace.passed > 0, "the gate passes shots: {trace:?}");
+        let (_, off, trace) = run(TargetAim::Legs);
+        assert!(off.abs() > 90.0, "the turret never turned: {off}");
+        assert_eq!(trace.passed, 0, "no shot passes: {trace:?}");
+        assert!(trace.bearing_out > 0, "the window refuses them: {trace:?}");
     }
 
     /// **Manoeuvre 4 takes an actor off the ground**, which is the half of that

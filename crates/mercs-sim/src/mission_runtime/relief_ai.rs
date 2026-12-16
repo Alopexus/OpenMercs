@@ -167,6 +167,44 @@ pub struct ReliefAiState {
     /// The tick each AI actor's current run of fire held by the relief
     /// began, by AI index.
     held_since: Vec<Option<i32>>,
+    /// **Each AI actor's trigger, counted by what decided it** (item 27's
+    /// instrument): `None` (every flight and harness) counts nothing; `Some`
+    /// keeps one [`FireGateTrace`] an AI index. Nothing reads it back.
+    pub fire_trace: Option<Vec<FireGateTrace>>,
+}
+
+/// **One AI actor's trigger, counted by what decided it**, over the ticks a
+/// firing state asked the gate ([`MissionRuntime::ai_fire_gate`]): the
+/// recovered cadence's schedule and draw, the aim windows, the line of fire
+/// and the weapon selection. A diagnostic only.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FireGateTrace {
+    /// Ticks the gate was asked.
+    pub asked: u64,
+    /// Of those, the first decision being scheduled (entering the state).
+    pub scheduled: u64,
+    /// Of those, the decision not yet due.
+    pub not_due: u64,
+    /// Of those, a draw taken and not zero.
+    pub draw_refused: u64,
+    /// A zero draw with the bearing outside its window.
+    pub bearing_out: u64,
+    /// A zero draw inside the bearing with the elevation outside its window.
+    pub elevation_out: u64,
+    /// The recovered decision granted the shot.
+    pub granted: u64,
+    /// Of those, held by the world's line (ADR 0035), and by a relief tile.
+    pub held_by_world: u64,
+    pub held_by_relief: u64,
+    /// Passed the gate.
+    pub passed: u64,
+    /// Passed, and the weapon selection found nothing to fire.
+    pub weapon_held: u64,
+    /// The last collider that held the line, by scenery index.
+    pub last_blocker: Option<usize>,
+    /// The last bearing and elevation errors the windows were read against.
+    pub last_bearing: f32,
+    pub last_elevation: f32,
 }
 
 impl ReliefAiState {
@@ -202,6 +240,11 @@ impl MissionRuntime {
         elevated: f32,
         target: TargetHandle,
     ) -> bool {
+        self.trace_fire(index, |t| {
+            t.asked += 1;
+            t.last_bearing = aimed;
+            t.last_elevation = elevated;
+        });
         if !self.fire_decision(index, aimed, elevated) {
             return false;
         }
@@ -209,19 +252,45 @@ impl MissionRuntime {
         let blocked = self.line_of_fire_blocked(index, target);
         // What held it, asked again only when something did: the same cast,
         // its relief already built.
-        let by_relief = blocked
-            && self
-                .line_of_fire_ends(index, target)
+        let blocker = if blocked {
+            self.line_of_fire_ends(index, target)
                 .and_then(|(from, aim_at)| self.line_of_fire_blocker(from, aim_at, target))
-                .is_some_and(|blocker| self.relief.as_ref().is_some_and(|r| r.is_relief(blocker)));
+        } else {
+            None
+        };
+        let by_relief = blocker
+            .is_some_and(|blocker| self.relief.as_ref().is_some_and(|r| r.is_relief(blocker)));
         if blocked {
             self.relief_ai.counts.held_by_world += 1;
         }
         if by_relief {
             self.relief_ai.counts.held_by_relief += 1;
         }
+        self.trace_fire(index, |t| {
+            t.granted += 1;
+            if blocked {
+                t.held_by_world += 1;
+                t.last_blocker = blocker;
+            } else {
+                t.passed += 1;
+            }
+            if by_relief {
+                t.held_by_relief += 1;
+            }
+        });
         self.track_relief_hold(index, by_relief);
         !blocked
+    }
+
+    /// Count into AI actor `index`'s [`FireGateTrace`], where the instrument
+    /// is on.
+    pub(super) fn trace_fire(&mut self, index: usize, count: impl FnOnce(&mut FireGateTrace)) {
+        if let Some(traces) = self.relief_ai.fire_trace.as_mut() {
+            if traces.len() <= index {
+                traces.resize(index + 1, FireGateTrace::default());
+            }
+            count(&mut traces[index]);
+        }
     }
 
     /// Each actor's run of fire held by the relief, and the close the rule

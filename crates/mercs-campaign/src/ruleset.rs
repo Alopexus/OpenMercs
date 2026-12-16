@@ -2084,6 +2084,27 @@ pub enum MachineGunRounds {
     Cycle,
 }
 
+/// **How an AI actor in `target` aims its torso** (`RULE` version 141, both
+/// columns, ADR 0281; the tester batch's item 27, "the artillery pieces often
+/// delay engaging the assault lance after the player has found it, or fire
+/// at a thin rate"): a recovery. The original's two aim routines both ask
+/// the torso for the pan its legs are short by and take the window against
+/// the torso (`0x10005633`, `0x100053AF`); this project asked a leading
+/// pilot's torso alone (`RULE` 118), so an emplacement in `target`, whose
+/// legs never turn, never turned its guns and fired only when its target
+/// walked into ten degrees of its hull's heading. **Both columns turn every
+/// pilot's torso.** Every recording made before 141 keeps the legs. No lever
+/// sets it. See `mercs_sim::target_aim`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetAim {
+    /// A plain pilot's window against its legs, its torso not asked: every
+    /// recording made before `RULE` version 141.
+    Legs,
+    /// Every pilot's torso asked for the pan its legs are short by, and the
+    /// window against the torso. Both columns'.
+    Torso,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2569,6 +2590,9 @@ pub struct Rules {
     /// Whether a machine gun fires three rounds a unit of ammunition (`RULE`
     /// versions 138-140): one in Classic and three in Enhanced.
     pub machine_gun_rounds: MachineGunRounds,
+    /// How an AI actor in `target` aims its torso (`RULE` version 141, its
+    /// byte after 138's): the original's torso in both columns.
+    pub target_aim: TargetAim,
 }
 
 impl Rules {
@@ -2844,6 +2868,9 @@ impl Rules {
         bot_react: BotReact::Pilot,
         // Checklist 12. One round per recovered cycle.
         machine_gun_rounds: MachineGunRounds::One,
+        // An AI actor in `target` turns its torso onto its target (RULE 141,
+        // ADR 0281): the original's plain aim routine, both presets.
+        target_aim: TargetAim::Torso,
     };
 
     /// The project's departures, every one: the default.
@@ -3086,6 +3113,9 @@ impl Rules {
         // A machine gun's three rounds a unit (RULE 138, ADR 0276): the
         // owner's tracers, checklist 10, line 7.2.
         machine_gun_rounds: MachineGunRounds::Three,
+        // An AI actor in `target` turns its torso onto its target (RULE 141,
+        // ADR 0281): the original's plain aim routine, both presets.
+        target_aim: TargetAim::Torso,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4079,6 +4109,11 @@ mod tests {
             => {machine_gun_rounds: MachineGunRounds::Cycle},
                {machine_gun_rounds: MachineGunRounds::One},
                {machine_gun_rounds: MachineGunRounds::Three});
+        // RULE 141's torso in `target`: both columns; the legs are Custom in
+        // either.
+        row!("both_presets_turn_the_torso_in_target";
+            target_aim: TargetAim::Torso, TargetAim::Torso
+            => {target_aim: TargetAim::Legs});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

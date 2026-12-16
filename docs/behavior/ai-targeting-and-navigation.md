@@ -2594,7 +2594,11 @@ sweep landing exactly on 45 takes one more step outward.
 
 The `target` state clears the two fire controls, resolves its target, computes
 throttle and yaw unless avoidance has overridden them, and then calls the
-representative firing path. That path predicts a moving actor's future position
+representative firing path with the bearing from the legs (`0x1000A3B9`, or
+`0x1000AC7D` under avoidance). Both aim routines take the window against the
+torso (the bearing less `+0x6C`) and, every update, ask the torso for the pan
+the bearing gives (`0x1000A35D`, drive `+0x04`): an emplacement turns its
+guns this way (`RULE` 141, ADR 0281). That path predicts a moving actor's future position
 from target velocity and projectile timing before applying the independently
 documented aim windows and randomized fire cadence. See
 project notes.

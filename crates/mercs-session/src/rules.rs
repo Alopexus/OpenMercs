@@ -568,6 +568,12 @@ pub struct FlightRules {
     /// 138-140, ADR 0276): one in Classic, three in Enhanced.
     /// Classic recordings from 139 retain cycle spacing.
     pub machine_gun_rounds: mercs_sim::machine_gun_rounds::MachineGunRounds,
+    /// How an AI actor in `target` aims its torso
+    /// (`mercs_sim::target_aim::TargetAim`, `RULE` version 141, ADR 0281):
+    /// every pilot's torso turned onto its target in both columns, the
+    /// original's aim routines; a plain pilot's legs for a recording made
+    /// before `RULE` version 141.
+    pub target_aim: mercs_sim::target_aim::TargetAim,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1326,6 +1332,12 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::MachineGunRounds::Three => {
                     mercs_sim::machine_gun_rounds::MachineGunRounds::Three
+                }
+            },
+            target_aim: match resolved.rules.target_aim {
+                mercs_campaign::ruleset::TargetAim::Legs => mercs_sim::target_aim::TargetAim::Legs,
+                mercs_campaign::ruleset::TargetAim::Torso => {
+                    mercs_sim::target_aim::TargetAim::Torso
                 }
             },
             ai_backoff: match resolved.rules.ai_backoff {

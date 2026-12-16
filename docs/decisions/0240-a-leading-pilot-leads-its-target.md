@@ -89,6 +89,10 @@ branch of the generic handler):
 - in the target state, where the legs are driven at the target and the plain
   path leaves the torso alone, a leading pilot's torso is panned by the led
   bearing and its window is taken against the torso, as the attack state's.
+  (**Corrected 2026-12-17**, ADR 0281: the plain routine does not leave the
+  torso alone. `0x10005633` writes the same pan command from the bearing it
+  is handed and takes its window against the torso's pan `+0x6C`; `RULE`
+  141 asks it of every pilot.)
 
 Every other pilot, and every pilot under `Unled`, is unchanged to the bit
 (`the_rule_changes_no_plain_pilots_aim`). A recording made before 118 decodes

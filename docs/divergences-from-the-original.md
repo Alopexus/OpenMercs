@@ -1,12 +1,31 @@
 # How this game plays differently from the original
 
 Status: **the register of every change that alters play**, maintained by hand.
-Last updated 2026-12-11.
+Last updated 2026-12-17.
 
 This project's rule is that the original's behaviour is what runs, and that
 anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
+
+## An AI actor in `target` turns its torso onto its target, both presets, 2026-12-17 — built, unflown
+
+[ADR 0281](decisions/0281-an-ai-actor-in-target-turns-its-torso-onto-its-target.md); `RULE` version 141 (one byte after 138's).
+The tester batch's item 27: on Crystal Storm "the artillery pieces often delay engaging the assault lance after
+the player has found it, or fire at a thin rate".
+
+**A recovery, listed because it changes play.** **Before**, an AI pilot
+in `target` (closing on a target more than 350 m off) that was not of the
+leading kind kept its torso where it was and fired only when its target
+stood within ten degrees of its legs' heading. An emplacement's legs never
+turn, so a turret or an artillery piece in `target` never turned its guns
+and fired only when its target walked into ten degrees of its hull: on
+`mcc3scn1` the first shell came 31 to 49 s after the lance was found.
+**Here**, as in the original, every AI pilot in
+`target` turns its torso by the bearing its legs are short by and fires by
+the torso's bearing: the artillery's first shell comes 1.4 to 4.5 s after
+the find. A recording made before 141 replays as flown; there is
+no lever.
 
 ## A machine gun fires three rounds for each unit of its ammunition, Enhanced, 2026-12-11 — built, unflown
 

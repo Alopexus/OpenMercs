@@ -107,6 +107,7 @@ pub mod state_entry;
 pub mod steering;
 pub mod stripped_wreck;
 pub mod support;
+pub mod target_aim;
 pub mod target_lock;
 pub mod targets;
 pub mod thrown_muzzles;

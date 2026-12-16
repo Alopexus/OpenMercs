@@ -2093,6 +2093,14 @@ pub fn install_world(
         "bot react: {:?} (Pilot: in a net game a bot struck by a human pilot turns on him, a pilot before a bot whatever the object table's order, for a hold after his last hit, RULE 136; MERCS_BOT_REACT=off for a bot that keeps its target, as before RULE 136; single player untouched)",
         rules.bot_react
     );
+    // **An AI actor in `target` turns its torso onto its target** (`RULE`
+    // 141, ADR 0281, `mercs_sim::target_aim`): both columns, the original's
+    // aim routines; an older recording keeps a plain pilot's legs.
+    runtime.target_aim = rules.target_aim;
+    println!(
+        "target aim: {:?} (Torso: an AI actor in target is asked for the pan its legs are short by and fires by its torso's bearing, as the original's aim routines 0x10005633 and 0x100053AF do, so an emplacement turns its guns; Legs for a plain pilot's window against its legs, its torso not asked, as before RULE 141)",
+        rules.target_aim
+    );
     // Apply the resolved preset or recording after seating all actors.
     runtime.set_machine_gun_rounds(rules.machine_gun_rounds);
     println!(

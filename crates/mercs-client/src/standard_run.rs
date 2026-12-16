@@ -908,6 +908,8 @@ mod tests {
                     bot_react: mercs_campaign::ruleset::BotReact::Kept,
                     // And before the machine gun rounds (138): one a unit.
                     machine_gun_rounds: mercs_campaign::ruleset::MachineGunRounds::One,
+                    // And before the torso in target (141): a plain pilot's legs.
+                    target_aim: mercs_campaign::ruleset::TargetAim::Legs,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1195,6 +1197,8 @@ mod tests {
                 bot_react: mercs_campaign::ruleset::BotReact::Kept,
                 // And before the machine gun rounds (138): one a unit.
                 machine_gun_rounds: mercs_campaign::ruleset::MachineGunRounds::One,
+                // And before the torso in target (141): a plain pilot's legs.
+                target_aim: mercs_campaign::ruleset::TargetAim::Legs,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

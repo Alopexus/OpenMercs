@@ -1339,7 +1339,16 @@ pub(crate) mod tests {
                 (name == "MERCS_MG_ROUNDS").then(|| "one".to_owned())
             }),
         );
-        assert_eq!(wr14_one, Ruleset::CLASSIC);
+        // A recording made before `RULE` 141 keeps a plain pilot's legs in
+        // `target`; Classic's column turns the torso.
+        let classic_then = Ruleset {
+            rules: mercs_campaign::ruleset::Rules {
+                target_aim: mercs_campaign::ruleset::TargetAim::Legs,
+                ..Ruleset::CLASSIC.rules
+            },
+            ..Ruleset::CLASSIC
+        };
+        assert_eq!(wr14_one, classic_then);
         let stop = flight.end_tick;
         let playback = Playback::new(flight);
         for gun in ["MGun", "cMGun"] {
