@@ -900,7 +900,16 @@ pub(super) fn mercnet(
                     );
                     ui.add_space(10.0);
                     crate::letter::controls(ui);
-                    authored_in(ui, &news.news, Register::Orders, &touch_ramp());
+                    if news.news.is_empty() {
+                        read_line(
+                            ui,
+                            &touch_ramp().data,
+                            palette::TEXT_MUTED,
+                            mercs_shell::shell::NO_NEWS,
+                        );
+                    } else {
+                        authored_in(ui, &news.news, Register::Orders, &touch_ramp());
+                    }
                     if !news.body.is_empty() {
                         ui.add_space(16.0);
                         read_line(
@@ -1156,7 +1165,7 @@ pub(super) fn contracts(
 /// The briefing's right column shown: the transmission (false) or the
 /// lance (true). The page's own choice, not the shell's (board 2, decision
 /// 2: the desktop stacks the two).
-const LANCE_SHOWN: &str = "touch-briefing-lance";
+pub(super) const LANCE_SHOWN: &str = "touch-briefing-lance";
 
 /// **The Briefing** (board 2, no tabs, y 44-352): the header (the contract
 /// and its employer, the scene and year, the balance); left, ORDERS /
@@ -5093,6 +5102,62 @@ mod tests {
             &mut |context| mercnet(context, &news, &None),
             "touch-dispatch",
             "touch-mark-all-read",
+        );
+    }
+
+    /// **A dispatch with no news says so** (item 28): `SIG1CAM1`'s news is
+    /// the developers' placeholder, dropped from the dispatch, and the pane
+    /// says there is none above the contract. A dispatch with news shows it
+    /// and not the line.
+    #[test]
+    fn mercnet_says_when_a_dispatch_has_no_news() {
+        let dispatch = mercs_campaign::records::Dispatch {
+            definition: "sig1cam1".into(),
+            campaign_year: 3049,
+            faction: "FRR".into(),
+            news: String::new(),
+            body: "The contract's text.".into(),
+            read: false,
+        };
+        let mut news = mercs_shell::shell::MercNetView {
+            dispatches: vec![mercs_shell::shell::DispatchLine {
+                definition: "sig1cam1".into(),
+                campaign_year: 3049,
+                faction: "FRR".into(),
+                headline: "PERIPHERY RAID".into(),
+                unread: true,
+            }],
+            selected_dispatch: Some(dispatch),
+            body: words("The contract's text."),
+            unread: 1,
+            ..Default::default()
+        };
+        let shown = |news: &mercs_shell::shell::MercNetView| {
+            let (size, density) = kit::DISPLAYS[0];
+            let mut host = kit::test_host(720.0, density);
+            let mut drawn = Vec::new();
+            for _ in 0..2 {
+                host.run(size, |context| {
+                    let _ = mercnet(context, news, &None);
+                    drawn = texts(context);
+                });
+            }
+            drawn.into_iter().map(|(text, ..)| text).collect::<Vec<_>>()
+        };
+        let texts = shown(&news);
+        assert!(
+            texts.iter().any(|t| t == "No news with this contract."),
+            "{texts:?}"
+        );
+        assert!(
+            texts.iter().any(|t| t == "The contract's text."),
+            "{texts:?}"
+        );
+        news.news = words("The news.");
+        let texts = shown(&news);
+        assert!(
+            !texts.iter().any(|t| t == "No news with this contract."),
+            "{texts:?}"
         );
     }
 

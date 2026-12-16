@@ -46,9 +46,7 @@ impl Shell {
             .as_ref()
             .map(|g| g.briefing.clone())
             .or_else(|| {
-                let name = &contract.presentation_names[0];
-                crate::archive::orders_from(archive, name)
-                    .map(|raw| proofread::correct(name, Field::Orders, &raw).into_owned())
+                super::briefing_orders(contract, |name| crate::archive::orders_from(archive, name))
             });
         let page = match orders {
             Some(raw) => authored::briefing(&raw, names).0,

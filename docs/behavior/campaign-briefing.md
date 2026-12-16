@@ -76,6 +76,13 @@ The text is Windows-1252; `0x92` is the apostrophe.
   classic configuration ever offers it.
 - MercNet and the contract text use the same layout; `NEWS` and `CTNT` share
   the markup.
+- **The text is the scene's briefing** (`sig1brf1` for `sig1scn1`), as
+  `0x100076EB` names it, and presentation name 0 only where the scene has
+  none. Until 2026-12-17 the text was read by presentation name 0, the
+  movie's name, which is `NODATA` on Sigurd's missions and on `MAS2`, `MASB`, `MASC`, `MASD` and
+  `MASG`, and
+  `IVA2BRF1` on `IVA4CAM1`, so those briefings were missing or wrong
+  ([item 28](sigurd-contract-fields.md)).
 
 Tests: `authored::tests`, `deployment_tests::the_briefing_carries_its_orders_and_its_journal`,
 `screens::the_briefing_movie_plays_in_its_panel_and_the_rest_fill_the_window`,

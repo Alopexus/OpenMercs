@@ -2231,12 +2231,7 @@ impl Shell {
             .generated
             .as_ref()
             .map(|g| g.briefing.clone())
-            .or_else(|| {
-                let name = &contract.presentation_names[0];
-                source
-                    .briefing_orders(name)
-                    .map(|raw| proofread::correct(name, Field::Orders, &raw).into_owned())
-            });
+            .or_else(|| briefing_orders(contract, |name| source.briefing_orders(name)));
         let (player, company) = (self.player_name(), self.company_name());
         let (orders_page, journal) = raw.as_deref().map_or_else(
             || {
@@ -2626,6 +2621,31 @@ fn offer_line(index: usize, offer: &Offer, source: &impl ResourceSource) -> Offe
     }
 }
 
+/// **An authored contract's briefing text**, proofread: the resource the
+/// original's `0x100076EB` loads, the scene's first four characters and
+/// `BRF1` (`sig1brf1`), and only where the archive has none, presentation
+/// name 0, which is the briefing *movie*'s name. The two differ on 23 of
+/// the 126 Titanium definitions whose scene has a briefing: on Sigurd's
+/// missions and on
+/// `MAS2`, `MASB`, `MASC`, `MASD` and `MASG` the movie is `NODATA`, which
+/// names no text, and `IVA4CAM1` plays `IVA2BRF1`'s movie (item 28,
+/// `docs/behavior/sigurd-contract-fields.md`).
+pub(crate) fn briefing_orders(
+    contract: &Contract,
+    read: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let scene = contract
+        .scenario
+        .get(..4)
+        .map(|prefix| format!("{prefix}brf1").to_ascii_lowercase());
+    scene
+        .into_iter()
+        .chain(std::iter::once(contract.presentation_names[0].clone()))
+        .find_map(|name| {
+            read(&name).map(|raw| proofread::correct(&name, Field::Orders, &raw).into_owned())
+        })
+}
+
 fn contract_detail(contract: &Contract, player: &str, company: &str) -> ContractDetail {
     // Proofread for display (item 18): the contract keeps its text as read.
     // A generated mission's briefing matches no row and passes through.
@@ -2830,6 +2850,12 @@ impl Default for BridgeView {
         }
     }
 }
+
+/// What MercNet's reading pane says above a dispatch that carries no news:
+/// the placeholder sentence the developers left in 55 Titanium definitions
+/// (`SIG1CAM1` among them) is dropped (item 15), and the pane says so rather
+/// than showing nothing (item 28).
+pub const NO_NEWS: &str = "No news with this contract.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MercNetView {

@@ -5963,6 +5963,8 @@ pub fn selftest_screens(bytes: &[u8]) {
     let touch_mode = std::cell::Cell::new(None::<(&'static str, usize)>);
     // A second one, for a page with two keys to set.
     let touch_also = std::cell::Cell::new(None::<(&'static str, usize)>);
+    // A touch page's switch for a shot: its context key and value.
+    let touch_flag = std::cell::Cell::new(None::<(&'static str, bool)>);
     // A folder the insignia page's browser opens on, as its BROWSE would.
     let browse = std::cell::Cell::new(None::<std::path::PathBuf>);
     let mut shoot = |name: &str, shell: &mut Shell| {
@@ -5988,6 +5990,9 @@ pub fn selftest_screens(bytes: &[u8]) {
                     context.memory_mut(|m| m.request_focus(id));
                 }
                 for (key, value) in [touch_mode.get(), touch_also.get()].into_iter().flatten() {
+                    context.data_mut(|d| d.insert_temp(egui::Id::new(key), value));
+                }
+                if let Some((key, value)) = touch_flag.get() {
                     context.data_mut(|d| d.insert_temp(egui::Id::new(key), value));
                 }
                 // The title's animations at their ends, so the picture is the
@@ -6399,6 +6404,11 @@ pub fn selftest_screens(bytes: &[u8]) {
     if debriefs {
         review_debriefs(&mut shell, &archive, &mut shoot);
         println!("selftest-shell: debriefs ok");
+        return;
+    }
+    if std::env::var_os("MERCS_SELFTEST_TERMS").is_some() {
+        review_terms(&mut shell, &archive, &touch_flag, &mut shoot);
+        println!("selftest-shell: terms ok");
         return;
     }
     if let Some(seed) = random_seed {
@@ -9373,6 +9383,70 @@ fn review_briefing(shell: &mut Shell, archive: &Archive) {
         shell.depart(archive);
         shell.finish_takeoff();
         shell.accept_offer(archive);
+    }
+}
+
+/// **What the shell shows for a contract before it is flown**, as pictures
+/// (items 25 and 28, `MERCS_SELFTEST_TERMS`): the Jandex contract
+/// (`MASBCAM1`) and Sigurd's (`SIG1CAM1`) offered on one board, and each in
+/// turn on the board, its departure review, its contract page, its MercNet
+/// dispatch and the dropship's briefing with the lance and the terms shown.
+/// Each starts from the same docked company.
+fn review_terms(
+    shell: &mut Shell,
+    archive: &Archive,
+    flag: &std::cell::Cell<Option<(&'static str, bool)>>,
+    shoot: &mut impl FnMut(&str, &mut Shell),
+) {
+    let career = shell.career.clone().expect("the self-test's career");
+    let mut board = shell.contract.clone().expect("the self-test's board");
+    board.board_open = true;
+    board.last_mission_success = true;
+    board.success_successors = vec!["masbcam1".into(), "sig1cam1".into()];
+    board.offers = mercs_campaign::progression::offers(&career, &board, archive);
+    for (index, name) in ["masbcam1", "sig1cam1"].into_iter().enumerate() {
+        shell.career = Some(career.clone());
+        shell.contract = Some(board.clone());
+        shell.screen = mercs_shell::Screen::Bridge;
+        shell.select_tab(mercs_shell::Tab::Contracts);
+        shell.select_offer(index);
+        shoot(&format!("terms-board-{name}"), shell);
+        shell.accept_offer(archive);
+        shoot(&format!("terms-departure-{name}"), shell);
+        shell.depart(archive);
+        shell.finish_takeoff();
+        shell.select_tab(mercs_shell::Tab::Contracts);
+        shoot(&format!("terms-contract-{name}"), shell);
+        shell.select_tab(mercs_shell::Tab::MercNet);
+        if let mercs_shell::shell::View::MercNet(news) = shell.view(archive)
+            && let Some(at) = news
+                .dispatches
+                .iter()
+                .position(|d| d.definition.eq_ignore_ascii_case(name))
+        {
+            shell.select_dispatch(at);
+        }
+        shoot(&format!("terms-mercnet-{name}"), shell);
+        let seat = shell.career.as_ref().and_then(|c| {
+            let player = c.player()?;
+            let mech = c.hangar.first()?.identity?;
+            player
+                .assigned_mech
+                .is_none()
+                .then_some((player.identity?, mech))
+        });
+        if let Some((person, mech)) = seat {
+            shell.assign(person, mech);
+        }
+        shell.select_tab(mercs_shell::Tab::Bridge);
+        shell.accept_offer(archive);
+        flag.set(Some((screens::TOUCH_BRIEFING_LANCE, true)));
+        shoot(&format!("terms-briefing-{name}"), shell);
+        flag.set(None);
+        println!(
+            "selftest-shell: terms {name}: screen {:?}, notice {:?}",
+            shell.screen, shell.notice
+        );
     }
 }
 
@@ -12519,6 +12593,10 @@ mod screens {
     /// 2 CREW), for the self-test's stills.
     pub(super) const TOUCH_HANGAR_DETAIL: &str = shell_touch::HANGAR_DETAIL;
 
+    /// The touch Briefing's right column's context key (true LANCE, with
+    /// the contract's terms; false TRANSMISSION), for the self-test's stills.
+    pub(super) const TOUCH_BRIEFING_LANCE: &str = shell_touch::LANCE_SHOWN;
+
     /// The touch Controls page's CONTROLLER sub-page's context key (0
     /// SETTINGS, 1 BUTTONS), for the self-test's stills.
     pub(super) const TOUCH_CONTROLS_SUB: &str = shell_touch::CONTROLS_SUB;
@@ -14341,7 +14419,11 @@ mod screens {
                                             );
                                             ui.add_space(12.0);
                                             crate::letter::controls(ui);
-                                            authored(ui, &news.news, Register::Orders);
+                                            if news.news.is_empty() {
+                                                muted(ui, mercs_shell::shell::NO_NEWS);
+                                            } else {
+                                                authored(ui, &news.news, Register::Orders);
+                                            }
                                             if !news.body.is_empty() {
                                                 ui.add_space(24.0);
                                                 section_label(ui, "The contract");
@@ -16426,6 +16508,11 @@ mod combat_tests {
 #[cfg(test)]
 mod career_tests {
     include!("career_tests.rs");
+}
+
+#[cfg(test)]
+mod contract_screen_tests {
+    include!("contract_screen_tests.rs");
 }
 
 /// Actual screen functions + actual live model + shared native compositor.
