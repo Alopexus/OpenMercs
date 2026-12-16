@@ -162,6 +162,7 @@ fn body(ui: &mut Ui, page: &mut Page) {
         if refusal.lines.iter().any(|s| s.contains("ADDONS")) {
             return_to_addons(ui);
         }
+        troubleshooter(ui, page);
     }
     // Why the last co-op lobby was left or would not have this player.
     if let Some(why) = crate::coop_remote::with(|l| l.error.clone()) {
@@ -925,6 +926,124 @@ fn short_mech(mech: &Offered) -> String {
     format!("the {name}")
 }
 
+/// **What to do about the failed join** (item 22): TROUBLESHOOT, RETRY and
+/// BACK under the notice, and the troubleshooter's panel when it is open.
+///
+/// RETRY runs the same join again to the game still selected, with the
+/// Mech, callsign and password as they stand, and asks for the seat afresh.
+/// BACK puts the notice away and keeps the selection. The panel says the
+/// step that failed, what is known and what to try, in
+/// [`crate::net_diagnosis`]'s words; offers one bounded check of the
+/// selected address, which can be cancelled; and copies a redacted summary
+/// when, and only when, its button is pressed.
+fn troubleshooter(ui: &mut Ui, page: &mut Page) {
+    let open = page.troubleshoot.open;
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        if page.diagnosis().is_some()
+            && action(
+                ui,
+                if open {
+                    "HIDE TROUBLESHOOTING"
+                } else {
+                    "TROUBLESHOOT"
+                },
+                Kind::Secondary,
+            )
+        {
+            page.troubleshoot(!open);
+        }
+        if page.retry_available() && !design_bay::custom_seat() && action(ui, "RETRY", Kind::Primary)
+        {
+            page.retry();
+        }
+        if action(ui, "BACK", Kind::Secondary) {
+            page.dismiss_refusal();
+        }
+    });
+    let Some(diagnosis) = page.diagnosis().filter(|_| page.troubleshoot.open) else {
+        return;
+    };
+    let line = |ui: &mut Ui, text: &str, colour_of: theme::Colour| {
+        ui.label(
+            RichText::new(text)
+                .font(ui::font_id(&type_ramp::BODY))
+                .color(colour(colour_of)),
+        );
+    };
+    ui.add_space(8.0);
+    egui::Frame::new()
+        .fill(ink(palette::AMBER, 0.06))
+        .stroke(egui::Stroke::new(1.0, ink(palette::AMBER, 0.35)))
+        .inner_margin(egui::Margin::symmetric(20, 14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            note(ui, "Step that failed");
+            line(ui, diagnosis.phase.said(), palette::TEXT);
+            ui.add_space(8.0);
+            note(ui, "What is known");
+            line(ui, diagnosis.reason.known(), palette::TEXT);
+            ui.add_space(8.0);
+            note(ui, "What to try");
+            for (index, advice) in diagnosis.advice(true).iter().enumerate() {
+                line(ui, &format!("{}. {advice}", index + 1), palette::TEXT);
+            }
+            if !diagnosis.retry_may_help() {
+                ui.add_space(4.0);
+                note(
+                    ui,
+                    "Retrying without changing that will get the same answer.",
+                );
+            }
+            // One bounded check of the selected address, when it can add
+            // something.
+            if let Some(elapsed) = page.rechecking() {
+                ui.add_space(8.0);
+                line(
+                    ui,
+                    &format!(
+                        "Checking the selected address\u{2026} {:.0} s",
+                        elapsed.as_secs_f32()
+                    ),
+                    palette::AMBER_BRIGHT,
+                );
+                if action(ui, "CANCEL CHECK", Kind::Secondary) {
+                    page.cancel_recheck();
+                }
+                ui.ctx().request_repaint();
+            } else if page.recheck_available() {
+                ui.add_space(8.0);
+                if action(ui, "CHECK AGAIN", Kind::Secondary) {
+                    page.start_recheck();
+                }
+                note(
+                    ui,
+                    "Asks the selected game's address once, for up to 4 seconds. No seat is requested and nothing else is contacted.",
+                );
+            }
+            if let Some(result) = page.troubleshoot.result {
+                ui.add_space(4.0);
+                line(ui, &result.said(), palette::AMBER_BRIGHT);
+            }
+            ui.add_space(8.0);
+            if action(
+                ui,
+                if page.troubleshoot.copied {
+                    "SUMMARY COPIED"
+                } else {
+                    "COPY SUMMARY"
+                },
+                Kind::Secondary,
+            ) {
+                page.copy_summary();
+            }
+            note(
+                ui,
+                "The summary has this build, the step, the time and the advice. It leaves out addresses, names, passwords and keys, and goes nowhere unless you paste it.",
+            );
+        });
+}
+
 /// Why the last join failed: the notice the command line shows in a
 /// window of its own (`net_notice`, the gaps' group 3a), on the page.
 fn refusal_box(ui: &mut Ui, refusal: &crate::net_notice::Notice) {
@@ -950,6 +1069,15 @@ fn refusal_box(ui: &mut Ui, refusal: &crate::net_notice::Notice) {
                     RichText::new(line)
                         .font(ui::font_id(&type_ramp::BODY))
                         .color(colour(palette::TEXT)),
+                );
+            }
+            // The step that failed, as the standalone notice says it.
+            if let Some(step) = refusal.step_line() {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(step)
+                        .font(ui::font_id(&type_ramp::LIST_SUB))
+                        .color(colour(palette::TEXT_MUTED)),
                 );
             }
         });

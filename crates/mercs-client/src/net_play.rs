@@ -63,6 +63,7 @@ use mercs_session::flight_record::{Flight, SimInput};
 use mercs_session::net_game::MatchSettings;
 use mercs_session::rules::FlightRules;
 
+use crate::net_diagnosis::{Lost, Phase, Reason};
 use crate::net_notice::{self, Notice};
 use crate::net_puppet::{self, Puppet};
 use crate::net_shots::{self, OthersShots, OwnShots};
@@ -353,6 +354,7 @@ fn certificate_changed_notice(address: &str, pinned: &[u8; 32], book: &Book) -> 
             ),
         ],
     )
+    .because(Phase::Certificate, Reason::CertificateChanged)
 }
 
 /// The player's identity, kept in the client's settings directory beside
@@ -611,8 +613,9 @@ pub(crate) fn play(
     sound: crate::audio::SoundHost,
 ) -> Result<bool, Notice> {
     let outcome = if arguments == ["--confirm-seat"] {
-        let offer =
-            crate::net_shell::with(|page| page.offer.take()).ok_or("The seat offer expired.")?;
+        let offer = crate::net_shell::with(|page| page.offer.take()).ok_or_else(|| {
+            Notice::from("The seat offer expired.").because(Phase::Review, Reason::SeatUnavailable)
+        })?;
         enter_match(event_loop, window, true, bytes, path, offer, sound)
     } else {
         net_args(arguments)
@@ -647,19 +650,33 @@ fn run_inner(
     enter_match(event_loop, window, shell, bytes, path, offer, sound)
 }
 
+/// **Ask the server for a seat**, each failure diagnosed where it happens
+/// and timed from the start of the attempt (item 22).
 fn request_seat(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, Notice> {
+    let started = Instant::now();
+    request_seat_inner(bytes, args, review)
+        .map_err(|notice| notice.timed(Phase::Seat, started.elapsed()))
+}
+
+fn request_seat_inner(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, Notice> {
     println!("net: build {BUILD}");
     let (server, found) = match (&args.server, args.find) {
         (Some(address), _) => (
-            mercs_net::book::parse_address(address)
-                .map_err(|e| format!("--connect {address}: {e}"))?,
+            mercs_net::book::parse_address(address).map_err(|e| {
+                Notice::from(format!("--connect {address}: {e}"))
+                    .because(Phase::Address, Reason::BadAddress)
+            })?,
             None,
         ),
         (None, Some(seconds)) => {
-            let (at, fingerprint) = find(seconds)?;
+            let (at, fingerprint) = find(seconds)
+                .map_err(|e| Notice::from(e).because(Phase::Finding, Reason::NoGameFound))?;
             (at, Some(fingerprint))
         }
-        (None, None) => return Err("--connect <host[:port]> or --find [seconds]".into()),
+        (None, None) => {
+            return Err(Notice::from("--connect <host[:port]> or --find [seconds]")
+                .because(Phase::Address, Reason::BadAddress));
+        }
     };
     // **A direct connect pins the certificate on first use**
     // (`mercs_net::book`): the address typed, with no `--fingerprint`, is
@@ -742,10 +759,11 @@ fn request_seat(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, 
         .name
         .clone()
         .unwrap_or_else(|| default_name(&identity.public_key()));
-    let content = mercs_server::content_offer().map_err(|e| Notice::new("Check ADDONS", [e]))?;
-    content
-        .preflight(&client)
-        .map_err(|e| Notice::new("Cannot join this match", [e]))?;
+    let content = mercs_server::content_offer()
+        .map_err(|e| Notice::new("Check ADDONS", [e]).because(Phase::Content, Reason::Addons))?;
+    content.preflight(&client).map_err(|e| {
+        Notice::new("Cannot join this match", [e]).because(Phase::Content, Reason::ContentMismatch)
+    })?;
     println!("net: joining as {name:?}");
     client.send_reliable(
         ClientReliable::Hello(Box::new(ClientHello {
@@ -769,8 +787,10 @@ fn request_seat(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, 
     }
     let welcome = welcome(&client, args.shell)?;
     let slot = usize::from(welcome.slot);
-    let settings =
-        MatchSettings::decode(&welcome.launch).map_err(|e| format!("the welcome's match: {e}"))?;
+    let settings = MatchSettings::decode(&welcome.launch).map_err(|e| {
+        Notice::from(format!("the welcome's match: {e}"))
+            .because(Phase::Seat, Reason::SeatUnavailable)
+    })?;
     println!(
         "net: welcomed to {} as slot {slot} at tick {} ({} seats named)",
         welcome.map,
@@ -795,7 +815,8 @@ fn request_seat(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, 
                     .to_owned(),
                 "Join again when a seat is free.".to_owned(),
             ],
-        ));
+        )
+        .because(Phase::Seat, Reason::NoFreeSeat));
     }
 
     let requested = args.mech.clone().unwrap_or_default();
@@ -807,14 +828,17 @@ fn request_seat(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatOffer, 
     } else if welcome.seats.is_empty() {
         // Scripted scenes don't carry a map seat list. Resolve the exact
         // actor from the authenticated launch with the server's own helper.
+        let unseated = |why: &str| Notice::from(why).because(Phase::Seat, Reason::SeatUnavailable);
         let built = mercs_session::net_game::assemble_scene(bytes, &settings, slot + 1)
-            .ok_or("The scene could not assign your seat.")?;
+            .ok_or_else(|| unseated("The scene could not assign your seat."))?;
         mercs_server::world_view::slot_mechs(&built.session, &built.report)
             .get(slot)
             .cloned()
-            .ok_or("The host returned an invalid slot.")?
+            .ok_or_else(|| unseated("The host returned an invalid slot."))?
     } else {
-        return Err("No such seat in this map.".into());
+        return Err(
+            Notice::from("No such seat in this map.").because(Phase::Seat, Reason::SeatUnavailable)
+        );
     };
     Ok(SeatOffer {
         client,
@@ -852,11 +876,17 @@ impl SeatOffer {
         while let Some(event) = self.client.poll() {
             match event {
                 NetEvent::Disconnected { reason, .. } => {
-                    return Some(lost_notice("Seat offer ended", &reason));
+                    return Some(
+                        lost_notice("Seat offer ended", &reason)
+                            .because(Phase::Review, Reason::Lost(Lost::of(&reason))),
+                    );
                 }
                 NetEvent::Reliable { bytes, .. } => {
                     if let Ok(ServerReliable::Refusal(r)) = ServerReliable::decode(&bytes) {
-                        return Some(refusal_notice(&r, true));
+                        return Some(
+                            refusal_notice(&r, true)
+                                .because(Phase::Review, Reason::Refused(r.reason)),
+                        );
                     }
                 }
                 _ => {}
@@ -896,7 +926,8 @@ fn enter_match(
     let map = if welcome.seats.is_empty() {
         None
     } else {
-        let (map, hash) = mercs_server::find_map_in(Path::new(path), &welcome.map, bytes)?;
+        let (map, hash) = mercs_server::find_map_in(Path::new(path), &welcome.map, bytes)
+            .map_err(|e| Notice::from(e).because(Phase::Content, Reason::MapDiffers))?;
         if hash != welcome.mwm_hash {
             return Err(Notice::new(
                 "Could not join the match",
@@ -905,7 +936,8 @@ fn enter_match(
                     "Check your local Missions files and active ADDONS profile against the host."
                         .to_owned(),
                 ],
-            ));
+            )
+            .because(Phase::Content, Reason::MapDiffers));
         }
         Some(map)
     };
@@ -937,7 +969,8 @@ fn enter_match(
         let unmatched = sheets.unmatched(&welcome.packages);
         if !unmatched.is_empty() {
             client.disconnect("this client does not hold the match's terrain packages");
-            return Err(packages_notice(&unmatched, &sheets.roots));
+            return Err(packages_notice(&unmatched, &sheets.roots)
+                .because(Phase::Content, Reason::PackagesDiffer));
         }
     }
     let mut predictor = Predictor::new(sandbox.session, slot, Smoothing::default());
@@ -999,7 +1032,10 @@ fn enter_match(
     };
     sheet_collision::pin(None);
     PENDING.with(|p| *p.borrow_mut() = None);
-    let mut built = built.ok_or("the match's presentation does not build")?;
+    let mut built = built.ok_or_else(|| {
+        Notice::from("the match's presentation does not build")
+            .because(Phase::Seat, Reason::SeatUnavailable)
+    })?;
     println!(
         "net: the match built in {:.2} s",
         started.elapsed().as_secs_f64()
@@ -1012,7 +1048,8 @@ fn enter_match(
                 "The server offered {offered}, but the local configuration is {}. Reconnect to review the seat.",
                 built.client.player_configuration
             )],
-        ));
+        )
+        .because(Phase::Seat, Reason::SeatUnavailable));
     }
     // Ready: the client holds the map, and the sheets it installed.
     client.send_reliable(
@@ -1077,10 +1114,10 @@ fn enter_match(
     *window = crate::campaign::reusable(app.window.take()).filter(|_| shell);
     drop(app);
     match lost {
-        Some(reason) => Err(lost_notice(
-            "The connection to the server was lost",
-            &reason,
-        )),
+        Some(reason) => Err(
+            lost_notice("The connection to the server was lost", &reason)
+                .because(Phase::Match, Reason::Lost(Lost::of(&reason))),
+        ),
         None => Ok(quit),
     }
 }
@@ -1249,8 +1286,10 @@ pub(crate) fn reach_listed_with(
                 "Could not reach the server",
                 ["The server's certificate is not the one the master lists for it.".to_owned()],
             )
+            .because(Phase::Certificate, Reason::CertificateNotListed)
         } else {
             Notice::new("Could not reach the server", [e.plain()])
+                .because(Phase::Connecting, Reason::NoReply)
         }
     })
 }
@@ -1286,6 +1325,46 @@ fn connect_first(
     Err(Unreached::Failed(failed))
 }
 
+/// **Ask the selected game's own address once whether it answers** (item
+/// 22's CHECK AGAIN, on the page's thread for it): the connection opened
+/// with the certificate on record for it and closed again at once. No
+/// hello is sent, so no seat is asked for or held; nothing but that one
+/// address is contacted; the book of servers is read and never written,
+/// so no certificate is recorded or forgotten. Limited to the page's
+/// [`crate::net_shell::RECHECK_LIMIT`].
+pub(crate) fn probe(
+    target: &crate::net_shell::Target,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> crate::net_diagnosis::Recheck {
+    use crate::net_diagnosis::Recheck;
+    use crate::net_shell::Target;
+    let parsed = |text: &str| mercs_net::book::parse_address(text).ok();
+    let (address, fingerprint) = match target {
+        Target::Found(at, fingerprint, _) => (Some(at[0]), Some(*fingerprint)),
+        Target::Pinned(text, fingerprint, _) => (parsed(text), *fingerprint),
+        Target::Address(text) => (parsed(text), Book::open().servers.fingerprint(text)),
+    };
+    let Some(address) = address else {
+        return Recheck::BadAddress;
+    };
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return Recheck::NoReply;
+    }
+    let options = TransportOptions {
+        idle_timeout: crate::net_shell::RECHECK_LIMIT,
+        ..TransportOptions::default()
+    };
+    match NetClient::connect(address, fingerprint, options) {
+        Ok(client) => {
+            let took = client.connect_time();
+            client.disconnect("reachability check");
+            Recheck::Answered(took)
+        }
+        Err(e) if mercs_net::transport::certificate_refused(&e) => Recheck::CertificateDiffers,
+        Err(_) => Recheck::NoReply,
+    }
+}
+
 /// **No address answered**, as the player is told it: each address tried
 /// and what came of it, in order.
 fn unreachable_notice(failed: &[String]) -> Notice {
@@ -1298,6 +1377,7 @@ fn unreachable_notice(failed: &[String]) -> Notice {
                 .to_owned(),
         ],
     )
+    .because(Phase::Connecting, Reason::NoReply)
 }
 
 /// **A refusal as the player is told it**: what the server refused, its
@@ -1326,6 +1406,7 @@ pub(crate) fn refusal_notice(refusal: &Refusal, shell: bool) -> Notice {
         "The server refused to seat you",
         [refusal.reason.explain().to_owned(), detail, hint.to_owned()],
     )
+    .because(Phase::Handshake, Reason::Refused(refusal.reason))
 }
 
 /// **The welcome's remade sheets this client does not hold as the server
@@ -1403,7 +1484,8 @@ fn welcome(client: &NetClient, shell: bool) -> Result<ServerWelcome, Notice> {
             return Err(Notice::new(
                 "Could not join the match",
                 ["The server did not answer the join within 10 s.".to_owned()],
-            ));
+            )
+            .because(Phase::Handshake, Reason::NoWelcome));
         }
         match client.wait(left) {
             Some(NetEvent::Reliable { bytes, .. }) if !bytes.is_empty() => {
@@ -1414,7 +1496,8 @@ fn welcome(client: &NetClient, shell: bool) -> Result<ServerWelcome, Notice> {
                 }
             }
             Some(NetEvent::Disconnected { reason, .. }) => {
-                return Err(lost_notice("Could not join the match", &reason));
+                return Err(lost_notice("Could not join the match", &reason)
+                    .because(Phase::Handshake, Reason::Lost(Lost::of(&reason))));
             }
             _ => {}
         }

@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 use mercs_net::discovery::{BrowserOptions, LanBrowser, LanServer};
 
 use crate::net_browser::{Filters, Internet, Listed, Saved, Sort};
+use crate::net_diagnosis::{Diagnosis, Recheck};
 use crate::net_notice::Notice;
 
 /// The lever that points discovery at given addresses (see the module).
@@ -72,6 +73,9 @@ struct Shown {
     reaching: Option<&'static str>,
     refusal: Option<String>,
     selected: Option<Pick>,
+    /// The troubleshooter's recheck: under way, and what it found.
+    rechecking: bool,
+    rechecked: Option<&'static str>,
 }
 
 /// Which list the page shows.
@@ -212,6 +216,53 @@ pub(crate) struct Page {
     /// The archive's hash, made when the page first opens: JOIN CO-OP's
     /// hello (ADR 0222 §11).
     pub prj_hash: Option<[u8; 32]>,
+    /// **The troubleshooter** (item 22), while a failed join's notice is
+    /// up: whether its panel is open, the one-address recheck and what it
+    /// found.
+    pub troubleshoot: Troubleshoot,
+    /// The last join was a co-op mission's, launched by its lobby: the
+    /// lobby owns the way back in, so the page offers no RETRY of its own.
+    last_join_coop: bool,
+    /// What asks the selected address once more. The real one opens a
+    /// connection and closes it ([`crate::net_play::probe`]); a unit test
+    /// answers for it.
+    probe: Option<Probe>,
+}
+
+/// What asks an address whether it answers: the join's target, and the
+/// flag that says the answer is no longer wanted.
+pub(crate) type Probe = fn(&Target, &std::sync::atomic::AtomicBool) -> Recheck;
+
+/// **How long the recheck may take.** The connection attempt is given this
+/// long, and an answer later than this and a second's grace is not waited
+/// for.
+pub(crate) const RECHECK_LIMIT: Duration = Duration::from_secs(4);
+
+/// The troubleshooter's state (item 22).
+#[derive(Default)]
+pub(crate) struct Troubleshoot {
+    /// The panel is open under the notice.
+    pub open: bool,
+    rechecking: Option<Rechecking>,
+    /// What the last recheck found, for the game still selected.
+    pub result: Option<Recheck>,
+    /// The summary has been copied since the panel opened.
+    pub copied: bool,
+}
+
+/// A recheck under way on a thread of its own.
+struct Rechecking {
+    /// The join's target it was started for, as [`target_key`] names it.
+    key: String,
+    started: Instant,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    done: std::sync::mpsc::Receiver<Recheck>,
+}
+
+/// A target as the recheck remembers it, so an answer for a game no longer
+/// selected is recognised and dropped.
+fn target_key(target: &Target) -> String {
+    format!("{target:?}")
 }
 
 /// A join to a listed server connecting on a thread of its own (directly,
@@ -522,6 +573,8 @@ impl Page {
             reaching,
             refusal: self.refusal.as_ref().map(|n| n.title.clone()),
             selected: self.selected.clone(),
+            rechecking: self.troubleshoot.rechecking.is_some(),
+            rechecked: self.troubleshoot.result.map(Recheck::code),
         }
     }
 
@@ -549,6 +602,7 @@ impl Page {
 
     fn tick_open(&mut self, now: Instant) {
         self.reach_tick();
+        self.recheck_tick(now);
         if let Some(browser) = &mut self.browser {
             browser.tick(now);
             let mut servers = browser.servers();
@@ -613,17 +667,186 @@ impl Page {
 
     /// A game from the list picked: the address typed gives way to it.
     pub(crate) fn select(&mut self, pick: Pick) {
-        self.refusal = None;
+        self.dismiss_refusal();
         self.selected = Some(pick);
         self.address.clear();
     }
 
     /// The address typed changed: a game picked gives way to it.
     pub(crate) fn typed_address(&mut self) {
-        self.refusal = None;
+        self.dismiss_refusal();
         if !self.address.trim().is_empty() {
             self.selected = None;
         }
+    }
+
+    // ------------------------------------------------ the troubleshooter
+
+    /// The failed join's diagnosis, while its notice is up.
+    pub(crate) fn diagnosis(&self) -> Option<Diagnosis> {
+        self.refusal.as_ref().and_then(|notice| notice.diagnosis)
+    }
+
+    /// **BACK**: the notice put away, the selected game, the Mech and the
+    /// password kept. A recheck under way is cancelled.
+    pub(crate) fn dismiss_refusal(&mut self) {
+        self.refusal = None;
+        self.cancel_recheck();
+        self.troubleshoot = Troubleshoot::default();
+    }
+
+    /// TROUBLESHOOT: the panel under the notice, opened or closed. Closing
+    /// it cancels a recheck under way.
+    pub(crate) fn troubleshoot(&mut self, open: bool) {
+        if self.refusal.is_none() {
+            return;
+        }
+        if !open {
+            self.cancel_recheck();
+        }
+        self.troubleshoot.open = open;
+        self.troubleshoot.copied = false;
+    }
+
+    /// Whether RETRY can run the same join again from here: a game is
+    /// still selected and the failed join was this page's own.
+    pub(crate) fn retry_available(&self) -> bool {
+        self.refusal.is_some()
+            && !self.last_join_coop
+            && self.reaching.is_none()
+            && self.pending.is_none()
+            && self.offer.is_none()
+            && self.target().is_some()
+    }
+
+    /// **RETRY**: the same join again, to the game still selected, with
+    /// the Mech, the callsign and the password as they stand. It asks for
+    /// the seat afresh and shows it for review, as JOIN does: nothing of
+    /// the failed attempt is reused but the request.
+    pub(crate) fn retry(&mut self) -> bool {
+        if !self.retry_available() {
+            return false;
+        }
+        self.cancel_recheck();
+        self.troubleshoot = Troubleshoot::default();
+        self.review_seat = true;
+        self.join();
+        true
+    }
+
+    /// Whether CHECK AGAIN is offered: the diagnosis is one where asking
+    /// the address once more can add something, and a game is selected.
+    pub(crate) fn recheck_available(&self) -> bool {
+        self.diagnosis().is_some_and(|d| d.recheck_offered())
+            && self.troubleshoot.rechecking.is_none()
+            && self.target().is_some()
+    }
+
+    /// **CHECK AGAIN**: ask the selected game's own address, once, whether
+    /// it answers. On a thread of its own, limited to [`RECHECK_LIMIT`],
+    /// and only that address: nothing else is asked, nothing is changed,
+    /// no certificate is forgotten and no seat is requested.
+    pub(crate) fn start_recheck(&mut self) -> bool {
+        if !self.recheck_available() {
+            return false;
+        }
+        let Some(target) = self.target() else {
+            return false;
+        };
+        let probe = self.probe.unwrap_or(crate::net_play::probe);
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, done) = std::sync::mpsc::channel();
+        let key = target_key(&target);
+        let flag = cancel.clone();
+        let spawned = std::thread::Builder::new()
+            .name("net-shell recheck".into())
+            .spawn(move || {
+                let _ = tx.send(probe(&target, &flag));
+            });
+        if spawned.is_err() {
+            return false;
+        }
+        println!("net-shell: checking the selected address again");
+        self.troubleshoot.result = None;
+        self.troubleshoot.rechecking = Some(Rechecking {
+            key,
+            started: Instant::now(),
+            cancel,
+            done,
+        });
+        true
+    }
+
+    /// CANCEL: the recheck's answer is no longer wanted. Its thread ends
+    /// by its own limit; what it says then is dropped.
+    pub(crate) fn cancel_recheck(&mut self) {
+        if let Some(checking) = self.troubleshoot.rechecking.take() {
+            checking
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            println!("net-shell: the address check cancelled");
+        }
+    }
+
+    /// How long the recheck has been running, while it is.
+    pub(crate) fn rechecking(&self) -> Option<Duration> {
+        self.troubleshoot
+            .rechecking
+            .as_ref()
+            .map(|checking| checking.started.elapsed())
+    }
+
+    /// The recheck's end. An answer for a game no longer selected, or
+    /// after its limit, is dropped unread.
+    fn recheck_tick(&mut self, now: Instant) {
+        let Some(checking) = &self.troubleshoot.rechecking else {
+            return;
+        };
+        let selected = self.target().map(|target| target_key(&target));
+        let late = now.saturating_duration_since(checking.started)
+            > RECHECK_LIMIT + Duration::from_secs(1);
+        let answer = match checking.done.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(std::sync::mpsc::TryRecvError::Empty) if late => Some(Recheck::NoReply),
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Recheck::NoReply),
+        };
+        let checking = self.troubleshoot.rechecking.take().expect("rechecking");
+        checking
+            .cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if selected.as_deref() != Some(checking.key.as_str()) || self.refusal.is_none() {
+            println!("net-shell: an address check's late answer dropped");
+            return;
+        }
+        if let Some(answer) = answer {
+            println!("net-shell: the address check: {}", answer.code());
+            self.troubleshoot.result = Some(answer);
+        }
+    }
+
+    /// **The redacted summary** of the failed join, for the player to copy
+    /// if they choose ([`Diagnosis::summary`]): the build, the step, the
+    /// time, the reason and the advice, with the recheck's result when one
+    /// was made. No address, name, password or key.
+    pub(crate) fn summary(&self) -> Option<String> {
+        let diagnosis = self.diagnosis()?;
+        let build = mercs_net::BUILD.rsplit(' ').next().unwrap_or("unknown");
+        let mut text = diagnosis.summary(build, true);
+        if let Some(result) = self.troubleshoot.result {
+            text.push_str(&format!("Checked again: {}\n", result.code()));
+        }
+        Some(text)
+    }
+
+    /// COPY SUMMARY: the summary onto the clipboard, on the player's press
+    /// and at no other time. Whether it was copied.
+    pub(crate) fn copy_summary(&mut self) -> bool {
+        let Some(text) = self.summary() else {
+            return false;
+        };
+        self.troubleshoot.copied = crate::clipboard::set_text(&text);
+        self.troubleshoot.copied
     }
 
     /// Where JOIN goes now, if anywhere.
@@ -705,7 +928,8 @@ impl Page {
     /// arguments, as JOIN's, and comes back to this page and its lobby.
     pub(crate) fn join_with(&mut self, arguments: Vec<String>, said: String) {
         println!("net-shell: co-op join {}", said_arguments(&arguments));
-        self.refusal = None;
+        self.dismiss_refusal();
+        self.last_join_coop = true;
         self.pending = Some((arguments, said));
         self.announced = true;
     }
@@ -762,7 +986,8 @@ impl Page {
         println!("net-shell: join {}", said_arguments(&arguments));
         crate::net_browser::remember(&mut self.recent, target.saved());
         self.save();
-        self.refusal = None;
+        self.dismiss_refusal();
+        self.last_join_coop = false;
         self.announced = false;
         // A listed server (ADR 0160): its id, so a join it does not
         // answer goes through its host's router.

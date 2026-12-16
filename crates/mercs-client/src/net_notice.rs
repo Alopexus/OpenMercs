@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::net_diagnosis::{Diagnosis, Phase, Reason};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -21,11 +22,15 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-/// What the window says: a heading and its paragraphs.
+/// What the window says: a heading and its paragraphs, and beside the
+/// words what failed as a program reads it ([`Diagnosis`], item 22).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Notice {
     pub title: String,
     pub lines: Vec<String>,
+    /// The step that failed and why, set where the failure was detected.
+    /// `None` for a notice that is not a failed join.
+    pub diagnosis: Option<Diagnosis>,
 }
 
 impl Notice {
@@ -33,13 +38,51 @@ impl Notice {
         Self {
             title: title.to_owned(),
             lines: lines.into_iter().filter(|l| !l.trim().is_empty()).collect(),
+            diagnosis: None,
         }
     }
 
+    /// The same notice, diagnosed.
+    #[must_use]
+    pub(crate) fn because(mut self, phase: Phase, reason: Reason) -> Self {
+        self.diagnosis = Some(Diagnosis::new(phase, reason));
+        self
+    }
+
+    /// The same notice, with how long the attempt had run. A notice with
+    /// no diagnosis is given the unknown one of `phase` first.
+    #[must_use]
+    pub(crate) fn timed(mut self, phase: Phase, elapsed: Duration) -> Self {
+        let diagnosis = self
+            .diagnosis
+            .unwrap_or_else(|| Diagnosis::new(phase, Reason::Unknown));
+        self.diagnosis = Some(diagnosis.after(elapsed));
+        self
+    }
+
+    /// What failed, as the page and this window both say it under the
+    /// paragraphs: the step, and the diagnosis's code.
+    pub(crate) fn step_line(&self) -> Option<String> {
+        self.diagnosis.map(|d| {
+            format!(
+                "Failed while: {} [{}]",
+                d.phase.said().to_lowercase(),
+                d.code()
+            )
+        })
+    }
+
     /// The console's line for the same notice: the heading, a colon, the
-    /// paragraphs.
+    /// paragraphs, and the diagnosis's code and first advice.
     pub(crate) fn console(&self) -> String {
-        format!("{}: {}", self.title, self.lines.join(" "))
+        let mut line = format!("{}: {}", self.title, self.lines.join(" "));
+        if let Some(diagnosis) = &self.diagnosis {
+            line.push_str(&format!(" [{}]", diagnosis.code()));
+            if let Some(first) = diagnosis.advice(false).first() {
+                line.push_str(&format!(" Next: {first}"));
+            }
+        }
+        line
     }
 }
 
@@ -66,6 +109,9 @@ const BACKGROUND: [u8; 3] = [0x14, 0x16, 0x18];
 const TITLE_COLOUR: [u8; 3] = [0xf0, 0xb0, 0x40];
 const TEXT_COLOUR: [u8; 3] = [0xe0, 0xe0, 0xd8];
 const HINT_COLOUR: [u8; 3] = [0x90, 0x90, 0x88];
+const DIAGNOSIS_PX: f32 = 17.0;
+/// The window's height with a diagnosis under the paragraphs.
+const DIAGNOSED_HEIGHT: f64 = 480.0;
 const HINT: &str = "Enter or Esc closes this window.";
 /// How long a self-test leaves the window up after its shot.
 const SHOT_HOLD: Duration = Duration::from_millis(1_500);
@@ -106,7 +152,14 @@ impl ApplicationHandler for NoticeApp {
         }
         let attributes = Window::default_attributes()
             .with_title(format!("OpenMercs: {}", self.notice.title))
-            .with_inner_size(winit::dpi::LogicalSize::new(WIDTH, HEIGHT))
+            .with_inner_size(winit::dpi::LogicalSize::new(
+                WIDTH,
+                if self.notice.diagnosis.is_some() {
+                    DIAGNOSED_HEIGHT
+                } else {
+                    HEIGHT
+                },
+            ))
             .with_resizable(false);
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
@@ -221,6 +274,19 @@ pub(crate) fn render(notice: &Notice, width: u32, height: u32, scale: f32) -> Ve
         for line in wrap(&font, TEXT_PX * scale, paragraph, room) {
             y += TEXT_PX * scale * 1.2;
             frame.text(&font, TEXT_PX * scale, margin, y, &line, TEXT_COLOUR);
+        }
+    }
+    // The diagnosis, as the MULTIPLAYER page gives it: the step that
+    // failed, then what to try. Smaller, so a refusal's own words lead.
+    if let Some(diagnosis) = &notice.diagnosis {
+        let px = DIAGNOSIS_PX * scale;
+        y += px * 0.8;
+        let step = notice.step_line().unwrap_or_default();
+        for paragraph in std::iter::once(step.as_str()).chain(diagnosis.advice(false)) {
+            for line in wrap(&font, px, paragraph, room) {
+                y += px * 1.25;
+                frame.text(&font, px, margin, y, &line, HINT_COLOUR);
+            }
         }
     }
     let foot = height as f32 - margin * 0.75;

@@ -67,6 +67,7 @@ mod image_enhancement;
 mod keyboard_mouse;
 #[cfg(test)]
 mod leg_align_tests;
+mod net_diagnosis;
 use mercs_session::flight_record;
 mod flight_loading;
 mod flight_switch;
