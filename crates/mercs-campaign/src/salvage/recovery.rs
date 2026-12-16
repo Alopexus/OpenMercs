@@ -446,6 +446,58 @@ fn rebuild(config: &mut mercs_formats::mek::MekConfig) {
     config.weapon_count = config.weapons.len() as u32;
     config.ammunition_count = config.ammunition.len() as u32;
 }
+/// Whether a critical can be taken off a wreck at all: the engine, the
+/// gyro, the cockpit and the actuators stay with the hull
+/// (`Selected critical cannot be moved.`).
+#[must_use]
+pub fn movable(code: i32) -> bool {
+    let family = code / 10 * 10;
+    !((7000..=7900).contains(&family) || matches!(family, 9000 | 9500))
+}
+
+/// **What accepting a recovery now would keep and what it would leave on
+/// the field** (tester feedback item 20), counted over the whole session
+/// whatever a screen's filter shows.
+///
+/// A wreck that can be stored whole and its parts are one thing left, not
+/// two: its parts go with it either way, so it is listed once, as a wreck,
+/// with the parts still on it. Parts are counted on their own only for a
+/// wreck that can only be stripped.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LeftBehind {
+    /// Parts taken into the company's stores this visit.
+    pub parts_taken: usize,
+    /// Wrecks stored as Mechs this visit, by name.
+    pub mechs_stored: Vec<String>,
+    /// Wrecks that could be stored whole and are still on the pile: the
+    /// name and the takeable parts still on it.
+    pub wrecks: Vec<(String, usize)>,
+    /// Takeable parts on wrecks that can only be stripped: the wreck's name
+    /// and the count.
+    pub parts: Vec<(String, usize)>,
+    /// The company's own Mechs put on the pile this visit.
+    pub company_mechs: Vec<String>,
+    /// Items from the company's stores marked to leave.
+    pub discarded: usize,
+}
+
+impl LeftBehind {
+    /// Something would be abandoned.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        !(self.wrecks.is_empty()
+            && self.parts.is_empty()
+            && self.company_mechs.is_empty()
+            && self.discarded == 0)
+    }
+
+    /// Nothing at all was taken from the recovery.
+    #[must_use]
+    pub fn everything(&self) -> bool {
+        self.parts_taken == 0 && self.mechs_stored.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SalvageSession {
     pub original: Career,
@@ -486,7 +538,7 @@ impl SalvageSession {
         if self.taken[part.category.index()] >= TAKE_LIMIT {
             return Err("Cannot store any more criticals in this category.");
         }
-        if (7000..=7900).contains(&(code / 10 * 10)) || matches!(code / 10 * 10, 9000 | 9500) {
+        if !movable(code) {
             return Err("Selected critical cannot be moved.");
         }
         let candidate = &mut self.candidates[candidate];
@@ -576,6 +628,55 @@ impl SalvageSession {
         self.working.hangar.push(mech);
         Ok(())
     }
+    /// What accepting now would keep and leave. See [`LeftBehind`].
+    #[must_use]
+    pub fn left_behind(&self) -> LeftBehind {
+        let owned = |mech: &Mech| {
+            mech.identity.is_some()
+                && self
+                    .original
+                    .hangar
+                    .iter()
+                    .any(|m| m.identity == mech.identity)
+        };
+        let mut left = LeftBehind {
+            parts_taken: self.taken.iter().sum(),
+            mechs_stored: self
+                .working
+                .hangar
+                .iter()
+                .filter(|m| !owned(m))
+                .map(|m| m.config.display_name.clone())
+                .collect(),
+            discarded: self.discard.len(),
+            ..LeftBehind::default()
+        };
+        for candidate in &self.candidates {
+            let name = candidate.mech.config.display_name.clone();
+            let takeable = candidate.parts.iter().filter(|p| movable(p.code)).count();
+            if owned(&candidate.mech) {
+                left.company_mechs.push(name);
+            } else if candidate.storable {
+                left.wrecks.push((name, takeable));
+            } else if takeable > 0 {
+                left.parts.push((name, takeable));
+            }
+        }
+        left
+    }
+
+    /// The career as accepting would make it, without consuming the draft:
+    /// the caller saves it first and only then replaces the live career, so
+    /// a save that fails leaves this session and the pending recovery
+    /// exactly as they were. Refused where the career has changed under the
+    /// session, as [`Self::commit`] refuses it.
+    pub fn staged(&self, career: &Career) -> Result<Career, &'static str> {
+        if *career != self.original {
+            return Err("The career changed; reopen salvage to review it again.");
+        }
+        Ok(self.working.clone())
+    }
+
     pub fn commit(self, career: &mut Career) -> Result<(), &'static str> {
         if *career != self.original {
             return Err("The career changed; reopen salvage to review it again.");
@@ -765,5 +866,95 @@ mod tests {
         let before = session.clone();
         assert!(session.take(18, 2101).is_err());
         assert_eq!(session, before);
+    }
+
+    /// A wreck with its centre torso gone: it can only be stripped.
+    fn hulk() -> Recovery {
+        let mut record = record();
+        record.label = "Hulk".into();
+        record.sections[2] = [0, 0, 0];
+        record
+    }
+
+    /// What accepting would leave, over the whole session: nothing taken,
+    /// some taken, everything taken, a wreck stored whole, a gift, a company
+    /// Mech on the pile and stores marked to leave.
+    #[test]
+    fn what_is_left_behind_is_counted_over_the_whole_session() {
+        let source = source();
+        let mut career = Career::new(crate::career::Mode::MercenaryCommander, "s", "u", "p", 0);
+        for name in ["Own one", "Own two"] {
+            let mut own = progression::mech_from_mek("hch00std", source.0.clone(), 3050);
+            own.identity = Some(career.allocate_identity());
+            own.config.display_name = name.into();
+            career.hangar.push(own);
+        }
+        let mut gift = record();
+        gift.gift = true;
+        gift.label = "Gift".into();
+        let records = [record(), hulk(), gift];
+        let mut session = SalvageSession::new(&career, &records, &source);
+        // Nothing taken: both storable wrecks with their four parts, and
+        // the hulk's parts on their own.
+        let left = session.left_behind();
+        assert!(left.any() && left.everything());
+        assert_eq!(
+            left.wrecks,
+            [("Test wreck".to_owned(), 4), ("Gift".to_owned(), 4)]
+        );
+        assert_eq!(left.parts, [("Hulk".to_owned(), 4)]);
+        assert!(left.company_mechs.is_empty() && left.discarded == 0);
+        // Some taken: a partial take is not "everything left".
+        session.take(1, 2101).unwrap();
+        let left = session.left_behind();
+        assert!(left.any() && !left.everything());
+        assert_eq!(
+            (left.parts_taken, &left.parts[..]),
+            (1, &[("Hulk".to_owned(), 3)][..])
+        );
+        // The hulk stripped bare is no longer something left.
+        for code in [12101, 8001, 8501] {
+            session.take(1, code).unwrap();
+        }
+        assert!(session.left_behind().parts.is_empty());
+        // A wreck stored whole takes its parts with it: neither is left.
+        session.store(0).unwrap();
+        let left = session.left_behind();
+        assert_eq!(left.mechs_stored, ["Test wreck"]);
+        assert_eq!(left.wrecks, [("Gift".to_owned(), 4)]);
+        // A wreck stripped of every part is still a wreck that could be
+        // stored.
+        for code in [2101, 12101, 8001, 8501] {
+            session.take(1, code).unwrap();
+        }
+        assert_eq!(session.left_behind().wrecks, [("Gift".to_owned(), 0)]);
+        session.store(1).unwrap();
+        let left = session.left_behind();
+        assert!(!left.any(), "{left:?}");
+        assert_eq!(left.parts_taken, 8);
+        // Company property: a Mech put on the pile and an item discarded.
+        session.leave_mech(0).unwrap();
+        session.leave_item(0).unwrap();
+        let left = session.left_behind();
+        assert!(left.any());
+        assert_eq!(left.company_mechs, ["Own one"]);
+        assert_eq!(left.discarded, 1);
+        assert!(left.wrecks.is_empty() && left.parts.is_empty());
+        assert_eq!(
+            left.mechs_stored,
+            ["Test wreck", "Gift"],
+            "the company's own are not counted as stored"
+        );
+        // Staging does not consume the draft, twice gives the same career,
+        // and a career changed under the session is refused.
+        let staged = session.staged(&career).unwrap();
+        assert_eq!(session.staged(&career).unwrap(), staged);
+        assert_eq!(staged, session.working);
+        let mut changed = career.clone();
+        changed.balance += 1;
+        assert!(session.staged(&changed).is_err());
+        // The fixed criticals are never counted as recoverable.
+        assert!(!movable(7001) && !movable(7905) && !movable(9001) && !movable(9503));
+        assert!(movable(2101) && movable(8001) && movable(12101));
     }
 }

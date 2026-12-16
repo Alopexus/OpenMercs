@@ -73,6 +73,11 @@ pub(super) enum Act {
     SalvageReset,
     /// Salvage: ACCEPT SALVAGE (`accept_salvage`).
     SalvageAccept,
+    /// Salvage: REVIEW SALVAGE on the confirmation (`review_salvage`).
+    SalvageReview,
+    /// Salvage: LEAVE REMAINING SALVAGE on the confirmation
+    /// (`confirm_leaving_salvage`).
+    SalvageLeaveRemaining,
     /// Options: BACK, from any of its tabs (the desktop's BACK: the
     /// controls page closed, the tabs reset, `back`).
     OptionsBack,
@@ -2177,6 +2182,11 @@ pub(super) fn salvage(
     balance: Option<i32>,
     notice: &Option<String>,
 ) -> Option<Act> {
+    // **Leaving salvage is asked once** (item 20): the shell holds the
+    // question, so the page behind it keeps its draft, filter and scroll.
+    if let Some(confirm) = &view.confirm {
+        return leave_salvage(context, confirm, notice);
+    }
     // LEAVE MECH asks once first (board 2, decision 6; the desktop's acts
     // at once): its page while a Mech's leaving is asked.
     let asking = context.data(|d| d.get_temp::<usize>(egui::Id::new(SALVAGE_LEAVE)));
@@ -2199,6 +2209,43 @@ pub(super) fn salvage(
         return None;
     }
     act
+}
+
+/// Up to four of `lines` as one sentence, the rest counted.
+fn listed(lines: &[String]) -> String {
+    let mut shown: Vec<&str> = lines.iter().take(4).map(String::as_str).collect();
+    let more = lines.len().saturating_sub(shown.len());
+    let rest = format!("and {more} more");
+    if more > 0 {
+        shown.push(&rest);
+    }
+    format!("{}.", shown.join("; "))
+}
+
+/// **Leaving salvage, asked once** (item 20): REVIEW SALVAGE (safe, the
+/// pad's start) and LEAVE REMAINING SALVAGE (danger), with what the company
+/// keeps and what stays on the field in the shell's own words.
+fn leave_salvage(
+    context: &egui::Context,
+    confirm: &mercs_shell::shell::SalvageLeaveView,
+    notice: &Option<String>,
+) -> Option<Act> {
+    ask_once(
+        context,
+        if confirm.everything {
+            "Leave all salvage"
+        } else {
+            "Leave remaining salvage"
+        },
+        &[
+            &format!("Left on the field: {}", listed(&confirm.lost)),
+            &format!("The company keeps: {}", listed(&confirm.kept)),
+            "What is left cannot be recovered after this.",
+        ],
+        ("REVIEW SALVAGE", Act::SalvageReview),
+        ("LEAVE REMAINING SALVAGE", Act::SalvageLeaveRemaining),
+        notice,
+    )
 }
 
 /// **LEAVE MECH, asked once** (board 2's page that asks once): KEEP MECH
@@ -2821,6 +2868,7 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
         discarded: vec![(0, "SRM 2 Ammo".into())],
         hangar_count: 1,
         capacity: 7,
+        confirm: None,
     }
 }
 
@@ -5197,6 +5245,60 @@ mod tests {
     }
 
     /// **Depart Starport**: DEPART (the pad's start) and BACK TO
+    /// **Leaving salvage asks once on touch too** (item 20): the shell's
+    /// question replaces the page, REVIEW SALVAGE is the pad's start and
+    /// the safe answer, LEAVE REMAINING SALVAGE the danger, and each tap
+    /// answers its own act. A long list is cut to four and counted.
+    #[test]
+    fn leaving_salvage_asks_once() {
+        let mut view = salvage_fixture();
+        view.confirm = Some(mercs_shell::shell::SalvageLeaveView {
+            everything: false,
+            kept: vec!["2 parts taken into stores".into(), "Atlas, stored as a Mech".into()],
+            lost: (1..=6)
+                .map(|n| format!("{n} recoverable parts on Hulk {n}"))
+                .collect(),
+        });
+        let pressables = check(
+            "leave salvage",
+            &mut |context| salvage(context, &view, None, &None),
+            egui::Id::new("touch-ask-safe"),
+            &[],
+        );
+        assert_eq!(pressables.len(), 2, "the two answers and nothing behind them");
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut answers = Vec::new();
+        for (_, rect) in &pressables {
+            let mut host = kit::test_host(720.0, density);
+            let mut act = None;
+            for events in tap(rect.center()) {
+                let (answer, _, _) = pass(&mut host, phone, events, &mut |context| {
+                    salvage(context, &view, None, &None)
+                });
+                act = act.or(answer);
+            }
+            answers.push(act);
+        }
+        assert!(answers.contains(&Some(Act::SalvageReview)), "{answers:?}");
+        assert!(answers.contains(&Some(Act::SalvageLeaveRemaining)), "{answers:?}");
+        let lost = view.confirm.as_ref().unwrap().lost.clone();
+        assert_eq!(
+            listed(&lost),
+            "1 recoverable parts on Hulk 1; 2 recoverable parts on Hulk 2; 3 recoverable parts on Hulk 3; 4 recoverable parts on Hulk 4; and 2 more."
+        );
+        assert_eq!(listed(&lost[..1]), "1 recoverable parts on Hulk 1.");
+        // With no question the page is the salvage page again.
+        view.confirm = None;
+        let mut host = kit::test_host(720.0, density);
+        pass(&mut host, phone, Vec::new(), &mut |context| {
+            salvage(context, &view, None, &None)
+        });
+        let (_, behind, _) = pass(&mut host, phone, Vec::new(), &mut |context| {
+            salvage(context, &view, None, &None)
+        });
+        assert!(behind.len() > 2);
+    }
+
     /// PREPARATION; DEPART greyed, and no stop, when the shell refuses.
     #[test]
     fn departure_is_the_boards() {

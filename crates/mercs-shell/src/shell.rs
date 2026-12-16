@@ -61,6 +61,9 @@ mod mechlab_equipment;
 #[cfg(test)]
 mod proofread_tests;
 mod recovery;
+#[cfg(test)]
+mod recovery_tests;
+pub use recovery::SalvageLeaveView;
 mod repair;
 mod roster;
 mod stock;
@@ -671,6 +674,11 @@ impl Shell {
         }
         if self.lab_blocks_navigation() {
             return Effect::None;
+        }
+        // The salvage confirmation is answered by BACK: to the review, with
+        // the draft as it was (Escape, a pad's B, Android's Back).
+        if self.screen == Screen::Salvage && self.salvage_confirming() {
+            return self.review_salvage();
         }
         // Instant Action's setup page goes back to the title, its record kept.
         if self.instant_action_open() {
@@ -1786,9 +1794,14 @@ impl Shell {
     /// Whether a save may be taken now: a career, and no result pending.
     #[must_use]
     pub fn can_save(&self) -> bool {
+        self.recovery.session.is_none() && self.can_save_but_for_salvage()
+    }
+
+    /// [`Self::can_save`] without its salvage condition, for the recovery's
+    /// own settlement, which saves with its session still open.
+    fn can_save_but_for_salvage(&self) -> bool {
         self.career.is_some()
             && self.cinematic.is_none()
-            && self.recovery.session.is_none()
             && !self.repair_selection.iter().any(|s| *s)
             && !self.contract.as_ref().is_some_and(|c| c.mission_pending)
             && !self

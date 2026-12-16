@@ -194,7 +194,7 @@ fn fly(
     shell.continue_from_debrief(source);
     finish_cinematics(shell);
     while shell.screen == Screen::Salvage {
-        shell.accept_salvage();
+        shell.accept_salvage_leaving_the_rest();
         ledger.salvage += 1;
         shell.continue_from_debrief(source);
         finish_cinematics(shell);
@@ -1366,7 +1366,11 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
             {
                 account.salvage_stored += 1;
             }
-            assert!(matches!(shell.accept_salvage(), Effect::Saved(_)), "{:?}", shell.notice);
+            assert!(
+                matches!(shell.accept_salvage_leaving_the_rest(), Effect::Saved(_)),
+                "{:?}",
+                shell.notice
+            );
             account.salvage_parts += u32::try_from(
                 shell.career.as_ref().unwrap().inventory.len().saturating_sub(owned),
             )

@@ -105,7 +105,7 @@ fn pending_salvage_and_crest_survive_shell_install_save_and_accept_once() {
     assert_eq!(shell.view(&archive), first, "no reroll on reopen");
     let before = shell.career.as_ref().unwrap().balance;
     shell.store_salvage();
-    shell.accept_salvage();
+    shell.accept_salvage_leaving_the_rest();
     assert_eq!(shell.career.as_ref().unwrap().balance, before);
     let accepted = store.load(mercs_shell::saves::AUTOSAVE).unwrap();
     assert!(accepted.career.pending_salvage.is_empty());
@@ -307,7 +307,10 @@ fn pending_salvage_survives_a_quit_and_relaunch_from_the_autosave() {
 
     // And it still settles once, for nothing.
     let balance = shell.career.as_ref().unwrap().balance;
-    assert!(matches!(shell.accept_salvage(), Effect::Saved(_)));
+    assert!(matches!(
+        shell.accept_salvage_leaving_the_rest(),
+        Effect::Saved(_)
+    ));
     assert!(shell.career.as_ref().unwrap().pending_salvage.is_empty());
     assert_eq!(shell.career.as_ref().unwrap().balance, balance);
     println!(

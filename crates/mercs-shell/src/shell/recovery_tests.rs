@@ -1,0 +1,393 @@
+//! Item 20: leaving salvage is confirmed, the confirmation can be backed
+//! out of with the draft untouched, and the recovery is saved before it
+//! replaces the live career.
+use super::deployment_tests::fixture;
+use super::*;
+use mercs_campaign::calendar::{Calendar, Date};
+use mercs_campaign::career::{Item, ItemClass};
+use mercs_campaign::salvage::{Recovery, SalvageCategory};
+use mercs_formats::mek::{MekAmmunition, MekPiece, MekWeapon};
+
+/// Every wreck is the same Mech: a laser in two cells, its ammunition, a
+/// heat sink and a jump jet, all in one arm.
+struct Wrecks;
+impl ResourceSource for Wrecks {
+    fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
+        None
+    }
+    fn mek(&self, _: &str) -> Option<MekConfig> {
+        let mut pieces = vec![
+            MekPiece {
+                armor: 10,
+                rear_armor: 0,
+                internal: 5,
+                critical_slots: [0; 12],
+                critical_slot_count: 12,
+                location_metadata: 3
+            };
+            8
+        ];
+        pieces[4].critical_slots[..5].copy_from_slice(&[2101, 2101, 12101, 8001, 8501]);
+        Some(MekConfig {
+            tonnage: 50,
+            movement: 5,
+            jump: 1,
+            base_cooling: 11,
+            weapon_count: 1,
+            ammunition_count: 1,
+            pieces,
+            weapons: vec![MekWeapon {
+                equipment_code: 2101,
+                weapon_class: 21,
+                instance: 1,
+                mount_metadata: 0,
+            }],
+            ammunition: vec![MekAmmunition {
+                ammunition_code: 12101,
+                weapon_code: 2101,
+            }],
+            display_name: "Wreck".into(),
+            trailer_unknown: [0; 5],
+            trailing_bytes: 0,
+        })
+    }
+    fn person(&self, _: &str) -> Option<progression::AuthoredPerson> {
+        None
+    }
+}
+
+fn wreck(label: &str) -> Recovery {
+    Recovery {
+        chassis: "tbr00".into(),
+        label: label.into(),
+        sections: [[10, 0, 5]; 8],
+        rolls: [99; 96],
+        gift: false,
+    }
+}
+
+/// A wreck with its centre torso gone: parts only.
+fn hulk(label: &str) -> Recovery {
+    let mut record = wreck(label);
+    record.sections[2] = [0, 0, 0];
+    record
+}
+
+/// A company back from a mission with `pile` to recover, on a known day.
+fn returned(pile: Vec<Recovery>) -> Shell {
+    let mut shell = fixture();
+    let career = shell.career.as_mut().unwrap();
+    career.pending_salvage = pile;
+    career.calendar = Some(Calendar::known(Date::new(3044, 8, 15).unwrap()));
+    shell.screen = Screen::Bridge;
+    shell
+}
+
+fn open(shell: &mut Shell) -> SalvageView {
+    assert_eq!(
+        shell.open_salvage(&Wrecks),
+        Effect::None,
+        "{:?}",
+        shell.notice
+    );
+    view(shell)
+}
+
+fn view(shell: &Shell) -> SalvageView {
+    match shell.view(&Wrecks) {
+        View::Salvage(view) => view,
+        other => panic!("not salvage: {other:?}"),
+    }
+}
+
+const PARTS: [i32; 4] = [2101, 12101, 8001, 8501];
+
+#[test]
+fn accepting_with_nothing_picked_asks_first_and_review_changes_nothing() {
+    let mut shell = returned(vec![wreck("Atlas"), hulk("Hulk")]);
+    open(&mut shell);
+    shell.salvage_filter(Some(SalvageCategory::Energy));
+    shell.select_salvage(1);
+    shell.select_salvage_part(1, 2101);
+    let before = (shell.career.clone(), view(&shell));
+    assert!(before.1.confirm.is_none());
+    assert!(!shell.store.path_of(AUTOSAVE).exists());
+
+    // ACCEPT asks. Nothing is committed and nothing is saved.
+    assert_eq!(shell.accept_salvage(), Effect::None);
+    assert!(shell.salvage_confirming());
+    assert_eq!(shell.screen, Screen::Salvage);
+    let asking = view(&shell);
+    let confirm = asking.confirm.clone().expect("the confirmation");
+    assert!(confirm.everything);
+    assert_eq!(confirm.kept, ["Nothing from this recovery"]);
+    assert_eq!(
+        confirm.lost,
+        [
+            "Atlas, a wreck that could be stored, with 4 parts on it",
+            "4 recoverable parts on Hulk"
+        ],
+        "counted over every category, whatever the filter shows"
+    );
+    assert_eq!(shell.career, before.0);
+    assert!(shell.has_salvage());
+    assert!(!shell.store.path_of(AUTOSAVE).exists());
+    // The press that opened it, repeated, is not an answer.
+    assert_eq!(shell.accept_salvage(), Effect::None);
+    assert!(shell.salvage_confirming() && shell.has_salvage());
+
+    // REVIEW, Escape and a pad's Back all return to the same draft: the
+    // filter, the wreck and the part selected are where they were.
+    for back in 0..3 {
+        match back {
+            0 => shell.review_salvage(),
+            1 => shell.back(),
+            _ => shell.cancel_salvage(),
+        };
+        assert!(!shell.salvage_confirming(), "{back}");
+        assert_eq!(shell.screen, Screen::Salvage, "{back}");
+        assert_eq!(view(&shell), before.1, "{back}");
+        assert_eq!(shell.accept_salvage(), Effect::None);
+    }
+    shell.review_salvage();
+    // BACK with no question up is still the separate discard of the draft.
+    assert_eq!(shell.cancel_salvage(), Effect::None);
+    assert_eq!(shell.screen, Screen::Bridge);
+    assert!(shell.has_salvage(), "the recovery is still pending");
+    assert_eq!(shell.career, before.0);
+    // An answer with no question is refused.
+    shell.confirm_leaving_salvage();
+    assert!(shell.take_notice().is_some());
+    assert!(shell.has_salvage());
+}
+
+#[test]
+fn a_partial_take_lists_what_is_kept_and_lost_and_settles_once() {
+    let mut shell = returned(vec![wreck("Atlas"), hulk("Hulk")]);
+    let funds = shell.career.as_ref().unwrap().balance;
+    let hangar = shell.career.as_ref().unwrap().hangar.len();
+    let stores = shell.career.as_ref().unwrap().inventory.len();
+    open(&mut shell);
+    assert_eq!(shell.take_salvage(1, 2101), Effect::None);
+    assert_eq!(shell.take_salvage(1, 8001), Effect::None);
+    shell.select_salvage(0);
+    assert_eq!(shell.store_salvage(), Effect::None, "{:?}", shell.notice);
+    shell.accept_salvage();
+    let confirm = view(&shell).confirm.expect("the confirmation");
+    assert!(!confirm.everything);
+    assert_eq!(
+        confirm.kept,
+        ["2 parts taken into stores", "Atlas, stored as a Mech"]
+    );
+    assert_eq!(confirm.lost, ["2 recoverable parts on Hulk"]);
+    // Changing the draft withdraws the question: what it listed is stale.
+    assert_eq!(shell.take_salvage(0, 12101), Effect::None);
+    assert!(!shell.salvage_confirming());
+    shell.accept_salvage();
+    assert_eq!(
+        view(&shell).confirm.unwrap().lost,
+        ["1 recoverable part on Hulk"]
+    );
+
+    // The answer settles it, saved; a second answer finds nothing to settle.
+    let saved = shell.confirm_leaving_salvage();
+    assert!(matches!(saved, Effect::Saved(_)), "{:?}", shell.notice);
+    assert_eq!(shell.screen, Screen::Bridge);
+    assert!(!shell.has_salvage() && !shell.salvage_confirming());
+    let settled = shell.career.clone().unwrap();
+    assert_eq!(settled.hangar.len(), hangar + 1);
+    assert_eq!(settled.inventory.len(), stores + 3);
+    assert_eq!(settled.balance, funds, "salvage is not a settlement");
+    assert_eq!(settled.calendar.unwrap().stamp().label(), "15 August 3044");
+    shell.confirm_leaving_salvage();
+    shell.accept_salvage();
+    assert_eq!(
+        shell.career.as_ref(),
+        Some(&settled),
+        "twice changes nothing"
+    );
+    assert_eq!(shell.open_salvage(&Wrecks), Effect::None);
+    assert_eq!(
+        shell.take_notice().as_deref(),
+        Some("There is no pending salvage.")
+    );
+
+    // Reloaded: the inventory, the hangar and the pending state are the
+    // settled ones.
+    let file = shell.store.load(AUTOSAVE).unwrap();
+    assert_eq!(file.career, settled);
+    assert!(file.career.pending_salvage.is_empty());
+}
+
+#[test]
+fn taking_everything_needs_no_confirmation() {
+    // Duplicate parts across two wrecks, a gift, and one wreck stored whole.
+    let mut gift = wreck("Kodiak");
+    gift.gift = true;
+    let mut shell = returned(vec![hulk("Hulk one"), hulk("Hulk two"), gift]);
+    open(&mut shell);
+    for candidate in [0, 1] {
+        for code in PARTS {
+            assert_eq!(
+                shell.take_salvage(candidate, code),
+                Effect::None,
+                "{:?}",
+                shell.notice
+            );
+        }
+    }
+    // The gift still on the pile is something left.
+    shell.accept_salvage();
+    assert_eq!(
+        view(&shell).confirm.unwrap().lost,
+        ["Kodiak, a wreck that could be stored, with 4 parts on it"]
+    );
+    shell.review_salvage();
+    shell.select_salvage(2);
+    assert_eq!(shell.store_salvage(), Effect::None, "{:?}", shell.notice);
+    let ready = view(&shell);
+    assert_eq!(ready.available, 0);
+    assert!(ready.wrecks.iter().all(|w| !w.storable && w.parts == 0));
+    // Nothing left: ACCEPT settles at once.
+    assert!(
+        matches!(shell.accept_salvage(), Effect::Saved(_)),
+        "{:?}",
+        shell.notice
+    );
+    assert!(!shell.has_salvage());
+    let career = shell.career.as_ref().unwrap();
+    assert!(
+        career
+            .hangar
+            .iter()
+            .any(|m| m.config.display_name == "Kodiak")
+    );
+}
+
+#[test]
+fn a_full_hold_and_company_property_left_are_both_named() {
+    let mut shell = returned(vec![hulk("Hulk")]);
+    let career = shell.career.as_mut().unwrap();
+    let round = Item {
+        class: ItemClass::Ammunition,
+        catalog_index: 40,
+        value: 100,
+        installed: None,
+        damaged: false,
+    };
+    career.inventory = vec![round; 200];
+    let second = career.hangar[0].clone();
+    let identity = career.allocate_identity();
+    career.hangar.push(Mech {
+        identity: Some(identity),
+        assigned_crew: None,
+        ..second
+    });
+    open(&mut shell);
+    // The hold is full: the take is refused and the part is still left.
+    shell.take_salvage(0, 2101);
+    assert!(shell.take_notice().is_some());
+    // A previously owned item marked to leave, and a company Mech.
+    assert_eq!(shell.leave_salvage_item(0), Effect::None);
+    assert_eq!(
+        shell.leave_salvage_mech(1),
+        Effect::None,
+        "{:?}",
+        shell.notice
+    );
+    shell.accept_salvage();
+    let confirm = view(&shell).confirm.expect("the confirmation");
+    assert!(confirm.everything);
+    assert_eq!(
+        confirm.lost,
+        [
+            "4 recoverable parts on Hulk",
+            "Test, the company's own Mech, with everything on it",
+            "1 item from the company's stores"
+        ]
+    );
+    assert!(matches!(shell.confirm_leaving_salvage(), Effect::Saved(_)));
+    let career = shell.career.as_ref().unwrap();
+    assert_eq!(career.hangar.len(), 1);
+    assert_eq!(career.inventory.len(), 199);
+}
+
+/// A write that fails leaves the draft, the pending recovery and the live
+/// career as they were; accepted again once the disk answers, it settles.
+#[test]
+fn a_failed_save_keeps_the_draft_and_the_pending_recovery_for_a_retry() {
+    let mut shell = returned(vec![wreck("Atlas"), hulk("Hulk")]);
+    open(&mut shell);
+    shell.take_salvage(1, 2101);
+    shell.select_salvage(0);
+    shell.store_salvage();
+    let live = shell.career.clone();
+    let draft = view(&shell);
+    // Put a file where the save folder goes.
+    let root = shell.store.root().to_path_buf();
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::write(&root, b"not a directory").unwrap();
+    shell.accept_salvage();
+    let refused = shell.confirm_leaving_salvage();
+    assert!(!matches!(refused, Effect::Saved(_)));
+    let notice = shell.take_notice().expect("the failure is said");
+    assert!(
+        notice.contains("Salvage was not saved") && notice.contains("retry"),
+        "{notice}"
+    );
+    assert_eq!(shell.career, live, "the live career is untouched");
+    assert!(shell.has_salvage(), "the recovery is still pending");
+    assert_eq!(shell.screen, Screen::Salvage);
+    assert!(!shell.salvage_confirming());
+    assert_eq!(view(&shell), draft, "the draft is kept whole");
+    // The disk comes back: the same draft, accepted and confirmed again.
+    std::fs::remove_file(&root).unwrap();
+    shell.accept_salvage();
+    assert!(
+        matches!(shell.confirm_leaving_salvage(), Effect::Saved(_)),
+        "{:?}",
+        shell.notice
+    );
+    let career = shell.career.as_ref().unwrap();
+    assert!(career.pending_salvage.is_empty());
+    assert!(
+        career
+            .hangar
+            .iter()
+            .any(|m| m.config.display_name == "Atlas")
+    );
+    assert_eq!(shell.store.load(AUTOSAVE).unwrap().career, *career);
+}
+
+/// The recovery after a flown mission: reviewed before the debrief goes on,
+/// settled once, and the calendar's month is not charged again.
+#[test]
+fn salvage_after_a_mission_does_not_settle_or_advance_the_date_twice() {
+    let mut shell = returned(vec![hulk("Hulk")]);
+    let career = shell.career.as_mut().unwrap();
+    career.deployment.depart("ROOT".into()).unwrap();
+    career.deployment.result = Some(true);
+    let serial = career.deployment.serial;
+    let calendar = career.calendar.as_mut().unwrap();
+    calendar.sign(serial, mercs_campaign::calendar::Job::Generated);
+    calendar.settle_flown(serial);
+    let funds = career.balance;
+    let contract = shell.contract.as_mut().unwrap();
+    contract.campaign_type_selector = 2;
+    // Continuing is held until the recovery is reviewed.
+    shell.continue_from_debrief(&Wrecks);
+    assert_eq!(shell.screen, Screen::Salvage);
+    shell.accept_salvage();
+    assert!(shell.salvage_confirming());
+    shell.confirm_leaving_salvage();
+    let career = shell.career.as_ref().unwrap();
+    assert_eq!(career.balance, funds);
+    assert_eq!(
+        career.calendar.unwrap().stamp().label(),
+        "15 September 3044"
+    );
+    assert!(
+        career.deployment.result.is_some(),
+        "the debrief is still to continue"
+    );
+}

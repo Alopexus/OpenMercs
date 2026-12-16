@@ -486,3 +486,42 @@ node there, with the head spent. Only then does the head's own arm draw its
 one in five, and four times in five it restores one point to a Mech that is
 already dead. A destroyed head is therefore fatal whenever the head holds a
 cockpit, and the record keeps it destroyed.
+
+## Leaving salvage is confirmed (OpenMercs, 2026-12-16)
+
+Tester feedback item 20. The original's recovery screen accepts at once, and a
+part left on the field is gone. Here ACCEPT asks first whenever something would
+be abandoned, and settles at once only when nothing would.
+
+**What counts as left**, over the whole session whatever the filter shows
+(`SalvageSession::left_behind`):
+
+- a wreck that could be stored whole and is still on the pile, listed once with
+  the takeable parts on it (its parts go with it either way, so they are not
+  counted again);
+- takeable parts on a wreck that can only be stripped (the engine, gyro,
+  cockpit and actuators never count: they cannot be moved);
+- a company Mech put on the pile this visit;
+- items from the company's stores marked to leave.
+
+A visit that took nothing reads *Leave all salvage*; a partial take reads
+*Leave remaining salvage* and lists what the company keeps.
+
+**The answers.** REVIEW SALVAGE is focused when the question opens and returns
+to the draft exactly as it was: picks, selected part, filter and each list's
+scroll. Escape, a pad's B and Android's Back are REVIEW. LEAVE REMAINING
+SALVAGE settles the recovery. The press that opened the question cannot answer
+it: LEAVE is dark until that button or key has been let go. Changing the draft
+withdraws the question. BACK with no question up is still the separate
+*discard the picks* action and leaves the recovery pending.
+
+**Settlement is saved before it is applied** (`Shell::settle_salvage`). The
+career the draft would make is written to the autosave first and replaces the
+live career only when the write succeeds. A failed write leaves the draft, the
+pending recovery and the career as they were, with a notice, to be accepted
+again. The ownership check (`the career changed; reopen salvage`), the hangar's
+twelve, the hold's 200 and the eighteen a category are unchanged. Salvage moves
+no money and no date.
+
+A scripted career with no player to ask calls
+`Shell::accept_salvage_leaving_the_rest`. No screen does.

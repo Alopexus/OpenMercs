@@ -209,7 +209,8 @@ fn walk(source: &Archive, mode: Mode, policy: Policy, name: &str) -> Walk {
                 !matches!(shell.open_salvage(source), Effect::None)
                     || shell.screen == Screen::Salvage
             );
-            shell.accept_salvage();
+            // Leave whatever the pile holds, with the player's word (item 20).
+            shell.accept_salvage_leaving_the_rest();
             continue;
         }
         if shell.progression_pending() {

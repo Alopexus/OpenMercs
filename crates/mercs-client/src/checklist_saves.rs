@@ -376,7 +376,7 @@ impl Walk<'_> {
         shell.continue_from_debrief(self.archive);
         finish_cinematics(shell);
         while shell.screen == Screen::Salvage {
-            shell.accept_salvage();
+            shell.accept_salvage_leaving_the_rest();
             shell.continue_from_debrief(self.archive);
             finish_cinematics(shell);
         }

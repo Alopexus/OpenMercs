@@ -15161,6 +15161,8 @@ mod screens {
                 Effect::None
             }
             Some(Act::SalvageAccept) => shell.accept_salvage(),
+            Some(Act::SalvageReview) => shell.review_salvage(),
+            Some(Act::SalvageLeaveRemaining) => shell.confirm_leaving_salvage(),
             Some(Act::OptionsBack) if menu_pages::close_detail() => Effect::None,
             Some(Act::OptionsBack) => {
                 crate::controls_page::with(crate::controls_page::Page::close);

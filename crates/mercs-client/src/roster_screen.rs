@@ -893,6 +893,18 @@ mod tests {
         shell.salvage_filter(None);
         click(&mut shell, "salvage-store-0");
         click(&mut shell, "salvage-accept");
+        // Something is still on the field: ACCEPT asks, REVIEW goes back
+        // with nothing committed, and LEAVE REMAINING SALVAGE settles it.
+        if shell.salvage_confirming() {
+            assert_eq!(shell.career, baseline, "asking commits nothing");
+            click(&mut shell, "salvage-review");
+            assert!(!shell.salvage_confirming());
+            assert_eq!(shell.screen, mercs_shell::Screen::Salvage);
+            assert_eq!(shell.career, baseline, "review commits nothing");
+            click(&mut shell, "salvage-accept");
+            assert!(shell.salvage_confirming());
+            click(&mut shell, "salvage-leave-rect");
+        }
         assert_eq!(
             shell.career.as_ref().unwrap().inventory.len(),
             baseline.as_ref().unwrap().inventory.len() + 1

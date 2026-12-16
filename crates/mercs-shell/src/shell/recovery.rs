@@ -22,6 +22,75 @@ pub(super) struct RecoveryState {
     pub candidate: usize,
     /// The part the detail panel shows: its wreck and its code.
     pub part: Option<(usize, i32)>,
+    /// ACCEPT has been pressed with something left on the field and waits
+    /// for the player's word ([`Shell::confirm_leaving_salvage`]).
+    pub confirm: bool,
+}
+
+/// What the confirmation shows before salvage is left behind (item 20).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SalvageLeaveView {
+    /// Nothing was taken from the recovery at all.
+    pub everything: bool,
+    /// What the company keeps, one line each.
+    pub kept: Vec<String>,
+    /// What stays on the field, one line each.
+    pub lost: Vec<String>,
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    if count == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{count} {many}")
+    }
+}
+
+fn leave_view(left: &salvage::LeftBehind) -> SalvageLeaveView {
+    let mut view = SalvageLeaveView {
+        everything: left.everything(),
+        ..SalvageLeaveView::default()
+    };
+    if left.parts_taken > 0 {
+        view.kept.push(format!(
+            "{} taken into stores",
+            counted(left.parts_taken, "part", "parts")
+        ));
+    }
+    for name in &left.mechs_stored {
+        view.kept.push(format!("{name}, stored as a Mech"));
+    }
+    if view.kept.is_empty() {
+        view.kept.push("Nothing from this recovery".into());
+    }
+    for (name, parts) in &left.wrecks {
+        view.lost.push(if *parts == 0 {
+            format!("{name}, a wreck that could be stored")
+        } else {
+            format!(
+                "{name}, a wreck that could be stored, with {} on it",
+                counted(*parts, "part", "parts")
+            )
+        });
+    }
+    for (name, parts) in &left.parts {
+        view.lost.push(format!(
+            "{} on {name}",
+            counted(*parts, "recoverable part", "recoverable parts")
+        ));
+    }
+    for name in &left.company_mechs {
+        view.lost.push(format!(
+            "{name}, the company's own Mech, with everything on it"
+        ));
+    }
+    if left.discarded > 0 {
+        view.lost.push(format!(
+            "{} from the company's stores",
+            counted(left.discarded, "item", "items")
+        ));
+    }
+    view
 }
 
 /// One recoverable part, from whichever wreck holds it.
@@ -84,6 +153,9 @@ pub struct SalvageView {
     pub discarded: Vec<(usize, String)>,
     pub hangar_count: usize,
     pub capacity: i32,
+    /// The confirmation, while ACCEPT waits on it. The lists behind it are
+    /// as they were: the draft, the selection and the filter are untouched.
+    pub confirm: Option<SalvageLeaveView>,
 }
 
 fn condition_label(state: i8) -> &'static str {
@@ -126,6 +198,7 @@ impl Shell {
         self.recovery.session = Some(SalvageSession::new(career, &career.pending_salvage, source));
         self.recovery.candidate = 0;
         self.recovery.part = None;
+        self.recovery.confirm = false;
         self.screen = Screen::Salvage;
         Effect::None
     }
@@ -185,6 +258,7 @@ impl Shell {
             }
         }
         self.recovery.part = None;
+        self.recovery.confirm = false;
         let parts = |n: usize| {
             if n == 1 {
                 "1 part".to_owned()
@@ -237,12 +311,20 @@ impl Shell {
         self.salvage_result(result)
     }
     fn salvage_result(&mut self, result: Result<(), &'static str>) -> Effect {
+        // The draft changed, so what a confirmation listed no longer holds.
+        self.recovery.confirm = false;
         match result {
             Ok(()) => Effect::None,
             Err(e) => self.refuse(e),
         }
     }
+    /// BACK: discard the draft picks and leave the recovery pending, to be
+    /// reviewed again. While the confirmation is up, BACK answers it
+    /// instead: back to the review with the draft as it was.
     pub fn cancel_salvage(&mut self) -> Effect {
+        if self.recovery.confirm {
+            return self.review_salvage();
+        }
         self.recovery.session = None;
         self.screen = if self.debrief.is_some() {
             Screen::Debrief
@@ -251,25 +333,105 @@ impl Shell {
         };
         Effect::None
     }
+
+    /// Whether ACCEPT is waiting on the confirmation.
+    #[must_use]
+    pub fn salvage_confirming(&self) -> bool {
+        self.recovery.confirm && self.recovery.session.is_some()
+    }
+
+    /// **ACCEPT.** With nothing left on the field the recovery is settled
+    /// at once. With anything left (a part that could be taken, a wreck
+    /// that could be stored, a company Mech on the pile, stores marked to
+    /// leave, or nothing taken at all) it asks first and changes nothing:
+    /// [`Self::confirm_leaving_salvage`] settles it and
+    /// [`Self::review_salvage`] goes back. Pressed again while the question
+    /// is up, it is not an answer.
     pub fn accept_salvage(&mut self) -> Effect {
-        let Some(session) = self.recovery.session.take() else {
+        let Some(session) = &self.recovery.session else {
             return self.refuse("Open salvage first.");
         };
-        let Some(career) = &mut self.career else {
-            return self.refuse("No career is open.");
-        };
-        if let Err(error) = session.commit(career) {
-            return self.refuse(error);
+        if self.recovery.confirm {
+            return Effect::None;
         }
-        career.pending_salvage.clear();
-        self.screen = if self.debrief.is_some() {
-            Screen::Debrief
+        if session.left_behind().any() {
+            self.recovery.confirm = true;
+            return Effect::None;
+        }
+        self.settle_salvage()
+    }
+
+    /// **Accept the recovery as drafted and leave the rest, in one call**:
+    /// [`Self::accept_salvage`] and, where it asks, the answer. For a
+    /// scripted career (the checklist saves, the headless walks) that has
+    /// no player to ask. A screen never calls it: a screen asks.
+    pub fn accept_salvage_leaving_the_rest(&mut self) -> Effect {
+        let effect = self.accept_salvage();
+        if self.salvage_confirming() {
+            self.confirm_leaving_salvage()
         } else {
-            Screen::Bridge
+            effect
+        }
+    }
+
+    /// REVIEW SALVAGE: close the confirmation. The draft, the selected
+    /// part, the filter and the lists are exactly as they were.
+    pub fn review_salvage(&mut self) -> Effect {
+        self.recovery.confirm = false;
+        Effect::None
+    }
+
+    /// LEAVE REMAINING SALVAGE: the player's word that what the
+    /// confirmation listed stays on the field.
+    pub fn confirm_leaving_salvage(&mut self) -> Effect {
+        if !self.salvage_confirming() {
+            return self.refuse("Review the salvage and accept it first.");
+        }
+        self.settle_salvage()
+    }
+
+    /// The one place a recovery is settled. The career it would make is
+    /// **saved before it replaces the live one**: a write that fails leaves
+    /// the draft, the pending recovery and the career as they were, to be
+    /// accepted again.
+    fn settle_salvage(&mut self) -> Effect {
+        let (Some(session), Some(career)) = (&self.recovery.session, &self.career) else {
+            return self.refuse("Open salvage first.");
         };
-        match self.write_slot(AUTOSAVE) {
-            Ok(path) => Effect::Saved(path),
-            Err(e) => self.refuse(e),
+        if !self.can_save_but_for_salvage() {
+            self.recovery.confirm = false;
+            return self.refuse(
+                "A save cannot be taken with a mission, MechLab changes or repairs pending.",
+            );
+        }
+        let mut staged = match session.staged(career) {
+            Ok(staged) => staged,
+            Err(error) => {
+                self.recovery.confirm = false;
+                return self.refuse(error);
+            }
+        };
+        staged.pending_salvage.clear();
+        let mut file = SaveFile::new(staged, self.ruleset, self.contract.clone());
+        file.unknown = self.unknown_save_chunks.clone();
+        match self.store.save(AUTOSAVE, &file) {
+            Ok(path) => {
+                self.career = Some(file.career);
+                self.recovery.session = None;
+                self.recovery.confirm = false;
+                self.screen = if self.debrief.is_some() {
+                    Screen::Debrief
+                } else {
+                    Screen::Bridge
+                };
+                Effect::Saved(path)
+            }
+            Err(error) => {
+                self.recovery.confirm = false;
+                self.refuse(format!(
+                    "Salvage was not saved: {error}. Your selection is kept; accept it again to retry."
+                ))
+            }
         }
     }
     /// Every part of every wreck, in the list's order, before the filter.
@@ -431,6 +593,10 @@ impl Shell {
                 .collect(),
             hangar_count: session.working.hangar.len(),
             capacity: salvage::used_capacity(&session.working),
+            confirm: self
+                .recovery
+                .confirm
+                .then(|| leave_view(&session.left_behind())),
         }
     }
 }

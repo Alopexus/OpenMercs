@@ -1,6 +1,6 @@
 use super::*;
 use mercs_campaign::salvage::{HOLD_CAPACITY, TAKE_LIMIT};
-use mercs_shell::shell::{SalvagePartLine, SalvageView};
+use mercs_shell::shell::{SalvageLeaveView, SalvagePartLine, SalvageView};
 
 /// The parts list's share of the page. The part and wreck column and the
 /// company column split the rest.
@@ -25,6 +25,125 @@ fn count(n: usize, one: &str, many: &str) -> String {
     }
 }
 
+/// What the confirmation's answer was, this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeaveAnswer {
+    Review,
+    Leave,
+}
+
+/// The confirmation's own memory: that it has been drawn, and that the
+/// press which opened it has been let go.
+const LEAVE_ARMED: &str = "salvage-leave-armed";
+
+/// **Leaving salvage, asked once** (item 20): what is kept, what stays on
+/// the field, REVIEW SALVAGE (the safe answer, focused when the question
+/// opens) and LEAVE REMAINING SALVAGE. The page behind it is drawn as it
+/// was and takes no input, so the draft, the selection, the filter and each
+/// list's scroll are where the player left them.
+///
+/// **The press that opened it is not an answer.** LEAVE is dark until a
+/// frame has passed with no button, Enter or Space held, so the click or
+/// the key that pressed ACCEPT cannot run on into it. Escape, and a click
+/// outside the panel, answer REVIEW.
+pub(super) fn leave_confirmation(
+    context: &egui::Context,
+    confirm: &SalvageLeaveView,
+) -> Option<LeaveAnswer> {
+    let armed_id = egui::Id::new(LEAVE_ARMED);
+    let seen = context.data(|d| d.get_temp::<bool>(armed_id));
+    let quiet = context.input(|i| {
+        !i.pointer.any_down() && !i.key_down(egui::Key::Enter) && !i.key_down(egui::Key::Space)
+    });
+    let armed = seen == Some(true) || (seen.is_some() && quiet);
+    context.data_mut(|d| d.insert_temp(armed_id, armed));
+    let mut answer = None;
+    let modal = egui::Modal::new(egui::Id::new("salvage-leave")).show(context, |ui| {
+        ui.set_width(520.0);
+        label(
+            ui,
+            &type_ramp::HEADLINE,
+            palette::TEXT_TITLE,
+            if confirm.everything {
+                "LEAVE ALL SALVAGE?"
+            } else {
+                "LEAVE REMAINING SALVAGE?"
+            },
+        );
+        ui.add_space(8.0);
+        section_label(ui, "The company keeps");
+        for line in &confirm.kept {
+            body(ui, line);
+        }
+        ui.add_space(8.0);
+        section_label(ui, "Left on the field");
+        for line in &confirm.lost {
+            label(ui, &type_ramp::BODY, palette::AMBER_BRIGHT, line);
+        }
+        ui.add_space(8.0);
+        muted(ui, "What is left cannot be recovered after this.");
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            let review = ui.add(
+                egui::Button::new(
+                    RichText::new("REVIEW SALVAGE")
+                        .font(ui::font_id(&type_ramp::BUTTON))
+                        .color(colour(palette::ON_AMBER)),
+                )
+                .fill(colour(palette::AMBER))
+                .min_size(egui::vec2(0.0, theme::controls::PRIMARY_HEIGHT)),
+            );
+            if seen.is_none() {
+                review.request_focus();
+            }
+            #[cfg(test)]
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(egui::Id::new("salvage-review"), review.rect));
+            if ui::follow_focus(review).clicked() {
+                answer = Some(LeaveAnswer::Review);
+            }
+            ui.add_space(12.0);
+            let ink = if armed {
+                palette::MONEY_NEG
+            } else {
+                palette::TEXT_DISABLED
+            };
+            let leave = ui.add_enabled(
+                armed,
+                egui::Button::new(
+                    RichText::new("LEAVE REMAINING SALVAGE")
+                        .font(ui::font_id(&type_ramp::BUTTON_SMALL))
+                        .color(colour(ink)),
+                )
+                .fill(colour(
+                    palette::MONEY_NEG.with_alpha(theme::controls::DANGER_FILL),
+                ))
+                .stroke(egui::Stroke::new(
+                    1.0,
+                    colour(palette::MONEY_NEG.with_alpha(theme::controls::DANGER_STROKE)),
+                ))
+                .min_size(egui::vec2(0.0, theme::controls::PRIMARY_HEIGHT)),
+            );
+            #[cfg(test)]
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(egui::Id::new("salvage-leave-rect"), leave.rect));
+            if ui::follow_focus(leave).clicked() {
+                answer = Some(LeaveAnswer::Leave);
+            }
+        });
+    });
+    if answer.is_none() && modal.should_close() {
+        answer = Some(LeaveAnswer::Review);
+    }
+    if answer.is_some() {
+        context.data_mut(|d| d.remove::<bool>(armed_id));
+    } else if !armed {
+        // Until the opening press is let go the next frame must look again.
+        context.request_repaint();
+    }
+    answer
+}
+
 pub(super) fn draw(
     context: &egui::Context,
     shell: &mut Shell,
@@ -33,7 +152,29 @@ pub(super) fn draw(
     notice: &Option<String>,
     effect: &mut Option<Effect>,
 ) {
+    let asking = view.confirm.is_some();
+    if !asking {
+        context.data_mut(|d| d.remove::<bool>(egui::Id::new(LEAVE_ARMED)));
+    }
+    if let Some(confirm) = &view.confirm {
+        match leave_confirmation(context, confirm) {
+            Some(LeaveAnswer::Review) => {
+                shell.review_salvage();
+            }
+            Some(LeaveAnswer::Leave) => {
+                let e = shell.confirm_leaving_salvage();
+                if !matches!(e, Effect::None) {
+                    *effect = Some(e);
+                }
+            }
+            None => {}
+        }
+    }
     bottom_bar(context, shell, notice, |ui, shell| {
+        // The question is up: the page behind it takes no input.
+        if asking {
+            ui.disable();
+        }
         if roster_screen::action(ui, "salvage-back", "BACK / DISCARD PICKS", true, false) {
             shell.cancel_salvage();
         }
@@ -48,6 +189,9 @@ pub(super) fn draw(
         }
     });
     egui::CentralPanel::default().show(context, |ui| {
+        if asking {
+            ui.disable();
+        }
         label(
             ui,
             &type_ramp::HEADLINE,
@@ -460,4 +604,124 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
             "Leaving prefers a damaged duplicate; taking back prefers an intact one. Accept keeps the picks and leaves the rest behind.",
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn confirm() -> SalvageLeaveView {
+        SalvageLeaveView {
+            everything: false,
+            kept: vec!["2 parts taken into stores".into()],
+            lost: vec![
+                "Atlas, a wreck that could be stored, with 4 parts on it".into(),
+                "3 recoverable parts on Hulk".into(),
+            ],
+        }
+    }
+
+    fn frame(
+        host: &mut crate::ui::UiHost,
+        events: Vec<egui::Event>,
+    ) -> (Option<LeaveAnswer>, egui::Rect, egui::Rect) {
+        host.push_events(events);
+        let view = confirm();
+        let mut out = (None, egui::Rect::NOTHING, egui::Rect::NOTHING);
+        host.run((1920, 1080), |context| {
+            out.0 = leave_confirmation(context, &view);
+            let rect = |id: &str| {
+                context
+                    .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(id)))
+                    .unwrap_or(egui::Rect::NOTHING)
+            };
+            out.1 = rect("salvage-review");
+            out.2 = rect("salvage-leave-rect");
+        });
+        out
+    }
+
+    fn button(at: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    fn key(key: egui::Key, pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// **The press that opened the question cannot answer it.** With the
+    /// mouse button still down from ACCEPT (or Enter still held), LEAVE is
+    /// dark and a press on it does nothing; once the press is let go, LEAVE
+    /// answers, REVIEW answers, and Escape is REVIEW.
+    #[test]
+    fn the_opening_press_is_not_an_answer_and_review_is_the_safe_default() {
+        // The pointer is down where LEAVE will be, from the frame before.
+        // The panel sizes itself over its first frames: measure it settled.
+        let mut host = crate::ui::UiHost::new();
+        for _ in 0..3 {
+            frame(&mut host, vec![]);
+        }
+        let (_, review, leave) = frame(&mut host, vec![]);
+        assert!(review.is_positive() && leave.is_positive(), "{review:?} {leave:?}");
+        assert!(leave.left() > review.right(), "REVIEW comes first");
+        let at = leave.center();
+
+        let mut held = crate::ui::UiHost::new();
+        held.push_events(vec![egui::Event::PointerMoved(at), button(at, true)]);
+        held.run((1920, 1080), |_| {});
+        // The question opens under the held button; the release lands on
+        // LEAVE and is not taken.
+        assert_eq!(frame(&mut held, vec![]).0, None);
+        assert_eq!(frame(&mut held, vec![button(at, false)]).0, None);
+        assert_eq!(frame(&mut held, vec![]).0, None);
+        // Let go, it is live: a fresh press and release answers.
+        assert_eq!(frame(&mut held, vec![button(at, true)]).0, None);
+        assert_eq!(
+            frame(&mut held, vec![button(at, false)]).0,
+            Some(LeaveAnswer::Leave)
+        );
+
+        // Enter held from ACCEPT: the focused control is REVIEW, so even a
+        // key that repeats can only go back.
+        let mut keyed = crate::ui::UiHost::new();
+        keyed.push_events(vec![key(egui::Key::Enter, true)]);
+        keyed.run((1920, 1080), |_| {});
+        assert_eq!(frame(&mut keyed, vec![]).0, None);
+        assert_eq!(frame(&mut keyed, vec![key(egui::Key::Enter, false)]).0, None);
+        frame(&mut keyed, vec![]);
+        assert_eq!(
+            frame(&mut keyed, vec![key(egui::Key::Enter, true), key(egui::Key::Enter, false)]).0,
+            Some(LeaveAnswer::Review),
+            "the question opens with REVIEW focused"
+        );
+
+        // A click on REVIEW, and Escape.
+        let mut host = crate::ui::UiHost::new();
+        frame(&mut host, vec![]);
+        frame(&mut host, vec![]);
+        let at = review.center();
+        frame(&mut host, vec![egui::Event::PointerMoved(at), button(at, true)]);
+        assert_eq!(
+            frame(&mut host, vec![button(at, false)]).0,
+            Some(LeaveAnswer::Review)
+        );
+        let mut host = crate::ui::UiHost::new();
+        frame(&mut host, vec![]);
+        frame(&mut host, vec![]);
+        assert_eq!(
+            frame(&mut host, vec![key(egui::Key::Escape, true), key(egui::Key::Escape, false)]).0,
+            Some(LeaveAnswer::Review)
+        );
+    }
 }
