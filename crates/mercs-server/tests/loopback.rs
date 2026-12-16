@@ -1013,3 +1013,206 @@ fn two_pilots_predict_on_a_mercnet_map() {
         }
     }
 }
+
+/// A flight made for the alignment: the torso wound out to `pan` of its
+/// limit from the start, **Align legs to torso** pressed at 20 s for a
+/// frame's three ticks, the pan left where it was for ten seconds more (a
+/// client that has not heard yet, at its worst), then centred, then wound
+/// the other way.
+fn alignment_flight(pan: f32, throttle: f32) -> Flight {
+    use mercs_app::input::ActionState;
+    let mut flight = flight_named(FLIGHTS[0]);
+    let at = |seconds: f64| (seconds * 181.0) as i32;
+    let held = ActionState {
+        throttle,
+        torso_pan: pan,
+        ..ActionState::default()
+    };
+    flight.actions = vec![
+        (0, held.into()),
+        (
+            at(20.0),
+            ActionState {
+                feet_to_torso: true,
+                ..held
+            }
+            .into(),
+        ),
+        (at(20.0) + 3, held.into()),
+        (
+            at(30.0),
+            ActionState {
+                torso_pan: 0.0,
+                ..held
+            }
+            .into(),
+        ),
+        (
+            at(32.0),
+            ActionState {
+                torso_pan: -pan / 3.0,
+                ..held
+            }
+            .into(),
+        ),
+    ];
+    flight.inputs.clear();
+    flight.checkpoints.clear();
+    flight.end_tick = at(40.0);
+    flight
+}
+
+/// **Two pilots align their legs, and the server and each prediction
+/// agree** (item 21, protocol 29): on a clear loopback and a lossy one,
+/// each pilot's press reaches the server once, the server's Mech turns its
+/// legs under a torso that keeps its facing and ends with the pan at zero,
+/// the stale pan the client goes on sending for ten seconds does not twist
+/// it back, the pan is the pilot's again afterwards, and the client's
+/// prediction of all of it needs no correction the link or a hit does not
+/// explain.
+#[test]
+#[ignore = "needs an original MW2.PRJ with Missions beside it; set MERCS_PRJ"]
+fn two_pilots_align_their_legs_and_the_prediction_agrees() {
+    let bytes = archive();
+    let prj = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
+    let archive = std::sync::Arc::new(bytes.clone());
+    let degrees = |radians: f64| (radians.to_degrees() + 540.0).rem_euclid(360.0) - 180.0;
+    let turned = |a: f64, b: f64| (b - a + 540.0).rem_euclid(360.0) - 180.0;
+    let band = f64::from(mercs_sim::movement::FEET_TO_TORSO_DEAD_BAND);
+    for link in ["", CONDITIONED] {
+        let case = format!("FRE2 aligned '{link}'");
+        let (host, _) = host_on_map(&bytes, "FRE2", 2);
+        let mut bots = Vec::new();
+        for (n, (pan, throttle)) in [(0.6f32, 0.0f32), (-0.5, 0.5)].into_iter().enumerate() {
+            let mut config = bot_config(&host, &bytes, &format!("Pilot{n}"), link);
+            config.flight = Some(alignment_flight(pan, throttle));
+            config.seconds = 38.0;
+            config.predict = Some(archive.clone());
+            config.archive_path = Some(PathBuf::from(&prj));
+            bots.push(std::thread::spawn(move || {
+                bot::run(&config).expect("the pilot flies")
+            }));
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let reports: Vec<BotReport> = bots
+            .into_iter()
+            .map(|t| t.join().expect("a pilot's thread"))
+            .collect();
+        let h = host.join();
+        let truth = h.truth.as_ref().expect("recorded");
+        for (n, b) in reports.iter().enumerate() {
+            let w = b.welcome.as_ref().expect("welcomed");
+            let slot = usize::from(w.slot);
+            let own = truth.pilot_mechs[slot];
+            // The press as the server stepped it.
+            let stepped = &truth.stepped[&slot];
+            let presses: Vec<Tick> = stepped
+                .iter()
+                .filter(|(_, input, _)| input.feet_to_torso)
+                .map(|(tick, _, _)| *tick)
+                .collect();
+            assert!(
+                !presses.is_empty() && presses.len() <= 6,
+                "{case}: Pilot{n}'s press reached the server: {presses:?}"
+            );
+            let press = presses[0];
+            // The Mech as the server had it at each tick: the legs'
+            // heading and the torso's yaw against them, in degrees.
+            // (The host records a tick each snapshot: the first at or
+            // after the one asked for.)
+            let pose = |tick: Tick| {
+                let (_, recorded) = truth.ticks.range(tick..tick + 12).next()?;
+                let state = recorded.actors.get(&own)?;
+                Some((
+                    degrees(quant::HEADING.dequantise(u32::from(state.heading))),
+                    degrees(quant::TORSO_ANGLE.dequantise(u32::from(state.torso_yaw))),
+                ))
+            };
+            let (heading0, yaw0) = pose(press).expect("the Mech at the press");
+            assert!(yaw0.abs() > 20.0, "{case}: Pilot{n}'s torso is out: {yaw0}");
+            let arrived = (press..press + 181 * 9)
+                .find(|t| pose(*t).is_some_and(|(_, yaw)| yaw.abs() < 0.1))
+                .unwrap_or_else(|| panic!("{case}: Pilot{n}'s legs never arrived"));
+            let (heading1, _) = pose(arrived).unwrap();
+            let legs = turned(heading0, heading1);
+            assert!(
+                (legs.abs() - yaw0.abs()).abs() < band + 1.0,
+                "{case}: Pilot{n}'s legs turned {legs} under a torso {yaw0} out"
+            );
+            // The torso's facing through the turn, whichever way the wire
+            // counts the yaw against the heading: one of the two holds.
+            let drift = |sign: f64| {
+                (press..=arrived)
+                    .filter_map(pose)
+                    .map(|(heading, yaw)| {
+                        turned(heading0 + sign * yaw0, heading + sign * yaw).abs()
+                    })
+                    .fold(0.0f64, f64::max)
+            };
+            let swung = drift(1.0).min(drift(-1.0));
+            assert!(
+                swung <= band + 1.0,
+                "{case}: Pilot{n}'s torso swung {swung} during the turn"
+            );
+            // The client goes on sending its old pan for ten seconds: the
+            // torso stays over the legs until it centres, then answers.
+            let stale_until = press + 181 * 9;
+            for tick in arrived..stale_until {
+                if let Some((_, yaw)) = pose(tick) {
+                    assert!(
+                        yaw.abs() < 0.1,
+                        "{case}: Pilot{n}'s torso twisted back to {yaw} at tick {tick}"
+                    );
+                }
+            }
+            let last = (press + 181 * 15..press + 181 * 16)
+                .rev()
+                .find_map(pose)
+                .expect("the Mech near the end");
+            assert!(
+                last.1.abs() > 5.0 && last.1.signum() != yaw0.signum(),
+                "{case}: Pilot{n}'s pan is his again: {} after {yaw0}",
+                last.1
+            );
+            // The prediction through all of it.
+            let p = b
+                .prediction
+                .as_ref()
+                .unwrap_or_else(|| panic!("{case}: Pilot{n} predicted"));
+            let hits: BTreeSet<Tick> = truth
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Impact(i) if i.target == Some(own) => Some(i.tick),
+                    _ => None,
+                })
+                .collect();
+            let unexplained: Vec<_> = p
+                .corrections
+                .iter()
+                .filter(|c| {
+                    c.repeats == 0
+                        && hits
+                            .range(c.since.saturating_sub(1)..c.correction.tick)
+                            .next()
+                            .is_none()
+                })
+                .collect();
+            println!(
+                "{case}: Pilot{n} slot {slot}: press at {press} ({} ticks stepped with it), legs turned {legs:.1} in {} ticks, torso swung {swung:.2}; {}",
+                presses.len(),
+                arrived - press,
+                bot::prediction_summary(p, b.flown)
+            );
+            assert!(
+                p.stats.compared > 1_000,
+                "{case}: Pilot{n} compared {}",
+                p.stats.compared
+            );
+            assert!(
+                unexplained.is_empty(),
+                "{case}: Pilot{n}'s corrections with no cause: {unexplained:?}"
+            );
+        }
+    }
+}

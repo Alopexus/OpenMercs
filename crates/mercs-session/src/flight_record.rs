@@ -154,6 +154,12 @@ fn is_zero(value: &u8) -> bool {
     *value == 0
 }
 
+/// Whether a stored flag is off, left out of the recording then.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// [`ActionState`] as it is stored.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Actions {
@@ -178,6 +184,12 @@ pub struct Actions {
     jump_right: bool,
     jump_forward: bool,
     jump_backward: bool,
+    /// Align the legs to the torso (item 21); written only on the ticks it
+    /// is pressed, read as `false` from a recording without it. So a
+    /// recording that never presses it is byte for byte what it was, and an
+    /// older one replays with no press.
+    #[serde(default, skip_serializing_if = "is_false")]
+    feet_to_torso: bool,
 }
 
 impl From<ActionState> for Actions {
@@ -201,6 +213,7 @@ impl From<ActionState> for Actions {
             jump_right: a.jump_right,
             jump_forward: a.jump_forward,
             jump_backward: a.jump_backward,
+            feet_to_torso: a.feet_to_torso,
         }
     }
 }
@@ -226,6 +239,7 @@ impl From<Actions> for ActionState {
             jump_right: a.jump_right,
             jump_forward: a.jump_forward,
             jump_backward: a.jump_backward,
+            feet_to_torso: a.feet_to_torso,
         }
     }
 }
@@ -647,6 +661,41 @@ impl RecordedSheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The alignment's press in a recording** (item 21): written on the
+    /// ticks it is pressed and nowhere else, so a recording that never
+    /// presses it is the text it always was; a recording made before the
+    /// field reads back with no press; and a press reads back as one.
+    #[test]
+    fn the_alignment_press_is_recorded_only_where_it_is_pressed() {
+        let quiet = Actions::from(ActionState {
+            throttle: 0.5,
+            fire: true,
+            ..ActionState::default()
+        });
+        let text = serde_json::to_string(&quiet).unwrap();
+        assert!(!text.contains("feet_to_torso"), "{text}");
+        // An older recording's actions: the same text, no press.
+        let older: Actions = serde_json::from_str(&text).unwrap();
+        assert_eq!(older, quiet);
+        assert!(!ActionState::from(older).feet_to_torso);
+        let pressed = Actions::from(ActionState {
+            feet_to_torso: true,
+            ..ActionState::from(quiet)
+        });
+        let text = serde_json::to_string(&pressed).unwrap();
+        assert!(text.contains("\"feet_to_torso\":true"), "{text}");
+        let back: Actions = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, pressed);
+        assert!(ActionState::from(back).feet_to_torso);
+        assert_ne!(pressed, quiet);
+        // The fingerprint: an input without the press folds as it did
+        // before the field (bit 11 clear), and the press moves it.
+        let (mut a, mut b) = (0u64, 0u64);
+        ActionState::from(quiet).fold_into(&mut a);
+        ActionState::from(pressed).fold_into(&mut b);
+        assert_ne!(a, b);
+    }
 
     /// **The actions are kept where they change and read back by tick**;
     /// the inputs come back once each, at their ticks, in order; a

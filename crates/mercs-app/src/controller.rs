@@ -139,11 +139,10 @@ impl PlayerController {
             // `.data` ships. See
             // `MissionRuntime::step_weapon_group_commands`.
             group_fire: false,
-            // `MechInput::feet_to_torso` is a documented edge action with no
-            // `ActionState` field to carry it, so **no device can reach it yet**.
-            // Stated rather than silently defaulted: it is a gap in the input
-            // contract, not a decision that the action is unwanted.
-            feet_to_torso: false,
+            // The pilot's press, as it came (item 21). The runtime reduces
+            // it to its rising edge and holds the pan command while the legs
+            // turn (`mercs_sim::mission_runtime::LegAlign`).
+            feet_to_torso: actions.feet_to_torso,
         }
     }
 }

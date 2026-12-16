@@ -93,7 +93,7 @@ use crate::motion::OwnMotion;
 /// sheets, so it is refused by the version instead (as each bump does).
 /// 28 adds the authoritative team-chat capability in the welcome.
 /// It also adds gameplay ADDONS preflight, checked again in both hellos before admission.
-pub const PROTOCOL_VERSION: u16 = 28;
+pub const PROTOCOL_VERSION: u16 = 29;
 
 /// The server's simulation tick (182 Hz).
 pub type Tick = u32;
@@ -498,6 +498,8 @@ pub struct InputState {
     pub jump_right: bool,
     pub jump_forward: bool,
     pub jump_backward: bool,
+    /// Align the legs to the torso, a one-shot press (protocol 29).
+    pub feet_to_torso: bool,
 }
 
 fn write_axis(w: &mut BitWriter, v: f32) {
@@ -547,6 +549,7 @@ impl InputState {
             self.jump_right,
             self.jump_forward,
             self.jump_backward,
+            self.feet_to_torso,
         ];
         b.iter()
             .enumerate()
@@ -557,7 +560,7 @@ impl InputState {
         for a in [self.throttle, self.turn, self.torso_pan, self.torso_tilt] {
             write_axis(w, a);
         }
-        w.write_bits(self.buttons(), 11);
+        w.write_bits(self.buttons(), 12);
         write_opt_u8(w, self.fire_group);
         write_opt_u8(w, self.assign_weapon_group);
     }
@@ -567,7 +570,7 @@ impl InputState {
         let turn = read_axis(r)?;
         let torso_pan = read_axis(r)?;
         let torso_tilt = read_axis(r)?;
-        let b = r.read_bits(11)?;
+        let b = r.read_bits(12)?;
         let on = |i: u32| b >> i & 1 != 0;
         Ok(Self {
             throttle,
@@ -585,6 +588,7 @@ impl InputState {
             jump_right: on(8),
             jump_forward: on(9),
             jump_backward: on(10),
+            feet_to_torso: on(11),
             fire_group: read_opt_u8(r)?,
             assign_weapon_group: read_opt_u8(r)?,
         })
@@ -2588,6 +2592,7 @@ mod tests {
             jump_backward: on(10),
             fire_group: on(11).then_some((b >> 16) as u8),
             assign_weapon_group: on(12).then_some((b >> 24) as u8),
+            feet_to_torso: on(13),
         }
     }
 
@@ -2683,9 +2688,13 @@ mod tests {
                 );
                 // The header's 8, the view lag's byte (protocol 16: its
                 // presence bit and a one-byte var for a lag under 128
-                // ticks), 4 a frame's input.
+                // ticks), 4 a frame's input, and a bit a frame for the
+                // alignment's press (protocol 29: the twelfth button).
                 if !analogue {
-                    assert!(bytes <= 8 + 1 + 4 * unacked_frames, "{bytes}");
+                    assert!(
+                        bytes <= 8 + 1 + 4 * unacked_frames + unacked_frames.div_ceil(8),
+                        "{bytes}"
+                    );
                 }
             }
         }

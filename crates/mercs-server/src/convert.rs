@@ -28,6 +28,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump_right: a.jump_right,
         jump_forward: a.jump_forward,
         jump_backward: a.jump_backward,
+        feet_to_torso: a.feet_to_torso,
     }
 }
 
@@ -55,6 +56,7 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump_right: i.jump_right,
         jump_forward: i.jump_forward,
         jump_backward: i.jump_backward,
+        feet_to_torso: i.feet_to_torso,
     }
 }
 
@@ -160,6 +162,7 @@ mod tests {
             jump_right: false,
             jump_forward: true,
             jump_backward: false,
+            feet_to_torso: true,
         };
         let i = input_of(&a);
         let mut w = mercs_net::bits::BitWriter::new();
@@ -171,6 +174,14 @@ mod tests {
         assert_eq!(b.turn.to_bits(), (-0.0f32).to_bits());
         assert_eq!(b.throttle.to_bits(), a.throttle.to_bits());
         assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        // The alignment's press is its own bit: without it, nothing else
+        // on the wire says it.
+        let quiet = input_of(&ActionState {
+            feet_to_torso: false,
+            ..a
+        });
+        assert!(!quiet.bits_eq(&i));
+        assert!(i.feet_to_torso && !quiet.feet_to_torso);
     }
 
     /// Every order maps to the session's input and back, and the viewer

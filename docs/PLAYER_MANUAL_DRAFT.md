@@ -184,14 +184,15 @@ The left button is not the trigger. The trigger is `Ctrl`.
 | Moving | Eject | Alt+E |
 | Moving | Autopilot to the nav point | H |
 | Aiming | Recentre the torso | Home |
+| Aiming | Align legs to torso: turn the legs to where the torso faces | F |
 | Aiming | Nudge the torso (keypad 0 not held) | Keypad 4, 6, 8, 2 |
 | Aiming | Free look (held): the mouse turns the head | C |
 | Aiming | Glance left, right (cockpit view) | Keypad 7, 9 |
 | Targeting | Next target | T |
 | Targeting | Previous target | R |
 | Targeting | Nearest enemy | E |
-| Targeting | A friendly | F |
-| Targeting | Target at the reticle | Q |
+| Targeting | Target at the reticle, friendly or not | Q |
+| Targeting | Nearest friendly | not bound; assign it in Controls |
 | Targeting | Clear the target | Shift+T |
 | Targeting | Inspect the target | I |
 | Targeting | Next, previous nav point | N; Shift+N |

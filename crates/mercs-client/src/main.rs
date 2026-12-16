@@ -65,6 +65,8 @@ mod first_connect_page;
 mod footprints;
 mod image_enhancement;
 mod keyboard_mouse;
+#[cfg(test)]
+mod leg_align_tests;
 use mercs_session::flight_record;
 mod flight_loading;
 mod flight_switch;
@@ -726,6 +728,9 @@ struct Keys {
     fire_current_group: bool,
     /// `NEXT_WEAPON_GROUP`'s press — `'`, the original's own key.
     next_weapon_group: bool,
+    /// **Align legs to torso** (item 21): the press, latched until a frame
+    /// that stepped has carried it. `F` by default (the owner, 2026-12-16).
+    feet_to_torso: bool,
     /// `TOGGLE_GROUP_FIRE`'s press. The original binds `\`, which this client
     /// already gives to its third fire group, so it is on `SHIFT+\` here.
     toggle_group_fire: bool,
@@ -796,6 +801,9 @@ enum FlightCommand {
     Objectives,
     LightAmplification,
     ImageEnhancement,
+    /// **Align legs to torso** (item 21): the inverse of
+    /// [`Self::RecentreTorso`], which swings the torso back over the legs.
+    AlignLegs,
     CockpitStructure,
     PreviousNavPoint,
     TargetDisplayMode,
@@ -854,6 +862,7 @@ impl FlightCommand {
             A::Objectives => Self::Objectives,
             A::LightAmplification => Self::LightAmplification,
             A::ImageEnhancement => Self::ImageEnhancement,
+            A::AlignLegs => Self::AlignLegs,
             A::CockpitStructure => Self::CockpitStructure,
             A::PreviousNavPoint => Self::PreviousNavPoint,
             A::TargetDisplayMode => Self::TargetDisplayMode,
@@ -1201,6 +1210,7 @@ impl Keys {
             next_weapon_group: self.next_weapon_group || self.fire_cycle_group,
             toggle_group_fire: self.toggle_group_fire,
             assign_weapon_group: self.assign_weapon_group,
+            feet_to_torso: self.feet_to_torso,
             // The four jets, `SPACE` with `W`, `S`, `A` or `D`, carried
             // verbatim. The engine resolves priority between simultaneous
             // directions itself — right, then left, then forward, then
@@ -17068,6 +17078,11 @@ impl ApplicationHandler for App {
                         self.client.cockpit_zoom = 0;
                     }
                     KeyCode::KeyZ if down => self.command(FlightCommand::CockpitZoom),
+                    // **Align legs to torso** (item 21), the inverse: the
+                    // legs turn under the torso, which keeps its facing.
+                    // Its place in the key table is `Shift+Home`, beside the
+                    // recentre; its default key is `F` (`keyboard_mouse`).
+                    KeyCode::Home if down && shift => self.command(FlightCommand::AlignLegs),
                     // Recentre the aim: the torso back over the legs, level.
                     // Recentres the torso; the throttle is not the aim's to reset.
                     KeyCode::Home if down => self.command(FlightCommand::RecentreTorso),
@@ -17580,10 +17595,14 @@ impl App {
         // simulation zeroes the pan, as the original zeroes its input field.
         let pan_limit = self.client.sim.controller.torso_pan_limit_degrees();
         let tilt_range = self.client.sim.controller.torso_tilt_range();
-        if self.client.sim.runtime.pilots[0]
-            .mech
-            .torso_pan_reset_requested
-        {
+        // **Read from the runtime's hold, not the Mech's one-step request**:
+        // a frame steps the simulation about three times and the request
+        // lasts one, so two frames in three missed it and the torso twisted
+        // back to the stale pan. The hold stands until this pan moves
+        // (`LegAlign`), and it is read here, before this frame's mouse and
+        // stick are added.
+        let pilot = &self.client.sim.runtime.pilots[0];
+        if pilot.leg_align.holds_pan() || pilot.mech.torso_pan_reset_requested {
             self.aim.pan_degrees = 0.0;
         }
         let frame_seconds = elapsed.as_secs_f32().min(0.25);
@@ -17867,6 +17886,9 @@ impl App {
             self.keys.next_weapon_group = false;
             self.keys.toggle_group_fire = false;
             self.keys.assign_weapon_group = None;
+            // The alignment's press with them: one press, one alignment,
+            // however long the key is held (the runtime edges it too).
+            self.keys.feet_to_torso = false;
         }
         // **Once a frame, with the whole delta.** The original accumulates the
         // sky's scroll at the top of its frame driver and wraps it with a single
@@ -18703,6 +18725,9 @@ impl App {
             FlightCommand::ToggleGroupFire => self.keys.toggle_group_fire = true,
             FlightCommand::FullStop => self.aim.throttle = 0.0,
             FlightCommand::Reverse => self.keys.reverse = !self.keys.reverse,
+            // The press goes to the simulation with the next step's input,
+            // which turns the legs and tells the aim when it has arrived.
+            FlightCommand::AlignLegs => self.keys.feet_to_torso = true,
             // Recentres the torso; the throttle is not the aim's to reset.
             FlightCommand::RecentreTorso => {
                 self.aim = Aim {

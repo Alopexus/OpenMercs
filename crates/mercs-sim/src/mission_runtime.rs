@@ -2660,6 +2660,63 @@ struct RequestEdges {
     toggle_group_fire: bool,
     next_weapon_group: bool,
     assign_weapon_group: bool,
+    /// `FEET_TO_TORSO`, a request as the three above are: a client holds
+    /// its press for a whole frame, and the alignment starts once.
+    feet_to_torso: bool,
+}
+
+/// **The legs-to-torso alignment's hold on the pilot's pan command** (tester
+/// feedback item 21).
+///
+/// `MechInput::feet_to_torso` turns the legs under the torso and takes each
+/// update's heading change off the torso's pan, so the torso keeps facing
+/// where it faced. In the original the pan it adjusts **is** the pilot's
+/// command: its input field, which it zeroes when the legs arrive. Here the
+/// command arrives fresh with every step's input, from a client that holds
+/// its own pan and learns of the alignment a frame (or a network round
+/// trip) later. Stepped with that stale pan the torso is hauled back toward
+/// it and the alignment never ends.
+///
+/// So the runtime keeps the command for the alignment's length, as the
+/// original's field does, and decides on the input alone, which keeps a
+/// replay of the same inputs exact and makes the server and a client's
+/// prediction agree without a word between them:
+///
+/// - **following**, while the alignment runs: the Mech is stepped with the
+///   pan its own last update left (the adjusted one), plus whatever the
+///   pilot has added since, so a twist during the turn still counts;
+/// - **holding**, once it has completed: a command still at the value it
+///   had then is the client's not having heard yet, and is stepped as zero;
+///   the first command that differs is the pilot's own again.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LegAlign {
+    /// The pan command the last step's input carried, as it came.
+    seen: f32,
+    state: LegAlignState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum LegAlignState {
+    #[default]
+    Idle,
+    Following,
+    Holding,
+}
+
+impl LegAlign {
+    /// The alignment has completed and the pilot's pan command has not
+    /// moved since: the client that holds that command zeroes it on seeing
+    /// this, before it adds this frame's mouse or stick.
+    #[must_use]
+    pub fn holds_pan(&self) -> bool {
+        self.state == LegAlignState::Holding
+    }
+
+    /// The alignment is running and the runtime is carrying the pan.
+    #[must_use]
+    pub fn following(&self) -> bool {
+        self.state == LegAlignState::Following
+    }
 }
 
 /// **A throttle the autopilot wrote into the command block**, which the
@@ -5180,6 +5237,42 @@ impl MissionRuntime {
     /// And **the turn is the autopilot's while it flies**: an update where
     /// the drive writes none — the arrival, the avoidance pass holding its
     /// verdict between probes — keeps the last, as the command block does.
+    /// The pan command the Mech is stepped with, under [`LegAlign`]: the
+    /// pilot's own when no alignment is running or held.
+    fn step_leg_alignment(&mut self, p: usize, input: &MechInput) -> MechInput {
+        let pilot = &mut self.pilots[p];
+        let raw = input.torso_pan;
+        let mut input = *input;
+        match pilot.leg_align.state {
+            LegAlignState::Following if pilot.mech.feet_to_torso_active => {
+                let own = raw - pilot.leg_align.seen;
+                input.torso_pan = pilot.mech.torso_pan_ramp.target + own;
+                pilot.leg_align.seen = raw;
+            }
+            // Ended without arriving (the Mech destroyed): his again.
+            LegAlignState::Following => pilot.leg_align.state = LegAlignState::Idle,
+            LegAlignState::Holding if raw.to_bits() == pilot.leg_align.seen.to_bits() => {
+                input.torso_pan = 0.0;
+            }
+            LegAlignState::Holding => pilot.leg_align.state = LegAlignState::Idle,
+            LegAlignState::Idle => pilot.leg_align.seen = raw,
+        }
+        input
+    }
+
+    /// After the Mech's update: an alignment that began this step is
+    /// followed from the next, and one that completed is held.
+    fn settle_leg_alignment(&mut self, p: usize) {
+        let pilot = &mut self.pilots[p];
+        if pilot.mech.torso_pan_reset_requested {
+            pilot.leg_align.state = LegAlignState::Holding;
+        } else if pilot.mech.feet_to_torso_active
+            && pilot.leg_align.state != LegAlignState::Following
+        {
+            pilot.leg_align.state = LegAlignState::Following;
+        }
+    }
+
     fn step_autopilot(&mut self, p: usize, input: &MechInput) -> MechInput {
         let mut input = *input;
         let pilot_throttle = input.throttle;
@@ -10919,10 +11012,12 @@ impl MissionRuntime {
             toggle_group_fire: input.toggle_group_fire,
             next_weapon_group: input.next_weapon_group,
             assign_weapon_group: input.assign_weapon_group.is_some(),
+            feet_to_torso: input.feet_to_torso,
         };
         let input = &MechInput {
             toggle_group_fire: input.toggle_group_fire && !was.toggle_group_fire,
             next_weapon_group: input.next_weapon_group && !was.next_weapon_group,
+            feet_to_torso: input.feet_to_torso && !was.feet_to_torso,
             assign_weapon_group: input
                 .assign_weapon_group
                 .filter(|_| !was.assign_weapon_group),
@@ -19251,6 +19346,10 @@ impl MissionRuntime {
             aim_point,
             ..*input
         };
+        // **The legs-to-torso alignment keeps the pan command it adjusts**,
+        // last of all, so nothing above reads the carried value as the
+        // pilot's own. See [`LegAlign`].
+        let input = &self.step_leg_alignment(p, input);
         // **The player's wreck stops as an AI wreck does.** The physical
         // update returns at once for lifecycle `4` with the object supported
         // (`0x1003884D`), and a player who dies without ejecting is at `4`
@@ -19269,6 +19368,7 @@ impl MissionRuntime {
                 (self.slope_pull, self.slope_limit),
             );
         }
+        self.settle_leg_alignment(p);
         // **And its fire goes with it** under `WreckBurn::Follows` (V11), as
         // an AI wreck's does: both builds' burn reads the object's position
         // on every update. See [`crate::wreck_burn`].
@@ -22855,6 +22955,219 @@ mod tests {
                 .next_weapon_group,
             "a second press after a release should advance again"
         );
+    }
+
+    /// The angle from `a` to `b`, signed, the short way round.
+    fn turned(a: f32, b: f32) -> f32 {
+        (b - a + 540.0).rem_euclid(360.0) - 180.0
+    }
+
+    /// A runtime whose pilot stands at `heading` with the torso wound out to
+    /// `pan`, at `throttle`, as a client that holds that pan would have it.
+    fn panned(heading: f32, pan: f32, throttle: f32) -> (MissionRuntime, MechInput) {
+        let mut runtime = runtime();
+        runtime.pilots[0].mech.heading_degrees = heading;
+        runtime.pilots[0].mech.previous_heading_degrees = heading;
+        let hold = MechInput {
+            torso_pan: pan,
+            throttle,
+            ..MechInput::default()
+        };
+        for _ in 0..600 {
+            runtime.step(&hold);
+        }
+        let out = runtime.pilots[0].mech.torso_pan_ramp.current;
+        assert!((out - pan).abs() < 0.5, "the torso is out: {out} of {pan}");
+        (runtime, hold)
+    }
+
+    /// **One press turns the legs under the torso, and the torso keeps
+    /// facing where it faced** (item 21), with the client still sending the
+    /// pan it held: left and right, standing and at a run, across the
+    /// heading's seam, with the press held for a frame's three steps. The
+    /// torso's facing in the world never moves by more than the alignment's
+    /// own dead band; it ends with the pan at zero and the legs where the
+    /// torso pointed; and the stale pan that goes on arriving afterwards
+    /// does not twist it back.
+    #[test]
+    fn one_press_aligns_the_legs_under_a_torso_that_keeps_its_facing() {
+        let band = crate::movement::FEET_TO_TORSO_DEAD_BAND;
+        for (heading, pan, throttle) in [
+            (0.0, 60.0, 0.0),
+            (0.0, -60.0, 0.0),
+            (40.0, 75.0, 1.0),
+            (170.0, 30.0, 0.0),
+            (-170.0, -45.0, 1.0),
+            (10.0, 3.0, 0.0),
+        ] {
+            let case = format!("heading {heading}, pan {pan}, throttle {throttle}");
+            let (mut runtime, hold) = panned(heading, pan, throttle);
+            let start = runtime.pilots[0].mech.heading_degrees;
+            let facing = runtime.pilots[0].mech.torso_heading_degrees();
+            let press = MechInput {
+                feet_to_torso: true,
+                ..hold
+            };
+            let mut completed = None;
+            for step in 0..2_000 {
+                // A client holds the press for the frame it was made in.
+                runtime.step(if step < 3 { &press } else { &hold });
+                let pilot = &runtime.pilots[0];
+                let drift = turned(facing, pilot.mech.torso_heading_degrees());
+                assert!(
+                    drift.abs() <= band + 0.01,
+                    "{case}: the torso swung {drift} at step {step}"
+                );
+                if pilot.leg_align.holds_pan() {
+                    completed = Some(step);
+                    break;
+                }
+                assert!(
+                    pilot.leg_align.following() || step == 0,
+                    "{case}: step {step}"
+                );
+            }
+            let at = completed.unwrap_or_else(|| panic!("{case}: the alignment never ended"));
+            let mech = &runtime.pilots[0].mech;
+            assert_eq!(mech.torso_pan_ramp.current, 0.0, "{case}");
+            assert!(!mech.feet_to_torso_active, "{case}");
+            let legs = turned(facing, mech.heading_degrees);
+            assert!(
+                legs.abs() < band + 0.01,
+                "{case}: the legs are {legs} off the torso"
+            );
+            if pan.abs() >= band {
+                assert!(
+                    turned(start, mech.heading_degrees).abs() > pan.abs() - band - 0.01,
+                    "{case}: the legs turned, not the torso"
+                );
+            } else {
+                // Inside the dead band already: done on the press's step.
+                assert_eq!(at, 0, "{case}");
+            }
+            // The client has not heard yet: the same pan, for a network
+            // round trip's worth of ticks. The torso stays put.
+            for _ in 0..40 {
+                runtime.step(&hold);
+                let pilot = &runtime.pilots[0];
+                assert!(pilot.leg_align.holds_pan(), "{case}");
+                assert_eq!(pilot.mech.torso_pan_ramp.current, 0.0, "{case}");
+                assert_eq!(pilot.mech.torso_pan_ramp.target, 0.0, "{case}");
+                assert!(
+                    !pilot.mech.feet_to_torso_active,
+                    "{case}: one press, one alignment"
+                );
+            }
+            // It hears, zeroes its pan, and the pan is the pilot's again.
+            let centred = MechInput {
+                torso_pan: 0.0,
+                ..hold
+            };
+            runtime.step(&centred);
+            if pan != 0.0 {
+                assert!(!runtime.pilots[0].leg_align.holds_pan(), "{case}");
+            }
+            let again = MechInput {
+                torso_pan: 20.0,
+                ..hold
+            };
+            for _ in 0..300 {
+                runtime.step(&again);
+            }
+            let out = runtime.pilots[0].mech.torso_pan_ramp.current;
+            assert!(
+                (out - 20.0).abs() < 0.5,
+                "{case}: the torso answers again, {out}"
+            );
+        }
+    }
+
+    /// **The control**: the same press on the Mech alone, stepped with the
+    /// pan a client still holds, never arrives. The torso is hauled back
+    /// toward the stale command each update and turns with the legs. It is
+    /// what the runtime's hold is for.
+    #[test]
+    fn without_the_hold_a_stale_pan_command_never_lets_the_alignment_end() {
+        let (runtime, hold) = panned(0.0, 60.0, 0.0);
+        let mut mech = runtime.pilots[0].mech.clone();
+        let facing = mech.torso_heading_degrees();
+        mech.step(
+            &MechInput {
+                feet_to_torso: true,
+                ..hold
+            },
+            1,
+        );
+        let mut worst: f32 = 0.0;
+        for _ in 0..2_000 {
+            mech.step(&hold, 1);
+            worst = worst.max(turned(facing, mech.torso_heading_degrees()).abs());
+        }
+        assert!(mech.feet_to_torso_active, "it is still turning");
+        assert!(
+            worst > 90.0,
+            "and the view went round with the legs: {worst}"
+        );
+    }
+
+    /// A twist the pilot adds while the legs are turning still counts, a
+    /// key held down is one alignment, a second press while it runs changes
+    /// nothing, and the press takes the autopilot off as touching the turn
+    /// does.
+    #[test]
+    fn the_alignment_keeps_the_pilots_own_twist_and_is_one_per_press() {
+        let (mut runtime, hold) = panned(0.0, 70.0, 0.0);
+        let facing = runtime.pilots[0].mech.torso_heading_degrees();
+        runtime.pilots[0].autopilot = true;
+        // The key held for sixty steps: one alignment, and no second one
+        // when it ends under the held key.
+        let held = MechInput {
+            feet_to_torso: true,
+            ..hold
+        };
+        let mut twisted = hold;
+        let mut done = None;
+        for step in 0..2_000 {
+            // Half-way, the pilot winds his own pan twenty degrees back.
+            if step == 100 {
+                twisted.torso_pan -= 20.0;
+            }
+            let input = MechInput {
+                feet_to_torso: step < 60 || (150..153).contains(&step),
+                ..twisted
+            };
+            runtime.step(&input);
+            if runtime.pilots[0].leg_align.holds_pan() {
+                done = Some(step);
+                break;
+            }
+        }
+        let done = done.expect("it ends");
+        assert!(done > 153, "the second press did not end it early: {done}");
+        assert!(
+            !runtime.pilots[0].autopilot,
+            "the press took the autopilot off"
+        );
+        // The legs went to where the torso ended up after his twist.
+        let legs = turned(facing - 20.0, runtime.pilots[0].mech.heading_degrees);
+        assert!(
+            legs.abs() < crate::movement::FEET_TO_TORSO_DEAD_BAND + 1.0,
+            "the legs are {legs} off the twisted torso"
+        );
+        // Still held at the end: nothing starts again.
+        for _ in 0..30 {
+            runtime.step(&held);
+        }
+        assert!(!runtime.pilots[0].mech.feet_to_torso_active);
+        // An input that never asks leaves the hold at rest and the pan the
+        // pilot's, to the bit: nothing here touches a flight without it.
+        let (mut plain, hold) = panned(0.0, 25.0, 0.5);
+        for _ in 0..50 {
+            plain.step(&hold);
+            assert!(!plain.pilots[0].leg_align.holds_pan());
+            assert!(!plain.pilots[0].leg_align.following());
+        }
+        assert_eq!(plain.pilots[0].mech.torso_pan_ramp.target, 25.0);
     }
 
     /// **A held trigger is not a request and must not be reduced.** The pilot

@@ -72,6 +72,12 @@ pub struct ActionState {
     pub jump_right: bool,
     pub jump_forward: bool,
     pub jump_backward: bool,
+    /// `FEET_TO_TORSO`, **align the legs to the torso**: an edge (tester
+    /// feedback item 21). The simulation latches it, turns the legs under
+    /// the torso and holds the pan command while it does
+    /// (`mercs_sim::mission_runtime::LegAlign`). `false` in a recording
+    /// made before it.
+    pub feet_to_torso: bool,
 }
 
 impl ActionState {
@@ -127,6 +133,7 @@ impl ActionState {
             jump_right,
             jump_forward,
             jump_backward,
+            feet_to_torso,
         } = self;
         for bits in [
             throttle.to_bits(),
@@ -146,7 +153,9 @@ impl ActionState {
             | u64::from(fire_all) << 7
             | u64::from(fire_current_group) << 8
             | u64::from(next_weapon_group) << 9
-            | u64::from(toggle_group_fire) << 10;
+            | u64::from(toggle_group_fire) << 10
+            // Above the rest, so an input without it folds as it did.
+            | u64::from(feet_to_torso) << 11;
         crate::fold_u64(hash, flags);
         // `None` apart from every group, group 0 included.
         let group = |group: Option<u8>| group.map_or(0, |group| u64::from(group) + 1);
@@ -246,6 +255,10 @@ mod tests {
             },
             ActionState {
                 jump_left: true,
+                ..base
+            },
+            ActionState {
+                feet_to_torso: true,
                 ..base
             },
         ];

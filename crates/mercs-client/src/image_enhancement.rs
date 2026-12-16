@@ -191,6 +191,14 @@ mod tests {
                 "{}",
                 client.player_chassis
             );
+            // What was asked for is what was seated, by its chassis.
+            assert_eq!(
+                (
+                    client.player_chassis.as_str(),
+                    client.player_configuration.as_str()
+                ),
+                ("timbrwlf", "tbr00std")
+            );
             assert!(!client.image_enhancement);
             let spoken = client.runtime.messages_of(0).len();
             assert_eq!(client.toggle_image_enhancement(), Toggle::Engaged);
@@ -229,6 +237,18 @@ mod tests {
             assert!(
                 !client.image_enhancement,
                 "a new mission starts with the view off"
+            );
+            assert_eq!(
+                (
+                    client.player_chassis.as_str(),
+                    client.player_configuration.as_str()
+                ),
+                ("commando", "cmd00std")
+            );
+            assert_eq!(
+                chassis(&client.player_chassis, &client.player_configuration),
+                Chassis::InnerSphere,
+                "a chassis the tables know, and not Clan"
             );
             // Light amplification is its own control and is left pressed.
             client.light_amplification_pressed = true;

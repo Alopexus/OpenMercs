@@ -44,6 +44,11 @@ fn chord(key: &str, shift: bool, alt: bool) -> String {
     )
 }
 
+/// The alignment action's name, which is also its key in a saved profile.
+const ALIGN_LEGS: &str = "Align legs to torso";
+/// Its default input.
+const ALIGN_LEGS_DEFAULT: &str = "KeyF";
+
 fn catalogue() -> &'static [Action] {
     use KeyCode::*;
     static LIST: OnceLock<Vec<Action>> = OnceLock::new();
@@ -162,7 +167,6 @@ fn catalogue() -> &'static [Action] {
             ("Next target", KeyT),
             ("Previous target", KeyR),
             ("Nearest enemy", KeyE),
-            ("Nearest friendly", KeyF),
             ("Inspect", KeyI),
             ("Next nav point", KeyN),
             ("Radar zoom in", KeyX),
@@ -236,6 +240,30 @@ fn catalogue() -> &'static [Action] {
                 continuous: true,
             });
         }
+        // **Two rows whose default is not their own key.**
+        //
+        // *Align legs to torso* (item 21): its place in the flight's key
+        // table is `Shift+Home`, beside the recentre it inverts, and its
+        // default key is `F` (the owner, 2026-12-16).
+        //
+        // *Nearest friendly* has no default key (the owner, the same day):
+        // `Q` on a friendly under the reticle targets it, and `F`, its key
+        // until then, went to the alignment. It is still here to bind, and
+        // a profile that bound it keeps its binding.
+        rows.push(Action {
+            name: ALIGN_LEGS,
+            category: "Systems and view",
+            command: Command::Key(Home, true, false),
+            defaults: [binding(ALIGN_LEGS_DEFAULT), None],
+            continuous: false,
+        });
+        rows.push(Action {
+            name: "Nearest friendly",
+            category: "Navigation and displays",
+            command: Command::Key(KeyF, false, false),
+            defaults: [None, None],
+            continuous: false,
+        });
         // Keep the default movement bindings near the top.
         rows.sort_by_key(|row| match row.category {
             "Movement and look" => 0,
@@ -301,7 +329,29 @@ impl Profile {
         {
             return Err("Unsupported keyboard and mouse settings.".into());
         }
-        Ok(p)
+        Ok(p.migrated())
+    }
+
+    /// **A profile saved before an action existed keeps every key it
+    /// chose.** Align legs to torso arrived with `F` as its default (item
+    /// 21). A player who had already put `F` on something of their own
+    /// (Nearest friendly kept there, or anything moved onto it) keeps that:
+    /// the new action comes to them unbound, to be given a key in the
+    /// editor, instead of two actions answering one key. A profile that
+    /// never used `F` gets the default. Applying it again changes nothing.
+    fn migrated(mut self) -> Self {
+        if !self.assignments.contains_key(ALIGN_LEGS) {
+            let taken = self
+                .assignments
+                .values()
+                .flatten()
+                .flatten()
+                .any(|b| b.input == ALIGN_LEGS_DEFAULT);
+            if taken {
+                self.assignments.insert(ALIGN_LEGS.to_owned(), [None, None]);
+            }
+        }
+        self
     }
 
     fn save(&self) -> Result<(), String> {
@@ -796,6 +846,190 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn row(name: &str) -> usize {
+        catalogue()
+            .iter()
+            .position(|row| row.name == name)
+            .unwrap_or_else(|| panic!("no action {name}"))
+    }
+
+    const ALIGN: Command = Command::Key(KeyCode::Home, true, false);
+    const RECENTRE: Command = Command::Key(KeyCode::Home, false, false);
+    const FRIENDLY: Command = Command::Key(KeyCode::KeyF, false, false);
+
+    /// **Align legs to torso is on `F`, one press a press** (item 21): `F`
+    /// sends the alignment and nothing else, a held `F` sends it once, Home
+    /// still recentres the torso (with Shift or without), End, Insert and
+    /// keypad 5 are what they were, and Nearest friendly has no key.
+    #[test]
+    fn f_aligns_the_legs_and_home_still_recentres_the_torso() {
+        let align = row(ALIGN_LEGS);
+        assert_eq!(catalogue()[align].command, ALIGN);
+        assert_eq!(catalogue()[align].category, "Systems and view");
+        assert!(!catalogue()[align].continuous);
+        let profile = Profile::default();
+        assert_eq!(profile.find("KeyF"), Some((align, 0)));
+        assert_eq!(
+            profile.slots(&catalogue()[row("Nearest friendly")]),
+            &[None, None]
+        );
+        assert_eq!(catalogue()[row("Nearest friendly")].command, FRIENDLY);
+
+        let mut f = Flight::default();
+        assert_eq!(
+            f.change("KeyF".into(), true, false, false),
+            Some((ALIGN, true))
+        );
+        // Still down: the window's repeats never arrive (`physical`), and a
+        // second down for a held input is ignored here too.
+        assert_eq!(f.change("KeyF".into(), true, false, false), None);
+        assert_eq!(
+            f.change("KeyF".into(), false, false, false),
+            Some((ALIGN, false))
+        );
+        // The keys beside it keep their meaning.
+        for (input, shift, command) in [
+            ("Home", false, RECENTRE),
+            ("Home", true, RECENTRE),
+            ("End", false, Command::Key(KeyCode::End, false, false)),
+            ("Insert", false, Command::Key(KeyCode::Insert, false, false)),
+            (
+                "Numpad5",
+                false,
+                Command::Key(KeyCode::Numpad5, false, false),
+            ),
+        ] {
+            assert_eq!(
+                f.change(input.into(), true, shift, false),
+                Some((command, true)),
+                "{input}"
+            );
+            f.change(input.into(), false, shift, false);
+        }
+        // Focus lost with the key down: nothing is left held.
+        f.change("KeyF".into(), true, false, false);
+        f.clear();
+        assert!(!f.active(align));
+        assert_eq!(
+            f.change("KeyF".into(), true, false, false),
+            Some((ALIGN, true))
+        );
+    }
+
+    /// The alignment is rebound, given a second key, cleared and reset like
+    /// any other action, and its conflicts are asked about, not taken.
+    #[test]
+    fn the_alignment_rebinds_clears_resets_and_asks_before_taking_a_key() {
+        let align = row(ALIGN_LEGS);
+        let friendly = row("Nearest friendly");
+        let mut e = Editor::default();
+        // A free key: taken at once. An alternate beside it.
+        e.assign(align, 0, "F13".into());
+        assert!(e.pending.is_none());
+        e.assign(align, 1, "Shift+Home".into());
+        assert!(e.pending.is_none(), "Shift+Home is nobody's by default");
+        let mut f = Flight {
+            profile: e.profile.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            f.change("F13".into(), true, false, false),
+            Some((ALIGN, true))
+        );
+        f.change("F13".into(), false, false, false);
+        assert_eq!(
+            f.change("Home".into(), true, true, false),
+            Some((ALIGN, true))
+        );
+        f.change("Home".into(), false, true, false);
+        assert_eq!(
+            f.change("Home".into(), true, false, false),
+            Some((RECENTRE, true))
+        );
+        f.change("Home".into(), false, false, false);
+        assert_eq!(
+            f.change("KeyF".into(), true, false, false),
+            None,
+            "F is free again"
+        );
+        // Nearest friendly can take F back, with no question: it is free.
+        e.assign(friendly, 0, "KeyF".into());
+        assert!(e.pending.is_none());
+        assert_eq!(e.profile.find("KeyF"), Some((friendly, 0)));
+        // A key somebody has: the editor asks, and Cancel leaves both alone.
+        let before = e.profile.clone();
+        e.assign(align, 0, "KeyT".into());
+        let question = e.pending.as_ref().expect("a question").1.clone();
+        assert!(
+            question.contains("Next target") && question.contains(ALIGN_LEGS),
+            "{question}"
+        );
+        e.cancel();
+        assert_eq!(e.profile, before);
+        // Cleared: no key sends it.
+        *e.profile.slot_mut(align, 0) = None;
+        *e.profile.slot_mut(align, 1) = None;
+        let mut f = Flight {
+            profile: e.profile.clone(),
+            ..Default::default()
+        };
+        assert_eq!(f.change("F13".into(), true, false, false), None);
+        // Reset: F again, which Nearest friendly now holds, so it asks.
+        e.reset_row(align);
+        let question = e.pending.as_ref().expect("a question").1.clone();
+        assert!(question.contains("Nearest friendly"), "{question}");
+        e.profile = e.pending.take().unwrap().0;
+        assert_eq!(e.profile.find("KeyF"), Some((align, 0)));
+        assert_eq!(e.profile.slots(&catalogue()[friendly]), &[None, None]);
+        // Reset all is the shipped state.
+        assert_eq!(Profile::default().find("KeyF"), Some((align, 0)));
+    }
+
+    /// **A profile saved before the action existed keeps the keys it chose.**
+    #[test]
+    fn an_older_profile_keeps_f_where_its_player_put_it() {
+        let align = row(ALIGN_LEGS);
+        let load = |json: &str| {
+            let profile: Profile = serde_json::from_str(json).unwrap();
+            profile.migrated()
+        };
+        // Untouched defaults: the new action takes F, as on a new install.
+        let plain = load(r#"{"version":1,"assignments":{}}"#);
+        assert_eq!(plain.find("KeyF"), Some((align, 0)));
+        // Nearest friendly kept on F on purpose (its alternate changed, so
+        // the row was saved): it keeps F and the new action is unbound.
+        let kept = load(
+            r#"{"version":1,"assignments":{"Nearest friendly":[{"input":"KeyF"},{"input":"MouseBack"}]}}"#,
+        );
+        assert_eq!(kept.find("KeyF"), Some((row("Nearest friendly"), 0)));
+        assert_eq!(kept.slots(&catalogue()[align]), &[None, None]);
+        let mut f = Flight {
+            profile: kept.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            f.change("KeyF".into(), true, false, false),
+            Some((FRIENDLY, true))
+        );
+        // Another action moved onto F: the same.
+        let moved = load(r#"{"version":1,"assignments":{"Inspect":[{"input":"KeyF"},null]}}"#);
+        assert_eq!(moved.find("KeyF"), Some((row("Inspect"), 0)));
+        assert_eq!(moved.slots(&catalogue()[align]), &[None, None]);
+        // A profile that moved Nearest friendly off F: F is the new action's.
+        let off =
+            load(r#"{"version":1,"assignments":{"Nearest friendly":[{"input":"F14"},null]}}"#);
+        assert_eq!(off.find("KeyF"), Some((align, 0)));
+        assert_eq!(off.find("F14"), Some((row("Nearest friendly"), 0)));
+        // Migrating twice, and a profile that already chose for the new
+        // action, change nothing.
+        assert_eq!(kept.clone().migrated(), kept);
+        let chose = load(
+            r#"{"version":1,"assignments":{"Align legs to torso":[{"input":"KeyJ"},null],"Inspect":[{"input":"KeyF"},null]}}"#,
+        );
+        assert_eq!(chose.find("KeyJ"), Some((align, 0)));
+        assert_eq!(chose.clone().migrated(), chose);
     }
 
     #[test]

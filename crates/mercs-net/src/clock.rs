@@ -476,12 +476,17 @@ fn presses(i: &InputState) -> InputState {
         next_weapon_group: i.next_weapon_group,
         toggle_group_fire: i.toggle_group_fire,
         assign_weapon_group: i.assign_weapon_group,
+        feet_to_torso: i.feet_to_torso,
         ..InputState::default()
     }
 }
 
 fn has_press(i: &InputState) -> bool {
-    i.fire_all || i.next_weapon_group || i.toggle_group_fire || i.assign_weapon_group.is_some()
+    i.fire_all
+        || i.next_weapon_group
+        || i.toggle_group_fire
+        || i.assign_weapon_group.is_some()
+        || i.feet_to_torso
 }
 
 /// `i` without its one-shot presses: what a held key repeats.
@@ -491,6 +496,7 @@ fn held(i: &InputState) -> InputState {
         next_weapon_group: false,
         toggle_group_fire: false,
         assign_weapon_group: None,
+        feet_to_torso: false,
         ..*i
     }
 }
@@ -500,6 +506,7 @@ fn with_presses(mut i: InputState, p: &InputState) -> InputState {
     i.fire_all |= p.fire_all;
     i.next_weapon_group |= p.next_weapon_group;
     i.toggle_group_fire |= p.toggle_group_fire;
+    i.feet_to_torso |= p.feet_to_torso;
     if i.assign_weapon_group.is_none() {
         i.assign_weapon_group = p.assign_weapon_group;
     }
@@ -703,6 +710,32 @@ mod tests {
         assert!((s.value(4.0) - (970.0 + 4.5 * rate)).abs() < 1e-6);
     }
 
+    /// **The alignment's press is a one-shot like the weapon block's**
+    /// (item 21): a tick stepped on a repeated input does not press it
+    /// again, and a press that arrives late is carried to the next tick
+    /// stepped, so one press on the client is one alignment on the server.
+    #[test]
+    fn the_alignment_press_is_not_repeated_and_a_late_one_is_carried() {
+        let mut q = InputQueue::new(100, 400);
+        let mut a = input(1.0);
+        a.feet_to_torso = true;
+        q.receive(&packet(100, vec![a]));
+        let t = q.take(100);
+        assert!(!t.repeated && t.input.feet_to_torso);
+        // 101 has not come: the lever repeats, the press does not.
+        let t = q.take(101);
+        assert!(t.repeated && t.input.throttle == 1.0);
+        assert!(!t.input.feet_to_torso, "one press is one alignment");
+        // 101 arrives late carrying a press of its own.
+        let mut late = input(1.0);
+        late.feet_to_torso = true;
+        q.receive(&packet(101, vec![a, late]));
+        let t = q.take(102);
+        assert!(t.input.feet_to_torso, "the late press is carried");
+        let t = q.take(103);
+        assert!(!t.input.feet_to_torso, "and carried once");
+    }
+
     #[test]
     fn a_late_input_repeats_the_last_with_its_presses_cleared() {
         let mut q = InputQueue::new(100, 400);
@@ -726,6 +759,7 @@ mod tests {
         let t = q.take(102);
         assert!(t.repeated, "102's input has not come either");
         assert!(t.input.toggle_group_fire, "the late press is carried");
+        assert!(!t.input.feet_to_torso);
         assert!(!t.input.next_weapon_group);
         let s = q.stats();
         assert_eq!(

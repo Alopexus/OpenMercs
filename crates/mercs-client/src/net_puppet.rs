@@ -650,6 +650,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump_right: a.jump_right,
         jump_forward: a.jump_forward,
         jump_backward: a.jump_backward,
+        feet_to_torso: a.feet_to_torso,
     }
 }
 
@@ -677,6 +678,7 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump_right: i.jump_right,
         jump_forward: i.jump_forward,
         jump_backward: i.jump_backward,
+        feet_to_torso: i.feet_to_torso,
     }
 }
 

@@ -2564,9 +2564,23 @@ impl NetPlay {
                 .pilots
                 .get(self.predictor.pilot())
                 .and_then(|p| p.inspection_readout);
+            // **And the alignment's hold on his pan** (item 21): the
+            // sandbox steps it as the server does, and the client's aim
+            // reads it from the copy to zero its own pan when the legs
+            // arrive.
+            let leg_align = self
+                .predictor
+                .session()
+                .runtime
+                .pilots
+                .get(self.predictor.pilot())
+                .map(|p| p.leg_align);
             if let Some(pilot) = runtime.pilots.get_mut(0) {
                 pilot.mech = mech;
                 pilot.inspection_readout = readout;
+                if let Some(leg_align) = leg_align {
+                    pilot.leg_align = leg_align;
+                }
             }
             let shown = readout.map(|r| r.handle.0);
             if shown != self.scan_said {

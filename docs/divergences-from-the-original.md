@@ -2909,6 +2909,22 @@ See the review and regression instructions.
   bar reads *Image Enhancement requires a Clan Mech.* Light amplification
   is unchanged and every pilot's; the Enhanced HUD's ordnance view still
   draws outlined by its own rule. `image_enhancement.rs`.
+- **Align legs to torso reaches the simulation, and the runtime holds the
+  pan while it runs** (the owner, 2026-12-16, tester feedback item 21; both
+  presets). The recovered action (`classic_feet_to_torso_step`, unchanged)
+  takes each update's heading change off the torso's pan and zeroes the pan
+  when the legs arrive inside its 4 degree dead band. In the original that
+  pan is the pilot's own input field. Here the pan arrives fresh with every
+  step's input, from a client that hears of the alignment a frame or a
+  network round trip later; stepped with that stale pan the torso was hauled
+  back and the action never ended. `MissionRuntime` now carries the pan for
+  the alignment's length and treats an unchanged pan afterwards as zero
+  until it moves (`LegAlign`), deciding on the input alone, so a recording
+  replays exactly and a server and a client's prediction agree. The press is
+  one more bit of a tick's input: **protocol 29** (28 before), and a
+  recording writes it only on the ticks it is pressed, so older recordings
+  replay with no press. The last few degrees settle at once, as the
+  original's dead band has them.
 - **The owner's three changes to the view, 2026-09-18**, each with a lever
   back to the original:
   - **untagged nodes are outlined in palette entry 9, `(100, 0, 0)`, not 8,
@@ -5061,6 +5077,8 @@ them.
 | `FIRE_ALL_WEAPONS` | `G` | `SHIFT+p` |
 | `TOGGLE_AMS` (`RULE` 112) | `SHIFT+G` (beside the alpha strike; chosen on reach, not MW5 parity) | `CTRL+a` (`CTRL` is the trigger here and `A` a leg) |
 | `STARMATE_MENU`, the Command Computer, **Enhanced** ([ADR 0231](decisions/0231-the-lances-radial-command-overlay.md); chosen by the owner, not on MW5 parity) | `B` **held**: the radial overlay, the mouse pointing, let go to send; a **tap** of `B` (under 0.2 s) leaves it open for a click, A or `Esc`; the pad's existing View + R3 opens it in tap mode | `b` on a **press**: the list, picked by number (kept exactly in **Classic**, with the `CTRL+F` keys and the `ALT` shortcuts) |
+| `FEET_TO_TORSO`, **Align legs to torso** (tester feedback item 21): the legs turn under the torso, which keeps its facing; the inverse of recentring the torso on `Home` | `F` (the owner's choice, 2026-12-16; not on MW5 parity). `M`, the original's, is this client's shot marks | `m` |
+| `TARGET_FRIENDLY`, nearest friendly | **no default key** (the owner, 2026-12-16: `Q` targets a friendly under the reticle, and `F` went to the alignment). Still in both editors to bind, and a profile that had bound it keeps its key | `f` |
 | `NEXT_WEAPON_GROUP` | `'` | `'` |
 | `ADD_WEAPON_TO_GROUP_1`…`_5` | `SHIFT+1`…`SHIFT+5` | `SHIFT+1`…`SHIFT+5` |
 | `TOGGLE_GROUP_FIRE` | `\` | `\` |

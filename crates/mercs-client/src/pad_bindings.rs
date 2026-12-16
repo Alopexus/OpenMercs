@@ -47,6 +47,8 @@ pub enum PadAction {
     CockpitStructure,
     LightAmplification,
     ImageEnhancement,
+    /// Align legs to torso (item 21). Unbound on a pad by default.
+    AlignLegs,
     NextNavPoint,
     PreviousNavPoint,
     RadarMode,
@@ -86,7 +88,7 @@ pub enum PadAction {
 
 impl PadAction {
     /// In the order the Controls page lists them.
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 54] = [
         Self::Fire,
         Self::FireGroup1,
         Self::FireGroup2,
@@ -116,6 +118,7 @@ impl PadAction {
         Self::CockpitStructure,
         Self::LightAmplification,
         Self::ImageEnhancement,
+        Self::AlignLegs,
         Self::NextNavPoint,
         Self::PreviousNavPoint,
         Self::RadarMode,
@@ -174,6 +177,7 @@ impl PadAction {
             Self::CockpitStructure => "Show / hide the cockpit",
             Self::LightAmplification => "Light amplification",
             Self::ImageEnhancement => "Image enhancement (Clan Mechs)",
+            Self::AlignLegs => "Align legs to torso",
             Self::NextNavPoint => "Next nav point",
             Self::PreviousNavPoint => "Previous nav point",
             Self::RadarMode => "Radar mode",

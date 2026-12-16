@@ -10,7 +10,7 @@
 //! (`PilotRecord`), which `mission_runtime` already imports by that name.
 
 use super::{
-    HUD_ELEMENT_COUNT, InspectionReadout, PartThrow, PilotFate, PlayerContact, PlayerHit,
+    HUD_ELEMENT_COUNT, InspectionReadout, LegAlign, PartThrow, PilotFate, PlayerContact, PlayerHit,
     PlayerJolt, RequestEdges, SectionThrows, ThrottleLatch, lock_sight,
 };
 use crate::ai::TargetHandle;
@@ -220,6 +220,9 @@ pub struct Pilot {
     /// **A throttle the autopilot wrote, `cmd[+8]`, standing until the pilot
     /// moves theirs.** See [`ThrottleLatch`].
     pub throttle_latch: Option<ThrottleLatch>,
+    /// The legs-to-torso alignment's hold on the pan command (item 21). See
+    /// [`LegAlign`].
+    pub leg_align: LegAlign,
     /// The navigation point the nav-point keys select, the original's
     /// `mech[+0x104]`.
     ///
@@ -511,6 +514,7 @@ impl Pilot {
             autopilot_request: false,
             autopilot_turn: 0.0,
             throttle_latch: None,
+            leg_align: LegAlign::default(),
             navpoint: None,
             pending_inspect: false,
             pending_jettison: false,
