@@ -2899,6 +2899,16 @@ See the review and regression instructions.
   developer key's `TOGGLE_WIREFRAME` (mode 2) is not built, because on the
   shipped data it lines only the class-0 and class-2 faces. See
   the render mode word.
+- **Only a Clan Mech's pilot can switch it** (the owner, 2026-12-16, tester
+  feedback item 19; both presets). The original's menu item is every
+  pilot's. Here the toggle answers only in a Clan chassis, by the campaign
+  catalogue's technology base for the chassis seated (and the designations
+  table for a remade Clan chassis the catalogue predates). The employer,
+  the equipment fitted, the target, a design's name and the HUD do not
+  decide it. In any other Mech the press changes nothing and the message
+  bar reads *Image Enhancement requires a Clan Mech.* Light amplification
+  is unchanged and every pilot's; the Enhanced HUD's ordnance view still
+  draws outlined by its own rule. `image_enhancement.rs`.
 - **The owner's three changes to the view, 2026-09-18**, each with a lever
   back to the original:
   - **untagged nodes are outlined in palette entry 9, `(100, 0, 0)`, not 8,

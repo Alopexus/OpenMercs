@@ -143,6 +143,29 @@ fn chassis_named(resource: &str) -> Option<&'static Chassis> {
     CHASSIS.iter().find(|c| c.key == key)
 }
 
+/// **Whether the Mech a pilot flies is a Clan design** (item 19's gate):
+/// by its chassis resource where the campaign catalogue names one, else by
+/// its configuration's key. The catalogue's technology base answers for the
+/// chassis it lists (`0` Clan, `1` Inner Sphere; an aircraft's `2` is
+/// neither), and this table's own flag for a remade chassis the catalogue
+/// predates. `None` where nothing knows the chassis.
+#[must_use]
+pub(crate) fn piloted_clan(resource: &str, configuration: &str) -> Option<bool> {
+    let key = keys_named(resource)
+        .first()
+        .copied()
+        .map(str::to_owned)
+        .or_else(|| configuration.get(..3).map(str::to_ascii_lowercase))?;
+    match mercs_campaign::catalog::chassis_by_key(&key) {
+        Some(row) => match row.technology_base {
+            0 => Some(true),
+            1 => Some(false),
+            _ => None,
+        },
+        None => CHASSIS.iter().find(|c| c.key == key).map(|c| c.clan),
+    }
+}
+
 /// **What an actor's card names it** (W11; the owner's note of 2026-10-18,
 /// "Turrets on mcc1scn1 show as 'panther' when targeted."): the chassis it
 /// is, found by its chassis resource ([`chassis_named`]), with the

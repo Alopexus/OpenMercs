@@ -212,7 +212,7 @@ The left button is not the trigger. The trigger is `Ctrl`.
 | Views | Cockpit zoom; reset it | Z; Shift+Z |
 | Views | Show or hide the cockpit's structure | U |
 | Views | Light amplification | L |
-| Views | Image enhancement | Y |
+| Views | Image enhancement (Clan Mechs only) | Y |
 | Views | Hide, show the HUD | Page Up |
 | Views | Fullscreen on, off | Alt+Enter |
 | Radar and panes | Radar mode (Classic HUD) | F2 |

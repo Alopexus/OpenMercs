@@ -445,6 +445,15 @@ impl Flight {
     }
 }
 
+/// What an action's row says beside its name, where its name alone would
+/// mislead. The name is the saved profile's key and stays as it is.
+fn note(action: &str) -> Option<&'static str> {
+    match action {
+        "Image enhancement" => Some("Clan Mechs only"),
+        _ => None,
+    }
+}
+
 fn label(input: &str) -> String {
     input
         .replace("Key", "")
@@ -688,7 +697,10 @@ impl Editor {
             }
             ui.push_id(i, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.add_sized([158., 26.], egui::Label::new(row.name));
+                    let name = ui.add_sized([158., 26.], egui::Label::new(row.name));
+                    if let Some(note) = note(row.name) {
+                        name.on_hover_text(note);
+                    }
                     for (s, slot) in slots.iter().enumerate() {
                         let name = slot
                             .as_ref()
@@ -733,6 +745,9 @@ impl Editor {
                         .clicked()
                     {
                         self.reset_row(i);
+                    }
+                    if let Some(note) = note(row.name) {
+                        ui.weak(note);
                     }
                 });
             });

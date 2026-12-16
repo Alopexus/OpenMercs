@@ -173,7 +173,7 @@ impl PadAction {
             Self::CockpitZoom => "Cockpit zoom",
             Self::CockpitStructure => "Show / hide the cockpit",
             Self::LightAmplification => "Light amplification",
-            Self::ImageEnhancement => "Image enhancement",
+            Self::ImageEnhancement => "Image enhancement (Clan Mechs)",
             Self::NextNavPoint => "Next nav point",
             Self::PreviousNavPoint => "Previous nav point",
             Self::RadarMode => "Radar mode",

@@ -63,6 +63,7 @@ mod falls;
 mod feet_trace;
 mod first_connect_page;
 mod footprints;
+mod image_enhancement;
 mod keyboard_mouse;
 use mercs_session::flight_record;
 mod flight_loading;
@@ -2057,6 +2058,10 @@ struct Client {
     /// `0x100A0BC8`); `Y` is this project's. See [`enhancement_marks`],
     /// [`enhancement_shade`] and `Face::outline`.
     image_enhancement: bool,
+    /// **Whether this pilot's Mech carries Image Enhancement**: a Clan
+    /// chassis (item 19). Settled once from the chassis the mission seated;
+    /// see `image_enhancement`.
+    image_enhancement_eligible: bool,
     /// Each world face's palette index in the image enhancement view, or
     /// `None` where that view draws nothing; see [`enhancement_marks`].
     enhancement_marks: Vec<Option<u8>>,
@@ -8261,6 +8266,40 @@ impl Client {
                 .remade
                 .as_ref()
                 .is_some_and(|mission| mission.draws(&self.player_chassis))
+    }
+
+    /// **The pilot's Image Enhancement toggle**, from whichever key, button
+    /// or switch sent it. Only a Clan Mech has the system (item 19): in any
+    /// other the press changes nothing (not the view, not light
+    /// amplification, not a sound) and the message bar says why.
+    fn toggle_image_enhancement(&mut self) -> image_enhancement::Toggle {
+        let (on, did) =
+            image_enhancement::toggle(self.image_enhancement_eligible, self.image_enhancement);
+        match did {
+            image_enhancement::Toggle::Refused => {
+                post_renderer_line(
+                    &mut self.sim.runtime.message_bar,
+                    self.sim.runtime.tick,
+                    image_enhancement::REFUSAL,
+                );
+            }
+            image_enhancement::Toggle::Engaged => {
+                self.image_enhancement = on;
+                // One vision mode at a time: light amplification goes off
+                // through its own toggle on the next palette step.
+                self.light_amplification_pressed = self
+                    .palette
+                    .as_ref()
+                    .is_some_and(mercs_app::palette_flash::PaletteState::light_amplification);
+                self.runtime.post_message(
+                    mercs_sim::messages::computer::IMAGE_ENHANCEMENT,
+                    mercs_sim::messages::Tail::Suffix(1),
+                );
+                self.hear_requests();
+            }
+            image_enhancement::Toggle::Disengaged => self.image_enhancement = on,
+        }
+        did
     }
 
     /// **Whether a frame in `view` is drawn in the image enhancement view**:
@@ -18810,19 +18849,7 @@ impl App {
                 self.client.light_amplification_pressed = true;
             }
             FlightCommand::ImageEnhancement => {
-                let client = &mut self.client;
-                client.image_enhancement = !client.image_enhancement;
-                if client.image_enhancement {
-                    client.light_amplification_pressed = client
-                        .palette
-                        .as_ref()
-                        .is_some_and(mercs_app::palette_flash::PaletteState::light_amplification);
-                    client.runtime.post_message(
-                        mercs_sim::messages::computer::IMAGE_ENHANCEMENT,
-                        mercs_sim::messages::Tail::Suffix(1),
-                    );
-                    client.hear_requests();
-                }
+                self.client.toggle_image_enhancement();
             }
             FlightCommand::CockpitStructure => {
                 self.client.cockpit_drawn = !self.client.cockpit_drawn;
@@ -21015,6 +21042,11 @@ fn build_mission(
         device_holds: std::cell::Cell::new(None),
         light_amplification_pressed: false,
         image_enhancement: false,
+        image_enhancement_eligible: image_enhancement::chassis(
+            &report.player_chassis,
+            &report.player_configuration,
+        )
+        .eligible(),
         enhancement_marks,
         chassis_faces: chassis_faces.clone(),
         company_faces,
