@@ -2909,6 +2909,16 @@ See the review and regression instructions.
   bar reads *Image Enhancement requires a Clan Mech.* Light amplification
   is unchanged and every pilot's; the Enhanced HUD's ordnance view still
   draws outlined by its own rule. `image_enhancement.rs`.
+- **A Mech's weapon groups and each group's fire mode are set in the
+  Mechlab and saved with the career** (the owner, 2026-12-16, tester
+  feedback item 23). The original sets groups in the cockpit and keeps
+  nothing with a Mech. A weapon's group is the configuration's own field
+  (the constructor selector a mission already seats it by), so the lab
+  writes it there. A group's fire mode is new (`Mech::group_fire`, saved in
+  an optional `WGRP` chunk) and is flown only under the rules that give each
+  group its own mode (`RULE` 135 on, Enhanced's column): Classic's one
+  toggle for the whole Mech is not set by the lab and starts in chain fire,
+  as the original's. See `docs/behavior/mechlab-weapon-groups.md`.
 - **Align legs to torso reaches the simulation, and the runtime holds the
   pan while it runs** (the owner, 2026-12-16, tester feedback item 21; both
   presets). The recovered action (`classic_feet_to_torso_step`, unchanged)

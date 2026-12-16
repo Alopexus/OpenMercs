@@ -568,6 +568,7 @@ mod tests {
         career.hangar.push(Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: Some(identity),
             chassis_key: "jr7".into(),
             designation: name.into(),

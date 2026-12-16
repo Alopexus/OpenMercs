@@ -354,6 +354,7 @@ pub fn build(
                 config,
                 repair_levels: None,
                 repair_config: None,
+                group_fire: Default::default(),
             },
             person: None,
             person_name: names[point].to_owned(),

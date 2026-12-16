@@ -107,6 +107,7 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
         let owned = Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: Some(1),
             chassis_key: chassis.key.into(),
             designation: name.clone(),
@@ -385,6 +386,7 @@ fn shipped_weapon_edits_keep_slots_records_stock_and_mass_together() {
         let owned = Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             config: config.clone(),
             identity: Some(1),
             assigned_crew: None,

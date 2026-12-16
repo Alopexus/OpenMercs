@@ -33,6 +33,8 @@ pub fn to_wire(edit: LabEdit) -> WireEdit {
         } => w(4, i(inventory_index), i(section), 0),
         LabEdit::AssignRefit { section } => w(5, i(section), 0, 0),
         LabEdit::AlternateEngine { alternate } => w(6, i32::from(alternate), 0, 0),
+        LabEdit::WeaponGroup { weapon, group } => w(7, i(weapon), i(group), 0),
+        LabEdit::GroupFire { group, group_fire } => w(8, i(group), i32::from(group_fire), 0),
     }
 }
 
@@ -66,6 +68,18 @@ pub fn from_wire(edit: WireEdit) -> Option<LabEdit> {
         },
         6 => LabEdit::AlternateEngine {
             alternate: match edit.a {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
+        },
+        7 => LabEdit::WeaponGroup {
+            weapon: index(edit.a)?,
+            group: index(edit.b)?,
+        },
+        8 => LabEdit::GroupFire {
+            group: index(edit.a)?,
+            group_fire: match edit.b {
                 0 => false,
                 1 => true,
                 _ => return None,
@@ -111,6 +125,18 @@ mod tests {
             LabEdit::AssignRefit { section: 7 },
             LabEdit::AlternateEngine { alternate: true },
             LabEdit::AlternateEngine { alternate: false },
+            LabEdit::WeaponGroup {
+                weapon: 13,
+                group: 4,
+            },
+            LabEdit::GroupFire {
+                group: 2,
+                group_fire: true,
+            },
+            LabEdit::GroupFire {
+                group: 0,
+                group_fire: false,
+            },
         ];
         for edit in edits {
             assert_eq!(from_wire(to_wire(edit)), Some(edit));

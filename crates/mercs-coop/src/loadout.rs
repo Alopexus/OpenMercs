@@ -68,6 +68,7 @@ impl Draft {
             lab_committed: false,
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             config,
         };
         let working = lab::WorkingCopy::new(&stock, &[], Mode::Mercenary);

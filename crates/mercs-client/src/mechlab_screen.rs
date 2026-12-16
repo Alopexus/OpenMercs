@@ -447,6 +447,145 @@ fn step_response(ui: &mut Ui, text: &str, refusal: Option<&str>) -> egui::Respon
     response
 }
 
+/// A cell of the weapon groups' grid: lit when it is the choice, dark
+/// with its reason while the lab's edits are refused.
+fn group_cell(ui: &mut Ui, text: &str, lit: bool, refusal: Option<&str>, hint: &str) -> bool {
+    let response = ui.add_enabled(
+        refusal.is_none(),
+        egui::Button::new(text)
+            .selected(lit)
+            .min_size(egui::vec2(GROUP_CELL, GROUP_ROW)),
+    );
+    let response = ui::follow_focus(response);
+    if let Some(reason) = refusal {
+        ui::explain_on_focus(ui, &response, reason);
+        return response.on_hover_text(reason).clicked();
+    }
+    response.on_hover_text(hint).clicked()
+}
+
+/// The weapon groups' grid: five cells to a row beside the row's name.
+const GROUP_CELL: f32 = 60.0;
+const GROUP_ROW: f32 = 28.0;
+const GROUP_GAP: f32 = 4.0;
+/// The most of the weapons' rows shown before they scroll.
+const GROUP_ROWS_SHOWN: f32 = 10.0;
+/// The weapon groups' window, and whether it is open (a context key).
+const GROUPS_WINDOW_WIDTH: f32 = 560.0;
+const WEAPON_GROUPS_OPEN: &str = "lab-weapon-groups-open";
+
+/// The groups in a line, beside the button that opens them: how many
+/// weapons each holds, and which are in group fire.
+fn groups_summary(view: &MechLabView) -> String {
+    let held: Vec<String> = (0..5)
+        .filter_map(|group| {
+            let count = view.weapons.iter().filter(|w| w.group == group).count();
+            (count > 0).then(|| format!("G{} {count}", group + 1))
+        })
+        .collect();
+    let fire: Vec<String> = (0..5)
+        .filter(|group| view.group_fire[*group])
+        .map(|group| format!("G{}", group + 1))
+        .collect();
+    match (held.is_empty(), fire.is_empty()) {
+        (true, _) => "no weapon fitted".to_owned(),
+        (false, true) => format!("{} · all chain fire", held.join(" · ")),
+        (false, false) => format!("{} · group fire: {}", held.join(" · "), fire.join(" ")),
+    }
+}
+
+/// **The Mech's weapon groups and each group's fire mode** (tester
+/// feedback item 23), in the window WEAPON GROUPS opens from the
+/// whole-Mech controls:
+/// a row of modes, CHAIN or GROUP under G1 to G5, a press changing one;
+/// then a row a fitted weapon with its group lit, a press on another
+/// moving it there. Both are the working copy's (`lab_weapon_group`,
+/// `lab_group_fire`): ACCEPT keeps them with the Mech, at no charge. Where
+/// the modes are not flown the panel says so, and a co-op lab offers none.
+fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
+    use mercs_shell::shell::LabFireModes;
+    let refusal = view.edit_refusal.or(view
+        .distribution
+        .is_some()
+        .then_some("Finish assigning this refit first."));
+    let name_width = (ui.available_width() - 5.0 * (GROUP_CELL + GROUP_GAP)).max(120.0);
+    let row = |ui: &mut Ui, name: &mut dyn FnMut(&mut Ui), cell: &mut dyn FnMut(&mut Ui, usize)| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GROUP_GAP;
+            ui.allocate_ui_with_layout(
+                egui::vec2(name_width, GROUP_ROW),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_width(name_width);
+                    name(ui);
+                },
+            );
+            for group in 0..5 {
+                cell(ui, group);
+            }
+        });
+    };
+    row(ui, &mut |ui| muted(ui, "GROUP"), &mut |ui, group| {
+        let count = view.weapons.iter().filter(|w| w.group == group).count();
+        ui.allocate_ui_with_layout(
+            egui::vec2(GROUP_CELL, GROUP_ROW),
+            Layout::centered_and_justified(egui::Direction::LeftToRight),
+            |ui| data(ui, &format!("G{} · {count}", group + 1)),
+        );
+    });
+    if view.fire_modes != LabFireModes::CoOp {
+        row(ui, &mut |ui| muted(ui, "FIRE MODE"), &mut |ui, group| {
+            let group_fire = view.group_fire[group];
+            if group_cell(
+                ui,
+                if group_fire { "GROUP" } else { "CHAIN" },
+                group_fire,
+                refusal,
+                if group_fire {
+                    "Group fire: every ready weapon of the group. Press for chain fire."
+                } else {
+                    "Chain fire: one weapon a press. Press for group fire."
+                },
+            ) {
+                shell.lab_group_fire(group, !group_fire);
+            }
+        });
+    }
+    if let Some(note) = view.fire_modes.note() {
+        muted(ui, note);
+    }
+    if view.weapons.is_empty() {
+        muted(ui, "No weapon is fitted.");
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("lab-weapon-groups")
+        .max_height(GROUP_ROWS_SHOWN * (GROUP_ROW + ui.spacing().item_spacing.y))
+        .show(ui, |ui| {
+            for weapon in &view.weapons {
+                row(
+                    ui,
+                    &mut |ui| {
+                        equipment_label(ui, &weapon.label, category_colour(weapon.category));
+                    },
+                    &mut |ui, group| {
+                        let here = weapon.group == group;
+                        if group_cell(
+                            ui,
+                            &format!("G{}", group + 1),
+                            here,
+                            refusal,
+                            "Put this weapon in the group.",
+                        ) && !here
+                        {
+                            shell.lab_weapon_group(weapon.index, group);
+                        }
+                    },
+                );
+            }
+        });
+}
+
 /// The lab's first stage: every owned Mech on the right while the bay camera
 /// holds its overview. Nothing is submitted to the scene until one is chosen,
 /// and choosing is what eases the camera down to that Mech's stand.
@@ -1225,6 +1364,36 @@ pub(super) fn draw(
                         body(ui, view.cost_note);
                     });
                 context.data_mut(|d| d.insert_temp(cost_id, open));
+                // **The weapon groups** (tester feedback item 23), in a
+                // window of their own as the costs are: the column has no
+                // room for a row a weapon.
+                // Open only while the lab goes on drawing it: left for
+                // the list, the Bridge or another Mech, it is closed.
+                let groups_id = egui::Id::new(WEAPON_GROUPS_OPEN);
+                let pass = context.cumulative_pass_nr();
+                let mut groups = context
+                    .data(|d| d.get_temp::<(bool, u64)>(groups_id))
+                    .is_some_and(|(open, drawn)| open && drawn + 1 >= pass);
+                ui.horizontal(|ui| {
+                    if step(ui, "WEAPON GROUPS", None) {
+                        groups = !groups;
+                    }
+                    muted(ui, &groups_summary(view));
+                });
+                egui::Window::new("Weapon groups")
+                    .open(&mut groups)
+                    .collapsible(false)
+                    .resizable(false)
+                    .default_width(GROUPS_WINDOW_WIDTH)
+                    .default_pos(egui::pos2(
+                        (context.screen_rect().width() - GROUPS_WINDOW_WIDTH) * 0.5,
+                        220.0,
+                    ))
+                    .show(context, |ui| {
+                        ui.set_width(GROUPS_WINDOW_WIDTH);
+                        weapon_groups(ui, shell, view);
+                    });
+                context.data_mut(|d| d.insert_temp(groups_id, (groups, pass)));
             });
         }
         ui.add_space(8.0);
@@ -1432,6 +1601,219 @@ mod tests {
                 before.inventory.len()
             );
         }
+    }
+
+    /// Every text the pass has drawn so far, and where.
+    fn drawn(context: &egui::Context) -> Vec<(String, egui::Rect)> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => out.push((
+                    text.galley.job.text.clone(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        layers.push(egui::LayerId::background());
+        layers.sort_by_key(|layer| (layer.order as u8, layer.id.value()));
+        layers.dedup();
+        let mut out = Vec::new();
+        context.graphics(|graphics| {
+            for layer in layers {
+                if let Some(list) = graphics.get(layer) {
+                    for clipped in list.all_entries() {
+                        walk(&clipped.shape, &mut out);
+                    }
+                }
+            }
+        });
+        out
+    }
+
+    /// **The lab's weapon groups panel** (tester feedback item 23), on the
+    /// founding company's Mech at 1920 by 1080: a press on a mode puts its
+    /// group in group fire, a press on a weapon's cell moves the weapon,
+    /// ACCEPT keeps both at no charge, and the panel names each weapon.
+    /// With the most weapons a Mech can fit (fourteen) its rows scroll and
+    /// the column still ends above the bottom bar.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_weapon_groups_panel_sets_groups_and_modes_and_fits_its_column() {
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let archive = Archive::open(bytes).unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-lab-groups-{}", std::process::id())),
+        ));
+        shell.new_career();
+        shell.form.unit_name = "Lab groups test".into();
+        shell.form.player_name = "Kell".into();
+        shell.found_company(&archive);
+        shell.finish_cinematic();
+        shell.select_tab(mercs_shell::Tab::MechLab);
+        shell.choose_lab_mech(shell.selection.mech);
+        let balance = shell.career.as_ref().unwrap().balance;
+        let fitted = shell.mechlab_view(&archive).weapons;
+        assert!(fitted.len() >= 2, "the founding Mech is armed: {fitted:?}");
+        assert!(fitted.iter().all(|w| w.group == 0), "{fitted:?}");
+
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let mut notice = None;
+        let mut effect = None;
+        let mut frame = |shell: &mut Shell, events| {
+            let mut texts = Vec::new();
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |context| {
+                    super::super::draw(context, shell, &archive, &mut notice, &mut effect);
+                    texts = drawn(context);
+                },
+            );
+            texts
+        };
+        let mut click = |shell: &mut Shell, at: egui::Pos2| {
+            let pointer = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(shell, vec![egui::Event::PointerMoved(at)]);
+            frame(shell, vec![pointer(true)]);
+            frame(shell, vec![pointer(false)]);
+            frame(shell, Vec::new())
+        };
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            texts = click(&mut shell, egui::pos2(4.0, 4.0));
+        }
+        let at = |texts: &[(String, egui::Rect)], words: &str, nth: usize| {
+            texts
+                .iter()
+                .filter(|(said, _)| said == words)
+                .nth(nth)
+                .map(|(_, rect)| rect.center())
+                .unwrap_or_else(|| panic!("no {words} ({nth}) drawn"))
+        };
+        // Closed: the button and its line, and the column as it was,
+        // its funds above the bar.
+        let said = |texts: &[(String, egui::Rect)], words: &str| {
+            texts.iter().any(|(said, _)| said == words)
+        };
+        assert!(said(&texts, "WEAPON GROUPS"), "the button");
+        assert!(
+            said(&texts, &format!("G1 {} · all chain fire", fitted.len())),
+            "the groups in a line"
+        );
+        assert!(!said(&texts, "FIRE MODE"), "the window waits to be opened");
+        let bar = texts
+            .iter()
+            .find(|(said, _)| said.starts_with("ACCEPT"))
+            .map(|(_, rect)| rect.top())
+            .expect("the bar's ACCEPT");
+        let funds = texts
+            .iter()
+            .filter(|(said, rect)| said == "FUNDS" && rect.left() >= 1328.0)
+            .map(|(_, rect)| rect.bottom())
+            .fold(0.0, f32::max);
+        assert!(
+            funds > 0.0 && funds + 40.0 < bar,
+            "the funds end at {funds}, the bar is at {bar}"
+        );
+        // Open: each fitted weapon is named, on the screen.
+        let texts = click(&mut shell, at(&texts, "WEAPON GROUPS", 0));
+        assert!(said(&texts, "FIRE MODE") && said(&texts, "Weapon groups"));
+        for weapon in &fitted {
+            assert!(
+                texts.iter().any(|(said, rect)| *said == weapon.label
+                    && rect.bottom() < bar
+                    && rect.right() < 1920.0),
+                "{} is named in the window",
+                weapon.label
+            );
+        }
+        // The third mode: group 3 to group fire.
+        let texts = click(&mut shell, at(&texts, "CHAIN", 2));
+        let view = shell.mechlab_view(&archive);
+        assert_eq!(view.group_fire, [false, false, true, false, false]);
+        assert!(
+            texts.iter().any(|(said, _)| said == "GROUP"),
+            "it reads GROUP now"
+        );
+        // The second weapon's G3 cell (a row of cells a weapon, in order).
+        let _ = click(&mut shell, at(&texts, "G3", 1));
+        let view = shell.mechlab_view(&archive);
+        assert_eq!(
+            view.weapons.iter().map(|w| w.group).collect::<Vec<_>>()[..2],
+            [0, 2]
+        );
+        assert!(view.pending && view.charge == 0);
+        shell.accept_mechlab();
+        let career = shell.career.as_ref().unwrap();
+        assert_eq!(career.balance, balance, "nothing charged");
+        assert_eq!(
+            career.hangar[0].group_fire,
+            [false, false, true, false, false]
+        );
+        assert_eq!(career.hangar[0].config.weapons[1].constructor_selector(), 2);
+
+        // Fourteen weapons, the most a Mech fits: the window's rows
+        // scroll, the window stays on the screen above the bar, and the
+        // column behind it is as it was.
+        let owned = &mut shell.career.as_mut().unwrap().hangar[0].config;
+        while owned.weapons.len() < 14 {
+            let mut more = owned.weapons[0].clone();
+            more.instance = owned.weapons.len() as u32 + 1;
+            owned.weapons.push(more);
+        }
+        // Through the owned Mechs' list, as the tab opens the lab.
+        shell.select_tab(mercs_shell::Tab::MechLab);
+        let _ = click(&mut shell, egui::pos2(4.0, 4.0));
+        shell.choose_lab_mech(0);
+        let mut texts = Vec::new();
+        for _ in 0..3 {
+            texts = click(&mut shell, egui::pos2(4.0, 4.0));
+        }
+        assert_eq!(shell.mechlab_view(&archive).weapons.len(), 14);
+        assert!(!said(&texts, "FIRE MODE"), "closed with the Mech's list");
+        let texts = click(&mut shell, at(&texts, "WEAPON GROUPS", 0));
+        let rows: Vec<_> = texts
+            .iter()
+            .filter(|(said, _)| said == "G5")
+            .map(|(_, rect)| *rect)
+            .collect();
+        assert!(
+            (8..14).contains(&rows.len()),
+            "{} of fourteen rows shown, the rest scrolled",
+            rows.len()
+        );
+        let lowest = rows.iter().map(egui::Rect::bottom).fold(0.0, f32::max);
+        assert!(
+            lowest + 12.0 < bar,
+            "the window ends at {lowest}, the bar at {bar}"
+        );
+        let funds_now = texts
+            .iter()
+            .filter(|(said, rect)| said == "FUNDS" && rect.left() >= 1328.0)
+            .map(|(_, rect)| rect.bottom())
+            .fold(0.0, f32::max);
+        assert_eq!(funds_now, funds, "the column did not move");
+        println!(
+            "the funds end at {funds:.0}, the window's rows at {lowest:.0}, the bar at {bar:.0}"
+        );
     }
 
     #[test]

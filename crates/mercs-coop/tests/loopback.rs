@@ -57,6 +57,7 @@ fn bay_mech(shell: &mut Shell, bytes: &[u8], configuration: &str) -> i32 {
     career.hangar.push(Mech {
         repair_levels: None,
         repair_config: None,
+        group_fire: Default::default(),
         identity: Some(identity),
         chassis_key: configuration[..3].to_owned(),
         designation: configuration.to_owned(),

@@ -125,6 +125,12 @@ pub(super) enum Act {
     LabAllowance(i32),
     /// MechLab: ASSIGN ONE HERE in a refit (`lab_assign_refit`).
     LabAssignRefit(usize),
+    /// MechLab, GROUPS: a weapon's group cell, the weapon and the group
+    /// from zero (`lab_weapon_group`).
+    LabWeaponGroup(usize, usize),
+    /// MechLab, GROUPS: a group's fire mode, group fire (true) or chain
+    /// fire (`lab_group_fire`).
+    LabGroupFire(usize, bool),
     /// MechLab: a refit kit's BUY (`buy_lab_refit`).
     LabBuyKit(usize),
     /// MechLab: OWNED MECHS (`return_to_lab_list`).
@@ -6309,6 +6315,136 @@ mod tests {
             egui::Id::new(("touch-lab-mech", 0usize)),
             &[((400.0, 161.0 + 56.0 + 28.0), Act::LabChoose(1))],
         );
+    }
+
+    /// **The MechLab's GROUPS step** (tester feedback item 23): on every
+    /// display each pressable lies inside the no-press edge and is 48 or
+    /// more; the head has the fourth step; the pad starts on the first
+    /// weapon's own group and reaches every stop; a tap on a mode answers
+    /// the other mode for that group, a tap on a weapon's cell that group,
+    /// and a tap on the group it is already in nothing. Under one toggle
+    /// for the whole Mech the head says where the modes apply; in a co-op
+    /// lab no mode is offered and the page says why; with the lab's edits
+    /// refused the cells answer nothing.
+    #[test]
+    fn the_labs_groups_step_sets_groups_and_modes() {
+        use mercs_shell::shell::{LabFireModes, LabWeaponLine};
+        let mut view = lab_fixture();
+        view.weapons = [
+            ("Medium Laser #1", 0),
+            ("Medium Laser #2", 1),
+            ("LRM 10 #1", 0),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, group))| LabWeaponLine {
+            index,
+            label: label.to_owned(),
+            category: if index == 2 {
+                LabCategory::Missile
+            } else {
+                LabCategory::Energy
+            },
+            group,
+        })
+        .collect();
+        view.group_fire = [false, true, false, false, false];
+        let on_groups = |view: &MechLabView, coop: Option<Option<i32>>| {
+            let view = view.clone();
+            move |context: &egui::Context| {
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(LAB_STEP), 4usize);
+                    d.insert_temp(egui::Id::new(LAB_COSTS), false);
+                });
+                mechlab(context, &view, None, coop, &None)
+            }
+        };
+        // The cells' columns end at the list's right edge, 72 wide and 8
+        // apart: G1 at 536, G5 at 856. Rows of 56 from 160: the modes,
+        // then a weapon each.
+        check(
+            "lab groups",
+            &mut on_groups(&view, None),
+            egui::Id::new(("touch-lab-group", 0usize, 0usize)),
+            &[
+                ((572.0, 188.0), Act::LabGroupFire(0, true)),
+                ((652.0, 188.0), Act::LabGroupFire(1, false)),
+                ((892.0, 244.0), Act::LabWeaponGroup(0, 4)),
+                ((572.0, 300.0), Act::LabWeaponGroup(1, 0)),
+                ((428.0, 128.0), Act::LabStep(4)),
+                ((300.0, 128.0), Act::LabStep(3)),
+                ((850.0, 396.0), Act::LabAccept),
+            ],
+        );
+        let (phone, density) = kit::DISPLAYS[0];
+        let said = |drawn: &[(String, f32, String, egui::Rect)], words: &str| {
+            drawn.iter().any(|(text, ..)| text.contains(words))
+        };
+        let drawn_of = |page: &mut dyn FnMut(&egui::Context) -> Option<Act>| {
+            let mut host = kit::test_host(720.0, density);
+            let mut drawn = Vec::new();
+            for _ in 0..2 {
+                host.run(phone, |context| {
+                    let _ = page(context);
+                    drawn = texts(context);
+                });
+            }
+            drawn
+        };
+        let tapped = |page: &mut dyn FnMut(&egui::Context) -> Option<Act>, x: f32, y: f32| {
+            let mut host = kit::test_host(720.0, density);
+            pass(&mut host, phone, Vec::new(), page);
+            pass(&mut host, phone, Vec::new(), page);
+            let at = Frame::of(host.context()).at(x, y);
+            let mut got = Vec::new();
+            for events in tap(at) {
+                got.extend(pass(&mut host, phone, events, page).0);
+            }
+            got
+        };
+        let drawn = drawn_of(&mut on_groups(&view, None));
+        for words in [
+            "GROUPS",
+            "FIRE MODE",
+            "CHAIN",
+            "GROUP",
+            "Medium Laser #1",
+            "group 1 · 2 weapons in it",
+            "group 2 · 1 weapon in it",
+            "group keys 1 to 5 fire their group",
+        ] {
+            assert!(said(&drawn, words), "{words} on the GROUPS step");
+        }
+        // The group a weapon is already in answers nothing.
+        assert_eq!(tapped(&mut on_groups(&view, None), 572.0, 244.0), []);
+
+        // One toggle for the whole Mech: the modes stay, the head says
+        // where they apply.
+        let mut classic = view.clone();
+        classic.fire_modes = LabFireModes::OneToggle;
+        let drawn = drawn_of(&mut on_groups(&classic, None));
+        assert!(said(&drawn, "modes apply under Enhanced weapon groups"));
+        assert_eq!(
+            tapped(&mut on_groups(&classic, None), 572.0, 188.0),
+            [Act::LabGroupFire(0, true)]
+        );
+
+        // A co-op lab: no mode row, the first weapon's row first.
+        let mut coop = view.clone();
+        coop.fire_modes = LabFireModes::CoOp;
+        let drawn = drawn_of(&mut on_groups(&coop, Some(None)));
+        assert!(!said(&drawn, "FIRE MODE"), "no mode is offered");
+        assert!(said(&drawn, "each pilot sets the fire mode in flight"));
+        assert!(said(&drawn, "Medium Laser #1"));
+
+        // The lab's edits refused (no service here): the cells answer
+        // nothing, and the head says why.
+        let mut closed = view.clone();
+        closed.edit_refusal = Some("Customising needs a repair bay.");
+        assert_eq!(tapped(&mut on_groups(&closed, None), 892.0, 244.0), []);
+        assert_eq!(tapped(&mut on_groups(&closed, None), 572.0, 188.0), []);
+        let drawn = drawn_of(&mut on_groups(&closed, None));
+        assert!(said(&drawn, "Customising needs a repair bay."));
     }
 
     /// **Options** (board 4): on every display each pressable lies inside

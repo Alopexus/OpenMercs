@@ -66,6 +66,47 @@ pub struct LabRefitOffer {
     pub refusal: Option<&'static str>,
 }
 
+/// **One fitted weapon in the lab's weapon groups** (tester feedback item
+/// 23): its place in the configuration's weapons, which is what
+/// [`Shell::lab_weapon_group`] takes, and the group it is in, from zero.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabWeaponLine {
+    pub index: usize,
+    pub label: String,
+    pub category: LabCategory,
+    pub group: usize,
+}
+
+/// **Whether the fire modes set here are flown** (item 23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LabFireModes {
+    /// The career's rules give each weapon group its own mode (`RULE` 135
+    /// on, Enhanced's column): the Mech launches with these.
+    #[default]
+    Flown,
+    /// The career's rules have one toggle for the whole Mech (Classic's
+    /// column, and the walk): the modes are kept with the Mech and unread
+    /// in flight until the rules give a mode a group.
+    OneToggle,
+    /// A co-op player's lab: a co-op mission flies one toggle for the
+    /// whole Mech and the lobby carries no mode, so none is offered.
+    CoOp,
+}
+
+impl LabFireModes {
+    /// What the lab says under the modes; nothing where they are flown.
+    #[must_use]
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            Self::Flown => None,
+            Self::OneToggle => Some(
+                "This career's rules use one fire-mode toggle for the whole Mech, set in flight. These modes are kept and apply under Enhanced weapon groups.",
+            ),
+            Self::CoOp => Some("In a co-op mission each pilot sets the fire mode in flight."),
+        }
+    }
+}
+
 fn refit_name(index: i32) -> Option<&'static str> {
     match index {
         3 => Some("Upgrade heat sinks"),
@@ -124,6 +165,12 @@ pub struct MechLabView {
     pub distribution: Option<lab::DistributedRefit>,
     pub assignment_refusal: Option<&'static str>,
     pub refit_offers: Vec<LabRefitOffer>,
+    /// **The fitted weapons and their groups** (item 23), in the
+    /// configuration's order: the order a mission seats them in.
+    pub weapons: Vec<LabWeaponLine>,
+    /// Each weapon group's fire mode: group fire, else chain fire.
+    pub group_fire: [bool; mercs_campaign::career::WEAPON_GROUPS],
+    pub fire_modes: LabFireModes,
 }
 
 impl Default for MechLabView {
@@ -163,6 +210,9 @@ impl Default for MechLabView {
             distribution: None,
             assignment_refusal: None,
             refit_offers: Vec::new(),
+            weapons: Vec::new(),
+            group_fire: Default::default(),
+            fire_modes: LabFireModes::default(),
         }
     }
 }
@@ -430,6 +480,33 @@ impl Shell {
         let config = &working.config;
         let reference = super::repair::reference(baseline, source);
         view.focus = Some(self.mech_line(working, source));
+        view.weapons = config
+            .weapons
+            .iter()
+            .enumerate()
+            .map(|(index, weapon)| LabWeaponLine {
+                index,
+                label: format!(
+                    "{} #{}",
+                    weapon_label(weapon.weapon_class as usize),
+                    weapon.instance
+                ),
+                category: weapon_category(weapon.weapon_class as usize),
+                group: weapon.constructor_selector() as usize,
+            })
+            .collect();
+        view.group_fire = working.group_fire;
+        view.fire_modes = if self.coop_lab.is_some() {
+            LabFireModes::CoOp
+        } else if matches!(
+            self.ruleset.rules.group_keys,
+            mercs_campaign::ruleset::GroupKeys::Groups
+                | mercs_campaign::ruleset::GroupKeys::Together
+        ) {
+            LabFireModes::Flown
+        } else {
+            LabFireModes::OneToggle
+        };
         if career.mode == Mode::Mercenary {
             view.cost_note = "Mercenary mode: customisation is free. Tonnage limits still apply.";
         }
@@ -646,6 +723,24 @@ impl Shell {
         self.mutate_lab(LabEdit::AlternateEngine { alternate })
     }
 
+    /// **A fitted weapon put in a weapon group** (tester feedback item
+    /// 23): `weapon` as [`LabWeaponLine::index`] names it, `group` from
+    /// zero. Part of the working copy: ACCEPT keeps it with the Mech,
+    /// DISCARD drops it. It costs nothing.
+    pub fn lab_weapon_group(&mut self, weapon: usize, group: usize) -> Effect {
+        self.mutate_lab(LabEdit::WeaponGroup { weapon, group })
+    }
+
+    /// **A weapon group's fire mode** (item 23): group fire or chain fire,
+    /// as the Mech will launch. Not offered in a co-op player's lab, whose
+    /// mission flies one toggle and whose lobby carries no mode.
+    pub fn lab_group_fire(&mut self, group: usize, group_fire: bool) -> Effect {
+        if self.coop_lab.is_some() {
+            return self.refuse(LabFireModes::CoOp.note().unwrap_or_default());
+        }
+        self.mutate_lab(LabEdit::GroupFire { group, group_fire })
+    }
+
     /// A kit purchase is a store transaction, completed before starting a refit.
     /// It cannot spend funds or change stock underneath an existing draft.
     pub fn buy_lab_refit(&mut self, index: usize) -> Effect {
@@ -855,6 +950,243 @@ mod tests {
         assert_eq!(shell.screen, Screen::MechLab);
         assert!(shell.mechlab_view(&NoSource).choosing);
         assert_eq!(shell.career, before);
+    }
+
+    /// A bay with one owned Mech carrying three weapons, the last with the
+    /// default selector a weapon fitted in the lab holds; its lab open.
+    fn armed_lab() -> Shell {
+        let mut shell = bay(20_000_000, 1);
+        shell.buy_mech(0);
+        shell.career.as_mut().unwrap().hangar[0].config.weapons = (1..=3)
+            .map(|n| mercs_formats::mek::MekWeapon {
+                equipment_code: 5600 + n,
+                weapon_class: 56,
+                instance: n,
+                mount_metadata: if n == 3 { u32::MAX } else { 0 },
+            })
+            .collect();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        shell
+    }
+
+    fn groups(view: &MechLabView) -> Vec<usize> {
+        view.weapons.iter().map(|w| w.group).collect()
+    }
+
+    /// **The lab sets a Mech's weapon groups and each group's fire mode**
+    /// (tester feedback item 23): each is pending work at no charge;
+    /// DISCARD drops it; ACCEPT keeps it with the Mech at an unchanged
+    /// balance; a weapon or a group that is not there is refused with the
+    /// draft as it was.
+    #[test]
+    fn the_lab_sets_weapon_groups_and_fire_modes() {
+        let mut shell = armed_lab();
+        let before = shell.career.clone().unwrap();
+        let view = shell.mechlab_view(&NoSource);
+        assert_eq!(groups(&view), [0, 0, 0]);
+        assert_eq!(
+            view.weapons.iter().map(|w| w.index).collect::<Vec<_>>(),
+            [0, 1, 2]
+        );
+        assert!(view.weapons[2].label.ends_with("#3"), "{:?}", view.weapons);
+        assert_eq!(view.group_fire, [false; 5]);
+        assert_eq!(view.fire_modes, LabFireModes::Flown, "Enhanced's rules");
+        assert_eq!(view.fire_modes.note(), None);
+        assert!(!view.pending);
+
+        shell.lab_weapon_group(2, 1);
+        shell.lab_weapon_group(0, 4);
+        shell.lab_group_fire(1, true);
+        assert_eq!(shell.take_notice(), None);
+        let view = shell.mechlab_view(&NoSource);
+        assert_eq!(groups(&view), [4, 0, 1]);
+        assert_eq!(view.group_fire, [false, true, false, false, false]);
+        assert!(view.pending, "it is the draft's until accepted");
+        assert_eq!((view.preview_cost, view.charge), (0, 0), "free");
+        assert_eq!(view.accept, lab::Accept::Committed { cost: 0 });
+        assert_eq!(view.accept_refusal, None);
+        assert_eq!(shell.career.as_ref(), Some(&before), "nothing owned moved");
+
+        for (weapon, group, why) in [
+            (3, 0, "This weapon is no longer fitted."),
+            (0, 5, "Choose a group between 1 and 5."),
+        ] {
+            shell.lab_weapon_group(weapon, group);
+            assert_eq!(shell.take_notice().as_deref(), Some(why));
+        }
+        shell.lab_group_fire(5, true);
+        assert_eq!(
+            shell.take_notice().as_deref(),
+            Some("Choose a group between 1 and 5.")
+        );
+        assert_eq!(
+            shell.mechlab_view(&NoSource),
+            view,
+            "a refusal changes nothing"
+        );
+
+        // DISCARD & RETURN: the groups and the mode go with the draft.
+        shell.discard_mechlab();
+        assert_eq!(shell.career.as_ref(), Some(&before));
+        shell.choose_lab_mech(0);
+        let view = shell.mechlab_view(&NoSource);
+        assert_eq!(
+            (groups(&view), view.group_fire),
+            (vec![0, 0, 0], [false; 5])
+        );
+
+        // ACCEPT: kept with the Mech, nothing charged.
+        shell.lab_weapon_group(2, 1);
+        shell.lab_group_fire(1, true);
+        shell.lab_group_fire(3, true);
+        shell.lab_group_fire(3, false);
+        shell.accept_mechlab();
+        assert_eq!(shell.screen, Screen::Bridge);
+        assert_eq!(
+            shell.take_notice().as_deref(),
+            Some("Customisation accepted: 0 C-bills.")
+        );
+        let career = shell.career.as_ref().unwrap();
+        assert_eq!(career.balance, before.balance);
+        let owned = &career.hangar[0];
+        assert_eq!(owned.config.weapons[2].constructor_selector(), 1);
+        assert_eq!(owned.config.weapons[2].mount_metadata, 0xffff_f1ff);
+        assert_eq!(owned.group_fire, [false, true, false, false, false]);
+        assert!(!owned.pending_change);
+        // Opened again, the lab shows what was accepted, nothing pending.
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let view = shell.mechlab_view(&NoSource);
+        assert_eq!(groups(&view), [0, 0, 1]);
+        assert_eq!(view.group_fire, [false, true, false, false, false]);
+        assert!(!view.pending);
+    }
+
+    /// **What the lab set is saved with the career and flown** (item 23):
+    /// the career's save reads back with the groups and the modes, a save
+    /// from before them loads with none and takes them at the next accept,
+    /// and the launch built from the career carries both to the mission.
+    #[test]
+    fn accepted_groups_and_modes_are_saved_and_launched() {
+        use mercs_campaign::save::{SaveFile, decode, encode};
+        let mut shell = armed_lab();
+        // The career as a build from before the modes saved it.
+        let old_save = encode(&SaveFile::new(
+            shell.career.clone().unwrap(),
+            shell.ruleset,
+            shell.contract.clone(),
+        ));
+        shell.lab_weapon_group(1, 2);
+        shell.lab_group_fire(2, true);
+        shell.accept_mechlab();
+        let career = shell.career.clone().unwrap();
+        let saved = encode(&SaveFile::new(
+            career.clone(),
+            shell.ruleset,
+            shell.contract.clone(),
+        ));
+        let loaded = decode(&saved).expect("the save loads");
+        assert_eq!(loaded.career.hangar[0], career.hangar[0]);
+        assert_eq!(
+            loaded.career.hangar[0].group_fire,
+            [false, false, true, false, false]
+        );
+        assert_eq!(
+            loaded.career.hangar[0].config.weapons[1].constructor_selector(),
+            2
+        );
+        assert!(loaded.unknown.is_empty());
+
+        // Migration: the old save loads as it was, every group in chain
+        // fire, and the lab then sets and saves it like any other.
+        let old = decode(&old_save).expect("a save from before the modes");
+        assert_eq!(old.career.hangar[0].group_fire, [false; 5]);
+        assert_eq!(encode(&old), old_save, "and is written back unchanged");
+        let mut migrated = armed_lab();
+        migrated.career = Some(old.career);
+        migrated.contract = old.contract;
+        migrated.lab_working = None;
+        migrated.select_tab(Tab::MechLab);
+        migrated.choose_lab_mech(0);
+        migrated.lab_group_fire(0, true);
+        migrated.accept_mechlab();
+        let again = decode(&encode(&SaveFile::new(
+            migrated.career.clone().unwrap(),
+            migrated.ruleset,
+            migrated.contract.clone(),
+        )))
+        .expect("the migrated save loads");
+        assert_eq!(
+            again.career.hangar[0].group_fire,
+            [true, false, false, false, false]
+        );
+
+        // The launch: the commander seated in the Mech, the launch built
+        // as LAUNCH builds it.
+        let mut career = career;
+        let player = career.player().and_then(|p| p.identity).unwrap();
+        let mech = career.hangar[0].identity.unwrap();
+        personnel::assign(&mut career, player, mech).expect("the seat");
+        let launch =
+            super::super::build_launch(&career, shell.contract.as_ref().unwrap(), shell.ruleset)
+                .expect("the launch");
+        assert_eq!(
+            launch.player.mech.group_fire,
+            [false, false, true, false, false]
+        );
+        assert_eq!(
+            launch.player.mech.config.weapons[1].constructor_selector(),
+            2
+        );
+        let flown =
+            mercs_campaign::save::decode_launch(&mercs_campaign::save::encode_launch(&launch))
+                .expect("the launch's codec");
+        assert_eq!(flown.player.mech.group_fire, launch.player.mech.group_fire);
+    }
+
+    /// **Where the modes are not flown the lab says so** (item 23): under
+    /// rules with one toggle for the whole Mech (Classic's) they are kept
+    /// and editable, with a note; a co-op player's lab sets groups, which
+    /// its mission flies, and offers no mode.
+    #[test]
+    fn the_lab_says_where_fire_modes_are_not_flown() {
+        let mut shell = armed_lab();
+        shell.ruleset = Ruleset::CLASSIC;
+        let view = shell.mechlab_view(&NoSource);
+        assert_eq!(view.fire_modes, LabFireModes::OneToggle);
+        assert!(
+            view.fire_modes
+                .note()
+                .unwrap()
+                .contains("one fire-mode toggle")
+        );
+        shell.lab_group_fire(0, true);
+        assert_eq!(shell.take_notice(), None, "kept for when they apply");
+        assert!(shell.mechlab_view(&NoSource).group_fire[0]);
+        shell.discard_mechlab();
+
+        let mut coop = armed_lab();
+        coop.coop_lab = Some(super::super::coop::CoopLab::default());
+        let view = coop.mechlab_view(&NoSource);
+        assert_eq!(view.fire_modes, LabFireModes::CoOp);
+        coop.lab_group_fire(0, true);
+        assert_eq!(
+            coop.take_notice().as_deref(),
+            Some("In a co-op mission each pilot sets the fire mode in flight.")
+        );
+        assert_eq!(coop.mechlab_view(&NoSource).group_fire, [false; 5]);
+        coop.lab_weapon_group(1, 3);
+        assert_eq!(coop.take_notice(), None);
+        assert_eq!(groups(&coop.mechlab_view(&NoSource)), [0, 3, 0]);
+        assert_eq!(
+            coop.lab_edits,
+            [LabEdit::WeaponGroup {
+                weapon: 1,
+                group: 3
+            }],
+            "the edit the lobby sends the commander"
+        );
     }
 
     #[test]

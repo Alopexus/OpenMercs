@@ -86,6 +86,10 @@ pub enum EditRefusal {
     ArmourLimit,
     IncompleteRefit,
     NotARefit,
+    /// No fitted weapon at that place in the configuration's list.
+    NoSuchWeapon,
+    /// A weapon group other than the five.
+    NoSuchGroup,
 }
 
 impl EditRefusal {
@@ -125,6 +129,8 @@ impl EditRefusal {
             Self::ArmourLimit => "This armour allocation is at its limit.",
             Self::IncompleteRefit => "Finish assigning this refit, or discard the lab work.",
             Self::NotARefit => "Use the whole-Mech controls for this action.",
+            Self::NoSuchWeapon => "This weapon is no longer fitted.",
+            Self::NoSuchGroup => "Choose a group between 1 and 5.",
         }
     }
 }
@@ -174,6 +180,7 @@ impl WorkingCopy {
         let mut next = self.clone();
         action(&mut next)?;
         if next.mech.config != self.mech.config
+            || next.mech.group_fire != self.mech.group_fire
             || next.inventory != self.inventory
             || next.distribution != self.distribution
         {
@@ -191,6 +198,48 @@ impl WorkingCopy {
             return Err(EditRefusal::IncompleteRefit);
         }
         self.transaction(action)
+    }
+
+    /// **A fitted weapon put in a weapon group** (tester feedback item 23;
+    /// OpenMercs's own, the original sets groups in the cockpit and keeps
+    /// none): `weapon` is its place in the configuration's weapons, `group`
+    /// one of the five from zero. The group is the configuration's own
+    /// field, the one a mission seats the weapon by
+    /// (`MekWeapon::constructor_selector`), so it is saved with the Mech
+    /// as its configuration is. It costs nothing and weighs nothing: the
+    /// customisation cost reads armour, criticals and the engine.
+    pub fn set_weapon_group(&mut self, weapon: usize, group: usize) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            if group >= crate::career::WEAPON_GROUPS {
+                return Err(EditRefusal::NoSuchGroup);
+            }
+            let fitted = draft
+                .mech
+                .config
+                .weapons
+                .get_mut(weapon)
+                .ok_or(EditRefusal::NoSuchWeapon)?;
+            // A weapon fitted here, and some of the archive's, hold the
+            // default selector, which reads as the first group: left as it
+            // is where the group asked for is the one it already reads as.
+            if fitted.constructor_selector() as usize != group {
+                fitted.mount_metadata = (fitted.mount_metadata & !0x0f00) | ((group as u32) << 8);
+            }
+            Ok(())
+        })
+    }
+
+    /// **A weapon group's fire mode** (item 23): group fire (`true`) or
+    /// chain fire, as the pilot will find it at launch. Free.
+    pub fn set_group_fire(&mut self, group: usize, group_fire: bool) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            *draft
+                .mech
+                .group_fire
+                .get_mut(group)
+                .ok_or(EditRefusal::NoSuchGroup)? = group_fire;
+            Ok(())
+        })
     }
 
     #[must_use]
@@ -713,6 +762,114 @@ mod tests {
             Err(EditRefusal::WrongSection)
         );
         assert_eq!(draft, unchanged);
+    }
+
+    /// **A weapon put in a group, and a group's fire mode** (tester
+    /// feedback item 23): each is pending work that costs and weighs
+    /// nothing; the group is the configuration's own field, its other mount
+    /// bits kept; a group or a weapon that is not there is refused with the
+    /// draft as it was; and a group asked for that the weapon already
+    /// reads as changes nothing.
+    #[test]
+    fn a_weapon_group_and_a_fire_mode_are_free_pending_edits() {
+        let mut baseline = mech("cmd", 3025);
+        baseline.config.weapons[2].mount_metadata = 0xabcd_e0f1;
+        baseline.config.weapons[3].mount_metadata = u32::MAX;
+        let weight = consumed_tonnage(&baseline.config, baseline.technology_base);
+        let mut draft = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+        // Already the first group, by a zero selector and by the default.
+        draft.set_weapon_group(0, 0).unwrap();
+        draft.set_weapon_group(3, 0).unwrap();
+        assert_eq!(draft.mech, baseline, "nothing changed, nothing pending");
+        draft.set_group_fire(1, false).unwrap();
+        assert!(!draft.mech.pending_change, "chain fire is what it had");
+
+        draft.set_weapon_group(2, 4).unwrap();
+        assert!(draft.mech.pending_change);
+        assert_eq!(draft.mech.config.weapons[2].constructor_selector(), 4);
+        assert_eq!(
+            draft.mech.config.weapons[2].mount_metadata, 0xabcd_e4f1,
+            "only the group's own bits"
+        );
+        draft.set_weapon_group(3, 1).unwrap();
+        assert_eq!(draft.mech.config.weapons[3].constructor_selector(), 1);
+        assert_eq!(
+            [0, 1].map(|w| draft.mech.config.weapons[w].mount_metadata),
+            [0, 0],
+            "the others as they were"
+        );
+        assert_eq!(customisation_cost(&draft.mech.config, &baseline.config), 0);
+        assert_eq!(
+            consumed_tonnage(&draft.mech.config, draft.mech.technology_base),
+            weight
+        );
+
+        let mut modes = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+        modes.set_group_fire(1, true).unwrap();
+        assert!(modes.mech.pending_change, "a mode alone is pending work");
+        assert_eq!(modes.mech.group_fire, [false, true, false, false, false]);
+        assert_eq!(modes.mech.config, baseline.config);
+
+        let before = draft.clone();
+        for (weapon, group, why) in [
+            (4, 0, EditRefusal::NoSuchWeapon),
+            (0, 5, EditRefusal::NoSuchGroup),
+            (9, 9, EditRefusal::NoSuchGroup),
+        ] {
+            assert_eq!(draft.set_weapon_group(weapon, group), Err(why));
+            assert_eq!(draft, before);
+        }
+        assert_eq!(draft.set_group_fire(5, true), Err(EditRefusal::NoSuchGroup));
+        assert_eq!(draft, before);
+    }
+
+    /// **ACCEPT takes the groups and the modes, and charges nothing for
+    /// them** (item 23), with an empty balance; a draft never accepted
+    /// leaves the owned Mech as it was.
+    #[test]
+    fn accepting_takes_the_groups_and_modes_at_no_charge() {
+        let baseline = mech("cmd", 3025);
+        for mode in [Mode::Mercenary, Mode::MercenaryCommander] {
+            let mut owned = baseline.clone();
+            let mut draft = WorkingCopy::new(&owned, &[], mode);
+            draft.set_weapon_group(1, 2).unwrap();
+            draft.set_group_fire(2, true).unwrap();
+            assert_eq!(owned, baseline, "a draft is not the Mech");
+            let mut balance = 0;
+            assert_eq!(
+                commit(&mut owned, &draft.mech, &mut balance, mode),
+                Accept::Committed { cost: 0 }
+            );
+            assert_eq!(balance, 0);
+            assert_eq!(owned.config.weapons[1].constructor_selector(), 2);
+            assert_eq!(owned.group_fire, [false, false, true, false, false]);
+            assert!(!owned.pending_change && owned.lab_committed);
+            // Opened again, the lab shows what was accepted, with nothing
+            // pending.
+            let again = WorkingCopy::new(&owned, &[], mode);
+            assert_eq!(again.mech.group_fire, owned.group_fire);
+            assert!(!again.mech.pending_change);
+        }
+        // Beside paid work the modes ride the same accept, the charge the
+        // work's alone.
+        let mut owned = baseline.clone();
+        let mut draft = WorkingCopy::new(&owned, &[], Mode::MercenaryCommander);
+        draft.adjust_armour(4, ArmourSide::Front, -1).unwrap();
+        let cost = customisation_cost(&draft.mech.config, &owned.config);
+        assert!(cost > 0);
+        draft.set_group_fire(0, true).unwrap();
+        assert_eq!(customisation_cost(&draft.mech.config, &owned.config), cost);
+        let mut balance = cost - 1;
+        assert_eq!(
+            commit(
+                &mut owned,
+                &draft.mech,
+                &mut balance,
+                Mode::MercenaryCommander
+            ),
+            Accept::Unaffordable { cost }
+        );
+        assert_eq!(owned, baseline, "a refused accept takes no mode either");
     }
 
     #[test]

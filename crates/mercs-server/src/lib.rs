@@ -80,6 +80,7 @@ pub fn match_settings(
     let mech = Mech {
         repair_levels: None,
         repair_config: None,
+        group_fire: Default::default(),
         identity: Some(1),
         chassis_key,
         designation: configuration.to_owned(),

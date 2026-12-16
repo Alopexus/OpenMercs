@@ -23,6 +23,7 @@ fn slot(bytes: &[u8], identity: i32, configuration: &str, name: &str) -> LanceSl
         mech: Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: Some(identity),
             chassis_key: configuration[..3].to_owned(),
             designation: configuration.to_owned(),

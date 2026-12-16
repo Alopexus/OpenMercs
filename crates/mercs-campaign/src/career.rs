@@ -277,7 +277,19 @@ pub struct Mech {
     pub repair_levels: Option<[[i32; 3]; 8]>,
     /// Accepted component layout retained across losses for repair/refit.
     pub repair_config: Option<MekConfig>,
+    /// **Each weapon group's fire mode, as set in the Mechlab** (tester
+    /// feedback item 23): `true` a group in group fire, `false` in chain
+    /// fire, which is the shipped state and every Mech's until it is set.
+    /// OpenMercs's own: the original keeps no mode with a Mech. The groups
+    /// themselves are the configuration's
+    /// (`MekWeapon::constructor_selector`). A launch seats the player with
+    /// these under the rules that give each group its own mode (`RULE` 135
+    /// on); under every other rule they are unread.
+    pub group_fire: [bool; WEAPON_GROUPS],
 }
+
+/// The weapon groups a Mech's weapons are put in: the simulation's five.
+pub const WEAPON_GROUPS: usize = mercs_sim::group_keys::WEAPON_GROUPS;
 
 /// Personnel family A: a crew member, or the player's own record.
 #[derive(Debug, Clone, PartialEq, Eq)]

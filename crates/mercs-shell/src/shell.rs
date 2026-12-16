@@ -68,7 +68,9 @@ mod repair;
 mod roster;
 mod stock;
 pub use hangar_loadout::{HangarLoadout, LoadoutLine, SectionCondition, section_wear};
-pub use mechlab::{CriticalLine, LabInventoryLine, LabSection, MechLabView};
+pub use mechlab::{
+    CriticalLine, LabFireModes, LabInventoryLine, LabSection, LabWeaponLine, MechLabView,
+};
 pub use mechlab_equipment::LabCategory;
 pub use recovery::{
     SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageView, SalvageWreckLine,
@@ -3646,6 +3648,7 @@ mod tests {
         Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: None,
             chassis_key: name.chars().take(3).collect(),
             designation: name.into(),

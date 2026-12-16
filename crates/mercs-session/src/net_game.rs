@@ -472,6 +472,7 @@ mod tests {
         let mech = mercs_campaign::career::Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: Some(1),
             chassis_key: configuration[..3].to_owned(),
             designation: configuration.to_owned(),

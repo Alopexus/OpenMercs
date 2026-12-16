@@ -6655,6 +6655,20 @@ pub fn selftest_screens(bytes: &[u8]) {
             touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
         }
     }
+    // **The weapon groups** (tester feedback item 23): the second weapon in
+    // group 2 and group 1 in group fire, on the desktop's panel and on the
+    // touch lab's GROUPS step. Last, so the stills above are as they were.
+    if shell.mechlab_view(&archive).weapons.len() >= 2 {
+        shell.lab_weapon_group(1, 1);
+    }
+    shell.lab_group_fire(0, true);
+    if touch_frame {
+        touch_mode.set(Some((screens::TOUCH_LAB_STEP, 4)));
+        shoot("touch-lab-groups", &mut shell);
+        touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
+    } else {
+        shoot("mechlab-weapon-groups", &mut shell);
+    }
     shell.discard_mechlab();
     // A later authored contract supplies the advanced kits. Capture the store
     // action and modal through the same shell methods a player uses; restore
@@ -15248,6 +15262,8 @@ mod screens {
             Some(Act::LabEngine(alternate)) => shell.lab_engine_type(alternate),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
+            Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),
+            Some(Act::LabGroupFire(group, group_fire)) => shell.lab_group_fire(group, group_fire),
             Some(Act::LabBuyKit(index)) => shell.buy_lab_refit(index),
             Some(Act::LabOwnedMechs) => shell.return_to_lab_list(),
             Some(Act::LabDiscard) => shell.discard_mechlab(),

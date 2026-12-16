@@ -370,6 +370,17 @@ pub enum LabEdit {
     AlternateEngine {
         alternate: bool,
     },
+    /// A fitted weapon put in a weapon group (item 23): its place in the
+    /// configuration's weapons, and the group from zero.
+    WeaponGroup {
+        weapon: usize,
+        group: usize,
+    },
+    /// A weapon group's fire mode (item 23).
+    GroupFire {
+        group: usize,
+        group_fire: bool,
+    },
 }
 
 impl LabEdit {
@@ -392,6 +403,8 @@ impl LabEdit {
             } => working.place_critical(inventory_index, section),
             Self::AssignRefit { section } => working.assign_refit(section),
             Self::AlternateEngine { alternate } => working.set_alternate_engine(alternate),
+            Self::WeaponGroup { weapon, group } => working.set_weapon_group(weapon, group),
+            Self::GroupFire { group, group_fire } => working.set_group_fire(group, group_fire),
         }
     }
 }
@@ -531,6 +544,7 @@ mod tests {
             config: config(),
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
         }
     }
 

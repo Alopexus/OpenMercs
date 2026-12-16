@@ -181,6 +181,7 @@ fn wou1scn1_three_lancemates_preserve_friendly_scan_targets() {
             config: archive.mek("tbr00std").unwrap(),
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
         },
         person: None,
         person_name: "Test pilot".into(),

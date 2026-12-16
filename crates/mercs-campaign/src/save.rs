@@ -87,6 +87,13 @@ pub const TAG_COOP: [u8; 4] = *b"COOP";
 /// verbatim by a build that predates it, so no format bump. A save without
 /// it is a career from before the calendar, and the shell estimates one.
 pub const TAG_CALENDAR: [u8; 4] = *b"CLND";
+/// Each owned Mech's weapon-group fire modes (tester feedback item 23),
+/// optional and independent as `LVRY` is: written only for a Mech with a
+/// group in group fire, so a save without one is byte for byte what it was,
+/// and kept verbatim by a build that predates it (an unknown chunk), so no
+/// format bump. A Mech's groups themselves are in its `MECH` record's
+/// configuration, where they always were.
+pub const TAG_FIRE_MODES: [u8; 4] = *b"WGRP";
 pub const TAG_HEAD: [u8; 4] = *b"HEAD";
 pub const TAG_RULESET: [u8; 4] = *b"RULE";
 pub const TAG_CAREER: [u8; 4] = *b"CARE";
@@ -1519,10 +1526,43 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
         body.bool(signed.is_some_and(|s| s.charged));
         push_chunk(&mut out, TAG_CALENDAR, &body.bytes);
     }
+    // Only an owned Mech with a group in group fire: every group in chain
+    // fire is the record's own state and writes nothing.
+    let moded: Vec<_> = career
+        .hangar
+        .iter()
+        .filter_map(|mech| Some((mech.identity?, fire_mode_bits(mech.group_fire))))
+        .filter(|(_, bits)| *bits != 0)
+        .collect();
+    if !moded.is_empty() {
+        let mut body = Body::default();
+        body.u16(1);
+        body.u16(moded.len() as u16);
+        for (identity, bits) in moded {
+            body.i32(identity);
+            body.u8(bits);
+        }
+        push_chunk(&mut out, TAG_FIRE_MODES, &body.bytes);
+    }
     for chunk in &file.unknown {
         push_chunk(&mut out, chunk.tag, &chunk.body);
     }
     out
+}
+
+/// A Mech's fire modes as one byte, a bit a group, the first group the
+/// lowest (`WGRP` and the launch's version 2).
+fn fire_mode_bits(modes: [bool; crate::career::WEAPON_GROUPS]) -> u8 {
+    (0u8..)
+        .zip(modes)
+        .filter(|(_, group_fire)| *group_fire)
+        .fold(0, |bits, (group, _)| bits | (1 << group))
+}
+
+/// [`fire_mode_bits`] read back; `None` for a bit past the five groups.
+fn fire_modes_of(bits: u8) -> Option<[bool; crate::career::WEAPON_GROUPS]> {
+    (bits >> crate::career::WEAPON_GROUPS == 0)
+        .then(|| std::array::from_fn(|group| bits & (1 << group) != 0))
 }
 
 fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
@@ -2289,8 +2329,11 @@ fn write_career(body: &mut Body, career: &Career) {
     body.bool(career.terminated);
 }
 
-/// The launch codec's version ([`encode_launch`]).
-const LAUNCH_VERSION: u16 = 1;
+/// The launch codec's version ([`encode_launch`]). 2 appends each slot's
+/// weapon-group fire modes (tester feedback item 23). The writer takes the
+/// lowest version that holds the launch, so one with no mode set keeps
+/// version 1's bytes, and a recording made before them reads as it did.
+const LAUNCH_VERSION: u16 = 2;
 
 /// **A launch as bytes**, for a recorded flight
 /// (`docs/PLAN_SCRIPTED_CAMERA.md`): everything the mission build reads
@@ -2300,15 +2343,25 @@ const LAUNCH_VERSION: u16 = 1;
 #[must_use]
 pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
     let mut body = Body::default();
-    body.u16(LAUNCH_VERSION);
+    let moded = std::iter::once(&launch.player)
+        .chain(&launch.lance)
+        .any(|slot| fire_mode_bits(slot.mech.group_fire) != 0);
+    let version = if moded { LAUNCH_VERSION } else { 1 };
+    body.u16(version);
     body.u16(RULESET_VERSION);
     write_ruleset(&mut body, &launch.ruleset);
     body.str(&launch.scene);
     body.i32(launch.star_index);
-    write_slot(&mut body, &launch.player);
+    let slot_of = |body: &mut Body, slot: &crate::career::LanceSlot| {
+        write_slot(body, slot);
+        if version >= 2 {
+            body.u8(fire_mode_bits(slot.mech.group_fire));
+        }
+    };
+    slot_of(&mut body, &launch.player);
     body.u32(u32::try_from(launch.lance.len()).expect("a lance under four billion"));
     for slot in &launch.lance {
-        write_slot(&mut body, slot);
+        slot_of(&mut body, slot);
     }
     body.bool(launch.generated.is_some());
     if let Some(generated) = &launch.generated {
@@ -3158,6 +3211,7 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     let mut liveries: Option<std::collections::BTreeMap<_, _>> = None;
     let mut coop: Option<crate::coop::CoopRoster> = None;
     let mut calendar = None;
+    let mut fire_modes: Option<std::collections::BTreeMap<i32, _>> = None;
     let mut pending_salvage = Vec::new();
     let mut deployment = None;
     let mut history = None;
@@ -3575,6 +3629,34 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                         .ok_or_else(|| cursor.invalid("calendar date"))?,
                 );
             }
+            TAG_FIRE_MODES => {
+                let mut cursor = Cursor {
+                    chunk: "WGRP",
+                    bytes: body,
+                    at: 0,
+                };
+                cursor.version(1)?;
+                if fire_modes.is_some() {
+                    return Err(cursor.invalid("duplicate fire mode chunk"));
+                }
+                let count = cursor.u16("fire mode count")?;
+                let mut read = std::collections::BTreeMap::new();
+                for _ in 0..count {
+                    let identity = cursor.i32("fire mode identity")?;
+                    // A Mech with no group in group fire has no record, so
+                    // one state is one byte sequence.
+                    let modes = fire_modes_of(cursor.u8("fire modes")?)
+                        .filter(|modes| modes.contains(&true))
+                        .ok_or_else(|| cursor.invalid("fire modes"))?;
+                    if read.insert(identity, modes).is_some() {
+                        return Err(cursor.invalid("fire mode identity"));
+                    }
+                }
+                if count == 0 || cursor.at != body.len() {
+                    return Err(cursor.invalid("fire mode chunk length"));
+                }
+                fire_modes = Some(read);
+            }
             TAG_CREST => {
                 let mut cursor = Cursor {
                     chunk: "CRST",
@@ -3650,6 +3732,16 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     let history_missing = history.is_none();
     career.records = history.unwrap_or_default();
     career.hangar = owned_mechs;
+    // Each owned Mech's fire modes. A record for a Mech no longer owned is
+    // let go and not refused: a build that predates the chunk keeps it
+    // verbatim through a sale it knows nothing of.
+    if let Some(modes) = fire_modes {
+        for mech in &mut career.hangar {
+            if let Some(set) = mech.identity.and_then(|identity| modes.get(&identity)) {
+                mech.group_fire = *set;
+            }
+        }
+    }
     career.crew = owned_crew;
     career.support = owned_support;
     career.inventory = owned_items;
@@ -6185,16 +6277,24 @@ pub fn decode_launch(bytes: &[u8]) -> Result<crate::career::Launch, SaveError> {
         bytes,
         at: 0,
     };
-    cursor.version(LAUNCH_VERSION)?;
+    let version = cursor.version(LAUNCH_VERSION)?;
     let rules = cursor.version(READABLE_RULESET_VERSION)?;
     let ruleset = read_ruleset(&mut cursor, rules)?;
     let scene = cursor.str("scene")?;
     let star_index = cursor.i32("star index")?;
-    let player = read_slot(&mut cursor)?;
+    let slot_of = |cursor: &mut Cursor<'_>| {
+        let mut slot = read_slot(cursor)?;
+        if version >= 2 {
+            slot.mech.group_fire = fire_modes_of(cursor.u8("fire modes")?)
+                .ok_or_else(|| cursor.invalid("fire modes"))?;
+        }
+        Ok::<_, SaveError>(slot)
+    };
+    let player = slot_of(&mut cursor)?;
     let count = cursor.u32("lance count")?;
     let mut lance = Vec::new();
     for _ in 0..count {
-        lance.push(read_slot(&mut cursor)?);
+        lance.push(slot_of(&mut cursor)?);
     }
     let generated = if cursor.bool("generated")? {
         let seed = cursor.u32("contract seed")?;
@@ -6339,6 +6439,7 @@ fn read_mech(cursor: &mut Cursor<'_>) -> Result<Mech, SaveError> {
     Ok(Mech {
         repair_levels: None,
         repair_config: None,
+        group_fire: Default::default(),
         identity,
         chassis_key,
         designation,
@@ -6545,6 +6646,7 @@ mod tests {
         Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity,
             chassis_key: key.to_owned(),
             designation: format!("{key} designation"),
@@ -8401,6 +8503,62 @@ mod tests {
         for ruleset in [Ruleset::CLASSIC, Ruleset::ENHANCED] {
             assert_eq!(decode_ruleset(&encode_ruleset(&ruleset)), Ok(ruleset));
         }
+    }
+
+    /// **A launch carries each slot's fire modes** (tester feedback item
+    /// 23) at its version 2, and only then: a launch with none set is
+    /// written at version 1, the bytes a recording made before them holds,
+    /// and reads back with every group in chain fire. A mode byte naming a
+    /// sixth group is refused.
+    #[test]
+    fn a_launch_carries_fire_modes_only_when_one_is_set() {
+        let slot = |identity, key: &str| LanceSlot {
+            mech: mech(Some(identity), key),
+            person: Some(identity),
+            person_name: format!("Pilot {identity}"),
+            attributes: [1, 500, 300, 400, 1, 0, 0, 0],
+            livery: Some(("desert".to_owned(), 3, None)),
+        };
+        let mut launch = crate::career::Launch {
+            generated: None,
+            crest: None,
+            scene: "bet1scn1".to_owned(),
+            player: slot(1, "atl01std"),
+            lance: vec![slot(2, "tbr00std"), slot(3, "cmd00std")],
+            star_index: 0,
+            ruleset: Ruleset::ENHANCED,
+        };
+        let plain = encode_launch(&launch);
+        assert_eq!(&plain[..2], &1u16.to_le_bytes(), "no mode: version 1");
+        assert_eq!(decode_launch(&plain).expect("version 1 reads"), launch);
+
+        launch.player.mech.group_fire = [true, false, false, true, false];
+        launch.lance[1].mech.group_fire = [false, false, false, false, true];
+        let moded = encode_launch(&launch);
+        assert_eq!(&moded[..2], &2u16.to_le_bytes(), "a mode set: version 2");
+        assert_eq!(moded.len(), plain.len() + 3, "a byte a slot");
+        let read = decode_launch(&moded).expect("version 2 reads");
+        assert_eq!(read, launch);
+        assert_eq!(read.lance[0].mech.group_fire, [false; 5]);
+        assert!(decode_launch(&moded[..moded.len() - 1]).is_err());
+        // Version 1's bytes under version 2's number run out; and a byte
+        // that names a sixth group is no mode.
+        let mut mislabelled = plain.clone();
+        mislabelled[..2].copy_from_slice(&2u16.to_le_bytes());
+        assert!(decode_launch(&mislabelled).is_err());
+        let at = moded
+            .iter()
+            .rposition(|&b| b == 0b1_0000)
+            .expect("the last slot's byte");
+        let mut sixth = moded.clone();
+        sixth[at] = 0b10_0000;
+        assert!(decode_launch(&sixth).is_err());
+        let mut newer = moded.clone();
+        newer[..2].copy_from_slice(&3u16.to_le_bytes());
+        assert!(matches!(
+            decode_launch(&newer),
+            Err(SaveError::NewerChunk { .. })
+        ));
     }
 
     /// **A recording replays with the lock it was flown with** (ADR 0051): a
@@ -12104,5 +12262,137 @@ mod tests {
         assert_eq!(loaded.unknown.len(), 1);
         assert!(loaded.career.calendar.is_some());
         assert_eq!(decode(&encode(&loaded)).unwrap(), loaded);
+    }
+
+    /// **Each owned Mech's fire modes are saved with the career** (tester
+    /// feedback item 23), in a chunk of their own: a career with none set
+    /// writes none and its bytes are what they were; one with a mode set
+    /// reads back the same, the groups in the Mech's own record; a save
+    /// from before the chunk loads with every group in chain fire.
+    #[test]
+    fn fire_modes_are_saved_per_owned_mech_and_only_when_set() {
+        let mut file = fixture();
+        let before = encode(&file);
+        assert!(find_chunk_opt(&before, TAG_FIRE_MODES).is_none());
+        let old = decode(&before).expect("a save from before the chunk");
+        assert!(old.career.hangar.iter().all(|m| m.group_fire == [false; 5]));
+
+        // The first Mech: a weapon in group 3, groups 1 and 4 in group
+        // fire. The second: nothing set.
+        file.career.hangar[0].config.weapons[0].mount_metadata = 0x0200;
+        let grouped = encode(&file);
+        assert!(
+            find_chunk_opt(&grouped, TAG_FIRE_MODES).is_none(),
+            "a group is the configuration's, and needs no chunk"
+        );
+        file.career.hangar[0].group_fire = [true, false, false, true, false];
+        let bytes = encode(&file);
+        let at = find_chunk(&bytes, TAG_FIRE_MODES);
+        let identity = file.career.hangar[0].identity.unwrap();
+        let mut record = vec![1, 0, 1, 0];
+        record.extend_from_slice(&identity.to_le_bytes());
+        record.push(0b0_1001);
+        assert_eq!(&bytes[at + 8..at + 8 + record.len()], record.as_slice());
+        assert_eq!(
+            u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize,
+            record.len(),
+            "one record: the Mech with nothing set has none"
+        );
+        // Nothing else in the file moved.
+        assert_eq!(&bytes[..at], grouped.as_slice());
+        let loaded = decode(&bytes).expect("it loads");
+        assert_eq!(loaded, file);
+        assert_eq!(
+            loaded.career.hangar[0].config.weapons[0].constructor_selector(),
+            2
+        );
+        assert_eq!(loaded.career.hangar[1].group_fire, [false; 5]);
+        assert_eq!(encode(&loaded), bytes, "and writes back the same");
+        assert!(loaded.unknown.is_empty());
+
+        // Both Mechs set: two records, in the hangar's order.
+        file.career.hangar[1].group_fire = [false, false, false, false, true];
+        let both = decode(&encode(&file)).expect("it loads");
+        assert_eq!(both, file);
+
+        // Every group back in chain fire: the chunk goes.
+        for mech in &mut file.career.hangar {
+            mech.group_fire = [false; 5];
+        }
+        assert_eq!(encode(&file), grouped);
+    }
+
+    /// **The chunk is checked against what it holds, and outlives a sale
+    /// it was not told of**: a record for a Mech no longer owned (a build
+    /// from before the chunk keeps it verbatim, and sells the Mech) is let
+    /// go; an offered Mech takes no mode; a mode byte naming a sixth
+    /// group, an empty mode, the same Mech twice, a second chunk, a count
+    /// that disagrees and a newer version are each refused.
+    #[test]
+    fn the_fire_mode_chunk_is_checked_and_survives_a_sale() {
+        let file = fixture();
+        let before = encode(&file);
+        let owned: Vec<i32> = file
+            .career
+            .hangar
+            .iter()
+            .map(|m| m.identity.unwrap())
+            .collect();
+        let body = |version: u16, records: &[(i32, u8)], count: Option<u16>| {
+            let mut body = version.to_le_bytes().to_vec();
+            body.extend_from_slice(&count.unwrap_or(records.len() as u16).to_le_bytes());
+            for (identity, bits) in records {
+                body.extend_from_slice(&identity.to_le_bytes());
+                body.push(*bits);
+            }
+            body
+        };
+        let with = |chunk: &[u8]| {
+            let mut bytes = before.clone();
+            push_chunk(&mut bytes, TAG_FIRE_MODES, chunk);
+            bytes
+        };
+
+        // A sold Mech's record beside an owned one's.
+        let sold = 9_000;
+        assert!(!owned.contains(&sold));
+        let loaded = decode(&with(&body(1, &[(sold, 0b10), (owned[1], 0b1_0000)], None)))
+            .expect("a stale record is let go");
+        assert_eq!(loaded.career.hangar[0].group_fire, [false; 5]);
+        assert_eq!(
+            loaded.career.hangar[1].group_fire,
+            [false, false, false, false, true]
+        );
+        let offered = &loaded.contract.as_ref().unwrap().offered.mechs;
+        assert!(offered.iter().all(|m| m.group_fire == [false; 5]));
+        // Written back, the stale record is gone and the owned one stays.
+        let again = encode(&loaded);
+        let at = find_chunk(&again, TAG_FIRE_MODES);
+        assert_eq!(
+            &again[at + 8..],
+            body(1, &[(owned[1], 0b1_0000)], None).as_slice()
+        );
+
+        let bad: [(&str, Vec<u8>); 7] = [
+            ("a sixth group", body(1, &[(owned[0], 0b10_0000)], None)),
+            ("no group in group fire", body(1, &[(owned[0], 0)], None)),
+            (
+                "the same Mech twice",
+                body(1, &[(owned[0], 1), (owned[0], 2)], None),
+            ),
+            ("no record", body(1, &[], None)),
+            ("a count too many", body(1, &[(owned[0], 1)], Some(2))),
+            (
+                "a count too few",
+                body(1, &[(owned[0], 1), (owned[1], 1)], Some(1)),
+            ),
+            ("a newer version", body(2, &[(owned[0], 1)], None)),
+        ];
+        for (what, chunk) in bad {
+            assert!(decode(&with(&chunk)).is_err(), "{what} is refused");
+        }
+        let mut twice = with(&body(1, &[(owned[0], 1)], None));
+        push_chunk(&mut twice, TAG_FIRE_MODES, &body(1, &[(owned[1], 1)], None));
+        assert!(decode(&twice).is_err(), "a second chunk is refused");
     }
 }

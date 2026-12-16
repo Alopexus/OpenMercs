@@ -240,7 +240,7 @@ Notes on the table:
 
 - **Throttle.** `W` holds full throttle while it is down; let go and the throttle is the level `=` and `-` left. `S` held is full-speed reverse and wins over `W`; let go and the Mech stops. `=` and `-` move the lever; two seconds takes it from stop to full. `Backspace` latches reverse on and off.
 - **Jump jets.** `Space` held fires them straight up. With `Space` held, `W`, `S`, `A` and `D` steer the jets forward, back, left and right, and neither turn the legs nor move the throttle.
-- **Weapon groups.** There are five groups. A weapon goes in a group with `Shift` and a number key, 1 to 5. The five mouse buttons fire groups 1 to 5.
+- **Weapon groups.** There are five groups. A weapon goes in a group with `Shift` and a number key, 1 to 5. The five mouse buttons fire groups 1 to 5. In a career you can also set a Mech's groups in the **MECHLAB**, where they are kept with the Mech.
 - **The F-keys differ by HUD.** In Classic, `F5` to `F9` toggle the panes (damage wireframe, heat bars, rear view, down view, weapon display) and `F10` is the ordnance view. Under the Enhanced HUD, `F9`, `F10` and `F11` step the dash's left, centre and right displays through their pages, and the ordnance view moves to `Shift+F10`. The Enhanced HUD's radar is always on, so `F2` does nothing there.
 - **The Command Computer.** In Classic, `B` opens a list that you pick by number. Under Enhanced, hold `B` for a radial menu: point at an order with the mouse and let go to send it. A quick tap leaves it open for a click.
 - **After a mission ends,** `Space` walks the camera over the mission's actors, and `Ctrl+Q` leaves.
@@ -400,7 +400,7 @@ A career's screens are tabs along the top: **BRIDGE**, **MERCNET**, **CONTRACTS*
 
 - **Contracts**: choose a contract, read its briefing and depart.
 - **HANGAR**: the Mech bay. The contract's Mechs for sale, and your own.
-- **MECHLAB**: edit a Mech's loadout from your inventory.
+- **MECHLAB**: edit a Mech's loadout from your inventory. **WEAPON GROUPS** (the **GROUPS** step on a touch screen) puts each fitted weapon in one of the five groups and sets each group to chain fire or group fire. Both are part of the lab's work: **ACCEPT** keeps them with the Mech and the career's save, at no charge, and the Mech launches with them. The fire modes are flown under Enhanced rules; under Classic the whole Mech has one toggle, set in flight.
 - **STORE**: buy and sell equipment.
 - **REPAIR**: repair your Mechs, a section at a time or all in one press, for a price (free in Mercenary mode).
 - **PERSONNEL**: the people you can hire, and the ones you have.

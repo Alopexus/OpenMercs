@@ -729,6 +729,8 @@ pub fn commit(mech: &mut Mech, working: &Mech, balance: &mut i32, mode: Mode) ->
             crate::combat::refit_reference(&mech.config, &working.config, reference);
         }
         mech.config = working.config.clone();
+        // The fire modes set in the lab go with the configuration (item 23).
+        mech.group_fire = working.group_fire;
         mech.pending_change = false;
         mech.lab_committed = true;
         *balance = balance.wrapping_sub(cost);
@@ -1087,6 +1089,7 @@ mod tests {
         Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: Some(1),
             chassis_key: key.into(),
             designation: "cmd00std".into(),

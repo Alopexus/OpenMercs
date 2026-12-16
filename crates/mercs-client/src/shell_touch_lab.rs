@@ -2,7 +2,9 @@
 
 // **Board 3's MechLab** (lane wr10-touch7; included by `shell_touch.rs`):
 // the owned-Mech list, then the lab in its steps at the page's head,
-// LOADOUT / ARMOUR / ENGINE, with ADD EQUIPMENT as LOADOUT's second step.
+// LOADOUT / ARMOUR / ENGINE / GROUPS, with ADD EQUIPMENT as LOADOUT's
+// second step. GROUPS is tester feedback item 23's, added to the board's
+// three: each fitted weapon's group and each group's fire mode.
 // Fitting is tap, not drag (decision 1): choose the section (the Mech or
 // the grid), ADD EQUIPMENT, FIT a stock row into it (`lab_place`); each
 // slot has its own remove button. A refusal is the row's red second line
@@ -15,7 +17,7 @@
 use mercs_shell::shell::{LabCategory, MechLabView};
 
 /// The touch MechLab's step (a context key): 0 LOADOUT, 1 ADD EQUIPMENT,
-/// 2 ARMOUR, 3 ENGINE.
+/// 2 ARMOUR, 3 ENGINE, 4 GROUPS.
 pub(super) const LAB_STEP: &str = "touch-lab-step";
 
 /// COST DETAILS open (a context key): the work area is the costs' page.
@@ -183,14 +185,20 @@ fn lab_head(
     let painter = ui.painter().clone();
     let mut pressed = None;
     let mut x = kit::MARGIN;
-    for (i, (label, width)) in [("LOADOUT", 112.0), ("ARMOUR", 112.0), ("ENGINE", 104.0)]
-        .into_iter()
-        .enumerate()
+    for (i, (label, width)) in [
+        ("LOADOUT", 112.0),
+        ("ARMOUR", 112.0),
+        ("ENGINE", 104.0),
+        ("GROUPS", 104.0),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let on = match i {
             0 => step <= 1,
             1 => step == 2,
-            _ => step == 3,
+            2 => step == 3,
+            _ => step == 4,
         };
         if kit::segment(
             ui,
@@ -1171,6 +1179,176 @@ fn lab_engine(
     start
 }
 
+/// The GROUPS step's cells: five to a row, 72 by the kit's 48, 8 apart.
+const GROUP_CELL: f32 = 72.0;
+const GROUP_CELLS: f32 = 5.0 * GROUP_CELL + 4.0 * kit::GAP;
+
+/// **GROUPS** (tester feedback item 23; not on board 3, laid out with its
+/// rows and segments): the first row each group's fire mode, CHAIN or
+/// GROUP, a tap changing it; then a row a fitted weapon, its group the lit
+/// one of five, a tap on another moving it there (`lab_weapon_group`,
+/// `lab_group_fire`). The rows scroll; the columns stay G1 to G5. In a
+/// co-op lab no mode is offered and the row says why. The pad starts on
+/// the first weapon's own group, or the first mode with no weapon fitted.
+fn lab_groups(
+    ui: &mut Ui,
+    frame: &Frame,
+    view: &MechLabView,
+    act: &mut Option<Act>,
+) -> Option<egui::Id> {
+    use mercs_shell::shell::LabFireModes;
+    let list = frame.rect(
+        kit::MARGIN,
+        160.0,
+        912.0,
+        whole_rows(192.0 + frame.extra(), kit::ROW_TWO),
+    );
+    let editable = view.edit_refusal.is_none() && view.distribution.is_none();
+    let mut start = None;
+    scroll_region(ui, list, "touch-lab-groups", |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // One row: its name and second line at the left, five cells at
+        // the right, each given its place by `cell`.
+        let row = |ui: &mut Ui,
+                       name: &str,
+                       second: &str,
+                       tint: Option<theme::Colour>,
+                       cell: &mut dyn FnMut(&mut Ui, usize, egui::Rect)| {
+            let (row, _) =
+                ui.allocate_exact_size(egui::vec2(904.0, kit::ROW_TWO), egui::Sense::hover());
+            let body = egui::Rect::from_min_size(
+                row.min,
+                egui::vec2(904.0 - GROUP_CELLS - 16.0, kit::ROW_TWO),
+            );
+            let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
+            painter.rect_filled(body, 0.0, egui::Color32::from_black_alpha(199));
+            painter.rect_filled(
+                egui::Rect::from_min_size(body.min, egui::vec2(body.width(), 1.0)),
+                0.0,
+                egui::Color32::from_white_alpha(31),
+            );
+            if let Some(tint) = tint {
+                painter.rect_filled(
+                    egui::Rect::from_min_size(body.min, egui::vec2(4.0, body.height())),
+                    0.0,
+                    kit::colour(tint),
+                );
+            }
+            line_mid(
+                &painter,
+                body.left() + 20.0,
+                body.top() + 18.0,
+                name,
+                kit::size::BUTTON,
+                Face::Condensed,
+                0.0,
+                palette::TEXT_TITLE,
+                false,
+            );
+            line_mid(
+                &painter,
+                body.left() + 20.0,
+                body.top() + 39.0,
+                second,
+                kit::size::DATA,
+                Face::Mono,
+                0.0,
+                palette::TEXT_MUTED,
+                false,
+            );
+            for group in 0..5 {
+                let at = egui::Rect::from_min_size(
+                    egui::pos2(
+                        row.right() - GROUP_CELLS + group as f32 * (GROUP_CELL + kit::GAP),
+                        row.center().y - 24.0,
+                    ),
+                    egui::vec2(GROUP_CELL, 48.0),
+                );
+                cell(ui, group, at);
+            }
+        };
+        if view.fire_modes == LabFireModes::CoOp {
+            para(
+                ui,
+                LabFireModes::CoOp.note().unwrap_or_default(),
+                kit::size::BODY,
+                Face::Body,
+                palette::TEXT_MUTED,
+            );
+            ui.add_space(8.0);
+        } else {
+            row(
+                ui,
+                "FIRE MODE",
+                "one weapon a press, or the group",
+                None,
+                &mut |ui, group, at| {
+                    let group_fire = view.group_fire[group];
+                    let id = egui::Id::new(("touch-lab-mode", group));
+                    if kit::segment(
+                        ui,
+                        id,
+                        at,
+                        if group_fire { "GROUP" } else { "CHAIN" },
+                        group_fire,
+                    )
+                    .clicked()
+                        && editable
+                    {
+                        *act = Some(Act::LabGroupFire(group, !group_fire));
+                    }
+                    seen_in_scroll(ui.ctx(), id, at);
+                    if view.weapons.is_empty() && start.is_none() {
+                        start = Some(id);
+                    }
+                },
+            );
+        }
+        if view.weapons.is_empty() {
+            ui.add_space(8.0);
+            para(
+                ui,
+                "No weapon is fitted. Fit one in LOADOUT to group it.",
+                kit::size::BODY,
+                Face::Body,
+                palette::TEXT_MUTED,
+            );
+        }
+        for weapon in &view.weapons {
+            let count = view
+                .weapons
+                .iter()
+                .filter(|w| w.group == weapon.group)
+                .count();
+            row(
+                ui,
+                &weapon.label,
+                &format!(
+                    "group {} · {count} weapon{} in it",
+                    weapon.group + 1,
+                    if count == 1 { "" } else { "s" }
+                ),
+                Some(stock_tint(weapon.category)),
+                &mut |ui, group, at| {
+                    let here = weapon.group == group;
+                    let id = egui::Id::new(("touch-lab-group", weapon.index, group));
+                    if kit::segment(ui, id, at, &format!("G{}", group + 1), here).clicked()
+                        && editable
+                        && !here
+                    {
+                        *act = Some(Act::LabWeaponGroup(weapon.index, group));
+                    }
+                    seen_in_scroll(ui.ctx(), id, at);
+                    if here && start.is_none() {
+                        start = Some(id);
+                    }
+                },
+            );
+        }
+    });
+    start
+}
+
 /// **COST DETAILS** (decision 8: a page of its own, here the work area):
 /// the fitting's cost note, the mass breakdown and the armour's points.
 fn lab_costs(ui: &mut Ui, frame: &Frame, view: &MechLabView) {
@@ -1215,7 +1393,7 @@ fn lab_costs(ui: &mut Ui, frame: &Frame, view: &MechLabView) {
 /// player's allowance left in a co-op lab (`Some(None)` unlimited); `None`
 /// outside one. The pad starts on the chosen section (LOADOUT), the first
 /// FIT that can (ADD EQUIPMENT), HEAD's front stepper (ARMOUR), WALK
-/// (ENGINE); the Mech's lane is no stop.
+/// (ENGINE), the first weapon's group (GROUPS); the Mech's lane is no stop.
 pub(super) fn mechlab(
     context: &egui::Context,
     view: &MechLabView,
@@ -1256,6 +1434,18 @@ pub(super) fn mechlab(
                 ),
                 false,
             ),
+            // GROUPS: where the modes are flown, in the line's room.
+            (None, 4) => (
+                match view.fire_modes {
+                    mercs_shell::shell::LabFireModes::Flown => "group keys 1 to 5 fire their group",
+                    mercs_shell::shell::LabFireModes::OneToggle => {
+                        "modes apply under Enhanced weapon groups"
+                    }
+                    mercs_shell::shell::LabFireModes::CoOp => "fire modes are set in flight",
+                }
+                .to_owned(),
+                false,
+            ),
             (None, _) => (
                 format!(
                     "{} of {} t · {free} slots free",
@@ -1280,6 +1470,7 @@ pub(super) fn mechlab(
                 1 => lab_stock(ui, frame, view, &mut act),
                 2 => lab_armour(ui, frame, view, &mut act),
                 3 => lab_engine(ui, frame, view, &mut act),
+                4 => lab_groups(ui, frame, view, &mut act),
                 _ => lab_loadout(ui, frame, view, archive, &mut act),
             };
             start = got;

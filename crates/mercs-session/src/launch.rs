@@ -94,6 +94,13 @@ pub fn apply_launch(
             }
             take_player_difficulty(&mut built, runtime);
             runtime.pilots[0].mech = built;
+            // **The fire modes set for this Mech in the Mechlab** (tester
+            // feedback item 23): the pilot starts with them, where the
+            // scene's own Mech starts every group in chain fire. Read only
+            // under a mode a group (`RULE` 135 on); a Mech with none set
+            // holds the start's own, so a launch from before them flies as
+            // it did.
+            runtime.pilots[0].group_fire_by_group = mech.group_fire;
             if let Some(index) = runtime.pilots[0].actor_index
                 && let Some(slot) = report.actor_chassis.get_mut(index)
             {

@@ -380,6 +380,7 @@ mod tests {
         Mech {
             repair_levels: None,
             repair_config: None,
+            group_fire: Default::default(),
             identity: Some(identity),
             chassis_key: "tbr".into(),
             designation: "tbr00std".into(),
