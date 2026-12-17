@@ -1201,6 +1201,10 @@ impl Keys {
             },
             torso_pan,
             torso_tilt,
+            // No sideways drive from the keys here: a strafing hovercraft
+            // seat's `A` and `D` are laid over these by [`hover_seat`]
+            // (`RULE` 143), and every other seat has none.
+            strafe: 0.0,
             jump: self.jump,
             // **The trigger is on `CTRL` alone now.** The left button was the
             // trigger as well until the mouse took the fire groups, and a
@@ -1252,6 +1256,78 @@ impl Keys {
             jump_backward: self.jump && self.back,
         }
     }
+}
+
+/// **How fast the look controls turn a strafing hovercraft's hull**, in
+/// degrees a second: the class-1 yaw envelope
+/// (`mercs_sim::movement::STANDARD_YAW_ENVELOPE`), the Pegasus's own 90
+/// degrees a second at a full turn (measured, `docs/behavior/hover-strafe.md`).
+/// A look moved faster than this is turned at it, the rest carried.
+const HULL_TURN_DEGREES_PER_SECOND: f32 = mercs_sim::movement::STANDARD_YAW_ENVELOPE;
+
+/// **The look controls as a turn of the hull** (`RULE` 143, tester feedback
+/// item 30): in a hovercraft seat that strafes there is no torso to pan (the
+/// Pegasus authors a pan limit of 0), so the degrees the mouse, the keypad's
+/// 4 and 6, the pad's right stick and the touch look area would have panned
+/// are asked of the hull instead. Each frame's are added to what is still
+/// owed, and the frame's turn is that owed over what a full turn covers in
+/// the frame, held to `-1..=1`; what the turn covers is taken off. So a
+/// flick of the mouse turns the hull as far as it would have panned, at up
+/// to the full turn's rate, and a held pan key or stick turns it at its rate.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct HullTurn {
+    /// Degrees still owed, left positive; held within half a circle.
+    owed_degrees: f32,
+}
+
+impl HullTurn {
+    /// This frame's turn for `look_degrees` more asked over `seconds`.
+    fn advance(&mut self, look_degrees: f32, seconds: f32) -> f32 {
+        let look = if look_degrees.is_finite() {
+            look_degrees
+        } else {
+            0.0
+        };
+        self.owed_degrees = (self.owed_degrees + look).clamp(-180.0, 180.0);
+        if !(seconds.is_finite() && seconds > 0.0) {
+            return 0.0;
+        }
+        let reach = HULL_TURN_DEGREES_PER_SECOND * seconds;
+        let turn = (self.owed_degrees / reach).clamp(-1.0, 1.0);
+        self.owed_degrees -= turn * reach;
+        if self.owed_degrees.abs() < 1e-4 {
+            self.owed_degrees = 0.0;
+        }
+        turn
+    }
+}
+
+/// **A strafing hovercraft seat's controls** (`RULE` 143, tester feedback
+/// item 30), over the frame's actions from [`Keys::actions`]: `A` and `D`
+/// strafe (left positive, as they turned) and no longer turn; the sticks'
+/// strafes (`sticks`: the pad's and the touch deck's movement stick across)
+/// lay over the keys', the furthest from centre winning; the hull turns by
+/// the look controls' [`HullTurn`]. Nothing while `SPACE` is held, when `A`
+/// and `D` are the side jets and the jets want no turn.
+fn hover_seat(actions: &mut ActionState, keys: Keys, sticks: [f32; 2], look_turn: f32) {
+    if keys.jump {
+        actions.strafe = 0.0;
+        actions.turn = 0.0;
+        return;
+    }
+    let from_keys = f32::from(keys.left) - f32::from(keys.right);
+    actions.strafe =
+        sticks
+            .into_iter()
+            .filter(|stick| stick.is_finite())
+            .fold(from_keys, |held, stick| {
+                if stick.abs() > held.abs() {
+                    stick
+                } else {
+                    held
+                }
+            });
+    actions.turn = look_turn;
 }
 
 /// **The fire group whose turn it is**, of those `held`: the first held one
@@ -16346,6 +16422,15 @@ fn neutral_hud_colours() -> [[u8; 3]; 256] {
 const RENDERER_FALLBACK_LINE: &str =
     "Hardware renderer refused: flying the software rasteriser. See the console.";
 
+/// **The hovercraft seat's line** (tester feedback item 30, `RULE` 143),
+/// for the message bar in the cockpit's first seconds.
+const HOVER_STRAFE_LINE: &str =
+    "Hovercraft: A and D strafe. The mouse and keypad 4 and 6 turn the hull.";
+
+/// How far into a mission the hovercraft seat's line may still be posted:
+/// twenty seconds, past the reactor's start-up.
+const HOVER_HINT_WITHIN_TICKS: i32 = 20 * 181;
+
 /// Put a renderer line on the message bar, at Betty's priority for her
 /// duration: a banner still takes the slot over it, as the bar's rules
 /// have it, and a voice line arriving later evicts it as it would any of
@@ -16389,6 +16474,13 @@ struct App {
     keyboard_mouse: keyboard_mouse::Flight,
     /// The held aim the keys nudge and the mouse moves; see [`Aim`].
     aim: Aim,
+    /// **The hull's turn from the look controls** in a hovercraft seat that
+    /// strafes (`RULE` 143, item 30): what the mouse, the keypad's pan keys
+    /// and the sticks' pan have asked of the hull and it has not yet turned.
+    hull_turn: HullTurn,
+    /// The tick the hovercraft seat's line went on the message bar (item
+    /// 30), `None` until it does in this mission.
+    hover_hint_at: Option<i32>,
     /// The autopilot's last throttle write this client took as the held
     /// level, so each is taken once.
     adopted_throttle_latch: Option<mercs_sim::mission_runtime::ThrottleLatch>,
@@ -17893,6 +17985,19 @@ impl App {
         } else {
             self.keys
         };
+        // **A strafing hovercraft seat turns its hull by the look controls**
+        // (`RULE` 143, item 30): the pan its keys and the mouse ask, before
+        // the aim's limit (0 in the Pegasus) takes it.
+        let strafes = self.client.runtime.pilots[0].mech.hover_strafe.is_some();
+        #[allow(clippy::cast_possible_truncation)]
+        let mut look_degrees = if strafes {
+            (f32::from(torso_keys.pan_left) - f32::from(torso_keys.pan_right))
+                * AIM_KEY_PAN_DEGREES_PER_SECOND
+                * frame_seconds
+                - mouse.0 as f32 * MOUSE_DEGREES_PER_COUNT
+        } else {
+            0.0
+        };
         self.aim
             .advance(torso_keys, mouse, frame_seconds, pan_limit, tilt_range);
         // **The camera leaves the cockpit at the Mech's destruction** (E9,
@@ -17902,7 +18007,7 @@ impl App {
             self.client.sim.runtime.pilots[0].cockpit_view = false;
         }
         vr_stall::mark(vr_stall::Mark::PadStart);
-        let pad_frame = self.read_pad(frame_seconds);
+        let mut pad_frame = self.read_pad(frame_seconds);
         if self.menu.is_open()
             || self.ui_shown
             || self.client.command_menu.is_open()
@@ -17919,12 +18024,15 @@ impl App {
             }
             self.touch_holds();
             let (pan, tilt) = self.client.deck.take_look();
+            if strafes {
+                look_degrees += pan;
+            }
             self.aim.pan_degrees =
                 (self.aim.pan_degrees + pan).clamp(-pan_limit.abs(), pan_limit.abs());
             self.aim.tilt_degrees =
                 (self.aim.tilt_degrees + tilt).clamp(-tilt_range.abs(), tilt_range.abs());
         }
-        let (touch_frame, touch_reverse) = self
+        let (mut touch_frame, touch_reverse) = self
             .client
             .deck
             .frame((self.frame.width, self.frame.height));
@@ -17978,6 +18086,28 @@ impl App {
             );
         }
         let mut actions = self.keys.actions(self.aim, pan_limit, tilt_range);
+        // In a strafing hovercraft seat (`RULE` 143) the sticks' movement
+        // across strafes and their look across turns the hull; the keys'
+        // `A` and `D` strafe ([`hover_seat`]). The hull's turn steps every
+        // frame, so nothing owed outlasts the seat.
+        let sticks = if strafes {
+            let mut stick = |frame: &mut pad_bindings::PadFrame| {
+                if frame.connected {
+                    look_degrees += frame.pan_rate * frame_seconds;
+                }
+                std::mem::take(&mut frame.turn)
+            };
+            [stick(&mut pad_frame), stick(&mut touch_frame)]
+        } else {
+            [0.0; 2]
+        };
+        if strafes && !device_frame.idle() {
+            look_degrees += device_frame.pan_rate * frame_seconds;
+        }
+        let look_turn = self.hull_turn.advance(look_degrees, frame_seconds);
+        if strafes {
+            hover_seat(&mut actions, self.keys, sticks, look_turn);
+        }
         merge_pad(&mut actions, &pad_frame, self.keys.stopping());
         merge_pad(&mut actions, &touch_frame, self.keys.stopping());
         actions.reverse |= touch_reverse;
@@ -18071,6 +18201,26 @@ impl App {
             self.keys.feet_to_torso = false;
             // And the grid's presses (item 29).
             self.keys.group_grid = 0;
+        }
+        // **The cockpit's first seconds say this seat strafes** (item 30,
+        // `RULE` 143): one line on the message bar, as Betty's lines go,
+        // once a mission, within its first [`HOVER_HINT_WITHIN_TICKS`]; a
+        // full bar is tried again on the next frame.
+        let tick = self.client.sim.runtime.tick;
+        if self.hover_hint_at.is_some_and(|at| tick < at) {
+            self.hover_hint_at = None;
+        }
+        if strafes
+            && self.hover_hint_at.is_none()
+            && tick < HOVER_HINT_WITHIN_TICKS
+            && post_renderer_line(
+                &mut self.client.sim.runtime.message_bar,
+                tick,
+                HOVER_STRAFE_LINE,
+            )
+        {
+            self.hover_hint_at = Some(tick);
+            println!("hover strafe: the seat strafes; told on the message bar at tick {tick}");
         }
         // **Once a frame, with the whole delta.** The original accumulates the
         // sky's scroll at the top of its frame driver and wraps it with a single
@@ -21808,6 +21958,8 @@ impl App {
             keys: Keys::default(),
             keyboard_mouse: keyboard_mouse::Flight::load(),
             aim: Aim::default(),
+            hull_turn: HullTurn::default(),
+            hover_hint_at: None,
             adopted_throttle_latch: None,
             group_turn: None,
             fire_press: FirePress::default(),
@@ -26291,5 +26443,91 @@ mod tests {
             tipped_right.x < -0.3,
             "tipped right leans it right: {tipped_right:?}"
         );
+    }
+
+    /// **A strafing hovercraft seat's keys** (`RULE` 143, item 30): `A`
+    /// strafes left and `D` right (signed as they turned), the look's turn
+    /// replaces theirs, the movement stick across lays over the keys, and
+    /// with `SPACE` held nothing strafes or turns (the side jets).
+    #[test]
+    fn a_hovercraft_seat_strafes_on_a_and_d_and_turns_by_the_look() {
+        let left = Keys {
+            left: true,
+            ..Keys::default()
+        };
+        let mut actions = left.actions(Aim::default(), 0.0, 90.0);
+        assert_eq!(actions.turn, 1.0, "A turns every other seat left");
+        assert_eq!(actions.strafe, 0.0, "and strafes nothing");
+        hover_seat(&mut actions, left, [0.0; 2], -0.25);
+        assert_eq!(actions.strafe, 1.0, "A strafes left");
+        assert_eq!(actions.turn, -0.25, "the look turns the hull");
+        let right = Keys {
+            right: true,
+            ..Keys::default()
+        };
+        let mut actions = right.actions(Aim::default(), 0.0, 90.0);
+        hover_seat(&mut actions, right, [0.0; 2], 0.0);
+        assert_eq!(actions.strafe, -1.0, "D strafes right");
+        assert_eq!(actions.turn, 0.0, "and turns nothing");
+        let mut actions = Keys::default().actions(Aim::default(), 0.0, 90.0);
+        hover_seat(&mut actions, Keys::default(), [0.4, -0.6], 0.0);
+        assert_eq!(actions.strafe, -0.6, "the stick furthest from centre");
+        let mut actions = right.actions(Aim::default(), 0.0, 90.0);
+        hover_seat(&mut actions, right, [0.4, f32::NAN], 0.0);
+        assert_eq!(actions.strafe, -1.0, "a key at full beats a stick");
+        let jets = Keys {
+            left: true,
+            jump: true,
+            ..Keys::default()
+        };
+        let mut actions = jets.actions(Aim::default(), 0.0, 90.0);
+        hover_seat(&mut actions, jets, [0.9, 0.0], 0.5);
+        assert!(actions.jump_left, "SPACE with A is the left jet");
+        assert_eq!((actions.strafe, actions.turn), (0.0, 0.0));
+    }
+
+    /// **The look turns the hull as far as it asks** (`RULE` 143): a flick
+    /// of 36 degrees at 60 frames a second turns at the full turn's rate
+    /// for 0.4 s, then nothing; a held 45 degrees a second turns at half;
+    /// the owed is held within half a circle and a frame of no time turns
+    /// nothing.
+    #[test]
+    fn the_look_turns_the_hull_as_far_as_it_asks() {
+        let frame = 1.0 / 60.0;
+        let mut hull = HullTurn::default();
+        let mut turned = 0.0;
+        let mut frames = 0;
+        let mut turn = hull.advance(36.0, frame);
+        while turn != 0.0 {
+            assert!(turn > 0.0 && turn <= 1.0);
+            turned += turn * HULL_TURN_DEGREES_PER_SECOND * frame;
+            frames += 1;
+            turn = hull.advance(0.0, frame);
+        }
+        assert!((turned - 36.0).abs() < 1e-3, "{turned}");
+        assert_eq!(frames, 24, "36 degrees at 90 a second");
+        let mut held = HullTurn::default();
+        for _ in 0..10 {
+            let turn = held.advance(-45.0 * frame, frame);
+            assert!((turn + 0.5).abs() < 1e-5, "{turn}");
+        }
+        let mut far = HullTurn::default();
+        assert_eq!(far.advance(1_000.0, 0.0), 0.0);
+        assert_eq!(far.owed_degrees, 180.0);
+        assert_eq!(far.advance(f32::NAN, frame), 1.0);
+    }
+
+    /// **The cockpit's first seconds say the seat strafes** (item 30): the
+    /// line fits the bar's slot and goes on an empty bar for Betty's ten
+    /// seconds.
+    #[test]
+    fn the_hovercraft_line_goes_on_the_bar() {
+        let fits = HOVER_STRAFE_LINE.len();
+        assert!(fits < mercs_sim::message_bar::LINE_BYTES, "{fits} bytes");
+        let mut bar = mercs_sim::message_bar::MessageBar::default();
+        assert!(post_renderer_line(&mut bar, 100, HOVER_STRAFE_LINE));
+        assert!(bar.lines().contains(&Some(HOVER_STRAFE_LINE)));
+        let within = HOVER_HINT_WITHIN_TICKS;
+        assert!(within > 1_204, "past the reactor's start-up: {within}");
     }
 }

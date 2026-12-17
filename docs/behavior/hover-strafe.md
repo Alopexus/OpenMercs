@@ -43,3 +43,51 @@ current) reads 0.
 
 So in the seat as it is, the look controls are dead across, and A and D are
 the only way to turn.
+
+## The sideways drive (30b, `RULE` 143, ADR 0283)
+
+Enhanced's column; Classic has none, and every recording made before `RULE` 143 replays none. The law is
+`mercs_sim::hover_strafe` and the drive in `MechState::step_over_sloped_support`; ADR 0283 has it whole.
+
+- **Who.** A pilot seated in a hovercraft (`PEGASUS`, `SAVANNA`, `VEHICLEI`; only `sig2scn1` seats one), armed at
+  `install_world` for single player, a co-op host, a net game's server and each client's prediction. No AI actor.
+- **What.** `strafe`, a signed demand (left positive), builds a sideways command along the pilot's left to
+  `side_share` of the full-throttle forward speed over `build_ticks`, and decays at the same rate. The drive
+  carries the velocity to the forward command plus the sideways one, the sum held to `total_share` of full, over
+  the forward drive's own 90.5-tick response. The heading is untouched. With the sideways command at zero the
+  drive is the original's, bit for bit.
+- **Walls, slopes, water.** The support at the landed point, the collision sweep and water read the velocity and
+  position the drive leaves, whichever way it points; the sideways command takes the slope pull along its own
+  direction as the forward command does along the heading. Water acts on this seat by its position (cooling),
+  not by its direction of travel, so a strafe over water meets what a forward run does.
+
+### The lever (stand-ins awaiting the owner's numbers)
+
+| Variable | Means | Stand-in |
+| --- | --- | --- |
+| `MERCS_STRAFE_SPEED` | sideways top speed, a share of the full-throttle forward speed | `0.5` (8.24 units a tick, 14.9 m/s in the Pegasus) |
+| `MERCS_STRAFE_BUILD` | seconds for the sideways command to build from rest to full, and to decay | `0.2486` (45 ticks, the throttle's ramp) |
+| `MERCS_STRAFE_TOTAL` | forward and sideways together, a share of the full-throttle forward speed | `1.0` |
+| `MERCS_HOVER_STRAFE` | the rule itself: `off`/`classic` none, `strafe`/`on` the drive | the column's |
+
+Read once as a single-player mission is built (`mercs_session::levers::strafe_tuning_from`); a net game seals
+them and flies the stand-ins. Not saved and not recorded: a recording flown with one set replays as flown only
+with it set again. The client logs what it flies: `hover strafe: Strafe, pilots armed [0] ...`.
+
+### Measured with the stand-ins (`mercs-session` `tests/hover_strafe.rs`, `sig2scn1`)
+
+- A held, from rest: 8.216 units a tick to the pilot's left, 0.0000 along the heading, the heading unchanged to
+  the bit; 90 % of the sideways top 231 ticks (1.28 s) after the key. Let go: 0.025 after three seconds. D: -8.216.
+- W and D together: 14.736 along, 7.369 to the right, 16.476 in all against the total's 16.483.
+- W alone: the forward run of the audit, unchanged.
+- Into the canyon's wall from the spawn (heading 0): driving stopped 17.7 m on, strafing into it stopped at the
+  same 17.7 m, the hull's heading unchanged.
+- Classic, and Enhanced as a recording from `RULE` 142 replays it: a held strafe steps bit for bit as none.
+
+### The controls (the client, that seat only)
+
+`A` and `D` strafe and the pad's left stick across strafes; the look controls turn the hull (the mouse's
+horizontal, keypad 4 and 6, the pad's right stick, a bound device's pan, the touch look area), as far as they
+would have panned, at up to 90 degrees a second (`HullTurn`); `W`, `S`, the throttle keys and reverse drive as
+before. `SPACE` with `A` or `D` is still the side jets. Keypad 4 and 6 are the keys' way to turn. The controls
+page says so under *Movement and look*; the message bar says so in the cockpit's first seconds.

@@ -546,9 +546,17 @@ impl Flight {
 
 /// What an action's row says beside its name, where its name alone would
 /// mislead. The name is the saved profile's key and stays as it is.
+/// **What a hovercraft seat does with the movement keys** (tester feedback
+/// item 30, `RULE` 143): shown on the page under *Movement and look*. A
+/// plain constant: the launcher builds this file without the simulation.
+pub const HOVER_STRAFE_NOTE: &str = "In a hovercraft (the Pegasus on Freedom Fight), under Enhanced rules: Turn left and Turn right strafe, and the mouse, Pan left and Pan right turn the hull. The pad's left stick strafes and its right stick turns.";
+
 fn note(action: &str) -> Option<&'static str> {
     match action {
         "Image enhancement" => Some("Clan Mechs only"),
+        // The hovercraft seat (item 30).
+        "Turn left" | "Turn right" => Some("Strafes in a hovercraft (Enhanced)"),
+        "Pan left" | "Pan right" => Some("Turns the hull in a hovercraft (Enhanced)"),
         _ => None,
     }
 }
@@ -793,6 +801,11 @@ impl Editor {
                 category = row.category;
                 ui.separator();
                 ui.strong(category);
+                // A hovercraft seat strafes (item 30): said once, under the
+                // keys it changes.
+                if category == "Movement and look" {
+                    ui.label(HOVER_STRAFE_NOTE);
+                }
             }
             ui.push_id(i, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -867,6 +880,24 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
+    /// **The page says a hovercraft strafes** (item 30): the note names
+    /// four actions the page lists, by the names it lists them under, and
+    /// each of the four carries its own hover note.
+    #[test]
+    fn the_page_says_a_hovercraft_seat_strafes() {
+        for name in ["Turn left", "Turn right", "Pan left", "Pan right"] {
+            assert!(super::HOVER_STRAFE_NOTE.contains(name), "{name}");
+            assert!(
+                super::catalogue()
+                    .iter()
+                    .any(|row| row.name == name && row.category == "Movement and look"),
+                "{name} is listed under Movement and look"
+            );
+            assert!(super::note(name).is_some_and(|n| n.contains("hovercraft")));
+        }
+        assert!(super::HOVER_STRAFE_NOTE.contains("strafe"));
+    }
+
     use super::*;
 
     #[test]

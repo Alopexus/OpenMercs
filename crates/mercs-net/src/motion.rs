@@ -88,6 +88,11 @@ pub struct OwnMotion {
     pub landing_impact: Option<f32>,
     /// [`Self::FLAG_REVERSE`] and the rest.
     pub flags: u16,
+    /// **The sideways drive's command** (protocol 30, item 30, `RULE` 143):
+    /// `MechState::strafe_command`, units a tick along the pilot's left; zero
+    /// on every Mech but an armed hovercraft seat. Written last: two bits at
+    /// zero in full, one bit when it is the baseline's.
+    pub strafe: f32,
 }
 
 const FLOAT_NAMES: [&str; 25] = [
@@ -233,6 +238,9 @@ impl OwnMotion {
         if self.flags != other.flags {
             out.push("flags");
         }
+        if self.strafe.to_bits() != other.strafe.to_bits() {
+            out.push("strafe");
+        }
         out
     }
 
@@ -287,6 +295,7 @@ impl OwnMotion {
             w.write_u32(l.to_bits());
         }
         w.write_bits(u64::from(self.flags), Self::FLAG_BITS);
+        write_coded(w, self.strafe, None);
     }
 
     pub fn read(r: &mut BitReader) -> Result<Self, BitError> {
@@ -346,6 +355,7 @@ impl OwnMotion {
             None
         };
         let flags = r.read_bits(Self::FLAG_BITS)? as u16;
+        let strafe = read_coded(r, None)?;
         Ok(Self {
             ticks,
             position,
@@ -372,6 +382,7 @@ impl OwnMotion {
             impairment,
             landing_impact,
             flags,
+            strafe,
         })
     }
 }
@@ -482,6 +493,11 @@ impl OwnMotion {
         if self.flags != base.flags {
             w.write_bits(u64::from(self.flags), Self::FLAG_BITS);
         }
+        let strafe_same = self.strafe.to_bits() == base.strafe.to_bits();
+        w.write_bool(strafe_same);
+        if !strafe_same {
+            write_coded(w, self.strafe, None);
+        }
     }
 
     /// The state written by [`Self::write_delta`] against `base`.
@@ -547,6 +563,11 @@ impl OwnMotion {
         } else {
             r.read_bits(Self::FLAG_BITS)? as u16
         };
+        let strafe = if r.read_bool()? {
+            base.strafe
+        } else {
+            read_coded(r, None)?
+        };
         let f = bits.map(f32::from_bits);
         let ramp = |k: usize, i: usize| -> Result<MotionRamp, BitError> {
             Ok(MotionRamp {
@@ -582,6 +603,7 @@ impl OwnMotion {
             impairment: f[24],
             landing_impact,
             flags,
+            strafe,
         })
     }
 }
@@ -676,6 +698,7 @@ mod tests {
             impairment: 1.0,
             landing_impact: None,
             flags: OwnMotion::FLAG_SUPPORTED | OwnMotion::FLAG_REVERSE,
+            strafe: 0.0,
         }
     }
 
@@ -712,6 +735,13 @@ mod tests {
         falling.previous_heading = f32::NAN;
         let (back, _) = round_trip(&falling);
         assert_eq!(back, falling, "a NaN is itself, bit for bit");
+
+        // A hovercraft's sideways command (item 30) travels, and differs.
+        let mut strafing = m;
+        strafing.strafe = -4.120_5;
+        let (back, _) = round_trip(&strafing);
+        assert_eq!(back, strafing);
+        assert_eq!(strafing.differences(&m), ["strafe"]);
     }
 
     fn delta_trip(m: &OwnMotion, base: &OwnMotion) -> (OwnMotion, usize) {
@@ -772,6 +802,7 @@ mod tests {
         wild.throttle_band = i32::MIN;
         wild.jump_fuel = i32::MAX;
         wild.jump_fuel_before = i32::MIN;
+        wild.strafe = -0.0;
         for b in [&base, &later, &wild] {
             for m in [&base, &later, &wild] {
                 let (back, _) = delta_trip(m, b);

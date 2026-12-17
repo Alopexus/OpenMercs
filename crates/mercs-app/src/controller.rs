@@ -107,6 +107,9 @@ impl PlayerController {
             // the limit.
             torso_pan: actions.torso_pan * self.torso_pan_limit_degrees,
             torso_tilt: actions.torso_tilt * self.torso_tilt_range,
+            // The sideways demand (`RULE` 143), unitless as the turn is: the
+            // drive scales it by the chassis's own speed.
+            strafe: actions.strafe,
             jump: actions.jump,
             jump_direction: JumpJetControls {
                 left: actions.jump_left,

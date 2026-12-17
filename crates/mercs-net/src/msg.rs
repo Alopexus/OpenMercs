@@ -513,6 +513,11 @@ pub struct InputState {
     pub turn: f32,
     pub torso_pan: f32,
     pub torso_tilt: f32,
+    /// **The sideways demand** (protocol 30, item 30): `ActionState::strafe`,
+    /// a hovercraft seat's under `RULE` 143 (ADR 0283), so a co-op guest's
+    /// Pegasus strafes on the server as in his prediction. A fifth axis after
+    /// [`Self::torso_tilt`]: two bits at rest.
+    pub strafe: f32,
     pub jump: bool,
     pub fire: bool,
     pub fire_group: Option<u8>,
@@ -568,7 +573,8 @@ impl InputState {
     /// Bit-exact equality (`-0.0` differs from `0.0`, a `NaN` equals
     /// itself), which is what "the same input" means to the simulation.
     pub fn bits_eq(&self, other: &Self) -> bool {
-        let axes = |s: &Self| [s.throttle, s.turn, s.torso_pan, s.torso_tilt].map(f32::to_bits);
+        let axes =
+            |s: &Self| [s.throttle, s.turn, s.torso_pan, s.torso_tilt, s.strafe].map(f32::to_bits);
         axes(self) == axes(other)
             && self.buttons() == other.buttons()
             && self.fire_group == other.fire_group
@@ -598,7 +604,13 @@ impl InputState {
     }
 
     pub fn write(&self, w: &mut BitWriter) {
-        for a in [self.throttle, self.turn, self.torso_pan, self.torso_tilt] {
+        for a in [
+            self.throttle,
+            self.turn,
+            self.torso_pan,
+            self.torso_tilt,
+            self.strafe,
+        ] {
             write_axis(w, a);
         }
         w.write_bits(self.buttons(), 12);
@@ -617,6 +629,7 @@ impl InputState {
         let turn = read_axis(r)?;
         let torso_pan = read_axis(r)?;
         let torso_tilt = read_axis(r)?;
+        let strafe = read_axis(r)?;
         let b = r.read_bits(12)?;
         let on = |i: u32| b >> i & 1 != 0;
         Ok(Self {
@@ -624,6 +637,7 @@ impl InputState {
             turn,
             torso_pan,
             torso_tilt,
+            strafe,
             reverse: on(0),
             jump: on(1),
             fire: on(2),
@@ -2754,6 +2768,7 @@ mod tests {
             turn: random_axis(rng),
             torso_pan: random_axis(rng),
             torso_tilt: random_axis(rng),
+            strafe: random_axis(rng),
             reverse: on(0),
             jump: on(1),
             fire: on(2),
@@ -2845,6 +2860,7 @@ mod tests {
                         &mut i.turn,
                         &mut i.torso_pan,
                         &mut i.torso_tilt,
+                        &mut i.strafe,
                     ] {
                         *a = if analogue {
                             rng.range(-0.99, 0.99) as f32
@@ -2858,12 +2874,13 @@ mod tests {
                 }
                 // A frame's alignment bit (protocol 29) and its held group
                 // keys (protocol 30): a flag, and a byte when one is held;
-                // the grid's presses (item 29): a flag, and five bits.
+                // the grid's presses (item 29): a flag, and five bits; the
+                // sideways demand (item 30), a fifth axis, two bits.
                 let late_bits: usize = inputs
                     .iter()
                     .step_by(ticks_per_frame)
                     .map(|i| {
-                        3 + if i.fire_groups != 0 { 8 } else { 0 }
+                        5 + if i.fire_groups != 0 { 8 } else { 0 }
                             + if i.group_grid != 0 { 5 } else { 0 }
                     })
                     .sum();

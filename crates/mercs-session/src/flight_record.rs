@@ -154,6 +154,12 @@ fn is_zero(value: &u8) -> bool {
     *value == 0
 }
 
+/// Whether a stored axis is a positive zero, left out of the recording then.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero_axis(value: &f32) -> bool {
+    value.to_bits() == 0
+}
+
 /// Whether a stored flag is off, left out of the recording then.
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_false(value: &bool) -> bool {
@@ -168,6 +174,12 @@ pub struct Actions {
     turn: f32,
     torso_pan: f32,
     torso_tilt: f32,
+    /// The sideways demand (`RULE` 143, ADR 0283), a hovercraft seat's;
+    /// written only on the ticks it is not a positive zero, read as `0` from
+    /// a recording without it, so a recording that never strafes is byte for
+    /// byte what it was.
+    #[serde(default, skip_serializing_if = "is_zero_axis")]
+    strafe: f32,
     jump: bool,
     fire: bool,
     fire_group: Option<u8>,
@@ -206,6 +218,7 @@ impl From<ActionState> for Actions {
             turn: a.turn,
             torso_pan: a.torso_pan,
             torso_tilt: a.torso_tilt,
+            strafe: a.strafe,
             jump: a.jump,
             fire: a.fire,
             fire_group: a.fire_group,
@@ -233,6 +246,7 @@ impl From<Actions> for ActionState {
             turn: a.turn,
             torso_pan: a.torso_pan,
             torso_tilt: a.torso_tilt,
+            strafe: a.strafe,
             jump: a.jump,
             fire: a.fire,
             fire_group: a.fire_group,
@@ -703,6 +717,53 @@ mod tests {
         ActionState::from(quiet).fold_into(&mut a);
         ActionState::from(pressed).fold_into(&mut b);
         assert_ne!(a, b);
+    }
+
+    /// **The sideways demand in a recording** (`RULE` 143, item 30):
+    /// written on the ticks it is not a positive zero and nowhere else, so a
+    /// recording that never strafes (every one made before the field, and
+    /// every seat but a strafing hovercraft) is the text it always was and
+    /// folds the fingerprint it always did; a strafe, a minus zero and an
+    /// analogue value read back bit for bit.
+    #[test]
+    fn the_strafe_is_recorded_only_where_it_is_held() {
+        let quiet = Actions::from(ActionState {
+            throttle: 1.0,
+            turn: -0.25,
+            ..ActionState::default()
+        });
+        let text = serde_json::to_string(&quiet).unwrap();
+        assert!(!text.contains("strafe"), "{text}");
+        let older: Actions = serde_json::from_str(&text).unwrap();
+        assert_eq!(ActionState::from(older).strafe.to_bits(), 0);
+        for strafe in [1.0f32, -1.0, -0.0, 0.312_5, -0.777_777_7] {
+            let held = Actions::from(ActionState {
+                strafe,
+                ..ActionState::from(quiet)
+            });
+            let text = serde_json::to_string(&held).unwrap();
+            assert!(text.contains("\"strafe\":"), "{text}");
+            let back: Actions = serde_json::from_str(&text).unwrap();
+            assert_eq!(
+                ActionState::from(back).strafe.to_bits(),
+                strafe.to_bits(),
+                "{text}"
+            );
+        }
+        // The fingerprint: an input without it folds as before the field.
+        let before = |a: ActionState| {
+            let mut hash = 0u64;
+            a.fold_into(&mut hash);
+            hash
+        };
+        let plain = ActionState::from(quiet);
+        assert_ne!(
+            before(plain),
+            before(ActionState {
+                strafe: 1.0,
+                ..plain
+            })
+        );
     }
 
     /// **The weapon grid's presses in a recording** (`RULE` 142, item 29):

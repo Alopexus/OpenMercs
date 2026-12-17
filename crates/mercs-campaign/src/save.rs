@@ -50,15 +50,15 @@ use crate::ruleset::{
     CraftPatrol, CraftRoutes, CraftTrail, DamageShade, DeathCard, DebrisGravity, DebrisRoof,
     DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth, EmptySections,
     EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks, FormationFrame,
-    GroundRelief, GroupKeys, HeadThrow, HeldWake, HudStyle, HullAlignment, JumpLanding, JumpLift,
-    Landing, LbtFlee, LeadRise, LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, MechGait,
-    MechModels, MekJoin, MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock,
-    MissileSight, MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs,
-    ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround,
-    PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor,
-    Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes,
-    SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement,
-    SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
+    GroundRelief, GroupKeys, HeadThrow, HeldWake, HoverStrafe, HudStyle, HullAlignment,
+    JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw, MachineGunRounds,
+    ManoeuvreGate, MechGait, MechModels, MekJoin, MissileAgility, MissileAim, MissileLead,
+    MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers,
+    ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame, PathClearance,
+    PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi, ReticleLock,
+    RoofTiers, Rotor, Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle,
+    SlenderBoxes, SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop,
+    SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
     StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
     TorsoDraw, TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire,
     WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
@@ -1081,7 +1081,12 @@ const HEAD_VERSION: u16 = 1;
 /// An Enhanced career saved at 137 to 141, which stored 137's keys (5) as
 /// its column, takes 6 ([`take_corrections`]). **A recording that
 /// predates it replays as flown**: one group a weapon.
-const RULESET_VERSION: u16 = 142;
+/// 143 (the tester batch's item 30, strafing in the Pegasus) appends one
+/// byte after 141's: **whether a hovercraft seat strafes**, 0 none (the
+/// original's), 1 the sideways drive (Classic 0, Enhanced 1; ADR 0283). A
+/// save that predates it takes its column's. **A recording that predates
+/// it replays as flown**: none.
+const RULESET_VERSION: u16 = 143;
 /// The version from which Classic's column is the sweep with the original's
 /// chain trigger and one cursor (`RULE` 133): a Classic career saved at 129
 /// to 132 stored the sweep as its column.
@@ -2383,6 +2388,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         TargetAim::Legs => 0,
         TargetAim::Torso => 1,
     });
+    // Version 143: one byte. 0 no sideways drive; 1 a hovercraft seat
+    // strafes (`mercs_sim::hover_strafe`).
+    body.u8(match rules.hover_strafe {
+        HoverStrafe::Off => 0,
+        HoverStrafe::Strafe => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -2944,6 +2955,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 141: a plain pilot in `target` aims by its legs.
     if version < 141 {
         ruleset.rules.target_aim = TargetAim::Legs;
+    }
+    // Flown before version 143: no hovercraft seat strafed.
+    if version < 143 {
+        ruleset.rules.hover_strafe = HoverStrafe::Off;
     }
     Ok(ruleset)
 }
@@ -4167,6 +4182,13 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
             .unwrap_or(ruleset.rules.landing),
         group_keys: classic_group_keys_of(Some(ruleset.rules.group_keys), version)
             .unwrap_or(ruleset.rules.group_keys),
+        // A career saved before 143 stored no hover strafe, and one that the
+        // corrections above make Classic takes Classic's.
+        hover_strafe: if version < 143 {
+            Rules::CLASSIC.hover_strafe
+        } else {
+            ruleset.rules.hover_strafe
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4174,6 +4196,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.landing = as_classic_now.landing;
         ruleset.rules.group_keys = as_classic_now.group_keys;
         ruleset.rules.machine_gun_rounds = as_classic_now.machine_gun_rounds;
+        ruleset.rules.hover_strafe = as_classic_now.hover_strafe;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -4565,6 +4588,8 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         machine_gun_rounds: Rules::ENHANCED.machine_gun_rounds,
         // From version 141; read there, or the column's.
         target_aim: Rules::ENHANCED.target_aim,
+        // From version 143; read there, or the column's.
+        hover_strafe: Rules::ENHANCED.hover_strafe,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -5932,6 +5957,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 143: whether a hovercraft seat strafes.
+    let hover_strafe = if version >= 143 {
+        Some(cursor.code("hover strafe", |c| match c {
+            0 => Some(HoverStrafe::Off),
+            1 => Some(HoverStrafe::Strafe),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6076,6 +6111,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         bot_react: bot_react.unwrap_or(BotReact::Pilot),
         machine_gun_rounds: machine_gun_rounds.unwrap_or(Rules::CLASSIC.machine_gun_rounds),
         target_aim: target_aim.unwrap_or(Rules::CLASSIC.target_aim),
+        hover_strafe: hover_strafe.unwrap_or(Rules::CLASSIC.hover_strafe),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6186,6 +6222,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         bot_react: bot_react.unwrap_or(column.bot_react),
         machine_gun_rounds: machine_gun_rounds.unwrap_or(column.machine_gun_rounds),
         target_aim: target_aim.unwrap_or(column.target_aim),
+        hover_strafe: hover_strafe.unwrap_or(column.hover_strafe),
         ..rules
     };
     let as_classic = Presentation {
@@ -7131,7 +7168,8 @@ mod tests {
     /// From `0xcefd_435e_eb81_5c46` by version 139. This Enhanced
     /// fixture changes only the version and keeps its existing value 1.
     /// From `0xa2eb_e922_365c_f1c5` by version 140, again only the version.
-    const FIXTURE_FINGERPRINT: u64 = 0xafd5_1348_31d9_1a53;
+    /// From `0xafd5_1348_31d9_1a53` by version 143's byte, the strafe.
+    const FIXTURE_FINGERPRINT: u64 = 0xcac3_318f_1266_dc6a;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7151,6 +7189,11 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(
+                    body.pop(),
+                    Some(1),
+                    "version 143's hover strafe, the strafe"
+                );
                 assert_eq!(body.pop(), Some(1), "version 141's target aim, the torso");
                 assert_eq!(
                     body.pop(),
@@ -8856,6 +8899,7 @@ mod tests {
                     bot_react: preset.rules.bot_react,
                     machine_gun_rounds: preset.rules.machine_gun_rounds,
                     target_aim: preset.rules.target_aim,
+                    hover_strafe: preset.rules.hover_strafe,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9013,6 +9057,7 @@ mod tests {
                         bot_react: flat_flown.rules.bot_react,
                         machine_gun_rounds: flat_flown.rules.machine_gun_rounds,
                         target_aim: flat_flown.rules.target_aim,
+                        hover_strafe: flat_flown.rules.hover_strafe,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9290,6 +9335,7 @@ mod tests {
                     bot_react: preset.rules.bot_react,
                     machine_gun_rounds: preset.rules.machine_gun_rounds,
                     target_aim: preset.rules.target_aim,
+                    hover_strafe: preset.rules.hover_strafe,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9339,7 +9385,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                141.. => 87,
+                143.. => 88,
+                141..=142 => 87,
                 138..=140 => 86,
                 136..=137 => 85,
                 132..=135 => 84,
@@ -9539,6 +9586,7 @@ mod tests {
                         bot_react: preset.rules.bot_react,
                         machine_gun_rounds: preset.rules.machine_gun_rounds,
                         target_aim: preset.rules.target_aim,
+                        hover_strafe: preset.rules.hover_strafe,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -9693,6 +9741,7 @@ mod tests {
                         bot_react: preset.rules.bot_react,
                         machine_gun_rounds: preset.rules.machine_gun_rounds,
                         target_aim: preset.rules.target_aim,
+                        hover_strafe: preset.rules.hover_strafe,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -9899,6 +9948,7 @@ mod tests {
                 bot_react: old_enhanced.rules.bot_react,
                 machine_gun_rounds: old_enhanced.rules.machine_gun_rounds,
                 target_aim: old_enhanced.rules.target_aim,
+                hover_strafe: old_enhanced.rules.hover_strafe,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10222,6 +10272,7 @@ mod tests {
                 group_keys: Rules::ENHANCED.group_keys,
                 open_probe: Rules::ENHANCED.open_probe,
                 machine_gun_rounds: Rules::ENHANCED.machine_gun_rounds,
+                hover_strafe: Rules::ENHANCED.hover_strafe,
                 ..unled
             },
             "a Custom tilt keeps its end"
@@ -10245,6 +10296,7 @@ mod tests {
                     bot_react: BotReact::Kept,
                     machine_gun_rounds: MachineGunRounds::One,
                     target_aim: TargetAim::Legs,
+                    hover_strafe: HoverStrafe::Off,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10295,6 +10347,7 @@ mod tests {
                 Rules {
                     open_probe: Rules::ENHANCED.open_probe,
                     machine_gun_rounds: Rules::ENHANCED.machine_gun_rounds,
+                    hover_strafe: Rules::ENHANCED.hover_strafe,
                     ..forward
                 },
                 "the forward drive kept"
@@ -11025,6 +11078,11 @@ mod tests {
             // Enhanced's shared groups, a value of 129's byte: its row is
             // `every_older_career_keeps_its_recordings`'s.
             Rule::since(142, 0, vec![field!(group_keys: GroupKeys)]),
+            Rule::since(
+                143,
+                1,
+                vec![field!(hover_strafe: HoverStrafe; columns HoverStrafe::Off, HoverStrafe::Strafe; stores HoverStrafe::Off, HoverStrafe::Strafe; replays HoverStrafe::Off)],
+            ),
         ]
     }
 
@@ -11282,6 +11340,9 @@ mod tests {
         assert_eq!(migrated.rules, Rules::CLASSIC);
         assert_eq!(migrated.presentation, file.ruleset.presentation);
         file.ruleset.rules.weapon_pace = Rules::ENHANCED.weapon_pace;
+        // A Custom career saved at 139 stores no hover strafe: the default
+        // column's, Enhanced's (143).
+        file.ruleset.rules.hover_strafe = Rules::ENHANCED.hover_strafe;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -11959,6 +12020,7 @@ mod tests {
             bot_react: BotReact::Kept,
             machine_gun_rounds: MachineGunRounds::One,
             target_aim: TargetAim::Legs,
+            hover_strafe: HoverStrafe::Off,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12054,6 +12116,7 @@ mod tests {
             bot_react: BotReact::Kept,
             machine_gun_rounds: MachineGunRounds::One,
             target_aim: TargetAim::Legs,
+            hover_strafe: HoverStrafe::Off,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

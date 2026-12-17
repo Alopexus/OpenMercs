@@ -51,6 +51,7 @@ pub mod head_throw;
 pub mod heat;
 pub mod held_wake;
 pub mod hidden_failures;
+pub mod hover_strafe;
 pub mod jump_landing;
 pub mod jump_lift;
 pub mod kill_credit;

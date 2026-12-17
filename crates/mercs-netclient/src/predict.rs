@@ -182,6 +182,8 @@ pub fn motion_of(m: &MechState) -> OwnMotion {
             | flag(m.scattered, OwnMotion::FLAG_SCATTERED)
             | flag(m.scatter_pending, OwnMotion::FLAG_SCATTER_PENDING)
             | flag(m.wreck_falls, OwnMotion::FLAG_WRECK_FALLS),
+        // The sideways drive's command (item 30, `RULE` 143).
+        strafe: m.strafe_command,
     }
 }
 
@@ -222,6 +224,7 @@ pub fn apply_motion(m: &mut MechState, o: &OwnMotion) {
     m.heat.shutdown_since = o.shutdown_since;
     m.impairment = o.impairment;
     m.landing_impact = o.landing_impact;
+    m.strafe_command = o.strafe;
     m.reverse_direction = on(OwnMotion::FLAG_REVERSE);
     m.supported = on(OwnMotion::FLAG_SUPPORTED);
     m.off_edge = on(OwnMotion::FLAG_OFF_EDGE);

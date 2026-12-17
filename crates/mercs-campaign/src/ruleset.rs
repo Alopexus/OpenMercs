@@ -2117,6 +2117,24 @@ pub enum TargetAim {
     Torso,
 }
 
+/// **Whether a hovercraft seat strafes** (`RULE` version 143, Enhanced's
+/// column, ADR 0283; the tester batch's item 30, "strafing in the Pegasus"):
+/// a departure. The original has no sideways drive for any actor; under this
+/// rule a pilot seated in a hovercraft (the Pegasus `sig2scn1` authors as its
+/// player's seat, and its co-op copies) has one, which A and D and the pad's
+/// left stick drive while the look controls turn the hull. No Mech, tank,
+/// aircraft or AI actor. Classic has none; every recording made before 143
+/// replays none. `MERCS_HOVER_STRAFE=off` (or `classic`) for none,
+/// `strafe` (or `on`) for it. See `mercs_sim::hover_strafe`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoverStrafe {
+    /// No sideways drive: Classic's column and every recording made before
+    /// `RULE` version 143.
+    Off,
+    /// A hovercraft seat strafes: Enhanced's column.
+    Strafe,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2605,6 +2623,9 @@ pub struct Rules {
     /// How an AI actor in `target` aims its torso (`RULE` version 141, its
     /// byte after 138's): the original's torso in both columns.
     pub target_aim: TargetAim,
+    /// Whether a hovercraft seat strafes (`RULE` version 143, its byte
+    /// after 141's): none in Classic, the sideways drive in Enhanced.
+    pub hover_strafe: HoverStrafe,
 }
 
 impl Rules {
@@ -2883,6 +2904,8 @@ impl Rules {
         // An AI actor in `target` turns its torso onto its target (RULE 141,
         // ADR 0281): the original's plain aim routine, both presets.
         target_aim: TargetAim::Torso,
+        // No sideways drive (RULE 143, ADR 0283): the original's.
+        hover_strafe: HoverStrafe::Off,
     };
 
     /// The project's departures, every one: the default.
@@ -3129,6 +3152,9 @@ impl Rules {
         // An AI actor in `target` turns its torso onto its target (RULE 141,
         // ADR 0281): the original's plain aim routine, both presets.
         target_aim: TargetAim::Torso,
+        // A hovercraft seat strafes (RULE 143, ADR 0283): the tester
+        // batch's item 30.
+        hover_strafe: HoverStrafe::Strafe,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4129,6 +4155,10 @@ mod tests {
         row!("both_presets_turn_the_torso_in_target";
             target_aim: TargetAim::Torso, TargetAim::Torso
             => {target_aim: TargetAim::Legs});
+        // RULE 143's sideways drive: Classic none, Enhanced the strafe.
+        row!("the_hover_strafe_parts_the_columns";
+            hover_strafe: HoverStrafe::Off, HoverStrafe::Strafe
+            => {hover_strafe: HoverStrafe::Off}, {hover_strafe: HoverStrafe::Strafe});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

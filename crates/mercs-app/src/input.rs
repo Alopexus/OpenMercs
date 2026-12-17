@@ -33,6 +33,12 @@ pub struct ActionState {
     pub torso_pan: f32,
     /// Signed torso pitch demand.
     pub torso_tilt: f32,
+    /// **Signed sideways demand**, left positive as [`Self::turn`] is
+    /// (`RULE` 143, ADR 0283; tester feedback item 30): what a hovercraft
+    /// seat's A and D and the pad's left stick across ask of its sideways
+    /// drive (`mercs_sim::mech::MechInput::strafe`). A held level, not a
+    /// press. `0` in a recording made before it, and from every other seat.
+    pub strafe: f32,
     pub jump: bool,
     pub fire: bool,
     /// A held fire-group command, `0..=2`.
@@ -105,6 +111,7 @@ impl ActionState {
             turn: axis(self.turn),
             torso_pan: axis(self.torso_pan),
             torso_tilt: axis(self.torso_tilt),
+            strafe: axis(self.strafe),
             ..self
         }
     }
@@ -125,6 +132,7 @@ impl ActionState {
             turn,
             torso_pan,
             torso_tilt,
+            strafe,
             jump,
             fire,
             fire_group,
@@ -176,6 +184,12 @@ impl ActionState {
                 // input with none folds as it did before the field.
                 | u64::from(group_grid) << 40,
         );
+        // The sideways demand (`RULE` 143), folded only when it is not a
+        // positive zero, so an input without it folds as it did before the
+        // field.
+        if strafe.to_bits() != 0 {
+            crate::fold_u64(hash, 1 << 48 | u64::from(strafe.to_bits()));
+        }
     }
 }
 
@@ -278,6 +292,18 @@ mod tests {
             },
             ActionState {
                 group_grid: 1 << 4,
+                ..base
+            },
+            ActionState {
+                strafe: 1.0,
+                ..base
+            },
+            ActionState {
+                strafe: -1.0,
+                ..base
+            },
+            ActionState {
+                strafe: -0.0,
                 ..base
             },
         ];

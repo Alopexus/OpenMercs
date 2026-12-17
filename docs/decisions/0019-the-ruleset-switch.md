@@ -1684,6 +1684,16 @@ flown (one group a weapon). `MERCS_GROUP_KEYS=together` gives 5 (137 as flown, a
 `sets`, `grid` and `mwo` give 6. Classic's column is unchanged. A net game under Enhanced flies 6 on protocol
 30. See [0282](0282-enhanced-s-weapons-may-be-in-several-groups.md).
 
+Version 143 (the tester batch's item 30, strafing in the Pegasus) appends one byte after 141's: **whether a
+hovercraft seat strafes**, `Rules::hover_strafe`, 0 none (`Off`, the original's, Classic's column), 1 a pilot
+seated in a hovercraft (the Pegasus `sig2scn1` authors, and its co-op copies) has a sideways drive (`Strafe`,
+**Enhanced's column**): A and D and the pad's left stick strafe, the look controls turn the hull. A departure. A
+save that predates it takes its column's (a career the older corrections make Classic, Classic's); a recording
+that predates it replays as flown (none). `MERCS_HOVER_STRAFE=off` or `classic` gives 0, `strafe` or `on` 1.
+The client carries the demand in a new input field, `strafe` (written only where it is held). Its speed and
+build-up are stand-ins set by the session's levers `MERCS_STRAFE_SPEED`, `MERCS_STRAFE_BUILD` and
+`MERCS_STRAFE_TOTAL`. See [0283](0283-a-hovercraft-seat-strafes.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

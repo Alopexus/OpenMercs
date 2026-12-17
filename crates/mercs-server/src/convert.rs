@@ -16,6 +16,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         turn: a.turn,
         torso_pan: a.torso_pan,
         torso_tilt: a.torso_tilt,
+        strafe: a.strafe,
         jump: a.jump,
         fire: a.fire,
         fire_group: a.fire_group,
@@ -43,6 +44,8 @@ pub fn actions_of(i: &InputState) -> ActionState {
         turn: i.turn,
         torso_pan: i.torso_pan,
         torso_tilt: i.torso_tilt,
+        // The sideways demand (protocol 30, item 30, `RULE` 143).
+        strafe: i.strafe,
         jump: i.jump,
         fire: i.fire,
         fire_group: i.fire_group,
@@ -151,6 +154,8 @@ mod tests {
             turn: -0.0,
             torso_pan: 1.0,
             torso_tilt: -1.0,
+            // The sideways demand (item 30), an analogue value.
+            strafe: -0.618_034,
             jump: true,
             fire: true,
             fire_group: Some(2),
@@ -200,6 +205,10 @@ mod tests {
             ..a
         });
         assert!(!other.bits_eq(&i), "the grid's presses are on the wire");
+        // And the sideways demand (item 30), a fifth axis.
+        let level = input_of(&ActionState { strafe: 0.0, ..a });
+        assert!(!level.bits_eq(&i), "the strafe is on the wire");
+        assert_eq!(b.strafe.to_bits(), a.strafe.to_bits());
     }
 
     /// Every order maps to the session's input and back, and the viewer

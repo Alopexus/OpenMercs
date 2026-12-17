@@ -2109,6 +2109,32 @@ pub fn install_world(
         "machine gun rounds: {:?} (One: Classic, Three: Enhanced, Cycle: RULE 139 Classic)",
         rules.machine_gun_rounds
     );
+    // **A hovercraft seat's sideways drive** (`RULE` 143, ADR 0283,
+    // `mercs_sim::hover_strafe`): each pilot seated in a hovercraft is armed
+    // under Enhanced's column with the session's numbers (stand-ins, or the
+    // levers'); every other actor, Classic and an older recording none.
+    let tuning = crate::levers::strafe_tuning_from(crate::levers::var);
+    let mut armed = Vec::new();
+    for (p, pilot) in runtime.pilots.iter_mut().enumerate() {
+        let hover = mercs_sim::hover_strafe::is_hover_chassis(pilot_chassis(report, p));
+        pilot.mech.hover_strafe =
+            (rules.hover_strafe == mercs_sim::hover_strafe::HoverStrafe::Strafe && hover)
+                .then_some(tuning);
+        pilot.mech.strafe_command = 0.0;
+        if pilot.mech.hover_strafe.is_some() {
+            armed.push(p);
+        }
+    }
+    println!(
+        "hover strafe: {:?}, pilots armed {armed:?} (Strafe: a pilot seated in a hovercraft has a sideways drive, RULE 143; Off: none, Classic's and before RULE 143); sideways top {} of full forward speed, built over {} ticks, the total held to {} of full (MERCS_STRAFE_SPEED, MERCS_STRAFE_BUILD in seconds, MERCS_STRAFE_TOTAL; stand-ins {}, {} ticks, {})",
+        rules.hover_strafe,
+        tuning.side_share,
+        tuning.build_ticks,
+        tuning.total_share,
+        mercs_sim::hover_strafe::StrafeTuning::STAND_IN.side_share,
+        mercs_sim::hover_strafe::StrafeTuning::STAND_IN.build_ticks,
+        mercs_sim::hover_strafe::StrafeTuning::STAND_IN.total_share,
+    );
     // The table's rows for this scene, each checked against its actor's slot
     // and chassis: a row that does not match is refused, never flown.
     let (legs, lines) = mercs_sim::craft_routes::legs(scene, |slot| {

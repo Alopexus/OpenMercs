@@ -374,6 +374,12 @@ pub struct MechInput {
     pub turn: f32,
     pub torso_pan: f32,
     pub torso_tilt: f32,
+    /// **The sideways drive's signed demand**, `-1..=1`, left positive as
+    /// [`Self::turn`] is (`RULE` 143, ADR 0283; tester feedback item 30): read
+    /// only by a pilot's Mech the runtime armed for it
+    /// ([`MechState::hover_strafe`], a hovercraft seat under Enhanced). `0`
+    /// in every recording made before the field, and for every AI actor.
+    pub strafe: f32,
     pub jump: bool,
     /// Fire the next weapon of a group.
     ///
@@ -952,6 +958,18 @@ pub struct MechState {
     /// read only by [`Self::commanded_speed`], for the presentation; the
     /// drive forms its command afresh each update from the face under it.
     pub slope_shift: f32,
+    /// **The sideways drive's numbers, where this Mech has one** (`RULE`
+    /// 143, ADR 0283): `Some` only for a pilot seated in a hovercraft under
+    /// Enhanced's column, which the runtime arms at seating
+    /// ([`crate::hover_strafe`]); `None` for every other actor, Classic and
+    /// every recording made before 143, which never read
+    /// [`MechInput::strafe`].
+    pub hover_strafe: Option<crate::hover_strafe::StrafeTuning>,
+    /// **The sideways command on this update**, units a tick along the
+    /// pilot's left (negative to his right): what [`MechInput::strafe`] has
+    /// built to ([`crate::hover_strafe::step_command`]). Zero for every
+    /// Mech [`Self::hover_strafe`] leaves unarmed.
+    pub strafe_command: f32,
     /// **How fast a class 8 craft's height may move** (wave 5, R13): the
     /// runtime sets it from its own rule on every AI step. See
     /// [`crate::craft_climb`].
@@ -1472,6 +1490,8 @@ impl MechState {
             slope_pull: crate::slope_pull::SlopePull::Level,
             slope_limit: crate::slope_pull::CLASSIC_SLOPE_LIMIT,
             slope_shift: 0.0,
+            hover_strafe: None,
+            strafe_command: 0.0,
             craft_climb: crate::craft_climb::CraftClimb::PerUpdate,
             craft_lift: 0.0,
             off_edge: false,
@@ -1811,6 +1831,27 @@ impl MechState {
         driven
     }
 
+    /// **The sideways command under the slope pull** (`RULE` 143 over
+    /// `RULE` 99): `command`, units a tick along `left`, shifted by gravity's
+    /// pull along `left`'s slope on the face under the Mech, as
+    /// [`Self::slope_pulled_command`] shifts the forward command along the
+    /// heading's. Unshifted where that is; it leaves [`Self::slope_shift`],
+    /// the forward command's, alone.
+    fn slope_pulled_side<S>(&self, command: f32, left: ForwardBasis, slope: &mut S) -> f32
+    where
+        S: FnMut(Vector3) -> Option<Vector3>,
+    {
+        if self.slope_pull != crate::slope_pull::SlopePull::Pulled || self.flies() {
+            return command;
+        }
+        let Some(normal) = slope(self.support_query()) else {
+            return command;
+        };
+        let s = crate::slope_pull::heading_slope(left.x, left.z, normal);
+        let pull = crate::slope_pull::pull_per_tick(self.gravity.magnitude(), s, self.slope_limit);
+        crate::slope_pull::drive_command(command, pull)
+    }
+
     /// Advance one logical tick over the ground plane at `Y = 0`.
     ///
     /// **That is the recovered fallback, not a stand-in.** The support query
@@ -2111,6 +2152,25 @@ impl MechState {
                 ));
                 cycle.step(i32::try_from(delta_ticks).unwrap_or(i32::MAX));
             }
+            // **The sideways command** (`RULE` 143, ADR 0283): built toward
+            // the pilot's demand on an armed hovercraft seat, powered and
+            // piloted as the throttle is, and zero on every other Mech.
+            if let Some(tuning) = self.hover_strafe {
+                let demand = if piloted && powered {
+                    input.strafe * self.impairment
+                } else {
+                    0.0
+                };
+                self.strafe_command = crate::hover_strafe::step_command(
+                    self.strafe_command,
+                    demand,
+                    crate::hover_strafe::full_speed(capacity),
+                    tuning,
+                    delta_ticks,
+                );
+            } else {
+                self.strafe_command = 0.0;
+            }
             let (mut horizontal_x, mut horizontal_z) = if self.supported && !thrusting {
                 // **The slope pull** (`RULE` version 99, ADR 0174, both
                 // presets): the command shifted by gravity's pull along the
@@ -2118,14 +2178,35 @@ impl MechState {
                 // then carries the Mech to as it carries any command. The
                 // turn gate above read the throttle's command, unpulled.
                 let driven = self.slope_pulled_command(commanded, forward, &mut slope);
-                movement::classic_drive_acceleration(
-                    self.motion_x.velocity,
-                    self.motion_z.velocity,
-                    driven,
-                    forward.x,
-                    forward.z,
-                    delta_ticks,
-                )
+                match self.hover_strafe {
+                    // A sideways command (`RULE` 143): the target along the
+                    // heading and the pilot's left together, the sideways
+                    // part pulled by the slope along its own direction.
+                    Some(tuning) if self.strafe_command != 0.0 => {
+                        let side = self.slope_pulled_side(
+                            self.strafe_command,
+                            crate::hover_strafe::left_of(forward),
+                            &mut slope,
+                        );
+                        crate::hover_strafe::drive_acceleration(
+                            (self.motion_x.velocity, self.motion_z.velocity),
+                            driven,
+                            side,
+                            forward,
+                            tuning.total_share * crate::hover_strafe::full_speed(capacity),
+                            delta_ticks,
+                        )
+                    }
+                    // Otherwise the original's drive, exactly.
+                    _ => movement::classic_drive_acceleration(
+                        self.motion_x.velocity,
+                        self.motion_z.velocity,
+                        driven,
+                        forward.x,
+                        forward.z,
+                        delta_ticks,
+                    ),
+                }
             } else {
                 self.slope_shift = 0.0;
                 (0.0, 0.0)
@@ -6974,5 +7055,170 @@ mod tests {
             });
             assert_eq!(flyer.slope_shift, 0.0);
         }
+    }
+
+    /// The full-throttle forward command of `m`'s chassis, units a tick:
+    /// what the sideways drive's shares are of (`RULE` 143).
+    fn full_of(m: &MechState) -> f32 {
+        crate::hover_strafe::full_speed(movement::classic_movement_capacity(
+            m.spec.movement,
+            m.pace_gravity(),
+        ))
+    }
+
+    /// The velocity across the heading, positive to the pilot's left.
+    fn across(mech: &MechState) -> f32 {
+        let left = crate::hover_strafe::left_of(mech.forward());
+        mech.motion_x.velocity * left.x + mech.motion_z.velocity * left.z
+    }
+
+    /// A Mech armed for the sideways drive at the stand-ins (`RULE` 143).
+    fn hover(jump: i32) -> MechState {
+        let mut m = mech(jump);
+        m.hover_strafe = Some(crate::hover_strafe::StrafeTuning::STAND_IN);
+        m
+    }
+
+    /// **A hovercraft seat strafes with its heading unchanged** (`RULE`
+    /// 143, ADR 0283): a held demand builds a sideways velocity to the
+    /// stand-in's half of full along the pilot's left, signed, nothing along
+    /// the heading, and it decays when let go.
+    #[test]
+    fn a_hover_seat_strafes_with_its_heading_unchanged() {
+        let mut m = hover(0);
+        m.heading_degrees = 30.0;
+        m.previous_heading_degrees = 30.0;
+        let full = full_of(&m);
+        assert!(full > 0.0);
+        let left = MechInput {
+            strafe: 1.0,
+            ..MechInput::default()
+        };
+        for _ in 0..1_000 {
+            m.step(&left, 1);
+            assert_eq!(m.heading_degrees, 30.0, "the heading holds");
+        }
+        let side = across(&m);
+        assert!(
+            (side - 0.5 * full).abs() < 0.005 * full,
+            "half of full {full} to the left: {side}"
+        );
+        assert!(
+            along(&m).abs() < 1e-3 * full,
+            "nothing ahead: {}",
+            along(&m)
+        );
+        for _ in 0..1_000 {
+            m.step(&MechInput::default(), 1);
+        }
+        assert!(across(&m).abs() < 1e-3 * full, "decayed: {}", across(&m));
+        assert_eq!(m.strafe_command, 0.0, "the command at rest, exactly");
+        let right = MechInput {
+            strafe: -1.0,
+            ..MechInput::default()
+        };
+        for _ in 0..1_000 {
+            m.step(&right, 1);
+        }
+        assert!(across(&m) < -0.49 * full, "to the right: {}", across(&m));
+        assert_eq!(m.heading_degrees, 30.0);
+    }
+
+    /// **Every other Mech ignores the demand** (`RULE` 143): unarmed, a
+    /// Mech held to strafe steps bit for bit as one that is not.
+    #[test]
+    fn an_unarmed_mech_steps_as_before_whatever_the_strafe() {
+        let mut held = mech(0);
+        let mut plain = mech(0);
+        let drive = MechInput {
+            throttle: 0.7,
+            turn: 0.4,
+            ..MechInput::default()
+        };
+        let strafing = MechInput {
+            strafe: 1.0,
+            ..drive
+        };
+        for _ in 0..600 {
+            held.step(&strafing, 1);
+            plain.step(&drive, 1);
+            assert_eq!(held.position.x.to_bits(), plain.position.x.to_bits());
+            assert_eq!(held.position.z.to_bits(), plain.position.z.to_bits());
+            assert_eq!(
+                held.heading_degrees.to_bits(),
+                plain.heading_degrees.to_bits()
+            );
+        }
+        assert_eq!(held.strafe_command, 0.0);
+        // And an armed one never asked to strafe drives as the original.
+        let mut armed = hover(0);
+        let mut unarmed = mech(0);
+        for _ in 0..600 {
+            armed.step(&drive, 1);
+            unarmed.step(&drive, 1);
+            assert_eq!(armed.position.x.to_bits(), unarmed.position.x.to_bits());
+            assert_eq!(armed.position.z.to_bits(), unarmed.position.z.to_bits());
+        }
+    }
+
+    /// **Forward and sideways together stay within the stated total**:
+    /// full throttle and a full strafe settle on a velocity no longer than
+    /// the total's share of full, with both components.
+    #[test]
+    fn forward_and_sideways_together_stay_within_the_total() {
+        let mut m = hover(0);
+        let full = full_of(&m);
+        let both = MechInput {
+            throttle: 1.0,
+            strafe: 1.0,
+            ..MechInput::default()
+        };
+        let mut fastest: f32 = 0.0;
+        for _ in 0..2_000 {
+            m.step(&both, 1);
+            fastest = fastest.max(m.motion_x.velocity.hypot(m.motion_z.velocity));
+        }
+        assert!(fastest <= full * 1.0001, "{fastest} against {full}");
+        assert!((fastest - full).abs() < 0.005 * full, "settles on the cap");
+        assert!(along(&m) > 0.8 * full && across(&m) > 0.4 * full);
+    }
+
+    /// **Strafing up a slope is pulled as driving up it** (`RULE` 99 along
+    /// the sideways direction): on 20 degrees, a hovercraft facing across
+    /// the plane and strafing up it settles on the speed one facing up the
+    /// plane settles on at the same command; on the level it does not.
+    #[test]
+    fn strafing_up_a_slope_is_pulled_as_driving_up_it() {
+        use crate::slope_pull::SlopePull::Pulled;
+        let (height, normal) = rising_z(20.0);
+        // Facing +X, the pilot's right is up the plane (+Z).
+        let mut across_it = on_the_plane(hover(0), 20.0, 0.0, 90.0, Pulled);
+        // Facing up the plane, at half throttle: the stand-in's sideways top.
+        let mut up_it = on_the_plane(hover(0), 20.0, 0.0, 0.0, Pulled);
+        let right = MechInput {
+            strafe: -1.0,
+            ..MechInput::default()
+        };
+        let half = MechInput {
+            throttle: 0.5,
+            ..MechInput::default()
+        };
+        for _ in 0..2_000 {
+            across_it.step_over_sloped_support(&right, 1, height, |_| Some(normal));
+            up_it.step_over_sloped_support(&half, 1, height, |_| Some(normal));
+        }
+        let climbing = across_it.motion_z.velocity;
+        let driving = up_it.motion_z.velocity;
+        let level = 0.5 * full_of(&across_it);
+        assert!(climbing > 0.0, "it climbs: {climbing}");
+        assert!(
+            (climbing - driving).abs() < 0.01 * level,
+            "strafing up {climbing}, driving up {driving}"
+        );
+        assert!(
+            climbing < 0.97 * level,
+            "the pull slows it: {climbing} of {level}"
+        );
+        assert_eq!(across_it.heading_degrees, 90.0);
     }
 }

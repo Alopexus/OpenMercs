@@ -1242,6 +1242,19 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `off` (or `classic`, `none`, `before`, `original`) no hovercraft
+        // seat strafes, the rule before `RULE` 143; `strafe` (or `on`,
+        // `enhanced`) the sideways drive.
+        hover_strafe: if is(
+            HOVER_STRAFE_LEVER,
+            &["off", "classic", "none", "before", "original"],
+        ) {
+            Some(mercs_campaign::ruleset::HoverStrafe::Off)
+        } else if is(HOVER_STRAFE_LEVER, &["strafe", "on", "enhanced"]) {
+            Some(mercs_campaign::ruleset::HoverStrafe::Strafe)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -1935,6 +1948,15 @@ pub const BOT_REACT_LEVER: &str = "MERCS_BOT_REACT";
 /// as in RULE 139. `classic` and `one` fire a single round. Any value against the column
 /// makes a flight Custom.
 pub const MG_ROUNDS_LEVER: &str = "MERCS_MG_ROUNDS";
+
+/// **`MERCS_HOVER_STRAFE=strafe|on|enhanced` or
+/// `off|classic|none|before|original`**: whether a pilot seated in a
+/// hovercraft (the Pegasus on `sig2scn1`) has a sideways drive (`RULE` 143,
+/// ADR 0283, `mercs_sim::hover_strafe`). `strafe` is Enhanced's column, `off`
+/// Classic's. Any value against the column makes a flight Custom. Its
+/// numbers are the session's own levers (`MERCS_STRAFE_SPEED`,
+/// `MERCS_STRAFE_BUILD`, `MERCS_STRAFE_TOTAL`), not a rule's.
+pub const HOVER_STRAFE_LEVER: &str = "MERCS_HOVER_STRAFE";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -3842,6 +3864,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_hovercraft_seat_strafes_in_enhanced_unless_the_lever_says",
+                read: |f| d(f.hover_strafe),
+                columns: ["Off", "Strafe"],
+                lever: HOVER_STRAFE_LEVER,
+                words: &[
+                    ("off classic none before original OFF", "Off"),
+                    ("strafe on enhanced", "Strafe"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "fixed_spacing_on_the_long_cycle",
                 read: |f| d(f.machine_gun_rounds),
                 lever: MG_ROUNDS_LEVER,
@@ -4866,6 +4900,16 @@ mod presentation_tests {
                 stored: &[],
                 replays: "Kept",
                 words: &[(&[(BOT_REACT_LEVER, "pilot")], "Pilot")],
+            },
+            // RULE 143: a recording at 142 replays no sideways drive.
+            RecordingRow {
+                test: "a_hovercraft_seat_strafes_in_enhanced_unless_the_lever_says",
+                read: |f| d(f.hover_strafe),
+                careers: both(),
+                at: 142,
+                stored: &[],
+                replays: "Off",
+                words: &[],
             },
             RecordingRow {
                 test: "explicit_fixed_spacing_survives_a_custom_138_recording",

@@ -574,6 +574,11 @@ pub struct FlightRules {
     /// original's aim routines; a plain pilot's legs for a recording made
     /// before `RULE` version 141.
     pub target_aim: mercs_sim::target_aim::TargetAim,
+    /// Whether a pilot seated in a hovercraft has a sideways drive
+    /// (`mercs_sim::hover_strafe::HoverStrafe`, `RULE` version 143, ADR
+    /// 0283): Enhanced's column; none in Classic and in a recording made
+    /// before 143.
+    pub hover_strafe: mercs_sim::hover_strafe::HoverStrafe,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1332,6 +1337,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::MachineGunRounds::Three => {
                     mercs_sim::machine_gun_rounds::MachineGunRounds::Three
+                }
+            },
+            hover_strafe: match resolved.rules.hover_strafe {
+                mercs_campaign::ruleset::HoverStrafe::Off => {
+                    mercs_sim::hover_strafe::HoverStrafe::Off
+                }
+                mercs_campaign::ruleset::HoverStrafe::Strafe => {
+                    mercs_sim::hover_strafe::HoverStrafe::Strafe
                 }
             },
             target_aim: match resolved.rules.target_aim {

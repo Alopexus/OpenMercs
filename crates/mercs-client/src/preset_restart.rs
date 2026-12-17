@@ -208,6 +208,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         bot_react,
         machine_gun_rounds,
         target_aim,
+        hover_strafe,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -328,6 +329,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         bot_react,
         machine_gun_rounds,
         target_aim,
+        hover_strafe,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -550,6 +552,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             bot_react: pick!(rules.bot_react),
             machine_gun_rounds: pick!(rules.machine_gun_rounds),
             target_aim: pick!(rules.target_aim),
+            hover_strafe: pick!(rules.hover_strafe),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1021,6 +1024,8 @@ mod tests {
         // B12: the original's light amplification over the whole picture.
         ("MERCS_THERMAL", "whole"),
         ("MERCS_LEG_LOSS", "classic"),
+        // RULE 143: no hovercraft strafes under Classic.
+        ("MERCS_HOVER_STRAFE", "classic"),
         ("MERCS_ARMOUR_FACING", "classic"),
         ("MERCS_CONVERGENCE", "classic"),
         ("MERCS_AI_LINE_OF_FIRE", "classic"),

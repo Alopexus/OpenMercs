@@ -638,6 +638,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         turn: a.turn,
         torso_pan: a.torso_pan,
         torso_tilt: a.torso_tilt,
+        strafe: a.strafe,
         jump: a.jump,
         fire: a.fire,
         fire_group: a.fire_group,
@@ -665,6 +666,8 @@ pub fn actions_of(i: &InputState) -> ActionState {
         turn: i.turn,
         torso_pan: i.torso_pan,
         torso_tilt: i.torso_tilt,
+        // The sideways demand (protocol 30, item 30, `RULE` 143).
+        strafe: i.strafe,
         jump: i.jump,
         fire: i.fire,
         fire_group: i.fire_group,

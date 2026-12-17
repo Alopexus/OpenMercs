@@ -8,6 +8,22 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A hovercraft seat strafes, Enhanced, 2026-12-17 — built, unflown
+
+[ADR 0283](decisions/0283-a-hovercraft-seat-strafes.md); `RULE` version 143 (one byte after 141's). Tester
+feedback item 30: `sig2scn1` seats the player in a Pegasus hovercraft with no torso to twist.
+
+**In the original** no actor has a sideways drive: A and D turn the Pegasus at 90 degrees a second, and its
+pan limit of 0 leaves the mouse's horizontal and the pan keys doing nothing. **Here, under Enhanced**, a pilot
+seated in a hovercraft (the Pegasus, and its co-op copies; no Mech, tank, aircraft or AI actor) has a sideways
+drive: A and D (and the pad's left stick across) build a signed sideways speed along the pilot's left, the
+heading unchanged; the look controls (the mouse's horizontal, keypad 4 and 6, the pad's right stick, the touch
+look area) turn the hull; W and S drive as before, and forward and sideways together never ask for more than a
+straight run. Its speed (half of full forward), build-up (a quarter second) and total are **stand-ins** the owner
+sets in flight (`MERCS_STRAFE_SPEED`, `MERCS_STRAFE_BUILD` in seconds, `MERCS_STRAFE_TOTAL`). Classic has none.
+**To put the original's behaviour back**: `MERCS_HOVER_STRAFE=off`. **And the keys** (see the table below): no
+default moved; in this seat A and D strafe and keypad 4 and 6 turn the hull.
+
 ## A weapon may be in several weapon groups or in none, set from a grid, Enhanced, 2026-12-17 — built, unflown
 
 [ADR 0282](decisions/0282-enhanced-s-weapons-may-be-in-several-groups.md); `RULE` version 142 (a value of 129's
@@ -5137,6 +5153,8 @@ them.
 | the trigger | Left `CTRL` (either `CTRL` before tester feedback item 29, 2026-12-17; under rules without shared groups Right `CTRL`, the grid's toggle, still fires) | — |
 | the weapon grid's cursor up / down / left / right (this client's own, `RULE` 142, item 29) | the arrow keys (free before; the jets' directions held them before 2026-11-01). The original's own use of the arrows in `INPUTW.MAP` and `GAMEKEY.MAP` was not read for this | — |
 | put the grid cursor's weapon in its group, or take it out (this client's own, `RULE` 142, item 29) | Right `CTRL` (the trigger's second key before; a profile that bound it keeps it and this comes unbound) | — |
+| strafe left / right in a hovercraft seat (this client's own, `RULE` 143, Enhanced, item 30; the Pegasus on `sig2scn1`) | `A` / `D`, the keys that turn every other seat ("Turn left", "Turn right"); the pad's left stick across. No default moved | — (the original has no sideways drive; `A` / `D` turn there, as `legs_pan` in `INPUTW.MAP`) |
+| turn the hull in a hovercraft seat (this client's own, `RULE` 143, item 30) | the look controls: the mouse's horizontal, keypad `4` / `6` ("Pan left", "Pan right"), the pad's right stick across, the touch look area. Keypad `4` / `6` are the keys' way to turn there | — (the Pegasus's pan limit is 0: the original's pan does nothing in it) |
 | `throttle_plus` / `throttle_minus` | `=` / `-`, keypad `+` / `-` | the same, from `INPUTW.MAP` |
 | `THROTTLE_STOP` … `THROTTLE_FULL` | — (the number row selects weapons) | `1` … `0` |
 | full throttle while held (this client's own) | `W`; `S` held is full-speed reverse and wins over `W`, and released the Mech stops (the owner's word of 2026-12-01; before it `S` stopped). Not while `SPACE` is held: then the throttle keeps what they set when it went down | — |

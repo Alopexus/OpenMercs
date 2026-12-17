@@ -58,6 +58,42 @@ impl Drop for Seal {
     }
 }
 
+/// **The sideways drive's speed lever** (`RULE` 143, ADR 0283): the
+/// sideways top speed as a share of the chassis's full-throttle forward
+/// speed. A look the owner tunes in flight; the stand-in is
+/// `mercs_sim::hover_strafe::StrafeTuning::STAND_IN`'s.
+pub const STRAFE_SPEED_LEVER: &str = "MERCS_STRAFE_SPEED";
+/// **Its build-up lever**: seconds for the sideways command to build from
+/// rest to full (and to decay back), at 181 ticks a second.
+pub const STRAFE_BUILD_LEVER: &str = "MERCS_STRAFE_BUILD";
+/// **Its total lever**: forward and sideways together held to this share of
+/// the full-throttle forward speed.
+pub const STRAFE_TOTAL_LEVER: &str = "MERCS_STRAFE_TOTAL";
+
+/// **The sideways drive's numbers for this flight** (`RULE` 143): the
+/// stand-ins, each replaced by its lever where `var` names a number
+/// ([`STRAFE_SPEED_LEVER`], [`STRAFE_BUILD_LEVER`], [`STRAFE_TOTAL_LEVER`]);
+/// an unreadable or out-of-range number keeps the stand-in. A net game's
+/// mission is built with the levers sealed, so its server and every client
+/// fly the stand-ins. **Not a rule of the career and not recorded**: a
+/// recording flown with a lever set replays as flown only with the same
+/// lever set.
+pub fn strafe_tuning_from(
+    var: impl Fn(&str) -> Option<String>,
+) -> mercs_sim::hover_strafe::StrafeTuning {
+    use mercs_sim::hover_strafe::StrafeTuning;
+    let number = |name: &str| var(name).and_then(|v| v.trim().parse::<f32>().ok());
+    let stand_in = StrafeTuning::STAND_IN;
+    StrafeTuning {
+        side_share: number(STRAFE_SPEED_LEVER).unwrap_or(stand_in.side_share),
+        build_ticks: number(STRAFE_BUILD_LEVER).map_or(stand_in.build_ticks, |seconds| {
+            seconds * mercs_sim::movement::HEADING_TICKS_PER_SECOND
+        }),
+        total_share: number(STRAFE_TOTAL_LEVER).unwrap_or(stand_in.total_share),
+    }
+    .sanitised()
+}
+
 /// The landing credit's lever (wave 5's D7): `player` for both original
 /// builds' rule, every Mech's landing credited to the local player, the
 /// control. Not a rule of the career: the credit moves no state a recording
@@ -194,5 +230,45 @@ pub fn hidden_failures_from(
         mercs_sim::hidden_failures::HiddenFailures::Authored
     } else {
         mercs_sim::hidden_failures::HiddenFailures::Shown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **The sideways drive's levers** (`RULE` 143): none said, the
+    /// stand-ins; each said, its number (the build in seconds, as ticks);
+    /// an unreadable or out-of-range number, the stand-in.
+    #[test]
+    fn the_strafe_levers_set_the_numbers_or_keep_the_stand_ins() {
+        use mercs_sim::hover_strafe::StrafeTuning;
+        assert_eq!(strafe_tuning_from(|_| None), StrafeTuning::STAND_IN);
+        let said = strafe_tuning_from(|name| {
+            Some(
+                match name {
+                    STRAFE_SPEED_LEVER => " 0.75",
+                    STRAFE_BUILD_LEVER => "0.5",
+                    STRAFE_TOTAL_LEVER => "1.25",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        });
+        assert_eq!(said.side_share, 0.75);
+        assert_eq!(said.build_ticks, 90.5);
+        assert_eq!(said.total_share, 1.25);
+        let wrong = strafe_tuning_from(|name| {
+            Some(
+                match name {
+                    STRAFE_SPEED_LEVER => "fast",
+                    STRAFE_BUILD_LEVER => "0",
+                    STRAFE_TOTAL_LEVER => "-2",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        });
+        assert_eq!(wrong, StrafeTuning::STAND_IN);
     }
 }
