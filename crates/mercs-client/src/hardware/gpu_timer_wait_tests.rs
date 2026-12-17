@@ -31,10 +31,23 @@ impl Drop for Watchdog {
 }
 
 /// A device with timestamp queries inside encoders, or `None` where the
-/// adapter has none.
+/// adapter has none, or is a software rasteriser. **A software rasteriser
+/// is no busy GPU**: it draws on the processor, a submission's work is done
+/// by the time the calls around it return, and so every frame "waits" by
+/// this test's measure (Mesa's llvmpipe on Linux: five of six frames, each
+/// begin 260 ms). The test's premise is a GPU working beside the processor.
 fn timestamp_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = super::super::instance();
-    let (adapter, _) = super::super::request_adapter(&instance, None).ok()?;
+    // **The instance is kept for the process's life.** Dropping the last
+    // one unloads the driver, and a driver unloaded while the thread that
+    // called it is ending leaves that thread's exit running the driver's
+    // code where nothing is mapped: Mesa's llvmpipe (23.2) ended the whole
+    // test run with a segmentation fault just after this test returned.
+    static KEPT: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let instance = KEPT.get_or_init(super::super::instance);
+    let (adapter, _) = super::super::request_adapter(instance, None).ok()?;
+    if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+        return None;
+    }
     let needed = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
     if !adapter.features().contains(needed) {
         return None;
@@ -138,7 +151,7 @@ fn a_flights_timers_never_wait_on_a_busy_gpu() {
     let _gate = test_gate::for_the_wait_test();
     let _watchdog = watchdog("a_flights_timers_never_wait_on_a_busy_gpu");
     let Some((device, queue)) = timestamp_device() else {
-        eprintln!("no adapter with timestamp queries inside encoders; skipped");
+        eprintln!("no hardware adapter with timestamp queries inside encoders; skipped");
         return;
     };
     let hold = Hold::new(&device);
