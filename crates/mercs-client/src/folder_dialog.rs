@@ -52,6 +52,7 @@ enum Kind {
 
 impl Kind {
     /// The file type's name in the dialog's filter.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn named(self) -> &'static str {
         match self {
             Self::Disc => "Disc image",
@@ -60,6 +61,7 @@ impl Kind {
         }
     }
     /// The filter's pattern, as Explorer's dialog takes it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn pattern(self) -> &'static str {
         match self {
             Self::Disc => "*.iso;*.mdf",
