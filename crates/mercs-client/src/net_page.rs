@@ -12,7 +12,8 @@
 //
 // **What you asked for and what the server accepts are always shown apart**
 // (the board's rule). The right column becomes a panel for each of the
-// join's states the client has: a custom design that no join can name yet, a
+// join's states the client has: a custom design the server refused (stock
+// only, or against the Mechlab's rules; protocol 30), a
 // seat offered for review (the Mech asked for, or another), and a join that
 // failed, with item 22's troubleshooter in it. The board's lobby with every
 // pilot's readiness, a choice among free seats and a reconnect to a held
@@ -27,18 +28,26 @@ use super::*;
 use crate::net_browser::{Listed, REGIONS, RULES, Saved, step};
 use crate::net_shell::{List, Offered, Page, Pick};
 
-/// The context flag: JOIN was pressed with a custom design preferred, and
-/// the page is showing why that cannot be asked for.
-const LOCAL_REFUSAL: &str = "net-local-refusal";
+/// **What a stock-only server says to a design** (`mercs-server` without
+/// `--custom-designs`, protocol 30): the refusal's particulars, word for
+/// word, which the panel tells apart from a design the lab's rules refuse.
+pub(crate) const STOCK_ONLY: &str = "This server flies stock configurations only.";
 
-thread_local! {
-    /// The still harness's lever: the custom design's panel as JOIN opens it.
-    static REVIEW_LOCAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Show (or put away) the custom design's panel for the harness's still.
-pub(crate) fn review_local_refusal(shown: bool) {
-    REVIEW_LOCAL.set(shown);
+/// The server's own words for a refused design: the refusal's particulars,
+/// as `net_play::refusal_notice` puts them between brackets.
+fn refused_design(page: &Page) -> Option<String> {
+    let notice = page.refusal.as_ref()?;
+    let refused = notice.diagnosis.as_ref().is_some_and(|d| {
+        d.reason == crate::net_diagnosis::Reason::Refused(mercs_net::msg::RefuseReason::Design)
+    });
+    refused.then(|| {
+        notice
+            .lines
+            .iter()
+            .find_map(|l| l.strip_prefix('(').and_then(|l| l.strip_suffix(')')))
+            .unwrap_or_default()
+            .to_owned()
+    })
 }
 
 /// One part of a co-op lobby held (ADR 0222 §11): the page is the lobby's,
@@ -78,8 +87,8 @@ fn return_to_addons(ui: &mut Ui, b: B, at: egui::Rect, id: egui::Id) {
 enum State {
     /// The games and the fields.
     Browse,
-    /// JOIN pressed with a custom design preferred.
-    LocalDesign,
+    /// The server refused the design JOIN carried (protocol 30).
+    DesignRefused,
     /// A seat held for review: another Mech than the one asked for.
     SeatOther,
     /// A seat held for review: the Mech asked for.
@@ -113,19 +122,11 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
         return false;
     }
     let picking = design_bay::screen() == design_bay::Screen::Selector;
-    let local_id = egui::Id::new(LOCAL_REFUSAL);
-    let mut local = ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(local_id))
-        .unwrap_or(false)
-        || REVIEW_LOCAL.get();
-    if !design_bay::custom_seat() {
-        local = false;
-    }
+    let refused = refused_design(page);
     let state = match &page.offer {
         Some(offer) if offer.changed() => State::SeatOther,
         Some(_) => State::SeatAsked,
-        None if local => State::LocalDesign,
+        None if refused.is_some() => State::DesignRefused,
         None if page.refusal.is_some() => State::Failed,
         None => State::Browse,
     };
@@ -141,9 +142,8 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
     // The state, at the heading's right.
     let (phase, kind) = match (state, &joining) {
         (_, Some(_)) => ("CONNECTING", Tag::Amber),
-        (State::SeatOther | State::LocalDesign, _) => {
-            ("JOINING \u{00b7} WAITING FOR YOU", Tag::Amber)
-        }
+        (State::SeatOther, _) => ("JOINING \u{00b7} WAITING FOR YOU", Tag::Amber),
+        (State::DesignRefused, _) => ("DESIGN REFUSED", Tag::Red),
         (State::SeatAsked, _) => ("SEAT ACCEPTED", Tag::Green),
         (State::Failed, _) => ("JOIN FAILED", Tag::Red),
         (State::Browse, _) => ("NOT CONNECTED", Tag::Line),
@@ -179,7 +179,9 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
         match state {
             State::Browse => browse(ui, b, side, page, id),
             State::Failed => failed(ui, b, side, page, id),
-            State::LocalDesign => {
+            State::DesignRefused => {
+                let why = refused.clone().unwrap_or_default();
+                let stock_only = why == STOCK_ONLY;
                 let design = archive.map_or_else(
                     || "This design".to_owned(),
                     |a| design_bay::design(design_bay::NETWORK, &code).label(a),
@@ -191,23 +193,38 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                 let server = page.target().map_or_else(String::new, |t| t.said());
                 let panel = Seat {
                     heading: format!(
-                        "SEAT \u{00b7} {} \u{00b7} STOCK DESIGNS ONLY",
-                        server.to_uppercase()
+                        "SEAT \u{00b7} {} \u{00b7} {}",
+                        server.to_uppercase(),
+                        if stock_only {
+                            "STOCK DESIGNS ONLY"
+                        } else {
+                            "DESIGN REFUSED"
+                        }
                     ),
                     edge: tone::red(0.6),
                     asked: (
                         design.clone(),
-                        "a custom design, kept on this computer".to_owned(),
+                        "a custom design, sent with the join".to_owned(),
                     ),
                     got: (
                         "NOT ACCEPTED".to_owned(),
-                        "servers seat stock designs".to_owned(),
+                        if stock_only {
+                            "this server flies stock designs".to_owned()
+                        } else {
+                            "against the Mechlab's rules".to_owned()
+                        },
                     ),
                     got_ink: tone::RED_INK,
                     got_edge: tone::red(0.6),
-                    message: format!(
-                        "{design} is a custom design, and a server seats only stock configurations today. Nothing was changed for you: choose what to fly."
-                    ),
+                    message: if stock_only {
+                        format!(
+                            "{design} is a custom design, and this server seats only stock configurations. Nothing was changed for you: choose what to fly."
+                        )
+                    } else {
+                        format!(
+                            "The server judged {design} under the Mechlab's rules and refused it: {why} Nothing was changed for you: choose what to fly."
+                        )
+                    },
                     buttons: vec![
                         (
                             format!("FLY ITS BASE \u{00b7} {}", base.to_uppercase()),
@@ -217,16 +234,16 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                         ("CHOOSE ANOTHER MECH".to_owned(), "ANOTHER MECH", false),
                         ("BACK TO THE GAMES".to_owned(), "BACK", false),
                     ],
-                    foot: "A join names a stock configuration. Carrying a design in the join comes with the next protocol.",
+                    foot: "The join carried the design; the server judged it and answered.",
                 };
                 match seat_panel(ui, b, side, id, &panel) {
                     Some(0) => {
                         design_bay::forget(design_bay::NETWORK);
-                        local = false;
+                        page.dismiss_refusal();
                         join = true;
                     }
                     Some(1) => {
-                        local = false;
+                        page.dismiss_refusal();
                         if let Some(source) = archive {
                             design_bay::open(
                                 design_bay::NETWORK,
@@ -236,7 +253,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                             );
                         }
                     }
-                    Some(_) => local = false,
+                    Some(_) => page.dismiss_refusal(),
                     None => {}
                 }
             }
@@ -524,8 +541,8 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
     );
     let mut back = false;
     if lb::button(ui, b, back_at, id.with("back"), "BACK", Look::Outline, true).clicked() {
-        if local {
-            local = false;
+        if state == State::DesignRefused {
+            page.dismiss_refusal();
         } else if !design_bay::back() {
             back = true;
         }
@@ -543,7 +560,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
             format!("Joining {said}\u{2026}"),
             colour(palette::AMBER_BRIGHT),
         ),
-        (_, _, State::SeatOther | State::SeatAsked | State::LocalDesign) => (
+        (_, _, State::SeatOther | State::SeatAsked | State::DesignRefused) => (
             "Nothing launches until you choose.".to_owned(),
             colour(palette::TEXT_MUTED),
         ),
@@ -569,7 +586,9 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                         || "a custom design".to_owned(),
                         |a| design_bay::design(design_bay::NETWORK, &code).label(a),
                     );
-                    format!("prefers {design} (a custom design; servers fly stock only)")
+                    format!(
+                        "prefers {design} (a custom design; the server judges it under the Mechlab's rules)"
+                    )
                 } else {
                     page.asked_mech()
                         .map_or_else(|| "the server's Mech".to_owned(), short_mech)
@@ -599,7 +618,6 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
         if lb::button(ui, b, at, id.with("join"), label, Look::Go, enabled).clicked() {
             match &lobby {
                 Some(row) => page.join_coop(row),
-                None if custom => local = true,
                 None => join = true,
             }
         }
@@ -652,10 +670,23 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
         );
     }
     if join {
-        page.review_seat = true;
-        page.join();
+        // **The design rides with the join** (protocol 30): the multiplayer
+        // slot's working copy, or none for its stock Mech.
+        let design = design_bay::network_design();
+        match design {
+            Some(Err(why)) => {
+                page.refusal = Some(crate::net_notice::Notice::new(
+                    "The design cannot be sent",
+                    [why, "Edit it in the Mechlab, or fly its base.".to_owned()],
+                ));
+            }
+            design => {
+                crate::net_play::set_join_design(design.and_then(Result::ok));
+                page.review_seat = true;
+                page.join();
+            }
+        }
     }
-    ui.ctx().data_mut(|d| d.insert_temp(local_id, local));
 
     // The selector, over the right of the panel.
     if picking {
@@ -1111,6 +1142,7 @@ fn lan_list(ui: &mut Ui, b: B, page: &mut Page) {
             &detail,
             warning,
             false,
+            Some(info.custom_designs),
         ) {
             Press::Row => page.select(pick),
             Press::Star => page.star(saved),
@@ -1267,6 +1299,7 @@ fn listed_row(ui: &mut Ui, b: B, page: &mut Page, row: &Listed, pick: Pick, kept
         &detail,
         warning.as_deref(),
         row.locked,
+        None,
     ) {
         Press::Row => page.select(pick),
         Press::Star => page.star(saved),
@@ -1490,6 +1523,7 @@ fn kept_list(ui: &mut Ui, b: B, page: &mut Page) {
             listed_row(ui, b, page, &live, pick, Some(saved));
             continue;
         }
+        let designs = page.live_lan(saved).map(|lan| lan.info.custom_designs);
         let (title, figures, detail) = if let Some(lan) = page.live_lan(saved) {
             let info = &lan.info;
             (
@@ -1534,6 +1568,7 @@ fn kept_list(ui: &mut Ui, b: B, page: &mut Page) {
             &detail,
             None,
             false,
+            designs,
         ) {
             Press::Row => page.select(pick),
             Press::Star => page.star(saved.clone()),
@@ -1549,7 +1584,9 @@ fn star_side(b: B) -> f32 {
 
 /// **A game in a list** (the board's game row): its name with its pilots
 /// and ping at the right, then its map, mode and address, with STOCK ONLY
-/// at the right while a custom design is preferred; a warning under them
+/// or CUSTOM ALLOWED at the right while a custom design is preferred, as
+/// the game says (`designs`: its LAN reply's flag, protocol 30; `None` where
+/// nothing says, a listed game's, whose join answers); a warning under them
 /// when something stands in the way; the picked one held lit; and a star at
 /// its right, which the board does not draw and a favourite needs.
 #[allow(clippy::too_many_arguments)]
@@ -1563,6 +1600,7 @@ fn server_row(
     detail: &str,
     warning: Option<&str>,
     locked: bool,
+    designs: Option<bool>,
 ) -> Press {
     let width = ui.available_width();
     let height = b.pick(44.0, 56.0) + if warning.is_some() { b.px(13.0) } else { 0.0 };
@@ -1648,13 +1686,20 @@ fn server_row(
         paint_padlock(&painter, b, egui::pos2(right - b.px(6.0), mid), selected);
         detail_right -= b.px(18.0);
     }
-    if design_bay::custom_seat() {
+    if design_bay::custom_seat()
+        && let Some(custom) = designs
+    {
+        let (tag, ink) = if custom {
+            ("CUSTOM ALLOWED", tone::GREEN_INK)
+        } else {
+            ("STOCK ONLY", tone::AMBER_MID)
+        };
         detail_right = lb::right(
             &painter,
             detail_right,
             mid,
-            lb::text(&painter, b, "STOCK ONLY", Face::C6, 9.5, 0.1, None),
-            tone::AMBER_MID,
+            lb::text(&painter, b, tag, Face::C6, 9.5, 0.1, None),
+            ink,
         ) - b.px(6.0);
     }
     lb::left(
@@ -1926,7 +1971,7 @@ fn failed(ui: &mut Ui, b: B, rect: egui::Rect, page: &mut Page, id: egui::Id) {
             if diagnosed {
                 buttons.push((if open { "HIDE TROUBLESHOOTING" } else { "TROUBLESHOOT" }, Look::Outline));
             }
-            let can_retry = page.retry_available() && !design_bay::custom_seat();
+            let can_retry = page.retry_available();
             if can_retry {
                 buttons.push(("RETRY", Look::Primary));
             }
@@ -2578,5 +2623,132 @@ mod tests {
                 "{size:?}: BACK by touch"
             );
         }
+    }
+
+    // -------------------------------------------- the design the join carried
+
+    /// The page with a design the join carried just refused (protocol 30):
+    /// `why`, the server's words.
+    fn design_refused_page(why: &str) {
+        crate::net_shell::with(|page| {
+            *page = Page::default();
+            page.open = true;
+            page.default_name = "Pilot 1A2B".to_owned();
+            page.name = "Kell".to_owned();
+            page.address = "192.168.7.32:47100".to_owned();
+            page.typed_address();
+            page.refusal = Some(crate::net_play::refusal_notice(
+                &mercs_net::msg::Refusal {
+                    reason: mercs_net::msg::RefuseReason::Design,
+                    detail: why.to_owned(),
+                },
+                true,
+            ));
+        });
+    }
+
+    /// **A design the server refused is answered in the seat panel**
+    /// (protocol 30; the Net board's state 2): JOIN carried the design and
+    /// the server said no, stock only or against the Mechlab's rules. The
+    /// panel says which, in the server's words, beside NOT ACCEPTED, and
+    /// offers FLY ITS BASE, CHOOSE ANOTHER MECH and BACK TO THE GAMES, each
+    /// reached by the pad in view on the desktop and on each touch display.
+    /// FLY ITS BASE joins again with no design; BACK puts the answer away.
+    #[test]
+    fn a_refused_design_is_answered_in_the_seat_panel() {
+        use crate::pad_bindings::MenuNav;
+        let mentions =
+            |seen: &Seen, text: &str| seen.texts.iter().any(|(said, _)| said.contains(text));
+        let controls = ["FLY ITS BASE", "CHOOSE ANOTHER MECH", "BACK TO THE GAMES"];
+        let size = (1728, 1080);
+        // Against the lab's rules: the lab's own words.
+        design_refused_page("Design exceeds the chassis tonnage.");
+        let mut host = crate::ui::UiHost::new();
+        let seen = settled(&mut host, size);
+        assert!(seen.says("NOT ACCEPTED"), "{:?}", seen.words());
+        assert!(mentions(&seen, "DESIGN REFUSED"), "{:?}", seen.words());
+        assert!(mentions(&seen, "Design exceeds the chassis tonnage."));
+        assert!(!seen.says("TROUBLESHOOT"), "an answer, not a failure");
+        for label in controls {
+            assert!(
+                seen.texts.iter().any(|(said, _)| said.starts_with(label)),
+                "{label} offered: {:?}",
+                seen.words()
+            );
+        }
+        let seen = press(&mut host, size, seen.button("BACK TO THE GAMES").center());
+        assert!(!seen.says("NOT ACCEPTED"));
+        crate::net_shell::with(|page| {
+            assert!(page.refusal.is_none() && page.joining().is_none());
+        });
+        // Stock only: FLY ITS BASE joins again, with no design.
+        design_refused_page(STOCK_ONLY);
+        crate::net_play::set_join_design(Some(vec![1, 2, 3]));
+        let seen = settled(&mut host, size);
+        assert!(mentions(&seen, "STOCK DESIGNS ONLY"), "{:?}", seen.words());
+        assert!(mentions(&seen, "seats only stock configurations"));
+        let base = seen
+            .texts
+            .iter()
+            .find(|(said, _)| said.starts_with("FLY ITS BASE"))
+            .map(|(said, _)| said.clone())
+            .expect("FLY ITS BASE drawn");
+        let _ = press(&mut host, size, seen.button(&base).center());
+        crate::net_shell::with(|page| {
+            assert!(page.refusal.is_none());
+            assert!(page.joining().is_some(), "FLY ITS BASE joins");
+        });
+        assert_eq!(
+            crate::net_play::join_design_for_test(),
+            None,
+            "with no design"
+        );
+
+        // Each touch display: every choice reached by the pad in view (the
+        // touch frame's buttons carry their short words).
+        let controls = ["FLY ITS BASE", "ANOTHER MECH", "BACK"];
+        for (size, density) in kit::DISPLAYS {
+            design_refused_page(STOCK_ONLY);
+            let mut host = kit::test_host(720.0, density);
+            let _ = settled(&mut host, size);
+            host.push_pad_step(MenuNav::Down);
+            let _ = settled(&mut host, size);
+            let focused = |host: &crate::ui::UiHost| host.context().memory(egui::Memory::focused);
+            let start = focused(&host).expect("the pad's first step focuses a control");
+            let mut stops = std::collections::HashSet::from([start]);
+            let mut reached = std::collections::HashSet::new();
+            let mut queue = vec![start];
+            while let Some(from) = queue.pop() {
+                for step in [MenuNav::Up, MenuNav::Down, MenuNav::Left, MenuNav::Right] {
+                    host.context().memory_mut(|m| m.request_focus(from));
+                    let _ = settled(&mut host, size);
+                    host.push_pad_step(step);
+                    let seen = settled(&mut host, size);
+                    let Some(to) = focused(&host) else { continue };
+                    if stops.insert(to) {
+                        queue.push(to);
+                    }
+                    for label in controls {
+                        let on = seen.texts.iter().any(|(said, words)| {
+                            said.starts_with(label)
+                                && seen.focus.is_some_and(|focus| {
+                                    focus.contains(words.center())
+                                        && seen.screen.contains_rect(focus)
+                                })
+                        });
+                        if on {
+                            reached.insert(label);
+                        }
+                    }
+                }
+            }
+            for label in controls {
+                assert!(
+                    reached.contains(label),
+                    "{size:?}: the pad never comes to {label} in view; it reaches {reached:?}"
+                );
+            }
+        }
+        crate::net_shell::with(|page| *page = Page::default());
     }
 }

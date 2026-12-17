@@ -14,8 +14,10 @@
 //! - [`remote`]: a player's lobby connection, pumped without blocking (the
 //!   client's lobby page and the headless player).
 
-pub mod edits;
-pub mod loadout;
+// **The designs and the lab's edits on the wire** live in the server's
+// crate, so a versus server judges a joiner's design by the same code the
+// co-op host and the Instant Action pickers use (protocol 30).
+pub use mercs_server::{design as loadout, lab_edits as edits};
 pub mod lobby;
 pub mod mission_return;
 pub mod page;

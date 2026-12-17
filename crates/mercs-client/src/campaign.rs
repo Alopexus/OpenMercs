@@ -8345,6 +8345,33 @@ pub fn selftest_net_shell(bytes: &[u8]) {
         started.elapsed().as_secs_f64() * 1000.0
     );
     shoot("found", &mut shell);
+    // **A custom design preferred** (protocol 30): the game's row says
+    // what its LAN reply says, STOCK ONLY, then CUSTOM ALLOWED once the
+    // server seats designs.
+    screens::design_bay::review_network(&archive, Some("tbr00std"));
+    shoot("found-stock-only", &mut shell);
+    responder.set_info(ServerInfo {
+        custom_designs: true,
+        ..responder.info()
+    });
+    crate::net_shell::with(|page| {
+        page.servers.clear();
+    });
+    let asked = std::time::Instant::now();
+    while crate::net_shell::with(|page| {
+        page.tick();
+        !page.servers.iter().any(|s| s.info.custom_designs)
+    }) && asked.elapsed() < std::time::Duration::from_secs(5)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    crate::net_shell::with(|page| {
+        if let Some(first) = page.servers.first().map(|s| s.game_addr) {
+            page.select(crate::net_shell::Pick::Lan(first));
+        }
+    });
+    shoot("found-custom-allowed", &mut shell);
+    screens::design_bay::review_network(&archive, None);
     // A direct connect: an address typed gives the picked game way.
     crate::net_shell::with(|page| {
         page.address = "192.168.7.32".to_owned();
@@ -8441,8 +8468,9 @@ pub fn selftest_net_shell(bytes: &[u8]) {
 }
 
 /// **The join's states as stills** (item 31, beside the design's Net
-/// board): a failure with the troubleshooter open, a local design that the
-/// hello cannot name, and the seat a server offers for review, the same Mech
+/// board): a failure with the troubleshooter open, a design the join
+/// carried and the server refused (stock only, and against the lab's rules;
+/// protocol 30), and the seat a server offers for review, the same Mech
 /// as asked for and another. The seat is a real one: a match host on the
 /// loopback, joined by the page's own JOIN, declined after its still. That
 /// part writes the run's certificate book and identity, so it is taken only
@@ -8490,10 +8518,26 @@ fn selftest_net_join(
     });
     shoot("join-troubleshooter", shell);
     reopen();
+    // **The design the join carried, refused** (protocol 30): by a server
+    // that flies stock only, and by one that judged it against the
+    // Mechlab's rules, each in the server's words.
     screens::design_bay::review_network(archive, Some("tbr00std"));
-    screens::net_page::review_local_refusal(true);
-    shoot("join-local-design", shell);
-    screens::net_page::review_local_refusal(false);
+    for (name, why) in [
+        ("join-design-stock-only", screens::net_page::STOCK_ONLY),
+        ("join-design-refused", "Design exceeds the chassis tonnage."),
+    ] {
+        crate::net_shell::with(|page| {
+            page.returned(Some(crate::net_play::refusal_notice(
+                &mercs_net::msg::Refusal {
+                    reason: mercs_net::msg::RefuseReason::Design,
+                    detail: why.to_owned(),
+                },
+                true,
+            )));
+        });
+        shoot(name, shell);
+        crate::net_shell::with(|page| page.dismiss_refusal());
+    }
     screens::design_bay::review_network(archive, None);
     if std::env::var_os("MERCS_NET_IDENTITY").is_none() {
         println!(

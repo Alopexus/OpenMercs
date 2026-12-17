@@ -11603,6 +11603,40 @@ impl MissionRuntime {
         self.seat_again(p, false)
     }
 
+    /// **Pilot `p` flies another Mech of his chassis** (ours: a net game's
+    /// joiner seated in his own Mechlab design, protocol 30; the original
+    /// had no such seat): `mech`, built whole where his slot stands, in his
+    /// record and in the copy his first pass kept (so a newcomer or a
+    /// regeneration later seats it again), with `modes` as each group's
+    /// fire mode, and the group keys' start every seated Mech takes
+    /// ([`Self::start_one_cursor`]). Nothing else of the pilot changes.
+    /// Whether he was there.
+    pub fn refit_pilot(
+        &mut self,
+        p: usize,
+        mut mech: crate::mech::MechState,
+        modes: [bool; crate::group_keys::WEAPON_GROUPS],
+    ) -> bool {
+        mech.shared_groups = self.group_keys.shared();
+        if self.group_keys.one_cursor() && !mech.slots.is_empty() {
+            mech.group_cursor = Some(0);
+        }
+        let Some(pilot) = self.pilots.get_mut(p) else {
+            return false;
+        };
+        if let Some(start) = &mut pilot.start {
+            start.mech = mech.clone();
+            start.group_fire_by_group = modes;
+        }
+        pilot.mech = mech;
+        pilot.group_fire_by_group = modes;
+        if let Some(handle) = self.handle_of(Struck::Pilot(p)) {
+            self.world
+                .set_position(handle, self.pilots[p].mech.position);
+        }
+        true
+    }
+
     /// The pilot seated again from his first pass's copy, keeping what a
     /// regeneration keeps of him when `keep` ([`Self::regenerate`]), or
     /// only what the slot is told ([`Self::seat_newcomer`]).

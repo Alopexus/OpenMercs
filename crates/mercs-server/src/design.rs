@@ -1,7 +1,7 @@
 //! Local, career-independent designs for the two roster pickers.
 //! A file contains a stock reference and validated MechLab changes.
 //! It never supplies an executable, a career record or authority to change a seat.
-use crate::edits;
+use crate::lab_edits as edits;
 use mercs_campaign::{
     career::{Item, ItemClass, Launch, Mech, Mode},
     catalog,
@@ -325,6 +325,26 @@ impl Draft {
         Ok(data)
     }
 
+    /// **The design file's bytes, as a join carries them**
+    /// ([`mercs_net::msg::ClientHello::design`], protocol 30): what
+    /// [`Self::save`] writes, named `title`.
+    pub fn to_bytes(&self, title: &str) -> Result<Vec<u8>, String> {
+        self.encode(title)
+    }
+
+    /// **The Mech this design flies**: the stock Mech with the copy's
+    /// configuration, its weapons' groups, these fire modes and its own
+    /// armour as what a repair restores, as the lab's commit leaves a
+    /// career's Mech ([`lab::commit`]).
+    #[must_use]
+    pub fn mech(&self) -> Mech {
+        let mut mech = self.working.mech.clone();
+        mech.group_fire = self.modes;
+        mech.repair_levels = Some(lab::repair_levels(&mech.config));
+        mech.pending_change = false;
+        mech
+    }
+
     /// Save as a new file by default. An explicit confirmed replacement
     /// writes a complete sibling first so a failed edit keeps the old file.
     pub fn save(&self, path: &Path, title: &str, overwrite: bool) -> Result<(), String> {
@@ -415,6 +435,66 @@ impl Draft {
         }
         Ok((title, draft))
     }
+}
+
+/// **A joiner's design judged by the server** (protocol 30): the design
+/// file read as the lab reads one ([`Draft::load`]), which builds the stock
+/// configuration it names from the server's own archive, refuses one whose
+/// stock has changed, does every edit again under the lab's rules
+/// ([`LabEdit::apply`], with the parts catalogue the server holds), sets the
+/// weapons' groups and refuses bytes it would not write itself; then the
+/// lab's own gate on leaving ([`lab::accept`]: the tonnage). The answer is the
+/// Mech the server derived, never one taken from the bytes, or the lab's
+/// words for why not.
+pub fn judge(source: &impl ResourceSource, bytes: &[u8]) -> Result<(String, Mech), String> {
+    let (title, draft) = Draft::decode(source, bytes)?;
+    let mech = draft.mech();
+    let consumed = lab::consumed_tonnage(&mech.config, mech.technology_base);
+    match lab::accept(
+        &mech.config,
+        &draft.stock.config,
+        true,
+        consumed,
+        0,
+        Mode::Mercenary,
+    ) {
+        lab::Accept::Committed { .. } => Ok((title, mech)),
+        _ => Err("Design exceeds the chassis tonnage.".into()),
+    }
+}
+
+/// **A design's bytes made without the lab** (a test's lever, the hostile
+/// client): `variant`'s stock, then `edits` as they are given, the file
+/// written as [`Draft::to_bytes`] writes it, nothing checked, so a server's
+/// judgement of a design the lab would never make can be tested.
+#[doc(hidden)]
+pub fn forge(
+    source: &impl ResourceSource,
+    variant: &str,
+    edits: &[mercs_net::coop::WireEdit],
+) -> Result<Vec<u8>, String> {
+    let draft = Draft::build(source, variant, true)?;
+    let mut data = MAGIC_CATALOGUE.to_vec();
+    data.extend(draft.stock.designation.as_bytes());
+    data.extend(stock_hash(&draft.stock));
+    let title = "Forged";
+    data.push(title.len() as u8);
+    data.extend(title.as_bytes());
+    data.extend([0u8; WEAPON_GROUPS]);
+    let rows = &draft.working.mech.config.weapons;
+    data.push(u8::try_from(rows.len()).map_err(|_| "Too many entries.")?);
+    for row in rows {
+        data.extend(row.equipment_code.to_le_bytes());
+        data.push(u8::try_from(row.constructor_selector() + 1).unwrap_or(1));
+    }
+    data.extend(
+        CoopRequest::Refit {
+            edits: edits.to_vec(),
+        }
+        .encode(),
+    );
+    data.extend(sha256(&data));
+    Ok(data)
 }
 
 #[cfg(test)]

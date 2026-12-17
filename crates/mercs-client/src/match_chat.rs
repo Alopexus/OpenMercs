@@ -667,6 +667,7 @@ mod tests {
                         public_key: key.public_key(),
                         proof: key.prove(&client.keying_material()),
                         password: [0; 32],
+                        design: None,
                     }))
                     .encode(),
                 );
@@ -714,6 +715,7 @@ mod tests {
                             public_key: key.public_key(),
                             proof: key.prove(&client.keying_material()),
                             password: [0; 32],
+                            design: None,
                         }))
                         .encode(),
                     );

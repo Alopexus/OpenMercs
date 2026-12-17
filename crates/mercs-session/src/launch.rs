@@ -543,6 +543,78 @@ pub(crate) fn apply_designs(
     Some(())
 }
 
+/// **Pilot `p` seated in a design after the match is assembled** (protocol
+/// 30, a net game's joiner flying his own Mechlab design): the Mech built
+/// from `mech`'s configuration on `chassis` as the launch builds the
+/// player's ([`apply_launch`]: its own armour what a repair restores, the
+/// player's difficulty standing, where his Mech stands and its start-up),
+/// with what the load gives every Mech after the launch (the weapons' pace,
+/// the machine guns' rounds, the ADDONS beam) and what its world install
+/// gave his chassis (a hovercraft's sideways drive), then his weapons' groups
+/// and fire modes. The server seats it and every client builds the same
+/// into its copies, so the prediction flies the Mech the server steps.
+/// `false`, with nothing changed, when there is no such pilot or the
+/// configuration does not build on the chassis.
+pub fn seat_design(
+    runtime: &mut MissionRuntime,
+    bytes: &[u8],
+    chassis: &str,
+    p: usize,
+    mech: &mercs_campaign::career::Mech,
+    durability: f32,
+) -> bool {
+    let Some(placed) = runtime.pilots.get(p).map(|pilot| &pilot.mech) else {
+        return false;
+    };
+    let Some(mut built) =
+        assembly::mech_from_config(bytes, chassis, &mech.config, &catalog, durability)
+    else {
+        return false;
+    };
+    let levels = mech
+        .repair_levels
+        .unwrap_or_else(|| mercs_campaign::lab::repair_levels(&mech.config));
+    built.undamaged = undamaged_from(&levels, &built.spec.sections, durability);
+    inherit_mission_spawn(&mut built, placed);
+    built.hover_strafe = placed.hover_strafe;
+    built.strafe_command = placed.strafe_command;
+    take_player_difficulty(&mut built, runtime);
+    built.set_weapon_pace(runtime.weapon_pace);
+    built.set_machine_gun_rounds(runtime.machine_gun_rounds);
+    if runtime.weapon_pace == mercs_sim::weapons::WeaponPace::Ranged
+        && let Some(beam) = mercs_addons::active().ok().and_then(|a| a.beam())
+    {
+        crate::assembly::beam_mech(&mut built, beam);
+    }
+    apply_weapon_sets(&mut built, mech);
+    runtime.refit_pilot(p, built, mech.group_fire)
+}
+
+/// **A slot's design as the server told it** (protocol 30,
+/// `mercs_net::msg::SlotDesign`): the Mech record the server derived, read
+/// and seated in pilot `p` of this copy of the match as the server seated it
+/// ([`seat_design`]), on the chassis its configuration names. The base
+/// configuration it flies, or why it was not seated.
+pub fn seat_told_design(
+    runtime: &mut MissionRuntime,
+    bytes: &[u8],
+    p: usize,
+    record: &[u8],
+    durability: f32,
+) -> Result<String, String> {
+    let mech = mercs_campaign::save::decode_coop_mech_alone(record)
+        .map_err(|e| format!("the server's design record: {e:?}"))?;
+    let chassis = chassis_of(bytes, &mech.chassis_key, &mech.designation);
+    if seat_design(runtime, bytes, &chassis, p, &mech, durability) {
+        Ok(mech.designation)
+    } else {
+        Err(format!(
+            "{} does not build on {chassis} for pilot {p}",
+            mech.designation
+        ))
+    }
+}
+
 /// **A career Mech's weapon sets on its seated slots** (tester feedback item
 /// 29, `RULE` 142): each slot whose weapon (by its equipment code) has a set
 /// in [`mercs_campaign::career::Mech::weapon_sets`] takes it; every other

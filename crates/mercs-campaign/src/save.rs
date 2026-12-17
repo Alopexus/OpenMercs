@@ -3011,6 +3011,16 @@ pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
     (m.bytes, i.bytes)
 }
 
+/// **[`encode_coop_mech`]'s Mech record alone**, with no inventory (a net
+/// game's seated design, protocol 30: what the server derived and tells
+/// every client, `mercs_net::msg::SlotDesign`).
+pub fn decode_coop_mech_alone(mech: &[u8]) -> Result<Mech, SaveError> {
+    let mut none = Body::default();
+    none.u16(COOP_RECORD_VERSION);
+    none.u32(0);
+    decode_coop_mech(mech, &none.bytes).map(|(mech, _)| mech)
+}
+
 /// [`encode_coop_mech`]'s two records read back, refused by name where they
 /// run out or a field is out of its range.
 pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item>), SaveError> {

@@ -1878,6 +1878,7 @@ mod tests {
             fingerprint: [7; 32],
             game_families: PLAYS_IPV4,
             game_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+            custom_designs: false,
         };
         let responder = LanResponder::start(
             ResponderOptions {

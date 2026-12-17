@@ -66,6 +66,10 @@ pub struct BotConfig {
     /// The Mech it asks for in its hello (`ClientHello::mech`, ADR 0141);
     /// empty: the server's choice.
     pub mech: String,
+    /// **The design it asks to fly** (protocol 30,
+    /// [`mercs_net::msg::ClientHello::design`]): a design file's bytes;
+    /// `None`: the stock Mech [`Self::mech`] names.
+    pub design: Option<Vec<u8>>,
     pub prj_hash: Hash,
     pub build: String,
     /// The flight whose actions and orders it flies; idle with none.
@@ -157,6 +161,7 @@ impl BotConfig {
             link: LinkSpec::default(),
             name: name.to_owned(),
             mech: String::new(),
+            design: None,
             prj_hash,
             build: crate::host::BUILD.to_owned(),
             flight: None,
@@ -299,6 +304,13 @@ pub struct BotReport {
     /// **The commander's lance orders it was told** (a co-op person's,
     /// ADR 0222 §8).
     pub lance_orders: Vec<mercs_net::msg::LanceOrder>,
+    /// **The designs the server told** (protocol 30): the welcome's, then
+    /// each one told in the match, in order.
+    pub designs: Vec<mercs_net::msg::SlotDesign>,
+    /// **Each pilot's Mech in its copy of the match** (protocol 30), after
+    /// the welcome's designs and again after each one told in the match:
+    /// every weapon's equipment code, and the armour on all eight sections.
+    pub copy_mechs: Vec<Vec<(Vec<u32>, f32)>>,
 }
 
 /// The actions in force at flight tick `t` (the flight looped).
@@ -356,6 +368,7 @@ pub fn run(config: &BotConfig) -> io::Result<BotReport> {
             &client.keying_material(),
             config.password.as_deref().unwrap_or(""),
         ),
+        design: config.design.clone(),
     };
     client.send_reliable(ClientReliable::Hello(Box::new(hello)).encode());
     // The welcome, or a refusal.
@@ -441,6 +454,26 @@ pub fn run(config: &BotConfig) -> io::Result<BotReport> {
         ready_packages = Vec::new();
         match (assembled, settings) {
             (Some(mut a), Some(settings)) => {
+                // **Every slot's design, as the server seated it** (protocol
+                // 30), the bot's own among them, before it predicts.
+                let durability = settings.rules().durability;
+                for d in &welcome.designs {
+                    let p = usize::from(d.slot);
+                    if p < a.session.runtime.pilots.len() {
+                        let seated = mercs_session::launch::seat_told_design(
+                            &mut a.session.runtime,
+                            archive,
+                            p,
+                            &d.mech,
+                            durability,
+                        );
+                        if config.log {
+                            println!("bot {}: slot {p}'s design: {seated:?}", config.name);
+                        }
+                    }
+                }
+                report.designs.extend(welcome.designs.iter().cloned());
+                report.copy_mechs.push(copy_mechs(&a.session));
                 // The welcome's remade sheets, from its own folders (ADR 0251).
                 let sheets = crate::launch::join_sheets(
                     archive,
@@ -504,6 +537,28 @@ pub fn run(config: &BotConfig) -> io::Result<BotReport> {
     let mut flying = Flying::new(config, &client, report);
     flying.predictor = predictor;
     flying.fly()
+}
+
+/// Each pilot's Mech in a copy of the match ([`BotReport::copy_mechs`]).
+fn copy_mechs(session: &mercs_session::Session) -> Vec<(Vec<u32>, f32)> {
+    session
+        .runtime
+        .pilots
+        .iter()
+        .map(|pilot| {
+            let mech = &pilot.mech;
+            (
+                mech.slots
+                    .iter()
+                    .map(|s| u32::from(s.mount.equipment_code))
+                    .collect(),
+                mech.sections
+                    .iter()
+                    .map(|s| s.front_armor + s.rear_armor)
+                    .sum(),
+            )
+        })
+        .collect()
 }
 
 struct Flying<'a> {
@@ -720,6 +775,36 @@ impl<'a> Flying<'a> {
                     self.report.scores.push(board);
                 }
                 Ok(ServerReliable::Scenery(fallen)) => self.report.scenery.extend(fallen),
+                // **A slot's design changed in the match** (protocol 30):
+                // built into the prediction's copy as the server built it.
+                Ok(ServerReliable::Design(d)) => {
+                    if let (Some(predictor), Some(archive)) =
+                        (self.predictor.as_mut(), self.config.predict.as_ref())
+                    {
+                        let durability = self
+                            .report
+                            .welcome
+                            .as_ref()
+                            .and_then(|w| MatchSettings::decode(&w.launch).ok())
+                            .map_or(1.0, |s| s.rules().durability);
+                        let session = predictor.session_mut();
+                        let p = usize::from(d.slot);
+                        if p < session.runtime.pilots.len() {
+                            let seated = mercs_session::launch::seat_told_design(
+                                &mut session.runtime,
+                                archive,
+                                p,
+                                &d.mech,
+                                durability,
+                            );
+                            if self.config.log {
+                                println!("bot {}: slot {p}'s design: {seated:?}", self.config.name);
+                            }
+                        }
+                        self.report.copy_mechs.push(copy_mechs(predictor.session()));
+                    }
+                    self.report.designs.push(d);
+                }
                 Ok(ServerReliable::Success(slot)) => {
                     if self.config.log {
                         println!("bot {}: slot {slot}'s success", self.config.name);

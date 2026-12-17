@@ -169,6 +169,7 @@ impl Reason {
             Self::Refused(RefuseReason::Identity) => "refused-identity",
             Self::Refused(RefuseReason::Password) => "refused-password",
             Self::Refused(RefuseReason::Banned) => "refused-banned",
+            Self::Refused(RefuseReason::Design) => "refused-design",
             Self::NoWelcome => "no-welcome",
             Self::NoFreeSeat => "no-free-seat",
             Self::MapDiffers => "map-differs",
@@ -318,6 +319,9 @@ impl Diagnosis {
             Reason::Refused(RefuseReason::Banned) => {
                 vec!["The host has barred this pilot from the server. Only the host can lift that."]
             }
+            Reason::Refused(RefuseReason::Design) => vec![
+                "Fly the design's base configuration, choose another Mech, or edit the design in the Mechlab until it keeps the lab's rules.",
+            ],
             Reason::NoWelcome => vec![
                 "Retry: the server may have been busy starting or ending a match.",
                 "If it repeats, ask the host whether the server is still running its match.",
@@ -361,6 +365,7 @@ impl Diagnosis {
                         | RefuseReason::BadName
                         | RefuseReason::Password
                         | RefuseReason::Banned
+                        | RefuseReason::Design
                 )
         )
     }
@@ -486,6 +491,7 @@ mod tests {
             RefuseReason::Identity,
             RefuseReason::Password,
             RefuseReason::Banned,
+            RefuseReason::Design,
         ] {
             reasons.push(Reason::Refused(refused));
         }
@@ -524,7 +530,7 @@ mod tests {
                 format!("{}/{}", diagnosis.phase.code(), diagnosis.reason.code())
             );
         }
-        assert_eq!(codes.len(), 27, "a code a reason: {codes:?}");
+        assert_eq!(codes.len(), 28, "a code a reason: {codes:?}");
     }
 
     /// **A timeout asserts no cause**: what is known says the attempt

@@ -101,6 +101,12 @@ pub struct ServerInfo {
     /// [`MAX_GAME_IPS`]; never a link-local IPv6 address, whose zone is the
     /// asker's own.
     pub game_ips: Vec<IpAddr>,
+    /// **Whether the game seats a joiner's own Mechlab design** (protocol
+    /// 30, `mercs-server --custom-designs`): a byte after the addresses,
+    /// which a reader of the same version before it ignores, and a reply
+    /// without it reads as stock only. A game row reads STOCK ONLY or
+    /// CUSTOM ALLOWED from it.
+    pub custom_designs: bool,
 }
 
 impl ServerInfo {
@@ -185,6 +191,7 @@ pub fn encode_reply(nonce: u32, info: &ServerInfo) -> Vec<u8> {
             }
         }
     }
+    w.write_u8(u8::from(info.custom_designs));
     w.finish()
 }
 
@@ -207,6 +214,7 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
         fingerprint: r.read_array()?,
         game_families: r.read_u8()?,
         game_ips: Vec::new(),
+        custom_designs: false,
     };
     let count = usize::from(r.read_u8()?);
     if count > MAX_GAME_IPS {
@@ -221,6 +229,8 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
         };
         info.game_ips.push(ip);
     }
+    // A reply from before the flag ends here: stock only.
+    info.custom_designs = r.read_u8().is_ok_and(|flag| flag == 1);
     Ok((nonce, info))
 }
 
@@ -849,6 +859,7 @@ mod tests {
             fingerprint: [7; 32],
             game_families: PLAYS_IPV4,
             game_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+            custom_designs: false,
         }
     }
 
@@ -907,8 +918,35 @@ mod tests {
         assert_eq!(back.name.len(), MAX_NAME);
         assert_eq!(back.game_ips, vec![v6; MAX_GAME_IPS]);
         assert_eq!(back.game_families, PLAYS_IPV4 | PLAYS_IPV6);
-        assert!(decode_reply(&r[..r.len() - 1]).is_err());
+        // The design flag's byte is optional; the address before it is not.
+        assert!(decode_reply(&r[..r.len() - 2]).is_err());
         assert!(decode_reply(&encode_query(1)).is_err());
+    }
+
+    /// **A game says whether it seats a joiner's own design** (protocol
+    /// 30): the flag crosses in a byte after the addresses, and a reply
+    /// from before it, which ends at the addresses, reads as stock only.
+    #[test]
+    fn a_reply_says_whether_the_game_seats_custom_designs() {
+        let custom = ServerInfo {
+            custom_designs: true,
+            ..info("Kurita Front", 6)
+        };
+        let bytes = encode_reply(4, &custom);
+        assert_eq!(decode_reply(&bytes).unwrap(), (4, custom.clone()));
+        let (_, older) = decode_reply(&bytes[..bytes.len() - 1]).unwrap();
+        assert!(
+            !older.custom_designs,
+            "a reply without the byte: stock only"
+        );
+        assert_eq!(older.name, "Kurita Front");
+        let stock = info("Grey Wolves Den", 3);
+        assert!(
+            !decode_reply(&encode_reply(5, &stock))
+                .unwrap()
+                .1
+                .custom_designs
+        );
     }
 
     /// **Where a game bound to every address plays, per reply**: the

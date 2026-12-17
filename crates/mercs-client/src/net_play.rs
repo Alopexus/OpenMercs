@@ -421,6 +421,67 @@ fn seats_of(welcome: &ServerWelcome) -> Vec<mercs_assets::mwm::Seat> {
         .collect()
 }
 
+// ------------------------------------------------------ the join's design
+
+/// **The design the next join carries** (protocol 30,
+/// `ClientHello::design`): set by the page's JOIN from the multiplayer
+/// slot's working copy (`design_bay`), every JOIN, `None` for a stock Mech;
+/// a RECONNECT carries the same.
+static JOIN_DESIGN: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+
+/// Set what the next join carries.
+pub(crate) fn set_join_design(design: Option<Vec<u8>>) {
+    *JOIN_DESIGN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = design;
+}
+
+#[cfg(test)]
+pub(crate) fn join_design_for_test() -> Option<Vec<u8>> {
+    join_design()
+}
+
+fn join_design() -> Option<Vec<u8>> {
+    JOIN_DESIGN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// **Each slot's design seated in a copy of the match** (protocol 30), as
+/// the server seated it: slot `p` is pilot `index(p)` of the copy (the
+/// presentation's own pilot is its 0), where the copy has him.
+fn seat_designs(
+    runtime: &mut mercs_sim::mission_runtime::MissionRuntime,
+    bytes: &[u8],
+    designs: &[mercs_net::msg::SlotDesign],
+    durability: f32,
+    index: impl Fn(usize) -> usize,
+    copy: &str,
+) {
+    for d in designs {
+        let p = index(usize::from(d.slot));
+        if p >= runtime.pilots.len() {
+            continue;
+        }
+        match mercs_session::launch::seat_told_design(runtime, bytes, p, &d.mech, durability) {
+            Ok(base) => println!("net: {copy}: slot {} flies a design on {base}", d.slot),
+            Err(e) => println!("net: {copy}: slot {}'s design: {e}", d.slot),
+        }
+    }
+}
+
+/// The presentation's pilot for slot `p`, its own pilot `own` made pilot 0.
+fn presented_pilot(own: usize, p: usize) -> usize {
+    if p == own {
+        0
+    } else if p == 0 {
+        own
+    } else {
+        p
+    }
+}
+
 // ---------------------------------------------- the presentation's build
 
 /// **The server's assembly, for the client's own build** of the copy: set
@@ -434,6 +495,8 @@ struct PendingBuild {
     slot: usize,
     settings: MatchSettings,
     map: bool,
+    /// Every slot's design the welcome named (protocol 30).
+    designs: Vec<mercs_net::msg::SlotDesign>,
 }
 
 thread_local! {
@@ -490,10 +553,11 @@ pub(crate) fn start(
                 b.map,
                 (!b.settings.coop_people.is_empty())
                     .then(|| (b.settings.launch.clone(), b.settings.coop_people.clone())),
+                b.designs.clone(),
             )
         })
     });
-    let Some((beneath, occupants, groups, slot, options, map, coop)) = pending else {
+    let Some((beneath, occupants, groups, slot, options, map, coop, designs)) = pending else {
         return mercs_session::assembly::start(bytes, arguments, launch, rules, repairs, hooks);
     };
     // **A co-op match** (ADR 0222): the copy started as the host starts it,
@@ -556,6 +620,16 @@ pub(crate) fn start(
             report.player_chassis
         );
     }
+    // **Every slot's design** (protocol 30), as the launch's Mech is seated:
+    // before the build's configure and world, which arm it as the server's.
+    seat_designs(
+        &mut started.runtime,
+        bytes,
+        &designs,
+        rules.durability,
+        |p| presented_pilot(slot, p),
+        "the presentation",
+    );
     Some(started)
 }
 
@@ -790,6 +864,7 @@ fn request_seat_inner(bytes: &[u8], args: NetArgs, review: bool) -> Result<SeatO
                 &client.keying_material(),
                 args.password.as_deref().unwrap_or(""),
             ),
+            design: join_design(),
         }))
         .encode(),
     );
@@ -1018,6 +1093,17 @@ fn enter_match(
         }
     }
     .ok_or("the match does not assemble here")?;
+    // **Every slot's design, as the server seated it** (protocol 30), the
+    // player's own among them, before the prediction starts.
+    let durability = settings.rules().durability;
+    seat_designs(
+        &mut sandbox.session.runtime,
+        bytes,
+        &welcome.designs,
+        durability,
+        |p| p,
+        "the prediction",
+    );
     // **The welcome's remade terrain sheets** (ADR 0251): read from this
     // client's own folders and installed in the prediction's copy as the
     // server installed them; the ready names what was installed. None
@@ -1070,6 +1156,7 @@ fn enter_match(
             slot,
             settings: settings.clone(),
             map: map.is_some(),
+            designs: welcome.designs.clone(),
         });
     });
     // **The presentation collides with and draws the welcome's sheets
@@ -1135,7 +1222,15 @@ fn enter_match(
     );
     built.client.sim.flight_recording = None;
     let mech_note = mech_note(args.mech.as_deref(), &built.client.player_configuration);
+    // A server that seats designs may seat another's in the match: the
+    // archive kept to build it (protocol 30); a stock-only server's match
+    // keeps none.
+    let design_archive = welcome
+        .custom_designs
+        .then(|| std::sync::Arc::new(bytes.to_vec()));
     let mut play = NetPlay::new(client, welcome, predictor, table, own, args);
+    play.design_archive = design_archive;
+    play.durability = durability;
     if slot == 0 && !settings.coop_people.is_empty() {
         let fingerprint = play.net.server_fingerprint();
         play.objectives = crate::coop_host::with(|host| {
@@ -1463,6 +1558,8 @@ pub(crate) fn refusal_notice(refusal: &Refusal, shell: bool) -> Notice {
         RefuseReason::BadName => "Start the game with --name and another name.",
         RefuseReason::Password if shell => "Type the host's password in the page's Password field.",
         RefuseReason::Password => "Start the game with --net-password and the host's password.",
+        RefuseReason::Design if shell => "Fly its base, or choose another Mech.",
+        RefuseReason::Design => "Join with the design's base (--mech) and no design.",
         RefuseReason::Packages | RefuseReason::Identity | RefuseReason::Banned => "",
     };
     let detail = match refusal.detail.trim() {
@@ -1741,6 +1838,14 @@ pub(crate) struct NetPlay {
     /// **The statics the server destroyed** not yet destroyed on the copy
     /// ([`ServerReliable::Scenery`], ADR 0142).
     fallen: Vec<u32>,
+    /// **The archive a design told in the match is built from** (protocol
+    /// 30): kept only where the server seats designs.
+    design_archive: Option<std::sync::Arc<Vec<u8>>>,
+    /// The match's durability, which a design is built under.
+    durability: f32,
+    /// **Designs told in the match** not yet seated on the presentation's
+    /// copy ([`ServerReliable::Design`]).
+    designs: Vec<mercs_net::msg::SlotDesign>,
     /// His team, the welcome's: his group, his squad in a team game.
     team: mercs_net::msg::Team,
     /// **Where the server has its moving scenery**, by path task, the
@@ -1914,6 +2019,9 @@ impl NetPlay {
             silent: BTreeSet::new(),
             marked_silent: BTreeSet::new(),
             fallen: Vec::new(),
+            design_archive: None,
+            durability: 1.0,
+            designs: Vec::new(),
             poses: BTreeMap::new(),
             reseated: false,
             watched: None,
@@ -2021,6 +2129,26 @@ impl NetPlay {
                         println!("net: the server destroyed scenery pieces {fallen:?}");
                         self.fallen.extend(fallen);
                     }
+                    // **A slot's design changed in the match** (protocol
+                    // 30): built into the prediction's copy now, and into
+                    // the presentation's at its next step.
+                    Ok(ServerReliable::Design(d)) => match self.design_archive.clone() {
+                        Some(archive) => {
+                            seat_designs(
+                                &mut self.predictor.session_mut().runtime,
+                                &archive,
+                                std::slice::from_ref(&d),
+                                self.durability,
+                                |p| p,
+                                "the prediction",
+                            );
+                            self.designs.push(d);
+                        }
+                        None => println!(
+                            "net: slot {} flies a design, and this match keeps no archive to build it",
+                            d.slot
+                        ),
+                    },
                     Ok(ServerReliable::Success(slot)) => {
                         let line = success_line(self.scores.as_ref(), slot);
                         println!("net: success of slot {slot}: {line:?}");
@@ -2671,6 +2799,17 @@ impl NetPlay {
         // brief's item 14): each static a hit destroyed there falls here as
         // a hit fells it (its blast, its children, its wreck), and each
         // moving piece stands where the server carries it.
+        if let Some(archive) = self.design_archive.clone() {
+            let own = usize::from(self.slot);
+            seat_designs(
+                runtime,
+                &archive,
+                &std::mem::take(&mut self.designs),
+                self.durability,
+                |p| presented_pilot(own, p),
+                "the presentation",
+            );
+        }
         for index in std::mem::take(&mut self.fallen) {
             let fell = runtime.present_destroyed_static(index as usize);
             println!(
@@ -4975,6 +5114,7 @@ mod tests {
                 public_key: key.public_key(),
                 proof: key.prove(&client.keying_material()),
                 password: mercs_net::identity::password_proof(&client.keying_material(), ""),
+                design: None,
             }))
             .encode(),
         );

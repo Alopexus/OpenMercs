@@ -46,7 +46,9 @@ pub fn content_offer() -> Result<mercs_net::content::Offer, String> {
 pub mod cli;
 pub mod console;
 pub mod convert;
+pub mod design;
 pub mod host;
+pub mod lab_edits;
 pub mod launch;
 pub mod listing;
 pub mod log;

@@ -8,6 +8,20 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A net game seats a joiner's own Mechlab design, 2026-12-17 — built, unflown
+
+Protocol 30 (no new `RULE`: a join and a server's option, not the simulation). The owner's decision of 17
+December: "It's important that players can modify their mech in multiplayer and the mechlab is the way to do
+that."
+
+**In the original** a custom Mech built in the Instant Action Mechlab was sent to the other players before
+launch ([netmech](behavior/netmech.md), *Players and Mechs*). **Here**, a joiner's hello carries his design;
+a server started with `mercs-server --custom-designs` judges it under the Mechlab's rules on its own archive and
+seats the Mech it derived in a free slot that flies the design's base, and every client builds that Mech. A
+server without the option seats stock configurations only, as every server before, and refuses a design with
+that reason; the page then offers FLY ITS BASE. **To put the earlier behaviour back**: start the server without
+`--custom-designs` (the default).
+
 ## A hovercraft seat strafes, Enhanced, 2026-12-17 — built, unflown
 
 [ADR 0283](decisions/0283-a-hovercraft-seat-strafes.md); `RULE` version 143 (one byte after 141's). Tester

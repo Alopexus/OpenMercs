@@ -124,6 +124,11 @@ pub const MAX_NAME_BYTES: usize = 32;
 /// The longest Mech a hello asks for ([`ClientHello::mech`]), bytes, as
 /// [`LobbyRequest::ChooseMech`] reads one.
 pub const MAX_MECH_BYTES: usize = 64;
+/// **The largest design a hello carries** ([`ClientHello::design`]) or a
+/// slot's design the server tells ([`SlotDesign::mech`]), bytes: a design
+/// file's own limit (`mercs_server::design`'s, 16 KiB), well under the
+/// launch's.
+pub const MAX_DESIGN_BYTES: usize = 16 * 1024;
 pub const MAX_CHAT_BYTES: usize = 200;
 /// Bounds on what a hostile peer can make the receiver allocate.
 pub const MAX_LAUNCH_BYTES: usize = 64 * 1024;
@@ -294,15 +299,17 @@ pub struct ClientHello {
     /// material, never the password itself; all zeros when the player gave
     /// none.
     ///
-    /// **Where the join's own design goes** (the owner's decision of 17
-    /// December, not built here): an optional design after this field, a
-    /// flag then its bytes (`mercs_campaign::save::encode_coop_mech`'s Mech
-    /// record, the lobby's, bounded as the launch is), which the server
-    /// checks under the Mechlab's rules in `host.rs`'s hello handling beside
-    /// [`Self::mech`] and refuses as every other hello check refuses
-    /// ([`Refusal`] with a reason and its particulars, the connection then
-    /// closed); [`RefuseReason`] is written in four bits and has room for it.
     pub password: Hash,
+    /// **The design he asks to fly** (protocol 30, the owner's decision of
+    /// 17 December): a Mechlab design file's bytes (`mercs_server::design`:
+    /// the stock configuration it is made from, its hash, the lab's edits in
+    /// order and the weapons' groups), at most [`MAX_DESIGN_BYTES`]; `None`
+    /// for a stock Mech, which is the hello as before with one bit more. The
+    /// server never takes the Mech from it: it builds the stock
+    /// configuration and does the edits again under the lab's rules, and
+    /// refuses a design it does not allow or that does not replay
+    /// ([`RefuseReason::Design`]). [`Self::mech`] names the design's base.
+    pub design: Option<Vec<u8>>,
 }
 
 /// The server's answer to an acceptable hello. Server to that client only,
@@ -338,6 +345,39 @@ pub struct ServerWelcome {
     /// watcher's, who flies no Mech (the server's watcher places follow its
     /// pilots'). Protocol 11.
     pub pilot_slots: u8,
+    /// **Whether the server seats a joiner's own design** (protocol 30,
+    /// `mercs-server --custom-designs`); `false`: stock configurations only.
+    pub custom_designs: bool,
+    /// **Every pilot slot that flies a design** as the server seated it,
+    /// the joiner's own among them: a client builds each into its copy of
+    /// the match before it predicts, so its Mechs are the server's.
+    pub designs: Vec<SlotDesign>,
+}
+
+/// **A pilot slot's design as the server seated it** (protocol 30): the
+/// Mech record the server derived from the joiner's design
+/// (`mercs_campaign::save::encode_coop_mech`: configuration, fire modes and
+/// weapon sets), never the joiner's own bytes; a slot that flies its stock
+/// configuration again after another's design is told that Mech's record.
+/// Carried in the welcome
+/// ([`ServerWelcome::designs`]) and, when it changes in the match, on its
+/// own ([`ServerReliable::Design`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SlotDesign {
+    pub slot: Slot,
+    pub mech: Vec<u8>,
+}
+
+fn write_slot_design(w: &mut BitWriter, d: &SlotDesign) {
+    w.write_u8(d.slot);
+    w.write_bytes(&d.mech);
+}
+
+fn read_slot_design(r: &mut BitReader) -> Result<SlotDesign, BitError> {
+    Ok(SlotDesign {
+        slot: r.read_u8()?,
+        mech: r.read_bytes(MAX_DESIGN_BYTES)?,
+    })
 }
 
 impl ServerWelcome {
@@ -386,10 +426,14 @@ pub enum RefuseReason {
     Password = 8,
     /// The host banned this identity key (protocol 19).
     Banned = 9,
+    /// **The hello's design is not seated** (protocol 30): the server flies
+    /// stock configurations only, or the design breaks the Mechlab's rules
+    /// or does not replay; the particulars say which, in the lab's words.
+    Design = 10,
 }
 
 impl RefuseReason {
-    const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Protocol,
         Self::Build,
         Self::Archive,
@@ -400,6 +444,7 @@ impl RefuseReason {
         Self::Identity,
         Self::Password,
         Self::Banned,
+        Self::Design,
     ];
 
     pub fn explain(self) -> &'static str {
@@ -421,6 +466,10 @@ impl RefuseReason {
             Self::Identity => "Your identity key could not be verified.",
             Self::Password => "The server asks for a password, and yours is missing or wrong.",
             Self::Banned => "The server's host has banned you from this server.",
+            Self::Design => {
+                "The server will not seat your Mech design: it flies stock configurations \
+                 only, or the design breaks the Mechlab's rules."
+            }
         }
     }
 }
@@ -983,6 +1032,11 @@ pub enum ServerReliable {
     /// places it names; shown on his message bar in the lance's voice, and
     /// for an order on a target, that target marked. Not enforced.
     LanceOrder(LanceOrder),
+    /// **A pilot slot's design changed** (protocol 30): a joiner was seated
+    /// in his design, or a newcomer in the slot flies its stock
+    /// configuration again. Sent to every client in the match; a joiner
+    /// learns the designs flown when he comes from his welcome.
+    Design(SlotDesign),
 }
 
 /// A lance order as a person is told it.
@@ -1232,6 +1286,10 @@ impl ClientReliable {
                 w.write_raw(&h.public_key);
                 w.write_raw(&h.proof);
                 write_hash(&mut w, &h.password);
+                w.write_bool(h.design.is_some());
+                if let Some(design) = &h.design {
+                    w.write_bytes(design);
+                }
             }
             Self::Ready(r) => {
                 w.write_bits(1, 3);
@@ -1288,6 +1346,11 @@ impl ClientReliable {
                 public_key: r.read_array()?,
                 proof: r.read_array()?,
                 password: read_hash(&mut r)?,
+                design: if r.read_bool()? {
+                    Some(r.read_bytes(MAX_DESIGN_BYTES)?)
+                } else {
+                    None
+                },
             })),
             1 => Self::Ready(ClientReady {
                 mwm_hash: read_hash(&mut r)?,
@@ -1341,6 +1404,11 @@ impl ServerReliable {
                 }
                 w.write_u8(s.pilot_slots);
                 w.write_bool(s.team_chat);
+                w.write_bool(s.custom_designs);
+                w.write_var(s.designs.len() as u64);
+                for d in &s.designs {
+                    write_slot_design(&mut w, d);
+                }
             }
             Self::Refusal(f) => {
                 w.write_bits(1, 3);
@@ -1406,6 +1474,11 @@ impl ServerReliable {
                 w.write_bits(0, 4);
                 w.write_u8(*slot);
             }
+            Self::Design(d) => {
+                w.write_bits(7, 3);
+                w.write_bits(2, 4);
+                write_slot_design(&mut w, d);
+            }
         }
         w.finish()
     }
@@ -1440,6 +1513,13 @@ impl ServerReliable {
                 },
                 pilot_slots: r.read_u8()?,
                 team_chat: r.read_bool()?,
+                custom_designs: r.read_bool()?,
+                designs: {
+                    let n = r.read_var_max(MAX_PLAYERS as u64)? as usize;
+                    (0..n)
+                        .map(|_| read_slot_design(&mut r))
+                        .collect::<Result<_, BitError>>()?
+                },
             }),
             1 => Self::Refusal(Refusal {
                 reason: *RefuseReason::ALL
@@ -1497,6 +1577,7 @@ impl ServerReliable {
                         None
                     },
                 }),
+                2 => Self::Design(read_slot_design(&mut r)?),
                 _ => return Err(BitError::Invalid),
             },
         })
@@ -2466,6 +2547,7 @@ mod tests {
                 public_key: [7; 32],
                 proof: [9; 64],
                 password: [4; 32],
+                design: None,
             })),
             ClientReliable::Ready(ClientReady {
                 mwm_hash: hash(2),
@@ -2525,6 +2607,8 @@ mod tests {
                     WelcomeSeat::default(),
                 ],
                 pilot_slots: 8,
+                custom_designs: false,
+                designs: Vec::new(),
             }),
             ServerReliable::Refusal(Refusal {
                 reason: RefuseReason::Archive,
@@ -3283,6 +3367,7 @@ mod tests {
             public_key: [0; 32],
             proof: [0; 64],
             password: [0; 32],
+            design: None,
         };
         assert!(terms.check_hello(&ok).is_ok());
         let reason = |h: ClientHello| terms.check_hello(&h).unwrap_err().reason;
@@ -3406,6 +3491,7 @@ mod tests {
             public_key: [0; 32],
             proof: [0; 64],
             password: [0; 32],
+            design: None,
         };
         assert!(terms.check_hello(&hello(30)).is_ok());
         let refused = terms.check_hello(&hello(29)).unwrap_err();
@@ -3418,5 +3504,86 @@ mod tests {
             panic!("a hello");
         };
         assert_eq!(back.protocol, 29);
+    }
+
+    /// **The join carries an optional design** (protocol 30, the owner's
+    /// decision of 17 December): a hello without one is the hello as before
+    /// with one bit more; with one, its bytes cross whole, and one past
+    /// [`MAX_DESIGN_BYTES`] does not decode. The refusal for a design has
+    /// its own reason in the same four bits. The welcome says whether the
+    /// server seats designs and which slots fly one, and a slot's design
+    /// changing in the match is a message of its own.
+    #[test]
+    fn a_join_carries_an_optional_design() {
+        let hello = |design: Option<Vec<u8>>| ClientHello {
+            protocol: PROTOCOL_VERSION,
+            build: "b1".into(),
+            addons: [7; 32],
+            prj_hash: hash(1),
+            display_name: "Pilot".into(),
+            mech: "tbr00std".into(),
+            public_key: [0; 32],
+            proof: [0; 64],
+            password: [0; 32],
+            design,
+        };
+        let plain = ClientReliable::Hello(Box::new(hello(None)));
+        assert_eq!(ClientReliable::decode(&plain.encode()).unwrap(), plain);
+        let design: Vec<u8> = (0..900).map(|i| (i * 7) as u8).collect();
+        let with = ClientReliable::Hello(Box::new(hello(Some(design.clone()))));
+        assert_eq!(ClientReliable::decode(&with.encode()).unwrap(), with);
+        assert!(with.encode().len() >= plain.encode().len() + design.len());
+        // Bounded: one byte past the limit is refused by the reader.
+        let huge = ClientReliable::Hello(Box::new(hello(Some(vec![1; MAX_DESIGN_BYTES + 1]))));
+        assert!(ClientReliable::decode(&huge.encode()).is_err());
+        let most = ClientReliable::Hello(Box::new(hello(Some(vec![1; MAX_DESIGN_BYTES]))));
+        assert_eq!(ClientReliable::decode(&most.encode()).unwrap(), most);
+
+        // The refusal, in the four bits, with its explanation.
+        assert!(RefuseReason::ALL.contains(&RefuseReason::Design));
+        assert_eq!(RefuseReason::Design as u8, 10);
+        let refused = ServerReliable::Refusal(Refusal {
+            reason: RefuseReason::Design,
+            detail: "This server flies stock configurations only.".into(),
+        });
+        assert_eq!(ServerReliable::decode(&refused.encode()).unwrap(), refused);
+        assert!(!RefuseReason::Design.explain().is_empty());
+
+        // The welcome's designs, and a slot's design in the match.
+        let welcome = ServerReliable::Welcome(ServerWelcome {
+            team_chat: false,
+            protocol: PROTOCOL_VERSION,
+            build: "b1".into(),
+            prj_hash: hash(1),
+            map: "bet1scn1".into(),
+            mwm_hash: hash(2),
+            packages: vec![],
+            launch: vec![1, 2, 3],
+            ruleset: vec![4],
+            slot: 1,
+            team: 0,
+            tick: 7,
+            seats: vec![],
+            pilot_slots: 2,
+            custom_designs: true,
+            designs: vec![SlotDesign {
+                slot: 0,
+                mech: vec![9; 300],
+            }],
+        });
+        assert_eq!(ServerReliable::decode(&welcome.encode()).unwrap(), welcome);
+        for message in [
+            ServerReliable::Design(SlotDesign {
+                slot: 3,
+                mech: vec![5; 40],
+            }),
+            // Back to the slot's own configuration.
+            ServerReliable::Design(SlotDesign {
+                slot: 3,
+                mech: Vec::new(),
+            }),
+        ] {
+            assert_eq!(ServerReliable::decode(&message.encode()).unwrap(), message);
+        }
     }
 }

@@ -96,6 +96,7 @@ fn hello(bytes: &[u8], c: &Client, name: &str, me: &Identity) -> ClientHello {
         public_key: me.public_key(),
         proof: me.prove(&c.keying_material()),
         password: [0; 32],
+        design: None,
     }
 }
 

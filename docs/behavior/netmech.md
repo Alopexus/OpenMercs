@@ -252,6 +252,22 @@ simulation's command-line parser `0x10016200`):
   Inner Sphere or mercenary logo only Inner Sphere Mechs (`0x1003CEE0`);
   Elementals are refused. The help text says MercNet offers no full Mech
   building, only chassis and variants plus the Instant Action Mechlab.
+- **Here, a design in the join** (protocol 30, 2026-12-17; the owner: "players
+  can modify their mech in multiplayer and the mechlab is the way to do
+  that"). The hello carries the Mechlab design file (its stock configuration,
+  its hash, the lab's edits in order and the weapons' groups, at most 16 KiB).
+  A server started with `--custom-designs` builds the stock configuration from
+  its own archive, does every edit again under the lab's rules with the
+  catalogue it holds, and applies the lab's tonnage gate on leaving; a design
+  that fails is refused (`RefuseReason::Design`) with the lab's words, never
+  seated. An accepted design is seated only in a free slot that flies its
+  base (the match is assembled before anyone joins, so a seat's chassis is
+  fixed); its Mech record, the one the server derived, goes to the joiner in
+  his welcome and to every other client in the match (`ServerReliable::
+  Design`), and each builds it into its copies. A server without the option
+  (the default) refuses any design: "This server flies stock configurations
+  only." Its LAN reply says which (`ServerInfo::custom_designs`); the master's
+  listing does not.
 - **Thirty-nine squad logos**: six Clans and thirty-three Inner Sphere
   houses and mercenary units (`0x10030CB0` to `0x10030FC8`).
 - **Death**: with regeneration, Spacebar brings the warrior back. Without

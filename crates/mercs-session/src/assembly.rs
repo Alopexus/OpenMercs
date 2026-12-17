@@ -1510,23 +1510,13 @@ pub fn configure(
     if rules.weapon_pace == mercs_sim::weapons::WeaponPace::Ranged
         && let Some(beam) = mercs_addons::active().ok().and_then(|a| a.beam())
     {
-        let index = mercs_sim::weapon_catalog::index_of("MLAS").expect("fixed catalogue");
         for mech in runtime
             .pilots
             .iter_mut()
             .map(|p| &mut p.mech)
             .chain(runtime.ai.iter_mut().map(|a| &mut a.mech))
         {
-            for mount in mech
-                .spec
-                .weapons
-                .iter_mut()
-                .chain(mech.slots.iter_mut().map(|s| &mut s.mount))
-            {
-                if mount.catalog_index == Some(index) {
-                    apply_beam(&mut mount.class, beam);
-                }
-            }
+            beam_mech(mech, beam);
         }
         println!(
             "Custom ADDONS: {} replaces MLAS ({} points, {} heat, {} ticks)",
@@ -2406,6 +2396,22 @@ fn path_keep_off_distance() -> f32 {
         .and_then(|value| value.trim().parse::<f32>().ok())
         .filter(|metres| (1.0..=200.0).contains(metres))
         .map_or(mercs_sim::path_keep_off::KEEP_OFF, |metres| metres * 100.0)
+}
+
+/// **The ADDONS beam on one Mech's medium lasers** (the load's own pass over
+/// every Mech, and a net game's design seated after it, protocol 30).
+pub(crate) fn beam_mech(mech: &mut mercs_sim::mech::MechState, beam: &mercs_addons::Beam) {
+    let index = mercs_sim::weapon_catalog::index_of("MLAS").expect("fixed catalogue");
+    for mount in mech
+        .spec
+        .weapons
+        .iter_mut()
+        .chain(mech.slots.iter_mut().map(|s| &mut s.mount))
+    {
+        if mount.catalog_index == Some(index) {
+            apply_beam(&mut mount.class, beam);
+        }
+    }
 }
 
 fn apply_beam(class: &mut WeaponClass, beam: &mercs_addons::Beam) {

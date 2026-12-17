@@ -74,6 +74,7 @@ fn datagrams_and_frames_cross_both_ways_and_the_identity_proof_verifies() {
         public_key: me.public_key(),
         proof: me.prove(&c.keying_material()),
         password: [0; 32],
+        design: None,
     }));
     c.send_reliable(hello.encode());
     c.send_datagram(b"up".to_vec());

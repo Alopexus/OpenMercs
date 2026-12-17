@@ -1939,6 +1939,24 @@ pub(super) fn custom_seat() -> bool {
     BAY.with_borrow(|b| b.slots[NETWORK].is_some())
 }
 
+/// **The multiplayer slot's design as a join carries it** (protocol 30,
+/// `ClientHello::design`): its working copy's design file under its name (a
+/// copy not yet saved under its base's code); `None` with no copy applied,
+/// a stock Mech; the lab's words where the copy cannot be written (over its
+/// tonnage, a refit unfinished).
+pub(super) fn network_design() -> Option<Result<Vec<u8>, String>> {
+    BAY.with_borrow(|b| {
+        let design = b.slots[NETWORK].as_ref()?;
+        let draft = design.draft.as_ref()?;
+        let title = if design.title.trim().is_empty() {
+            format!("Edited {}", design.code.to_uppercase())
+        } else {
+            design.title.clone()
+        };
+        Some(draft.to_bytes(&title))
+    })
+}
+
 /// Deterministic states for the shell screenshot harness, by the still's
 /// name; `false` for a name it does not know. Each starts from the roster.
 pub(crate) fn review(

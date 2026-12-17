@@ -24,6 +24,7 @@ mercs-master = { path = "../mercs-master" }
 mercs-net = { path = "../mercs-net" }
 mercs-netclient = { path = "../mercs-netclient" }
 mercs-session = { path = "../mercs-session" }
+mercs-shell = { path = "../mercs-shell" }
 mercs-sim = { path = "../mercs-sim" }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
 

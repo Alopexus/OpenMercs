@@ -54,7 +54,7 @@ use mercs_net::msg::{
     ChatRelay, ChatScope, ChatSend, ClientReliable, Event, EventResend, FireEvent, HandshakeTerms,
     ImpactEvent, InputPacket, InputState, LanceOrder, MAX_PLAYERS, MatchEnd, Order,
     PROTOCOL_VERSION, PilotEnding, Presence, Refusal, RefuseReason, ScoreBoard, ServerReliable,
-    ServerWelcome, Slot, Tick, ToldEvent, WatchedStatus, WelcomeSeat,
+    ServerWelcome, Slot, SlotDesign, Tick, ToldEvent, WatchedStatus, WelcomeSeat,
 };
 use mercs_net::transport::{ConnId, NetEvent, Server, TransportOptions};
 use mercs_session::Session;
@@ -222,6 +222,32 @@ pub struct HostConfig {
     /// pilot in play is down, and the finished session is given back
     /// ([`HostHandle::join_coop`]).
     pub coop: Option<CoopMatch>,
+    /// **A joiner may fly his own Mechlab design** (`mercs-server
+    /// --custom-designs`, protocol 30): the archive the server judges a
+    /// design by and builds it from. `None`, the default: stock
+    /// configurations only, as before, and a hello that carries a design is
+    /// refused ([`RefuseReason::Design`]).
+    pub custom_designs: Option<CustomDesigns>,
+}
+
+/// **What a server that seats designs judges them by** (protocol 30): its
+/// archive (with the active ADDONS' variants, as the client's lab holds
+/// them) and the match's durability, which a seated Mech is built under.
+#[derive(Clone)]
+pub struct CustomDesigns {
+    pub archive: Arc<mercs_shell::Archive>,
+    pub durability: f32,
+}
+
+impl CustomDesigns {
+    /// The server's own archive's judge, for a match flown under `ruleset`.
+    pub fn new(bytes: Vec<u8>, ruleset: &mercs_campaign::ruleset::Ruleset) -> Result<Self, String> {
+        let archive = mercs_shell::Archive::open(bytes).map_err(|e| format!("{e:?}"))?;
+        Ok(Self {
+            archive: Arc::new(archive),
+            durability: mercs_session::rules::FlightRules::of(*ruleset).durability,
+        })
+    }
 }
 
 /// **A co-op mission as its host left it** ([`HostHandle::join_coop`]).
@@ -316,6 +342,7 @@ impl HostConfig {
             password: None,
             bans: BanList::new(),
             coop: None,
+            custom_designs: None,
         }
     }
 }
@@ -473,6 +500,12 @@ pub struct HostReport {
     /// **Each pilot seated, with the Mech he asked for** (ADR 0141), in
     /// order of joining.
     pub seated_mechs: Vec<SeatedMech>,
+    /// **Each design seated** (protocol 30), in order: the pilot, the
+    /// design's name, its base configuration, and the Mech record the server
+    /// derived and told every client.
+    pub seated_designs: Vec<(usize, String, String, Vec<u8>)>,
+    /// **Each hello's design refused** (protocol 30): the lab's words.
+    pub refused_designs: Vec<String>,
 }
 
 /// A pilot seated at his hello, the Mech he asked for and his slot's.
@@ -801,6 +834,7 @@ pub fn start(config: HostConfig, session: Session) -> io::Result<HostHandle> {
                 build: config.terms.build.clone(),
                 game_port: local_addr.port(),
                 fingerprint,
+                custom_designs: config.custom_designs.is_some(),
                 ..ServerInfo::default()
             }
             // Where the game plays: a reply names it (ADR 0141, the
@@ -952,6 +986,9 @@ struct Host {
     /// closed, his Mech destroyed; the next pilot to take one is seated
     /// afresh.
     vacated: BTreeSet<usize>,
+    /// **Each pilot slot's Mech record, where a design was seated in it**
+    /// (protocol 30): what the welcome and [`ServerReliable::Design`] tell.
+    slot_designs: BTreeMap<usize, Vec<u8>>,
     /// **Every actor as shots met it, for the rewind** (ADR 0135).
     history: crate::rewind::ShotHistory,
     /// What the transport's limits had done at the last second's line.
@@ -1042,6 +1079,7 @@ impl Host {
             kept: BTreeMap::new(),
             waiting_orders: BTreeMap::new(),
             vacated: BTreeSet::new(),
+            slot_designs: BTreeMap::new(),
             history: crate::rewind::ShotHistory::new(config_rewind_cap, TICK),
             limited: mercs_net::limits::LimitStats::default(),
             admin: None,
@@ -2059,7 +2097,34 @@ impl Host {
                         format!("{name} is kept for the pilot who left"),
                     );
                 }
-                let Some((slot, role)) = self.free_place(&hello.public_key, &hello.mech) else {
+                // **His own design** (protocol 30): judged before a place is
+                // found, on this server's own archive under the lab's rules,
+                // and refused with the lab's words, or as stock only.
+                let design = match (&hello.design, &self.config.custom_designs) {
+                    (None, _) => None,
+                    (Some(_), None) => {
+                        let why = "This server flies stock configurations only.";
+                        self.report.refused_designs.push(why.to_owned());
+                        return self.refuse(conn, RefuseReason::Design, why.to_owned());
+                    }
+                    (Some(bytes), Some(custom)) => {
+                        match crate::design::judge(&*custom.archive, bytes) {
+                            Ok(judged) => Some(judged),
+                            Err(why) => {
+                                if self.config.log {
+                                    crate::say!("server: {name}'s design is refused: {why}");
+                                }
+                                self.report.refused_designs.push(why.clone());
+                                return self.refuse(conn, RefuseReason::Design, why);
+                            }
+                        }
+                    }
+                };
+                // A design asks for the seat its base flies.
+                let asked_for = design
+                    .as_ref()
+                    .map_or_else(|| hello.mech.clone(), |(_, mech)| mech.designation.clone());
+                let Some((slot, role)) = self.free_place(&hello.public_key, &asked_for) else {
                     return self.refuse(
                         conn,
                         RefuseReason::Full,
@@ -2112,6 +2177,26 @@ impl Host {
                         );
                     }
                 }
+                // **His design in his seat** (protocol 30): only in a seat
+                // that flies its base, not a rejoin of his kept slot (his
+                // Mech is as he left it); a seat that flew another's design
+                // flies its stock configuration again.
+                if let Role::Pilot(p) = role
+                    && !self.kept.contains_key(&p)
+                {
+                    let flies = self.config.slot_mechs.get(p).cloned().unwrap_or_default();
+                    let fits = design
+                        .as_ref()
+                        .filter(|(_, mech)| same_mech(&flies, &mech.designation));
+                    if let (Some(_), None) = (&design, fits)
+                        && self.config.log
+                    {
+                        crate::say!(
+                            "server: {name}'s design is not seated: slot {slot} flies {flies}, not its base"
+                        );
+                    }
+                    self.seat_design(conn, p, fits.map(|(title, mech)| (title.as_str(), mech)));
+                }
                 let welcome = ServerWelcome {
                     team_chat: matches!(role, Role::Pilot(_))
                         && (self.config.coop.is_some() || self.world.team_game(&self.session)),
@@ -2131,6 +2216,8 @@ impl Host {
                     tick: self.world.tick(&self.session),
                     seats: self.config.seats.clone(),
                     pilot_slots: u8::try_from(self.pilot_slots).unwrap_or(u8::MAX),
+                    custom_designs: self.config.custom_designs.is_some(),
+                    designs: self.welcome_designs(),
                 };
                 self.server
                     .send_reliable(conn, ServerReliable::Welcome(welcome).encode());
@@ -2283,6 +2370,103 @@ impl Host {
     /// slot not kept for another that flies `mech` (ADR 0141: its
     /// configuration, or failing that its chassis), or else the first free
     /// one, or else a watcher's place.
+    /// Every slot's seated design, as the welcome tells them.
+    fn welcome_designs(&self) -> Vec<SlotDesign> {
+        self.slot_designs
+            .iter()
+            .filter_map(|(&p, mech)| {
+                Some(SlotDesign {
+                    slot: Slot::try_from(p).ok()?,
+                    mech: mech.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// **Pilot slot `p` seated in `design`** (its name and the Mech the
+    /// server derived), or in its stock configuration again where another's
+    /// design flew it (protocol 30): the server's Mech rebuilt
+    /// (`mercs_session::launch::seat_design`) before the welcome, and every
+    /// other client in the match told; `conn`, the joiner, learns it from
+    /// his welcome. Nothing where the slot flies its stock Mech and he asks
+    /// for nothing else.
+    fn seat_design(
+        &mut self,
+        conn: ConnId,
+        p: usize,
+        design: Option<(&str, &mercs_campaign::career::Mech)>,
+    ) {
+        let Some(custom) = self.config.custom_designs.clone() else {
+            return;
+        };
+        let stock;
+        let (title, mech) = match design {
+            Some(design) => design,
+            None if self.slot_designs.contains_key(&p) => {
+                let code = self.config.slot_mechs.get(p).cloned().unwrap_or_default();
+                match crate::design::Draft::new(&*custom.archive, &code) {
+                    Ok(draft) => {
+                        stock = draft.mech();
+                        ("its stock configuration", &stock)
+                    }
+                    Err(why) => {
+                        crate::say!("server: slot {p}'s stock {code} does not build again: {why}");
+                        return;
+                    }
+                }
+            }
+            None => return,
+        };
+        let bytes = custom.archive.bytes();
+        let chassis =
+            mercs_session::launch::chassis_of(bytes, &mech.chassis_key, &mech.designation);
+        if !mercs_session::launch::seat_design(
+            &mut self.session.runtime,
+            bytes,
+            &chassis,
+            p,
+            mech,
+            custom.durability,
+        ) {
+            crate::say!(
+                "server: slot {p}: {} does not build on {chassis}",
+                mech.designation
+            );
+            return;
+        }
+        let record = mercs_campaign::save::encode_coop_mech(mech, &[]).0;
+        if self.config.log {
+            crate::say!(
+                "server: slot {p} flies {title} ({} on {chassis}, {} bytes)",
+                mech.designation,
+                record.len()
+            );
+        }
+        self.report.seated_designs.push((
+            p,
+            title.to_owned(),
+            mech.designation.clone(),
+            record.clone(),
+        ));
+        let message = ServerReliable::Design(SlotDesign {
+            slot: Slot::try_from(p).unwrap_or(Slot::MAX),
+            mech: record.clone(),
+        })
+        .encode();
+        self.slot_designs.insert(p, record);
+        let others: Vec<ConnId> = self
+            .remotes
+            .values()
+            .filter(|r| {
+                r.conn != conn && r.phase != Phase::Hello && !matches!(r.phase, Phase::Closing(_))
+            })
+            .map(|r| r.conn)
+            .collect();
+        for other in others {
+            self.server.send_reliable(other, message.clone());
+        }
+    }
+
     fn free_place(&self, public_key: &[u8; 32], mech: &str) -> Option<(Slot, Role)> {
         let tick = self.world.tick(&self.session);
         let taken = |slot: Slot| {

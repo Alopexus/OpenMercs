@@ -910,6 +910,13 @@ impl Predictor {
         &self.session
     }
 
+    /// **The sandbox, to seat a slot's design in** (protocol 30): a design
+    /// the server tells in the match (`ServerReliable::Design`) is built
+    /// into the copy as the server built it, before the next step.
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
     /// **The pilot's lock, as the server told it**: his missile lock and
     /// his held target, kept by the sandbox's steps as told
     /// (`Pilot::lock_told`), and whether he looks from the cockpit (the
