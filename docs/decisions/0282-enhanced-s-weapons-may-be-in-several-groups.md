@@ -56,3 +56,10 @@ closed for `\` under this rule: `\` flips the cursor's column, which only grid p
 input stream as `\`, in order. It moves to the toggle: the row follows the selection, an order on the reliable
 stream, so a toggle pressed within a round trip of a selection can act on the earlier row. The prediction is then
 corrected to the server's. Up and Down, on the input stream, have no race.
+
+## The pad and the touch flight deck
+
+The grid's five actions have keyboard defaults (the arrows and Right Ctrl). The pad has the actions with no
+default button, since its D-pad is full on both layers, and the touch flight deck has no grid control in flight.
+**Decided by the owner, 2026-12-18**: that stands for now. A pad or touch player sets shared groups in the Mechlab,
+whose grid has the toggles on desktop and touch, and a pad player may bind the actions.

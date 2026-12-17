@@ -2,8 +2,8 @@
 
 Status: built, unflown (2026-12-17, tester feedback item 30, lane b5-fire). `RULE` version 143, Enhanced's
 column: one byte appended after 141's, `Rules::hover_strafe`, 0 `Off` (Classic's, and every recording made
-before 143), 1 `Strafe` (Enhanced's). **A departure**, Enhanced's only. Its speed and build-up are **stand-ins
-awaiting the owner's numbers**.
+before 143), 1 `Strafe` (Enhanced's). **A departure**, Enhanced's only. Its speed and build-up were committed as
+stand-ins; **the owner flew them on 2026-12-18 and kept them as they are**.
 
 ## The ask
 
@@ -87,4 +87,5 @@ only when it is not a positive zero, so an input without it folds as before.
 
 - Classic, every other seat and every recording made before 143 behave as before; the eleven standard runs
   replay.
-- The owner tunes the three numbers in flight and the stand-ins are replaced by his.
+- The owner flew the three numbers on 2026-12-18 and kept the committed values. The levers stay for a later
+  change of mind.

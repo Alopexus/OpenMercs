@@ -33,8 +33,9 @@ seated in a hovercraft (the Pegasus, and its co-op copies; no Mech, tank, aircra
 drive: A and D (and the pad's left stick across) build a signed sideways speed along the pilot's left, the
 heading unchanged; the look controls (the mouse's horizontal, keypad 4 and 6, the pad's right stick, the touch
 look area) turn the hull; W and S drive as before, and forward and sideways together never ask for more than a
-straight run. Its speed (half of full forward), build-up (a quarter second) and total are **stand-ins** the owner
-sets in flight (`MERCS_STRAFE_SPEED`, `MERCS_STRAFE_BUILD` in seconds, `MERCS_STRAFE_TOTAL`). Classic has none.
+straight run. Its speed (half of full forward), build-up (a quarter second) and total are a look: the owner flew
+them on 2026-12-18 and kept them, and the levers remain (`MERCS_STRAFE_SPEED`, `MERCS_STRAFE_BUILD` in seconds,
+`MERCS_STRAFE_TOTAL`). Classic has none.
 **To put the original's behaviour back**: `MERCS_HOVER_STRAFE=off`. **And the keys** (see the table below): no
 default moved; in this seat A and D strafe and keypad 4 and 6 turn the hull.
 

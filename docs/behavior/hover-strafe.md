@@ -61,7 +61,9 @@ Enhanced's column; Classic has none, and every recording made before `RULE` 143 
   direction as the forward command does along the heading. Water acts on this seat by its position (cooling),
   not by its direction of travel, so a strafe over water meets what a forward run does.
 
-### The lever (stand-ins awaiting the owner's numbers)
+### The lever, and the owner's numbers
+
+The owner flew the committed values on `sig2scn1` on 2026-12-18 and kept them as they are, with keypad 4 and 6 as the keys' turn. The table's "stand-in" column is those values.
 
 | Variable | Means | Stand-in |
 | --- | --- | --- |

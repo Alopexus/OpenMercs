@@ -39,8 +39,9 @@
 //!   that never strafes, every other seat, Classic and every recording made
 //!   before `RULE` 143 step as before.
 //!
-//! **The numbers are a look, not a recovery** ([`StrafeTuning`]): stand-ins
-//! awaiting the owner's, set in flight by the session's levers
+//! **The numbers are a look, not a recovery** ([`StrafeTuning`]): the
+//! owner flew the committed values on 2026-12-18 and kept them as they are.
+//! They can still be set in flight by the session's levers
 //! (`mercs_session::levers`: `MERCS_STRAFE_SPEED`, `MERCS_STRAFE_BUILD`,
 //! `MERCS_STRAFE_TOTAL`).
 
@@ -61,7 +62,8 @@ pub enum HoverStrafe {
 }
 
 /// **The sideways drive's numbers**: a look the owner chooses in flight.
-/// Every value here is a **stand-in awaiting his numbers**.
+/// He flew the values committed here on 2026-12-18 and kept them ("That's
+/// excellent. I'm happy with that as is"); `STAND_IN` keeps its first name.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StrafeTuning {
     /// The sideways top speed, as a share of the chassis's full-throttle
@@ -79,7 +81,7 @@ pub struct StrafeTuning {
 }
 
 impl StrafeTuning {
-    /// The committed stand-ins.
+    /// The committed numbers, the owner's since 2026-12-18.
     pub const STAND_IN: Self = Self {
         side_share: 0.5,
         build_ticks: crate::movement::DRIVE_RESPONSE_TICKS as f32,
