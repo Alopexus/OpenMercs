@@ -44,7 +44,7 @@ Where the program looks, in this order:
 
 ### 2.2 Your computer
 
-- Windows and macOS are the systems the project is flown on; Linux builds in the project's automated checks (README, "Current status").
+- Windows and macOS are the systems the project is flown on. Linux on x86_64 has a package of its own (glibc 2.35 or later and a Vulkan graphics driver; `tools/release/LINUX.md`); it is new and has been flown far less.
 - Graphics: the game has a graphics-card path and a software path beside it; Options, GRAPHICS, ADVANCED, has the renderer rows. The slowest machine the project measures on is a PC with a GTX 960 at 1920 by 1080; the settings in section 10 (quality levels, render scale) exist for machines like it.
 - Memory, disk space and the operating-system versions are not stated anywhere I could find.
 
