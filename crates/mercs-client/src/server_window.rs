@@ -1334,11 +1334,13 @@ impl ApplicationHandler for App {
         if self.os_window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes()
-            .with_title("OpenMercs dedicated server")
-            .with_window_icon(crate::branding::window_icon())
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0))
-            .with_min_inner_size(winit::dpi::LogicalSize::new(800.0, 540.0));
+        let attributes = crate::branding::named(
+            Window::default_attributes()
+                .with_title("OpenMercs dedicated server")
+                .with_window_icon(crate::branding::window_icon())
+                .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0))
+                .with_min_inner_size(winit::dpi::LogicalSize::new(800.0, 540.0)),
+        );
         let os_window = match event_loop.create_window(attributes) {
             Ok(w) => Arc::new(w),
             Err(e) => {

@@ -65,6 +65,14 @@ impl WindowApp {
             .with_inner_size(LogicalSize::new(1280., 720.))
             .with_min_inner_size(LogicalSize::new(960., 600.))
             .with_window_icon(icon);
+        // The Linux setup's menu entry is `openmercs.desktop`: the same name
+        // as Wayland's application id and X11's class ties this window to
+        // its icon in the dock, which a window's own icon does on X11 alone.
+        #[cfg(target_os = "linux")]
+        let attr = {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            attr.with_name("openmercs", "openmercs")
+        };
         let window = Arc::new(events.create_window(attr).map_err(|e| e.to_string())?);
         let context = softbuffer::Context::new(window.clone()).map_err(|e| e.to_string())?;
         self.surface =

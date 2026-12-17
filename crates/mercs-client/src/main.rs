@@ -397,11 +397,13 @@ fn window_size() -> winit::dpi::PhysicalSize<u32> {
 /// own: the title, the OpenMercs icon, the requested frame, and fullscreen if
 /// it was asked for.
 fn window_attributes(title: &str) -> winit::window::WindowAttributes {
-    Window::default_attributes()
-        .with_title(title)
-        .with_window_icon(branding::window_icon())
-        .with_inner_size(window_size())
-        .with_fullscreen(fullscreen_requested().then_some(Fullscreen::Borderless(None)))
+    branding::named(
+        Window::default_attributes()
+            .with_title(title)
+            .with_window_icon(branding::window_icon())
+            .with_inner_size(window_size())
+            .with_fullscreen(fullscreen_requested().then_some(Fullscreen::Borderless(None))),
+    )
 }
 
 /// `MERCS_FULLSCREEN=1`, or the Graphics page's window: open borderless

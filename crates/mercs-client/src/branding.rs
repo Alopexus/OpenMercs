@@ -42,6 +42,25 @@ pub fn window_icon() -> Option<winit::window::Icon> {
     winit::window::Icon::from_rgba(rgba, width, height).ok()
 }
 
+/// **The name a Linux desktop knows a window by**: Wayland's application id
+/// and X11's class, `openmercs`, the name of the menu entry the Linux setup
+/// writes (`openmercs.desktop`). With it the dock and the task switcher show
+/// the game's icon and name; without it Wayland shows a blank, since a
+/// window's own icon is X11's alone. Every other system takes the attributes
+/// as they are.
+#[must_use]
+pub fn named(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    #[cfg(target_os = "linux")]
+    {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        attributes.with_name("openmercs", "openmercs")
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        attributes
+    }
+}
+
 /// A PNG as an egui texture, made on first use and kept in the context's
 /// memory under `name`, with its pixel size.
 fn texture(
