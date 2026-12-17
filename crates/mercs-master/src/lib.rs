@@ -159,8 +159,10 @@ mod tests {
             "{}",
             mercs_net::BUILD
         );
-        // Protocol 28 adds the negotiated gameplay digest and team capability.
-        assert!(v.contains("-p28-"), "{v}");
+        // Protocol 28 added the negotiated gameplay digest and team
+        // capability. The listing names the protocol this build speaks,
+        // 30 today, so servers of another protocol are told apart.
+        assert!(v.contains("-p30-"), "{v}");
     }
 
     #[test]
