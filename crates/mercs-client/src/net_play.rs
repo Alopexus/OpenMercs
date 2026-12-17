@@ -2169,6 +2169,10 @@ impl NetPlay {
             // The other pilots where the snapshot has them, for the replay
             // and the steps after (ADR 0136).
             self.predictor.tell_others(s.tick, &s.view);
+            // **His weapon groups' modes, the server's** (protocol 30, item
+            // 32): compared with the prediction's at the tick, so a press
+            // of `\` the server did not take is put right.
+            self.predictor.tell_groups(s.tick, own.groups);
             if let Some(motion) = own.motion {
                 match self
                     .predictor
@@ -2725,11 +2729,26 @@ impl NetPlay {
                 .pilots
                 .get(self.predictor.pilot())
                 .map(|p| p.leg_align);
+            // **And his weapon groups' modes** (protocol 30, item 32): the
+            // sandbox steps `\` at once, as the server does, and is put
+            // right by the server's told modes ([`Predictor::tell_groups`]),
+            // so the Enhanced HUD's group squares, which read the copy,
+            // show the press at once and the server's state after.
+            let groups = self
+                .predictor
+                .session()
+                .runtime
+                .pilots
+                .get(self.predictor.pilot())
+                .map(mercs_netclient::predict::groups_of);
             if let Some(pilot) = runtime.pilots.get_mut(0) {
                 pilot.mech = mech;
                 pilot.inspection_readout = readout;
                 if let Some(leg_align) = leg_align {
                     pilot.leg_align = leg_align;
+                }
+                if let Some(groups) = groups {
+                    mercs_netclient::predict::apply_groups(pilot, &groups);
                 }
             }
             let shown = readout.map(|r| r.handle.0);

@@ -641,6 +641,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump: a.jump,
         fire: a.fire,
         fire_group: a.fire_group,
+        fire_groups: a.fire_groups,
         fire_all: a.fire_all,
         fire_current_group: a.fire_current_group,
         next_weapon_group: a.next_weapon_group,
@@ -666,9 +667,9 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump: i.jump,
         fire: i.fire,
         fire_group: i.fire_group,
-        // The wire carries one group a tick, not every held key (`RULE`
-        // 137's, ADR 0272): a net game flies the walk, which reads none.
-        fire_groups: 0,
+        // Every held group key (protocol 30, item 32): a net game under
+        // Enhanced flies `RULE` 137's keys together (ADR 0272).
+        fire_groups: i.fire_groups,
         fire_all: i.fire_all,
         fire_current_group: i.fire_current_group,
         next_weapon_group: i.next_weapon_group,
@@ -1287,6 +1288,7 @@ pub(crate) mod tests {
             lock: mercs_net::msg::OwnLock::default(),
             damage: mercs_net::damage::OwnDamage::default(),
             locked_on_by: Vec::new(),
+            groups: mercs_net::msg::OwnGroups::default(),
         };
         own_status(&mut m, &own);
         assert_eq!(m.heat.current, 431.0);
@@ -1429,6 +1431,7 @@ pub(crate) mod tests {
             lock: mercs_net::msg::OwnLock::default(),
             damage: mercs_net::damage::OwnDamage::default(),
             locked_on_by: Vec::new(),
+            groups: mercs_net::msg::OwnGroups::default(),
         };
         own_status(&mut seated_again, &own);
         let mut runtime = copy();
@@ -1495,6 +1498,8 @@ pub(crate) mod tests {
             turn: -0.0,
             torso_pan: 1.0,
             fire_group: Some(2),
+            // Every held group key (protocol 30, item 32).
+            fire_groups: 0b1_0010,
             assign_weapon_group: Some(4),
             jump_forward: true,
             ..ActionState::default()

@@ -57,6 +57,14 @@
 //! the client does not simulate touched the Mech (another Mech's
 //! collision, a hit's heat or damage, a knockdown).
 //!
+//! **The weapon groups are told** (protocol 30, item 32): each snapshot
+//! carries the pilot's groups' fire modes and the whole Mech's toggle
+//! ([`OwnGroups`]). The sandbox steps a press of `\` at once from the same
+//! input, under the same rule, as the server does;
+//! [`Predictor::tell_groups`] gives it the server's, and a difference at the
+//! tick is a correction from them, so a press the server did not take (an
+//! input lost) is put right a round trip later.
+//!
 //! **Orders in a correction** (the `net3` lane): a correction puts back the
 //! pilot as he stood before the server's tick (his Mech, and everything
 //! the pilot's own state holds: the autopilot, the power and eject
@@ -74,7 +82,7 @@ use std::time::{Duration, Instant};
 use mercs_app::input::ActionState;
 use mercs_net::damage::OwnDamage;
 use mercs_net::motion::{MotionFall, MotionRamp, OwnMotion};
-use mercs_net::msg::Tick;
+use mercs_net::msg::{OwnGroups, Tick};
 use mercs_session::Session;
 use mercs_session::flight_record::SimInput;
 use mercs_sim::ai::TargetHandle;
@@ -331,6 +339,28 @@ pub fn apply_damage(m: &mut MechState, d: &OwnDamage) {
     }
 }
 
+/// **A pilot's weapon groups, as the wire carries them** ([`OwnGroups`],
+/// protocol 30): each group's mode a bit, and the whole Mech's toggle.
+#[must_use]
+pub fn groups_of(p: &Pilot) -> OwnGroups {
+    OwnGroups {
+        group_fire: (0u8..)
+            .zip(p.group_fire_by_group)
+            .filter(|(_, group_fire)| *group_fire)
+            .fold(0, |bits, (group, _)| bits | 1 << group),
+        chain_fire: p.chain_fire,
+    }
+}
+
+/// **Put a pilot's weapon groups to `g`** ([`groups_of`]'s inverse):
+/// `groups_of(p)` equals `g` afterwards.
+pub fn apply_groups(p: &mut Pilot, g: &OwnGroups) {
+    for (group, mode) in p.group_fire_by_group.iter_mut().enumerate() {
+        *mode = g.group_fire >> group & 1 != 0;
+    }
+    p.chain_fire = g.chain_fire;
+}
+
 /// **A Mech's losses, said**: its sections destroyed, its weapons
 /// destroyed (slot numbers), its critical assignments lost of its
 /// chassis's, its jump jets, its ammunition's rounds.
@@ -479,6 +509,9 @@ pub struct PredictStats {
     /// Of the corrections, those whose damage differed from the server's
     /// (ADR 0117).
     pub damage_corrections: u64,
+    /// Of the corrections, those whose weapon groups' modes differed from
+    /// the server's (protocol 30, item 32).
+    pub groups_corrections: u64,
     /// Server states whose movement state agreed and whose damage differed
     /// in armour and structure alone: the server's put over his Mech as it
     /// stands, with no replay (ADR 0117). Not among `agreed`.
@@ -629,6 +662,9 @@ pub struct Predictor {
     /// The other pilots' Mechs, stood in its collision table when near
     /// (ADR 0136).
     others: Vec<Other>,
+    /// **The server's weapon groups at a tick** ([`Self::tell_groups`]),
+    /// what [`Self::reconcile`] compares at that tick.
+    told_groups: Option<(Tick, OwnGroups)>,
 }
 
 impl Predictor {
@@ -695,6 +731,7 @@ impl Predictor {
             stats: PredictStats::default(),
             relief_ahead: None,
             others,
+            told_groups: None,
         }
     }
 
@@ -889,6 +926,29 @@ impl Predictor {
         runtime.world.set_position(target, seek);
     }
 
+    /// **The pilot's weapon groups at `tick`, as the server's simulation
+    /// holds them** (protocol 30, item 32): each group's mode and the whole
+    /// Mech's toggle. Told before the snapshot's [`Self::reconcile`] of the
+    /// same tick, which compares them with the prediction's there and
+    /// corrects from them when they differ.
+    pub fn tell_groups(&mut self, tick: Tick, groups: OwnGroups) {
+        self.told_groups = Some((tick, groups));
+    }
+
+    /// The server's weapon groups for `tick`, when told.
+    fn groups_told_at(&self, tick: Tick) -> Option<OwnGroups> {
+        self.told_groups
+            .filter(|(at, _)| *at == tick)
+            .map(|(_, groups)| groups)
+    }
+
+    /// The server's weapon groups put on the pilot as he stands (a start).
+    fn told_groups_now(&mut self, tick: Tick) {
+        if let Some(groups) = self.groups_told_at(tick) {
+            apply_groups(&mut self.session.runtime.pilots[self.pilot], &groups);
+        }
+    }
+
     /// The server's damage put on the Mech as it stands (a start).
     fn told_damage(&mut self, damage: Option<&OwnDamage>) {
         if let Some(d) = damage {
@@ -981,6 +1041,7 @@ impl Predictor {
         let Some(next) = self.next else {
             self.start(tick, motion);
             self.told_damage(damage);
+            self.told_groups_now(tick);
             self.stats.restarts += 1;
             return Reconciled::Restarted;
         };
@@ -990,6 +1051,7 @@ impl Predictor {
             let before = self.pose();
             self.start(tick, motion);
             self.told_damage(damage);
+            self.told_groups_now(tick);
             let after = self.pose();
             self.stats.restarts += 1;
             if before.distance(&after) > self.smoothing.teleport_above_cm {
@@ -1018,6 +1080,7 @@ impl Predictor {
         {
             apply_motion(&mut self.session.runtime.pilots[self.pilot].mech, motion);
             self.told_damage(damage);
+            self.told_groups_now(tick);
             self.offset = Offset::default();
             self.easing_since = None;
             self.eased_at = None;
@@ -1034,7 +1097,14 @@ impl Predictor {
             }
             _ => None,
         };
-        if predicted == *motion && damage_differs.is_none() {
+        // **The weapon groups at the tick** (protocol 30, item 32): the
+        // pilot's before the tick's step against the server's.
+        let told_groups = self.groups_told_at(tick);
+        let groups_differ = match (told_groups, self.steps.get(&tick)) {
+            (Some(told), Some(s)) => groups_of(&s.before) != told,
+            _ => false,
+        };
+        if predicted == *motion && damage_differs.is_none() && !groups_differ {
             self.stats.agreed += 1;
             return Reconciled::Agreed;
         }
@@ -1045,6 +1115,7 @@ impl Predictor {
         // instrument's run had 23, 572 of them these, each replaying
         // the lead to the same movement.
         if predicted == *motion
+            && !groups_differ
             && damage_differs.as_deref() == Some(&["sections"][..])
             && let Some(d) = damage
         {
@@ -1056,6 +1127,10 @@ impl Predictor {
         if let Some(parts) = damage_differs {
             self.stats.damage_corrections += 1;
             fields.extend(parts);
+        }
+        if groups_differ {
+            self.stats.groups_corrections += 1;
+            fields.push("groups");
         }
         let at_server = {
             let mut m = self.mech().clone();
@@ -1078,6 +1153,9 @@ impl Predictor {
         apply_motion(&mut pilot.mech, motion);
         if let Some(d) = damage {
             apply_damage(&mut pilot.mech, d);
+        }
+        if let Some(groups) = told_groups {
+            apply_groups(pilot, &groups);
         }
         self.session.runtime.tick = tick as i32;
         self.states.clear();

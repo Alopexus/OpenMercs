@@ -173,6 +173,105 @@ fn people_step_as_pilots_and_a_place_out_of_the_lance_is_unseated() {
     assert!(!rt.pilots[1].mech.destroyed, "standing after five seconds");
 }
 
+/// **Every co-op pilot is seated with the fire modes saved on his Mech**
+/// (item 32): the commander and each person from their lance place, through
+/// the launch's codec as a co-op mission's settings cross the wire; a person
+/// whose Mech has none set starts every group in chain fire. On bet1scn1
+/// (the lance handed over) and on mcc4scn1 (a scene that authors its own
+/// player, where a guest flies his career Mech and the commander the
+/// scene's). Under Enhanced a guest's `\` then flips his own selected
+/// weapon's group.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_coop_pilot_is_seated_with_his_mechs_fire_modes() {
+    let bytes = archive();
+    for scene in ["bet1scn1", "mcc4scn1"] {
+        let mut settings = settings_on(&bytes, scene);
+        settings.launch.player.mech.group_fire = [true, false, false, false, false];
+        settings.launch.lance[0].mech.group_fire = [false, true, false, true, false];
+        settings.launch.lance[2].mech.group_fire = [false, false, false, false, true];
+        let settings = MatchSettings::decode(&settings.with_coop_people(vec![0, 1, 2]).encode())
+            .expect("the settings cross the wire");
+        let (mut coop, seating) =
+            assemble_coop(&bytes, &settings, &settings.coop_people).expect("co-op assembles");
+        println!("{scene}: {seating:?}");
+        let rt = &coop.session.runtime;
+        // On a scene that authors its own player the commander flies the
+        // scene's Mech, so nothing of his career Mech applies (item 23);
+        // his guests fly their career Mechs there.
+        let commanders = if scene == "bet1scn1" {
+            [true, false, false, false, false]
+        } else {
+            [false; 5]
+        };
+        assert_eq!(
+            rt.pilots[0].group_fire_by_group, commanders,
+            "{scene}: the commander's"
+        );
+        let modes = |place: usize| {
+            let (pilot, _) = seating
+                .pilots
+                .iter()
+                .find(|(_, p)| *p == place)
+                .copied()
+                .expect("seated");
+            (pilot, rt.pilots[pilot].group_fire_by_group)
+        };
+        assert_eq!(
+            modes(0).1,
+            [false, true, false, true, false],
+            "{scene}: Natasha's"
+        );
+        assert_eq!(modes(1).1, [false; 5], "{scene}: none set, chain fire");
+        assert_eq!(
+            modes(2).1,
+            [false, false, false, false, true],
+            "{scene}: Kurt's"
+        );
+        assert!(rt.group_keys.per_group(), "{scene}: Enhanced's column");
+        // Natasha's `\` flips her selected weapon's group, and hers alone.
+        let natasha = modes(0).0;
+        let pilots = rt.pilots.len();
+        let idle = vec![mercs_app::input::ActionState::default(); pilots];
+        while !coop.session.runtime.pilots[natasha].mech.power.running() {
+            coop.session.step_pilots(&idle);
+        }
+        coop.session.sim_input_for(
+            natasha,
+            mercs_session::flight_record::SimInput::SelectWeapon(Some(0)),
+        );
+        let group = usize::from(
+            coop.session.runtime.pilots[natasha].mech.slots[0]
+                .mount
+                .group,
+        )
+        .min(4);
+        let before: Vec<_> = coop
+            .session
+            .runtime
+            .pilots
+            .iter()
+            .map(|p| p.group_fire_by_group)
+            .collect();
+        let mut press = idle.clone();
+        press[natasha].toggle_group_fire = true;
+        coop.session.step_pilots(&press);
+        coop.session.step_pilots(&idle);
+        for (p, was) in before.iter().enumerate() {
+            let mut expected = *was;
+            if p == natasha {
+                expected[group] = !expected[group];
+            }
+            assert_eq!(
+                coop.session.runtime.pilots[p].group_fire_by_group,
+                expected,
+                "{scene}: pilot {p} after Natasha's toggle of group {}",
+                group + 1
+            );
+        }
+    }
+}
+
 /// A scene's settings with the commander and three people behind him, the
 /// people in a Catapult, an Atlas and a Timber Wolf (their career Mechs).
 fn settings_on(bytes: &[u8], scene: &str) -> MatchSettings {

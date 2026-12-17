@@ -274,6 +274,7 @@ mod tests {
                             lock: Default::default(),
                             damage: Default::default(),
                             locked_on_by: Vec::new(),
+                            groups: Default::default(),
                         }),
                         pane: Some(TargetStatus {
                             target: id,

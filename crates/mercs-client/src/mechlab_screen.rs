@@ -501,9 +501,8 @@ fn groups_summary(view: &MechLabView) -> String {
 /// then a row a fitted weapon with its group lit, a press on another
 /// moving it there. Both are the working copy's (`lab_weapon_group`,
 /// `lab_group_fire`): ACCEPT keeps them with the Mech, at no charge. Where
-/// the modes are not flown the panel says so, and a co-op lab offers none.
+/// the modes are not flown the panel says so; a co-op lab offers them too.
 fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
-    use mercs_shell::shell::LabFireModes;
     let refusal = view.edit_refusal.or(view
         .distribution
         .is_some()
@@ -533,24 +532,23 @@ fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
             |ui| data(ui, &format!("G{} · {count}", group + 1)),
         );
     });
-    if view.fire_modes != LabFireModes::CoOp {
-        row(ui, &mut |ui| muted(ui, "FIRE MODE"), &mut |ui, group| {
-            let group_fire = view.group_fire[group];
-            if group_cell(
-                ui,
-                if group_fire { "GROUP" } else { "CHAIN" },
-                group_fire,
-                refusal,
-                if group_fire {
-                    "Group fire: every ready weapon of the group. Press for chain fire."
-                } else {
-                    "Chain fire: one weapon a press. Press for group fire."
-                },
-            ) {
-                shell.lab_group_fire(group, !group_fire);
-            }
-        });
-    }
+    // A co-op lab offers the modes too (item 32).
+    row(ui, &mut |ui| muted(ui, "FIRE MODE"), &mut |ui, group| {
+        let group_fire = view.group_fire[group];
+        if group_cell(
+            ui,
+            if group_fire { "GROUP" } else { "CHAIN" },
+            group_fire,
+            refusal,
+            if group_fire {
+                "Group fire: every ready weapon of the group. Press for chain fire."
+            } else {
+                "Chain fire: one weapon a press. Press for group fire."
+            },
+        ) {
+            shell.lab_group_fire(group, !group_fire);
+        }
+    });
     if let Some(note) = view.fire_modes.note() {
         muted(ui, note);
     }

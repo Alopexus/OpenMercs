@@ -4488,8 +4488,10 @@ MechWarrior 5 has it: the toggle acts on the selected weapon's group, a group
 key follows its own group's mode and the trigger the selected weapon's
 group's, and the Enhanced HUD's group squares show each group's mode
 (outlined chain fire, lit group fire). The original has one flag for the
-whole game. Classic keeps it (134); a net game and `MERCS_GROUP_KEYS=walk`
-keep the whole Mech's toggle.
+whole game. Classic keeps it (134); `MERCS_GROUP_KEYS=walk` and Classic's
+net game keep the whole Mech's toggle. From protocol 30 (tester feedback
+item 32) an Enhanced net game and co-op mission fly 135 and 137 too, each
+pilot told his groups' modes; before, they kept the whole Mech's toggle.
 **From `RULE` 137 (ADR 0272, the owner on checklist 9, block 8) every held
 Enhanced group key fires its own group in its own mode**, whatever other keys
 are held: group 1 held under group fire keeps firing while group 2's press

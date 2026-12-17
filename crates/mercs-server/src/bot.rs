@@ -799,6 +799,13 @@ impl<'a> Flying<'a> {
         {
             p.tell_others(s.tick, &s.view);
         }
+        // **His weapon groups' modes** (protocol 30, item 32), compared
+        // with the prediction's at the tick as its movement is.
+        if let Some(own) = s.own.as_ref()
+            && let Some(p) = self.predictor.as_mut()
+        {
+            p.tell_groups(s.tick, own.groups);
+        }
         if let Some(own) = s.own.as_ref()
             && let Some(motion) = own.motion
         {

@@ -19,6 +19,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump: a.jump,
         fire: a.fire,
         fire_group: a.fire_group,
+        fire_groups: a.fire_groups,
         fire_all: a.fire_all,
         fire_current_group: a.fire_current_group,
         next_weapon_group: a.next_weapon_group,
@@ -44,9 +45,9 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump: i.jump,
         fire: i.fire,
         fire_group: i.fire_group,
-        // The wire carries one group a tick, not every held key (`RULE`
-        // 137's, ADR 0272): a net game flies the walk, which reads none.
-        fire_groups: 0,
+        // Every held group key (protocol 30, item 32): a net game under
+        // Enhanced flies `RULE` 137's keys together (ADR 0272).
+        fire_groups: i.fire_groups,
         fire_all: i.fire_all,
         fire_current_group: i.fire_current_group,
         next_weapon_group: i.next_weapon_group,
@@ -150,9 +151,9 @@ mod tests {
             jump: true,
             fire: true,
             fire_group: Some(2),
-            // Not carried (one group a tick): `RULE` 137's held keys are
-            // a single player's.
-            fire_groups: 0,
+            // Every held group key (protocol 30, item 32): `RULE` 137's
+            // keys together fly a net game too.
+            fire_groups: 0b1_0101,
             fire_all: true,
             fire_current_group: true,
             next_weapon_group: true,
@@ -182,6 +183,12 @@ mod tests {
         });
         assert!(!quiet.bits_eq(&i));
         assert!(i.feet_to_torso && !quiet.feet_to_torso);
+        // So are the held group keys: another set is another input.
+        let fewer = input_of(&ActionState {
+            fire_groups: 0b0_0101,
+            ..a
+        });
+        assert!(!fewer.bits_eq(&i), "the held keys are on the wire");
     }
 
     /// Every order maps to the session's input and back, and the viewer

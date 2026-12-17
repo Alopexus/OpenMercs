@@ -347,13 +347,14 @@ fn dormant(runtime: &MissionRuntime, id: ActorId) -> u8 {
 }
 
 /// A pilot's own Mech's private state: what only its pilot is sent, its
-/// movement state and his missile lock among it.
+/// movement state, his missile lock and his weapon groups among it.
 fn own_status(
     m: &MechState,
     ending: PilotEnding,
-    lock: &mercs_sim::target_lock::TargetLock,
+    pilot: &mercs_sim::mission_runtime::Pilot,
     locked_on_by: Vec<ActorId>,
 ) -> OwnStatus {
+    let lock = &pilot.missile_lock;
     OwnStatus {
         heat: clamp_u16(m.heat.current),
         ammo: m
@@ -399,6 +400,9 @@ fn own_status(
         // **The AI actors whose missile lock is on him** (ADR 0117), what
         // his Enhanced HUD's LOCKED ON warning reads.
         locked_on_by,
+        // **His weapon groups' modes** (protocol 30, item 32), which his
+        // prediction reconciles with.
+        groups: mercs_netclient::predict::groups_of(pilot),
     }
 }
 
@@ -1426,7 +1430,7 @@ impl WorldView {
                         own_status(
                             m,
                             ending_of(runtime, p),
-                            &runtime.pilots[p].missile_lock,
+                            &runtime.pilots[p],
                             locked_on_by(runtime, p),
                         )
                     }),

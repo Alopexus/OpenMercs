@@ -1164,6 +1164,105 @@ mod tests {
         assert!(tight.coop_lab_leaving());
     }
 
+    /// **A co-op player's lab sets his groups' fire modes** (item 32): the
+    /// lobby's record shows the modes saved on his Mech, the lab offers
+    /// them (no refusal), ACCEPT sends the edit with the refit, and the
+    /// commander's shell keeps them with the Mech, which the lobby's
+    /// record then carries and the co-op launch flies.
+    #[test]
+    fn a_players_lab_sets_fire_modes_the_host_keeps_and_launches() {
+        let mut shell = fixture();
+        let career = shell.career.as_mut().unwrap();
+        career.balance = 10_000_000;
+        rules::admit(career, key(1), "Natasha").unwrap();
+        let natashas = add_mech(career, "Natasha's");
+        rules::assign(career, &key(1), natashas).unwrap();
+        rules::set_allowance(career, &key(1), rules::Allowance::Unlimited).unwrap();
+        let home = |shell: &Shell| mech(shell, natashas).unwrap().clone();
+        let mut saved = home(&shell);
+        saved.group_fire = [false, false, false, false, true];
+        let index = shell
+            .career
+            .as_ref()
+            .unwrap()
+            .hangar
+            .iter()
+            .position(|m| m.identity == Some(natashas))
+            .unwrap();
+        shell.career.as_mut().unwrap().hangar[index] = saved.clone();
+        // The lobby's record, as the player's lab receives it.
+        let (record, items) = mercs_campaign::save::encode_coop_mech(
+            &saved,
+            &shell.career.as_ref().unwrap().inventory,
+        );
+        let (received, inventory) =
+            mercs_campaign::save::decode_coop_mech(&record, &items).unwrap();
+        assert_eq!(received.group_fire, saved.group_fire, "the record's modes");
+        let store = SaveStore::new(std::env::temp_dir().join("mercs-coop-lab-modes-test"));
+        let mut lab_shell = Shell::coop_lab(
+            store,
+            "Co-op Company",
+            10_000_000,
+            received,
+            inventory,
+            None,
+        );
+        let view = lab_shell.mechlab_view(&NoSource);
+        assert_eq!(view.group_fire, [false, false, false, false, true]);
+        assert_eq!(view.fire_modes, super::super::mechlab::LabFireModes::CoOp);
+        lab_shell.lab_group_fire(1, true);
+        assert_eq!(lab_shell.take_notice(), None, "offered, not refused");
+        assert_eq!(
+            lab_shell.mechlab_view(&NoSource).group_fire,
+            [false, true, false, false, true]
+        );
+        lab_shell.accept_mechlab();
+        let sent = lab_shell.take_coop_refit().expect("ACCEPT sends the modes");
+        assert_eq!(
+            sent,
+            [rules::LabEdit::GroupFire {
+                group: 1,
+                group_fire: true
+            }]
+        );
+        let cost = shell
+            .coop_refit(&key(1), &sent)
+            .expect("the host commits the modes");
+        assert_eq!(cost, 0, "a mode costs nothing");
+        assert_eq!(home(&shell).group_fire, [false, true, false, false, true]);
+        let (record, items) = mercs_campaign::save::encode_coop_mech(
+            &home(&shell),
+            &shell.career.as_ref().unwrap().inventory,
+        );
+        assert_eq!(
+            mercs_campaign::save::decode_coop_mech(&record, &items)
+                .unwrap()
+                .0
+                .group_fire,
+            [false, true, false, false, true],
+            "the lobby's record carries them back"
+        );
+        // A co-op launch flies the guest's Mech with its modes.
+        let Company {
+            mut shell, natasha, ..
+        } = grounded();
+        let index = shell
+            .career
+            .as_ref()
+            .unwrap()
+            .hangar
+            .iter()
+            .position(|m| m.identity == Some(natasha.1))
+            .unwrap();
+        shell.career.as_mut().unwrap().hangar[index].group_fire = [true, false, true, false, false];
+        let launched = shell.coop_launch(&[key(1)]).unwrap();
+        let seat = launched.seats.iter().find(|s| s.key == key(1)).unwrap();
+        assert_eq!(
+            launched.launch.lance[seat.lance_index].mech.group_fire,
+            [true, false, true, false, false]
+        );
+    }
+
     /// **A design's working copy** (item 31, `design_lab.rs`) is the
     /// career's lab on a Mech of nobody's, as a player's co-op lab is: it
     /// opens at the MechLab without the tab bar, charges nothing, records

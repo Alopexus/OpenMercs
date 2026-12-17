@@ -93,7 +93,19 @@ use crate::motion::OwnMotion;
 /// sheets, so it is refused by the version instead (as each bump does).
 /// 28 adds the authoritative team-chat capability in the welcome.
 /// It also adds gameplay ADDONS preflight, checked again in both hellos before admission.
-pub const PROTOCOL_VERSION: u16 = 29;
+/// 29: the alignment of the legs to the torso in the input
+/// ([`InputState::feet_to_torso`]).
+/// 30 (tester feedback item 32): a net game and a co-op mission fly each
+/// weapon group's own fire mode under Enhanced's rules (`RULE` 135 and
+/// 137), as single player does. The input carries every held group key
+/// ([`InputState::fire_groups`]) and the pilot's own status his groups' modes
+/// ([`OwnStatus::groups`], [`OwnGroups`]), which his prediction reconciles
+/// with; the co-op lobby's Mech record carries its modes (its record's
+/// version 2). Items 29 (a weapon in several groups), 30 (a hovercraft's
+/// strafe) and the join's own design extend these messages on 30, before
+/// any release: see [`OwnGroups`], [`InputState`] and [`ClientHello`].
+/// Client, launcher and server are built together from here.
+pub const PROTOCOL_VERSION: u16 = 30;
 
 /// The server's simulation tick (182 Hz).
 pub type Tick = u32;
@@ -281,6 +293,15 @@ pub struct ClientHello {
     /// `mercs_net::identity::password_proof` over this connection's keying
     /// material, never the password itself; all zeros when the player gave
     /// none.
+    ///
+    /// **Where the join's own design goes** (the owner's decision of 17
+    /// December, not built here): an optional design after this field, a
+    /// flag then its bytes (`mercs_campaign::save::encode_coop_mech`'s Mech
+    /// record, the lobby's, bounded as the launch is), which the server
+    /// checks under the Mechlab's rules in `host.rs`'s hello handling beside
+    /// [`Self::mech`] and refuses as every other hello check refuses
+    /// ([`Refusal`] with a reason and its particulars, the connection then
+    /// closed); [`RefuseReason`] is written in four bits and has room for it.
     pub password: Hash,
 }
 
@@ -473,6 +494,13 @@ impl HandshakeTerms {
 /// One tick's input, mirroring `mercs_app::input::ActionState` field for
 /// field (a later layer maps them).
 ///
+/// **Where protocol 30's later pieces go** (items 29 and 30, not built
+/// here): a hovercraft's signed sideways drive is a fifth axis after
+/// [`Self::torso_tilt`], written as the others are ([`write_axis`]: two bits
+/// at rest); the cell cursor's steps and its toggle (item 29) are buttons
+/// after [`Self::feet_to_torso`] in [`Self::buttons`], the written count
+/// raised with them. Both widen [`Self::bits_eq`].
+///
 /// **Lossless.** The client predicts its own Mech with the input it
 /// sampled, so the server must step with bit-identical input or every
 /// prediction drifts. The axes travel as their `f32` bits, with short codes
@@ -489,6 +517,12 @@ pub struct InputState {
     pub jump: bool,
     pub fire: bool,
     pub fire_group: Option<u8>,
+    /// **Every group key held, a bit a group** (bit 0 group 1; protocol 30,
+    /// item 32): `ActionState::fire_groups`, what `RULE` 137's keys together
+    /// read (ADR 0272), so a net game under Enhanced fires each held group
+    /// in its own mode as single player does. Eight bits after a flag, one
+    /// bit when no key is held.
+    pub fire_groups: u8,
     pub fire_all: bool,
     pub fire_current_group: bool,
     pub next_weapon_group: bool,
@@ -533,6 +567,7 @@ impl InputState {
         axes(self) == axes(other)
             && self.buttons() == other.buttons()
             && self.fire_group == other.fire_group
+            && self.fire_groups == other.fire_groups
             && self.assign_weapon_group == other.assign_weapon_group
     }
 
@@ -563,6 +598,7 @@ impl InputState {
         w.write_bits(self.buttons(), 12);
         write_opt_u8(w, self.fire_group);
         write_opt_u8(w, self.assign_weapon_group);
+        write_opt_u8(w, (self.fire_groups != 0).then_some(self.fire_groups));
     }
 
     pub fn read(r: &mut BitReader) -> Result<Self, BitError> {
@@ -591,6 +627,7 @@ impl InputState {
             feet_to_torso: on(11),
             fire_group: read_opt_u8(r)?,
             assign_weapon_group: read_opt_u8(r)?,
+            fire_groups: read_opt_u8(r)?.unwrap_or(0),
         })
     }
 }
@@ -1467,6 +1504,56 @@ pub struct OwnStatus {
     /// warning reads; the client's copy holds no AI's lock (ADR 0117).
     /// Protocol 13.
     pub locked_on_by: Vec<ActorId>,
+    /// **His weapon groups as the server's simulation holds them**
+    /// (protocol 30, item 32): each group's fire mode and the whole Mech's
+    /// toggle, which his prediction steps from his own `\` at once and
+    /// reconciles with, and his HUD's group squares follow.
+    pub groups: OwnGroups,
+}
+
+/// **A pilot's weapon groups, as his own status tells him** (protocol 30,
+/// item 32): the simulation's `Pilot::group_fire_by_group` and
+/// `Pilot::chain_fire`.
+///
+/// **Where item 29 goes** (a weapon in several groups, set from a cell
+/// cursor; not built here): each weapon's groups as a set of five bits, a
+/// byte a weapon in slot order after a count, and the cursor's cell
+/// (weapon, group) as an optional pair, both written after
+/// [`Self::chain_fire`] in [`Self::write`] and compared by the prediction
+/// as these are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnGroups {
+    /// Each group's mode under a mode a group (`RULE` 135 on), a bit a
+    /// group (bit 0 group 1): set, group fire; clear, chain fire.
+    pub group_fire: u8,
+    /// The whole Mech's chain fire and group fire toggle, what every other
+    /// rule reads (Classic's net game among them).
+    pub chain_fire: bool,
+}
+
+impl Default for OwnGroups {
+    /// The start's: every group in chain fire, and the whole Mech's toggle
+    /// in chain fire (the shipped state).
+    fn default() -> Self {
+        Self {
+            group_fire: 0,
+            chain_fire: true,
+        }
+    }
+}
+
+impl OwnGroups {
+    fn write(self, w: &mut BitWriter) {
+        w.write_bits(u64::from(self.group_fire), 5);
+        w.write_bool(self.chain_fire);
+    }
+
+    fn read(r: &mut BitReader) -> Result<Self, BitError> {
+        Ok(Self {
+            group_fire: r.read_bits(5)? as u8,
+            chain_fire: r.read_bool()?,
+        })
+    }
 }
 
 /// The most AI actors [`OwnStatus::locked_on_by`] carries.
@@ -2123,6 +2210,7 @@ impl Snapshot {
             for id in &o.locked_on_by {
                 w.write_var(u64::from(*id));
             }
+            o.groups.write(w);
         }
         w.write_bool(self.target.is_some());
         if let Some(t) = &self.target {
@@ -2193,6 +2281,7 @@ impl Snapshot {
                         .map(|_| read_u32_var(&mut r))
                         .collect::<Result<_, _>>()?
                 },
+                groups: OwnGroups::read(&mut r)?,
             })
         } else {
             None
@@ -2593,6 +2682,7 @@ mod tests {
             fire_group: on(11).then_some((b >> 16) as u8),
             assign_weapon_group: on(12).then_some((b >> 24) as u8),
             feet_to_torso: on(13),
+            fire_groups: if on(14) { (b >> 32) as u8 } else { 0 },
         }
     }
 
@@ -2675,6 +2765,13 @@ mod tests {
                         inputs.push(i);
                     }
                 }
+                // A frame's alignment bit (protocol 29) and its held group
+                // keys (protocol 30): a flag, and a byte when one is held.
+                let late_bits: usize = inputs
+                    .iter()
+                    .step_by(ticks_per_frame)
+                    .map(|i| 2 + if i.fire_groups != 0 { 8 } else { 0 })
+                    .sum();
                 let p = InputPacket {
                     snapshot_ack: Some(4000),
                     newest_tick: 100_000,
@@ -2688,11 +2785,12 @@ mod tests {
                 );
                 // The header's 8, the view lag's byte (protocol 16: its
                 // presence bit and a one-byte var for a lag under 128
-                // ticks), 4 a frame's input, and a bit a frame for the
-                // alignment's press (protocol 29: the twelfth button).
+                // ticks), 4 a frame's input, and a frame's later fields
+                // (the alignment's press, protocol 29: the twelfth button;
+                // the held group keys, protocol 30).
                 if !analogue {
                     assert!(
-                        bytes <= 8 + 1 + 4 * unacked_frames + unacked_frames.div_ceil(8),
+                        bytes <= 8 + 1 + 4 * unacked_frames + late_bits.div_ceil(8),
                         "{bytes}"
                     );
                 }
@@ -2876,6 +2974,10 @@ mod tests {
                     ..OwnDamage::default()
                 },
                 locked_on_by: vec![523, 70_000],
+                groups: OwnGroups {
+                    group_fire: 0b1_0010,
+                    chain_fire: false,
+                },
             }),
             target: Some(TargetStatus {
                 target: 9,
@@ -3158,5 +3260,42 @@ mod tests {
         for r in RefuseReason::ALL {
             assert!(!r.explain().is_empty());
         }
+    }
+
+    /// **Protocol 30 and 29 refuse each other** (item 32: the pilot's own
+    /// weapon groups in his status, every held group key in his input): a
+    /// server of either side refuses a hello of the other by the protocol,
+    /// saying both numbers, whatever else matches.
+    #[test]
+    fn protocol_30_and_29_refuse_each_other() {
+        assert_eq!(PROTOCOL_VERSION, 30, "item 32's one protocol change");
+        let terms = HandshakeTerms {
+            build: "b1".into(),
+            prj_hash: hash(1),
+            mwm_hash: hash(2),
+            packages: Vec::new(),
+        };
+        let hello = |protocol| ClientHello {
+            protocol,
+            build: "b1".into(),
+            addons: [7; 32],
+            prj_hash: hash(1),
+            display_name: "Pilot".into(),
+            mech: String::new(),
+            public_key: [0; 32],
+            proof: [0; 64],
+            password: [0; 32],
+        };
+        assert!(terms.check_hello(&hello(30)).is_ok());
+        let refused = terms.check_hello(&hello(29)).unwrap_err();
+        assert_eq!(refused.reason, RefuseReason::Protocol);
+        assert_eq!(refused.detail, "server 30, client 29");
+        // The hello crosses the wire with its number: a 29 client's
+        // reaches a 30 server as 29.
+        let m = ClientReliable::Hello(Box::new(hello(29)));
+        let ClientReliable::Hello(back) = ClientReliable::decode(&m.encode()).unwrap() else {
+            panic!("a hello");
+        };
+        assert_eq!(back.protocol, 29);
     }
 }

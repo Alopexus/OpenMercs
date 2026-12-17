@@ -1596,8 +1596,10 @@ An Enhanced career saved at 129 to 134, which stored 0 as its column, takes 4
 and reads as Enhanced; a recording that predates it replays as flown (one
 toggle for the whole Mech). `MERCS_GROUP_KEYS=walk` (or `mech`) gives 0, the
 whole Mech's toggle (a Custom flight); `groups`, `group`, `each` and `mw5`
-give 4. Classic's column is unchanged. **A net game under Enhanced flies 0**:
-no message carries a group's mode to a client. See
+give 4. Classic's column is unchanged. **A net game under Enhanced flew 0**
+until protocol 30, when no message carried a group's mode to a client; from
+protocol 30 (tester feedback item 32) it flies the ruleset's own value, each
+pilot told his groups' modes in his own status. See
 [0267](0267-enhanced-s-weapon-groups-each-have-a-fire-mode.md).
 
 Version 136 (the owner on checklist 8, item 32: "perhaps they should
@@ -1626,8 +1628,10 @@ at 135 or 136, which stored 4 as its column, takes 5 and reads as Enhanced; a
 recording that predates it replays as flown (one group key's press at a
 time). `MERCS_GROUP_KEYS=groups` gives 4 (135 as flown, a Custom flight);
 `together`, `both`, `held` and `all` give 5. Classic's column is unchanged.
-**A net game under Enhanced flies 0**, as at 135: the wire carries one group
-a tick. See [0272](0272-enhanced-s-held-group-keys-each-fire-their-own-group.md).
+**A net game under Enhanced flew 0**, as at 135, until protocol 30, when the
+wire carried one group a tick; from protocol 30 (item 32) the input carries
+every held key and a net game flies 5. See
+[0272](0272-enhanced-s-held-group-keys-each-fire-their-own-group.md).
 
 Version 138 (the owner on checklist 10, line 7.2: "could we perhaps have three
 tracers leave the MG barrel for each unit of ammo spent to align with the

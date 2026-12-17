@@ -24,8 +24,9 @@ pub enum GroupKeys {
     /// press (`MERCS_GROUP_FIRE`'s volley under group fire), one chain fire
     /// and group fire toggle for the whole Mech. Enhanced's column to 134,
     /// every recording made before `RULE` version 129 and every Enhanced one
-    /// made before 135, `MERCS_GROUP_KEYS=walk`, a net game under Enhanced
-    /// or Classic, and the runtime's default (harnesses, the soak).
+    /// made before 135, `MERCS_GROUP_KEYS=walk`, a net game under Classic
+    /// (and under Enhanced before protocol 30), and the runtime's default
+    /// (harnesses, the soak).
     #[default]
     Walk,
     /// The original's: a group key selects into its group and opens every
@@ -67,8 +68,10 @@ pub enum GroupKeys {
     /// start) and the toggle flips the group of the selected weapon. A group
     /// key follows its own group's mode, the trigger the selected weapon's
     /// group's. `MERCS_GROUP_KEYS=walk` (or `mech`) is the one toggle for
-    /// the whole Mech, as Enhanced flew it to 134; a net game flies that too
-    /// (no message carries a group's mode to a client).
+    /// the whole Mech, as Enhanced flew it to 134. A net game and a co-op
+    /// mission fly a mode a group too from protocol 30 (tester feedback
+    /// item 32: each pilot's own status tells him his groups' modes, which
+    /// his prediction reconciles with); before, they took the walk.
     Groups,
     /// **`RULE` 137, 135's modes with every held group key firing its own
     /// group** (Enhanced's column from 137, ADR 0272; the owner on

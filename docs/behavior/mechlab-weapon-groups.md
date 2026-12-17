@@ -48,9 +48,29 @@ its own mode (`RULE` 135 on: Enhanced's column).
 - **Classic and any rules with one toggle for the whole Mech:** the modes are kept with the Mech
   and unread; the Mech starts in chain fire, as the original does. The lab says so. Whether
   Classic's single toggle should take a mode from the lab is the owner's to decide.
-- **A net game and a co-op mission** fly one toggle for the whole Mech (no message carries a
-  group's mode), so modes are unread there. A co-op player's lab sets groups, which are sent to
-  the commander as lab edits (wire kinds 7 and 8) and flown, and offers no mode.
+- **A net game and a co-op mission** (tester feedback item 32, protocol 30) fly what single
+  player flies. Under Enhanced each pilot has his own five modes on the server, his `\` flips his
+  selected weapon's group, and every held group key fires its own group in its own mode (`RULE`
+  135 and 137). His input carries every held group key (`InputState::fire_groups`); his own
+  status tells him his groups' modes and the whole Mech's toggle (`OwnStatus::groups`). His
+  client's prediction steps `\` at once from the same input under the same rule, and a told mode
+  that differs at a compared tick is a correction from the server's (`Predictor::tell_groups`),
+  so his Enhanced HUD's group squares, which read the prediction, show the press at once and the
+  server's state after. Classic's net game keeps its one toggle for the whole Mech (the walk).
+  A weapon's selection is an order (the reliable stream) and `\` rides the input, so on a lossy
+  link a `\` pressed within about a round trip of a selection can reach the server first and act
+  on the selection the server still holds; the prediction is then corrected to the server's.
+  Measured once in four runs at 75 ms and 2 % loss with a one-tick gap; never with 330 ms.
+  - **Versus:** a pilot's Mech is a stock configuration the hello names, with no mode set, so
+    every group starts in chain fire.
+  - **Co-op:** every pilot is seated with the modes saved on his Mech, the commander from the
+    launch's player (`apply_launch`) and each person from his lance place (`coop::seat_people`,
+    and `seat_own_roster` for a career Mech on the four scenes that author their own player; a
+    craft of the scene's starts in chain fire). The lobby's Mech record (`encode_coop_mech`)
+    carries the modes at its version 2, written only when one is set, so a co-op player's lab
+    shows them and offers them; a change is sent to the commander with the refit (wire kind 8),
+    whose shell judges it as every lab edit and keeps it with the Mech (`lab::commit`), and the
+    co-op launch carries it.
 - A scene that authors its own player roster (the four without `userstar`) flies the scene's Mech,
   so nothing of the career's Mech applies, as before.
 
@@ -73,7 +93,15 @@ Instant Action's own designs keep their modes where they were (the launch's
   codec's two versions.
 - `mercs-coop`: the two edits across the wire.
 - `mercs-shell`: the lab's view and actions, DISCARD and ACCEPT, the save round trip and migration,
-  the launch built from the career, Classic's note, a co-op lab.
+  the launch built from the career, Classic's note, a co-op lab, and a co-op player's mode set in
+  his lab, kept by the commander and launched (item 32).
+- `mercs-campaign` (item 32): the lobby's Mech record with and without modes.
+- `mercs-session/tests/coop.rs` (archive, item 32): every co-op pilot seated with his Mech's modes
+  on bet1scn1 and mcc4scn1, a guest's `\` flipping his own group alone.
+- `mercs-server/tests/group_modes.rs` (archive, item 32): two pilots on bet1scn1 with different
+  modes, in one process with a prediction each (every compared state agrees, the prediction fires
+  the server's shots), Classic's one toggle, and two predicting bots through the loopback, clear
+  and at 75 ms with 2 % loss.
 - `mercs-session/tests/lab_weapon_groups.rs` (archive): an Atlas set in the lab, launched through
   the codec and flown on bet1scn1. Under Enhanced one tap of group key 1 opens every weapon of the
   group in group fire and group key 2 opens one; the same Mech with no mode set opens one (the

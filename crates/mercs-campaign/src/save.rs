@@ -2870,10 +2870,17 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
 /// **A co-op player's Mech and the company's inventory** (ADR 0222 §5), as
 /// the lobby sends them for the player's Mechlab: the save's own records,
 /// version-framed. Not save chunks.
+///
+/// **The Mech's record at version 2 carries its fire modes** (tester
+/// feedback item 32), a byte after the lab's mark, a bit a group, so a co-op
+/// player's lab shows and sets them; a Mech with none set is written at
+/// version 1, byte for byte what it was. The inventory's record stays at
+/// version 1.
 #[must_use]
 pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
+    let modes = fire_mode_bits(mech.group_fire);
     let mut m = Body::default();
-    m.u16(COOP_RECORD_VERSION);
+    m.u16(if modes == 0 { 1 } else { COOP_MECH_VERSION });
     // The `MECH` chunk's body at its version 4, the half aside.
     write_mech(&mut m, mech);
     m.bool(mech.repair_config.is_some());
@@ -2885,6 +2892,9 @@ pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
         write_mech(&mut m, &target);
     }
     m.bool(mech.lab_committed);
+    if modes != 0 {
+        m.u8(modes);
+    }
     let mut i = Body::default();
     i.u16(COOP_RECORD_VERSION);
     i.u32(u32::try_from(inventory.len()).unwrap_or(u32::MAX));
@@ -2902,7 +2912,7 @@ pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item
         bytes: mech,
         at: 0,
     };
-    cursor.version(COOP_RECORD_VERSION)?;
+    let version = cursor.version(COOP_MECH_VERSION)?;
     let mut read = read_mech(&mut cursor)?;
     if cursor.bool("repair target present")? {
         let mut levels = [[0; 3]; 8];
@@ -2921,6 +2931,10 @@ pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item
         read.repair_config = Some(reference.config);
     }
     read.lab_committed = cursor.bool("lab committed")?;
+    if version >= 2 {
+        read.group_fire =
+            fire_modes_of(cursor.u8("fire modes")?).ok_or_else(|| cursor.invalid("fire modes"))?;
+    }
     if cursor.at != mech.len() {
         return Err(cursor.invalid("co-op Mech length"));
     }
@@ -2942,6 +2956,9 @@ pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item
 }
 
 const COOP_RECORD_VERSION: u16 = 1;
+
+/// The co-op Mech record's version: 2 carries the fire modes (item 32).
+const COOP_MECH_VERSION: u16 = 2;
 
 fn write_slot(body: &mut Body, slot: &crate::career::LanceSlot) {
     write_mech(body, &slot.mech);
@@ -12100,6 +12117,40 @@ mod tests {
         worn.lab_committed = !worn.lab_committed;
         let (m, i) = encode_coop_mech(&worn, inventory);
         assert_eq!(decode_coop_mech(&m, &i).unwrap().0, worn);
+    }
+
+    /// **The lobby's Mech record carries its fire modes** (item 32, the
+    /// record's version 2), so a co-op player's Mechlab shows and sets
+    /// them: a Mech with a group in group fire crosses whole; one with none
+    /// is written at version 1, byte for byte what it was, and a version 1
+    /// record reads with every group in chain fire. A mode byte past the
+    /// five groups is refused.
+    #[test]
+    fn a_coop_mech_carries_its_fire_modes() {
+        let file = fixture();
+        let inventory = &file.career.inventory;
+        let plain = file.career.hangar[0].clone();
+        assert_eq!(plain.group_fire, [false; 5]);
+        let (m, i) = encode_coop_mech(&plain, inventory);
+        assert_eq!(u16::from_le_bytes([m[0], m[1]]), 1, "no mode: version 1");
+        assert_eq!(decode_coop_mech(&m, &i).unwrap().0.group_fire, [false; 5]);
+        let mut moded = plain.clone();
+        moded.group_fire = [true, false, true, false, false];
+        let (mm, mi) = encode_coop_mech(&moded, inventory);
+        assert_eq!(u16::from_le_bytes([mm[0], mm[1]]), 2, "a mode: version 2");
+        assert_eq!(mi, i, "the inventory's record is as it was");
+        assert_eq!(
+            &mm[2..m.len()],
+            &m[2..],
+            "the rest as version 1, then the modes"
+        );
+        assert_eq!(mm.len(), m.len() + 1);
+        let (back, _) = decode_coop_mech(&mm, &mi).unwrap();
+        assert_eq!(back, moded);
+        let mut wrong = mm.clone();
+        *wrong.last_mut().unwrap() = 0b10_0000;
+        assert!(decode_coop_mech(&wrong, &mi).is_err(), "a sixth group");
+        assert!(decode_coop_mech(&mm[..mm.len() - 1], &mi).is_err(), "cut");
     }
 
     #[test]

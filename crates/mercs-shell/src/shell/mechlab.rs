@@ -88,8 +88,10 @@ pub enum LabFireModes {
     /// column, and the walk): the modes are kept with the Mech and unread
     /// in flight until the rules give a mode a group.
     OneToggle,
-    /// A co-op player's lab: a co-op mission flies one toggle for the
-    /// whole Mech and the lobby carries no mode, so none is offered.
+    /// A co-op player's lab (tester feedback item 32): the lobby's record
+    /// carries the modes saved on his Mech and the lab offers them; they go
+    /// to the commander with the refit and fly under the commander's rules,
+    /// a mode a group under Enhanced's.
     CoOp,
 }
 
@@ -102,7 +104,9 @@ impl LabFireModes {
             Self::OneToggle => Some(
                 "This career's rules use one fire-mode toggle for the whole Mech, set in flight. These modes are kept and apply under Enhanced weapon groups.",
             ),
-            Self::CoOp => Some("In a co-op mission each pilot sets the fire mode in flight."),
+            Self::CoOp => Some(
+                "These modes go to the commander with your refit. A co-op mission flies them under Enhanced weapon groups.",
+            ),
         }
     }
 }
@@ -735,12 +739,9 @@ impl Shell {
     }
 
     /// **A weapon group's fire mode** (item 23): group fire or chain fire,
-    /// as the Mech will launch. Not offered in a co-op player's lab, whose
-    /// mission flies one toggle and whose lobby carries no mode.
+    /// as the Mech will launch. A co-op player's lab offers it too (item
+    /// 32): the edit goes to the commander with the refit (wire kind 8).
     pub fn lab_group_fire(&mut self, group: usize, group_fire: bool) -> Effect {
-        if self.coop_lab.is_some() {
-            return self.refuse(LabFireModes::CoOp.note().unwrap_or_default());
-        }
         self.mutate_lab(LabEdit::GroupFire { group, group_fire })
     }
 
@@ -1162,8 +1163,9 @@ mod tests {
 
     /// **Where the modes are not flown the lab says so** (item 23): under
     /// rules with one toggle for the whole Mech (Classic's) they are kept
-    /// and editable, with a note; a co-op player's lab sets groups, which
-    /// its mission flies, and offers no mode.
+    /// and editable, with a note; a co-op player's lab sets groups and
+    /// modes (item 32), each an edit the lobby sends the commander, and
+    /// says where the modes fly.
     #[test]
     fn the_lab_says_where_fire_modes_are_not_flown() {
         let mut shell = armed_lab();
@@ -1185,22 +1187,34 @@ mod tests {
         coop.coop_lab = Some(super::super::coop::CoopLab::default());
         let view = coop.mechlab_view(&NoSource);
         assert_eq!(view.fire_modes, LabFireModes::CoOp);
-        coop.lab_group_fire(0, true);
-        assert_eq!(
-            coop.take_notice().as_deref(),
-            Some("In a co-op mission each pilot sets the fire mode in flight.")
+        assert!(
+            view.fire_modes
+                .note()
+                .unwrap()
+                .contains("go to the commander")
         );
-        assert_eq!(coop.mechlab_view(&NoSource).group_fire, [false; 5]);
+        coop.lab_group_fire(0, true);
+        assert_eq!(coop.take_notice(), None, "offered");
+        assert_eq!(
+            coop.mechlab_view(&NoSource).group_fire,
+            [true, false, false, false, false]
+        );
         coop.lab_weapon_group(1, 3);
         assert_eq!(coop.take_notice(), None);
         assert_eq!(groups(&coop.mechlab_view(&NoSource)), [0, 3, 0]);
         assert_eq!(
             coop.lab_edits,
-            [LabEdit::WeaponGroup {
-                weapon: 1,
-                group: 3
-            }],
-            "the edit the lobby sends the commander"
+            [
+                LabEdit::GroupFire {
+                    group: 0,
+                    group_fire: true
+                },
+                LabEdit::WeaponGroup {
+                    weapon: 1,
+                    group: 3
+                }
+            ],
+            "the edits the lobby sends the commander"
         );
     }
 

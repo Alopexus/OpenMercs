@@ -97,14 +97,17 @@ impl MatchSettings {
     /// stepped to), under group fire it fires the whole group
     /// (`MERCS_GROUP_FIRE`'s volley). Its recording stores the walk.
     ///
-    /// **And the walk in place of `RULE` 135's mode a group** (ADR 0267,
-    /// Enhanced's column from 135): a group's mode is the server's, and no
-    /// message carries it to a client, whose HUD draws each group's mode
-    /// from its own copy (a snapshot field, a protocol move). So an Enhanced
-    /// match keeps the one chain fire and group fire toggle for the whole
-    /// Mech, as flown to 134. Its recording stores the walk. **`RULE` 137's
-    /// keys together** (ADR 0272) take the walk too: the wire carries one
-    /// group a tick (`InputState::fire_group`), not every held key.
+    /// **`RULE` 135's mode a group and 137's keys together fly as the
+    /// ruleset says** (ADR 0267 and 0272, Enhanced's column; tester
+    /// feedback item 32, protocol 30): each pilot's own status tells him
+    /// his groups' modes (`OwnStatus::groups`), which his prediction steps
+    /// from his own `\` at once and reconciles with, and his input carries
+    /// every held group key (`InputState::fire_groups`). So a versus game
+    /// and a co-op mission under Enhanced fly a mode a group, as single
+    /// player does: in a versus game every group starts in chain fire (the
+    /// launch's stock Mech has none set), in co-op each pilot starts with
+    /// the modes saved on his Mech. Before protocol 30 both took the walk,
+    /// one toggle for the whole Mech.
     #[must_use]
     pub fn ruleset(&self) -> Ruleset {
         let mut ruleset = self.launch.ruleset;
@@ -113,13 +116,13 @@ impl MatchSettings {
             mercs_campaign::ruleset::GroupKeys::Cursor => {
                 ruleset.rules.group_keys = mercs_campaign::ruleset::GroupKeys::Sweep;
             }
-            mercs_campaign::ruleset::GroupKeys::Toggle
-            | mercs_campaign::ruleset::GroupKeys::Groups
-            | mercs_campaign::ruleset::GroupKeys::Together => {
+            mercs_campaign::ruleset::GroupKeys::Toggle => {
                 ruleset.rules.group_keys = mercs_campaign::ruleset::GroupKeys::Walk;
             }
             mercs_campaign::ruleset::GroupKeys::Walk
-            | mercs_campaign::ruleset::GroupKeys::Sweep => {}
+            | mercs_campaign::ruleset::GroupKeys::Sweep
+            | mercs_campaign::ruleset::GroupKeys::Groups
+            | mercs_campaign::ruleset::GroupKeys::Together => {}
         }
         ruleset
     }
@@ -762,6 +765,85 @@ mod tests {
                 "viewer {viewer:?}: a net game's simulation is the same wherever its viewer stands"
             );
         }
+    }
+
+    /// A match on bet1scn1 under `ruleset`, its Mech an empty configuration
+    /// (the ruleset is all [`MatchSettings::ruleset`] reads).
+    fn bare(ruleset: Ruleset) -> MatchSettings {
+        let config = mercs_formats::mek::MekConfig {
+            tonnage: 75,
+            movement: 5,
+            jump: 0,
+            base_cooling: 10,
+            weapon_count: 0,
+            ammunition_count: 0,
+            pieces: Vec::new(),
+            weapons: Vec::new(),
+            ammunition: Vec::new(),
+            display_name: "Timber Wolf".to_owned(),
+            trailer_unknown: [0; 5],
+            trailing_bytes: 0,
+        };
+        let mech = mercs_campaign::career::Mech {
+            repair_levels: None,
+            repair_config: None,
+            group_fire: Default::default(),
+            identity: Some(1),
+            chassis_key: "tbr".to_owned(),
+            designation: "tbr00std".to_owned(),
+            era_year: 3050,
+            technology_base: 1,
+            assigned_crew: Some(0),
+            pending_change: false,
+            lab_committed: false,
+            config,
+        };
+        MatchSettings::new(Launch {
+            generated: None,
+            crest: None,
+            scene: "bet1scn1".to_owned(),
+            player: mercs_campaign::career::LanceSlot {
+                mech,
+                person: Some(0),
+                person_name: "Pilot".to_owned(),
+                attributes: [1, 500, 300, 400, 1, 0, 0, 0],
+                livery: None,
+            },
+            lance: Vec::new(),
+            star_index: 0,
+            ruleset,
+        })
+    }
+
+    /// **A net game flies the ruleset's own group keys under Enhanced**
+    /// (item 32, protocol 30): each group's mode (`RULE` 135) and every
+    /// held group key (137), as single player does, so `\` changes the
+    /// selected weapon's group in a versus game and in co-op. Classic's
+    /// one cursor and its toggle (133, 134) still fly the sweep and the walk,
+    /// whose one toggle is the whole Mech's.
+    #[test]
+    fn an_enhanced_net_game_flies_a_mode_a_group_and_classic_its_one_toggle() {
+        use mercs_campaign::ruleset::GroupKeys;
+        let enhanced = bare(Ruleset::ENHANCED);
+        assert_eq!(
+            enhanced.launch.ruleset.rules.group_keys,
+            GroupKeys::Together
+        );
+        assert_eq!(enhanced.ruleset().rules.group_keys, GroupKeys::Together);
+        assert!(enhanced.rules().group_keys.per_group());
+        assert!(enhanced.rules().group_keys.together());
+        let coop = bare(Ruleset::ENHANCED).with_coop_people(vec![0]);
+        assert!(coop.rules().group_keys.together(), "co-op too");
+        let mut groups = Ruleset::ENHANCED;
+        groups.rules.group_keys = GroupKeys::Groups;
+        assert_eq!(bare(groups).ruleset().rules.group_keys, GroupKeys::Groups);
+        let classic = bare(Ruleset::CLASSIC);
+        assert_eq!(classic.launch.ruleset.rules.group_keys, GroupKeys::Toggle);
+        assert_eq!(classic.ruleset().rules.group_keys, GroupKeys::Walk);
+        assert!(!classic.rules().group_keys.per_group());
+        let mut cursor = Ruleset::CLASSIC;
+        cursor.rules.group_keys = GroupKeys::Cursor;
+        assert_eq!(bare(cursor).ruleset().rules.group_keys, GroupKeys::Sweep);
     }
 
     /// The match's settings survive their codec.

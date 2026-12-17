@@ -6445,9 +6445,9 @@ mod tests {
     /// weapon's own group and reaches every stop; a tap on a mode answers
     /// the other mode for that group, a tap on a weapon's cell that group,
     /// and a tap on the group it is already in nothing. Under one toggle
-    /// for the whole Mech the head says where the modes apply; in a co-op
-    /// lab no mode is offered and the page says why; with the lab's edits
-    /// refused the cells answer nothing.
+    /// for the whole Mech the head says where the modes apply; a co-op lab
+    /// offers them too and says they go to the commander (item 32); with
+    /// the lab's edits refused the cells answer nothing.
     #[test]
     fn the_labs_groups_step_sets_groups_and_modes() {
         use mercs_shell::shell::{LabFireModes, LabWeaponLine};
@@ -6551,13 +6551,19 @@ mod tests {
             [Act::LabGroupFire(0, true)]
         );
 
-        // A co-op lab: no mode row, the first weapon's row first.
+        // A co-op lab offers the modes too (item 32): the mode row as in
+        // any lab, a tap answering the other mode, and the head says they
+        // go to the commander.
         let mut coop = view.clone();
         coop.fire_modes = LabFireModes::CoOp;
         let drawn = drawn_of(&mut on_groups(&coop, Some(None)));
-        assert!(!said(&drawn, "FIRE MODE"), "no mode is offered");
-        assert!(said(&drawn, "each pilot sets the fire mode in flight"));
+        assert!(said(&drawn, "FIRE MODE"), "the modes are offered");
+        assert!(said(&drawn, "modes go to the commander"));
         assert!(said(&drawn, "Medium Laser #1"));
+        assert_eq!(
+            tapped(&mut on_groups(&coop, Some(None)), 652.0, 188.0),
+            [Act::LabGroupFire(1, false)]
+        );
 
         // The lab's edits refused (no service here): the cells answer
         // nothing, and the head says why.

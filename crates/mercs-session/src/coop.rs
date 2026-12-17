@@ -389,6 +389,11 @@ fn seat_people(
         let mut pilot = Pilot::new(mech);
         pilot.group = actor.group;
         pilot.actor_index = Some(actor_index);
+        // **The fire modes saved on his Mech** (tester feedback item 32),
+        // as the commander's are (`apply_launch`): read under a mode a
+        // group (`RULE` 135 on), every group in chain fire where none is
+        // set.
+        pilot.group_fire_by_group = seat.mech.group_fire;
         if let Some(handle) = runtime.actor_handles.get(actor_index).copied().flatten()
             && let Some(object) = runtime.world.actors.get_mut(i32::from(handle.slot()))
         {
@@ -572,6 +577,11 @@ fn seat_own_roster(
         let mut pilot = Pilot::new(mech);
         pilot.group = group;
         pilot.actor_index = Some(actor_index);
+        // **The fire modes saved on his career Mech** (item 32); a craft of
+        // the scene's starts every group in chain fire.
+        if craft == SeatCraft::Career {
+            pilot.group_fire_by_group = seat.mech.group_fire;
+        }
         runtime.pilots.push(pilot);
         let index = runtime.pilots.len() - 1;
         println!(

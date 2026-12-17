@@ -1189,8 +1189,8 @@ const GROUP_CELLS: f32 = 5.0 * GROUP_CELL + 4.0 * kit::GAP;
 /// rows and segments): the first row each group's fire mode, CHAIN or
 /// GROUP, a tap changing it; then a row a fitted weapon, its group the lit
 /// one of five, a tap on another moving it there (`lab_weapon_group`,
-/// `lab_group_fire`). The rows scroll; the columns stay G1 to G5. In a
-/// co-op lab no mode is offered and the row says why. The pad starts on
+/// `lab_group_fire`). The rows scroll; the columns stay G1 to G5. A
+/// co-op lab offers the modes too (item 32). The pad starts on
 /// the first weapon's own group, or the first mode with no weapon fitted.
 fn lab_groups(
     ui: &mut Ui,
@@ -1198,7 +1198,6 @@ fn lab_groups(
     view: &MechLabView,
     act: &mut Option<Act>,
 ) -> Option<egui::Id> {
-    use mercs_shell::shell::LabFireModes;
     let list = frame.rect(
         kit::MARGIN,
         160.0,
@@ -1269,43 +1268,34 @@ fn lab_groups(
                 cell(ui, group, at);
             }
         };
-        if view.fire_modes == LabFireModes::CoOp {
-            para(
-                ui,
-                LabFireModes::CoOp.note().unwrap_or_default(),
-                kit::size::BODY,
-                Face::Body,
-                palette::TEXT_MUTED,
-            );
-            ui.add_space(8.0);
-        } else {
-            row(
-                ui,
-                "FIRE MODE",
-                "one weapon a press, or the group",
-                None,
-                &mut |ui, group, at| {
-                    let group_fire = view.group_fire[group];
-                    let id = egui::Id::new(("touch-lab-mode", group));
-                    if kit::segment(
-                        ui,
-                        id,
-                        at,
-                        if group_fire { "GROUP" } else { "CHAIN" },
-                        group_fire,
-                    )
-                    .clicked()
-                        && editable
-                    {
-                        *act = Some(Act::LabGroupFire(group, !group_fire));
-                    }
-                    seen_in_scroll(ui.ctx(), id, at);
-                    if view.weapons.is_empty() && start.is_none() {
-                        start = Some(id);
-                    }
-                },
-            );
-        }
+        // A co-op lab offers the modes too (item 32): they go to the
+        // commander with the refit and fly with the Mech.
+        row(
+            ui,
+            "FIRE MODE",
+            "one weapon a press, or the group",
+            None,
+            &mut |ui, group, at| {
+                let group_fire = view.group_fire[group];
+                let id = egui::Id::new(("touch-lab-mode", group));
+                if kit::segment(
+                    ui,
+                    id,
+                    at,
+                    if group_fire { "GROUP" } else { "CHAIN" },
+                    group_fire,
+                )
+                .clicked()
+                    && editable
+                {
+                    *act = Some(Act::LabGroupFire(group, !group_fire));
+                }
+                seen_in_scroll(ui.ctx(), id, at);
+                if view.weapons.is_empty() && start.is_none() {
+                    start = Some(id);
+                }
+            },
+        );
         if view.weapons.is_empty() {
             ui.add_space(8.0);
             para(
@@ -1455,7 +1445,7 @@ pub(super) fn mechlab(
                     mercs_shell::shell::LabFireModes::OneToggle => {
                         "modes apply under Enhanced weapon groups"
                     }
-                    mercs_shell::shell::LabFireModes::CoOp => "fire modes are set in flight",
+                    mercs_shell::shell::LabFireModes::CoOp => "modes go to the commander",
                 }
                 .to_owned(),
                 false,
