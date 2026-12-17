@@ -97,8 +97,12 @@ opens within 2 s before and after.
 **What it does not change**: under Enhanced, a piece on `mcc3scn1`'s butte
 that takes one of the two raiders standing under the butte's rim has every
 shot held by the line-of-fire rule (ADR 0035; the butte, collider 0) and
-never returns to the lance. That is not this rule's, and it is left for a
-decision.
+never returns to the lance. That is not this rule's.
+
+**Decided by the owner, 2026-12-17**, on the measurement: the rule stands as
+built, every AI pilot in `target` and both columns, and a piece holding its
+fire on a raider under the rim is accepted as it is: the line-of-fire rule
+is doing what it is for.
 
 ## Consequences
 
