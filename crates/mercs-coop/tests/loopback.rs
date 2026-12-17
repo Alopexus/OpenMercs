@@ -277,6 +277,8 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
         lobby.assign(&mut shell, &kurt, atlas),
         "the commander grants it"
     );
+    // The company as the grant published it: Kurt's lab opens from this.
+    let granted = shell.career.as_ref().unwrap().clone();
     // A Mech changed under a ready player makes them not ready (the owner's
     // flight, 2026-11-29).
     let kurts_row = lobby
@@ -292,7 +294,6 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
         rules::mech_of(shell.career.as_ref().unwrap(), &kurt),
         Some(atlas)
     );
-    let _ = thunderbolt;
 
     // The contract, and the launch.
     to_briefing(&mut shell, &source);
@@ -321,6 +322,49 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
     let _ = pump_until(&mut lobby, &mut shell, 10, |l, _| l.connected().is_empty());
     let natasha_report: PlayerReport = natasha_plays.join().expect("Natasha's thread");
     let kurt_report: PlayerReport = kurt_plays.join().expect("Kurt's thread");
+
+    // **A player granted another Mech is sent that Mech as it stands and the
+    // company's inventory** (the owner's question, 2026-12-17: does he "see
+    // the current loadout of the selected mech if they open it in the
+    // mechlab (along with the available parts in the host's company)"): the
+    // two records his client builds the lab from are the Atlas's own and the
+    // commander's stores at the grant, after the Thunderbolt's.
+    let heard: Vec<_> = kurt_report
+        .own_mechs
+        .iter()
+        .map(|(mech, inventory)| {
+            mercs_campaign::save::decode_coop_mech(mech, inventory).expect("a record he was sent")
+        })
+        .collect();
+    let atlas_then = granted
+        .hangar
+        .iter()
+        .find(|m| m.identity == Some(atlas))
+        .expect("the Atlas in the bay at the grant");
+    let sent = mercs_campaign::save::encode_coop_mech(atlas_then, &granted.inventory);
+    let at = kurt_report.own_mechs.iter().position(|pair| *pair == sent);
+    let at = at.unwrap_or_else(|| {
+        panic!(
+            "Kurt was sent the Atlas's record and the company's inventory as they stood at the grant; he heard {:?}",
+            heard.iter().map(|(m, i)| (m.identity, i.len())).collect::<Vec<_>>()
+        )
+    });
+    assert_eq!(heard[at].0.identity, Some(atlas));
+    assert_eq!(
+        heard[at].0.config, atlas_then.config,
+        "its loadout as it stood"
+    );
+    assert_eq!(
+        heard[at].1.len(),
+        granted.inventory.len(),
+        "every part in the stores"
+    );
+    assert!(
+        heard[..at]
+            .iter()
+            .any(|(m, _)| m.identity == Some(thunderbolt)),
+        "the Thunderbolt's record before it"
+    );
 
     // The engine rule: Natasha's Mech home with its head at zero, Kurt's lost.
     let career = shell.career.as_ref().unwrap();

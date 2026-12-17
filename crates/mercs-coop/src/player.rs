@@ -54,6 +54,10 @@ pub struct PlayerReport {
     pub waited: bool,
     pub states: usize,
     pub last_state: Option<CoopState>,
+    /// Each Mech record and inventory record the lobby sent as the player's
+    /// own, in order, a change at a time: what the player's Mechlab would
+    /// have opened from.
+    pub own_mechs: Vec<(Vec<u8>, Vec<u8>)>,
     pub refits: Vec<Result<i32, String>>,
     pub flights: Vec<BotReport>,
     pub debriefs: Vec<(bool, Vec<DebriefLine>)>,
@@ -110,6 +114,16 @@ pub fn run(config: &PlayerConfig) -> io::Result<PlayerReport> {
                 }
                 let state = remote.state().cloned();
                 if let Some(state) = state {
+                    if !state.own_mech.is_empty()
+                        && report
+                            .own_mechs
+                            .last()
+                            .is_none_or(|(m, i)| *m != state.own_mech || *i != state.inventory)
+                    {
+                        report
+                            .own_mechs
+                            .push((state.own_mech.clone(), state.inventory.clone()));
+                    }
                     if !refit_sent && !state.own_mech.is_empty() && state.refits_open {
                         remote.send_refit(config.refit.clone());
                         refit_sent = true;
