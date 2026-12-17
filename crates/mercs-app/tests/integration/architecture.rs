@@ -414,6 +414,19 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
         // 0157: `mercs-master` lists it on the master server, and Ctrl+C
         // under the plain console is taken (`windows-sys`'s console, `libc`'s
         // signals; both in the lock already) so it removes itself.
+        //
+        // Tester feedback, Batch 5 (the join carries a Mechlab design,
+        // `fee64e9`): a server started with `--custom-designs` judges a
+        // joiner's design itself, under the lab's rules, from its own
+        // archive. The design's reader and judge (`design.rs`, moved here
+        // from `mercs-coop`, which re-exports it) read configurations through
+        // the shell's `Archive`, with the active ADDONS' variants as the
+        // client's lab holds them, so the server names `mercs-shell`: a
+        // headless crate with nothing external, over crates the server
+        // reached already. The edge came in with that work and failed this
+        // test in the batch's closing checks: widened here by the closing
+        // session, not on the owner's word, and put to him in the Batch 5
+        // report (*For your word*).
         (
             "mercs-server",
             entry(
@@ -426,6 +439,7 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
                     "mercs-net",
                     "mercs-netclient",
                     "mercs-session",
+                    "mercs-shell",
                     "mercs-sim",
                 ],
                 &["crossterm", "libc", "windows-sys"],

@@ -1581,6 +1581,7 @@ dependencies = [
  "mercs-net",
  "mercs-netclient",
  "mercs-session",
+ "mercs-shell",
  "mercs-sim",
  "windows-sys 0.61.2",
 ]
