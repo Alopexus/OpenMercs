@@ -226,6 +226,110 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// **Item 24, on the drawn store**: a row other than the first, picked
+    /// and bought up to five times with the pointer on BUY ONE, is that many
+    /// of that row. Before the fix the second press on bought the list's
+    /// first row.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn buy_one_pressed_again_buys_the_picked_row_again() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let root = std::env::temp_dir().join(format!("mercs-item24-ui-{}", std::process::id()));
+        let mut shell = Shell::new(SaveStore::new(root));
+        super::super::super::prepare_store_review(&mut shell, &archive);
+        shell.select_tab(mercs_shell::Tab::Store);
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let frame = |shell: &mut Shell, events: Vec<egui::Event>| {
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |context| {
+                    super::super::draw(context, shell, &archive, &mut None, &mut None);
+                },
+            );
+        };
+        for _ in 0..4 {
+            frame(&mut shell, vec![]);
+        }
+        let before = shell.store_view();
+        // The row with the most on offer that is not the list's first, and
+        // presses that leave one of it: the last one moves the selection on,
+        // which the shell's own tests hold.
+        let (at, row) = before
+            .offered
+            .iter()
+            .enumerate()
+            .skip(1)
+            .max_by_key(|(_, row)| row.quantity)
+            .expect("a second row");
+        let presses = (row.quantity - 1).min(5);
+        assert!(
+            presses >= 3,
+            "{} has only {} on offer",
+            row.label,
+            row.quantity
+        );
+        let first = before.offered[0].clone();
+        let owned = |shell: &Shell, item: &mercs_campaign::career::Item| {
+            let mut bought = item.clone();
+            bought.damaged = false;
+            shell
+                .career
+                .as_ref()
+                .unwrap()
+                .inventory
+                .iter()
+                .filter(|i| **i == bought)
+                .count()
+        };
+        let had = owned(&shell, &row.key.item);
+        shell.select_stock(true, row.key.clone());
+        let buy = egui::pos2(100.0, 875.0);
+        for press in 1..=presses {
+            frame(&mut shell, vec![egui::Event::PointerMoved(buy)]);
+            for pressed in [true, false] {
+                frame(
+                    &mut shell,
+                    vec![egui::Event::PointerButton {
+                        pos: buy,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            frame(&mut shell, vec![]);
+            let view = shell.store_view();
+            assert_eq!(
+                owned(&shell, &row.key.item),
+                had + press,
+                "press {press} bought row {at}, {}",
+                row.label
+            );
+            assert_eq!(
+                view.offered_selection.as_ref().map(|k| &k.item),
+                Some(&row.key.item),
+                "the row is still selected after press {press}"
+            );
+            assert_eq!(
+                view.offered[0].quantity, first.quantity,
+                "the first row, {}, is untouched",
+                first.label
+            );
+        }
+        assert_eq!(
+            shell.career.as_ref().unwrap().balance,
+            before.balance - presses as i32 * row.value
+        );
+    }
     #[test]
     #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
     fn native_store_buttons_and_filters_reach_transactions_without_row_interception() {

@@ -79,6 +79,9 @@ impl StockDisplay {
 
 /// A real collection index plus the record seen when it was selected. A stale
 /// UI event cannot operate on an unrelated record shifted into that position.
+/// A *selection* is kept by the record alone ([`selected`]): a row is every
+/// equal record, and its index moves whenever a record before it is bought,
+/// sold or repaired.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockKey {
     pub index: usize,
@@ -221,10 +224,13 @@ fn rows(items: &[Item], state: &StockState) -> Vec<StockLine> {
     }
     rows
 }
+/// The row a selection stands on: the row of its item wherever that now
+/// sits (a list holds one row an item), else the first row shown. The key
+/// answered is the row's own, so its index is the list's as it stands.
 fn selected(rows: &[StockLine], selection: &Option<StockKey>) -> Option<StockKey> {
     selection
         .as_ref()
-        .and_then(|s| rows.iter().find(|r| r.key == *s))
+        .and_then(|s| rows.iter().find(|r| r.key.item == s.item))
         .or_else(|| rows.first())
         .map(|r| r.key.clone())
 }
@@ -372,16 +378,53 @@ impl Shell {
         if list.get(key.index) != Some(&key.item) {
             return self.refuse("Stock changed. Select the item again.");
         }
+        // Where the row stood in the list as the player sees it, to choose
+        // its neighbour when this takes the last one.
+        let stood = rows(list, &self.stock)
+            .iter()
+            .position(|r| r.key.item == key.item);
         match transact(career, &mut contract.offered, action, key.index) {
             Ok(receipt) => {
-                self.stock.offered = None;
-                self.stock.owned = None;
+                // **The selection follows the item** (item 24). Clearing it
+                // here sent every later press to the list's first row. The
+                // row acted on stays selected while a record of it is left;
+                // a repaired record is followed to the row it joins; and
+                // with the last one gone, the row that took its place is
+                // selected (the next one, or the last).
+                let buying = action == StockAction::Buy;
+                let list = if buying {
+                    &contract.offered.items
+                } else {
+                    &career.inventory
+                };
+                let now = rows(list, &self.stock);
+                let listed = |item: &Item| now.iter().find(|r| r.key.item == *item);
+                let repaired = Item {
+                    damaged: false,
+                    ..key.item.clone()
+                };
+                let kept = listed(&key.item)
+                    .or_else(|| (action == StockAction::Repair).then(|| listed(&repaired))?);
+                let last_one = kept.is_none();
+                let next = kept
+                    .or_else(|| stood.and_then(|at| now.get(at).or(now.last())))
+                    .map(|r| r.key.clone());
+                if buying {
+                    self.stock.offered = next;
+                } else {
+                    self.stock.owned = next;
+                }
                 // A clean lab snapshot may predate this purchase. Recreate it on
                 // entry; no draft is accepted by a Store action.
                 self.lab_working = None;
                 self.notice = Some(format!(
-                    "Transaction complete: {:+} C-bills.",
-                    receipt.balance_delta
+                    "Transaction complete: {:+} C-bills.{}",
+                    receipt.balance_delta,
+                    match (last_one, action) {
+                        (true, StockAction::Buy) => " That was the last one on offer.",
+                        (true, StockAction::Sell) => " That was the last one in storage.",
+                        _ => "",
+                    }
                 ));
                 if action == StockAction::Sell {
                     self.check_replacement_mech();
@@ -462,6 +505,178 @@ mod tests {
         assert_eq!(
             s.store_view().offered_selection.unwrap().item.catalog_index,
             56
+        );
+    }
+    /// A market of three rows (two lasers, one Endo steel, six of a third
+    /// weapon), as the store lists it.
+    fn market() -> Shell {
+        let mut s = fixture();
+        let weapon = |catalog_index, value| Item {
+            class: ItemClass::Weapon,
+            catalog_index,
+            value,
+            installed: None,
+            damaged: false,
+        };
+        let items = &mut s.contract.as_mut().unwrap().offered.items;
+        items.insert(1, weapon(56, 40_000));
+        items.extend(std::iter::repeat_n(weapon(58, 9_000), 6));
+        s
+    }
+    /// BUY ONE as the store's screens press it: the quote of the view drawn.
+    fn press(s: &mut Shell, action: StockAction) -> StockQuote {
+        let view = s.store_view();
+        let quote = view
+            .quotes
+            .iter()
+            .find(|q| q.action == action)
+            .expect("a quote for the selection")
+            .clone();
+        s.transact_stock(action, &quote.key);
+        quote
+    }
+    fn count(lines: &[StockLine], catalog_index: i32) -> usize {
+        lines
+            .iter()
+            .filter(|l| l.key.item.catalog_index == catalog_index)
+            .map(|l| l.quantity)
+            .sum()
+    }
+    /// **Item 24**: the third row bought five times is five of that row:
+    /// its count falls by one a press, the first row is untouched, and the
+    /// row stays selected.
+    #[test]
+    fn buy_one_keeps_its_row_selected_and_counts_it_down() {
+        let mut s = market();
+        let view = s.store_view();
+        assert_eq!(view.offered.len(), 3);
+        assert_eq!((view.offered[0].quantity, view.offered[2].quantity), (2, 6));
+        s.select_stock(true, view.offered[2].key.clone());
+        for bought in 1..=5 {
+            let quote = press(&mut s, StockAction::Buy);
+            assert_eq!(quote.key.item.catalog_index, 58, "press {bought}");
+            let view = s.store_view();
+            assert_eq!(count(&view.offered, 58), 6 - bought, "press {bought}");
+            assert_eq!(count(&view.offered, 56), 2, "the first row is untouched");
+            assert_eq!(count(&view.owned, 58), bought);
+            assert_eq!(view.balance, 100_000 - 9_000 * bought as i32);
+            assert_eq!(
+                view.offered_selection.map(|k| k.item.catalog_index),
+                Some(58),
+                "still selected after press {bought}"
+            );
+        }
+    }
+    /// The last one of an item: the selection moves to the row that took
+    /// its place, the notice says so, and nothing else is bought.
+    #[test]
+    fn buying_the_last_one_selects_its_neighbour_and_says_so() {
+        let mut s = market();
+        let view = s.store_view();
+        // The middle row, Endo steel, is the only one of its kind.
+        assert_eq!(view.offered[1].quantity, 1);
+        s.select_stock(true, view.offered[1].key.clone());
+        press(&mut s, StockAction::Buy);
+        let view = s.store_view();
+        assert_eq!(view.offered.len(), 2);
+        assert_eq!(
+            view.offered_selection.map(|k| k.item.catalog_index),
+            Some(58),
+            "the row that took its place"
+        );
+        assert!(s.notice.as_deref().unwrap().contains("last one"));
+        assert_eq!(s.career.as_ref().unwrap().inventory.len(), 1);
+        // The last row's last one: the selection falls back to the row above.
+        for _ in 0..6 {
+            press(&mut s, StockAction::Buy);
+        }
+        let view = s.store_view();
+        assert_eq!(count(&view.owned, 58), 6);
+        assert_eq!(
+            view.offered_selection.map(|k| k.item.catalog_index),
+            Some(56)
+        );
+        assert_eq!(count(&view.offered, 56), 2, "and none of it was bought");
+    }
+    /// A purchase refused for funds leaves the row selected, and a filter
+    /// or a search does not drop a selection that is still listed.
+    #[test]
+    fn a_refusal_a_filter_and_a_search_keep_the_selection() {
+        let mut s = market();
+        s.career.as_mut().unwrap().balance = 20_000;
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        press(&mut s, StockAction::Buy);
+        press(&mut s, StockAction::Buy);
+        // 2,000 left: the third press is refused and buys nothing.
+        let quote = press(&mut s, StockAction::Buy);
+        assert!(quote.refusal.is_some());
+        let view = s.store_view();
+        assert_eq!((view.balance, count(&view.owned, 58)), (2_000, 2));
+        let selected = |s: &Shell| {
+            s.store_view()
+                .offered_selection
+                .map(|k| k.item.catalog_index)
+        };
+        assert_eq!(selected(&s), Some(58));
+        s.filter_stock(String::new(), StockFilter::Energy);
+        assert!(
+            count(&s.store_view().offered, 58) > 0,
+            "the fixture's weapons are energy"
+        );
+        assert_eq!(selected(&s), Some(58), "still listed under the filter");
+        s.filter_stock("endo".into(), StockFilter::All);
+        assert_eq!(selected(&s), Some(8), "not listed: the first row shown");
+        s.filter_stock(String::new(), StockFilter::All);
+        assert_eq!(selected(&s), Some(58), "and back when it is listed again");
+    }
+    /// SELL keeps its row while a copy is owned and moves on with the last
+    /// one; REPAIR follows the repaired record to the row it joins.
+    #[test]
+    fn sell_and_repair_follow_the_item() {
+        let mut s = market();
+        let weapon = |catalog_index, value, damaged| Item {
+            class: ItemClass::Weapon,
+            catalog_index,
+            value,
+            installed: None,
+            damaged,
+        };
+        s.career.as_mut().unwrap().inventory = vec![
+            weapon(56, 40_000, false),
+            weapon(58, 9_000, false),
+            weapon(58, 9_000, false),
+            weapon(57, 30_000, true),
+            weapon(57, 30_000, false),
+        ];
+        let owned = |s: &Shell| s.store_view().owned_selection.map(|k| k.item);
+        let row = s.store_view().owned[1].key.clone();
+        assert_eq!(row.item.catalog_index, 58);
+        s.select_stock(false, row);
+        press(&mut s, StockAction::Sell);
+        assert_eq!(owned(&s).map(|i| i.catalog_index), Some(58));
+        assert_eq!(count(&s.store_view().owned, 58), 1);
+        assert_eq!(
+            count(&s.store_view().owned, 56),
+            1,
+            "the first row is untouched"
+        );
+        press(&mut s, StockAction::Sell);
+        assert!(s.notice.as_deref().unwrap().contains("last one"));
+        // Its place is now the damaged laser's row.
+        let damaged = owned(&s).expect("the row that took its place");
+        assert_eq!((damaged.catalog_index, damaged.damaged), (57, true));
+        press(&mut s, StockAction::Repair);
+        let repaired = owned(&s).expect("the repaired record's row");
+        assert_eq!((repaired.catalog_index, repaired.damaged), (57, false));
+        let view = s.store_view();
+        assert_eq!(
+            view.owned
+                .iter()
+                .find(|l| l.key.item == repaired)
+                .unwrap()
+                .quantity,
+            2
         );
     }
     #[test]
