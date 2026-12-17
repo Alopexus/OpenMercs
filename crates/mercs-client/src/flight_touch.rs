@@ -53,7 +53,7 @@ enum Panel {
     Orders,
     Settings,
 }
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Preferences {
     left: bool,
     scale: usize,
@@ -61,6 +61,15 @@ struct Preferences {
     speed: usize,
     invert: bool,
     haptics: bool,
+    /// **The look area's marker** (its corner marks and "DRAG TO LOOK"),
+    /// shown until the area is first dragged and never again on this
+    /// device (item 33). A settings file from before the field reads as
+    /// not yet used, and keeps its other settings.
+    #[serde(default = "shown")]
+    look_hint: bool,
+}
+fn shown() -> bool {
+    true
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -71,28 +80,42 @@ impl Default for Preferences {
             speed: 2,
             invert: false,
             haptics: true,
+            look_hint: true,
         }
     }
 }
 impl Preferences {
-    fn load() -> Self {
-        crate::pad_bindings::path()
-            .and_then(|p| std::fs::read(p.with_file_name("flight-touch.json")).ok())
-            .and_then(|b| serde_json::from_slice::<Self>(&b).ok())
+    /// The deck's own settings file, beside the pad's bindings: the
+    /// device's, not a career's, so a new career does not bring the look
+    /// area's marker back.
+    fn file() -> Option<std::path::PathBuf> {
+        #[cfg(test)]
+        if let Some(file) = tests::FILE.with_borrow(Clone::clone) {
+            return Some(file);
+        }
+        if cfg!(test) {
+            return None;
+        }
+        crate::pad_bindings::path().map(|p| p.with_file_name("flight-touch.json"))
+    }
+    fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice::<Self>(bytes)
+            .ok()
             .filter(|p| p.scale < 3 && p.opacity < OPACITY.len() && p.speed < SPEED.len())
+    }
+    fn load() -> Self {
+        Self::file()
+            .and_then(|file| std::fs::read(file).ok())
+            .and_then(|b| Self::read(&b))
             .unwrap_or_default()
     }
     fn save(self) {
-        if !cfg!(test)
-            && let Some(p) = crate::pad_bindings::path()
-            && let Some(folder) = p.parent()
+        if let Some(file) = Self::file()
+            && let Some(folder) = file.parent()
+            && let Err(e) = std::fs::create_dir_all(folder)
+                .and_then(|_| std::fs::write(&file, serde_json::to_vec(&self)?))
         {
-            let file = folder.join("flight-touch.json");
-            if let Err(e) = std::fs::create_dir_all(folder)
-                .and_then(|_| std::fs::write(file, serde_json::to_vec(&self)?))
-            {
-                eprintln!("touch settings: {e}");
-            }
+            eprintln!("touch settings: {e}");
         }
     }
 }
@@ -516,6 +539,10 @@ impl Deck {
                 c.origin
             }) / unit;
         }
+        if c.key == Look && c.dragged && self.prefs.look_hint {
+            self.prefs.look_hint = false;
+            self.prefs.save();
+        }
         if c.key == Drive && self.notch(c, unit) && !self.notch(previous, unit) {
             self.tick();
         }
@@ -576,7 +603,12 @@ impl Deck {
                     Setting(3, n) => prefs.speed = n,
                     Setting(4, 0) => prefs.invert ^= true,
                     Setting(4, 1) => prefs.haptics ^= true,
-                    _ => *prefs = Preferences::default(),
+                    _ => {
+                        *prefs = Preferences {
+                            look_hint: prefs.look_hint,
+                            ..Preferences::default()
+                        }
+                    }
                 }
                 prefs.save();
             }
@@ -595,6 +627,12 @@ impl Deck {
     }
     pub fn stepped(&mut self) {
         self.pending.clear();
+    }
+    /// Whether the look area's marker is drawn: only until the area's
+    /// first drag (item 33), and as before not under a panel or the
+    /// group slide. The area itself, its size and its input do not change.
+    fn look_hint(&self) -> bool {
+        self.prefs.look_hint && self.panel == Panel::Closed && self.hover.is_none()
     }
     pub fn take_look(&mut self) -> (f32, f32) {
         let delta = std::mem::take(&mut self.look) * SPEED[self.prefs.speed];
@@ -760,7 +798,7 @@ impl Deck {
                             if self.cruise { gold } else { muted },
                         );
                     }
-                } else if self.panel == Panel::Closed && self.hover.is_none() {
+                } else if self.look_hint() {
                     let x = if p.left {
                         b.rect.left() + 96. * u
                     } else {
@@ -976,6 +1014,99 @@ mod tests {
     use super::*;
     use winit::event::TouchPhase::*;
     const SIZE: (u32, u32) = (1920, 900);
+    thread_local! {
+        /// A test's own settings file; without one a test saves nothing.
+        pub(super) static FILE: std::cell::RefCell<Option<std::path::PathBuf>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    /// **Item 33**: a fresh device shows the look area's marker; the first
+    /// drag in the area removes it and saves that at once; it stays gone in
+    /// a new deck (a restart, a new mission, a new career) and through
+    /// RESTORE DEFAULTS; and the area takes drags over its whole rectangle
+    /// before and after.
+    #[test]
+    fn flight_touch_look_marker_shows_until_the_first_drag_and_is_remembered() {
+        let folder = std::env::temp_dir().join(format!("mercs-item33-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let file = folder.join("flight-touch.json");
+        FILE.set(Some(file.clone()));
+        let m = Mode::default();
+        let mut d = Deck::new(std::iter::empty());
+        assert!(d.look_hint(), "a fresh device shows the marker");
+        let area = |d: &Deck| {
+            let mut r = None;
+            d.layout(SIZE, m, |b| {
+                if b.key == Key::Look {
+                    r = Some(b.rect)
+                }
+            });
+            r.unwrap()
+        };
+        let before = area(&d);
+        // A point of the look area no other control covers.
+        let inside = pos2(1690., 650.);
+        assert!(before.contains(inside));
+        assert_eq!(d.hit(SIZE, m, inside), Some(Key::Look));
+        // A tap is not a drag: the marker stays, and nothing is written.
+        d.event(SIZE, m, 1, Started, inside);
+        d.event(SIZE, m, 1, Ended, inside);
+        assert!(d.look_hint() && !file.exists());
+        // The first drag: the view moves, the marker goes, the file says so.
+        d.event(SIZE, m, 1, Started, inside);
+        d.event(SIZE, m, 1, Moved, inside + vec2(-120., 0.));
+        assert_ne!(d.take_look(), (0., 0.), "the drag turns the view");
+        assert!(!d.look_hint(), "one look drag removes the marker");
+        let saved = Preferences::read(&std::fs::read(&file).expect("saved at once")).unwrap();
+        assert!(!saved.look_hint);
+        d.event(SIZE, m, 1, Ended, inside);
+        // A new deck on this device: a restart, the next mission, a new career.
+        let mut again = Deck::new(std::iter::empty());
+        assert!(!again.look_hint(), "it stays gone after a restart");
+        // RESTORE DEFAULTS resets the listed settings and not the marker.
+        again.prefs.speed = 4;
+        again.panel = Panel::Settings;
+        let defaults = center(&again, Key::Defaults);
+        again.event(SIZE, m, 2, Started, defaults);
+        again.event(SIZE, m, 2, Ended, defaults);
+        assert_eq!(again.prefs.speed, Preferences::default().speed);
+        assert!(!again.prefs.look_hint);
+        again.clear();
+        // The area is the same rectangle and still takes its drags.
+        assert_eq!(area(&again), before);
+        assert_eq!(again.hit(SIZE, m, inside), Some(Key::Look));
+        let _ = again.take_look();
+        again.event(SIZE, m, 3, Started, inside);
+        again.event(SIZE, m, 3, Moved, inside + vec2(0., 90.));
+        again.event(SIZE, m, 3, Ended, inside + vec2(0., 90.));
+        assert_ne!(again.take_look(), (0., 0.), "the area still turns the view");
+        FILE.set(None);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+    /// A settings file written before the marker's field keeps its
+    /// settings and reads as not yet used.
+    #[test]
+    fn flight_touch_settings_from_before_the_marker_keep_their_values() {
+        let old = br#"{"left":true,"scale":2,"opacity":3,"speed":4,"invert":true,"haptics":false}"#;
+        let p = Preferences::read(old).expect("an older file is read");
+        assert_eq!(
+            p,
+            Preferences {
+                left: true,
+                scale: 2,
+                opacity: 3,
+                speed: 4,
+                invert: true,
+                haptics: false,
+                look_hint: true,
+            }
+        );
+        let written = serde_json::to_vec(&Preferences {
+            look_hint: false,
+            ..p
+        })
+        .unwrap();
+        assert!(!Preferences::read(&written).unwrap().look_hint);
+    }
     fn center(d: &Deck, k: Key) -> Pos2 {
         let mut p = None;
         d.layout(SIZE, Mode::default(), |b| {
