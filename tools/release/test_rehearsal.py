@@ -23,7 +23,7 @@ class RehearsalTests(unittest.TestCase):
         self.runtime.mkdir()
         (self.runtime / 'OpenMercs.apk').write_bytes(b'fixture')
         self.dest = self.root / 'deliver'
-        self.args = (self.runtime, self.dest, '1.0.0', self.sha, self.key, 'android-arm64', 1000002, 140, 28)
+        self.args = (self.runtime, self.dest, '1.0.0', self.sha, self.key, 'android-arm64', 1000002, 143, 30)
 
     def test_review_apk_cannot_be_signed_as_distribution(self):
         for fixture in (True, False):

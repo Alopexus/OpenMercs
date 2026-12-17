@@ -17,7 +17,7 @@ if __name__=='__main__':
     # Same checked commit for the hosted packaging rehearsal. The private
     # receipt covers separate commits and a real career on approved hardware.
     pack(runtime,out/'predecessor',previous,revision,out/'test.key',
-         'windows-x64',1000001 if version=='1.0.0' else 1000000,140,28,'local',512*1024**2,fixture_only=True)
+         'windows-x64',1000001 if version=='1.0.0' else 1000000,143,30,'local',512*1024**2,fixture_only=True)
     for name in ('APPDATA','LOCALAPPDATA','MERCS_SAVES','MERCS_ADDONS_ROOT'):
         os.environ[name]=str(out/'profile'/name)
         Path(os.environ[name]).mkdir(parents=True,exist_ok=True)

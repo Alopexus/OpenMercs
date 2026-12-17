@@ -146,7 +146,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000002 --rules 140 --protocol 28 --target "$TARGET"
+          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000002 --rules 143 --protocol 30 --target "$TARGET"
           cp "$RUNNER_TEMP/packed/"* deliver/
           if test "$TARGET" = android-arm64; then cd crates/mercs-client-android; fi
           cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" "$GITHUB_WORKSPACE/tools/release/bom.py" > "$GITHUB_WORKSPACE/deliver/$TARGET-bom.json"
