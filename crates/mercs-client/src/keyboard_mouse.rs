@@ -53,32 +53,27 @@ const ALIGN_LEGS: &str = "Align legs to torso";
 /// Its default input.
 const ALIGN_LEGS_DEFAULT: &str = "KeyF";
 
+/// **The grid's inputs, as the simulation numbers them**
+/// (`mercs_sim::group_keys::GRID_UP` and its four fellows). Written out
+/// here because the launcher shares this file and does not link the
+/// simulation; the client holds them to the simulation's at compile time
+/// (`main.rs`).
+pub const GRID_UP: u8 = 1;
+pub const GRID_DOWN: u8 = 1 << 1;
+pub const GRID_LEFT: u8 = 1 << 2;
+pub const GRID_RIGHT: u8 = 1 << 3;
+pub const GRID_TOGGLE: u8 = 1 << 4;
+
 /// **The weapon grid's five actions** (tester feedback item 29, `RULE`
 /// 142): each name (its key in a saved profile), its default input and its
 /// grid input. Right Ctrl was the trigger's second key before them; Left
 /// Ctrl stays the trigger. The arrows had no default.
 const GRID_ACTIONS: [(&str, &str, u8); 5] = [
-    ("Weapon grid up", "ArrowUp", mercs_sim::group_keys::GRID_UP),
-    (
-        "Weapon grid down",
-        "ArrowDown",
-        mercs_sim::group_keys::GRID_DOWN,
-    ),
-    (
-        "Weapon grid left",
-        "ArrowLeft",
-        mercs_sim::group_keys::GRID_LEFT,
-    ),
-    (
-        "Weapon grid right",
-        "ArrowRight",
-        mercs_sim::group_keys::GRID_RIGHT,
-    ),
-    (
-        "Toggle weapon in group",
-        "ControlRight",
-        mercs_sim::group_keys::GRID_TOGGLE,
-    ),
+    ("Weapon grid up", "ArrowUp", GRID_UP),
+    ("Weapon grid down", "ArrowDown", GRID_DOWN),
+    ("Weapon grid left", "ArrowLeft", GRID_LEFT),
+    ("Weapon grid right", "ArrowRight", GRID_RIGHT),
+    ("Toggle weapon in group", "ControlRight", GRID_TOGGLE),
 ];
 
 fn catalogue() -> &'static [Action] {
@@ -1094,7 +1089,6 @@ mod tests {
     /// unbound; migrating again changes nothing.
     #[test]
     fn the_weapon_grid_takes_the_arrows_and_right_ctrl_unless_a_profile_has_them() {
-        use mercs_sim::group_keys::{GRID_TOGGLE, GRID_UP};
         let fire = row("Fire selected weapon");
         let toggle = row("Toggle weapon in group");
         let up = row("Weapon grid up");

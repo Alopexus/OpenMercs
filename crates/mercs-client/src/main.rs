@@ -65,6 +65,15 @@ mod first_connect_page;
 mod footprints;
 mod image_enhancement;
 mod keyboard_mouse;
+// The key file's grid inputs are the simulation's: the launcher shares that
+// file without the simulation, so it writes them out and this holds them.
+const _: () = assert!(
+    keyboard_mouse::GRID_UP == mercs_sim::group_keys::GRID_UP
+        && keyboard_mouse::GRID_DOWN == mercs_sim::group_keys::GRID_DOWN
+        && keyboard_mouse::GRID_LEFT == mercs_sim::group_keys::GRID_LEFT
+        && keyboard_mouse::GRID_RIGHT == mercs_sim::group_keys::GRID_RIGHT
+        && keyboard_mouse::GRID_TOGGLE == mercs_sim::group_keys::GRID_TOGGLE
+);
 #[cfg(test)]
 mod leg_align_tests;
 mod net_diagnosis;
