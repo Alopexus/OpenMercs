@@ -287,6 +287,82 @@ pub enum FlyerClass {
     Drawn,
 }
 
+/// **The weapon grid's cell cursor** (`RULE` 142, ADR 0282; tester feedback
+/// item 29): a weapon row and a group column over the weapon list, which
+/// Up and Down move through the weapons, Left and Right through the five
+/// groups, and whose toggle puts the row's weapon in the column's group or
+/// takes it out. The simulation's own, so a recording holds it: the inputs
+/// that move it are recorded and it is stepped from them.
+///
+/// **The row follows the selection**: when the selected weapon (the number
+/// keys' and Tab's slot, else the group cursor) changes, the row moves to
+/// it, and the column to the weapon's lowest group unless the weapon is in
+/// the column's group already (a weapon in none leaves it), so a weapon in
+/// one group puts `\` on its group as under `RULE` 137. Up and Down move the
+/// row alone, and the selection stays.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct GridCursor {
+    /// The weapon row, a slot index; `None` until a selection or a step.
+    pub row: Option<usize>,
+    /// The group column, `0..5` (group 1 first).
+    pub column: u8,
+    /// The selection the row last followed.
+    pub followed: Option<usize>,
+}
+
+impl GridCursor {
+    /// **One step of the grid inputs** (`buttons`, a bit a press:
+    /// [`crate::group_keys::GRID_UP`] and the rest) over `slots` weapons,
+    /// after the row has followed `selected` (`set_of` a slot's groups).
+    /// Up from no row is the last weapon, Down the first; both wrap, as Left
+    /// and Right do over the five groups. Returns the cell the toggle asks
+    /// for, if it was pressed and there is a row.
+    pub fn step(
+        &mut self,
+        buttons: u8,
+        slots: usize,
+        selected: Option<usize>,
+        set_of: impl Fn(usize) -> u8,
+    ) -> Option<(usize, u8)> {
+        use crate::group_keys::{
+            GRID_DOWN, GRID_LEFT, GRID_RIGHT, GRID_TOGGLE, GRID_UP, WEAPON_GROUPS,
+        };
+        let selected = selected.filter(|slot| *slot < slots);
+        if selected != self.followed {
+            self.followed = selected;
+            if let Some(slot) = selected {
+                self.row = Some(slot);
+                let set = set_of(slot) & ((1 << WEAPON_GROUPS) - 1);
+                if set != 0 && set & crate::group_keys::set_of(self.column) == 0 {
+                    self.column = set.trailing_zeros() as u8;
+                }
+            }
+        }
+        if self.row.is_some_and(|row| row >= slots) {
+            self.row = None;
+        }
+        if slots > 0 {
+            if buttons & GRID_UP != 0 {
+                self.row = Some(self.row.map_or(slots - 1, |row| (row + slots - 1) % slots));
+            }
+            if buttons & GRID_DOWN != 0 {
+                self.row = Some(self.row.map_or(0, |row| (row + 1) % slots));
+            }
+        }
+        let groups = WEAPON_GROUPS as u8;
+        if buttons & GRID_LEFT != 0 {
+            self.column = (self.column % groups + groups - 1) % groups;
+        }
+        if buttons & GRID_RIGHT != 0 {
+            self.column = (self.column % groups + 1) % groups;
+        }
+        (buttons & GRID_TOGGLE != 0)
+            .then_some(self.row)
+            .flatten()
+            .map(|row| (row, self.column % groups))
+    }
+}
+
 /// Normalised intent for one tick. Produced from devices well before it gets
 /// here; the compatibility rules never see a device.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -323,6 +399,13 @@ pub struct MechInput {
     /// held too, so an input that names only it means that one key. `0` in
     /// every recording made before the field existed.
     pub fire_groups: u8,
+    /// **The weapon grid's inputs this tick, a bit a request** (`RULE` 142,
+    /// ADR 0282): [`crate::group_keys::GRID_UP`], `GRID_DOWN`, `GRID_LEFT`,
+    /// `GRID_RIGHT` and `GRID_TOGGLE`. Each acts on its press; the runtime
+    /// consumes them ([`GridCursor`]) and the Mech never reads them. `0` in
+    /// every recording made before the field, and ignored under every other
+    /// rule.
+    pub group_grid: u8,
     pub jump_direction: JumpJetControls,
     pub fire: bool,
     /// Index into the chassis's weapons, or `None` for no selection.
@@ -1108,6 +1191,22 @@ pub struct MechState {
     /// under [`Self::groups_together`], re-fired while that key is held as
     /// the walk's held key re-fires the cursor's; `None` when the key is up.
     pub key_slots: [Option<usize>; crate::group_keys::WEAPON_GROUPS],
+    /// **A weapon's groups are a set** (`RULE` 142, Enhanced's column;
+    /// [`crate::group_keys::GroupKeys::Shared`], ADR 0282): every group
+    /// membership test reads the slot's
+    /// [`crate::weapons::WeaponSlot::groups`] instead of its mount's one
+    /// group. Set by the runtime for a seated pilot at assembly and each
+    /// step; `false` for an AI actor and under every other rule.
+    pub shared_groups: bool,
+    /// **The grid's cell cursor** (`RULE` 142): the weapon row and the
+    /// group column the grid inputs move and toggle, and the group `\`
+    /// flips. Moved by the runtime; unread under every other rule.
+    pub grid_cursor: GridCursor,
+    /// **The group the trigger fires under `RULE` 142** (`FIRE_WEAPON_GROUP`
+    /// and the promoted trigger): the selected weapon's group as the runtime
+    /// reads it each step (one group, the cursor's of several, none).
+    /// Unread under every other rule, where the cursor's slot's group is.
+    pub trigger_group: Option<u8>,
     /// **A trigger press found the cursor's slot not ready** (`RULE` 133):
     /// the original's busy sound, `0x15D`, once a press. Set by the weapon
     /// update, which has no sound list; the runtime takes it after the
@@ -1311,6 +1410,9 @@ impl MechState {
             group_modes: 0,
             key_latches: 0,
             key_slots: [None; crate::group_keys::WEAPON_GROUPS],
+            shared_groups: false,
+            grid_cursor: GridCursor::default(),
+            trigger_group: None,
             busy_press: false,
             throttle_ramp: ramp(DRIVE_RESPONSE_TICKS as f32),
             reverse_direction: false,
@@ -2240,6 +2342,7 @@ impl MechState {
                         self.volleys += weapons::group_volley(
                             &mut self.slots,
                             group,
+                            self.shared_groups,
                             input.missile_lock,
                             input.aim_point,
                         ) as u32;
@@ -2386,7 +2489,9 @@ impl MechState {
                             .ok()
                             .and_then(|bit| 1u64.checked_shl(bit))
                             .is_some_and(|bit| key_shots & bit != 0)
-                        || volley_group == Some(self.slots[index].mount.group)
+                        || volley_group.is_some_and(|group| {
+                            self.slots[index].in_group(group, self.shared_groups)
+                        })
                         || (sweep_held
                             && self.swept(index)
                             && self.slots[index].phase == weapons::SlotPhase::Recycling
@@ -2668,12 +2773,13 @@ impl MechState {
                     self.volleys += weapons::group_volley(
                         &mut self.slots,
                         group,
+                        self.shared_groups,
                         input.missile_lock,
                         input.aim_point,
                     ) as u32;
                 }
                 for (index, slot) in self.slots.iter().enumerate() {
-                    if slot.mount.group == group
+                    if slot.in_group(group, self.shared_groups)
                         && let Some(slot_bit) =
                             u32::try_from(index).ok().and_then(|i| 1u64.checked_shl(i))
                     {
@@ -2797,8 +2903,9 @@ impl MechState {
             self.cursor_group()
         } else if let Some(group) = input.fire_group {
             if !self.cursor_is_in(group) {
+                let shared = self.shared_groups;
                 let found = self.slots.iter().position(|slot| {
-                    slot.mount.group == group
+                    slot.in_group(group, shared)
                         && slot.mount.class.player_selectable
                         && !slot.destroyed
                 });
@@ -2874,9 +2981,14 @@ impl MechState {
             .is_some_and(|bit| self.swept_slots & bit != 0)
     }
 
-    /// The group the weapon cursor's slot belongs to.
+    /// The group the weapon cursor's slot belongs to; under `RULE` 142 the
+    /// trigger's group ([`Self::trigger_group`]), since a slot may be in
+    /// several or none.
     #[must_use]
     fn cursor_group(&self) -> Option<u8> {
+        if self.shared_groups {
+            return self.trigger_group;
+        }
         self.group_cursor
             .and_then(|slot| self.slots.get(slot))
             .map(|slot| slot.mount.group)
@@ -2901,13 +3013,57 @@ impl MechState {
     /// group cursor alone, which is `None` until a group key is pressed, so a
     /// fresh mission assigned nothing at all. The owner found it by flying —
     /// the weapon list's colour never changed, because the group never did.
+    ///
+    /// **Under `RULE` 142** ([`Self::shared_groups`]) the weapon's set
+    /// becomes the one group, as the press moves it today, and a grid cursor
+    /// on the weapon moves to that group; the grid's toggle adds and removes
+    /// ([`Self::toggle_weapon_group`]).
     pub fn assign_weapon_group(&mut self, slot: Option<usize>, group: u8) {
         let Some(index) = slot else {
             return;
         };
+        let shared = self.shared_groups;
         if let Some(slot) = self.slots.get_mut(index) {
             slot.mount.group = group;
+            if shared {
+                slot.groups = crate::group_keys::set_of(group);
+                // The cursor on that weapon goes to its group, so `\`
+                // then flips the group it was put in, as under `RULE` 137.
+                if self.grid_cursor.row == Some(index)
+                    && usize::from(group) < crate::group_keys::WEAPON_GROUPS
+                {
+                    self.grid_cursor.column = group;
+                }
+            }
         }
+    }
+
+    /// **The grid's toggle** (`RULE` 142, ADR 0282): put weapon `slot` in
+    /// `group` (`0..5`) or take it out. The mount's one group, which a rule
+    /// without sets and the saved configuration read, stays a member while
+    /// the weapon has one: when the toggle takes it out, the lowest group
+    /// left. A weapon in no group keeps its mount's group, unread under this
+    /// rule. Returns whether the weapon is now in the group; `None` for no
+    /// such slot or group.
+    pub fn toggle_weapon_group(&mut self, slot: usize, group: u8) -> Option<bool> {
+        if usize::from(group) >= crate::group_keys::WEAPON_GROUPS {
+            return None;
+        }
+        let slot = self.slots.get_mut(slot)?;
+        slot.groups ^= 1 << group;
+        if slot.groups != 0 && slot.groups & crate::group_keys::set_of(slot.mount.group) == 0 {
+            slot.mount.group = slot.groups.trailing_zeros() as u8;
+        }
+        Some(slot.groups & (1 << group) != 0)
+    }
+
+    /// Whether slot `index` is in `group`: its set under `RULE` 142, else
+    /// its mount's group ([`crate::weapons::WeaponSlot::in_group`]).
+    #[must_use]
+    pub fn slot_in_group(&self, index: usize, group: u8) -> bool {
+        self.slots
+            .get(index)
+            .is_some_and(|slot| slot.in_group(group, self.shared_groups))
     }
 
     /// `NEXT_WEAPON_GROUP`, `0x1006CEA4`: move the weapon cursor to the first
@@ -2942,13 +3098,20 @@ impl MechState {
             if candidate == current {
                 break;
             }
+            let shared = self.shared_groups;
             let found = self.slots.iter().position(|slot| {
-                slot.mount.group == candidate
+                slot.in_group(candidate, shared)
                     && slot.mount.class.player_selectable
                     && !slot.destroyed
             });
             if let Some(index) = found {
                 self.group_cursor = Some(index);
+                // `RULE` 142: the grid's column goes with it, so `\` and
+                // the trigger then act on the group stepped to.
+                if shared {
+                    self.grid_cursor.column = candidate;
+                    self.trigger_group = Some(candidate);
+                }
                 return;
             }
         }
@@ -2959,7 +3122,7 @@ impl MechState {
     fn cursor_is_in(&self, group: u8) -> bool {
         self.group_cursor
             .and_then(|slot| self.slots.get(slot))
-            .is_some_and(|slot| slot.mount.group == group)
+            .is_some_and(|slot| slot.in_group(group, self.shared_groups))
     }
 
     /// The first slot of a group a pilot may select.
@@ -2970,9 +3133,9 @@ impl MechState {
     /// `MissionRuntime::alpha_strike_weapons`.
     #[must_use]
     pub fn first_selectable_in(&self, group: u8) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| slot.mount.group == group && slot.mount.class.player_selectable)
+        self.slots.iter().position(|slot| {
+            slot.in_group(group, self.shared_groups) && slot.mount.class.player_selectable
+        })
     }
 
     /// The next selectable slot of a group after the cursor, wrapping.
@@ -3000,7 +3163,9 @@ impl MechState {
         let count = self.slots.len();
         (1..count).map(|step| (from + step) % count).find(|index| {
             let slot = &self.slots[*index];
-            slot.mount.group == group && slot.mount.class.player_selectable && !slot.destroyed
+            slot.in_group(group, self.shared_groups)
+                && slot.mount.class.player_selectable
+                && !slot.destroyed
         })
     }
 

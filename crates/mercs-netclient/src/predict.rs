@@ -82,7 +82,7 @@ use std::time::{Duration, Instant};
 use mercs_app::input::ActionState;
 use mercs_net::damage::OwnDamage;
 use mercs_net::motion::{MotionFall, MotionRamp, OwnMotion};
-use mercs_net::msg::{OwnGroups, Tick};
+use mercs_net::msg::{MAX_SHARED_SLOTS, OwnGroups, SharedGroups, Tick};
 use mercs_session::Session;
 use mercs_session::flight_record::SimInput;
 use mercs_sim::ai::TargetHandle;
@@ -340,25 +340,51 @@ pub fn apply_damage(m: &mut MechState, d: &OwnDamage) {
 }
 
 /// **A pilot's weapon groups, as the wire carries them** ([`OwnGroups`],
-/// protocol 30): each group's mode a bit, and the whole Mech's toggle.
+/// protocol 30): each group's mode a bit, and the whole Mech's toggle; and
+/// under `RULE` 142 (item 29, the Mech's `shared_groups`) each weapon's set
+/// and the grid cursor, whole.
 #[must_use]
 pub fn groups_of(p: &Pilot) -> OwnGroups {
+    let wire = |slot: Option<usize>| slot.and_then(|slot| u16::try_from(slot).ok());
     OwnGroups {
         group_fire: (0u8..)
             .zip(p.group_fire_by_group)
             .filter(|(_, group_fire)| *group_fire)
             .fold(0, |bits, (group, _)| bits | 1 << group),
         chain_fire: p.chain_fire,
+        shared: p.mech.shared_groups.then(|| SharedGroups {
+            sets: p
+                .mech
+                .slots
+                .iter()
+                .take(MAX_SHARED_SLOTS)
+                .map(|slot| slot.groups & 0b1_1111)
+                .collect(),
+            row: wire(p.mech.grid_cursor.row),
+            column: p.mech.grid_cursor.column,
+            followed: wire(p.mech.grid_cursor.followed),
+        }),
     }
 }
 
 /// **Put a pilot's weapon groups to `g`** ([`groups_of`]'s inverse):
-/// `groups_of(p)` equals `g` afterwards.
+/// `groups_of(p)` equals `g` afterwards, for a pilot under the rule `g` was
+/// taken under.
 pub fn apply_groups(p: &mut Pilot, g: &OwnGroups) {
     for (group, mode) in p.group_fire_by_group.iter_mut().enumerate() {
         *mode = g.group_fire >> group & 1 != 0;
     }
     p.chain_fire = g.chain_fire;
+    if let Some(shared) = &g.shared {
+        for (slot, set) in p.mech.slots.iter_mut().zip(&shared.sets) {
+            slot.groups = *set;
+        }
+        p.mech.grid_cursor = mercs_sim::mech::GridCursor {
+            row: shared.row.map(usize::from),
+            column: shared.column,
+            followed: shared.followed.map(usize::from),
+        };
+    }
 }
 
 /// **A Mech's losses, said**: its sections destroyed, its weapons
@@ -938,8 +964,9 @@ impl Predictor {
     /// The server's weapon groups for `tick`, when told.
     fn groups_told_at(&self, tick: Tick) -> Option<OwnGroups> {
         self.told_groups
+            .as_ref()
             .filter(|(at, _)| *at == tick)
-            .map(|(_, groups)| groups)
+            .map(|(_, groups)| groups.clone())
     }
 
     /// The server's weapon groups put on the pilot as he stands (a start).
@@ -1100,8 +1127,8 @@ impl Predictor {
         // **The weapon groups at the tick** (protocol 30, item 32): the
         // pilot's before the tick's step against the server's.
         let told_groups = self.groups_told_at(tick);
-        let groups_differ = match (told_groups, self.steps.get(&tick)) {
-            (Some(told), Some(s)) => groups_of(&s.before) != told,
+        let groups_differ = match (&told_groups, self.steps.get(&tick)) {
+            (Some(told), Some(s)) => groups_of(&s.before) != *told,
             _ => false,
         };
         if predicted == *motion && damage_differs.is_none() && !groups_differ {

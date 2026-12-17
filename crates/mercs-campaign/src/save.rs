@@ -1075,7 +1075,13 @@ const HEAD_VERSION: u16 = 1;
 /// onto its target, the original's aim routines (both columns 1; ADR 0281).
 /// A save that predates it takes its column's. **A recording that predates
 /// it replays as flown**: the legs.
-const RULESET_VERSION: u16 = 141;
+/// 142 (the tester batch's item 29, a weapon in several groups, set from a
+/// grid) appends nothing: **129's byte gains the value 6, 137's keys with
+/// a weapon in several groups or in none** (Enhanced's column; ADR 0282).
+/// An Enhanced career saved at 137 to 141, which stored 137's keys (5) as
+/// its column, takes 6 ([`take_corrections`]). **A recording that
+/// predates it replays as flown**: one group a weapon.
+const RULESET_VERSION: u16 = 142;
 /// The version from which Classic's column is the sweep with the original's
 /// chain trigger and one cursor (`RULE` 133): a Classic career saved at 129
 /// to 132 stored the sweep as its column.
@@ -1092,6 +1098,10 @@ const ENHANCED_GROUP_MODES_VERSION: u16 = 135;
 /// group key firing its own group (`RULE` 137): an Enhanced career saved at
 /// 135 or 136 stored 135's modes as its column.
 const ENHANCED_KEYS_TOGETHER_VERSION: u16 = 137;
+/// The version from which Enhanced's column is 137's keys with a weapon in
+/// several groups or none (`RULE` 142): an Enhanced career saved at 137 to
+/// 141 stored 137's keys as its column.
+const ENHANCED_SHARED_GROUPS_VERSION: u16 = 142;
 /// The version from which an AI Mech's reverse follows its walk cycle in
 /// both columns (`RULE` 130): a career saved before it stored the reverse
 /// at once as its column.
@@ -2275,7 +2285,8 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
     // original's chain trigger and one cursor, 3 (from 134) the cursor with
     // a group's fire button following the toggle, 4 (from 135) the walk
     // with a fire mode a weapon group, 5 (from 137) those modes with every
-    // held group key firing its own group (`mercs_sim::group_keys`).
+    // held group key firing its own group, 6 (from 142) those keys with a
+    // weapon in several groups or none (`mercs_sim::group_keys`).
     body.u8(match rules.group_keys {
         GroupKeys::Walk => 0,
         GroupKeys::Sweep => 1,
@@ -2283,6 +2294,7 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         GroupKeys::Toggle => 3,
         GroupKeys::Groups => 4,
         GroupKeys::Together => 5,
+        GroupKeys::Shared => 6,
     });
     // Version 131: one byte. 0 an open box's floor is `RULE` 123's, 1
     // lowered (`mercs_app::open_boxes`).
@@ -4091,6 +4103,17 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
             ruleset.rules.group_keys = as_enhanced_now.group_keys;
         }
     }
+    // Enhanced's column held one group a weapon from 137 to 141 (`RULE`
+    // 142 gives a weapon several groups or none, ADR 0282).
+    if version < ENHANCED_SHARED_GROUPS_VERSION && ruleset.rules.group_keys == GroupKeys::Together {
+        let as_enhanced_now = Rules {
+            group_keys: Rules::ENHANCED.group_keys,
+            ..ruleset.rules
+        };
+        if as_enhanced_now.preset() == crate::ruleset::Preset::Enhanced {
+            ruleset.rules.group_keys = as_enhanced_now.group_keys;
+        }
+    }
     ruleset
 }
 
@@ -5757,6 +5780,8 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
             4 => Some(GroupKeys::Groups),
             // From version 137 (a file of before never stores it).
             5 => Some(GroupKeys::Together),
+            // From version 142 (a file of before never stores it).
+            6 => Some(GroupKeys::Shared),
             _ => None,
         })?)
     } else {
@@ -7007,7 +7032,7 @@ mod tests {
     /// From `0xcefd_435e_eb81_5c46` by version 139. This Enhanced
     /// fixture changes only the version and keeps its existing value 1.
     /// From `0xa2eb_e922_365c_f1c5` by version 140, again only the version.
-    const FIXTURE_FINGERPRINT: u64 = 0x4247_b824_029c_9b11;
+    const FIXTURE_FINGERPRINT: u64 = 0xafd5_1348_31d9_1a53;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7038,8 +7063,8 @@ mod tests {
                 assert_eq!(body.pop(), Some(1), "version 131's open floor, lowered");
                 assert_eq!(
                     body.pop(),
-                    Some(5),
-                    "version 129's group keys, the keys together (137)"
+                    Some(6),
+                    "version 129's group keys, the shared groups (142)"
                 );
                 assert_eq!(body.pop(), Some(1), "version 126's craft routes, routed");
                 assert_eq!(
@@ -7686,6 +7711,8 @@ mod tests {
                 // A machine gun's rounds a unit (138).
                 138 => 1,
                 139 | 140 => 0, // Classic changes column within 138's byte.
+                // Enhanced's shared groups, a value in 129's byte (142).
+                142 => 0,
                 _ => 1,
             })
             .sum()
@@ -10895,6 +10922,9 @@ mod tests {
                 1,
                 vec![field!(target_aim: TargetAim; columns TargetAim::Torso, TargetAim::Torso; stores TargetAim::Legs; replays TargetAim::Legs)],
             ),
+            // Enhanced's shared groups, a value of 129's byte: its row is
+            // `every_older_career_keeps_its_recordings`'s.
+            Rule::since(142, 0, vec![field!(group_keys: GroupKeys)]),
         ]
     }
 
@@ -11499,11 +11529,11 @@ mod tests {
             appended_since(135),
             "the_group_modes_take_enhanced_s_walk_careers_and_keep_their_recordings: 135 appends nothing"
         );
-        // The column is 137's keys together since `RULE` 137 moved
+        // The column is 142's shared groups since `RULE` 137 and 142 moved
         // Enhanced's column again: a walk career still takes whatever the
         // column is.
         moved!("the_group_modes_take_enhanced_s_walk_careers_and_keep_their_recordings", 135;
-            [Ruleset::ENHANCED]; group_keys: GroupKeys::Together;
+            [Ruleset::ENHANCED]; group_keys: GroupKeys::Shared;
             then {group_keys: GroupKeys::Walk};
             careers [126, 129, 134];
             kept 134, [GroupKeys::Sweep, GroupKeys::Cursor, GroupKeys::Toggle];
@@ -11543,8 +11573,9 @@ mod tests {
             appended_since(137),
             "the_keys_together_take_enhanced_s_mode_careers_and_keep_their_recordings: 137 appends nothing"
         );
+        // The column is 142's shared groups since `RULE` 142 moved it again.
         moved!("the_keys_together_take_enhanced_s_mode_careers_and_keep_their_recordings", 137;
-            [Ruleset::ENHANCED]; group_keys: GroupKeys::Together;
+            [Ruleset::ENHANCED]; group_keys: GroupKeys::Shared;
             then {group_keys: GroupKeys::Groups};
             careers [126, 134, 135, 136];
             kept 136, [GroupKeys::Walk, GroupKeys::Sweep, GroupKeys::Cursor, GroupKeys::Toggle];
@@ -11561,15 +11592,51 @@ mod tests {
             GroupKeys::Groups,
             "the_keys_together_take_enhanced_s_mode_careers_and_keep_their_recordings: Classic's modes kept"
         );
+        let mut together = Ruleset::ENHANCED;
+        together.rules.group_keys = GroupKeys::Together;
+        assert_eq!(
+            encode_ruleset(&together)[keys],
+            5,
+            "the_keys_together_take_enhanced_s_mode_careers_and_keep_their_recordings: the keys together are 5"
+        );
+
+        // Enhanced's shared groups (142, no byte appended; a value of 129's
+        // byte, 6): Enhanced's keys together (137 to 141; a mode or walk
+        // career of before, which 135 and 137 moved) move; a recording
+        // keeps what it stored; a Custom career keeps its value; Classic's
+        // keys together are Custom and kept.
+        assert_eq!(
+            appended_since(141),
+            appended_since(142),
+            "the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings: 142 appends nothing"
+        );
+        moved!("the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings", 142;
+            [Ruleset::ENHANCED]; group_keys: GroupKeys::Shared;
+            then {group_keys: GroupKeys::Together};
+            careers [126, 134, 136, 137, 141];
+            kept 141, [GroupKeys::Walk, GroupKeys::Sweep, GroupKeys::Cursor, GroupKeys::Toggle, GroupKeys::Groups];
+            recordings [137, 141]);
+        let mut file = fixture();
+        file.ruleset = Ruleset::CLASSIC;
+        file.ruleset.rules.group_keys = GroupKeys::Together;
+        assert_eq!(
+            decode(&ruleset_at(&encode(&file), 141))
+                .expect("141 loads")
+                .ruleset
+                .rules
+                .group_keys,
+            GroupKeys::Together,
+            "the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings: Classic's keys kept"
+        );
         assert_eq!(
             encode_ruleset(&Ruleset::ENHANCED)[keys],
-            5,
-            "the_keys_together_take_enhanced_s_mode_careers_and_keep_their_recordings: Enhanced's is 5"
+            6,
+            "the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings: Enhanced's is 6"
         );
-        bad[keys] = 6;
+        bad[keys] = 7;
         assert!(
             decode_ruleset(&bad).is_err(),
-            "the_keys_together_take_enhanced_s_mode_careers_and_keep_their_recordings: 6 is no value"
+            "the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings: 7 is no value"
         );
     }
 

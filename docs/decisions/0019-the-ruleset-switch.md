@@ -1673,6 +1673,17 @@ in `target`, whose legs never turn, turns its guns. A save that predates it
 takes its column's; a recording that predates it replays as flown (the
 legs). No lever. See [0281](0281-an-ai-actor-in-target-turns-its-torso-onto-its-target.md).
 
+Version 142 (the tester batch's item 29, a weapon in several groups, set from a grid; no byte) gives 129's byte
+the value 6, `GroupKeys::Shared`, **137's keys with a weapon in several groups or in none, Enhanced's column**:
+a weapon's groups are a set of five, seeded from its mount's one group; a cell cursor (weapon, group) the
+arrows move and Right Ctrl toggles; `\` flips the cursor's group; the trigger fires the selected weapon's group
+(the cursor's when it is in several, none when it is in none). The client carries the grid's presses in a new
+input field, `group_grid` (0 in a recording made before it, which replays as flown). An Enhanced career saved at
+137 to 141, which stored 5 as its column, takes 6 and reads as Enhanced; a recording that predates it replays as
+flown (one group a weapon). `MERCS_GROUP_KEYS=together` gives 5 (137 as flown, a Custom flight); `shared`,
+`sets`, `grid` and `mwo` give 6. Classic's column is unchanged. A net game under Enhanced flies 6 on protocol
+30. See [0282](0282-enhanced-s-weapons-may-be-in-several-groups.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

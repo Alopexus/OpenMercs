@@ -494,12 +494,11 @@ impl HandshakeTerms {
 /// One tick's input, mirroring `mercs_app::input::ActionState` field for
 /// field (a later layer maps them).
 ///
-/// **Where protocol 30's later pieces go** (items 29 and 30, not built
-/// here): a hovercraft's signed sideways drive is a fifth axis after
+/// **Where protocol 30's later pieces go** (item 30, not built here): a
+/// hovercraft's signed sideways drive is a fifth axis after
 /// [`Self::torso_tilt`], written as the others are ([`write_axis`]: two bits
-/// at rest); the cell cursor's steps and its toggle (item 29) are buttons
-/// after [`Self::feet_to_torso`] in [`Self::buttons`], the written count
-/// raised with them. Both widen [`Self::bits_eq`].
+/// at rest), and widens [`Self::bits_eq`]. Item 29's grid presses are
+/// [`Self::group_grid`], written last.
 ///
 /// **Lossless.** The client predicts its own Mech with the input it
 /// sampled, so the server must step with bit-identical input or every
@@ -534,6 +533,12 @@ pub struct InputState {
     pub jump_backward: bool,
     /// Align the legs to the torso, a one-shot press (protocol 29).
     pub feet_to_torso: bool,
+    /// **The weapon grid's presses, a bit a request** (protocol 30, item
+    /// 29): `ActionState::group_grid`, the cell cursor's four steps and its
+    /// toggle, which `RULE` 142 reads (ADR 0282). A flag after
+    /// [`Self::fire_groups`], then five bits when one is pressed: one bit
+    /// an input otherwise.
+    pub group_grid: u8,
 }
 
 fn write_axis(w: &mut BitWriter, v: f32) {
@@ -569,6 +574,7 @@ impl InputState {
             && self.fire_group == other.fire_group
             && self.fire_groups == other.fire_groups
             && self.assign_weapon_group == other.assign_weapon_group
+            && self.group_grid == other.group_grid
     }
 
     fn buttons(&self) -> u64 {
@@ -599,6 +605,11 @@ impl InputState {
         write_opt_u8(w, self.fire_group);
         write_opt_u8(w, self.assign_weapon_group);
         write_opt_u8(w, (self.fire_groups != 0).then_some(self.fire_groups));
+        let grid = self.group_grid & GRID_BITS;
+        w.write_bool(grid != 0);
+        if grid != 0 {
+            w.write_bits(u64::from(grid), 5);
+        }
     }
 
     pub fn read(r: &mut BitReader) -> Result<Self, BitError> {
@@ -628,9 +639,17 @@ impl InputState {
             fire_group: read_opt_u8(r)?,
             assign_weapon_group: read_opt_u8(r)?,
             fire_groups: read_opt_u8(r)?.unwrap_or(0),
+            group_grid: if r.read_bool()? {
+                r.read_bits(5)? as u8
+            } else {
+                0
+            },
         })
     }
 }
+
+/// The five grid presses [`InputState::group_grid`] carries.
+const GRID_BITS: u8 = 0b1_1111;
 
 /// The client's input packet: every tick's input the server has not
 /// acknowledged, oldest first, ending at `newest_tick`. Client to server,
@@ -1515,13 +1534,10 @@ pub struct OwnStatus {
 /// item 32): the simulation's `Pilot::group_fire_by_group` and
 /// `Pilot::chain_fire`.
 ///
-/// **Where item 29 goes** (a weapon in several groups, set from a cell
-/// cursor; not built here): each weapon's groups as a set of five bits, a
-/// byte a weapon in slot order after a count, and the cursor's cell
-/// (weapon, group) as an optional pair, both written after
-/// [`Self::chain_fire`] in [`Self::write`] and compared by the prediction
-/// as these are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// **And under `RULE` 142** (item 29, ADR 0282; [`SharedGroups`]) each
+/// weapon's set of groups and the grid's cell cursor, which his prediction
+/// steps from his own grid presses and compares as it compares the modes.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnGroups {
     /// Each group's mode under a mode a group (`RULE` 135 on), a bit a
     /// group (bit 0 group 1): set, group fire; clear, chain fire.
@@ -1529,7 +1545,30 @@ pub struct OwnGroups {
     /// The whole Mech's chain fire and group fire toggle, what every other
     /// rule reads (Classic's net game among them).
     pub chain_fire: bool,
+    /// **The weapons' sets and the grid cursor** under `RULE` 142 (item
+    /// 29); `None` under every other rule, one bit on the wire.
+    pub shared: Option<SharedGroups>,
 }
+
+/// **A pilot's shared groups, as his own status tells him** (protocol 30,
+/// item 29, `RULE` 142): each weapon's `WeaponSlot::groups` in slot order
+/// and the Mech's `GridCursor`, whole, so a prediction stepped from them
+/// moves the cursor as the server's does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SharedGroups {
+    /// Each weapon's groups, a bit a group (five bits on the wire), in slot
+    /// order; at most [`MAX_SHARED_SLOTS`].
+    pub sets: Vec<u8>,
+    /// The cursor's weapon row, `None` before any.
+    pub row: Option<u16>,
+    /// The cursor's group column, `0..5`.
+    pub column: u8,
+    /// The selection the row last followed.
+    pub followed: Option<u16>,
+}
+
+/// The most weapons [`SharedGroups::sets`] carries (a Mech's slots).
+pub const MAX_SHARED_SLOTS: usize = 64;
 
 impl Default for OwnGroups {
     /// The start's: every group in chain fire, and the whole Mech's toggle
@@ -1538,20 +1577,67 @@ impl Default for OwnGroups {
         Self {
             group_fire: 0,
             chain_fire: true,
+            shared: None,
         }
     }
 }
 
+fn write_opt_var(w: &mut BitWriter, value: Option<u16>) {
+    w.write_bool(value.is_some());
+    if let Some(value) = value {
+        w.write_var(u64::from(value));
+    }
+}
+
+fn read_opt_var(r: &mut BitReader) -> Result<Option<u16>, BitError> {
+    Ok(if r.read_bool()? {
+        Some(u16::try_from(r.read_var()?).map_err(|_| BitError::TooLong)?)
+    } else {
+        None
+    })
+}
+
 impl OwnGroups {
-    fn write(self, w: &mut BitWriter) {
+    fn write(&self, w: &mut BitWriter) {
         w.write_bits(u64::from(self.group_fire), 5);
         w.write_bool(self.chain_fire);
+        w.write_bool(self.shared.is_some());
+        if let Some(shared) = &self.shared {
+            let sets = &shared.sets[..shared.sets.len().min(MAX_SHARED_SLOTS)];
+            w.write_var(sets.len() as u64);
+            for set in sets {
+                w.write_bits(u64::from(*set & 0b1_1111), 5);
+            }
+            write_opt_var(w, shared.row);
+            w.write_bits(u64::from(shared.column), 3);
+            write_opt_var(w, shared.followed);
+        }
     }
 
     fn read(r: &mut BitReader) -> Result<Self, BitError> {
+        let group_fire = r.read_bits(5)? as u8;
+        let chain_fire = r.read_bool()?;
+        let shared = if r.read_bool()? {
+            let count = r.read_var()?;
+            if count > MAX_SHARED_SLOTS as u64 {
+                return Err(BitError::TooLong);
+            }
+            let sets = (0..count)
+                .map(|_| r.read_bits(5).map(|set| set as u8))
+                .collect::<Result<Vec<_>, _>>()?;
+            Some(SharedGroups {
+                sets,
+                row: read_opt_var(r)?,
+                column: r.read_bits(3)? as u8,
+                followed: read_opt_var(r)?,
+            })
+        } else {
+            None
+        };
         Ok(Self {
-            group_fire: r.read_bits(5)? as u8,
-            chain_fire: r.read_bool()?,
+            group_fire,
+            chain_fire,
+            shared,
         })
     }
 }
@@ -2683,6 +2769,11 @@ mod tests {
             assign_weapon_group: on(12).then_some((b >> 24) as u8),
             feet_to_torso: on(13),
             fire_groups: if on(14) { (b >> 32) as u8 } else { 0 },
+            group_grid: if on(15) {
+                (b >> 40) as u8 & 0b1_1111
+            } else {
+                0
+            },
         }
     }
 
@@ -2766,11 +2857,15 @@ mod tests {
                     }
                 }
                 // A frame's alignment bit (protocol 29) and its held group
-                // keys (protocol 30): a flag, and a byte when one is held.
+                // keys (protocol 30): a flag, and a byte when one is held;
+                // the grid's presses (item 29): a flag, and five bits.
                 let late_bits: usize = inputs
                     .iter()
                     .step_by(ticks_per_frame)
-                    .map(|i| 2 + if i.fire_groups != 0 { 8 } else { 0 })
+                    .map(|i| {
+                        3 + if i.fire_groups != 0 { 8 } else { 0 }
+                            + if i.group_grid != 0 { 5 } else { 0 }
+                    })
                     .sum();
                 let p = InputPacket {
                     snapshot_ack: Some(4000),
@@ -2787,7 +2882,8 @@ mod tests {
                 // presence bit and a one-byte var for a lag under 128
                 // ticks), 4 a frame's input, and a frame's later fields
                 // (the alignment's press, protocol 29: the twelfth button;
-                // the held group keys, protocol 30).
+                // the held group keys, protocol 30; the grid's flag, item
+                // 29).
                 if !analogue {
                     assert!(
                         bytes <= 8 + 1 + 4 * unacked_frames + late_bits.div_ceil(8),
@@ -2977,6 +3073,14 @@ mod tests {
                 groups: OwnGroups {
                     group_fire: 0b1_0010,
                     chain_fire: false,
+                    // Item 29's sets and cursor (`RULE` 142): a weapon in
+                    // two groups, one in none, one in group 5.
+                    shared: Some(SharedGroups {
+                        sets: vec![0b0_0101, 0, 0b1_0000],
+                        row: Some(1),
+                        column: 4,
+                        followed: None,
+                    }),
                 },
             }),
             target: Some(TargetStatus {

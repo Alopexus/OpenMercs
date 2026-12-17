@@ -122,7 +122,8 @@ impl MatchSettings {
             mercs_campaign::ruleset::GroupKeys::Walk
             | mercs_campaign::ruleset::GroupKeys::Sweep
             | mercs_campaign::ruleset::GroupKeys::Groups
-            | mercs_campaign::ruleset::GroupKeys::Together => {}
+            | mercs_campaign::ruleset::GroupKeys::Together
+            | mercs_campaign::ruleset::GroupKeys::Shared => {}
         }
         ruleset
     }
@@ -825,11 +826,10 @@ mod tests {
     fn an_enhanced_net_game_flies_a_mode_a_group_and_classic_its_one_toggle() {
         use mercs_campaign::ruleset::GroupKeys;
         let enhanced = bare(Ruleset::ENHANCED);
-        assert_eq!(
-            enhanced.launch.ruleset.rules.group_keys,
-            GroupKeys::Together
-        );
-        assert_eq!(enhanced.ruleset().rules.group_keys, GroupKeys::Together);
+        // RULE 142's shared groups fly too (item 29, on protocol 30).
+        assert_eq!(enhanced.launch.ruleset.rules.group_keys, GroupKeys::Shared);
+        assert_eq!(enhanced.ruleset().rules.group_keys, GroupKeys::Shared);
+        assert!(enhanced.rules().group_keys.shared());
         assert!(enhanced.rules().group_keys.per_group());
         assert!(enhanced.rules().group_keys.together());
         let coop = bare(Ruleset::ENHANCED).with_coop_people(vec![0]);

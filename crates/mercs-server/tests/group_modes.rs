@@ -16,6 +16,12 @@
 //! Then **through the loopback**, clear and lossy: a host and two bots
 //! flying the same scripts, each predicting its own Mech.
 //!
+//! **And a weapon in several groups** (tester feedback item 29, `RULE` 142,
+//! on protocol 30): the same two ways, each pilot setting his weapons'
+//! groups from the grid cursor (its steps and toggle ride the input), the
+//! sets and the cursor told in his own status and compared by his
+//! prediction as the modes are.
+//!
 //! Archive tests: `MERCS_PRJ` names the archive.
 //!
 //! ```text
@@ -40,13 +46,21 @@ use mercs_sim::mission_runtime::Pilot;
 /// What the server tells the predictor of pilot `pilot` beside his
 /// movement and damage: his weapon groups (protocol 30); with `wrong`,
 /// group 2's mode the other way round (the control).
-fn tell(predictor: &mut Predictor, tick: u32, pilot: &Pilot, wrong: bool) {
+/// With `wrong_set` (item 29, `RULE` 142) weapon 1's set instead, group 3
+/// in or out.
+fn tell(predictor: &mut Predictor, tick: u32, pilot: &Pilot, wrong: bool, wrong_set: bool) {
     let mut groups = groups_of(pilot);
     if wrong {
-        groups.group_fire ^= 0b10;
+        match groups.shared.as_mut().filter(|_| wrong_set) {
+            Some(shared) => shared.sets[1] ^= 0b100,
+            None => groups.group_fire ^= 0b10,
+        }
     }
     predictor.tell_groups(tick, groups);
 }
+
+/// A script: pilot `p`'s actions and orders at `ft` ticks from its start.
+type Script = fn(usize, i64) -> (ActionState, Vec<SimInput>);
 
 fn archive() -> Vec<u8> {
     let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
@@ -103,6 +117,48 @@ fn script(p: usize, ft: i64) -> (ActionState, Vec<SimInput>) {
     (actions, orders)
 }
 
+/// **Pilot `p`'s script with shared groups** (item 29, `RULE` 142): every
+/// weapon starts in group 1 (the stock configuration). Both select weapon
+/// 0 and step the grid cursor right twice (group 3), toggle: weapon 0 in
+/// groups 1 and 3. Pilot 0 then selects weapon 1 (the column follows it to
+/// group 1) and toggles: weapon 1 in no group; and with weapon 0 selected
+/// presses `\` with the cursor on group 1 (group 1 to group fire). Pilot 1
+/// selects weapon 2, steps right twice and toggles: weapon 2 in groups 1 and
+/// 3; every group stays in chain fire. At [`PRESS`] both hold group keys 1
+/// and 3 together.
+fn script_shared(p: usize, ft: i64) -> (ActionState, Vec<SimInput>) {
+    use mercs_sim::group_keys::{GRID_RIGHT, GRID_TOGGLE};
+    let mut actions = ActionState::default();
+    let mut orders = Vec::new();
+    let select = |slot| vec![SimInput::SelectWeapon(Some(slot))];
+    match (p, ft) {
+        (_, 0) => orders = select(0),
+        (_, GAP) | (_, 62) => actions.group_grid = GRID_RIGHT,
+        (_, 64) => actions.group_grid = GRID_TOGGLE,
+        (0, 70) => orders = select(1),
+        (1, 70) => orders = select(2),
+        (1, 130) | (1, 132) => actions.group_grid = GRID_RIGHT,
+        (_, 134) => actions.group_grid = GRID_TOGGLE,
+        (0, 210) => orders = select(0),
+        (0, 270) => actions.toggle_group_fire = true,
+        (_, t) if (PRESS..PRESS + 3).contains(&t) => {
+            actions.fire_group = Some(0);
+            actions.fire_groups = 0b101;
+        }
+        _ => {}
+    }
+    (actions, orders)
+}
+
+/// The sets pilot `p`'s first three weapons hold after [`script_shared`].
+fn sets_after(p: usize) -> [u8; 3] {
+    if p == 0 {
+        [0b101, 0, 0b001]
+    } else {
+        [0b101, 0b001, 0b101]
+    }
+}
+
 /// The modes pilot `p` should hold after his script's toggle.
 fn modes_after(p: usize) -> [bool; 5] {
     if p == 0 {
@@ -126,6 +182,10 @@ struct Seen {
     server_chain_fire: bool,
     predicted_modes: [bool; 5],
     groups: Vec<u8>,
+    /// Each weapon's groups under `RULE` 142 (item 29), the server's and the
+    /// prediction's.
+    server_sets: Vec<u8>,
+    predicted_sets: Vec<u8>,
 }
 
 /// **The match and a predictor of each pilot**, in one process: the
@@ -136,6 +196,17 @@ struct Seen {
 /// at which pilot 0 is told group 2's mode the other way round (the
 /// control).
 fn fly_in_process(bytes: &[u8], ruleset: Ruleset, wrong: Option<u32>) -> (Vec<Seen>, u32) {
+    fly_in_process_with(bytes, ruleset, wrong, script, false)
+}
+
+/// [`fly_in_process`] with `script`.
+fn fly_in_process_with(
+    bytes: &[u8],
+    ruleset: Ruleset,
+    wrong: Option<u32>,
+    script: Script,
+    wrong_set: bool,
+) -> (Vec<Seen>, u32) {
     let settings = mercs_server::match_settings(bytes, "bet1scn1", "tbr00std", ruleset)
         .expect("the configuration");
     let pilots = 2;
@@ -224,6 +295,7 @@ fn fly_in_process(bytes: &[u8], ruleset: Ruleset, wrong: Option<u32>) -> (Vec<Se
                     now_tick,
                     pilot,
                     p == 0 && wrong.is_some_and(|w| now_tick == from + w),
+                    wrong_set,
                 );
                 // Counted from the scripts' start: the start-up's first
                 // second may correct the prediction (the spawn's power
@@ -259,6 +331,9 @@ fn fly_in_process(bytes: &[u8], ruleset: Ruleset, wrong: Option<u32>) -> (Vec<Se
             .iter()
             .map(|slot| slot.mount.group)
             .collect();
+        let sets = |pilot: &Pilot| pilot.mech.slots.iter().map(|slot| slot.groups).collect();
+        s.server_sets = sets(&server.runtime.pilots[p]);
+        s.predicted_sets = sets(&predictors[p].session().runtime.pilots[p]);
         // Their shots up to the server's last stepped tick.
         s.predicted_shots.retain(|t, _| *t < end);
         println!(
@@ -436,7 +511,7 @@ const BOT_FROM: i32 = 12 * 182;
 /// **Pilot `p`'s script as a recorded flight** a bot flies from its first
 /// input: idle for [`BOT_FROM`] ticks, then [`script`]; the flight never
 /// loops back.
-fn flight_of(p: usize) -> Flight {
+fn flight_of(p: usize, script: Script) -> Flight {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/perf/standard-run/bet1scn1-enhanced.flight.json");
     let mut flight = Flight::load(&path).expect("a standard run's header");
@@ -470,7 +545,7 @@ fn flight_of(p: usize) -> Flight {
 /// **Two bots on a loopback host**, each predicting its own Mech and
 /// flying its pilot's script, on `link`: the host's report and each bot's,
 /// in slot order.
-fn fly_loopback(bytes: &[u8], link: &str) -> (host::HostReport, Vec<BotReport>) {
+fn fly_loopback(bytes: &[u8], link: &str, script: Script) -> (host::HostReport, Vec<BotReport>) {
     let settings = mercs_server::match_settings(bytes, "bet1scn1", "tbr00std", Ruleset::ENHANCED)
         .expect("the configuration");
     let session = mercs_session::net_game::assemble_pilots(bytes, &settings, 2)
@@ -499,7 +574,7 @@ fn fly_loopback(bytes: &[u8], link: &str) -> (host::HostReport, Vec<BotReport>) 
         );
         c.fingerprint = Some(h.fingerprint());
         c.link = link.parse().expect("a link");
-        c.flight = Some(flight_of(n));
+        c.flight = Some(flight_of(n, script));
         c.seconds = f64::from(BOT_FROM) / 182.0 + 6.0;
         c.predict = Some(archive.clone());
         c.record = true;
@@ -529,7 +604,7 @@ fn fly_loopback(bytes: &[u8], link: &str) -> (host::HostReport, Vec<BotReport>) 
 fn through_the_loopback_each_client_flies_its_own_modes() {
     let bytes = archive();
     for (case, link) in [("clear", ""), ("75 ms, 2 %", CONDITIONED)] {
-        let (h, bots) = fly_loopback(&bytes, link);
+        let (h, bots) = fly_loopback(&bytes, link, script);
         let truth = h.truth.as_ref().expect("recorded");
         for (n, b) in bots.iter().enumerate() {
             let slot = usize::from(b.welcome.as_ref().expect("welcomed").slot);
@@ -540,7 +615,8 @@ fn through_the_loopback_each_client_flies_its_own_modes() {
                 .rev()
                 .find_map(|s| s.own.as_ref())
                 .expect("its own status")
-                .groups;
+                .groups
+                .clone();
             let p = b.prediction.as_ref().expect("it predicted");
             let first = b.first_input_tick.expect("it gave input");
             let press = first + BOT_FROM as u32 + PRESS as u32;
@@ -630,6 +706,164 @@ fn through_the_loopback_each_client_flies_its_own_modes() {
                 fired.iter().all(|&w| w < 2 || n == 0),
                 "{case}: group 1's only"
             );
+        }
+    }
+}
+
+// ---------------------------------------------------------------- item 29
+
+/// **Shared groups in one process** (item 29's acceptance, `RULE` 142):
+/// each pilot sets his weapons' groups from the grid cursor, the server
+/// holds the sets the scripts make, the prediction's are the server's,
+/// every compared state agrees and the prediction fires the server's shots.
+/// Holding keys 1 and 3, pilot 0 (group 1 in group fire) fires every weapon
+/// of group 1 and never weapon 1, which is in no group.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn shared_groups_set_from_the_grid_fly_and_the_prediction_agrees() {
+    let bytes = archive();
+    let (seen, from) = fly_in_process_with(&bytes, Ruleset::ENHANCED, None, script_shared, false);
+    let press = from + PRESS as u32;
+    for (p, s) in seen.iter().enumerate() {
+        assert_eq!(
+            &s.server_sets[..3],
+            &sets_after(p),
+            "pilot {p}'s sets, the server's"
+        );
+        assert!(
+            s.server_sets[3..].iter().all(|set| *set == 0b001),
+            "pilot {p}: the rest in group 1: {:?}",
+            s.server_sets
+        );
+        assert_eq!(
+            s.predicted_sets, s.server_sets,
+            "pilot {p}: the prediction's sets"
+        );
+        assert_eq!(s.predicted_modes, s.server_modes, "pilot {p}: the modes");
+        assert!(
+            s.server_shots.range(..press).next().is_none(),
+            "pilot {p}: nothing fired before the press"
+        );
+        assert_eq!(
+            s.predicted_shots, s.server_shots,
+            "pilot {p}: the prediction fired the server's shots"
+        );
+        assert!(s.compared >= 150, "pilot {p}: compared {}", s.compared);
+        assert_eq!(
+            s.agreed, s.compared,
+            "pilot {p}: every compared state agrees"
+        );
+    }
+    assert_eq!(seen[0].server_modes, [true, false, false, false, false]);
+    let fired = fired_on_the_press(&seen[0].server_shots, press);
+    assert!(!fired.contains(&1), "weapon 1 is in no group: {fired:?}");
+    assert!(
+        fired.contains(&0) && fired.contains(&2),
+        "group 1 together: {fired:?}"
+    );
+    assert_eq!(seen[1].server_modes, [false; 5], "pilot 1: chain fire");
+}
+
+/// **The control: a told set the prediction lacks corrects it** (item 29):
+/// pilot 0 told once that weapon 1 is in group 3 when the server's is in
+/// none. The prediction is corrected from it ("groups"), then back, and
+/// agrees from there.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn a_told_set_the_prediction_lacks_corrects_it() {
+    let bytes = archive();
+    let (seen, _) = fly_in_process_with(&bytes, Ruleset::ENHANCED, Some(278), script_shared, true);
+    let groups_only: Vec<&'static str> = vec!["groups"];
+    assert_eq!(
+        seen[0].corrections,
+        [groups_only.clone(), groups_only],
+        "pilot 0: corrected from the wrong set, then back"
+    );
+    assert_eq!(
+        seen[0].predicted_sets, seen[0].server_sets,
+        "back to the server's"
+    );
+    assert_eq!(
+        seen[1].agreed, seen[1].compared,
+        "pilot 1 is never corrected"
+    );
+}
+
+/// **Shared groups through the loopback, clear and lossy** (item 29's
+/// acceptance: "two clients over the loopback agree on a shared group's
+/// shots"): each bot's last status tells it the sets its grid presses made;
+/// on a clear link no compared state differs in its groups; on the server
+/// pilot 0's keys 1 and 3 fire group 1 together and never weapon 1.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ); run in release"]
+fn through_the_loopback_shared_groups_agree() {
+    let bytes = archive();
+    for (case, link) in [("clear", ""), ("75 ms, 2 %", CONDITIONED)] {
+        let (h, bots) = fly_loopback(&bytes, link, script_shared);
+        let truth = h.truth.as_ref().expect("recorded");
+        for (n, b) in bots.iter().enumerate() {
+            let slot = usize::from(b.welcome.as_ref().expect("welcomed").slot);
+            assert_eq!(slot, n, "{case}: bot {n}'s slot");
+            let told = b
+                .decoded
+                .iter()
+                .rev()
+                .find_map(|s| s.own.as_ref())
+                .expect("its own status")
+                .groups
+                .clone();
+            let p = b.prediction.as_ref().expect("it predicted");
+            let first = b.first_input_tick.expect("it gave input");
+            let press = first + BOT_FROM as u32 + PRESS as u32;
+            let mech = truth.pilot_mechs[slot];
+            let mut fired: Vec<u8> = truth
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Fire(f)
+                        if f.shooter == mech && (press..press + 182).contains(&f.tick) =>
+                    {
+                        Some(f.weapon)
+                    }
+                    _ => None,
+                })
+                .collect();
+            fired.sort_unstable();
+            fired.dedup();
+            let shared = told.shared.as_ref().expect("RULE 142 tells the sets");
+            println!(
+                "{case}: bot {n} told sets {:?} cursor ({:?}, {}); compared {} agreed {}, {} corrections ({} of the groups); fired on the press {fired:?}",
+                shared.sets,
+                shared.row,
+                shared.column,
+                p.stats.compared,
+                p.stats.agreed,
+                p.corrections.len(),
+                p.stats.groups_corrections
+            );
+            assert_eq!(
+                &shared.sets[..3],
+                &sets_after(n),
+                "{case}: bot {n}'s told sets"
+            );
+            assert!(
+                p.stats.compared > 500,
+                "{case}: compared {}",
+                p.stats.compared
+            );
+            if link.is_empty() {
+                assert_eq!(
+                    p.stats.groups_corrections, 0,
+                    "{case}: bot {n}'s groups agree"
+                );
+            }
+            if n == 0 {
+                assert!(
+                    !fired.contains(&1),
+                    "{case}: weapon 1 in no group: {fired:?}"
+                );
+                assert!(fired.len() >= 2, "{case}: group 1 together: {fired:?}");
+            }
         }
     }
 }

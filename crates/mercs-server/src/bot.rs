@@ -804,7 +804,7 @@ impl<'a> Flying<'a> {
         if let Some(own) = s.own.as_ref()
             && let Some(p) = self.predictor.as_mut()
         {
-            p.tell_groups(s.tick, own.groups);
+            p.tell_groups(s.tick, own.groups.clone());
         }
         if let Some(own) = s.own.as_ref()
             && let Some(motion) = own.motion

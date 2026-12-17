@@ -742,6 +742,10 @@ struct Keys {
     /// `ADD_WEAPON_TO_GROUP_1`…`_5`'s press, as the group `0..=4`. On
     /// `SHIFT+1`…`SHIFT+5`, which is the original's own binding.
     assign_weapon_group: Option<u8>,
+    /// **The weapon grid's presses** (`RULE` 142, item 29), a bit a request
+    /// (`mercs_sim::group_keys::GRID_UP` and the rest), latched until a
+    /// frame that stepped has carried them, as the other weapon-block edges.
+    group_grid: u8,
     /// Either shift, held: the modifier the pane keys carry in
     /// `GAMEKEY.MAP` (`MFD_CYCLE_A`..`F` on `SHIFT+F1`..`F6`).
     shift: bool,
@@ -1212,6 +1216,8 @@ impl Keys {
             toggle_group_fire: self.toggle_group_fire,
             assign_weapon_group: self.assign_weapon_group,
             feet_to_torso: self.feet_to_torso,
+            // The grid's presses (`RULE` 142), carried as the edges they are.
+            group_grid: self.group_grid,
             // The four jets, `SPACE` with `W`, `S`, `A` or `D`, carried
             // verbatim. The engine resolves priority between simultaneous
             // directions itself — right, then left, then forward, then
@@ -18032,6 +18038,8 @@ impl App {
             // The alignment's press with them: one press, one alignment,
             // however long the key is held (the runtime edges it too).
             self.keys.feet_to_torso = false;
+            // And the grid's presses (item 29).
+            self.keys.group_grid = 0;
         }
         // **Once a frame, with the whole delta.** The original accumulates the
         // sky's scroll at the top of its frame driver and wraps it with a single

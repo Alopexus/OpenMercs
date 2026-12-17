@@ -1171,7 +1171,9 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         // `groups` (or `group`, `each`, `mw5`) the walk with a fire mode a
         // weapon group, `RULE` 135's Enhanced, as flown to 136; `together`
         // (or `both`, `held`, `all`) those modes with every held group key
-        // firing its own group, `RULE` 137's Enhanced; `walk` (or `mech`) is
+        // firing its own group, `RULE` 137's Enhanced, as flown to 141;
+        // `shared` (or `sets`, `grid`, `mwo`) those keys with a weapon in
+        // several groups or none, `RULE` 142's Enhanced; `walk` (or `mech`) is
         // the one toggle for the whole Mech, as Enhanced flew it to 134.
         group_keys: if is(GROUP_KEYS_LEVER, &["walk", "one", "before", "off", "mech"]) {
             Some(mercs_campaign::ruleset::GroupKeys::Walk)
@@ -1188,6 +1190,8 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
             Some(mercs_campaign::ruleset::GroupKeys::Groups)
         } else if is(GROUP_KEYS_LEVER, &["together", "both", "held", "all"]) {
             Some(mercs_campaign::ruleset::GroupKeys::Together)
+        } else if is(GROUP_KEYS_LEVER, &["shared", "sets", "grid", "mwo"]) {
+            Some(mercs_campaign::ruleset::GroupKeys::Shared)
         } else {
             None
         },
@@ -3764,8 +3768,10 @@ mod presentation_tests {
                 // Classic's toggle from RULE 134 (ADR 0266); `cursor` RULE
                 // 133's Classic (ADR 0260), `sweep` RULE 129's; Enhanced's
                 // mode a group from RULE 135 (ADR 0267), `walk` its before;
-                // its keys together from RULE 137 (ADR 0272), `groups` 135's.
-                columns: ["Toggle", "Together"],
+                // its keys together from RULE 137 (ADR 0272), `groups` 135's;
+                // its shared groups from RULE 142 (ADR 0282), `together`
+                // 137's.
+                columns: ["Toggle", "Shared"],
                 lever: GROUP_KEYS_LEVER,
                 words: &[
                     ("walk one before off mech WALK", "Walk"),
@@ -3774,6 +3780,7 @@ mod presentation_tests {
                     ("toggle march chain classic on", "Toggle"),
                     ("groups group each mw5 GROUPS", "Groups"),
                     ("together both held all TOGETHER", "Together"),
+                    ("shared sets grid mwo SHARED", "Shared"),
                     ("nonsense", COLUMN),
                 ],
                 ..ROW
@@ -4814,28 +4821,40 @@ mod presentation_tests {
                 words: &[(&[(GROUP_KEYS_LEVER, "toggle")], "Toggle")],
             },
             // RULE 135: an Enhanced recording at 134 stored the walk (0,
-            // where today's Enhanced writes 5, 137's; 4 at 135) and replays
+            // where today's Enhanced writes 6, 142's; 4 at 135) and replays
             // it, one toggle for the whole Mech.
             RecordingRow {
                 test: "the_group_keys_are_the_columns_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.group_keys),
                 careers: vec![Ruleset::ENHANCED],
                 at: 134,
-                stored: &[(129, 5, 0)],
+                stored: &[(129, 6, 0)],
                 replays: "Walk",
                 words: &[(&[(GROUP_KEYS_LEVER, "groups")], "Groups")],
             },
             // RULE 137: an Enhanced recording at 136 stored 135's modes (4,
-            // where today's Enhanced writes 5) and replays them, one group
+            // where today's Enhanced writes 6, 142's) and replays them, one group
             // key's press at a time.
             RecordingRow {
                 test: "the_group_keys_are_the_columns_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.group_keys),
                 careers: vec![Ruleset::ENHANCED],
                 at: 136,
-                stored: &[(129, 5, 4)],
+                stored: &[(129, 6, 4)],
                 replays: "Groups",
                 words: &[(&[(GROUP_KEYS_LEVER, "together")], "Together")],
+            },
+            // RULE 142: an Enhanced recording at 141 stored 137's keys (5,
+            // where today's Enhanced writes 6) and replays them, one group
+            // a weapon.
+            RecordingRow {
+                test: "the_group_keys_are_the_columns_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.group_keys),
+                careers: vec![Ruleset::ENHANCED],
+                at: 141,
+                stored: &[(129, 6, 5)],
+                replays: "Together",
+                words: &[(&[(GROUP_KEYS_LEVER, "shared")], "Shared")],
             },
             // RULE 136: a recording at 135 replays the bot that keeps its
             // target.

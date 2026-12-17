@@ -12,7 +12,9 @@
 //! and group fire toggle; under [`GroupKeys::Groups`] (`RULE` 135, Enhanced's
 //! column from 135, ADR 0267) the walk has a fire mode a group; under
 //! [`GroupKeys::Together`] (`RULE` 137, Enhanced's column from 137, ADR 0272)
-//! every held group key fires its own group in its own mode.
+//! every held group key fires its own group in its own mode; under
+//! [`GroupKeys::Shared`] (`RULE` 142, Enhanced's column from 142, ADR 0282)
+//! a weapon may be in several groups or in none, set from a grid cursor.
 
 /// Whether the player's group keys, `;` and the promoted trigger sweep every
 /// ready weapon of the group (`RULE` version 129), whether the chain
@@ -88,11 +90,52 @@ pub enum GroupKeys {
     /// group a frame in turn, so a chain fire group pressed while another
     /// key was held never fired. `MERCS_GROUP_KEYS=groups` is 135's.
     Together,
+    /// **`RULE` 142, 137's keys with a weapon in several groups or in
+    /// none** (Enhanced's column from 142, ADR 0282; tester feedback item
+    /// 29, as in MechWarrior Online and MechWarrior 5): everything
+    /// [`Self::Together`] does, except that a weapon's groups are a set of
+    /// five ([`crate::weapons::WeaponSlot::groups`], a bit a group) rather
+    /// than its mount's one group, and the Mech has a cell cursor
+    /// ([`crate::mech::GridCursor`], weapon and group) that the grid inputs
+    /// move and toggle (`MechInput::group_grid`). A group key fires every
+    /// member of its group, a weapon in two held groups once; chain fire
+    /// walks a group's own members; `\` flips the cursor's group; the
+    /// trigger fires the selected weapon's group when it is in one, the
+    /// cursor's group when it is in several and the cursor's group is one
+    /// of them (else its lowest), and the weapon alone when it is in none.
+    /// `MERCS_GROUP_KEYS=together` is 137's.
+    Shared,
 }
 
 /// The weapon groups a Mech's slots are put in: five, the original's
 /// `ADD_WEAPON_TO_GROUP_1`...`_5`.
 pub const WEAPON_GROUPS: usize = 5;
+
+/// **The grid inputs** (`RULE` 142, `MechInput::group_grid`), a bit a
+/// request: each acts on its press (the runtime's request edges).
+/// The cell cursor one weapon up the list.
+pub const GRID_UP: u8 = 1;
+/// The cell cursor one weapon down the list.
+pub const GRID_DOWN: u8 = 1 << 1;
+/// The cell cursor one group left.
+pub const GRID_LEFT: u8 = 1 << 2;
+/// The cell cursor one group right.
+pub const GRID_RIGHT: u8 = 1 << 3;
+/// Put the cursor's weapon in the cursor's group, or take it out.
+pub const GRID_TOGGLE: u8 = 1 << 4;
+/// Every grid input.
+pub const GRID_ALL: u8 = GRID_UP | GRID_DOWN | GRID_LEFT | GRID_RIGHT | GRID_TOGGLE;
+
+/// The set of one group `group` under the rules before 142, a bit a group;
+/// empty for a group past the fifth (the archive's walk reaches fourteen).
+#[must_use]
+pub fn set_of(group: u8) -> u8 {
+    if usize::from(group) < WEAPON_GROUPS {
+        1 << group
+    } else {
+        0
+    }
+}
 
 impl GroupKeys {
     /// Whether the player's group keys sweep the group ([`Self::Sweep`],
@@ -114,13 +157,21 @@ impl GroupKeys {
     /// `RULE` 135, and [`Self::Together`], 137).
     #[must_use]
     pub fn per_group(self) -> bool {
-        matches!(self, Self::Groups | Self::Together)
+        matches!(self, Self::Groups | Self::Together | Self::Shared)
     }
 
     /// Whether each held group key fires its own group whatever other group
-    /// keys are held ([`Self::Together`], `RULE` 137).
+    /// keys are held ([`Self::Together`], `RULE` 137, and [`Self::Shared`],
+    /// 142).
     #[must_use]
     pub fn together(self) -> bool {
-        self == Self::Together
+        matches!(self, Self::Together | Self::Shared)
+    }
+
+    /// Whether a weapon's groups are a set, moved by the grid cursor
+    /// ([`Self::Shared`], `RULE` 142).
+    #[must_use]
+    pub fn shared(self) -> bool {
+        self == Self::Shared
     }
 }

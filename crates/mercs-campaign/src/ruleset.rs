@@ -1975,6 +1975,14 @@ pub enum CraftRoutes {
 /// other keys are held. Enhanced's column from 137; an Enhanced career saved
 /// at 135 or 136, which stored 135's modes as its column, moves to it, a
 /// recording does not. `MERCS_GROUP_KEYS=groups` keeps 135's.
+///
+/// **`RULE` 142 gives it a seventh value, Enhanced's** (tester feedback item
+/// 29, as in MechWarrior Online and MechWarrior 5; ADR 0282): 137's keys
+/// with **a weapon in several groups or in none**, set from a grid cursor
+/// (weapon and group) in flight and in the Mechlab. Enhanced's column from
+/// 142; an Enhanced career saved at 137 to 141, which stored 137's keys as
+/// its column, moves to it, a recording does not. Classic keeps one group a
+/// weapon, as the original. `MERCS_GROUP_KEYS=together` keeps 137's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupKeys {
     /// The port's before 129: one weapon a press, the cursor stepped on the
@@ -1998,8 +2006,12 @@ pub enum GroupKeys {
     /// column at 135 and 136 and `MERCS_GROUP_KEYS=groups`.
     Groups,
     /// 135's modes, every held group key firing its own group in its own
-    /// mode whatever other keys are held (`RULE` 137). Enhanced's column.
+    /// mode whatever other keys are held (`RULE` 137). Enhanced's column
+    /// from 137 to 141 and `MERCS_GROUP_KEYS=together`.
     Together,
+    /// 137's keys with a weapon in several groups or in none, set from a
+    /// grid cursor (`RULE` 142). Enhanced's column.
+    Shared,
 }
 
 /// **How wide a floor a piece with an opening in the air must hold to
@@ -3100,8 +3112,9 @@ impl Rules {
         // The walk Enhanced flies: one weapon a group key press (RULE 129),
         // with a fire mode a weapon group from RULE 135 (ADR 0267, the
         // owner's ask of 2026-12-09), every held group key firing its own
-        // group from RULE 137 (ADR 0272, checklist 9, block 8).
-        group_keys: GroupKeys::Together,
+        // group from RULE 137 (ADR 0272, checklist 9, block 8), a weapon in
+        // several groups or none from RULE 142 (ADR 0282, tester item 29).
+        group_keys: GroupKeys::Shared,
         // An open box's floor lowered (RULE 131, ADR 0257): the owner's
         // correction in both presets.
         open_floor: OpenFloor::Lowered,
@@ -4090,14 +4103,16 @@ mod tests {
             narc_beacon: NarcBeacon::Planted, NarcBeacon::Planted
             => {missile_sight: MissileSight::Ignored}, {narc_beacon: NarcBeacon::Unplanted});
         // RULE 129's group keys, 133's one cursor, 134's toggle, 135's mode
-        // a group and 137's keys together: Classic the toggle, Enhanced the
-        // keys together; RULE 129's sweep, 133's cursor, the walk and 135's
-        // modes alone are Custom in either.
+        // a group, 137's keys together and 142's shared groups: Classic the
+        // toggle, Enhanced the shared groups; RULE 129's sweep, 133's
+        // cursor, the walk, 135's modes and 137's keys alone are Custom in
+        // either.
         row!("the_group_keys_part_the_columns";
-            group_keys: GroupKeys::Toggle, GroupKeys::Together
+            group_keys: GroupKeys::Toggle, GroupKeys::Shared
             => {group_keys: GroupKeys::Walk}, {group_keys: GroupKeys::Sweep},
                {group_keys: GroupKeys::Cursor}, {group_keys: GroupKeys::Toggle},
-               {group_keys: GroupKeys::Groups}, {group_keys: GroupKeys::Together});
+               {group_keys: GroupKeys::Groups}, {group_keys: GroupKeys::Together},
+               {group_keys: GroupKeys::Shared});
         // RULE 136's bot that turns on the pilot who hits it, in a net game:
         // both columns; the bot that keeps its target is Custom in either.
         row!("both_presets_turn_a_bot_on_the_pilot_who_hits_it";

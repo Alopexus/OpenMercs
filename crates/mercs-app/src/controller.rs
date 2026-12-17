@@ -128,6 +128,9 @@ impl PlayerController {
             aim_point: None,
             fire_group: actions.fire_group,
             fire_groups: actions.fire_groups,
+            // The weapon grid's presses (`RULE` 142), as they came; the
+            // runtime edges and consumes them.
+            group_grid: actions.group_grid,
             fire_all: actions.fire_all,
             fire_current_group: actions.fire_current_group,
             next_weapon_group: actions.next_weapon_group,

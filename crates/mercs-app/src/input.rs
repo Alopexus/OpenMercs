@@ -49,6 +49,11 @@ pub struct ActionState {
     /// simulation reads under `RULE` 137 only (ADR 0272). `0` in a
     /// recording made before it.
     pub fire_groups: u8,
+    /// **The weapon grid's inputs, a bit a request** (`RULE` 142, ADR
+    /// 0282): `mercs_sim::group_keys::GRID_UP`, `GRID_DOWN`, `GRID_LEFT`,
+    /// `GRID_RIGHT` and `GRID_TOGGLE`, each an edge. `0` in a recording made
+    /// before it.
+    pub group_grid: u8,
     /// **Fire every ready weapon at once**, the alpha strike, on the press.
     ///
     /// A third command again, and separate from both for the same reason: the
@@ -124,6 +129,7 @@ impl ActionState {
             fire,
             fire_group,
             fire_groups,
+            group_grid,
             fire_all,
             fire_current_group,
             next_weapon_group,
@@ -163,7 +169,12 @@ impl ActionState {
         // folds as it did before the field.
         crate::fold_u64(
             hash,
-            group(fire_group) | group(assign_weapon_group) << 16 | u64::from(fire_groups) << 32,
+            group(fire_group)
+                | group(assign_weapon_group) << 16
+                | u64::from(fire_groups) << 32
+                // The grid's presses (`RULE` 142) above the rest, so an
+                // input with none folds as it did before the field.
+                | u64::from(group_grid) << 40,
         );
     }
 }
@@ -259,6 +270,14 @@ mod tests {
             },
             ActionState {
                 feet_to_torso: true,
+                ..base
+            },
+            ActionState {
+                group_grid: 1,
+                ..base
+            },
+            ActionState {
+                group_grid: 1 << 4,
                 ..base
             },
         ];

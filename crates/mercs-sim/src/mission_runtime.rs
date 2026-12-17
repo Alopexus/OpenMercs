@@ -2663,6 +2663,9 @@ struct RequestEdges {
     /// `FEET_TO_TORSO`, a request as the three above are: a client holds
     /// its press for a whole frame, and the alignment starts once.
     feet_to_torso: bool,
+    /// The weapon grid's inputs (`RULE` 142), a bit a request, each edged
+    /// by itself.
+    group_grid: u8,
 }
 
 /// **The legs-to-torso alignment's hold on the pilot's pan command** (tester
@@ -11039,8 +11042,10 @@ impl MissionRuntime {
             next_weapon_group: input.next_weapon_group,
             assign_weapon_group: input.assign_weapon_group.is_some(),
             feet_to_torso: input.feet_to_torso,
+            group_grid: input.group_grid,
         };
         let input = &MechInput {
+            group_grid: input.group_grid & !was.group_grid,
             toggle_group_fire: input.toggle_group_fire && !was.toggle_group_fire,
             next_weapon_group: input.next_weapon_group && !was.next_weapon_group,
             feet_to_torso: input.feet_to_torso && !was.feet_to_torso,
@@ -11049,13 +11054,41 @@ impl MissionRuntime {
                 .filter(|_| !was.assign_weapon_group),
             ..*input
         };
+        // **`RULE` 142** (Enhanced's column, ADR 0282): a weapon's groups
+        // are a set and the grid's cell cursor moves and toggles it, before
+        // anything below reads the cursor's group or a weapon's set.
+        let shared = self.group_keys.shared();
+        self.pilots[p].mech.shared_groups = shared;
+        if shared {
+            let mech = &mut self.pilots[p].mech;
+            let selected = input.selected_weapon.or(mech.group_cursor);
+            let slots = mech.slots.len();
+            let sets: Vec<u8> = mech.slots.iter().map(|slot| slot.groups).collect();
+            if let Some((row, column)) =
+                mech.grid_cursor
+                    .step(input.group_grid, slots, selected, |slot| sets[slot])
+            {
+                mech.toggle_weapon_group(row, column);
+            }
+        }
         // **`RULE` 135** (Enhanced's column, ADR 0267): each weapon group has
         // its own mode, the toggle flips the selected weapon's group (the
-        // number keys' slot, else the group cursor) and names it.
+        // number keys' slot, else the group cursor) and names it. Under
+        // `RULE` 142 it flips the grid cursor's group.
         let per_group = self.group_keys.per_group();
         let selected_group = self.selected_group_of(p, input);
+        self.pilots[p].mech.trigger_group =
+            selected_group.and_then(|group| u8::try_from(group).ok());
+        let toggled_group = if shared {
+            Some(
+                usize::from(self.pilots[p].mech.grid_cursor.column)
+                    % crate::group_keys::WEAPON_GROUPS,
+            )
+        } else {
+            selected_group
+        };
         if input.toggle_group_fire && per_group {
-            if let Some(group) = selected_group {
+            if let Some(group) = toggled_group {
                 let modes = &mut self.pilots[p].group_fire_by_group;
                 modes[group] = !modes[group];
                 let group_fire = modes[group];
@@ -11129,13 +11162,28 @@ impl MissionRuntime {
     /// **The selected weapon's group for pilot `p`** (`RULE` 135, ADR 0267):
     /// the group of the slot the input names (the number keys' and Tab's,
     /// what the HUD outlines), else of the group cursor; `None` with neither.
+    ///
+    /// **Under `RULE` 142** (ADR 0282) a weapon's groups are a set: its one
+    /// group when it is in one; when it is in several, the grid cursor's
+    /// group if that is one of them (the proposed default, tester feedback
+    /// item 29), else its lowest; `None` when it is in none, so the trigger
+    /// fires it alone, in chain fire.
     fn selected_group_of(&self, p: usize, input: &MechInput) -> Option<usize> {
         let mech = &self.pilots[p].mech;
-        input
+        let slot = input
             .selected_weapon
             .or(mech.group_cursor)
-            .and_then(|slot| mech.slots.get(slot))
-            .map(|slot| usize::from(slot.mount.group).min(crate::group_keys::WEAPON_GROUPS - 1))
+            .and_then(|slot| mech.slots.get(slot))?;
+        if !self.group_keys.shared() {
+            return Some(usize::from(slot.mount.group).min(crate::group_keys::WEAPON_GROUPS - 1));
+        }
+        let set = slot.groups & ((1 << crate::group_keys::WEAPON_GROUPS) - 1);
+        let column = mech.grid_cursor.column;
+        match set.count_ones() {
+            0 => None,
+            2.. if set & crate::group_keys::set_of(column) != 0 => Some(usize::from(column)),
+            _ => Some(set.trailing_zeros() as usize),
+        }
     }
 
     /// **The toggle's line under `RULE` 135** (ADR 0267): the group's number
@@ -11239,6 +11287,12 @@ impl MissionRuntime {
     /// the walk keep `None` here: their selection is the client's input.
     /// Called by the assembly where the runtime takes its group keys.
     pub fn start_one_cursor(&mut self) {
+        // `RULE` 142: every seated pilot's slots read their sets from the
+        // first step on, and from his start's copy.
+        let shared = self.group_keys.shared();
+        for pilot in &mut self.pilots {
+            pilot.mech.shared_groups = shared;
+        }
         if !self.group_keys.one_cursor() {
             return;
         }
@@ -11571,7 +11625,10 @@ impl MissionRuntime {
             seated.palette_dips = old.palette_dips;
             for (slot, was) in seated.mech.slots.iter_mut().zip(&old.mech.slots) {
                 slot.mount.group = was.mount.group;
+                // `RULE` 142: and the weapon's set.
+                slot.groups = was.groups;
             }
+            seated.mech.grid_cursor = old.mech.grid_cursor;
         }
         if let Some(handle) = self.handle_of(Struck::Pilot(p)) {
             if let Some(flags) = self.world.flags(handle) {
@@ -22456,6 +22513,339 @@ mod tests {
             crate::weapons::SlotPhase::Ready,
             "and the other group is untouched"
         );
+    }
+
+    /// **The Mech of item 29's acceptance** (`RULE` 142): four one-shot
+    /// weapons recycling in 50 ticks, slot 0 in groups 1 and 3, slot 1 in
+    /// none, slot 2 in group 1, slot 3 in group 3 (each mount's one group the
+    /// lowest of its set, slot 1's group 2, as a configuration holds one).
+    fn shared_groups_runtime(rule: crate::group_keys::GroupKeys) -> MissionRuntime {
+        let mut runtime = runtime();
+        runtime.group_keys = rule;
+        runtime.start_one_cursor();
+        let mut template = runtime.pilots[0].mech.slots[0];
+        template.mount.class.projectiles_per_cycle = 1;
+        template.mount.class.cadence_ticks = 1;
+        template.mount.class.recycle_ticks = 50;
+        template.mount.class.player_selectable = true;
+        template.mount.class.heat_per_shot = 0.0;
+        template.mount.class.repeats_on_hold = false;
+        template.armed = true;
+        runtime.pilots[0].mech.slots = vec![template; 4];
+        for (slot, (group, set)) in runtime.pilots[0].mech.slots.iter_mut().zip([
+            (0, 0b101),
+            (1, 0),
+            (0, 0b001),
+            (2, 0b100),
+        ]) {
+            slot.mount.group = group;
+            slot.groups = set;
+        }
+        runtime
+    }
+
+    /// The slots whose cycle opened on the last step, in slot order, each as
+    /// often as it opened.
+    fn opened_slots(runtime: &MissionRuntime) -> Vec<usize> {
+        let mut slots: Vec<usize> = runtime.pilots[0]
+            .mech
+            .last_shots
+            .iter()
+            .filter(|shot| shot.first_of_cycle)
+            .map(|shot| shot.slot)
+            .collect();
+        slots.sort_unstable();
+        slots
+    }
+
+    /// Steps with no input until every weapon has recycled.
+    fn rest(runtime: &mut MissionRuntime) {
+        for _ in 0..60 {
+            runtime.step(&MechInput::default());
+        }
+    }
+
+    /// **`RULE` 142: a group key fires every member of its group, and a
+    /// weapon in two held groups fires once** (item 29's acceptance; ADR
+    /// 0282). Every group in group fire: key 1 opens slots 0 and 2, key 3
+    /// slots 0 and 3, both keys together 0, 2 and 3, slot 0 once; slot 1, in
+    /// no group, never. The trigger on slot 1 fires it alone and the alpha
+    /// strike fires it with the rest. Under 137 (the control) the same Mech
+    /// reads its mounts' one group: key 3 opens slot 3 alone.
+    #[test]
+    fn under_rule_142_a_group_key_fires_its_members_and_a_shared_weapon_once() {
+        use crate::group_keys::GroupKeys;
+        let keys = |held: u8| MechInput {
+            fire_groups: held,
+            ..MechInput::default()
+        };
+        let mut runtime = shared_groups_runtime(GroupKeys::Shared);
+        runtime.pilots[0].group_fire_by_group = [true; 5];
+        runtime.step(&keys(0b001));
+        assert_eq!(opened_slots(&runtime), vec![0, 2], "group 1's members");
+        rest(&mut runtime);
+        runtime.step(&keys(0b100));
+        assert_eq!(opened_slots(&runtime), vec![0, 3], "group 3's members");
+        rest(&mut runtime);
+        runtime.step(&keys(0b101));
+        assert_eq!(
+            opened_slots(&runtime),
+            vec![0, 2, 3],
+            "both keys: the shared weapon once"
+        );
+        let mut held = Vec::new();
+        for _ in 0..120 {
+            runtime.step(&keys(0b101));
+            held.extend(opened_slots(&runtime));
+        }
+        // Held, group fire re-opens each member at its recycle (the walk's
+        // held volley): the shared weapon as often as the others, not twice.
+        let count = |slot: usize| held.iter().filter(|s| **s == slot).count();
+        assert!(count(0) >= 1, "held: re-opened {held:?}");
+        assert_eq!(count(0), count(2), "the shared weapon as often: {held:?}");
+        assert_eq!(count(0), count(3), "{held:?}");
+        assert_eq!(count(1), 0, "{held:?}");
+        rest(&mut runtime);
+        // The trigger on the weapon in no group fires it alone, in chain.
+        runtime.step(&MechInput {
+            fire: true,
+            selected_weapon: Some(1),
+            ..MechInput::default()
+        });
+        assert_eq!(opened_slots(&runtime), vec![1], "the trigger: slot 1 alone");
+        rest(&mut runtime);
+        runtime.step(&MechInput {
+            fire_all: true,
+            ..MechInput::default()
+        });
+        assert_eq!(
+            opened_slots(&runtime),
+            vec![0, 1, 2, 3],
+            "the alpha strike: every weapon, slot 1 too"
+        );
+
+        // The control: 137 reads each mount's one group.
+        let mut runtime = shared_groups_runtime(GroupKeys::Together);
+        runtime.pilots[0].group_fire_by_group = [true; 5];
+        runtime.step(&keys(0b100));
+        assert_eq!(opened_slots(&runtime), vec![3], "137: slot 3 alone");
+    }
+
+    /// **`RULE` 142: chain fire walks a group's own members** (item 29's
+    /// acceptance). Every group in chain fire: taps of key 3 fire slot 3, 0,
+    /// 3 (the walk's select then advance), never 1 or 2; a tap of key 1 then
+    /// walks group 1 (slots 0 and 2) from the cursor, which stands on slot 3,
+    /// outside it: slot 0 selected, slot 2 fired.
+    #[test]
+    fn under_rule_142_chain_fire_walks_a_group_with_a_shared_member() {
+        let mut runtime = shared_groups_runtime(crate::group_keys::GroupKeys::Shared);
+        let tap = |runtime: &mut MissionRuntime, held: u8| {
+            runtime.step(&MechInput {
+                fire_groups: held,
+                ..MechInput::default()
+            });
+            let opened = opened_slots(runtime);
+            rest(runtime);
+            opened
+        };
+        let walked: Vec<Vec<usize>> = (0..3).map(|_| tap(&mut runtime, 0b100)).collect();
+        assert_eq!(walked, vec![vec![3], vec![0], vec![3]], "group 3's members");
+        assert_eq!(tap(&mut runtime, 0b001), vec![2], "group 1 from outside it");
+        assert_eq!(tap(&mut runtime, 0b001), vec![0], "and on");
+    }
+
+    /// **`RULE` 142: the grid's cell cursor** (item 29). The row follows the
+    /// selection (the column too, to the weapon's lowest group unless it is
+    /// in the column's); Down and Up move it and wrap, Left and Right move the
+    /// column and wrap over five; the toggle puts the row's weapon in the
+    /// column's group and takes it out, once a press however long it is
+    /// held, keeping the mount's one group a member while there is one; `\`
+    /// flips the cursor's group, not the selected weapon's. Under 137 (the
+    /// control) the grid's inputs do nothing.
+    #[test]
+    fn under_rule_142_the_grid_cursor_moves_and_toggles_a_weapon_s_groups() {
+        use crate::group_keys::{
+            GRID_DOWN, GRID_LEFT, GRID_RIGHT, GRID_TOGGLE, GRID_UP, GroupKeys,
+        };
+        let press = |runtime: &mut MissionRuntime, grid: u8, selected: Option<usize>| {
+            runtime.step(&MechInput {
+                group_grid: grid,
+                selected_weapon: selected,
+                ..MechInput::default()
+            });
+            runtime.step(&MechInput {
+                selected_weapon: selected,
+                ..MechInput::default()
+            });
+            let cursor = runtime.pilots[0].mech.grid_cursor;
+            (cursor.row, cursor.column)
+        };
+        let mut runtime = shared_groups_runtime(GroupKeys::Shared);
+        assert_eq!(press(&mut runtime, 0, None), (None, 0), "the start");
+        assert_eq!(
+            press(&mut runtime, 0, Some(2)),
+            (Some(2), 0),
+            "the selection"
+        );
+        assert_eq!(press(&mut runtime, GRID_DOWN, Some(2)), (Some(3), 0));
+        assert_eq!(
+            press(&mut runtime, GRID_DOWN, Some(2)),
+            (Some(0), 0),
+            "wraps"
+        );
+        assert_eq!(press(&mut runtime, GRID_UP, Some(2)), (Some(3), 0));
+        assert_eq!(
+            press(&mut runtime, GRID_LEFT, Some(2)),
+            (Some(3), 4),
+            "wraps"
+        );
+        assert_eq!(
+            press(&mut runtime, GRID_RIGHT | GRID_RIGHT, Some(2)),
+            (Some(3), 0)
+        );
+        assert_eq!(
+            press(&mut runtime, 0, Some(1)),
+            (Some(1), 0),
+            "a new selection"
+        );
+        // Slot 1 (in no group) into group 1, held for three steps: once.
+        for _ in 0..3 {
+            runtime.step(&MechInput {
+                group_grid: GRID_TOGGLE,
+                selected_weapon: Some(1),
+                ..MechInput::default()
+            });
+        }
+        assert_eq!(runtime.pilots[0].mech.slots[1].groups, 0b001, "in group 1");
+        assert_eq!(
+            runtime.pilots[0].mech.slots[1].mount.group, 0,
+            "its mount follows"
+        );
+        press(&mut runtime, GRID_RIGHT, Some(1));
+        press(&mut runtime, GRID_TOGGLE, Some(1));
+        assert_eq!(runtime.pilots[0].mech.slots[1].groups, 0b011, "and group 2");
+        press(&mut runtime, GRID_LEFT, Some(1));
+        press(&mut runtime, GRID_TOGGLE, Some(1));
+        assert_eq!(runtime.pilots[0].mech.slots[1].groups, 0b010, "out of 1");
+        assert_eq!(
+            runtime.pilots[0].mech.slots[1].mount.group, 1,
+            "the mount's moves to 2"
+        );
+        press(&mut runtime, GRID_RIGHT, Some(1));
+        press(&mut runtime, GRID_TOGGLE, Some(1));
+        assert_eq!(runtime.pilots[0].mech.slots[1].groups, 0, "in none");
+        // A new selection: the row follows, and the column goes to the
+        // weapon's lowest group, 1, the cursor's group 2 not being one of
+        // slot 0's (1 and 3).
+        assert_eq!(
+            press(&mut runtime, 0, Some(0)),
+            (Some(0), 0),
+            "slot 0's group 1"
+        );
+        // `\` flips the cursor's group (3), not the selected weapon's lowest.
+        press(&mut runtime, GRID_RIGHT, Some(0));
+        assert_eq!(press(&mut runtime, GRID_RIGHT, Some(0)), (Some(0), 2));
+        runtime.step(&MechInput {
+            toggle_group_fire: true,
+            selected_weapon: Some(0),
+            ..MechInput::default()
+        });
+        assert_eq!(
+            runtime.pilots[0].group_fire_by_group,
+            [false, false, true, false, false],
+            "the cursor's group 3"
+        );
+
+        // The control: under 137 the grid moves nothing and sets nothing.
+        let mut runtime = shared_groups_runtime(GroupKeys::Together);
+        press(&mut runtime, GRID_DOWN | GRID_RIGHT, Some(1));
+        press(&mut runtime, GRID_TOGGLE, Some(1));
+        assert_eq!(runtime.pilots[0].mech.slots[1].groups, 0, "137: no toggle");
+        assert_eq!(
+            runtime.pilots[0].mech.grid_cursor,
+            crate::mech::GridCursor::default()
+        );
+    }
+
+    /// **`RULE` 142: `\` after `Shift+3` flips group 3** (item 32's
+    /// script under the new rule): the selected weapon is put in group 3 by
+    /// the assignment, and the cursor on it goes there, so `\` flips the
+    /// group the weapon is now in, as under 137.
+    #[test]
+    fn under_rule_142_an_assignment_takes_the_cursor_to_its_group() {
+        let mut runtime = shared_groups_runtime(crate::group_keys::GroupKeys::Shared);
+        let select = MechInput {
+            selected_weapon: Some(2),
+            ..MechInput::default()
+        };
+        runtime.step(&select);
+        runtime.step(&MechInput {
+            assign_weapon_group: Some(2),
+            ..select
+        });
+        runtime.step(&select);
+        assert_eq!(
+            runtime.pilots[0].mech.slots[2].groups, 0b100,
+            "slot 2 in group 3 alone"
+        );
+        assert_eq!(
+            runtime.pilots[0].mech.grid_cursor.column, 2,
+            "the cursor with it"
+        );
+        runtime.step(&MechInput {
+            toggle_group_fire: true,
+            ..select
+        });
+        assert_eq!(
+            runtime.pilots[0].group_fire_by_group,
+            [false, false, true, false, false],
+            "group 3 flipped"
+        );
+    }
+
+    /// **`RULE` 142: the trigger on a weapon in several groups follows the
+    /// cursor's group** (the proposed default, item 29). Slot 0 is in groups
+    /// 1 and 3; group 1 in group fire, group 3 in chain fire. With the
+    /// cursor on group 3 the trigger is chain fire's, slot 0 alone; with it
+    /// on group 1 the trigger is group fire's, promoted to group 1, and
+    /// opens only group 1's members (never slot 3, never slot 1). With the
+    /// cursor on a group the weapon is not in (2), its lowest, group 1.
+    #[test]
+    fn under_rule_142_the_trigger_takes_the_cursor_s_group_of_several() {
+        let mut runtime = shared_groups_runtime(crate::group_keys::GroupKeys::Shared);
+        runtime.pilots[0].group_fire_by_group = [true, false, false, false, false];
+        runtime.pilots[0].mech.group_cursor = Some(0);
+        let trigger = |runtime: &mut MissionRuntime, column: u8| {
+            runtime.pilots[0].mech.grid_cursor.column = column;
+            let mut opened = Vec::new();
+            for _ in 0..30 {
+                runtime.step(&MechInput {
+                    fire: true,
+                    selected_weapon: Some(0),
+                    ..MechInput::default()
+                });
+                opened.extend(opened_slots(runtime));
+            }
+            let group = runtime.pilots[0].mech.trigger_group;
+            rest(runtime);
+            runtime.pilots[0].mech.group_cursor = Some(0);
+            opened.sort_unstable();
+            (group, opened)
+        };
+        assert_eq!(
+            trigger(&mut runtime, 2),
+            (Some(2), vec![0]),
+            "group 3: chain"
+        );
+        let (group, opened) = trigger(&mut runtime, 0);
+        assert_eq!(group, Some(0), "group 1");
+        assert!(!opened.is_empty(), "group 1's trigger fires");
+        assert!(
+            opened.iter().all(|slot| [0, 2].contains(slot)),
+            "group 1's members only: {opened:?}"
+        );
+        let (group, _) = trigger(&mut runtime, 1);
+        assert_eq!(group, Some(0), "a group it is not in: its lowest");
     }
 
     /// **`RULE` 129: under the sweep a group key opens every ready weapon of

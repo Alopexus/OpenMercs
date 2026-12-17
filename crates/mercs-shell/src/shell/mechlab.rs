@@ -506,6 +506,7 @@ impl Shell {
             self.ruleset.rules.group_keys,
             mercs_campaign::ruleset::GroupKeys::Groups
                 | mercs_campaign::ruleset::GroupKeys::Together
+                | mercs_campaign::ruleset::GroupKeys::Shared
         ) {
             LabFireModes::Flown
         } else {

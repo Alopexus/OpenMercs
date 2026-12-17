@@ -30,6 +30,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump_forward: a.jump_forward,
         jump_backward: a.jump_backward,
         feet_to_torso: a.feet_to_torso,
+        group_grid: a.group_grid,
     }
 }
 
@@ -58,6 +59,8 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump_forward: i.jump_forward,
         jump_backward: i.jump_backward,
         feet_to_torso: i.feet_to_torso,
+        // The weapon grid's presses (protocol 30, item 29, `RULE` 142).
+        group_grid: i.group_grid,
     }
 }
 
@@ -164,6 +167,8 @@ mod tests {
             jump_forward: true,
             jump_backward: false,
             feet_to_torso: true,
+            // The weapon grid's presses (item 29).
+            group_grid: 0b1_0110,
         };
         let i = input_of(&a);
         let mut w = mercs_net::bits::BitWriter::new();
@@ -189,6 +194,12 @@ mod tests {
             ..a
         });
         assert!(!fewer.bits_eq(&i), "the held keys are on the wire");
+        // And the grid's presses (item 29).
+        let other = input_of(&ActionState {
+            group_grid: 0b0_0001,
+            ..a
+        });
+        assert!(!other.bits_eq(&i), "the grid's presses are on the wire");
     }
 
     /// Every order maps to the session's input and back, and the viewer

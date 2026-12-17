@@ -1384,6 +1384,9 @@ impl FlightRules {
                 mercs_campaign::ruleset::GroupKeys::Together => {
                     mercs_sim::group_keys::GroupKeys::Together
                 }
+                mercs_campaign::ruleset::GroupKeys::Shared => {
+                    mercs_sim::group_keys::GroupKeys::Shared
+                }
             },
             presentation: resolved.presentation,
         }

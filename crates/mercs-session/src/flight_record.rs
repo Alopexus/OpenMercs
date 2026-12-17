@@ -175,6 +175,12 @@ pub struct Actions {
     /// only when one is, read as `0` from a recording without it.
     #[serde(default, skip_serializing_if = "is_zero")]
     fire_groups: u8,
+    /// The weapon grid's presses (`RULE` 142, ADR 0282), a bit a request;
+    /// written only on the ticks one is pressed, read as `0` from a
+    /// recording without it, so a recording that never presses one is byte
+    /// for byte what it was.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    group_grid: u8,
     fire_all: bool,
     fire_current_group: bool,
     next_weapon_group: bool,
@@ -204,6 +210,7 @@ impl From<ActionState> for Actions {
             fire: a.fire,
             fire_group: a.fire_group,
             fire_groups: a.fire_groups,
+            group_grid: a.group_grid,
             fire_all: a.fire_all,
             fire_current_group: a.fire_current_group,
             next_weapon_group: a.next_weapon_group,
@@ -230,6 +237,7 @@ impl From<Actions> for ActionState {
             fire: a.fire,
             fire_group: a.fire_group,
             fire_groups: a.fire_groups,
+            group_grid: a.group_grid,
             fire_all: a.fire_all,
             fire_current_group: a.fire_current_group,
             next_weapon_group: a.next_weapon_group,
@@ -695,6 +703,35 @@ mod tests {
         ActionState::from(quiet).fold_into(&mut a);
         ActionState::from(pressed).fold_into(&mut b);
         assert_ne!(a, b);
+    }
+
+    /// **The weapon grid's presses in a recording** (`RULE` 142, item 29):
+    /// written on the ticks one is pressed and nowhere else, so a recording
+    /// that never presses one is the text it always was; an older recording
+    /// reads back with none; a press reads back as itself.
+    #[test]
+    fn the_grid_presses_are_recorded_only_where_they_are_pressed() {
+        let quiet = Actions::from(ActionState {
+            throttle: 0.5,
+            fire_groups: 0b101,
+            ..ActionState::default()
+        });
+        let text = serde_json::to_string(&quiet).unwrap();
+        assert!(!text.contains("group_grid"), "{text}");
+        let older: Actions = serde_json::from_str(&text).unwrap();
+        assert_eq!(ActionState::from(older).group_grid, 0);
+        let pressed = Actions::from(ActionState {
+            group_grid: 0b1_0100,
+            ..ActionState::from(quiet)
+        });
+        let text = serde_json::to_string(&pressed).unwrap();
+        assert!(text.contains("\"group_grid\":20"), "{text}");
+        let back: Actions = serde_json::from_str(&text).unwrap();
+        assert_eq!(ActionState::from(back).group_grid, 0b1_0100);
+        let (mut a, mut b) = (0u64, 0u64);
+        ActionState::from(quiet).fold_into(&mut a);
+        ActionState::from(pressed).fold_into(&mut b);
+        assert_ne!(a, b, "the press reaches the fingerprint");
     }
 
     /// **The actions are kept where they change and read back by tick**;

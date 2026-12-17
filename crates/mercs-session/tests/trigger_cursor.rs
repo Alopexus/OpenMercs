@@ -381,6 +381,8 @@ fn each_group_has_its_own_fire_mode() {
         session.sim_input(SimInput::SelectWeapon(Some(0)));
         for slot in session.runtime.pilots[0].mech.slots.iter_mut().skip(6) {
             slot.mount.group = 1;
+            // And its set, which `RULE` 142 (Enhanced's column) reads.
+            slot.groups = mercs_sim::group_keys::set_of(1);
         }
         phase(
             &mut session,
@@ -414,11 +416,12 @@ fn each_group_has_its_own_fire_mode() {
 
     // Chain fire, every group (the start): the walk, one weapon a tap.
     let mut session = start("chain fire", Ruleset::ENHANCED);
-    // Enhanced's column is 137's keys together since `RULE` 137 (ADR
-    // 0272), which keep 135's modes: one key at a time is 135's.
+    // Enhanced's column is 142's shared groups since `RULE` 142 (ADR
+    // 0282), which keep 137's keys and 135's modes: one key at a time is
+    // 135's, and a weapon in one group flies as it did.
     assert_eq!(
         session.runtime.group_keys,
-        mercs_sim::group_keys::GroupKeys::Together,
+        mercs_sim::group_keys::GroupKeys::Shared,
         "Enhanced's column"
     );
     let slots = session.runtime.pilots[0].mech.slots.len();
@@ -605,6 +608,8 @@ fn held_group_keys_each_fire_their_own_group() {
         session.sim_input(SimInput::SelectWeapon(Some(0)));
         for slot in session.runtime.pilots[0].mech.slots.iter_mut().skip(6) {
             slot.mount.group = 1;
+            // And its set, which `RULE` 142 (Enhanced's column) reads.
+            slot.groups = mercs_sim::group_keys::set_of(1);
         }
         phase(
             &mut session,
@@ -643,9 +648,11 @@ fn held_group_keys_each_fire_their_own_group() {
 
     // Group 2 in chain fire.
     let mut session = start("2 chain", Ruleset::ENHANCED, false);
+    // `RULE` 142's shared groups since 142, 137's keys with one group a
+    // weapon here.
     assert_eq!(
         session.runtime.group_keys,
-        mercs_sim::group_keys::GroupKeys::Together,
+        mercs_sim::group_keys::GroupKeys::Shared,
         "Enhanced's column"
     );
     let alone = hold(&mut session, 0b01, false, 2 * SECOND);

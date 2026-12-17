@@ -2067,13 +2067,15 @@ pub fn install_world(
     // 0267): Enhanced's column from 135; `MERCS_GROUP_KEYS=walk` keeps the
     // one toggle for the whole Mech. **And every held group key firing its
     // own group** (`RULE` 137, ADR 0272): Enhanced's column from 137;
-    // `MERCS_GROUP_KEYS=groups` keeps 135's.
+    // `MERCS_GROUP_KEYS=groups` keeps 135's. **And a weapon in several
+    // groups or none, set from a grid cursor** (`RULE` 142, ADR 0282):
+    // Enhanced's column from 142; `MERCS_GROUP_KEYS=together` keeps 137's.
     runtime.group_keys = rules.group_keys;
     // Under the one cursor every pilot starts on slot 0, as the original's
     // Mech init (ADR 0260, 2026-12-08).
     runtime.start_one_cursor();
     println!(
-        "group keys: {:?} (Together: Groups with every held group key firing its own group in its own mode whatever other keys are held, RULE 137 (a net game under it flies Walk), MERCS_GROUP_KEYS=groups for 135's; Groups: the walk with each weapon group in chain fire or group fire by itself, the toggle on the selected weapon's group, RULE 135 (a net game under it flies Walk), MERCS_GROUP_KEYS=walk for one toggle for the whole Mech; Toggle:Cursor's trigger and one cursor, a group key under chain fire the trigger on its group (one weapon a press if ready, else the busy sound; the release steps the cursor), under group fire the sweep, RULE 134 (a net game under it flies Walk); Cursor: the sweep whatever the toggle, the original's chain trigger (a press fires the cursor's weapon only if it is ready, else the busy sound; the release steps the cursor) and one cursor, RULE 133, MERCS_GROUP_KEYS=cursor; Sweep: a group key, `;` and the trigger under group fire open every ready weapon of the group, the number keys' cursor beside it, RULE 129, MERCS_GROUP_KEYS=sweep; MERCS_GROUP_KEYS=walk for one weapon a press, as before RULE 129, where MERCS_GROUP_FIRE then picks the volley or the walk)",
+        "group keys: {:?} (Shared: Together with a weapon in several groups or none, set from a grid cursor (arrows and Right Ctrl), RULE 142, MERCS_GROUP_KEYS=together for 137's; Together: Groups with every held group key firing its own group in its own mode whatever other keys are held, RULE 137 (a net game under it flies Walk), MERCS_GROUP_KEYS=groups for 135's; Groups: the walk with each weapon group in chain fire or group fire by itself, the toggle on the selected weapon's group, RULE 135 (a net game under it flies Walk), MERCS_GROUP_KEYS=walk for one toggle for the whole Mech; Toggle:Cursor's trigger and one cursor, a group key under chain fire the trigger on its group (one weapon a press if ready, else the busy sound; the release steps the cursor), under group fire the sweep, RULE 134 (a net game under it flies Walk); Cursor: the sweep whatever the toggle, the original's chain trigger (a press fires the cursor's weapon only if it is ready, else the busy sound; the release steps the cursor) and one cursor, RULE 133, MERCS_GROUP_KEYS=cursor; Sweep: a group key, `;` and the trigger under group fire open every ready weapon of the group, the number keys' cursor beside it, RULE 129, MERCS_GROUP_KEYS=sweep; MERCS_GROUP_KEYS=walk for one weapon a press, as before RULE 129, where MERCS_GROUP_FIRE then picks the volley or the walk)",
         rules.group_keys
     );
     // **Classic's AI probes a piece drawn open as its old box** (`RULE` 132,

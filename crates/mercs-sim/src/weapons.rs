@@ -554,6 +554,15 @@ pub struct WeaponSlot {
     pub rounds_owed: i32,
     /// The Mech's tick the next owed round leaves on (`RULE` 138).
     pub next_round_tick: i32,
+    /// **The weapon's groups, a bit a group** (bit 0 group 1), read only
+    /// under `RULE` 142 ([`crate::group_keys::GroupKeys::Shared`], ADR 0282),
+    /// where a weapon may be in several groups or in none. Seeded from the
+    /// mount's one group ([`crate::group_keys::set_of`]), so a Mech nobody
+    /// has set flies as it did; the launch puts a saved set here, the grid
+    /// cursor's toggle changes it in flight. Under every other rule the
+    /// mount's [`WeaponMount::group`] is the weapon's group and this is
+    /// unread.
+    pub groups: u8,
 }
 
 impl WeaponSlot {
@@ -580,6 +589,18 @@ impl WeaponSlot {
             round_spacing_ticks: crate::machine_gun_rounds::ROUND_SPACING_TICKS,
             rounds_owed: 0,
             next_round_tick: 0,
+            groups: crate::group_keys::set_of(mount.group),
+        }
+    }
+
+    /// **Whether this weapon is in `group`**: its set under `RULE` 142
+    /// (`shared`, [`Self::groups`]), else its mount's one group.
+    #[must_use]
+    pub fn in_group(&self, group: u8, shared: bool) -> bool {
+        if shared {
+            u32::from(group) < 8 && self.groups & (1 << group) != 0
+        } else {
+            self.mount.group == group
         }
     }
 }
@@ -743,15 +764,20 @@ pub fn alpha_strike(
 ///
 /// Returns how many cycles it opened, which is zero on a group whose every
 /// weapon is recycling.
+///
+/// `shared` is `RULE` 142's: the group's members are the weapons whose set
+/// holds it ([`WeaponSlot::in_group`]), so a weapon in several groups opens
+/// with any of them, once.
 pub fn group_volley(
     slots: &mut [WeaponSlot],
     group: u8,
+    shared: bool,
     missile_lock: Option<u32>,
     aim_point: Option<crate::movement::Vector3>,
 ) -> usize {
     let mut opened = 0;
     for slot in slots.iter_mut() {
-        if slot.mount.group != group || slot.phase != SlotPhase::Ready || slot.destroyed {
+        if !slot.in_group(group, shared) || slot.phase != SlotPhase::Ready || slot.destroyed {
             continue;
         }
         open_cycle(slot, missile_lock, aim_point);

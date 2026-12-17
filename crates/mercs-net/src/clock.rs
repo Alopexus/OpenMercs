@@ -477,6 +477,7 @@ fn presses(i: &InputState) -> InputState {
         toggle_group_fire: i.toggle_group_fire,
         assign_weapon_group: i.assign_weapon_group,
         feet_to_torso: i.feet_to_torso,
+        group_grid: i.group_grid,
         ..InputState::default()
     }
 }
@@ -487,6 +488,7 @@ fn has_press(i: &InputState) -> bool {
         || i.toggle_group_fire
         || i.assign_weapon_group.is_some()
         || i.feet_to_torso
+        || i.group_grid != 0
 }
 
 /// `i` without its one-shot presses: what a held key repeats.
@@ -497,6 +499,7 @@ fn held(i: &InputState) -> InputState {
         toggle_group_fire: false,
         assign_weapon_group: None,
         feet_to_torso: false,
+        group_grid: 0,
         ..*i
     }
 }
@@ -507,6 +510,8 @@ fn with_presses(mut i: InputState, p: &InputState) -> InputState {
     i.next_weapon_group |= p.next_weapon_group;
     i.toggle_group_fire |= p.toggle_group_fire;
     i.feet_to_torso |= p.feet_to_torso;
+    // The grid's presses (item 29), each its own bit.
+    i.group_grid |= p.group_grid;
     if i.assign_weapon_group.is_none() {
         i.assign_weapon_group = p.assign_weapon_group;
     }
@@ -734,6 +739,27 @@ mod tests {
         assert!(t.input.feet_to_torso, "the late press is carried");
         let t = q.take(103);
         assert!(!t.input.feet_to_torso, "and carried once");
+    }
+
+    /// **The grid's presses are one-shots** (item 29, `RULE` 142): a
+    /// repeated input does not press the cursor again, and a late press is
+    /// carried once, so one press on the client is one step on the server.
+    #[test]
+    fn the_grid_presses_are_not_repeated_and_a_late_one_is_carried() {
+        let mut q = InputQueue::new(100, 400);
+        let mut a = input(1.0);
+        a.group_grid = 0b1_0010;
+        q.receive(&packet(100, vec![a]));
+        let t = q.take(100);
+        assert_eq!(t.input.group_grid, 0b1_0010);
+        let t = q.take(101);
+        assert!(t.repeated);
+        assert_eq!(t.input.group_grid, 0, "one press is one step");
+        let mut late = input(1.0);
+        late.group_grid = 0b0_1000;
+        q.receive(&packet(101, vec![a, late]));
+        assert_eq!(q.take(102).input.group_grid, 0b0_1000, "carried");
+        assert_eq!(q.take(103).input.group_grid, 0, "once");
     }
 
     #[test]

@@ -652,6 +652,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump_forward: a.jump_forward,
         jump_backward: a.jump_backward,
         feet_to_torso: a.feet_to_torso,
+        group_grid: a.group_grid,
     }
 }
 
@@ -680,6 +681,8 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump_forward: i.jump_forward,
         jump_backward: i.jump_backward,
         feet_to_torso: i.feet_to_torso,
+        // The weapon grid's presses (protocol 30, item 29, `RULE` 142).
+        group_grid: i.group_grid,
     }
 }
 
@@ -1500,6 +1503,8 @@ pub(crate) mod tests {
             fire_group: Some(2),
             // Every held group key (protocol 30, item 32).
             fire_groups: 0b1_0010,
+            // The weapon grid's presses (item 29).
+            group_grid: 0b0_1001,
             assign_weapon_group: Some(4),
             jump_forward: true,
             ..ActionState::default()

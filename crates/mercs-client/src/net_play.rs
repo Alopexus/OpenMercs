@@ -2172,7 +2172,7 @@ impl NetPlay {
             // **His weapon groups' modes, the server's** (protocol 30, item
             // 32): compared with the prediction's at the tick, so a press
             // of `\` the server did not take is put right.
-            self.predictor.tell_groups(s.tick, own.groups);
+            self.predictor.tell_groups(s.tick, own.groups.clone());
             if let Some(motion) = own.motion {
                 match self
                     .predictor

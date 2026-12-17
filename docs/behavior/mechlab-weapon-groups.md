@@ -77,6 +77,39 @@ its own mode (`RULE` 135 on: Enhanced's column).
 Instant Action's own designs keep their modes where they were (the launch's
 `@openmercs/player-modes` resource); nothing of that changed.
 
+## A weapon in several groups (tester feedback item 29, `RULE` 142)
+
+Enhanced's column from `RULE` 142 (ADR 0282, `GroupKeys::Shared`); Classic keeps one group a weapon,
+as the original. As in MechWarrior Online and MechWarrior 5.
+
+- **A weapon's groups are a set of five** (`WeaponSlot::groups`, a bit a group), seeded from the
+  mount's one group, so a Mech nobody has set flies as under `RULE` 137. A weapon may be in no group.
+- **The grid's cell cursor** (`mech::GridCursor`) is the simulation's, so a recording holds it: a
+  weapon row and a group column. The row follows the selected weapon (the number keys and Tab, else
+  the group cursor) whenever that changes; Up and Down move the row alone, wrapping; Left and Right
+  move the column over the five groups, wrapping. The toggle puts the row's weapon in the column's
+  group or takes it out. Each is a request input (`MechInput::group_grid`), acting on its press.
+- **A group key** fires every weapon in its group, in that group's mode. **A weapon in two held
+  groups fires once**: the keys' triggers are one set of slots and a volley opens a ready weapon only.
+  **Chain fire walks a group's own members** in slot order.
+- **`\`** flips the mode of the cursor's group (the column), not the selected weapon's.
+- **The trigger** (the proposed default, written down here): it fires the selected weapon's group
+  when the weapon is in one; when it is in several, the cursor's group if that is one of them, else
+  its lowest; when it is in none, the weapon alone, as chain fire does. Under group fire the trigger
+  is promoted into `;` on that group, as under `RULE` 135.
+- **The alpha strike** fires every ready weapon, a weapon in no group too.
+- **`Shift+1` to `Shift+5`** still put the selected weapon in one group: its set becomes that group.
+- **The mount's one group** (the configuration's selector, what every rule without sets and the saved
+  configuration read) stays a member while the weapon has one: the lowest when the toggle takes it out.
+- **A recording** writes the grid's presses only on the ticks one is pressed; one made before 142
+  replays as flown (one group a weapon).
+- **A net game and co-op** fly shared groups under Enhanced on protocol 30 (the proposed default): the
+  input carries the grid's presses, the pilot's own status his weapons' sets and the whole cursor,
+  which his prediction steps from his own presses and compares (`OwnGroups::shared`). Under this rule
+  `\` acts on the cursor's column, moved only by input on the same stream, so item 32's race (a `\`
+  within a round trip of a selection) is closed for `\`; it moves to the toggle, whose row follows the
+  selection, an order on the reliable stream.
+
 ## The screens
 
 - **Desktop:** WEAPON GROUPS in the lab's whole-Mech panel, with the groups in a line beside it,
