@@ -1142,6 +1142,41 @@ fn internet_list(ui: &mut Ui, b: B, page: &mut Page) {
     if lb::button(ui, b, at, id, "REFRESH", Look::Small, true).clicked() {
         page.internet.refresh();
     }
+    // **Touch: the filters are one FILTERS button** beside REFRESH (the
+    // owner, 2026-12-17: the filter buttons "occupy too much space and
+    // should probably be behind a single filter button instead that pops
+    // them out when tapped"). It says how many are
+    // changed from the usual and stays lit while any is.
+    let mut taken = refresh_w + b.px(8.0);
+    if b.touch && page.internet.rows_at.is_some() {
+        let set = page.filters.changed();
+        let words = if set == 0 {
+            "FILTERS".to_owned()
+        } else {
+            format!("FILTERS \u{00b7} {set}")
+        };
+        let w = lb::tab_width(ui.painter(), b, &words, 12.0, 14.0);
+        let at = egui::Rect::from_min_size(
+            egui::pos2(row.left() + taken, row.top()),
+            egui::vec2(w, btn_h),
+        );
+        let id = ui.id().with("filters-open");
+        if lb::tab(
+            ui,
+            b,
+            at,
+            id,
+            &words,
+            page.filters_open || set > 0,
+            page.filters_open,
+            12.0,
+        )
+        .clicked()
+        {
+            page.filters_open = !page.filters_open;
+        }
+        taken += w + b.px(8.0);
+    }
     let galley = lb::paragraph(
         ui.painter(),
         b,
@@ -1149,14 +1184,11 @@ fn internet_list(ui: &mut Ui, b: B, page: &mut Page) {
         Face::M4,
         9.5,
         1.25,
-        width - refresh_w - b.px(8.0),
+        width - taken,
         2,
     );
     ui.painter().galley(
-        egui::pos2(
-            at.right() + b.px(8.0),
-            row.center().y - galley.size().y * 0.5,
-        ),
+        egui::pos2(row.left() + taken, row.center().y - galley.size().y * 0.5),
         galley,
         colour(palette::TEXT_MUTED),
     );
@@ -1165,8 +1197,31 @@ fn internet_list(ui: &mut Ui, b: B, page: &mut Page) {
         master_box(ui, b, &host, &error, !page.internet.rows.is_empty());
     }
     // Filters over no list at all would only say nothing twice.
-    if page.internet.rows_at.is_some() {
-        filters_row(ui, b, page);
+    if page.internet.rows_at.is_none() {
+        page.filters_open = false;
+    } else if !b.touch {
+        filters_row(ui, b, page, false);
+    } else if page.filters_open {
+        // Popped out over the list's first rows, which keep their place.
+        let width = ui.available_width();
+        let at = ui.cursor().min;
+        let context = ui.ctx().clone();
+        egui::Area::new(egui::Id::new("net-touch-filters"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(at)
+            .constrain(false)
+            .show(&context, |ui| {
+                egui::Frame::new()
+                    .fill(colour(palette::FIELD_BLACK))
+                    .stroke(egui::Stroke::new(1.0, colour(palette::AMBER)))
+                    .inner_margin(b.px(8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(width - 2.0 * b.px(8.0));
+                        if filters_row(ui, b, page, true) {
+                            page.filters_open = false;
+                        }
+                    });
+            });
     }
     let rows = page.listed();
     if rows.is_empty() && page.internet.rows_at.is_some() {
@@ -1312,8 +1367,9 @@ fn master_box(ui: &mut Ui, b: B, host: &str, error: &str, has_rows: bool) {
 }
 
 /// The internet list's filters and order, as chips that step or switch,
-/// wrapped to the list's width.
-fn filters_row(ui: &mut Ui, b: B, page: &mut Page) {
+/// wrapped to the list's width. `popped` (touch, out from the FILTERS
+/// button) ends them with DONE; answers whether that was pressed.
+fn filters_row(ui: &mut Ui, b: B, page: &mut Page, popped: bool) -> bool {
     let any = |v: &Option<String>| v.as_deref().map(str::to_uppercase);
     let rules: Vec<String> = RULES.iter().map(|r| (*r).to_owned()).collect();
     let mut modes: Vec<String> = crate::net_browser::MODES
@@ -1348,6 +1404,10 @@ fn filters_row(ui: &mut Ui, b: B, page: &mut Page) {
         chips.push(("CLEAR".to_owned(), false));
     }
     chips.push((format!("SORT: {}", page.sort.label()), false));
+    let sort = chips.len() - 1;
+    if popped {
+        chips.push(("DONE".to_owned(), true));
+    }
     // Lay the chips out, wrapping, then take the room they need.
     let (chip_h, size, pad, gap) = (
         b.pick(24.0, 48.0),
@@ -1388,9 +1448,11 @@ fn filters_row(ui: &mut Ui, b: B, page: &mut Page) {
         Some(4) => filters.not_full = !filters.not_full,
         Some(5) => filters.this_version = !filters.this_version,
         Some(6) if clear => *filters = crate::net_browser::Filters::default(),
-        Some(_) => page.sort = page.sort.next(),
+        Some(i) if i == sort => page.sort = page.sort.next(),
+        Some(_) => return true,
         None => {}
     }
+    false
 }
 
 /// **The favourites or the recent servers**: each joinable at its kept

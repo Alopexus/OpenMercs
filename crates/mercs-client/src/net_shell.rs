@@ -180,6 +180,9 @@ pub(crate) struct Page {
     /// **A self-test's**: the body scrolls its list's heading to the top
     /// (the stills show the list, not the callsign).
     pub scroll_to_list: bool,
+    /// Touch: the internet list's filters popped out from their one FILTERS
+    /// button. Closed, the list has the room they took.
+    pub filters_open: bool,
     /// The game picked from the list shown.
     pub selected: Option<Pick>,
     pub address: String,

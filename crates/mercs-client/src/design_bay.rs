@@ -530,6 +530,8 @@ struct Picker {
     focus: usize,
     reveal: bool,
     error: String,
+    /// Touch: the tabs and chips popped out from their one FILTERS button.
+    filters_open: bool,
 }
 impl Picker {
     fn accepts_in(&self, row: &ResultRow, source: usize) -> bool {
@@ -673,11 +675,47 @@ impl Picker {
         );
         y += head + gap;
 
-        // The search.
+        // The search. **On touch the tabs and chips are one FILTERS button
+        // at its right** (the owner, 2026-12-17, of the multiplayer page's
+        // filters: "behind a single filter button instead that pops them
+        // out when tapped", and the same wherever buttons crowd a list):
+        // the row they took goes to the results.
+        let narrowed =
+            (self.source != 0) as usize + (self.class != 0) as usize + (self.tech != 0) as usize;
+        let filters_words = if narrowed == 0 {
+            "FILTERS".to_owned()
+        } else {
+            format!("FILTERS \u{00b7} {narrowed}")
+        };
+        let filters_w = if b.touch {
+            lb::tab_width(&painter, b, &filters_words, 12.0, 14.0) + b.px(8.0)
+        } else {
+            0.0
+        };
         let field = egui::Rect::from_min_size(
             egui::pos2(inner.left(), y),
-            egui::vec2(inner.width(), b.pick(34.0, 48.0)),
+            egui::vec2(inner.width() - filters_w, b.pick(34.0, 48.0)),
         );
+        if b.touch {
+            let at = egui::Rect::from_min_max(
+                egui::pos2(field.right() + b.px(8.0), field.top()),
+                egui::pos2(inner.right(), field.bottom()),
+            );
+            if lb::tab(
+                ui,
+                b,
+                at,
+                id.with("filters-open"),
+                &filters_words,
+                self.filters_open || narrowed > 0,
+                self.filters_open,
+                12.0,
+            )
+            .clicked()
+            {
+                self.filters_open = !self.filters_open;
+            }
+        }
         let hint = if b.touch { "TAP TO TYPE" } else { "ESC KEEPS" };
         let hint_galley = lb::text(&painter, b, hint, Face::M4, 9.5, 0.0, None);
         let hint_width = hint_galley.size().x + b.px(10.0);
@@ -687,7 +725,12 @@ impl Picker {
             field,
             id.with("search"),
             &mut self.query,
-            "Chassis, variant, code or saved name",
+            // Shorter beside FILTERS on touch, where the long one was cut.
+            if b.touch {
+                "Mech, code or saved name"
+            } else {
+                "Chassis, variant, code or saved name"
+            },
             if b.touch { 16.0 } else { 14.0 },
             31.0,
             hint_width / b.u,
@@ -716,24 +759,27 @@ impl Picker {
         y = field.bottom() + gap;
 
         // The tabs with their counts, then the class and technology chips:
-        // two rows on the desktop, one row that scrolls sideways on touch.
+        // two rows on the desktop; on touch three, popped out from FILTERS
+        // over the results and ended with DONE.
         let counts: Vec<usize> = (0..3)
             .map(|s| self.rows.iter().filter(|r| self.accepts_in(r, s)).count())
             .collect();
         let tab_h = b.pick(26.0, 48.0);
         let chip_h = b.pick(24.0, 48.0);
         let strip_h = if b.touch {
-            tab_h
+            0.0
         } else {
             tab_h + b.px(6.0) + chip_h
         };
+        let popped = self.filters_open;
+        let mut done = false;
         let strip = egui::Rect::from_min_size(
             egui::pos2(inner.left(), y),
             egui::vec2(inner.width(), strip_h),
         );
         let mut strip_ui = ui.new_child(egui::UiBuilder::new().max_rect(strip).id_salt("chips"));
         strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
-        let mut chips = |ui: &mut Ui, origin: egui::Pos2| -> f32 {
+        let mut chips = |ui: &mut Ui, origin: egui::Pos2| {
             let p = ui.painter().clone();
             let (mut x, mut y) = (origin.x, origin.y);
             for (i, name) in SOURCES.iter().enumerate() {
@@ -763,17 +809,8 @@ impl Picker {
                 }
                 x += w + b.px(6.0);
             }
-            if b.touch {
-                p.rect_filled(
-                    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(1.0, tab_h)),
-                    0.0,
-                    tone::white(0.18),
-                );
-                x += 1.0 + b.px(6.0);
-            } else {
-                x = origin.x;
-                y += tab_h + b.px(6.0);
-            }
+            x = origin.x;
+            y += tab_h + b.px(6.0);
             let size = if b.touch { 12.0 } else { 10.0 };
             let pad = if b.touch { 14.0 } else { 8.0 };
             for (i, name) in CLASSES.iter().enumerate() {
@@ -796,12 +833,17 @@ impl Picker {
                 }
                 x += w + b.px(6.0);
             }
-            p.rect_filled(
-                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(1.0, chip_h)),
-                0.0,
-                tone::white(0.18),
-            );
-            x += 1.0 + b.px(6.0);
+            if b.touch {
+                x = origin.x;
+                y += chip_h + b.px(6.0);
+            } else {
+                p.rect_filled(
+                    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(1.0, chip_h)),
+                    0.0,
+                    tone::white(0.18),
+                );
+                x += 1.0 + b.px(6.0);
+            }
             for (i, name) in TECHS.iter().enumerate() {
                 let w = lb::tab_width(&p, b, name, size, pad);
                 let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, chip_h));
@@ -822,24 +864,44 @@ impl Picker {
                 }
                 x += w + b.px(6.0);
             }
-            x - b.px(6.0) - origin.x
+            if b.touch {
+                let r = egui::Rect::from_min_size(
+                    egui::pos2(x, y),
+                    egui::vec2(lb::tab_width(&p, b, "DONE", size, pad), chip_h),
+                );
+                if lb::tab(ui, b, r, id.with("filters-done"), "DONE", true, true, size).clicked() {
+                    done = true;
+                }
+            }
         };
-        if b.touch {
-            egui::ScrollArea::horizontal()
-                .id_salt("selector-chips")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(&mut strip_ui, |ui| {
-                    let origin = ui.cursor().min;
-                    let width = chips(ui, origin);
-                    ui.allocate_rect(
-                        egui::Rect::from_min_size(origin, egui::vec2(width, tab_h)),
-                        egui::Sense::hover(),
-                    );
-                });
-        } else {
+        if !b.touch {
             chips(&mut strip_ui, strip.min);
+            y = strip.bottom() + gap;
+        } else if popped {
+            let context = ui.ctx().clone();
+            let margin = b.px(8.0);
+            let size = egui::vec2(
+                inner.width() - 2.0 * margin,
+                tab_h + 2.0 * (chip_h + b.px(6.0)),
+            );
+            egui::Area::new(id.with("filters"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(strip.min)
+                .constrain(false)
+                .show(&context, |ui| {
+                    egui::Frame::new()
+                        .fill(colour(palette::FIELD_BLACK))
+                        .stroke(egui::Stroke::new(1.0, colour(palette::AMBER)))
+                        .inner_margin(margin)
+                        .show(ui, |ui| {
+                            let (at, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                            chips(ui, at.min);
+                        });
+                });
         }
-        y = strip.bottom() + gap;
+        if done {
+            self.filters_open = false;
+        }
 
         // The highlight follows a changed search or filter to its first row.
         let matches = self.matches();
@@ -1882,6 +1944,12 @@ pub(crate) fn review(
         "picker-filters" => picker(&|p| {
             p.class = 3;
             p.tech = 2;
+        }),
+        // Touch: the same, with FILTERS popped out.
+        "picker-filters-open" => picker(&|p| {
+            p.class = 3;
+            p.tech = 2;
+            p.filters_open = true;
         }),
         "picker-compare" => picker(&|p| {
             p.query = "atlas".into();

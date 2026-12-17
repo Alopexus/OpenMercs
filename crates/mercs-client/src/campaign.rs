@@ -6053,6 +6053,7 @@ pub fn selftest_screens(bytes: &[u8]) {
             "picker",
             "picker-open",
             "picker-filters",
+            "picker-filters-open",
             "picker-compare",
             "picker-none",
             "picker-keyboard",
@@ -6065,7 +6066,7 @@ pub fn selftest_screens(bytes: &[u8]) {
             "applied",
         ] {
             let keyboard = screen == "picker-keyboard";
-            if keyboard && !touch_frame {
+            if (keyboard || screen == "picker-filters-open") && !touch_frame {
                 continue;
             }
             screens::design_bay::review(shell.instant_action.as_ref().unwrap(), &bound, screen);
@@ -8682,6 +8683,10 @@ fn selftest_net_browser(
         );
     });
     shoot("internet-filter", shell);
+    // Touch: the filters popped out from their one button.
+    crate::net_shell::with(|page| page.filters_open = true);
+    shoot("internet-filters-open", shell);
+    crate::net_shell::with(|page| page.filters_open = false);
     // What the stand-in master was asked (the filters ride the query).
     for query in master.queries() {
         println!("selftest-net-shell: the master was asked ?{query}");

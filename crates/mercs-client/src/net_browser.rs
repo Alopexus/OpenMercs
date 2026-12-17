@@ -276,6 +276,25 @@ pub(crate) struct Filters {
     pub this_version: bool,
 }
 
+impl Filters {
+    /// How many of them differ from the defaults: what the touch page's
+    /// one FILTERS button counts.
+    pub fn changed(&self) -> usize {
+        let usual = Self::default();
+        [
+            self.rules != usual.rules,
+            self.mode != usual.mode,
+            self.map != usual.map,
+            self.region != usual.region,
+            self.not_full != usual.not_full,
+            self.this_version != usual.this_version,
+        ]
+        .into_iter()
+        .filter(|differs| *differs)
+        .count()
+    }
+}
+
 impl Default for Filters {
     fn default() -> Self {
         Self {
