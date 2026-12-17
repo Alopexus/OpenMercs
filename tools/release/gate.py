@@ -51,7 +51,7 @@ def check(root,revision,tag,public,receipt):
     evidence=json.loads(data)
     if evidence['revision']!=revision or evidence['tag']!=tag or not re.fullmatch('[a-f0-9]{40}',revision):
         raise ValueError('wrong evidence identity')
-    for name in ('ordinary','server','cpu_a','cpu_b','gpu','replays','soak','install','upgrade','multiplayer','coop','windows','macos','android','steamvr','rights','privacy','native_signatures'):
+    for name in ('ordinary','server','cpu_a','cpu_b','gpu','replays','soak','install','upgrade','multiplayer','coop','windows','macos','linux','android','steamvr','rights','privacy','native_signatures'):
         if evidence['gates'].get(name)!='verified':
             raise ValueError('open gate: '+name)
     paths=sorted(root.iterdir())
@@ -65,7 +65,7 @@ def check(root,revision,tag,public,receipt):
     floor=int(os.environ['PREVIOUS_RELEASE_SEQUENCE'])
     if type(sequence) is not int or not 0 <= floor < sequence:
         raise ValueError('release sequence must advance')
-    for target in ('windows-x64','macos-arm64','android-arm64'):
+    for target in ('windows-x64','macos-arm64','linux-x64','android-arm64'):
         file=next(p for p in paths if p.name==target+'.json')
         meta=json.loads(file.read_bytes())
         if meta['revision']!=revision or meta['version']!=tag[1:] or meta['target']!=target or meta['channel']!=expected_channel:
@@ -74,7 +74,7 @@ def check(root,revision,tag,public,receipt):
             raise ValueError('bad compatibility identifiers')
         if type(meta['sequence']) is not int or meta['sequence']!=sequence or meta['rollback']!='previous-healthy':
             raise ValueError('wrong sequence or rollback policy')
-        if target in {'windows-x64','macos-arm64'}:
+        if target in {'windows-x64','macos-arm64','linux-x64'}:
             from world_payload import check_release
             check_release(meta['files'])
             staged={entry['path']:entry['sha256'] for entry in meta['files']}
@@ -85,6 +85,11 @@ def check(root,revision,tag,public,receipt):
                 raise ValueError('missing installer or mismatched standalone updater')
             if target == 'macos-arm64' and f'OpenMercs-{tag[1:]}-macos-arm64.dmg' not in assets:
                 raise ValueError('missing Mac disk image')
+            if target == 'linux-x64' and (
+                    'OpenMercs-Setup-linux-x64.sh' not in assets
+                    or not assets.get('mercs-update-linux-x64')
+                    or staged.get('mercs-update') != assets['mercs-update-linux-x64']):
+                raise ValueError('missing Linux setup or mismatched standalone updater')
             suffix = '.exe' if target == 'windows-x64' else ''
             for component in ('client','server','bot','launcher','update','addons','smacker'):
                 if 'mercs-'+component+suffix not in staged:
@@ -110,7 +115,8 @@ def check(root,revision,tag,public,receipt):
             if (part['name']!=f'{target}-{index:04}.pack' or not 0 < part['size'] <= 1_900_000_000
                     or assets.get(part['name'])!=part['sha256'] or (root/part['name']).stat().st_size!=part['size']):
                 raise ValueError('part digest mismatch')
-    if not {'OpenMercs-SDK-windows-x64.zip', 'OpenMercs-SDK-macos-arm64.zip'} <= assets.keys():
+    if not {'OpenMercs-SDK-windows-x64.zip', 'OpenMercs-SDK-macos-arm64.zip',
+            'OpenMercs-SDK-linux-x64.zip'} <= assets.keys():
         raise ValueError('SDK missing')
     return assets
 

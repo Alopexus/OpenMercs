@@ -85,7 +85,7 @@ class PayloadTests(unittest.TestCase):
     def test_no_incomplete_desktop_signature(self):
         key = self.root/'review.key'
         fixture_key(key)
-        for target in ['windows-x64','macos-arm64']:
+        for target in ['windows-x64','macos-arm64','linux-x64']:
             source = self.root/target
             source.mkdir()
             for exe in ['client','bot','server','launcher','update']:

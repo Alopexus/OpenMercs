@@ -1,0 +1,54 @@
+# Linux x64 package
+
+Linux on x86_64 is a deployment target beside Windows, macOS and Android. It uses the same signed packs, the same launcher and the same updater as Windows. See [decision 0284](../../docs/decisions/0284-linux-x64-as-a-deployment-target.md).
+
+## What a player needs
+
+- A 64-bit x86 system with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora, Arch, SteamOS 3 and what follows them. Systems built on musl are not supported.
+- A Vulkan graphics driver. Without one the menus draw in software; missions have not been tried that way.
+- The libraries every desktop carries: ALSA (`libasound.so.2`), udev (`libudev.so.1`), and either the Wayland client library or X11 with `libxkbcommon-x11`.
+- `/usr/bin/curl` for updates. `zenity` or `kdialog` for the BROWSE buttons; pasting a path works without them.
+
+The setup names anything it cannot find and installs regardless.
+
+## What a release carries
+
+| Asset | From |
+| --- | --- |
+| `linux-x64.json`, `linux-x64.sig`, `linux-x64-NNNN.pack` | `pack.py --target linux-x64`, signed with the release's update key |
+| `OpenMercs-Setup-linux-x64.sh` | `linux.sh`: [linux-setup.sh](linux-setup.sh) with the icon appended |
+| `mercs-update-linux-x64` | `linux.sh`: the verifier from the packed runtime, byte for byte |
+| `OpenMercs-SDK-linux-x64.zip` | `tools/addons/bundle.py` |
+
+A player puts them in one folder and runs `bash OpenMercs-Setup-linux-x64.sh`. The setup copies the verifier to a private folder, since a download keeps no executable bit, and has it check the signature and every file and write the installation. The setup itself writes a menu entry, its icon and a copy of itself for `--remove` and `--repair`. Nothing needs root.
+
+| Where | What |
+| --- | --- |
+| `~/.local/share/OpenMercs` | The program: the bootstrap `mercs-update`, `current.json` and one folder per installed version |
+| `~/.local/share/applications/openmercs.desktop` | The menu entry. Its name is the windows' application id, so a dock shows the icon |
+| `~/.local/share/icons/hicolor/scalable/apps/openmercs.svg` | The icon |
+| `~/.local/share/Mercs` | Careers, settings and logs. Removal leaves them |
+| `~/.cache/openmercs` | Caches the game rebuilds |
+
+`XDG_DATA_HOME` and `XDG_CACHE_HOME` move these as usual.
+
+## Building it
+
+Build on the baseline, not on a newer system: a program built against a newer glibc will not start on an older one. The release workflow builds inside an `ubuntu:22.04` container. `linux.sh` then holds every program to glibc 2.35 and to the libraries listed above, and stops if one asks for more.
+
+```sh
+apt-get install cmake make g++ pkg-config libasound2-dev libudev-dev
+cargo build --locked --offline --release -p mercs-client -p mercs-server -p mercs-launcher -p mercs-update -p mercs-addons
+python3 tools/release/prepare.py --fixture-only target/release "$RUNTIME" "$(git rev-parse HEAD)"
+bash tools/release/linux.sh "$RUNTIME" "$OUT"
+```
+
+A release build sets `MERCS_BUILD_ID`, `OPENMERCS_CHANNEL` and `OPENMERCS_UPDATE_KEYS` as the other desktop targets do, maps the build machine's paths out of the programs with `RUSTFLAGS` and `CFLAGS` as the workflow does, and prepares its runtime from the reviewed desktop assets, which are the same files on every desktop system.
+
+`linux-rehearsal.sh <deliver> <scratch>` installs a delivered folder into a scratch home, starts the launcher without a window through the bootstrap, refuses a second install, repairs a damaged file, removes, and installs again. It needs no display and touches nothing outside the scratch folder.
+
+## Not qualified
+
+- ARM, and any 32-bit system.
+- VR. The OpenXR path compiles and has not been run on Linux.
+- Flatpak, AppImage and distribution packages. The launcher's own updater replaces its installation in place, which a read-only image does not allow.

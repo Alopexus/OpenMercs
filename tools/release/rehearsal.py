@@ -25,6 +25,7 @@ def report(folder, target, sha, version, public):
     expected.update({
         'windows-x64': {'OpenMercs-Setup.exe', 'mercs-update.exe', 'OpenMercs-SDK-windows-x64.zip'},
         'macos-arm64': {f'OpenMercs-{version}-macos-arm64.dmg', 'OpenMercs-SDK-macos-arm64.zip'},
+        'linux-x64': {'OpenMercs-Setup-linux-x64.sh', 'mercs-update-linux-x64', 'OpenMercs-SDK-linux-x64.zip'},
         'android-arm64': {'OpenMercs.apk'},
     }[target])
     for i, part in enumerate(manifest['parts']):
@@ -39,7 +40,7 @@ def report(folder, target, sha, version, public):
         raise ValueError('changed fixture part')
     return dict(**identity, fixture_only=True, production_bundle=None,
                 native_signature={'android-arm64':'disposable','macos-arm64':'ad-hoc',
-                                  'windows-x64':'unsigned'}[target], sha256=checks)
+                                  'windows-x64':'unsigned','linux-x64':'none'}[target], sha256=checks)
 
 
 if __name__ == '__main__':

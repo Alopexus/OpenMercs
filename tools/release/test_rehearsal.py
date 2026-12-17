@@ -53,6 +53,26 @@ class RehearsalTests(unittest.TestCase):
         with self.assertRaises(InvalidSignature):
             report(*args)
 
+    def test_linux_setup_and_standalone_updater_are_deliverables(self):
+        runtime = self.root / 'linux'
+        runtime.mkdir()
+        for name in ('client', 'launcher', 'update', 'server', 'bot'):
+            (runtime / ('mercs-' + name)).write_bytes(b'fixture')
+        dest = self.root / 'linux-deliver'
+        pack(runtime, dest, '1.0.0', self.sha, self.key, 'linux-x64', 1000002, 143, 30,
+             'local', 8, fixture_only=True)
+        names = ('OpenMercs-Setup-linux-x64.sh', 'mercs-update-linux-x64',
+                 'OpenMercs-SDK-linux-x64.zip', 'linux-x64-bom.json')
+        for name in names:
+            (dest / name).write_bytes(b'fixture')
+        args = (dest, 'linux-x64', self.sha, '1.0.0', self.public)
+        self.assertEqual(report(*args)['native_signature'], 'none')
+        for name in names[:3]:
+            (dest / name).unlink()
+            with self.assertRaisesRegex(ValueError, 'deliverables'):
+                report(*args)
+            (dest / name).write_bytes(b'fixture')
+
     def test_exact_trust_set(self):
         key, other = 'a' * 16, 'b' * 16
         info = dict(channel='stable', version='1.0.0', build=self.sha[:10],

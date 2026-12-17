@@ -112,7 +112,7 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
     for name in required:
         if name.casefold() not in seen:
             raise ValueError('missing '+name)
-    if platform in {'windows-x64','macos-arm64'} and not fixture_only:
+    if platform in {'windows-x64','macos-arm64','linux-x64'} and not fixture_only:
         from world_payload import check_release
         check_release(files)
         staged = {entry['path']:entry['sha256'] for entry in files}

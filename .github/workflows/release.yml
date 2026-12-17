@@ -162,3 +162,68 @@ jobs:
           path: deliver/*
           if-no-files-found: error
           retention-days: 5
+  # Linux is built inside Ubuntu 22.04 so the programs ask for nothing newer
+  # than glibc 2.35, whatever the runner's own image is. tools/release/linux.sh
+  # refuses a build that asks for more.
+  linux:
+    needs: verify
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: linux-x64
+      SHA: ${{ needs.verify.outputs.sha }}
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Baseline toolchain
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git binutils cmake make g++ pkg-config libasound2-dev libudev-dev python3 python3-venv
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95.0 --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Set immutable build inputs
+        run: |
+          set -eu
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$SHA"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          PYTHON="$RUNNER_TEMP/venv/bin/python"
+          echo "PYTHON=$PYTHON" >> "$GITHUB_ENV"
+          "$PYTHON" -m pip install cryptography==46.0.3
+          "$PYTHON" tools/release/pack.py --fixture-key "$RUNNER_TEMP/test.key"
+          echo "MERCS_BUILD_ID=${SHA:0:10}" >> "$GITHUB_ENV"
+          echo "OPENMERCS_UPDATE_KEYS=$(cat "$RUNNER_TEMP/test.pub")" >> "$GITHUB_ENV"
+          mkdir deliver
+      - name: Desktop programs, setup and offline rehearsal
+        run: |
+          set -eu
+          cargo fetch --locked
+          export OPENMERCS_PACKAGED=1
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/builder --remap-path-prefix=$PWD=/source"
+          # The C sources (SDL, Opus, the media helper) name their files too.
+          export CFLAGS="-ffile-prefix-map=$HOME=/builder -ffile-prefix-map=$PWD=/source"
+          cargo build --locked --offline -j 2 --release -p mercs-client -p mercs-server -p mercs-launcher -p mercs-update -p mercs-addons
+          "$PYTHON" tools/release/prepare.py --fixture-only target/release "$RUNNER_TEMP/runtime" "$SHA"
+          key_id=$("$PYTHON" -c 'import hashlib,os; print(hashlib.sha256(bytes.fromhex(os.environ["OPENMERCS_UPDATE_KEYS"])).hexdigest()[:16])')
+          "$PYTHON" tools/release/check_updater.py "$RUNNER_TEMP/runtime/mercs-update" --revision "$SHA" --version "${TAG#v}" --channel local --key-id "$key_id"
+          "$PYTHON" tools/addons/bundle.py "$RUNNER_TEMP/runtime/mercs-addons" "deliver/OpenMercs-SDK-$TARGET.zip"
+          bash tools/release/linux.sh "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/linux"
+          cp "$RUNNER_TEMP/linux/"* deliver/
+          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000002 --rules 143 --protocol 30 --target "$TARGET"
+          cp "$RUNNER_TEMP/packed/"* deliver/
+          cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" tools/release/bom.py > "deliver/$TARGET-bom.json"
+          "$PYTHON" tools/release/rehearsal.py deliver
+          bash tools/release/linux-rehearsal.sh deliver "$RUNNER_TEMP/install"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rehearsal-linux-x64-${{ needs.verify.outputs.sha }}
+          path: deliver/*
+          if-no-files-found: error
+          retention-days: 5
