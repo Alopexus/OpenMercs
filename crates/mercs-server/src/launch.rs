@@ -813,6 +813,7 @@ mod tests {
             "fresh-cert",
             "regeneration",
             "team",
+            "custom-designs",
             "no-bans",
             "motion-in-full",
             "plain",
@@ -820,7 +821,7 @@ mod tests {
         ] {
             assert_eq!(takes(o), Some(false), "--{o} is a flag: {known:?}");
         }
-        assert_eq!(known.len(), 42, "{known:?}");
+        assert_eq!(known.len(), 43, "{known:?}");
         // ADR 0251: `--packages` names folders split on `;`.
         let args = options(["--packages".to_owned(), "first; second;".to_owned()]).unwrap();
         assert_eq!(
