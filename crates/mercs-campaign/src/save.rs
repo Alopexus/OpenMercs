@@ -1542,21 +1542,37 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
         body.bool(signed.is_some_and(|s| s.charged));
         push_chunk(&mut out, TAG_CALENDAR, &body.bytes);
     }
-    // Only an owned Mech with a group in group fire: every group in chain
-    // fire is the record's own state and writes nothing.
-    let moded: Vec<_> = career
+    // Only an owned Mech with a group in group fire, or (version 2, item
+    // 29) a weapon whose groups are not its one group: every group in chain
+    // fire and one group a weapon is the record's own state and writes
+    // nothing. Version 1's bytes where no Mech has a set.
+    let records: Vec<_> = career
         .hangar
         .iter()
-        .filter_map(|mech| Some((mech.identity?, fire_mode_bits(mech.group_fire))))
-        .filter(|(_, bits)| *bits != 0)
+        .filter_map(|mech| {
+            Some((
+                mech.identity?,
+                fire_mode_bits(mech.group_fire),
+                mech.shared_weapon_sets(),
+            ))
+        })
+        .filter(|(_, bits, sets)| *bits != 0 || !sets.is_empty())
         .collect();
-    if !moded.is_empty() {
+    if !records.is_empty() {
+        let version = if records.iter().any(|(_, _, sets)| !sets.is_empty()) {
+            FIRE_MODES_VERSION
+        } else {
+            1
+        };
         let mut body = Body::default();
-        body.u16(1);
-        body.u16(moded.len() as u16);
-        for (identity, bits) in moded {
+        body.u16(version);
+        body.u16(records.len() as u16);
+        for (identity, bits, sets) in records {
             body.i32(identity);
             body.u8(bits);
+            if version >= 2 {
+                write_weapon_sets(&mut body, &sets);
+            }
         }
         push_chunk(&mut out, TAG_FIRE_MODES, &body.bytes);
     }
@@ -1573,6 +1589,45 @@ fn fire_mode_bits(modes: [bool; crate::career::WEAPON_GROUPS]) -> u8 {
         .zip(modes)
         .filter(|(_, group_fire)| *group_fire)
         .fold(0, |bits, (group, _)| bits | (1 << group))
+}
+
+/// The `WGRP` chunk's version: 2 (tester feedback item 29) appends each
+/// record's weapon sets ([`write_weapon_sets`]). The writer takes version 1
+/// where no owned Mech has a set, so a career without shared groups writes
+/// the bytes it wrote before them.
+const FIRE_MODES_VERSION: u16 = 2;
+
+/// **A Mech's weapon sets** ([`crate::career::Mech::shared_weapon_sets`]):
+/// a count, then each weapon's equipment code and its set, a bit a group,
+/// in code order (the `WGRP` chunk's version 2, the launch codec's version 3
+/// and the co-op record's version 3).
+fn write_weapon_sets(body: &mut Body, sets: &[(u32, u8)]) {
+    body.u16(u16::try_from(sets.len()).unwrap_or(u16::MAX));
+    for (code, set) in sets.iter().take(usize::from(u16::MAX)) {
+        body.u32(*code);
+        body.u8(*set);
+    }
+}
+
+/// [`write_weapon_sets`] read back: refused where a set holds a bit past the
+/// five groups or the codes are not in rising order (one state, one byte
+/// sequence).
+fn read_weapon_sets(
+    cursor: &mut Cursor<'_>,
+) -> Result<std::collections::BTreeMap<u32, u8>, SaveError> {
+    let count = cursor.u16("weapon set count")?;
+    let mut sets = std::collections::BTreeMap::new();
+    let mut last = None;
+    for _ in 0..count {
+        let code = cursor.u32("weapon set code")?;
+        let set = cursor.u8("weapon set")?;
+        if set >> crate::career::WEAPON_GROUPS != 0 || last.is_some_and(|last| code <= last) {
+            return Err(cursor.invalid("weapon set"));
+        }
+        last = Some(code);
+        sets.insert(code, set);
+    }
+    Ok(sets)
 }
 
 /// [`fire_mode_bits`] read back; `None` for a bit past the five groups.
@@ -2355,10 +2410,12 @@ fn write_career(body: &mut Body, career: &Career) {
 }
 
 /// The launch codec's version ([`encode_launch`]). 2 appends each slot's
-/// weapon-group fire modes (tester feedback item 23). The writer takes the
+/// weapon-group fire modes (tester feedback item 23); 3 each slot's weapon
+/// sets after them (item 29, [`write_weapon_sets`]). The writer takes the
 /// lowest version that holds the launch, so one with no mode set keeps
-/// version 1's bytes, and a recording made before them reads as it did.
-const LAUNCH_VERSION: u16 = 2;
+/// version 1's bytes, one with no set version 2's, and a recording made
+/// before them reads as it did.
+const LAUNCH_VERSION: u16 = 3;
 
 /// **A launch as bytes**, for a recorded flight
 /// (`docs/PLAN_SCRIPTED_CAMERA.md`): everything the mission build reads
@@ -2371,7 +2428,16 @@ pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
     let moded = std::iter::once(&launch.player)
         .chain(&launch.lance)
         .any(|slot| fire_mode_bits(slot.mech.group_fire) != 0);
-    let version = if moded { LAUNCH_VERSION } else { 1 };
+    let shared = std::iter::once(&launch.player)
+        .chain(&launch.lance)
+        .any(|slot| !slot.mech.shared_weapon_sets().is_empty());
+    let version = if shared {
+        LAUNCH_VERSION
+    } else if moded {
+        2
+    } else {
+        1
+    };
     body.u16(version);
     body.u16(RULESET_VERSION);
     write_ruleset(&mut body, &launch.ruleset);
@@ -2381,6 +2447,9 @@ pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
         write_slot(body, slot);
         if version >= 2 {
             body.u8(fire_mode_bits(slot.mech.group_fire));
+        }
+        if version >= 3 {
+            write_weapon_sets(body, &slot.mech.shared_weapon_sets());
         }
     };
     slot_of(&mut body, &launch.player);
@@ -2891,8 +2960,16 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
 #[must_use]
 pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
     let modes = fire_mode_bits(mech.group_fire);
+    let sets = mech.shared_weapon_sets();
+    let version = if !sets.is_empty() {
+        COOP_MECH_VERSION
+    } else if modes != 0 {
+        2
+    } else {
+        1
+    };
     let mut m = Body::default();
-    m.u16(if modes == 0 { 1 } else { COOP_MECH_VERSION });
+    m.u16(version);
     // The `MECH` chunk's body at its version 4, the half aside.
     write_mech(&mut m, mech);
     m.bool(mech.repair_config.is_some());
@@ -2904,8 +2981,11 @@ pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
         write_mech(&mut m, &target);
     }
     m.bool(mech.lab_committed);
-    if modes != 0 {
+    if version >= 2 {
         m.u8(modes);
+    }
+    if version >= 3 {
+        write_weapon_sets(&mut m, &sets);
     }
     let mut i = Body::default();
     i.u16(COOP_RECORD_VERSION);
@@ -2947,6 +3027,9 @@ pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item
         read.group_fire =
             fire_modes_of(cursor.u8("fire modes")?).ok_or_else(|| cursor.invalid("fire modes"))?;
     }
+    if version >= 3 {
+        read.weapon_sets = read_weapon_sets(&mut cursor)?;
+    }
     if cursor.at != mech.len() {
         return Err(cursor.invalid("co-op Mech length"));
     }
@@ -2969,8 +3052,10 @@ pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item
 
 const COOP_RECORD_VERSION: u16 = 1;
 
-/// The co-op Mech record's version: 2 carries the fire modes (item 32).
-const COOP_MECH_VERSION: u16 = 2;
+/// The co-op Mech record's version: 2 carries the fire modes (item 32), 3
+/// each weapon's sets after them (item 29), written only where a weapon's
+/// groups are not its one group, so a guest's lab offers and sends them.
+const COOP_MECH_VERSION: u16 = 3;
 
 fn write_slot(body: &mut Body, slot: &crate::career::LanceSlot) {
     write_mech(body, &slot.mech);
@@ -3681,7 +3766,7 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                     bytes: body,
                     at: 0,
                 };
-                cursor.version(1)?;
+                let version = cursor.version(FIRE_MODES_VERSION)?;
                 if fire_modes.is_some() {
                     return Err(cursor.invalid("duplicate fire mode chunk"));
                 }
@@ -3689,12 +3774,20 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                 let mut read = std::collections::BTreeMap::new();
                 for _ in 0..count {
                     let identity = cursor.i32("fire mode identity")?;
-                    // A Mech with no group in group fire has no record, so
-                    // one state is one byte sequence.
                     let modes = fire_modes_of(cursor.u8("fire modes")?)
-                        .filter(|modes| modes.contains(&true))
                         .ok_or_else(|| cursor.invalid("fire modes"))?;
-                    if read.insert(identity, modes).is_some() {
+                    // Version 2 (item 29): the Mech's weapon sets.
+                    let sets = if version >= 2 {
+                        read_weapon_sets(&mut cursor)?
+                    } else {
+                        std::collections::BTreeMap::new()
+                    };
+                    // A Mech with no group in group fire and no set has no
+                    // record, so one state is one byte sequence.
+                    if !modes.contains(&true) && sets.is_empty() {
+                        return Err(cursor.invalid("fire modes"));
+                    }
+                    if read.insert(identity, (modes, sets)).is_some() {
                         return Err(cursor.invalid("fire mode identity"));
                     }
                 }
@@ -3783,8 +3876,9 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     // verbatim through a sale it knows nothing of.
     if let Some(modes) = fire_modes {
         for mech in &mut career.hangar {
-            if let Some(set) = mech.identity.and_then(|identity| modes.get(&identity)) {
+            if let Some((set, sets)) = mech.identity.and_then(|identity| modes.get(&identity)) {
                 mech.group_fire = *set;
+                mech.weapon_sets.clone_from(sets);
             }
         }
     }
@@ -6361,6 +6455,9 @@ pub fn decode_launch(bytes: &[u8]) -> Result<crate::career::Launch, SaveError> {
             slot.mech.group_fire = fire_modes_of(cursor.u8("fire modes")?)
                 .ok_or_else(|| cursor.invalid("fire modes"))?;
         }
+        if version >= 3 {
+            slot.mech.weapon_sets = read_weapon_sets(cursor)?;
+        }
         Ok::<_, SaveError>(slot)
     };
     let player = slot_of(&mut cursor)?;
@@ -6513,6 +6610,7 @@ fn read_mech(cursor: &mut Cursor<'_>) -> Result<Mech, SaveError> {
         repair_levels: None,
         repair_config: None,
         group_fire: Default::default(),
+        weapon_sets: Default::default(),
         identity,
         chassis_key,
         designation,
@@ -6720,6 +6818,7 @@ mod tests {
             repair_levels: None,
             repair_config: None,
             group_fire: Default::default(),
+            weapon_sets: Default::default(),
             identity,
             chassis_key: key.to_owned(),
             designation: format!("{key} designation"),
@@ -8629,8 +8728,9 @@ mod tests {
         let mut sixth = moded.clone();
         sixth[at] = 0b10_0000;
         assert!(decode_launch(&sixth).is_err());
+        // A version past today's (3 since item 29's sets) is refused.
         let mut newer = moded.clone();
-        newer[..2].copy_from_slice(&3u16.to_le_bytes());
+        newer[..2].copy_from_slice(&(LAUNCH_VERSION + 1).to_le_bytes());
         assert!(matches!(
             decode_launch(&newer),
             Err(SaveError::NewerChunk { .. })
@@ -12555,7 +12655,7 @@ mod tests {
                 "a count too few",
                 body(1, &[(owned[0], 1), (owned[1], 1)], Some(1)),
             ),
-            ("a newer version", body(2, &[(owned[0], 1)], None)),
+            ("a newer version", body(3, &[(owned[0], 1)], None)),
         ];
         for (what, chunk) in bad {
             assert!(decode(&with(&chunk)).is_err(), "{what} is refused");
@@ -12563,5 +12663,152 @@ mod tests {
         let mut twice = with(&body(1, &[(owned[0], 1)], None));
         push_chunk(&mut twice, TAG_FIRE_MODES, &body(1, &[(owned[1], 1)], None));
         assert!(decode(&twice).is_err(), "a second chunk is refused");
+    }
+
+    /// **A weapon's groups, several or none, are saved with the Mech**
+    /// (tester feedback item 29): only where a weapon's set is not its one
+    /// group, in the `WGRP` chunk's version 2. A career with none writes
+    /// what it wrote before (no chunk, or version 1 for modes alone); one
+    /// with a set writes version 2, reads back the same and writes the same
+    /// bytes again; a Batch 4 save (version 1) loads unchanged.
+    #[test]
+    fn weapon_sets_are_saved_in_wgrp_version_2_only_when_set() {
+        let mut file = fixture();
+        file.career.hangar[0].group_fire = [true, false, false, false, false];
+        let modes_only = encode(&file);
+        let at = find_chunk(&modes_only, TAG_FIRE_MODES);
+        assert_eq!(
+            &modes_only[at + 8..at + 10],
+            &1u16.to_le_bytes(),
+            "modes alone: version 1"
+        );
+        // A set equal to the weapon's one group is no set.
+        let weapon = &file.career.hangar[1].config.weapons[0];
+        let (code, own) = (
+            weapon.equipment_code,
+            crate::career::one_group_set(weapon.constructor_selector()),
+        );
+        file.career.hangar[1].weapon_sets.insert(code, own);
+        assert_eq!(encode(&file), modes_only, "its own group: nothing written");
+        // A weapon in groups 1 and 3 on the second Mech, which has no mode.
+        assert_ne!(own, 0b101);
+        file.career.hangar[1].weapon_sets.insert(code, 0b101);
+        let bytes = encode(&file);
+        let at = find_chunk(&bytes, TAG_FIRE_MODES);
+        assert_eq!(
+            &bytes[at + 8..at + 10],
+            &2u16.to_le_bytes(),
+            "a set: version 2"
+        );
+        let loaded = decode(&bytes).expect("it loads");
+        assert_eq!(loaded.career.hangar[1].weapon_sets.get(&code), Some(&0b101));
+        assert_eq!(loaded.career.hangar[1].weapon_set(0), 0b101);
+        assert_eq!(
+            loaded.career.hangar[0].group_fire,
+            [true, false, false, false, false]
+        );
+        assert_eq!(encode(&loaded), bytes, "and writes back the same");
+        // A weapon in no group.
+        file.career.hangar[1].weapon_sets.insert(code, 0);
+        let none = decode(&encode(&file)).expect("it loads");
+        assert_eq!(none.career.hangar[1].weapon_set(0), 0, "in no group");
+        // The Batch 4 save (no set) loads as it was and writes its bytes.
+        let old = decode(&modes_only).expect("a version 1 chunk");
+        assert!(old.career.hangar.iter().all(|m| m.weapon_sets.is_empty()));
+        assert_eq!(encode(&old), modes_only);
+        // A set past the five groups and codes out of order are refused.
+        let identity = file.career.hangar[1].identity.unwrap();
+        let record = |sets: &[(u32, u8)]| {
+            let mut body = 2u16.to_le_bytes().to_vec();
+            body.extend_from_slice(&1u16.to_le_bytes());
+            body.extend_from_slice(&identity.to_le_bytes());
+            body.push(0);
+            body.extend_from_slice(&(sets.len() as u16).to_le_bytes());
+            for (code, set) in sets {
+                body.extend_from_slice(&code.to_le_bytes());
+                body.push(*set);
+            }
+            body
+        };
+        let base = encode(&fixture());
+        let with = |chunk: &[u8]| {
+            let mut bytes = base.clone();
+            push_chunk(&mut bytes, TAG_FIRE_MODES, chunk);
+            bytes
+        };
+        assert!(decode(&with(&record(&[(code, 0b101)]))).is_ok());
+        for (what, chunk) in [
+            ("a sixth group", record(&[(code, 0b10_0000)])),
+            ("codes out of order", record(&[(code + 1, 1), (code, 2)])),
+            ("no mode and no set", record(&[])),
+        ] {
+            assert!(decode(&with(&chunk)).is_err(), "{what} is refused");
+        }
+    }
+
+    /// **A launch carries the sets at its version 3** (item 29), only where
+    /// a slot has one: a launch with modes alone keeps version 2's bytes.
+    #[test]
+    fn a_launch_carries_weapon_sets_at_version_3_only_when_one_is_set() {
+        let file = fixture();
+        let slot = |mech: Mech| LanceSlot {
+            mech,
+            person: Some(1),
+            person_name: "Pilot".to_owned(),
+            attributes: [1, 500, 300, 400, 1, 0, 0, 0],
+            livery: None,
+        };
+        let mut launch = crate::career::Launch {
+            generated: None,
+            crest: None,
+            scene: "bet1scn1".to_owned(),
+            player: slot(file.career.hangar[0].clone()),
+            lance: vec![slot(file.career.hangar[1].clone())],
+            star_index: 0,
+            ruleset: Ruleset::ENHANCED,
+        };
+        launch.player.mech.group_fire = [true, false, false, false, false];
+        let moded = encode_launch(&launch);
+        assert_eq!(&moded[..2], &2u16.to_le_bytes(), "modes alone: version 2");
+        let code = launch.lance[0].mech.config.weapons[0].equipment_code;
+        launch.lance[0].mech.weapon_sets.insert(code, 0b1_0010);
+        let shared = encode_launch(&launch);
+        assert_eq!(&shared[..2], &3u16.to_le_bytes(), "a set: version 3");
+        let read = decode_launch(&shared).expect("version 3 reads");
+        assert_eq!(read, launch);
+        assert_eq!(read.lance[0].mech.weapon_set(0), 0b1_0010);
+        assert!(decode_launch(&moded).is_ok(), "version 2 still reads");
+    }
+
+    /// **The co-op record carries the sets at its version 3** (item 29), so
+    /// a guest's lab shows and sends them; modes alone keep version 2.
+    #[test]
+    fn a_coop_mech_carries_its_weapon_sets_at_version_3() {
+        let file = fixture();
+        let inventory = &file.career.inventory;
+        let mut mech = file.career.hangar[0].clone();
+        mech.group_fire = [false, true, false, false, false];
+        let (m2, i2) = encode_coop_mech(&mech, inventory);
+        assert_eq!(
+            u16::from_le_bytes([m2[0], m2[1]]),
+            2,
+            "modes alone: version 2"
+        );
+        let code = mech.config.weapons[0].equipment_code;
+        mech.weapon_sets.insert(code, 0);
+        let (m3, i3) = encode_coop_mech(&mech, inventory);
+        assert_eq!(u16::from_le_bytes([m3[0], m3[1]]), 3, "a set: version 3");
+        assert_eq!(i3, i2);
+        assert_eq!(&m3[2..m2.len()], &m2[2..], "version 2's, then the sets");
+        let (back, _) = decode_coop_mech(&m3, &i3).unwrap();
+        assert_eq!(back, mech);
+        assert_eq!(back.weapon_set(0), 0, "in no group");
+        assert!(decode_coop_mech(&m3[..m3.len() - 1], &i3).is_err(), "cut");
+        // A set only, no mode: version 3 carries the mode byte as zero.
+        let mut plain = file.career.hangar[0].clone();
+        plain.weapon_sets.insert(code, 0b11);
+        let (mp, ip) = encode_coop_mech(&plain, inventory);
+        assert_eq!(u16::from_le_bytes([mp[0], mp[1]]), 3);
+        assert_eq!(decode_coop_mech(&mp, &ip).unwrap().0, plain);
     }
 }

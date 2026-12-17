@@ -181,6 +181,7 @@ impl WorkingCopy {
         action(&mut next)?;
         if next.mech.config != self.mech.config
             || next.mech.group_fire != self.mech.group_fire
+            || next.mech.weapon_sets != self.mech.weapon_sets
             || next.inventory != self.inventory
             || next.distribution != self.distribution
         {
@@ -219,11 +220,46 @@ impl WorkingCopy {
                 .weapons
                 .get_mut(weapon)
                 .ok_or(EditRefusal::NoSuchWeapon)?;
+            // One group: any set the weapon had goes (item 29).
+            draft.mech.weapon_sets.remove(&fitted.equipment_code);
             // A weapon fitted here, and some of the archive's, hold the
             // default selector, which reads as the first group: left as it
             // is where the group asked for is the one it already reads as.
             if fitted.constructor_selector() as usize != group {
                 fitted.mount_metadata = (fitted.mount_metadata & !0x0f00) | ((group as u32) << 8);
+            }
+            Ok(())
+        })
+    }
+
+    /// **A fitted weapon's groups, several or none** (tester feedback item
+    /// 29, `RULE` 142): `weapon` its place in the configuration's weapons,
+    /// `set` a bit a group (bit 0 group 1). The configuration's one group
+    /// stays a member while the weapon has one (the lowest when the set
+    /// leaves it), because every rule without sets reads it; the set is kept
+    /// with the Mech ([`crate::career::Mech::weapon_sets`]) only where it is
+    /// not that one group. Free, as a group is.
+    pub fn set_weapon_groups(&mut self, weapon: usize, set: u8) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            if set >> crate::career::WEAPON_GROUPS != 0 {
+                return Err(EditRefusal::NoSuchGroup);
+            }
+            let fitted = draft
+                .mech
+                .config
+                .weapons
+                .get_mut(weapon)
+                .ok_or(EditRefusal::NoSuchWeapon)?;
+            let selector = fitted.constructor_selector();
+            if set != 0 && set & crate::career::one_group_set(selector) == 0 {
+                let lowest = set.trailing_zeros();
+                fitted.mount_metadata = (fitted.mount_metadata & !0x0f00) | (lowest << 8);
+            }
+            let code = fitted.equipment_code;
+            if set == crate::career::one_group_set(fitted.constructor_selector()) {
+                draft.mech.weapon_sets.remove(&code);
+            } else {
+                draft.mech.weapon_sets.insert(code, set);
             }
             Ok(())
         })
@@ -762,6 +798,63 @@ mod tests {
             Err(EditRefusal::WrongSection)
         );
         assert_eq!(draft, unchanged);
+    }
+
+    /// **A weapon's groups, several or none** (tester feedback item 29):
+    /// a free pending edit; the configuration's one group stays a member
+    /// (the lowest when the set leaves it), a set equal to that one group
+    /// keeps no entry, a weapon in none keeps its group's bits; one group
+    /// asked for afterwards clears the set; a sixth group or a weapon not
+    /// there is refused with the draft as it was.
+    #[test]
+    fn a_weapon_s_groups_are_a_free_pending_edit() {
+        let baseline = mech("cmd", 3025);
+        let weight = consumed_tonnage(&baseline.config, baseline.technology_base);
+        let code = baseline.config.weapons[1].equipment_code;
+        let mut draft = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+        draft.set_weapon_groups(1, 0b1).unwrap();
+        assert_eq!(draft.mech, baseline, "its own group: nothing pending");
+        // Its own group and another: the configuration unchanged, the set
+        // alone is pending work.
+        let mut alone = WorkingCopy::new(&baseline, &[], Mode::MercenaryCommander);
+        alone.set_weapon_groups(1, 0b11).unwrap();
+        assert_eq!(alone.mech.config, baseline.config);
+        assert!(alone.mech.pending_change, "a set alone is pending");
+        draft.set_weapon_groups(1, 0b1_0100).unwrap();
+        assert!(draft.mech.pending_change);
+        assert_eq!(draft.mech.weapon_set(1), 0b1_0100);
+        assert_eq!(
+            draft.mech.config.weapons[1].constructor_selector(),
+            2,
+            "its one group: the lowest of the set"
+        );
+        assert_eq!(draft.mech.weapon_sets.get(&code), Some(&0b1_0100));
+        draft.set_weapon_groups(1, 0).unwrap();
+        assert_eq!(draft.mech.weapon_set(1), 0, "in no group");
+        assert_eq!(draft.mech.config.weapons[1].constructor_selector(), 2);
+        draft.set_weapon_groups(1, 0b100).unwrap();
+        assert!(draft.mech.weapon_sets.is_empty(), "its one group again");
+        draft.set_weapon_groups(1, 0b110).unwrap();
+        draft.set_weapon_group(1, 3).unwrap();
+        assert!(
+            draft.mech.weapon_sets.is_empty(),
+            "one group clears the set"
+        );
+        assert_eq!(draft.mech.weapon_set(1), 0b1000);
+        let before = draft.mech.clone();
+        assert_eq!(
+            draft.set_weapon_groups(1, 0b10_0000),
+            Err(EditRefusal::NoSuchGroup)
+        );
+        assert_eq!(
+            draft.set_weapon_groups(99, 1),
+            Err(EditRefusal::NoSuchWeapon)
+        );
+        assert_eq!(draft.mech, before, "refused, as it was");
+        assert_eq!(
+            consumed_tonnage(&draft.mech.config, draft.mech.technology_base),
+            weight
+        );
     }
 
     /// **A weapon put in a group, and a group's fire mode** (tester

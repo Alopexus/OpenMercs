@@ -101,6 +101,9 @@ pub fn apply_launch(
             // holds the start's own, so a launch from before them flies as
             // it did.
             runtime.pilots[0].group_fire_by_group = mech.group_fire;
+            // **And its weapons' groups** (tester feedback item 29), read
+            // under `RULE` 142 only.
+            apply_weapon_sets(&mut runtime.pilots[0].mech, mech);
             if let Some(index) = runtime.pilots[0].actor_index
                 && let Some(slot) = report.actor_chassis.get_mut(index)
             {
@@ -538,4 +541,20 @@ pub(crate) fn apply_designs(
         }
     }
     Some(())
+}
+
+/// **A career Mech's weapon sets on its seated slots** (tester feedback item
+/// 29, `RULE` 142): each slot whose weapon (by its equipment code) has a set
+/// in [`mercs_campaign::career::Mech::weapon_sets`] takes it; every other
+/// keeps the set of its mount's one group, which the configuration seated.
+/// Read only under the rule that gives a weapon several groups.
+pub fn apply_weapon_sets(
+    seated: &mut mercs_sim::mech::MechState,
+    mech: &mercs_campaign::career::Mech,
+) {
+    for slot in &mut seated.slots {
+        if let Some(set) = mech.weapon_sets.get(&u32::from(slot.mount.equipment_code)) {
+            slot.groups = *set;
+        }
+    }
 }

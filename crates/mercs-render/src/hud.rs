@@ -805,6 +805,16 @@ pub struct HudState {
     /// is the whole Mech's and the Enhanced HUD's group squares draw as
     /// before.
     pub group_fire_by_group: Option<[bool; 5]>,
+    /// **Each weapon's groups under `RULE` 142** (tester feedback item 29,
+    /// ADR 0282), a bit a group, by the chassis's slot
+    /// ([`WeaponState::slot`]): the Enhanced HUD's GROUP column lights every
+    /// group a weapon is in. `None` under every other rule, where a weapon is
+    /// in its [`WeaponState::group`] alone.
+    pub weapon_groups: Option<[u8; WEAPON_SLOTS]>,
+    /// **The grid cursor's cell under `RULE` 142**: the chassis slot of its
+    /// row and its group from zero, which the GROUP column rings. `None`
+    /// before the cursor has a row, and under every other rule.
+    pub group_cell: Option<(u8, u8)>,
     /// The selected weapon's catalog name, NUL-padded and blank where none is
     /// selected.
     ///
@@ -1025,6 +1035,8 @@ impl Default for HudState {
             sections: [SectionState::default(); SECTIONS],
             weapons: [WeaponState::default(); WEAPON_SLOTS],
             group_fire_by_group: None,
+            weapon_groups: None,
+            group_cell: None,
             selected_name: [0; WEAPON_NAME],
             reticle: None,
             lead: None,

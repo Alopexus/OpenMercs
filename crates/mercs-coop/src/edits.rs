@@ -35,6 +35,8 @@ pub fn to_wire(edit: LabEdit) -> WireEdit {
         LabEdit::AlternateEngine { alternate } => w(6, i32::from(alternate), 0, 0),
         LabEdit::WeaponGroup { weapon, group } => w(7, i(weapon), i(group), 0),
         LabEdit::GroupFire { group, group_fire } => w(8, i(group), i32::from(group_fire), 0),
+        // A weapon's groups (item 29, `RULE` 142).
+        LabEdit::WeaponGroups { weapon, set } => w(9, i(weapon), i32::from(set), 0),
     }
 }
 
@@ -84,6 +86,10 @@ pub fn from_wire(edit: WireEdit) -> Option<LabEdit> {
                 1 => true,
                 _ => return None,
             },
+        },
+        9 => LabEdit::WeaponGroups {
+            weapon: index(edit.a)?,
+            set: u8::try_from(edit.b).ok().filter(|set| *set < 32)?,
         },
         _ => return None,
     })
@@ -137,6 +143,11 @@ mod tests {
                 group: 0,
                 group_fire: false,
             },
+            LabEdit::WeaponGroups {
+                weapon: 2,
+                set: 0b1_0101,
+            },
+            LabEdit::WeaponGroups { weapon: 0, set: 0 },
         ];
         for edit in edits {
             assert_eq!(from_wire(to_wire(edit)), Some(edit));
@@ -147,9 +158,16 @@ mod tests {
     fn a_malformed_edit_is_refused_and_spoils_the_refit() {
         let bad = [
             WireEdit {
-                kind: 9,
+                kind: 10,
                 a: 0,
                 b: 0,
+                c: 0,
+            },
+            // A weapon's set past the five groups (item 29).
+            WireEdit {
+                kind: 9,
+                a: 0,
+                b: 32,
                 c: 0,
             },
             WireEdit {

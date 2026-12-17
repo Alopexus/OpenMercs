@@ -355,6 +355,7 @@ pub fn build(
                 repair_levels: None,
                 repair_config: None,
                 group_fire: Default::default(),
+                weapon_sets: Default::default(),
             },
             person: None,
             person_name: names[point].to_owned(),

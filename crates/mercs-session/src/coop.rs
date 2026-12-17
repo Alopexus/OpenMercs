@@ -394,6 +394,8 @@ fn seat_people(
         // group (`RULE` 135 on), every group in chain fire where none is
         // set.
         pilot.group_fire_by_group = seat.mech.group_fire;
+        // And his weapons' groups (item 29, `RULE` 142).
+        crate::launch::apply_weapon_sets(&mut pilot.mech, &seat.mech);
         if let Some(handle) = runtime.actor_handles.get(actor_index).copied().flatten()
             && let Some(object) = runtime.world.actors.get_mut(i32::from(handle.slot()))
         {
@@ -581,6 +583,7 @@ fn seat_own_roster(
         // the scene's starts every group in chain fire.
         if craft == SeatCraft::Career {
             pilot.group_fire_by_group = seat.mech.group_fire;
+            crate::launch::apply_weapon_sets(&mut pilot.mech, &seat.mech);
         }
         runtime.pilots.push(pilot);
         let index = runtime.pilots.len() - 1;

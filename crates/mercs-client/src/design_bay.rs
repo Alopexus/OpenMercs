@@ -106,13 +106,15 @@ fn names(code: &str, archive: &Archive) -> Names {
     found
 }
 
-/// One line of the weapons list: a kind of weapon in one group.
+/// One line of the weapons list: a kind of weapon in one group, or in none.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Fitted {
     pub name: String,
     pub count: usize,
-    /// The group from zero.
-    pub group: usize,
+    /// The group from zero; `None` for a weapon in no group (tester feedback
+    /// item 29), drawn as a dashed square. A weapon in several groups has a
+    /// line in each.
+    pub group: Option<usize>,
     /// The group fires all at once (a filled square) rather than in turn.
     pub group_fire: bool,
 }
@@ -128,23 +130,32 @@ pub(super) struct Loadout {
 
 impl Loadout {
     fn of(draft: &Draft) -> Self {
-        let guns = &draft.preview().mech.config.weapons;
+        let mech = &draft.preview().mech;
+        let guns = &mech.config.weapons;
         let mut rows = Vec::<Fitted>::new();
-        for gun in guns {
-            let group = (gun.constructor_selector() as usize).min(4);
+        for (index, gun) in guns.iter().enumerate() {
             let name = mercs_shell::shell::weapon_name(gun.weapon_class);
-            match rows.iter_mut().find(|r| r.name == name && r.group == group) {
-                Some(row) => row.count += 1,
-                None => rows.push(Fitted {
-                    name,
-                    count: 1,
-                    group,
-                    group_fire: draft.modes[group],
-                }),
+            // Its groups (item 29): each a line, or none at all.
+            let set = mech.weapon_set(index);
+            let groups: Vec<Option<usize>> = if set == 0 {
+                vec![None]
+            } else {
+                (0..5).filter(|g| set & (1 << g) != 0).map(Some).collect()
+            };
+            for group in groups {
+                match rows.iter_mut().find(|r| r.name == name && r.group == group) {
+                    Some(row) => row.count += 1,
+                    None => rows.push(Fitted {
+                        name: name.clone(),
+                        count: 1,
+                        group,
+                        group_fire: group.is_some_and(|g| draft.modes[g]),
+                    }),
+                }
             }
         }
         Self {
-            stock_groups: rows.iter().all(|r| r.group == 0 && !r.group_fire),
+            stock_groups: rows.iter().all(|r| r.group == Some(0) && !r.group_fire),
             fitted: guns.len(),
             rows,
         }
@@ -162,10 +173,13 @@ impl Loadout {
                 let count: usize = self
                     .rows
                     .iter()
-                    .filter(|r| r.group == group)
+                    .filter(|r| r.group == Some(group))
                     .map(|r| r.count)
                     .sum();
-                let fire = self.rows.iter().any(|r| r.group == group && r.group_fire);
+                let fire = self
+                    .rows
+                    .iter()
+                    .any(|r| r.group == Some(group) && r.group_fire);
                 (count > 0).then(|| {
                     format!(
                         "G{} \u{00d7}{count} {}",
@@ -187,7 +201,7 @@ impl Loadout {
             return format!("{weapons} \u{00b7} every group chain fire");
         }
         let fire: Vec<_> = (0..5)
-            .filter(|&g| self.rows.iter().any(|r| r.group == g && r.group_fire))
+            .filter(|&g| self.rows.iter().any(|r| r.group == Some(g) && r.group_fire))
             .map(|g| format!("G{}", g + 1))
             .collect();
         if fire.is_empty() {
@@ -1812,21 +1826,39 @@ pub(super) fn mech_block(
         } else {
             colour(palette::AMBER_BRIGHT)
         };
-        lb::outline(&p, square, b.px(1.5).max(1.0), colour(palette::AMBER));
-        lb::centred(
-            &p,
-            square.center(),
-            lb::text(
+        if let Some(group) = row.group {
+            lb::outline(&p, square, b.px(1.5).max(1.0), colour(palette::AMBER));
+            lb::centred(
                 &p,
-                b,
-                &(row.group + 1).to_string(),
-                Face::C7,
-                if small { 8.0 } else { 9.0 },
-                0.0,
-                None,
-            ),
-            ink,
-        );
+                square.center(),
+                lb::text(
+                    &p,
+                    b,
+                    &(group + 1).to_string(),
+                    Face::C7,
+                    if small { 8.0 } else { 9.0 },
+                    0.0,
+                    None,
+                ),
+                ink,
+            );
+        } else {
+            // **A weapon in no group** (item 29): a dashed square, no
+            // numeral, as the board draws it.
+            let corners = [
+                square.left_top(),
+                square.right_top(),
+                square.right_bottom(),
+                square.left_bottom(),
+                square.left_top(),
+            ];
+            p.extend(egui::Shape::dashed_line(
+                &corners,
+                egui::Stroke::new(b.px(1.5).max(1.0), colour(palette::AMBER)),
+                b.px(3.0),
+                b.px(2.0),
+            ));
+        }
         let count = if row.count > 1 {
             format!("\u{00d7}{}", row.count)
         } else {

@@ -820,6 +820,9 @@ enum FlightCommand {
     NextViewpoint,
     LeaveMission,
     CommandComputer,
+    /// **A weapon grid press** (tester feedback item 29, `RULE` 142): one of
+    /// `mercs_sim::group_keys::GRID_UP` and the rest.
+    Grid(u8),
 }
 
 impl FlightCommand {
@@ -882,6 +885,11 @@ impl FlightCommand {
             A::NextViewpoint => Self::NextViewpoint,
             A::LeaveMission => Self::LeaveMission,
             A::CommandComputer => Self::CommandComputer,
+            A::GridUp => Self::Grid(mercs_sim::group_keys::GRID_UP),
+            A::GridDown => Self::Grid(mercs_sim::group_keys::GRID_DOWN),
+            A::GridLeft => Self::Grid(mercs_sim::group_keys::GRID_LEFT),
+            A::GridRight => Self::Grid(mercs_sim::group_keys::GRID_RIGHT),
+            A::GridToggle => Self::Grid(mercs_sim::group_keys::GRID_TOGGLE),
         })
     }
 }
@@ -16936,6 +16944,20 @@ impl ApplicationHandler for App {
                         self.keys.groups[i] = down;
                         return;
                     }
+                    // **The weapon grid** (tester feedback item 29): a press,
+                    // latched until a frame carries it. Under rules without
+                    // shared groups the toggle's key (Right Ctrl by default)
+                    // is the trigger, as Right Ctrl was before.
+                    Command::Grid(grid) => {
+                        if grid == mercs_sim::group_keys::GRID_TOGGLE
+                            && !self.client.runtime.group_keys.shared()
+                        {
+                            self.keys.fire = down;
+                        } else if down {
+                            self.keys.group_grid |= grid;
+                        }
+                        return;
+                    }
                     Command::Key(code, shift, alt) => (code, shift, alt),
                 };
                 match code {
@@ -18879,6 +18901,8 @@ impl App {
             // The press goes to the simulation with the next step's input,
             // which turns the legs and tells the aim when it has arrived.
             FlightCommand::AlignLegs => self.keys.feet_to_torso = true,
+            // The weapon grid's press (item 29), latched for the frame.
+            FlightCommand::Grid(grid) => self.keys.group_grid |= grid,
             // Recentres the torso; the throttle is not the aim's to reset.
             FlightCommand::RecentreTorso => {
                 self.aim = Aim {

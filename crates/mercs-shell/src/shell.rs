@@ -72,6 +72,7 @@ mod stock;
 pub use hangar_loadout::{HangarLoadout, LoadoutLine, SectionCondition, section_wear};
 pub use mechlab::{
     CriticalLine, LabFireModes, LabInventoryLine, LabSection, LabWeaponLine, MechLabView,
+    ONE_GROUP_NOTE,
 };
 pub use mechlab_equipment::LabCategory;
 
@@ -3793,6 +3794,7 @@ mod tests {
             repair_levels: None,
             repair_config: None,
             group_fire: Default::default(),
+            weapon_sets: Default::default(),
             identity: None,
             chassis_key: name.chars().take(3).collect(),
             designation: name.into(),

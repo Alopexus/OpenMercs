@@ -84,11 +84,19 @@ pub enum PadAction {
     /// default button.
     ToggleAms,
     Searchlight,
+    /// **The weapon grid** (tester feedback item 29, `RULE` 142): the cell
+    /// cursor up, down, left and right, and the toggle of its weapon in its
+    /// group. No default button: the D-pad's are taken.
+    GridUp,
+    GridDown,
+    GridLeft,
+    GridRight,
+    GridToggle,
 }
 
 impl PadAction {
     /// In the order the Controls page lists them.
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 59] = [
         Self::Fire,
         Self::FireGroup1,
         Self::FireGroup2,
@@ -99,6 +107,12 @@ impl PadAction {
         Self::AlphaStrike,
         Self::NextWeaponGroup,
         Self::ToggleGroupFire,
+        // The weapon grid (item 29), beside the groups' other actions.
+        Self::GridUp,
+        Self::GridDown,
+        Self::GridLeft,
+        Self::GridRight,
+        Self::GridToggle,
         Self::NextWeapon,
         Self::JettisonAmmo,
         Self::Jump,
@@ -202,6 +216,11 @@ impl PadAction {
             Self::LeaveMission => "Leave the mission (mission over)",
             Self::Searchlight => "Searchlight (Enhanced preview)",
             Self::ToggleAms => "Anti-missile system on / off",
+            Self::GridUp => "Weapon grid up",
+            Self::GridDown => "Weapon grid down",
+            Self::GridLeft => "Weapon grid left",
+            Self::GridRight => "Weapon grid right",
+            Self::GridToggle => "Toggle weapon in group",
         }
     }
 

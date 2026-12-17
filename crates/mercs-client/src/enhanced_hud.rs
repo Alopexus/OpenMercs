@@ -1394,6 +1394,19 @@ fn status_of(weapon: &mercs_render::hud::WeaponState) -> Status {
 
 /// The weapons the table lists, in the chassis's own order (the HUD's slots
 /// are the recovered columns', laid out by location).
+/// **Whether weapon `w` is in `group`** (from zero): its set under `RULE`
+/// 142 (tester feedback item 29, [`HudState::weapon_groups`]), else its one
+/// group, the last group holding any past the fifth.
+fn in_group(hud: &HudState, w: &mercs_render::hud::WeaponState, group: u8) -> bool {
+    match hud
+        .weapon_groups
+        .and_then(|sets| sets.get(usize::from(w.slot)).copied())
+    {
+        Some(set) => group < 8 && set & (1 << group) != 0,
+        None => w.group.min(GROUPS - 1) == group,
+    }
+}
+
 fn table_rows(hud: &HudState) -> Vec<&mercs_render::hud::WeaponState> {
     let mut rows: Vec<_> = hud.weapons.iter().filter(|w| w.present).collect();
     rows.sort_by_key(|w| w.slot);
@@ -1465,10 +1478,7 @@ fn groups_of(hud: &HudState) -> Vec<GroupLine> {
     let distance = target_metres(hud);
     (0..GROUPS)
         .filter_map(|group| {
-            let members: Vec<_> = rows
-                .iter()
-                .filter(|w| w.group.min(GROUPS - 1) == group)
-                .collect();
+            let members: Vec<_> = rows.iter().filter(|w| in_group(hud, w, group)).collect();
             if members.is_empty() {
                 return None;
             }
@@ -1695,7 +1705,11 @@ fn centre(pen: &mut Pen<'_, '_>, hud: &HudState, blink: bool, boot: Option<&crat
     }
     // The groups' lines, beside the left bracket.
     let left = -BRACKET_OUT;
-    let selected_group = hud.weapons.iter().find(|w| w.selected).map(|w| w.group);
+    // Under `RULE` 142 the grid cursor's group, the one `\` flips (item 29).
+    let selected_group = hud
+        .group_cell
+        .map(|(_, group)| group)
+        .or_else(|| hud.weapons.iter().find(|w| w.selected).map(|w| w.group));
     for (k, line) in groups_of(hud).iter().enumerate() {
         let y = LINES_TOP + LINE_STEP * k as f32;
         let square = [at(left - 34.0, y - 10.0), at(left - 14.0, y + 10.0)];
@@ -2472,12 +2486,23 @@ fn weapons(pen: &mut Pen<'_, '_>, hud: &HudState, place: Table) {
             colour,
             Align::Left,
         );
-        let own = weapon.group.min(GROUPS - 1) + 1;
         for g in 1..=GROUPS {
             let u = GROUP_FIRST + f32::from(g - 1) * GROUP_STEP;
             let colour = if lost { RED } else { GREEN };
-            if g == own {
-                let (across, up) = (GROUP_STEP / 2.0 - 0.5, 9.5);
+            let (across, up) = (GROUP_STEP / 2.0 - 0.5, 9.5);
+            // **`RULE` 142** (item 29): every group the weapon is in is lit,
+            // and the grid cursor's cell is ringed.
+            if hud.group_cell == Some((weapon.slot, g - 1)) {
+                let d = 2.5;
+                let ring = [
+                    (u - across - d) / k,
+                    v - up - d,
+                    (u + across + d) / k,
+                    v + up + d,
+                ];
+                pen.frame(ring, GROUP_CHAIN_LINE, YELLOW);
+            }
+            if in_group(hud, weapon, g - 1) {
                 let square = [(u - across) / k, v - up, (u + across) / k, v + up];
                 // **`RULE` 135** (ADR 0267): a group in chain fire is the
                 // square's outline, one in group fire the lit square as
@@ -2486,7 +2511,7 @@ fn weapons(pen: &mut Pen<'_, '_>, hud: &HudState, place: Table) {
                 let chain = !lost
                     && hud
                         .group_fire_by_group
-                        .is_some_and(|modes| !modes[usize::from(own - 1)]);
+                        .is_some_and(|modes| !modes[usize::from(g - 1)]);
                 if chain {
                     pen.frame(square, GROUP_CHAIN_LINE, GROUP_CHAIN);
                 } else {
@@ -7550,6 +7575,46 @@ mod tests {
         weapon.phase = mercs_render::hud::WeaponPhase::Recycling;
         weapon.recycle_left_s = left;
         weapon.recycle_spent = spent;
+    }
+
+    /// **A weapon in several groups, or in none** (tester feedback item 29,
+    /// `RULE` 142): with the sets told, the first launcher in groups 1 and 3
+    /// is a member of both lines and the second, in none, of neither; with
+    /// none told, each weapon is in its one group, as before.
+    #[test]
+    fn the_groups_read_each_weapon_s_set_under_rule_142() {
+        let mut hud = catapult();
+        let before = groups_of(&hud);
+        let mut sets = [0u8; mercs_render::hud::WEAPON_SLOTS];
+        for weapon in hud.weapons.iter().filter(|w| w.present) {
+            sets[usize::from(weapon.slot)] = 1 << weapon.group.min(GROUPS - 1);
+        }
+        hud.weapon_groups = Some(sets);
+        assert_eq!(
+            groups_of(&hud),
+            before,
+            "each weapon's one group: as before"
+        );
+        sets[0] = 0b101;
+        sets[1] = 0;
+        hud.weapon_groups = Some(sets);
+        hud.group_cell = Some((0, 2));
+        let lines = groups_of(&hud);
+        let line = |group: u8| lines.iter().find(|l| l.group == group).expect("the line");
+        assert_eq!(line(1).name, "LRM 15", "group 1: the first launcher alone");
+        assert_eq!(line(3).name, "LRM 15", "group 3: the same launcher");
+        let first = hud
+            .weapons
+            .iter()
+            .find(|w| w.present && w.slot == 0)
+            .unwrap();
+        let second = hud
+            .weapons
+            .iter()
+            .find(|w| w.present && w.slot == 1)
+            .unwrap();
+        assert!(in_group(&hud, first, 0) && in_group(&hud, first, 2));
+        assert!((0..5).all(|g| !in_group(&hud, second, g)), "in none");
     }
 
     /// **The groups' lines**: the launchers ready, two of the four lasers

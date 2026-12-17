@@ -75,7 +75,23 @@ pub struct LabWeaponLine {
     pub label: String,
     pub category: LabCategory,
     pub group: usize,
+    /// **Its groups, a bit a group** (tester feedback item 29): several or
+    /// none where the rules give a weapon several
+    /// ([`MechLabView::shared_groups`]), else its one group's.
+    pub groups: u8,
 }
+
+impl LabWeaponLine {
+    /// Whether the weapon is in `group` (from zero): its set's bit.
+    #[must_use]
+    pub fn in_group(&self, group: usize) -> bool {
+        group < 8 && self.groups & (1 << group) != 0
+    }
+}
+
+/// What the lab says where a weapon takes one group (item 29): the rules
+/// without shared groups.
+pub const ONE_GROUP_NOTE: &str = "This career's rules put a weapon in one group, as the original. A weapon in several groups, or in none, needs Enhanced weapon groups.";
 
 /// **Whether the fire modes set here are flown** (item 23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -175,6 +191,12 @@ pub struct MechLabView {
     /// Each weapon group's fire mode: group fire, else chain fire.
     pub group_fire: [bool; mercs_campaign::career::WEAPON_GROUPS],
     pub fire_modes: LabFireModes,
+    /// **A weapon may be in several groups or none** (tester feedback item
+    /// 29): the rules that fly it (`RULE` 142, Enhanced's column), a co-op
+    /// player's lab (the commander's Enhanced flies it) and a working copy's.
+    /// The grid is then one of toggles ([`Shell::lab_weapon_groups`]);
+    /// otherwise one group a weapon and [`ONE_GROUP_NOTE`].
+    pub shared_groups: bool,
 }
 
 impl Default for MechLabView {
@@ -217,6 +239,7 @@ impl Default for MechLabView {
             weapons: Vec::new(),
             group_fire: Default::default(),
             fire_modes: LabFireModes::default(),
+            shared_groups: false,
         }
     }
 }
@@ -497,9 +520,13 @@ impl Shell {
                 ),
                 category: weapon_category(weapon.weapon_class as usize),
                 group: weapon.constructor_selector() as usize,
+                groups: working.weapon_set(index),
             })
             .collect();
         view.group_fire = working.group_fire;
+        view.shared_groups = self.coop_lab.is_some()
+            || self.design_lab.is_some()
+            || self.ruleset.rules.group_keys == mercs_campaign::ruleset::GroupKeys::Shared;
         view.fire_modes = if self.coop_lab.is_some() {
             LabFireModes::CoOp
         } else if matches!(
@@ -744,6 +771,13 @@ impl Shell {
     /// 32): the edit goes to the commander with the refit (wire kind 8).
     pub fn lab_group_fire(&mut self, group: usize, group_fire: bool) -> Effect {
         self.mutate_lab(LabEdit::GroupFire { group, group_fire })
+    }
+
+    /// **A fitted weapon's groups, several or none** (tester feedback item
+    /// 29): `weapon` as [`LabWeaponLine::index`] names it, `set` a bit a
+    /// group. A co-op player's lab sends it with the refit (wire kind 9).
+    pub fn lab_weapon_groups(&mut self, weapon: usize, set: u8) -> Effect {
+        self.mutate_lab(LabEdit::WeaponGroups { weapon, set })
     }
 
     /// A kit purchase is a store transaction, completed before starting a refit.
@@ -1078,6 +1112,63 @@ mod tests {
         assert_eq!(groups(&view), [0, 0, 1]);
         assert_eq!(view.group_fire, [false, true, false, false, false]);
         assert!(!view.pending);
+    }
+
+    /// **A weapon in several groups or none, set in the lab** (tester
+    /// feedback item 29): under Enhanced's rules the grid is one of toggles
+    /// (`lab_weapon_groups`), each a free pending edit; ACCEPT keeps the sets
+    /// with the Mech, the save reads them back and the launch carries them.
+    /// Under Classic's the grid takes one group a weapon and says why.
+    #[test]
+    fn the_lab_sets_a_weapon_in_several_groups_or_none() {
+        let mut shell = armed_lab();
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.shared_groups, "Enhanced's rules");
+        assert_eq!(
+            view.weapons.iter().map(|w| w.groups).collect::<Vec<_>>(),
+            [0b1, 0b1, 0b1]
+        );
+        shell.lab_weapon_groups(0, 0b101);
+        shell.lab_weapon_groups(1, 0);
+        assert_eq!(shell.take_notice(), None);
+        let view = shell.mechlab_view(&NoSource);
+        assert_eq!(
+            view.weapons.iter().map(|w| w.groups).collect::<Vec<_>>(),
+            [0b101, 0, 0b1]
+        );
+        assert!(view.weapons[0].in_group(2) && !view.weapons[1].in_group(0));
+        assert!(view.pending);
+        assert_eq!((view.preview_cost, view.charge), (0, 0), "free");
+        shell.lab_weapon_groups(0, 0b10_0000);
+        assert_eq!(
+            shell.take_notice().as_deref(),
+            Some("Choose a group between 1 and 5.")
+        );
+        shell.accept_mechlab();
+        let owned = shell.career.as_ref().unwrap().hangar[0].clone();
+        assert_eq!(
+            (
+                owned.weapon_set(0),
+                owned.weapon_set(1),
+                owned.weapon_set(2)
+            ),
+            (0b101, 0, 0b1)
+        );
+        let file = mercs_campaign::save::SaveFile::new(
+            shell.career.clone().unwrap(),
+            shell.ruleset,
+            shell.contract.clone(),
+        );
+        let loaded =
+            mercs_campaign::save::decode(&mercs_campaign::save::encode(&file)).expect("it loads");
+        assert_eq!(loaded.career.hangar[0].weapon_sets, owned.weapon_sets);
+
+        // Classic: one group a weapon, and the lab says why.
+        let mut classic = armed_lab();
+        classic.ruleset = Ruleset::CLASSIC;
+        let view = classic.mechlab_view(&NoSource);
+        assert!(!view.shared_groups);
+        assert!(ONE_GROUP_NOTE.contains("one group"));
     }
 
     /// **What the lab set is saved with the career and flown** (item 23):

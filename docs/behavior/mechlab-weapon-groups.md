@@ -110,6 +110,44 @@ as the original. As in MechWarrior Online and MechWarrior 5.
   within a round trip of a selection) is closed for `\`; it moves to the toggle, whose row follows the
   selection, an order on the reliable stream.
 
+### Kept, saved, launched (item 29)
+
+- **The lab's edit**: `WorkingCopy::set_weapon_groups(weapon, set)`, recorded as
+  `LabEdit::WeaponGroups` (co-op wire kind 9). Free and pending as the other two. The configuration's
+  one group stays a member while the weapon has one (the lowest when the set leaves it); a set equal to
+  that one group keeps no entry; `set_weapon_group` (one group) clears the weapon's set. The lab's
+  change test counts a set alone as pending work, and its accept copies the sets with the modes.
+- **Kept with the Mech**: `Mech::weapon_sets`, by the weapon's equipment code (what a mission's slot
+  carries), only where a set is not the weapon's one group. `Mech::weapon_set(index)` reads one.
+- **Saved**: version 2 of the `WGRP` chunk appends each record's sets (a count, then a code and a
+  set each, codes rising), written only when an owned Mech has one; a career without one writes what
+  it wrote before (no chunk, or version 1 for modes alone), and a Batch 4 save loads unchanged. A
+  version 2 record may have no mode if it has a set. (A build before item 29 refuses a version 2
+  chunk as newer; it was never shipped with one.)
+- **Launched**: the launch codec's version 3 appends each slot's sets after its modes, written only
+  when a slot has one; `apply_launch` and the co-op seats put them on the seated slots by equipment
+  code (`launch::apply_weapon_sets`).
+- **Co-op**: the lobby's Mech record's version 3 carries them (after version 2's mode byte, which it
+  then always writes), so a guest's lab shows and sends them.
+- **Instant Action's designs**: a design with a shared group is written as version 3 (`OMDES03`, a
+  byte for the lab it was made in, then version 2's layout); its edits hold the set edits. A design
+  without one is written as version 1 or 2 as before, and those still load.
+
+### The screens and keys (item 29)
+
+- **Mechlab, desktop and touch**: where a weapon may be in several groups (Enhanced's rules, a co-op
+  player's lab, a working copy) each cell is a toggle and the touch row says the weapon's groups ("in
+  no group" for none); elsewhere one group a weapon, as before, with a note saying why.
+- **HUD**: the Enhanced HUD's GROUP column lights every group a weapon is in and rings the grid
+  cursor's cell in yellow; the groups' lines count a weapon in each of its groups; the yellow frame
+  marks the cursor's group. Classic's HUD is unchanged.
+- **Instant Action's weapons overlay**: a line a group, a weapon in several on each; a weapon in no
+  group is a dashed square.
+- **Keys**: the arrows move the cursor, Right Ctrl toggles; Left Ctrl alone is the trigger (Right Ctrl
+  was its second key). A profile that had bound Right Ctrl or an arrow keeps it and the grid's action
+  comes unbound. Under rules without shared groups the toggle's key fires the trigger. The pad has
+  the five actions with no default button.
+
 ## The screens
 
 - **Desktop:** WEAPON GROUPS in the lab's whole-Mech panel, with the groups in a line beside it,

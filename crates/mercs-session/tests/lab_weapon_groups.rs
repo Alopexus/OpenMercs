@@ -51,6 +51,7 @@ fn owned_atlas(bytes: &[u8]) -> Mech {
         repair_levels: None,
         repair_config: None,
         group_fire: Default::default(),
+        weapon_sets: Default::default(),
     }
 }
 
@@ -218,4 +219,110 @@ fn a_career_mech_flies_the_groups_and_modes_its_lab_set() {
     println!("Classic, set in the lab: group key 1 opened {one:?}");
     assert_eq!(one.len(), 1, "Classic's toggle is not the lab's to set");
     assert!(one[0] < kept, "a weapon of group 1: {one:?}");
+}
+
+/// **A career Mech flies the shared groups its lab set** (tester feedback
+/// item 29, `RULE` 142): the Atlas's first weapon put in groups 1 and 3, its
+/// second in none, group 1 in group fire, accepted, launched through the
+/// codec (version 3) and flown under Enhanced. Group key 3 opens the first
+/// weapon alone; group key 1 opens every weapon of group 1 and never the
+/// second; the trigger on the second fires it alone. Under Classic the sets
+/// are unread: the second weapon is still in its one group, group 1.
+#[test]
+#[ignore = "needs MERCS_PRJ"]
+fn a_career_mech_flies_the_shared_groups_its_lab_set() {
+    let bytes = archive();
+    let stock = owned_atlas(&bytes);
+    let weapons = stock.config.weapons.len();
+    let shared = accepted(
+        &stock,
+        &[
+            LabEdit::WeaponGroups {
+                weapon: 0,
+                set: 0b101,
+            },
+            LabEdit::WeaponGroups { weapon: 1, set: 0 },
+            LabEdit::GroupFire {
+                group: 0,
+                group_fire: true,
+            },
+        ],
+    );
+    assert_eq!(shared.weapon_set(0), 0b101);
+    assert_eq!(shared.weapon_set(1), 0);
+    let launch_version = |mech: &Mech| {
+        let launch = Launch {
+            generated: None,
+            crest: None,
+            scene: SCENE.to_owned(),
+            player: LanceSlot {
+                mech: mech.clone(),
+                person: Some(0),
+                person_name: "Pilot".to_owned(),
+                attributes: [1, 500, 300, 400, 1, 0, 0, 0],
+                livery: None,
+            },
+            lance: Vec::new(),
+            star_index: 0,
+            ruleset: Ruleset::ENHANCED,
+        };
+        u16::from_le_bytes(save::encode_launch(&launch)[..2].try_into().unwrap())
+    };
+    assert_eq!(launch_version(&shared), 3, "the launch carries the sets");
+
+    let mut session = flown(&bytes, &shared, Ruleset::ENHANCED);
+    assert!(session.runtime.group_keys.shared(), "Enhanced's column");
+    let sets: Vec<u8> = session.runtime.pilots[0]
+        .mech
+        .slots
+        .iter()
+        .map(|slot| slot.groups)
+        .collect();
+    println!("{ATLAS}, shared groups launched: sets {sets:?}");
+    let mut wanted = vec![0b1; weapons];
+    wanted[0] = 0b101;
+    wanted[1] = 0;
+    assert_eq!(sets, wanted, "the sets the lab set");
+    let third = tap(&mut session, 2);
+    println!("Enhanced, shared: group key 3 opened {third:?}");
+    assert_eq!(third, vec![0], "group 3: the shared weapon alone");
+    for _ in 0..10 * SECOND {
+        session.step(&ActionState::default());
+    }
+    let mut first = tap(&mut session, 0);
+    first.sort_unstable();
+    println!("Enhanced, shared: group key 1 opened {first:?}");
+    // Every member that fires a shot of its own (an anti-missile system
+    // is the runtime's, and opens no shot here), never weapon 2.
+    assert!(
+        first.contains(&0) && first.len() >= 4,
+        "group 1 together: {first:?}"
+    );
+    assert!(!first.contains(&1), "weapon 2 is in no group: {first:?}");
+    for _ in 0..10 * SECOND {
+        session.step(&ActionState::default());
+    }
+    session.sim_input(SimInput::SelectWeapon(Some(1)));
+    let mut alone = Vec::new();
+    for tick in 0..SECOND / 2 {
+        session.step(&ActionState {
+            fire: tick < 3,
+            ..ActionState::default()
+        });
+        alone.extend(
+            session.runtime.pilots[0]
+                .mech
+                .last_shots
+                .iter()
+                .filter(|shot| shot.first_of_cycle)
+                .map(|shot| shot.slot),
+        );
+    }
+    println!("Enhanced, shared: the trigger on weapon 2 opened {alone:?}");
+    assert_eq!(alone, vec![1], "in no group: the trigger fires it alone");
+
+    // Classic: the sets are unread, the one group holds.
+    let classic = flown(&bytes, &shared, Ruleset::CLASSIC);
+    assert!(!classic.runtime.group_keys.shared(), "Classic's column");
+    assert_eq!(groups(&classic), vec![0; weapons], "one group a weapon");
 }

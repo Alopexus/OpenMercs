@@ -128,6 +128,8 @@ pub(super) enum Act {
     /// MechLab, GROUPS: a weapon's group cell, the weapon and the group
     /// from zero (`lab_weapon_group`).
     LabWeaponGroup(usize, usize),
+    /// A weapon's groups, several or none (item 29): its index and set.
+    LabWeaponGroups(usize, u8),
     /// MechLab, GROUPS: a group's fire mode, group fire (true) or chain
     /// fire (`lab_group_fire`).
     LabGroupFire(usize, bool),
@@ -6468,6 +6470,7 @@ mod tests {
                 LabCategory::Energy
             },
             group,
+            groups: 1 << group,
         })
         .collect();
         view.group_fire = [false, true, false, false, false];
@@ -6496,6 +6499,20 @@ mod tests {
                 ((428.0, 128.0), Act::LabStep(4)),
                 ((300.0, 128.0), Act::LabStep(3)),
                 ((850.0, 396.0), Act::LabAccept),
+            ],
+        );
+        // **A weapon in several groups or none** (item 29): each cell a
+        // toggle of the weapon's set, a lit one too.
+        let mut shared = view.clone();
+        shared.shared_groups = true;
+        check(
+            "lab groups, shared",
+            &mut on_groups(&shared, None),
+            egui::Id::new(("touch-lab-group", 0usize, 0usize)),
+            &[
+                ((892.0, 244.0), Act::LabWeaponGroups(0, 0b1_0001)),
+                ((572.0, 244.0), Act::LabWeaponGroups(0, 0)),
+                ((572.0, 300.0), Act::LabWeaponGroups(1, 0b11)),
             ],
         );
         let (phone, density) = kit::DISPLAYS[0];

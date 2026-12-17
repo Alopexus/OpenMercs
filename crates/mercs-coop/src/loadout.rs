@@ -26,6 +26,14 @@ const MAGIC: &[u8; 8] = b"OMDES01\n";
 /// names its place in that list. A version 1 file was made in a lab holding
 /// nothing but what the copy removed, and is still read that way.
 const MAGIC_CATALOGUE: &[u8; 8] = b"OMDES02\n";
+/// **Version 3** (tester feedback item 29): a design with a weapon in
+/// several groups or in none. Its edits hold the lab's set edits (wire kind
+/// 9), which a version 1 or 2 reader does not know, so a version 3 file
+/// says so before them; one byte after the magic says whose lab the copy
+/// was made in (0 version 1's, 1 the catalogue's), the rest is version 2's
+/// layout. Written only where a design has a shared group, so every other
+/// design is written as version 1 or 2 as before.
+const MAGIC_SHARED: &[u8; 8] = b"OMDES03\n";
 const MAX_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug)]
@@ -130,6 +138,7 @@ impl Draft {
             repair_levels: None,
             repair_config: None,
             group_fire: Default::default(),
+            weapon_sets: Default::default(),
             config,
         };
         let parts = if catalogue {
@@ -240,6 +249,10 @@ impl Draft {
             return Err("The selected slot has changed.".into());
         }
         seat.mech.config.clone_from(&self.working.mech.config);
+        // Its weapons' groups (item 29), flown under `RULE` 142.
+        seat.mech
+            .weapon_sets
+            .clone_from(&self.working.mech.weapon_sets);
         if index == 0 {
             mercs_session::launch::player_modes(launch, self.modes);
         }
@@ -278,7 +291,12 @@ impl Draft {
         if title.trim().is_empty() || title.len() > 96 || title.chars().any(char::is_control) {
             return Err("Choose a non-empty name of at most 96 bytes.".into());
         }
-        let mut data = if self.catalogue {
+        let shared = !self.working.mech.shared_weapon_sets().is_empty();
+        let mut data = if shared {
+            let mut data = MAGIC_SHARED.to_vec();
+            data.push(u8::from(self.catalogue));
+            data
+        } else if self.catalogue {
             MAGIC_CATALOGUE.to_vec()
         } else {
             MAGIC.to_vec()
@@ -344,13 +362,21 @@ impl Draft {
         if sha256(body) != digest {
             return Err(INVALID.into());
         }
-        let (mut input, catalogue) = match body.strip_prefix(MAGIC_CATALOGUE) {
-            Some(rest) => (rest, true),
-            None => (
-                body.strip_prefix(MAGIC)
-                    .ok_or("Unsupported design version.")?,
-                false,
-            ),
+        let (mut input, catalogue) = if let Some(rest) = body.strip_prefix(MAGIC_SHARED) {
+            match rest.split_first() {
+                Some((0, rest)) => (rest, false),
+                Some((1, rest)) => (rest, true),
+                _ => return Err(INVALID.into()),
+            }
+        } else {
+            match body.strip_prefix(MAGIC_CATALOGUE) {
+                Some(rest) => (rest, true),
+                None => (
+                    body.strip_prefix(MAGIC)
+                        .ok_or("Unsupported design version.")?,
+                    false,
+                ),
+            }
         };
         let mut take = |n| {
             let (head, tail) = input.split_at_checked(n).ok_or(INVALID)?;
@@ -533,6 +559,71 @@ mod tests {
         let replayed = Draft::replay(&archive, &old, old.edits()).unwrap();
         assert_eq!(replayed.preview(), old.preview());
         assert!(replayed.parts().is_empty());
+    }
+
+    /// **A design with a shared group is version 3** (tester feedback item
+    /// 29): a weapon in groups 1 and 3 and one in none, set by the lab's set
+    /// edits, are written as version 3 (a reader of 1 or 2 refuses it by its
+    /// version, not as damaged), read back with both sets, saved again the
+    /// same, replayed from the lab's record and put on a roster slot. A
+    /// version 1 copy with a set says so in its lab byte. The same design
+    /// with its sets taken out again is a version 2 file once more.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_design_with_a_shared_group_is_version_3_and_others_are_not() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let path = std::env::temp_dir().join(format!("omd-v3-{}.omd", std::process::id()));
+        let mut new = Draft::new(&archive, "tbr00std").unwrap();
+        new.edit(LabEdit::WeaponGroups {
+            weapon: 0,
+            set: 0b101,
+        })
+        .unwrap();
+        new.edit(LabEdit::WeaponGroups { weapon: 1, set: 0 })
+            .unwrap();
+        new.save(&path, "Shared", true).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC_SHARED), "written as version 3");
+        assert_eq!(bytes[MAGIC_SHARED.len()], 1, "in the catalogue's lab");
+        let (title, restored) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(title, "Shared");
+        assert_eq!(restored.preview(), new.preview());
+        assert_eq!(restored.preview().mech.weapon_set(0), 0b101);
+        assert_eq!(restored.preview().mech.weapon_set(1), 0);
+        restored.save(&path, "Shared", true).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes,
+            "saved again, the same file"
+        );
+        let replayed = Draft::replay(&archive, &new, new.edits()).unwrap();
+        assert_eq!(replayed.preview(), new.preview());
+        // A version 1 copy's lab with a set.
+        let mut old = Draft::build(&archive, "tbr00std", false).unwrap();
+        old.edit(LabEdit::WeaponGroups { weapon: 2, set: 0 })
+            .unwrap();
+        old.save(&path, "Old lab", true).unwrap();
+        let old_bytes = fs::read(&path).unwrap();
+        assert!(old_bytes.starts_with(MAGIC_SHARED));
+        assert_eq!(old_bytes[MAGIC_SHARED.len()], 0, "in version 1's lab");
+        let (_, back) = Draft::load(&archive, &path).unwrap();
+        assert!(back.parts().is_empty() && back.preview().mech.weapon_set(2) == 0);
+        // Its sets taken out again: version 2 once more.
+        new.edit(LabEdit::WeaponGroups {
+            weapon: 0,
+            set: 0b1,
+        })
+        .unwrap();
+        new.edit(LabEdit::WeaponGroups {
+            weapon: 1,
+            set: 0b1,
+        })
+        .unwrap();
+        new.save(&path, "Plain", true).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(MAGIC_CATALOGUE));
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

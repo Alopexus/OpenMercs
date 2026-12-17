@@ -479,7 +479,7 @@ const WEAPON_GROUPS_OPEN: &str = "lab-weapon-groups-open";
 fn groups_summary(view: &MechLabView) -> String {
     let held: Vec<String> = (0..5)
         .filter_map(|group| {
-            let count = view.weapons.iter().filter(|w| w.group == group).count();
+            let count = view.weapons.iter().filter(|w| w.in_group(group)).count();
             (count > 0).then(|| format!("G{} {count}", group + 1))
         })
         .collect();
@@ -525,7 +525,7 @@ fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
         });
     };
     row(ui, &mut |ui| muted(ui, "GROUP"), &mut |ui, group| {
-        let count = view.weapons.iter().filter(|w| w.group == group).count();
+        let count = view.weapons.iter().filter(|w| w.in_group(group)).count();
         ui.allocate_ui_with_layout(
             egui::vec2(GROUP_CELL, GROUP_ROW),
             Layout::centered_and_justified(egui::Direction::LeftToRight),
@@ -552,6 +552,12 @@ fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
     if let Some(note) = view.fire_modes.note() {
         muted(ui, note);
     }
+    // **A weapon in several groups or none** (tester feedback item 29):
+    // where the rules fly it each cell is a toggle; where they do not, one
+    // group a weapon, and the lab says why.
+    if !view.shared_groups {
+        muted(ui, mercs_shell::shell::ONE_GROUP_NOTE);
+    }
     if view.weapons.is_empty() {
         muted(ui, "No weapon is fitted.");
         return;
@@ -567,8 +573,22 @@ fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                         equipment_label(ui, &weapon.label, category_colour(weapon.category));
                     },
                     &mut |ui, group| {
-                        let here = weapon.group == group;
-                        if group_cell(
+                        let here = weapon.in_group(group);
+                        if view.shared_groups {
+                            if group_cell(
+                                ui,
+                                &format!("G{}", group + 1),
+                                here,
+                                refusal,
+                                if here {
+                                    "In this group. Press to take it out."
+                                } else {
+                                    "Press to put this weapon in the group too."
+                                },
+                            ) {
+                                shell.lab_weapon_groups(weapon.index, weapon.groups ^ (1 << group));
+                            }
+                        } else if group_cell(
                             ui,
                             &format!("G{}", group + 1),
                             here,
@@ -1675,7 +1695,8 @@ mod tests {
 
     /// **The lab's weapon groups panel** (tester feedback item 23), on the
     /// founding company's Mech at 1920 by 1080: a press on a mode puts its
-    /// group in group fire, a press on a weapon's cell moves the weapon,
+    /// group in group fire, a press on a weapon's cell puts it in that group
+    /// or takes it out (Enhanced's rules, item 29),
     /// ACCEPT keeps both at no charge, and the panel names each weapon.
     /// With the most weapons a Mech can fit (fourteen) its rows scroll and
     /// the column still ends above the bottom bar.
@@ -1791,12 +1812,23 @@ mod tests {
             "it reads GROUP now"
         );
         // The second weapon's G3 cell (a row of cells a weapon, in order).
-        let _ = click(&mut shell, at(&texts, "G3", 1));
+        // Under Enhanced's rules each cell is a toggle (item 29): G3 puts
+        // the weapon in group 3 too, then G1 takes it out of group 1.
+        let texts = click(&mut shell, at(&texts, "G3", 1));
+        let view = shell.mechlab_view(&archive);
+        assert!(view.shared_groups, "Enhanced's rules");
+        assert_eq!(
+            view.weapons.iter().map(|w| w.groups).collect::<Vec<_>>()[..2],
+            [0b1, 0b101],
+            "groups 1 and 3"
+        );
+        let _ = click(&mut shell, at(&texts, "G1", 1));
         let view = shell.mechlab_view(&archive);
         assert_eq!(
             view.weapons.iter().map(|w| w.group).collect::<Vec<_>>()[..2],
             [0, 2]
         );
+        assert_eq!(view.weapons[1].groups, 0b100, "group 3 alone");
         assert!(view.pending && view.charge == 0);
         shell.accept_mechlab();
         let career = shell.career.as_ref().unwrap();

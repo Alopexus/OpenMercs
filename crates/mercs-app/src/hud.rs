@@ -82,6 +82,20 @@ pub fn state_from_runtime(
         .group_keys
         .per_group()
         .then_some(runtime.pilots[0].group_fire_by_group);
+    // **Each weapon's groups and the grid cursor's cell** under `RULE` 142
+    // (item 29, ADR 0282), for the Enhanced HUD's GROUP column.
+    if runtime.group_keys.shared() {
+        let mut sets = [0u8; mercs_render::hud::WEAPON_SLOTS];
+        for (set, slot) in sets.iter_mut().zip(&mech.slots) {
+            *set = slot.groups;
+        }
+        state.weapon_groups = Some(sets);
+        let cursor = mech.grid_cursor;
+        state.group_cell = cursor
+            .row
+            .and_then(|row| u8::try_from(row).ok())
+            .map(|row| (row, cursor.column));
+    }
 
     let articulation = mech.torso_articulation();
     state.heading_degrees = mech.heading_degrees;
@@ -1724,6 +1738,8 @@ pub fn state_from_mech(mech: &MechState, selected: Option<usize>) -> HudState {
         }),
         sections: std::array::from_fn(|index| section(mech, index)),
         group_fire_by_group: None,
+        weapon_groups: None,
+        group_cell: None,
         weapons: std::array::from_fn(|index| WeaponState {
             present: index < mech.slots.len(),
             // Firing counts as not ready: the row is answering "can I pull the

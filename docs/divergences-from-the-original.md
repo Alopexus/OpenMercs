@@ -8,6 +8,25 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A weapon may be in several weapon groups or in none, set from a grid, Enhanced, 2026-12-17 — built, unflown
+
+[ADR 0282](decisions/0282-enhanced-s-weapons-may-be-in-several-groups.md); `RULE` version 142 (a value of 129's
+byte, no byte appended). Tester feedback item 29: as in MechWarrior Online and MechWarrior 5, one weapon may
+belong to several groups, set with the arrow keys and Right Ctrl.
+
+**In the original** a weapon is in one group (`ADD_WEAPON_TO_GROUP_1` to `_5` move it), kept with nothing.
+**Here, under Enhanced**, a weapon's groups are a set of five, or none: a group key fires every weapon in its
+group, a weapon in two held groups once; chain fire walks a group's own members; a cell cursor (weapon, group)
+moved by the arrows puts the weapon in the group or takes it out on Right Ctrl; `\` flips the cursor's group;
+the trigger fires the selected weapon's group (the cursor's when it is in several, the weapon alone when it is in
+none); the alpha strike fires every weapon. The Mechlab's groups grid is a grid of toggles, and the set is saved
+with the Mech (the `WGRP` chunk's version 2), launched (the launch codec's version 3) and flown in a net game and
+co-op on protocol 30. Classic keeps one group a weapon. **To put the earlier behaviour back**:
+`MERCS_GROUP_KEYS=together` (137's, one group a weapon). **And the keys**, defaults (see the table of keys
+below): Right Ctrl, the trigger's second key before, is the grid's toggle; Left Ctrl stays the trigger. A profile
+that had bound Right Ctrl or an arrow keeps its binding, and the grid's action comes to it unbound. Under rules
+without shared groups the toggle's key fires the trigger, as Right Ctrl did.
+
 ## An AI actor in `target` turns its torso onto its target, both presets, 2026-12-17 — built, unflown
 
 [ADR 0281](decisions/0281-an-ai-actor-in-target-turns-its-torso-onto-its-target.md); `RULE` version 141 (one byte after 138's).
@@ -5115,7 +5134,9 @@ them.
 | `TOGGLE_GROUP_FIRE` | `\` | `\` |
 | `FIRE_CYCLE_WEAPON_GROUP` | `SHIFT+;` | `p` |
 | fire group 1…5 (this client's own) | the five mouse buttons, and `[`, `]` for one and two | — |
-| the trigger | `CTRL` | — |
+| the trigger | Left `CTRL` (either `CTRL` before tester feedback item 29, 2026-12-17; under rules without shared groups Right `CTRL`, the grid's toggle, still fires) | — |
+| the weapon grid's cursor up / down / left / right (this client's own, `RULE` 142, item 29) | the arrow keys (free before; the jets' directions held them before 2026-11-01). The original's own use of the arrows in `INPUTW.MAP` and `GAMEKEY.MAP` was not read for this | — |
+| put the grid cursor's weapon in its group, or take it out (this client's own, `RULE` 142, item 29) | Right `CTRL` (the trigger's second key before; a profile that bound it keeps it and this comes unbound) | — |
 | `throttle_plus` / `throttle_minus` | `=` / `-`, keypad `+` / `-` | the same, from `INPUTW.MAP` |
 | `THROTTLE_STOP` … `THROTTLE_FULL` | — (the number row selects weapons) | `1` … `0` |
 | full throttle while held (this client's own) | `W`; `S` held is full-speed reverse and wins over `W`, and released the Mech stops (the owner's word of 2026-12-01; before it `S` stopped). Not while `SPACE` is held: then the throttle keeps what they set when it went down | — |

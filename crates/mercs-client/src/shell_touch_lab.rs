@@ -1312,22 +1312,43 @@ fn lab_groups(
                 .iter()
                 .filter(|w| w.group == weapon.group)
                 .count();
-            row(
-                ui,
-                &weapon.label,
-                &format!(
+            // A weapon in several groups or none (item 29): its groups.
+            let groups: Vec<String> = (0..5)
+                .filter(|g| weapon.in_group(*g))
+                .map(|g| format!("{}", g + 1))
+                .collect();
+            let second = if !view.shared_groups {
+                format!(
                     "group {} · {count} weapon{} in it",
                     weapon.group + 1,
                     if count == 1 { "" } else { "s" }
-                ),
+                )
+            } else if groups.is_empty() {
+                "in no group · the trigger fires it".to_owned()
+            } else {
+                format!(
+                    "group{} {}",
+                    if groups.len() == 1 { "" } else { "s" },
+                    groups.join(", ")
+                )
+            };
+            row(
+                ui,
+                &weapon.label,
+                &second,
                 Some(stock_tint(weapon.category)),
                 &mut |ui, group, at| {
-                    let here = weapon.group == group;
+                    let here = weapon.in_group(group);
                     let id = egui::Id::new(("touch-lab-group", weapon.index, group));
-                    if kit::segment(ui, id, at, &format!("G{}", group + 1), here).clicked()
-                        && editable
-                        && !here
-                    {
+                    let tapped = kit::segment(ui, id, at, &format!("G{}", group + 1), here)
+                        .clicked()
+                        && editable;
+                    if tapped && view.shared_groups {
+                        *act = Some(Act::LabWeaponGroups(
+                            weapon.index,
+                            weapon.groups ^ (1 << group),
+                        ));
+                    } else if tapped && !here {
                         *act = Some(Act::LabWeaponGroup(weapon.index, group));
                     }
                     seen_in_scroll(ui.ctx(), id, at);
@@ -1335,6 +1356,18 @@ fn lab_groups(
                         start = Some(id);
                     }
                 },
+            );
+        }
+        // **Where a weapon takes one group** (item 29), the lab says why,
+        // under the rows.
+        if !view.shared_groups && !view.weapons.is_empty() {
+            ui.add_space(8.0);
+            para(
+                ui,
+                mercs_shell::shell::ONE_GROUP_NOTE,
+                kit::size::BODY,
+                Face::Body,
+                palette::TEXT_MUTED,
             );
         }
     });

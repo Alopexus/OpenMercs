@@ -81,6 +81,7 @@ pub fn match_settings(
         repair_levels: None,
         repair_config: None,
         group_fire: Default::default(),
+        weapon_sets: Default::default(),
         identity: Some(1),
         chassis_key,
         designation: configuration.to_owned(),

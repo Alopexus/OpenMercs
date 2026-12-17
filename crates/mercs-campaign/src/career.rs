@@ -286,6 +286,58 @@ pub struct Mech {
     /// these under the rules that give each group its own mode (`RULE` 135
     /// on); under every other rule they are unread.
     pub group_fire: [bool; WEAPON_GROUPS],
+    /// **Each weapon's groups where they are not its one group** (tester
+    /// feedback item 29, `RULE` 142): a weapon in several groups or in none,
+    /// a bit a group (bit 0 group 1), by the weapon's equipment code
+    /// (`MekWeapon::equipment_code`, what a mission's slot carries too). A
+    /// weapon with no entry is in its configuration's one group
+    /// (`MekWeapon::constructor_selector`), so a Mech nobody has set has
+    /// none and its record is what it was. Flown under the rules that give
+    /// a weapon several groups; under every other rule unread.
+    pub weapon_sets: std::collections::BTreeMap<u32, u8>,
+}
+
+impl Mech {
+    /// **Weapon `index`'s groups**, a bit a group: its entry in
+    /// [`Self::weapon_sets`], else its configuration's one group. `0` for
+    /// no such weapon.
+    #[must_use]
+    pub fn weapon_set(&self, index: usize) -> u8 {
+        self.config.weapons.get(index).map_or(0, |weapon| {
+            self.weapon_sets
+                .get(&weapon.equipment_code)
+                .copied()
+                .unwrap_or_else(|| one_group_set(weapon.constructor_selector()))
+        })
+    }
+
+    /// **The sets this Mech carries that are not their weapon's one group**,
+    /// by equipment code, in code order, for the weapons it has fitted:
+    /// what a save, a launch and a co-op record write. Empty for a Mech
+    /// nobody has set.
+    #[must_use]
+    pub fn shared_weapon_sets(&self) -> Vec<(u32, u8)> {
+        let mut sets: Vec<(u32, u8)> = self
+            .config
+            .weapons
+            .iter()
+            .filter_map(|weapon| {
+                let set = *self.weapon_sets.get(&weapon.equipment_code)?;
+                (set != one_group_set(weapon.constructor_selector()))
+                    .then_some((weapon.equipment_code, set))
+            })
+            .collect();
+        sets.sort_unstable();
+        sets.dedup_by_key(|(code, _)| *code);
+        sets
+    }
+}
+
+/// The set of one group, a bit a group: what a weapon with no entry in
+/// [`Mech::weapon_sets`] is in.
+#[must_use]
+pub fn one_group_set(selector: u32) -> u8 {
+    u8::try_from(selector).map_or(0, mercs_sim::group_keys::set_of)
 }
 
 /// The weapon groups a Mech's weapons are put in: the simulation's five.

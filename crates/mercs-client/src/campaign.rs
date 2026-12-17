@@ -15597,6 +15597,7 @@ mod screens {
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),
+            Some(Act::LabWeaponGroups(weapon, set)) => shell.lab_weapon_groups(weapon, set),
             Some(Act::LabGroupFire(group, group_fire)) => shell.lab_group_fire(group, group_fire),
             Some(Act::LabBuyKit(index)) => shell.buy_lab_refit(index),
             Some(Act::LabOwnedMechs) => shell.return_to_lab_list(),

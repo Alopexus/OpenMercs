@@ -11,6 +11,10 @@ use winit::{
 pub enum Command {
     Key(KeyCode, bool, bool),
     Group(usize),
+    /// **A weapon grid input** (tester feedback item 29, `RULE` 142): one of
+    /// `mercs_sim::group_keys::GRID_UP`, `GRID_DOWN`, `GRID_LEFT`,
+    /// `GRID_RIGHT` and `GRID_TOGGLE`, on its press.
+    Grid(u8),
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +52,34 @@ fn chord(key: &str, shift: bool, alt: bool) -> String {
 const ALIGN_LEGS: &str = "Align legs to torso";
 /// Its default input.
 const ALIGN_LEGS_DEFAULT: &str = "KeyF";
+
+/// **The weapon grid's five actions** (tester feedback item 29, `RULE`
+/// 142): each name (its key in a saved profile), its default input and its
+/// grid input. Right Ctrl was the trigger's second key before them; Left
+/// Ctrl stays the trigger. The arrows had no default.
+const GRID_ACTIONS: [(&str, &str, u8); 5] = [
+    ("Weapon grid up", "ArrowUp", mercs_sim::group_keys::GRID_UP),
+    (
+        "Weapon grid down",
+        "ArrowDown",
+        mercs_sim::group_keys::GRID_DOWN,
+    ),
+    (
+        "Weapon grid left",
+        "ArrowLeft",
+        mercs_sim::group_keys::GRID_LEFT,
+    ),
+    (
+        "Weapon grid right",
+        "ArrowRight",
+        mercs_sim::group_keys::GRID_RIGHT,
+    ),
+    (
+        "Toggle weapon in group",
+        "ControlRight",
+        mercs_sim::group_keys::GRID_TOGGLE,
+    ),
+];
 
 fn catalogue() -> &'static [Action] {
     use KeyCode::*;
@@ -109,12 +141,13 @@ fn catalogue() -> &'static [Action] {
         }
         add("Systems and view", "Reset zoom", KeyZ, "Shift", "", false);
         add("Systems and view", "Free camera", KeyV, "Shift", "", false);
+        // Left Ctrl alone since item 29: Right Ctrl is the grid's toggle.
         add(
             "Weapon controls",
             "Fire selected weapon",
             ControlLeft,
             "",
-            "ControlRight",
+            "",
             true,
         );
         add(
@@ -264,6 +297,17 @@ fn catalogue() -> &'static [Action] {
             defaults: [None, None],
             continuous: false,
         });
+        // The weapon grid (item 29): a press each, which the simulation
+        // reads under `RULE` 142 alone.
+        for (name, input, grid) in GRID_ACTIONS {
+            rows.push(Action {
+                name,
+                category: "Weapon controls",
+                command: Command::Grid(grid),
+                defaults: [binding(input), None],
+                continuous: false,
+            });
+        }
         // Keep the default movement bindings near the top.
         rows.sort_by_key(|row| match row.category {
             "Movement and look" => 0,
@@ -339,16 +383,26 @@ impl Profile {
     /// the new action comes to them unbound, to be given a key in the
     /// editor, instead of two actions answering one key. A profile that
     /// never used `F` gets the default. Applying it again changes nothing.
+    ///
+    /// **The weapon grid's five actions likewise** (item 29): a profile
+    /// that had bound an arrow or Right Ctrl (on the trigger, where it was a
+    /// default, or anywhere else) keeps that binding, and the action whose
+    /// default it is comes unbound.
     fn migrated(mut self) -> Self {
-        if !self.assignments.contains_key(ALIGN_LEGS) {
+        let defaults = std::iter::once((ALIGN_LEGS, ALIGN_LEGS_DEFAULT))
+            .chain(GRID_ACTIONS.iter().map(|(name, input, _)| (*name, *input)));
+        for (name, input) in defaults {
+            if self.assignments.contains_key(name) {
+                continue;
+            }
             let taken = self
                 .assignments
                 .values()
                 .flatten()
                 .flatten()
-                .any(|b| b.input == ALIGN_LEGS_DEFAULT);
+                .any(|b| b.input == input);
             if taken {
-                self.assignments.insert(ALIGN_LEGS.to_owned(), [None, None]);
+                self.assignments.insert(name.to_owned(), [None, None]);
             }
         }
         self
@@ -1030,6 +1084,58 @@ mod tests {
         );
         assert_eq!(chose.find("KeyJ"), Some((align, 0)));
         assert_eq!(chose.clone().migrated(), chose);
+    }
+
+    /// **The weapon grid's keys** (tester feedback item 29): on a new
+    /// install the arrows move the cursor and Right Ctrl toggles, Left Ctrl
+    /// alone fires; a profile that had saved the trigger's row with Right
+    /// Ctrl on it keeps it there and the toggle comes unbound; one that put
+    /// an arrow on something else keeps it and that arrow's action comes
+    /// unbound; migrating again changes nothing.
+    #[test]
+    fn the_weapon_grid_takes_the_arrows_and_right_ctrl_unless_a_profile_has_them() {
+        use mercs_sim::group_keys::{GRID_TOGGLE, GRID_UP};
+        let fire = row("Fire selected weapon");
+        let toggle = row("Toggle weapon in group");
+        let up = row("Weapon grid up");
+        let load = |json: &str| {
+            let profile: Profile = serde_json::from_str(json).unwrap();
+            profile.migrated()
+        };
+        let plain = load(r#"{"version":1,"assignments":{}}"#);
+        assert_eq!(plain.find("ControlRight"), Some((toggle, 0)));
+        assert_eq!(plain.find("ControlLeft"), Some((fire, 0)));
+        assert_eq!(plain.find("ArrowUp"), Some((up, 0)));
+        let mut f = Flight {
+            profile: plain.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            f.change("ControlRight".into(), true, false, false),
+            Some((Command::Grid(GRID_TOGGLE), true))
+        );
+        assert_eq!(
+            f.change("ArrowUp".into(), true, false, false),
+            Some((Command::Grid(GRID_UP), true))
+        );
+        // The trigger's row saved as it was (Right Ctrl its second key).
+        let kept = load(
+            r#"{"version":1,"assignments":{"Fire selected weapon":[{"input":"ControlLeft"},{"input":"ControlRight"}]}}"#,
+        );
+        assert_eq!(kept.find("ControlRight"), Some((fire, 1)));
+        assert_eq!(kept.slots(&catalogue()[toggle]), &[None, None]);
+        assert_eq!(
+            kept.find("ArrowUp"),
+            Some((up, 0)),
+            "the arrows still move it"
+        );
+        // An arrow put on something else.
+        let arrow = load(r#"{"version":1,"assignments":{"Zoom":[{"input":"ArrowUp"},null]}}"#);
+        assert_eq!(arrow.find("ArrowUp"), Some((row("Zoom"), 0)));
+        assert_eq!(arrow.slots(&catalogue()[up]), &[None, None]);
+        assert_eq!(arrow.find("ControlRight"), Some((toggle, 0)));
+        assert_eq!(kept.clone().migrated(), kept);
+        assert_eq!(arrow.clone().migrated(), arrow);
     }
 
     #[test]

@@ -381,6 +381,12 @@ pub enum LabEdit {
         group: usize,
         group_fire: bool,
     },
+    /// A fitted weapon's groups, several or none (item 29, `RULE` 142):
+    /// its place in the configuration's weapons, and its set, a bit a group.
+    WeaponGroups {
+        weapon: usize,
+        set: u8,
+    },
 }
 
 impl LabEdit {
@@ -405,6 +411,7 @@ impl LabEdit {
             Self::AlternateEngine { alternate } => working.set_alternate_engine(alternate),
             Self::WeaponGroup { weapon, group } => working.set_weapon_group(weapon, group),
             Self::GroupFire { group, group_fire } => working.set_group_fire(group, group_fire),
+            Self::WeaponGroups { weapon, set } => working.set_weapon_groups(weapon, set),
         }
     }
 }
@@ -545,6 +552,7 @@ mod tests {
             repair_levels: None,
             repair_config: None,
             group_fire: Default::default(),
+            weapon_sets: Default::default(),
         }
     }
 
