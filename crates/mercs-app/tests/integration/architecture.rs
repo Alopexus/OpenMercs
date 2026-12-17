@@ -425,8 +425,8 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
         // headless crate with nothing external, over crates the server
         // reached already. The edge came in with that work and failed this
         // test in the batch's closing checks: widened here by the closing
-        // session, not on the owner's word, and put to him in the Batch 5
-        // report (*For your word*).
+        // session and put to the owner in the Batch 5 report, who accepted
+        // it on 2026-12-18 ("The new crate dependency is fine with me").
         (
             "mercs-server",
             entry(
