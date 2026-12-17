@@ -46,6 +46,8 @@ mod career_records;
 mod cinematics;
 mod coop;
 pub use coop::{CoopFlown, CoopLaunch, CoopRefitRefusal, CoopSeat};
+mod design_lab;
+pub use design_lab::{DesignAsk, DesignLab};
 mod debrief_text;
 mod deployment;
 pub use bay_roster::{BAY_CREW_PER_PAGE, BayOccupant, BayRoster};
@@ -72,6 +74,20 @@ pub use mechlab::{
     CriticalLine, LabFireModes, LabInventoryLine, LabSection, LabWeaponLine, MechLabView,
 };
 pub use mechlab_equipment::LabCategory;
+
+/// A weapon's name as the Mechlab lists it ("ER large laser"), by its
+/// weapon class: for a screen outside the career that lists a loadout.
+#[must_use]
+pub fn weapon_name(weapon_class: u32) -> String {
+    mechlab_equipment::weapon_label(weapon_class as usize)
+}
+
+/// What fills a critical slot, as the Mechlab names it: a weapon, its
+/// ammunition, or a piece of equipment by its family.
+#[must_use]
+pub fn critical_name(code: u16, config: &mercs_formats::mek::MekConfig) -> String {
+    mechlab::critical_label(code, config)
+}
 pub use recovery::{
     SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageView, SalvageWreckLine,
 };
@@ -432,6 +448,10 @@ pub struct Shell {
     /// A player's co-op Mechlab (C12f): this shell is a scratch career
     /// holding their Mech alone, and ACCEPT keeps the edits to be sent.
     coop_lab: Option<coop::CoopLab>,
+    /// A design's working copy (item 31): this shell is a scratch career
+    /// holding that Mech alone, and the lab's frame asks its caller to
+    /// apply, save, import or leave.
+    design_lab: Option<design_lab::DesignLab>,
     /// The lab's first stage, the owned-Mech list. Presentation only: the
     /// working copy is kept or dropped exactly as without it.
     lab_choosing: bool,
@@ -476,6 +496,7 @@ impl Shell {
             lab_working: None,
             lab_edits: Vec::new(),
             coop_lab: None,
+            design_lab: None,
             lab_choosing: false,
             lab_section: 0,
             lab_trim_cursor: 0,
@@ -1936,7 +1957,10 @@ impl Shell {
                     unread: *tab == Tab::MercNet && self.unread_dispatches() > 0,
                 })
                 .collect(),
-            shows_tabs: self.screen.shows_tabs() && !self.in_main_menu() && self.coop_lab.is_none(),
+            shows_tabs: self.screen.shows_tabs()
+                && !self.in_main_menu()
+                && self.coop_lab.is_none()
+                && self.design_lab.is_none(),
         }
     }
 

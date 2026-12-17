@@ -1,11 +1,17 @@
-// Shared preview-first selection. Keep all working copies outside the career
-// and use the same validated OMD files in both modes.
-use super::menu_pages::{Kind, action, note, section};
-use super::title_screen::Part;
+// **The shared selection of Layout B** (items 09 and 31): the Mech shown on
+// the Instant Action and multiplayer pages, the selector that chooses it, and
+// the MechLab working copy that edits it. Working copies stay outside the
+// career, and both pages read the same validated `.omd` files.
+//
+// Drawn to the approved boards with `layout_b`'s parts: this file holds the
+// state, the Mech block both pages share (`mech_block`) and the selector
+// (`selector`). `design_lab.rs`, included at its end, is the working copy,
+// which is the campaign's own Mechlab swapped in over the page.
+use super::layout_b::{self as lb, B, Face, Look, Tag, tone};
 use super::*;
 use mercs_campaign::{coop::LabEdit, lab, progression::ResourceSource};
 use mercs_coop::loadout::{self, Draft};
-use std::{cell::RefCell, path::PathBuf};
+use std::{cell::RefCell, collections::BTreeMap, path::PathBuf};
 
 pub(super) const NETWORK: usize = 6;
 const LABELS: [&str; 7] = [
@@ -15,13 +21,205 @@ const LABELS: [&str; 7] = [
     "ENEMY 1",
     "ENEMY 2",
     "ENEMY 3",
-    "PREFERRED SEAT",
+    "YOUR PREFERENCE",
 ];
 const SPECIAL_EMPTY: &str = "-";
 const SPECIAL_RANDOM: &str = "?";
 
+/// A slot's caption: YOU, FRIEND 1 and so on.
+pub(super) fn caption(slot: usize) -> &'static str {
+    LABELS[slot.min(NETWORK)]
+}
+
+/// What a chassis and configuration are called: the chassis as its own pilot
+/// names it, the configuration's designation, and the other side's name for
+/// the chassis where it has one.
 #[derive(Clone, Default)]
-struct Design {
+struct Names {
+    chassis: String,
+    designation: String,
+    reporting: String,
+}
+
+/// Capitals to a name's case, a word at a time: "MAD CAT" to "Mad Cat". A
+/// designation with a digit or a hyphen (AS7-D) stays as it is.
+fn name_case(words: &str) -> String {
+    words
+        .split(' ')
+        .map(|word| {
+            if word.len() < 2 || word.chars().any(|c| c.is_ascii_digit() || c == '-') {
+                return word.to_owned();
+            }
+            let mut letters = word.chars();
+            let first = letters.next().unwrap_or_default();
+            first
+                .to_uppercase()
+                .chain(letters.flat_map(char::to_lowercase))
+                .collect()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+thread_local! {
+    static NAMES: RefCell<BTreeMap<String, Names>> = const { RefCell::new(BTreeMap::new()) };
+    static STOCK: RefCell<BTreeMap<String, Option<Loadout>>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+fn names(code: &str, archive: &Archive) -> Names {
+    let key = code.to_ascii_lowercase();
+    if let Some(known) = NAMES.with_borrow(|n| n.get(&key).cloned()) {
+        return known;
+    }
+    // A chassis the designations table has no name for (battle armour) is
+    // called what its own configuration is called.
+    let chassis = crate::designations::chassis_name(&key)
+        .map(str::to_owned)
+        .or_else(|| archive.mek(&key).map(|m| name_case(m.display_name.trim())))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| key.to_uppercase());
+    let mut found = Names {
+        chassis,
+        ..Default::default()
+    };
+    if let Some(mek) = archive.mek(&key) {
+        let weapons: Vec<_> = mek
+            .weapons
+            .iter()
+            .filter_map(|w| mercs_sim::weapon_catalog::entry_at(w.weapon_class).map(|e| e.name))
+            .collect();
+        let own = crate::designations::side_of(&key);
+        if let Some((_, Some(designation))) = crate::designations::of(&key, &weapons, own) {
+            found.designation = name_case(&designation);
+        }
+        if own == crate::designations::Side::Clan
+            && let Some((reporting, _)) =
+                crate::designations::of(&key, &weapons, crate::designations::Side::InnerSphere)
+        {
+            let reporting = name_case(&reporting);
+            if !reporting.eq_ignore_ascii_case(&found.chassis) {
+                found.reporting = reporting;
+            }
+        }
+    }
+    NAMES.with_borrow_mut(|n| n.insert(key, found.clone()));
+    found
+}
+
+/// One line of the weapons list: a kind of weapon in one group.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Fitted {
+    pub name: String,
+    pub count: usize,
+    /// The group from zero.
+    pub group: usize,
+    /// The group fires all at once (a filled square) rather than in turn.
+    pub group_fire: bool,
+}
+
+/// A design's weapons as the page lists them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Loadout {
+    pub rows: Vec<Fitted>,
+    pub fitted: usize,
+    /// Whether the groups and modes are as a stock design ships them.
+    pub stock_groups: bool,
+}
+
+impl Loadout {
+    fn of(draft: &Draft) -> Self {
+        let guns = &draft.preview().mech.config.weapons;
+        let mut rows = Vec::<Fitted>::new();
+        for gun in guns {
+            let group = (gun.constructor_selector() as usize).min(4);
+            let name = mercs_shell::shell::weapon_name(gun.weapon_class);
+            match rows.iter_mut().find(|r| r.name == name && r.group == group) {
+                Some(row) => row.count += 1,
+                None => rows.push(Fitted {
+                    name,
+                    count: 1,
+                    group,
+                    group_fire: draft.modes[group],
+                }),
+            }
+        }
+        Self {
+            stock_groups: rows.iter().all(|r| r.group == 0 && !r.group_fire),
+            fitted: guns.len(),
+            rows,
+        }
+    }
+    /// How the groups stand, in a sentence.
+    pub fn groups_line(&self) -> String {
+        if self.rows.is_empty() {
+            return "No weapons fitted".into();
+        }
+        if self.stock_groups {
+            return "Every weapon in group 1, chain fire, as the stock design ships".into();
+        }
+        (0..5)
+            .filter_map(|group| {
+                let count: usize = self
+                    .rows
+                    .iter()
+                    .filter(|r| r.group == group)
+                    .map(|r| r.count)
+                    .sum();
+                let fire = self.rows.iter().any(|r| r.group == group && r.group_fire);
+                (count > 0).then(|| {
+                    format!(
+                        "G{} \u{00d7}{count} {}",
+                        group + 1,
+                        if fire { "fires as a GROUP" } else { "chain" }
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(" \u{00b7} ")
+    }
+    /// The touch page's one line.
+    pub fn summary(&self) -> String {
+        let weapons = match self.fitted {
+            1 => "1 weapon".to_owned(),
+            n => format!("{n} weapons"),
+        };
+        if self.stock_groups {
+            return format!("{weapons} \u{00b7} every group chain fire");
+        }
+        let fire: Vec<_> = (0..5)
+            .filter(|&g| self.rows.iter().any(|r| r.group == g && r.group_fire))
+            .map(|g| format!("G{}", g + 1))
+            .collect();
+        if fire.is_empty() {
+            format!("{weapons} \u{00b7} grouped, chain fire")
+        } else {
+            format!("{weapons} \u{00b7} {} fires as a GROUP", fire.join(", "))
+        }
+    }
+    fn counts(&self) -> BTreeMap<&str, usize> {
+        let mut counts = BTreeMap::new();
+        for row in &self.rows {
+            *counts.entry(row.name.as_str()).or_default() += row.count;
+        }
+        counts
+    }
+}
+
+/// Where a design comes from, as the boards tag it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Origin {
+    Stock,
+    Saved,
+    /// A working copy applied to a slot and not saved.
+    Edited,
+    AddOn,
+    Unavailable,
+    /// RANDOM, EMPTY or the server's choice: no Mech.
+    Special,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Design {
     code: String,
     title: String,
     draft: Option<Draft>,
@@ -38,40 +236,113 @@ impl Design {
     fn row(&self) -> Option<&'static mercs_campaign::catalog::Chassis> {
         mercs_campaign::catalog::chassis_by_key(self.code.get(..3)?)
     }
-    fn name(&self) -> String {
-        if !self.title.is_empty() {
-            return self.title.clone();
-        }
-        match self.code.as_str() {
-            "" => "Server's choice".into(),
-            SPECIAL_EMPTY => "Empty".into(),
-            SPECIAL_RANDOM => "Random".into(),
-            code => crate::designations::chassis_name(code)
-                .unwrap_or(code)
-                .to_owned(),
-        }
+    /// The same entry: the same configuration under the same saved name.
+    fn same(&self, other: &Self) -> bool {
+        self.code == other.code
+            && self.title == other.title
+            && self.saved == other.saved
+            && self.draft.is_some() == other.draft.is_some()
     }
-    fn tons(&self) -> i32 {
-        self.row().map_or(0, |c| c.tonnage)
-    }
-    fn clan(&self) -> bool {
-        self.row().is_some_and(|c| c.technology_base == 0)
-    }
-    fn origin(&self) -> &'static str {
+    pub fn origin(&self) -> Origin {
         if self.error.is_some() {
-            "UNAVAILABLE"
+            Origin::Unavailable
+        } else if self.row().is_none() {
+            Origin::Special
         } else if self.saved {
-            "SAVED"
+            Origin::Saved
         } else if self.draft.is_some() {
-            "EDITED"
+            Origin::Edited
         } else if mercs_addons::active()
             .ok()
             .and_then(|a| a.variant(&self.code))
             .is_some()
         {
-            "ADD-ON"
+            Origin::AddOn
         } else {
-            "STOCK"
+            Origin::Stock
+        }
+    }
+    /// RANDOM, EMPTY or the server's choice, in the boards' capitals.
+    fn special(&self) -> Option<&'static str> {
+        match self.code.as_str() {
+            "" => Some("SERVER'S CHOICE"),
+            SPECIAL_EMPTY => Some("EMPTY"),
+            SPECIAL_RANDOM => Some("RANDOM"),
+            _ => None,
+        }
+    }
+    /// The chassis and its designation: "Timber Wolf Prime", "Atlas AS7-D".
+    fn base_label(&self, archive: &Archive) -> String {
+        let names = names(&self.code, archive);
+        if names.designation.is_empty() {
+            names.chassis
+        } else {
+            format!("{} {}", names.chassis, names.designation)
+        }
+    }
+    /// What the design is called: a saved design by its own name, a working
+    /// copy by its base and "edited", a stock one by chassis and designation.
+    pub fn label(&self, archive: &Archive) -> String {
+        if let Some(special) = self.special() {
+            return special.to_owned();
+        }
+        if !self.title.is_empty() {
+            return self.title.clone();
+        }
+        if self.row().is_none() {
+            return self.code.to_uppercase();
+        }
+        let base = self.base_label(archive);
+        if self.origin() == Origin::Edited {
+            format!("{base} \u{00b7} edited")
+        } else {
+            base
+        }
+    }
+    pub fn tons(&self) -> i32 {
+        self.row().map_or(0, |c| c.tonnage)
+    }
+    fn clan(&self) -> bool {
+        self.row().is_some_and(|c| c.technology_base == 0)
+    }
+    fn side(&self) -> &'static str {
+        if self.clan() { "Clan" } else { "Inner Sphere" }
+    }
+    /// The line under the name: code, tonnage, technology and source, or
+    /// what a slot without a Mech means.
+    pub fn sub(&self, archive: &Archive) -> String {
+        match self.code.as_str() {
+            "" => return "The server seats you in the Mech of its first free seat.".into(),
+            SPECIAL_EMPTY => return "No Mech at this point.".into(),
+            SPECIAL_RANDOM => {
+                return "A random Mech from the first group. This slot may be empty.".into();
+            }
+            _ => {}
+        }
+        if self.row().is_none() {
+            return self
+                .error
+                .clone()
+                .unwrap_or_else(|| "This design cannot be read.".into());
+        }
+        let facts = format!(
+            "{} \u{00b7} {} t \u{00b7} {}",
+            self.code.to_uppercase(),
+            self.tons(),
+            self.side()
+        );
+        match self.origin() {
+            Origin::Saved => format!(
+                "saved design \u{00b7} from {} \u{00b7} {facts}",
+                self.base_label(archive)
+            ),
+            Origin::Edited => format!(
+                "{facts} \u{00b7} working copy of {}, not saved",
+                self.base_label(archive)
+            ),
+            Origin::AddOn => format!("{facts} \u{00b7} add-on variant"),
+            Origin::Unavailable => format!("{facts} \u{00b7} unavailable"),
+            _ => format!("{facts} \u{00b7} stock"),
         }
     }
     fn working(&self, source: &Archive) -> Result<Draft, String> {
@@ -83,16 +354,65 @@ impl Design {
             None => Draft::new(source, &self.code),
         }
     }
-    fn headline(&self) -> String {
-        if self.tons() == 0 {
-            return self.name();
+    /// The weapons as fitted: a copy's own, a stock design's from its
+    /// configuration (read once a configuration).
+    pub fn loadout(&self, archive: &Archive) -> Option<Loadout> {
+        if self.error.is_some() || self.row().is_none() {
+            return None;
         }
-        format!(
-            "{}   {}   {}t",
-            self.name(),
-            self.code.to_uppercase(),
-            self.tons()
-        )
+        if let Some(draft) = &self.draft {
+            return Some(Loadout::of(draft));
+        }
+        if let Some(known) = STOCK.with_borrow(|s| s.get(&self.code).cloned()) {
+            return known;
+        }
+        let read = Draft::new(archive, &self.code)
+            .ok()
+            .map(|d| Loadout::of(&d));
+        STOCK.with_borrow_mut(|s| s.insert(self.code.clone(), read.clone()));
+        read
+    }
+    /// How this design differs from `current`, the slot's own: tonnage,
+    /// technology, and the weapon counts that differ.
+    fn against(&self, current: &Self, archive: &Archive) -> Option<String> {
+        if self.same(current) || self.row().is_none() || current.row().is_none() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        let tons = self.tons() - current.tons();
+        if tons != 0 {
+            parts.push(format!(
+                "{}{} t",
+                if tons > 0 { '+' } else { '\u{2212}' },
+                tons.abs()
+            ));
+        }
+        if self.clan() != current.clan() {
+            parts.push(format!("{} instead of {}", self.side(), current.side()));
+        }
+        if let (Some(a), Some(b)) = (self.loadout(archive), current.loadout(archive)) {
+            let (a, b) = (a.counts(), b.counts());
+            let mut names: Vec<&str> = a.keys().chain(b.keys()).copied().collect();
+            names.sort_unstable();
+            names.dedup();
+            for name in names {
+                let (new, now) = (
+                    a.get(name).copied().unwrap_or(0),
+                    b.get(name).copied().unwrap_or(0),
+                );
+                if new != now {
+                    parts.push(format!("{name} \u{00d7}{new} (now \u{00d7}{now})"));
+                }
+            }
+        }
+        if parts.is_empty() {
+            parts.push("the same tonnage, technology and weapons".into());
+        }
+        Some(format!(
+            "Against {}: {}",
+            current.label(archive),
+            parts.join(" \u{00b7} ")
+        ))
     }
 }
 fn folder() -> Result<PathBuf, String> {
@@ -139,54 +459,82 @@ fn saved(source: &Archive) -> Result<Vec<(PathBuf, Design)>, String> {
     Ok(designs)
 }
 
+/// One entry of the selector: the design, what a search matches, and the
+/// row's two lines.
 struct ResultRow {
     design: Design,
     search: String,
+    title: String,
+    variant: String,
+    sub: String,
 }
 impl ResultRow {
     fn new(d: Design, archive: &Archive) -> Self {
-        let mut search = d.headline();
+        let mut search = format!("{} {} {}", d.label(archive), d.code, d.tons());
+        let (mut title, mut variant) = (d.label(archive), String::new());
+        let mut sub = d.sub(archive);
         if let Some(row) = d.row() {
-            search.push_str(&format!(" {} {}", row.key, row.stem));
+            let names = names(&d.code, archive);
+            search.push_str(&format!(
+                " {} {} {} {} {}",
+                row.key, row.stem, names.chassis, names.designation, names.reporting
+            ));
             if let Some(m) = archive.mek(&d.code) {
-                let names: Vec<_> = m
-                    .weapons
-                    .iter()
-                    .filter_map(|w| {
-                        mercs_sim::weapon_catalog::entry_at(w.weapon_class).map(|e| e.name)
-                    })
-                    .collect();
-                for side in [
-                    crate::designations::Side::InnerSphere,
-                    crate::designations::Side::Clan,
-                ] {
-                    if let Some((name, variant)) = crate::designations::of(&d.code, &names, side) {
-                        search.push_str(&format!(" {name} {}", variant.unwrap_or_default()));
-                    }
-                }
                 search.push_str(&format!(" {}", m.display_name));
             }
+            let facts = format!(
+                "{} \u{00b7} {} t \u{00b7} {}",
+                d.code.to_uppercase(),
+                d.tons(),
+                d.side()
+            );
+            if d.title.is_empty() && d.origin() != Origin::Edited {
+                title = names.chassis.clone();
+                variant = names.designation.clone();
+                sub = if names.reporting.is_empty() {
+                    facts
+                } else {
+                    format!("{facts} \u{00b7} IS name {}", names.reporting)
+                };
+            } else {
+                sub = format!("{} \u{00b7} {facts}", d.base_label(archive));
+            }
+        }
+        if let Some(why) = &d.error {
+            sub = why.clone();
         }
         Self {
             design: d,
             search: search.to_lowercase(),
+            title,
+            variant,
+            sub,
         }
     }
 }
+
+const SOURCES: [&str; 3] = ["ALL", "STOCK", "SAVED"];
+const CLASSES: [&str; 4] = ["LIGHT", "MEDIUM", "HEAVY", "ASSAULT"];
+const TECHS: [&str; 2] = ["IS", "CLAN"];
+
 #[derive(Default)]
 struct Picker {
     rows: Vec<ResultRow>,
     query: String,
+    /// ALL, STOCK or SAVED.
     source: usize,
+    /// No class, or LIGHT, MEDIUM, HEAVY, ASSAULT from one.
     class: usize,
+    /// Either technology, or IS (1) or CLAN (2).
     tech: usize,
     focus: usize,
     reveal: bool,
     error: String,
 }
 impl Picker {
-    fn accepts(&self, row: &ResultRow) -> bool {
+    fn accepts_in(&self, row: &ResultRow, source: usize) -> bool {
         let d = &row.design;
+        // The Enhanced HUD's classes: to 35 t light, 55 medium, 75 heavy.
         let class = match d.tons() {
             0 => 0,
             1..=35 => 1,
@@ -194,10 +542,18 @@ impl Picker {
             56..=75 => 3,
             _ => 4,
         };
-        (self.source == 0 || (self.source == 2) == d.saved)
+        (source == 0 || (source == 2) == d.saved)
             && (self.class == 0 || self.class == class)
             && (self.tech == 0 || (class != 0 && (self.tech == 2) == d.clan()))
             && loadout::matches(&self.query, &row.search, &d.code, &d.title)
+    }
+    fn accepts(&self, row: &ResultRow) -> bool {
+        self.accepts_in(row, self.source)
+    }
+    fn matches(&self) -> Vec<usize> {
+        (0..self.rows.len())
+            .filter(|&i| self.accepts(&self.rows[i]))
+            .collect()
     }
     fn selected(&self) -> Option<&Design> {
         self.rows
@@ -205,111 +561,415 @@ impl Picker {
             .filter(|r| self.accepts(r))
             .map(|r| &r.design)
     }
-    fn draw(&mut self, ui: &mut Ui, h: f32, current: &Design) -> bool {
-        let start = ui.cursor().top();
-        let search = ui.add(
-            egui::TextEdit::singleline(&mut self.query)
-                .hint_text("Search chassis, variant or design")
-                .desired_width(ui.available_width())
-                .min_size(egui::vec2(0., row_height(ui))),
+    /// Move the highlight by `step` rows of the list as filtered.
+    fn step(&mut self, step: isize) {
+        let matches = self.matches();
+        let at = matches.iter().position(|&i| i == self.focus);
+        let next = match at {
+            Some(at) => at
+                .saturating_add_signed(step)
+                .min(matches.len().saturating_sub(1)),
+            None => 0,
+        };
+        if let Some(&row) = matches.get(next) {
+            self.focus = row;
+            self.reveal = true;
+        }
+    }
+}
+
+/// What the selector asked for this pass.
+enum Asked {
+    Nothing,
+    Cancel,
+    Use,
+}
+
+impl Picker {
+    /// **The selector's panel** (the `IAB` board, picking): its heading and
+    /// count, the search, the tabs with their counts, the class and
+    /// technology chips, the results between them and the pinned footer,
+    /// and the footer's SELECTED line, CANCEL and USE FOR.
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        b: B,
+        rect: egui::Rect,
+        slot: usize,
+        current: &Design,
+    ) -> Asked {
+        let mut asked = Asked::Nothing;
+        let painter = ui.painter().clone();
+        // The panel takes the pointer over everything under it.
+        ui.interact(rect, ui.id().with("selector-ground"), egui::Sense::click());
+        painter.rect_filled(
+            egui::Rect::from_min_max(
+                egui::pos2(rect.left() - b.px(28.0), rect.top()),
+                rect.left_bottom(),
+            ),
+            0.0,
+            tone::black(0.35),
         );
-        if self.reveal && !ui::touch::kit::fitted(ui.ctx()) && self.query.is_empty() {
+        painter.rect_filled(
+            rect,
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(10, 10, 12, 247),
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_size(rect.min, egui::vec2(1.0, rect.height())),
+            0.0,
+            colour(palette::AMBER),
+        );
+        let pad = b.pick(16.0, 12.0);
+        let inner = rect.shrink(pad);
+        let gap = b.px(10.0);
+        let id = ui.id().with("selector");
+        let mut y = inner.top();
+
+        // Heading, count and (on touch) the close button.
+        let head = b.pick(12.0, 48.0);
+        let matches = self.matches();
+        let mut right = inner.right();
+        if b.touch {
+            let close =
+                egui::Rect::from_min_size(egui::pos2(right - head, y), egui::Vec2::splat(head));
+            let response = lb::button(ui, b, close, id.with("close"), "", Look::Outline, true);
+            let (c, k) = (close.center(), b.px(7.0));
+            let stroke = egui::Stroke::new(b.px(2.0), colour(palette::TEXT));
+            painter.line_segment([c + egui::vec2(-k, -k), c + egui::vec2(k, k)], stroke);
+            painter.line_segment([c + egui::vec2(-k, k), c + egui::vec2(k, -k)], stroke);
+            if response.clicked() {
+                asked = Asked::Cancel;
+            }
+            right = close.left() - b.px(10.0);
+        }
+        let heading = if slot == NETWORK {
+            "CHOOSE YOUR PREFERENCE".to_owned()
+        } else {
+            format!("CHOOSE FOR {}", caption(slot))
+        };
+        let cy = y + head * 0.5;
+        lb::left(
+            &painter,
+            inner.left(),
+            cy,
+            lb::text(&painter, b, &heading, Face::C7, 12.0, 0.12, None),
+            colour(palette::TEXT_TITLE),
+        );
+        lb::right(
+            &painter,
+            right,
+            cy,
+            lb::text(
+                &painter,
+                b,
+                &format!("{} of {}", matches.len(), self.rows.len()),
+                Face::M4,
+                9.5,
+                0.0,
+                None,
+            ),
+            colour(palette::TEXT_MUTED),
+        );
+        y += head + gap;
+
+        // The search.
+        let field = egui::Rect::from_min_size(
+            egui::pos2(inner.left(), y),
+            egui::vec2(inner.width(), b.pick(34.0, 48.0)),
+        );
+        let hint = if b.touch { "TAP TO TYPE" } else { "ESC KEEPS" };
+        let hint_galley = lb::text(&painter, b, hint, Face::M4, 9.5, 0.0, None);
+        let hint_width = hint_galley.size().x + b.px(10.0);
+        let search = lb::field(
+            ui,
+            b,
+            field,
+            id.with("search"),
+            &mut self.query,
+            "Chassis, variant, code or saved name",
+            if b.touch { 16.0 } else { 14.0 },
+            31.0,
+            hint_width / b.u,
+            true,
+            false,
+        );
+        lb::magnifier(
+            &painter,
+            b,
+            egui::pos2(field.left() + b.px(17.0), field.center().y),
+            13.0,
+            tone::AMBER_MID,
+        );
+        lb::right(
+            &painter,
+            field.right() - b.px(10.0),
+            field.center().y,
+            hint_galley,
+            colour(palette::TEXT_DISABLED),
+        );
+        if self.reveal && !b.touch && self.query.is_empty() {
             search.request_focus();
         }
         let enter = search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let mut changed = search.changed();
-        egui::ScrollArea::horizontal()
-            .id_salt("filters")
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.;
-                    for (at, names) in [
-                        (&mut self.source, &["ALL", "STOCK", "SAVED"][..]),
-                        (
-                            &mut self.class,
-                            &["ANY", "LIGHT", "MEDIUM", "HEAVY", "ASSAULT"][..],
-                        ),
-                        (&mut self.tech, &["BOTH", "IS", "CLAN"][..]),
-                    ] {
-                        for (i, name) in names.iter().enumerate() {
-                            if chip(ui, name, *at == i) {
-                                *at = if *at == i { 0 } else { i };
-                                changed = true;
-                            }
-                        }
-                    }
-                })
-            });
-        let matches: Vec<_> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, r)| self.accepts(r).then_some(i))
+        y = field.bottom() + gap;
+
+        // The tabs with their counts, then the class and technology chips:
+        // two rows on the desktop, one row that scrolls sideways on touch.
+        let counts: Vec<usize> = (0..3)
+            .map(|s| self.rows.iter().filter(|r| self.accepts_in(r, s)).count())
             .collect();
+        let tab_h = b.pick(26.0, 48.0);
+        let chip_h = b.pick(24.0, 48.0);
+        let strip_h = if b.touch {
+            tab_h
+        } else {
+            tab_h + b.px(6.0) + chip_h
+        };
+        let strip = egui::Rect::from_min_size(
+            egui::pos2(inner.left(), y),
+            egui::vec2(inner.width(), strip_h),
+        );
+        let mut strip_ui = ui.new_child(egui::UiBuilder::new().max_rect(strip).id_salt("chips"));
+        strip_ui.set_clip_rect(strip.intersect(ui.clip_rect()));
+        let mut chips = |ui: &mut Ui, origin: egui::Pos2| -> f32 {
+            let p = ui.painter().clone();
+            let (mut x, mut y) = (origin.x, origin.y);
+            for (i, name) in SOURCES.iter().enumerate() {
+                let label = format!("{name} {}", counts[i]);
+                let w = lb::tab_width(
+                    &p,
+                    b,
+                    &label,
+                    if b.touch { 13.0 } else { 11.0 },
+                    if b.touch { 16.0 } else { 10.0 },
+                );
+                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, tab_h));
+                if lb::tab(
+                    ui,
+                    b,
+                    r,
+                    id.with(("source", i)),
+                    &label,
+                    self.source == i,
+                    false,
+                    if b.touch { 13.0 } else { 11.0 },
+                )
+                .clicked()
+                {
+                    self.source = i;
+                    changed = true;
+                }
+                x += w + b.px(6.0);
+            }
+            if b.touch {
+                p.rect_filled(
+                    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(1.0, tab_h)),
+                    0.0,
+                    tone::white(0.18),
+                );
+                x += 1.0 + b.px(6.0);
+            } else {
+                x = origin.x;
+                y += tab_h + b.px(6.0);
+            }
+            let size = if b.touch { 12.0 } else { 10.0 };
+            let pad = if b.touch { 14.0 } else { 8.0 };
+            for (i, name) in CLASSES.iter().enumerate() {
+                let w = lb::tab_width(&p, b, name, size, pad);
+                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, chip_h));
+                if lb::tab(
+                    ui,
+                    b,
+                    r,
+                    id.with(("class", i)),
+                    name,
+                    self.class == i + 1,
+                    true,
+                    size,
+                )
+                .clicked()
+                {
+                    self.class = if self.class == i + 1 { 0 } else { i + 1 };
+                    changed = true;
+                }
+                x += w + b.px(6.0);
+            }
+            p.rect_filled(
+                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(1.0, chip_h)),
+                0.0,
+                tone::white(0.18),
+            );
+            x += 1.0 + b.px(6.0);
+            for (i, name) in TECHS.iter().enumerate() {
+                let w = lb::tab_width(&p, b, name, size, pad);
+                let r = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, chip_h));
+                if lb::tab(
+                    ui,
+                    b,
+                    r,
+                    id.with(("tech", i)),
+                    name,
+                    self.tech == i + 1,
+                    true,
+                    size,
+                )
+                .clicked()
+                {
+                    self.tech = if self.tech == i + 1 { 0 } else { i + 1 };
+                    changed = true;
+                }
+                x += w + b.px(6.0);
+            }
+            x - b.px(6.0) - origin.x
+        };
+        if b.touch {
+            egui::ScrollArea::horizontal()
+                .id_salt("selector-chips")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(&mut strip_ui, |ui| {
+                    let origin = ui.cursor().min;
+                    let width = chips(ui, origin);
+                    ui.allocate_rect(
+                        egui::Rect::from_min_size(origin, egui::vec2(width, tab_h)),
+                        egui::Sense::hover(),
+                    );
+                });
+        } else {
+            chips(&mut strip_ui, strip.min);
+        }
+        y = strip.bottom() + gap;
+
+        // The highlight follows a changed search or filter to its first row.
+        let matches = self.matches();
         if changed || !matches.contains(&self.focus) {
             self.focus = matches.first().copied().unwrap_or(usize::MAX);
             self.reveal = true;
         }
-        if search.has_focus()
-            && let Some(pos) = matches.iter().position(|&i| i == self.focus)
-        {
+        if search.has_focus() {
             let step = ui.input(|i| {
                 i.key_pressed(egui::Key::ArrowDown) as isize
                     - i.key_pressed(egui::Key::ArrowUp) as isize
             });
-            if step != 0
-                && let Some(&i) = matches.get(pos.saturating_add_signed(step))
-            {
-                self.focus = i;
-                self.reveal = true;
+            if step != 0 {
+                self.step(step);
             }
         }
         if let Some(index) = ui
             .ctx()
             .data_mut(|d| d.remove_temp::<usize>(search.id.with("suggestion")))
-            && let Some(&id) = matches.get(index)
+            && let Some(&row) = matches.get(index)
         {
-            self.focus = id;
+            self.focus = row;
             self.reveal = true;
         }
         let best = matches
             .iter()
             .take(3)
-            .map(|&i| self.rows[i].design.headline())
+            .map(|&i| {
+                let row = &self.rows[i];
+                if row.variant.is_empty() {
+                    row.title.clone()
+                } else {
+                    format!("{} {}", row.title, row.variant)
+                }
+            })
             .collect();
         crate::osk::offer_with(ui.ctx(), &search, "Find Mech", &self.query, false, best);
-        let height = (h - (ui.cursor().top() - start) - 54.).max(row_height(ui));
+
+        // The footer, pinned: SELECTED, CANCEL and USE FOR.
+        let foot_h = b.pick(34.0, 56.0);
+        let foot =
+            egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - foot_h), inner.max);
+        lb::rule(
+            &painter,
+            inner.left(),
+            inner.right(),
+            foot.top() - b.px(10.0),
+        );
+        let chosen = self.selected().cloned();
+        let usable = chosen.as_ref().is_some_and(|d| d.error.is_none());
+        let use_label = if slot == NETWORK {
+            "USE AS PREFERENCE".to_owned()
+        } else {
+            format!("USE FOR {}", caption(slot))
+        };
+        let use_w = lb::button_width(&painter, b, &use_label, Look::Primary, 14.0);
+        let use_rect =
+            egui::Rect::from_min_max(egui::pos2(foot.right() - use_w, foot.top()), foot.max);
+        let cancel_h = b.pick(32.0, 48.0);
+        let cancel_w = lb::button_width(&painter, b, "CANCEL", Look::Outline, 12.0);
+        let cancel_rect = egui::Rect::from_center_size(
+            egui::pos2(
+                use_rect.left() - b.px(8.0) - cancel_w * 0.5,
+                foot.center().y,
+            ),
+            egui::vec2(cancel_w, cancel_h),
+        );
+
+        // The results, between the chips and the footer.
+        let list = egui::Rect::from_min_max(
+            egui::pos2(inner.left(), y),
+            egui::pos2(inner.right(), foot.top() - b.px(20.0)),
+        );
         let reveal = std::mem::take(&mut self.reveal);
+        let row_h = b.pick(40.0, 56.0);
+        let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("results"));
+        list_ui.set_clip_rect(list.intersect(ui.clip_rect()));
+        let mut double = false;
         egui::ScrollArea::vertical()
-            .id_salt("results")
+            .id_salt("selector-results")
             .auto_shrink([false, false])
-            .max_height(height)
-            .show(ui, |ui| {
+            .max_height(list.height())
+            .show(&mut list_ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(0.0, b.px(4.0));
                 if matches.is_empty() {
-                    note(ui, "No matches. Clear the search or change filters.");
-                }
-                for i in matches {
-                    let d = &self.rows[i].design;
-                    let line = if let Some(why) = &d.error {
-                        format!("{}  /  {why}", d.name())
-                    } else {
-                        format!("{}   {}", d.headline(), d.origin())
-                    };
-                    let r = sized_row(
-                        ui,
-                        &line,
-                        i == self.focus,
-                        ui.available_width(),
-                        if ui::touch::kit::fitted(ui.ctx()) {
-                            56.
-                        } else {
-                            68.
-                        },
+                    let (r, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), b.px(74.0)),
+                        egui::Sense::hover(),
                     );
+                    lb::dashed(ui.painter(), b, r, tone::white(0.2));
+                    let x = r.left() + b.px(10.0);
+                    let title = if self.query.trim().is_empty() {
+                        "NO MECH MATCHES THESE FILTERS".to_owned()
+                    } else {
+                        format!("NO MECH MATCHES \u{201c}{}\u{201d}", self.query.trim())
+                    };
+                    lb::left(
+                        ui.painter(),
+                        x,
+                        r.top() + b.px(23.0),
+                        lb::text(ui.painter(), b, &title, Face::C7, 13.0, 0.06, Some(r.width() - b.px(20.0))),
+                        colour(palette::TEXT),
+                    );
+                    ui.painter().galley(
+                        egui::pos2(x, r.top() + b.px(36.0)),
+                        lb::paragraph(
+                            ui.painter(),
+                            b,
+                            &format!(
+                                "Try fewer letters or clear a filter, or clear the search to see all {}.",
+                                self.rows.len()
+                            ),
+                            Face::B4,
+                            11.0,
+                            1.4,
+                            r.width() - b.px(20.0),
+                            2,
+                        ),
+                        colour(palette::TEXT_BODY),
+                    );
+                }
+                for &i in &matches {
+                    let on = i == self.focus;
+                    let is_current = self.rows[i].design.same(current);
+                    let r = result_row(ui, b, id.with(("row", i)), &self.rows[i], on, is_current, row_h);
                     if r.clicked() || r.gained_focus() {
                         self.focus = i;
                     }
-                    if reveal && i == self.focus {
+                    double |= r.double_clicked();
+                    if reveal && on {
                         r.scroll_to_me_animation(
                             Some(Align::Center),
                             egui::style::ScrollAnimation::none(),
@@ -317,28 +977,251 @@ impl Picker {
                     }
                 }
             });
-        if let Some(d) = self.selected() {
-            if let Some(why) = &d.error {
-                note(ui, why);
-            } else if current.tons() > 0 && d.tons() > 0 {
-                note(
-                    ui,
-                    &format!(
-                        "{}   /   {:+} t vs {}   /   Not chosen yet",
-                        d.code.to_uppercase(),
-                        d.tons() - current.tons(),
-                        current.code.to_uppercase()
-                    ),
-                );
-            } else {
-                note(ui, &format!("Selected   {}   /   Not chosen yet", d.name()));
-            }
+
+        // SELECTED and its reason.
+        let text_right = cancel_rect.left() - b.px(8.0);
+        let width = text_right - foot.left();
+        lb::left(
+            &painter,
+            foot.left(),
+            foot.center().y - b.px(8.0),
+            lb::text(&painter, b, "SELECTED", Face::C6, 9.5, 0.14, None),
+            colour(palette::TEXT_MUTED),
+        );
+        let (name, reason) = match &chosen {
+            Some(d) if d.row().is_some() => (
+                format!("{} \u{00b7} {}", self.row_name(d), d.code.to_uppercase()),
+                d.error.clone(),
+            ),
+            Some(d) => (self.row_name(d), d.error.clone()),
+            None => ("Nothing matches".to_owned(), None),
+        };
+        lb::left(
+            &painter,
+            foot.left(),
+            foot.center().y + b.px(6.0),
+            lb::text(&painter, b, &name, Face::C7, 13.0, 0.05, Some(width)),
+            colour(palette::AMBER_BRIGHT),
+        );
+        let reason = reason.or_else(|| (!self.error.is_empty()).then(|| self.error.clone()));
+        if let Some(reason) = reason {
+            lb::left(
+                &painter,
+                foot.left(),
+                foot.bottom() + b.px(1.0),
+                lb::text(
+                    &painter,
+                    b,
+                    &reason,
+                    Face::B4,
+                    10.0,
+                    0.0,
+                    Some(inner.width()),
+                ),
+                tone::RED_INK,
+            );
         }
-        if !self.error.is_empty() {
-            note(ui, &self.error);
+        if lb::button(
+            ui,
+            b,
+            cancel_rect,
+            id.with("cancel"),
+            "CANCEL",
+            Look::Outline,
+            true,
+        )
+        .clicked()
+        {
+            asked = Asked::Cancel;
         }
-        enter
+        if lb::button(
+            ui,
+            b,
+            use_rect,
+            id.with("use"),
+            &use_label,
+            Look::Primary,
+            usable,
+        )
+        .clicked()
+            || (usable && (enter || double))
+        {
+            asked = Asked::Use;
+        }
+        asked
     }
+    /// A design's name as its row gives it.
+    fn row_name(&self, d: &Design) -> String {
+        self.rows
+            .iter()
+            .find(|r| r.design.same(d))
+            .map_or_else(String::new, |r| {
+                if r.variant.is_empty() {
+                    r.title.clone()
+                } else {
+                    format!("{} {}", r.title, r.variant)
+                }
+            })
+    }
+}
+
+/// **A result row** (the component sheet's "result row"): two lines, a bar
+/// at its left (green for a saved design, blue for an add-on's), and a tag at
+/// its right (CURRENT, SAVED, ADD-ON, or why it cannot be used).
+fn result_row(
+    ui: &mut Ui,
+    b: B,
+    id: egui::Id,
+    row: &ResultRow,
+    on: bool,
+    current: bool,
+    height: f32,
+) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    let response = ui::follow_focus(ui.interact(rect, id, egui::Sense::click()));
+    let d = &row.design;
+    let label = format!("{} {}", row.title, row.variant);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label.trim())
+    });
+    let hot = on || response.hovered() || response.has_focus();
+    let painter = ui.painter().clone();
+    let origin = d.origin();
+    let dim = origin == Origin::Unavailable;
+    painter.rect_filled(
+        rect,
+        0.0,
+        if on {
+            tone::amber(0.14)
+        } else {
+            tone::white(if hot { 0.06 } else { 0.03 })
+        },
+    );
+    lb::outline(
+        &painter,
+        rect,
+        1.0,
+        if on {
+            colour(palette::AMBER)
+        } else {
+            tone::white(if hot { 0.2 } else { 0.08 })
+        },
+    );
+    let special = origin == Origin::Special;
+    let mut x = rect.left() + b.px(11.0);
+    if !special {
+        painter.rect_filled(
+            egui::Rect::from_min_size(rect.min, egui::vec2(b.px(3.0), rect.height()))
+                .shrink2(egui::vec2(0.0, 1.0)),
+            0.0,
+            match origin {
+                Origin::Saved | Origin::Edited => tone::GREEN,
+                Origin::AddOn => tone::BLUE,
+                _ => tone::white(0.14),
+            },
+        );
+    }
+    // The tag, at the right.
+    let tag = if dim {
+        Some(("UNAVAILABLE", Tag::Red))
+    } else if current {
+        Some(("CURRENT", Tag::Amber))
+    } else {
+        match origin {
+            Origin::Saved => Some(("SAVED", Tag::Line)),
+            Origin::Edited => Some(("EDITED", Tag::Green)),
+            Origin::AddOn => Some(("ADD-ON", Tag::Line)),
+            _ => None,
+        }
+    };
+    let mut right = rect.right() - b.px(8.0);
+    if let Some((words, kind)) = tag {
+        let w = lb::tag_width(&painter, b, words, kind, 9.5, 6.0);
+        let h = b.px(9.5 + 6.0);
+        lb::tag(
+            &painter,
+            b,
+            egui::pos2(right - w, rect.center().y - h * 0.5),
+            words,
+            kind,
+            9.5,
+            (3.0, 6.0),
+        );
+        right -= w + b.px(8.0);
+    }
+    let width = right - x;
+    let (title_size, top, bottom) = if b.touch {
+        (
+            15.0,
+            rect.center().y - b.px(8.0),
+            rect.center().y + b.px(10.0),
+        )
+    } else {
+        (
+            13.0,
+            rect.center().y - b.px(7.0),
+            rect.center().y + b.px(8.0),
+        )
+    };
+    let title_ink = if dim {
+        colour(palette::TEXT_DISABLED)
+    } else if on {
+        colour(palette::AMBER_BRIGHT)
+    } else {
+        colour(palette::TEXT_TITLE)
+    };
+    let tracking = if special { 0.08 } else { 0.04 };
+    let end = lb::left(
+        &painter,
+        x,
+        top,
+        lb::text(
+            &painter,
+            b,
+            &row.title,
+            Face::C7,
+            title_size,
+            tracking,
+            Some(width),
+        ),
+        title_ink,
+    );
+    if !row.variant.is_empty() && end + b.px(6.0) < right {
+        x = end + b.px(6.0);
+        lb::left(
+            &painter,
+            x,
+            top + b.px(1.0),
+            lb::text(
+                &painter,
+                b,
+                &row.variant,
+                Face::C6,
+                10.0,
+                0.08,
+                Some(right - x),
+            ),
+            colour(palette::TEXT_BODY),
+        );
+    }
+    lb::left(
+        &painter,
+        rect.left() + b.px(11.0),
+        bottom,
+        lb::text(&painter, b, &row.sub, Face::M4, 9.5, 0.0, Some(width)),
+        if dim {
+            tone::RED_INK
+        } else {
+            colour(palette::TEXT_MUTED)
+        },
+    );
+    if b.touch && response.has_focus() {
+        ui::touch::kit::ring(&painter, rect, ui::touch::kit::Ring::Inside);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 #[derive(Default)]
@@ -356,6 +1239,8 @@ struct Bay {
     slots: [Option<Design>; 7],
     pending: Option<(usize, Design)>,
     status: String,
+    /// The notice across the page's top after APPLY, until the next action.
+    notice: String,
 }
 thread_local! {static BAY:RefCell<Bay>=RefCell::new(Bay::default());}
 pub(super) fn reset_ia() {
@@ -363,6 +1248,7 @@ pub(super) fn reset_ia() {
         b.slots[..6].fill(None);
         b.screen = ViewMode::Roster;
         b.pending = None;
+        b.notice.clear();
     });
 }
 pub(super) fn busy() -> bool {
@@ -372,18 +1258,24 @@ pub(crate) fn back() -> bool {
     BAY.with_borrow_mut(|b| {
         match &mut b.screen {
             ViewMode::Roster => return false,
-            ViewMode::Lab(lab) if lab.dialog != Dialog::None => lab.dialog = Dialog::None,
-            ViewMode::Lab(lab) if lab.dirty => lab.dialog = Dialog::Discard,
+            ViewMode::Lab(lab) if lab.dialog != Dialog::None => {
+                lab.dialog = Dialog::None;
+                lab.message.clear();
+                lab.import_error.clear();
+            }
+            // CANCEL, answered by the lab's frame: it asks first when
+            // there are edits.
+            ViewMode::Lab(lab) => lab.leave = true,
             _ => b.screen = ViewMode::Roster,
         }
         true
     })
 }
 pub(super) fn forget(slot: usize) {
-    BAY.with_borrow_mut(|b| b.slots[slot] = None);
-}
-pub(super) fn name(slot: usize, code: &str) -> String {
-    BAY.with_borrow(|b| b.current(slot, code).headline())
+    BAY.with_borrow_mut(|b| {
+        b.slots[slot] = None;
+        b.notice.clear();
+    });
 }
 impl Bay {
     fn current(&self, slot: usize, code: &str) -> Design {
@@ -394,6 +1286,38 @@ impl Bay {
             .unwrap_or_else(|| Design::stock(code))
     }
 }
+/// The design a slot holds: its working copy if one was applied, else the
+/// stock configuration `code` names (or RANDOM, EMPTY).
+pub(super) fn design(slot: usize, code: &str) -> Design {
+    BAY.with_borrow(|b| b.current(slot, code))
+}
+/// Which of the bay's screens is up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Screen {
+    Roster,
+    Selector,
+    Lab,
+    Mission,
+}
+pub(super) fn screen() -> Screen {
+    BAY.with_borrow(|b| match b.screen {
+        ViewMode::Roster => Screen::Roster,
+        ViewMode::Picker(_) => Screen::Selector,
+        ViewMode::Lab(_) => Screen::Lab,
+        ViewMode::Mission => Screen::Mission,
+    })
+}
+/// The slot the selector or the working copy is open for.
+pub(super) fn open_slot() -> usize {
+    BAY.with_borrow(|b| b.slot)
+}
+/// The notice across the page's top (after APPLY), if one stands.
+pub(super) fn notice() -> Option<String> {
+    BAY.with_borrow(|b| (!b.notice.is_empty()).then(|| b.notice.clone()))
+}
+pub(super) fn clear_notice() {
+    BAY.with_borrow_mut(|b| b.notice.clear());
+}
 pub(super) fn open(
     slot: usize,
     code: &str,
@@ -403,25 +1327,29 @@ pub(super) fn open(
     BAY.with_borrow_mut(|b| {
         let current = b.current(slot, code);
         b.slot = slot;
+        b.notice.clear();
         let mut picker = Picker {
             reveal: true,
             ..Default::default()
         };
+        // The slot's current Mech first, then what the slot may hold that
+        // is no Mech, a working copy not yet saved, the saved designs, and
+        // the roster in the order the page gives it (by tonnage, Inner
+        // Sphere then Clan).
         let mut choices = Vec::new();
         if slot == NETWORK {
             choices.push(Design::stock(""));
         }
-        if matches!(slot, 1 | 2 | 4 | 5) {
-            choices.push(Design::stock(SPECIAL_EMPTY));
-        }
         if (3..6).contains(&slot) {
             choices.push(Design::stock(SPECIAL_RANDOM));
+        }
+        if matches!(slot, 1 | 2 | 4 | 5) {
+            choices.push(Design::stock(SPECIAL_EMPTY));
         }
         let mut stock: Vec<_> = codes
             .filter(|s| !s.is_empty())
             .map(|s| Design::stock(&s))
             .collect();
-        stock.sort_by_key(Design::name);
         if current.draft.is_some() && !current.saved {
             choices.push(current.clone());
         }
@@ -429,7 +1357,7 @@ pub(super) fn open(
             Ok(files) => {
                 for (_, mut d) in files {
                     if !stock.iter().any(|s| s.code == d.code) && d.error.is_none() {
-                        d.error = Some("Base variant unavailable for this roster.".into());
+                        d.error = Some("Its base variant is not in this roster.".into());
                     }
                     choices.push(d);
                 }
@@ -437,10 +1365,15 @@ pub(super) fn open(
             Err(why) => picker.error = why,
         }
         choices.append(&mut stock);
-        picker.focus = choices
-            .iter()
-            .position(|d| d.code == current.code && d.title == current.title)
-            .unwrap_or(0);
+        if let Some(at) = choices.iter().position(|d| d.same(&current)) {
+            let own = choices.remove(at);
+            let after = choices
+                .iter()
+                .take_while(|d| d.row().is_none() && d.error.is_none())
+                .count();
+            choices.insert(if own.row().is_none() { at } else { after }, own);
+        }
+        picker.focus = choices.iter().position(|d| d.same(&current)).unwrap_or(0);
         picker.rows = choices
             .into_iter()
             .map(|d| ResultRow::new(d, archive))
@@ -460,752 +1393,418 @@ pub(super) fn take(slot: usize) -> Option<String> {
     })
 }
 pub(super) fn mission() {
-    BAY.with_borrow_mut(|b| b.screen = ViewMode::Mission);
-}
-pub(super) fn editing_mission() -> bool {
-    BAY.with_borrow(|b| matches!(b.screen, ViewMode::Mission))
-}
-pub(super) fn row_height(ui: &Ui) -> f32 {
-    if ui::touch::kit::fitted(ui.ctx()) {
-        48.
-    } else {
-        36.
-    }
-}
-pub(super) fn row(ui: &mut Ui, label: &str, selected: bool, width: f32) -> egui::Response {
-    sized_row(ui, label, selected, width, row_height(ui))
-}
-pub(super) fn roster_row(ui: &mut Ui, label: &str, selected: bool, width: f32) -> egui::Response {
-    sized_row(
-        ui,
-        label,
-        selected,
-        width,
-        if ui::touch::kit::fitted(ui.ctx()) {
-            48.
-        } else {
-            54.
-        },
-    )
-}
-fn sized_row(ui: &mut Ui, label: &str, selected: bool, width: f32, height: f32) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(width.max(1.), height), egui::Sense::click());
-    let r = ui::follow_focus(r);
-    super::menu_pages::claim_focus(ui, &r);
-    let hot = selected || r.hovered() || r.has_focus();
-    let accent = if hot {
-        palette::AMBER
-    } else {
-        palette::AMBER_DIM
-    };
-    super::menu_pages::paint_glass(ui.painter(), rect, if hot { 0.7 } else { 0. }, accent);
-    if selected {
-        ui.painter().rect_filled(
-            egui::Rect::from_min_size(rect.min, egui::vec2(3., rect.height())),
-            0.,
-            colour(palette::AMBER),
-        );
-    }
-    let g = if height >= 50. && rect.width() > 160. {
-        let mut job = egui::text::LayoutJob::single_section(
-            label.to_owned(),
-            egui::TextFormat {
-                font_id: egui::FontId::new(21., egui::FontFamily::Name("condensed-700".into())),
-                color: egui::Color32::PLACEHOLDER,
-                ..Default::default()
-            },
-        );
-        job.wrap.max_width = rect.width() - 18.;
-        job.wrap.max_rows = 1;
-        ui.painter().layout_job(job)
-    } else {
-        super::ia_page::chassis_label(ui.painter(), label, (rect.width() - 18.).max(1.))
-    };
-    ui.painter().with_clip_rect(rect).galley(
-        egui::pos2(rect.left() + 9., rect.center().y - g.size().y * 0.5),
-        g,
-        colour(if hot {
-            palette::AMBER_BRIGHT
-        } else {
-            palette::TEXT
-        }),
-    );
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    r.on_hover_text(label)
-}
-pub(super) fn chip(ui: &mut Ui, label: &str, selected: bool) -> bool {
-    let width = (label.chars().count() as f32 * 8.2 + 21.).max(row_height(ui));
-    row(ui, label, selected, width).clicked()
-}
-fn weapon(index: u32) -> String {
-    mercs_sim::weapon_catalog::entry_at(index)
-        .map_or_else(|| format!("Entry {index}"), |e| e.name.to_uppercase())
-}
-pub(super) fn preview(ui: &mut Ui, archive: &Archive, slot: usize, code: &str, height: f32) {
-    BAY.with_borrow(|b| draw_preview(ui, archive, &b.current(slot, code), height, false));
-}
-fn draw_preview(ui: &mut Ui, archive: &Archive, d: &Design, height: f32, candidate: bool) {
-    let title = d.name().to_uppercase();
-    let w = ui.available_width();
-    let g = super::title_screen::tracked(
-        ui.painter(),
-        &title,
-        if ui::touch::kit::fitted(ui.ctx()) {
-            22.
-        } else {
-            32.
-        },
-        0.06,
-        true,
-    );
-    let g = if g.size().x > w {
-        super::ia_page::chassis_label(ui.painter(), &title, w)
-    } else {
-        g
-    };
-    let (r, _) = ui.allocate_exact_size(egui::vec2(w, g.size().y.max(24.)), egui::Sense::hover());
-    ui.painter().galley(r.min, g, colour(palette::TEXT_TITLE));
-    let Some(chassis) = d.row() else {
-        note(
-            ui,
-            d.error
-                .as_deref()
-                .unwrap_or("Choose a Mech to see its loadout."),
-        );
-        return;
-    };
-    note(
-        ui,
-        &format!(
-            "{}  /  {} t  /  {}  /  {}{}",
-            d.code.to_uppercase(),
-            d.tons(),
-            if d.clan() { "CLAN" } else { "IS" },
-            d.origin(),
-            if candidate && !ui::touch::kit::fitted(ui.ctx()) {
-                "  /  NOT CHOSEN YET"
-            } else {
-                ""
-            }
-        ),
-    );
-    let entry = mercs_shell::shell::HangarRow {
-        list: mercs_shell::shell::BayList::ForSale,
-        index: 0,
-        mech: mercs_shell::shell::MechLine {
-            identity: None,
-            designation: d.code.clone(),
-            display_name: title,
-            chassis_key: chassis.key.into(),
-            tonnage: d.tons(),
-            era_year: 0,
-            value: 0,
-            repair_cost: 0,
-            damaged: false,
-            pilot: None,
-            sections: Vec::new(),
-        },
-        loadout: Default::default(),
-        price: 0,
-        affordable: true,
-    };
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(w, (height - 56.).max(122.)),
-        egui::Sense::hover(),
-    );
-    if !super::bay_detail::turn_lane(ui, Some(archive), Some(&entry), rect) {
-        note(ui, "Preview unavailable");
-    }
-    if let Ok(draft) = d.working(archive) {
-        let guns = &draft.preview().mech.config.weapons;
-        if ui::touch::kit::fitted(ui.ctx()) {
-            ui.painter().text(
-                rect.left_bottom() - egui::vec2(0., 6.),
-                egui::Align2::LEFT_BOTTOM,
-                format!("{} FITTED", guns.len()),
-                egui::FontId::new(14., egui::FontFamily::Name("condensed-700".into())),
-                colour(palette::AMBER),
-            );
-            return;
-        }
-        let mut rows = Vec::<(u32, usize, usize)>::new();
-        for gun in guns {
-            let group = gun.constructor_selector() as usize;
-            if let Some(r) = rows
-                .iter_mut()
-                .find(|r| r.0 == gun.weapon_class && r.1 == group)
-            {
-                r.2 += 1;
-            } else {
-                rows.push((gun.weapon_class, group, 1));
-            }
-        }
-        let p = ui.painter().with_clip_rect(rect);
-        let step = (rect.height() / (rows.len() + 2) as f32).clamp(13., 31.);
-        let text = |x, y, label: String, tone| {
-            p.text(
-                rect.min + egui::vec2(x, y),
-                egui::Align2::LEFT_CENTER,
-                label,
-                egui::FontId::new(
-                    (step - 4.).min(21.),
-                    egui::FontFamily::Name("condensed-700".into()),
-                ),
-                colour(tone),
-            )
-        };
-        let box_width = (w * 0.42).min(210.);
-        p.rect_filled(
-            egui::Rect::from_min_size(
-                rect.min,
-                egui::vec2(box_width, step * (rows.len() + 1) as f32),
-            ),
-            3.,
-            egui::Color32::from_black_alpha(135),
-        );
-        for (i, (class, group, count)) in rows.iter().enumerate() {
-            let y = step * (i as f32 + 0.5);
-            let badge = egui::Rect::from_center_size(
-                rect.min + egui::vec2(13., y),
-                egui::Vec2::splat(step - 3.),
-            );
-            let filled = draft.modes[*group];
-            if filled {
-                p.rect_filled(badge, 1., colour(palette::AMBER));
-            }
-            p.rect_stroke(
-                badge,
-                1.,
-                egui::Stroke::new(1., colour(palette::AMBER)),
-                egui::StrokeKind::Inside,
-            );
-            text(
-                10.,
-                y,
-                (group + 1).to_string(),
-                if filled {
-                    palette::FIELD_BLACK
-                } else {
-                    palette::AMBER
-                },
-            );
-            text(34., y, weapon(*class), palette::TEXT);
-            text(box_width - 30., y, format!("×{count}"), palette::TEXT_TITLE);
-        }
-        text(
-            6.,
-            (rows.len() as f32 + 0.5) * step,
-            format!("{} FITTED", guns.len()),
-            palette::AMBER_DIM,
-        );
-    }
-}
-#[derive(Default, PartialEq)]
-enum Dialog {
-    #[default]
-    None,
-    Discard,
-    Save,
-    Replace(PathBuf),
-    Import,
-}
-struct Editor {
-    draft: Draft,
-    title: String,
-    log: Vec<String>,
-    section: usize,
-    tab: usize,
-    dirty: bool,
-    message: String,
-    dialog: Dialog,
-    import: String,
-    undo: Vec<Draft>,
-}
-impl Editor {
-    fn change(&mut self, label: String, update: impl FnOnce(&mut Draft) -> Result<(), String>) {
-        let before = self.draft.clone();
-        match update(&mut self.draft) {
-            Ok(()) => {
-                self.undo.push(before);
-                self.dirty = true;
-                self.log.push(label);
-                self.message.clear();
-            }
-            Err(e) => self.message = e,
-        }
-    }
-    fn edit(&mut self, label: String, edit: LabEdit) {
-        self.change(label, |d| d.edit(edit));
-    }
-    fn save(&mut self, archive: &Archive, overwrite: Option<PathBuf>) -> Result<(), String> {
-        let title = self.title.trim().to_owned();
-        if title.is_empty() {
-            return Err("Give the design a name.".into());
-        }
-        let root = folder()?;
-        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-        let replace = overwrite.is_some();
-        let path = if let Some(path) = overwrite {
-            path
-        } else {
-            if let Some((path, _)) = saved(archive)?
-                .into_iter()
-                .find(|(_, d)| d.title.to_lowercase() == title.to_lowercase())
-            {
-                self.dialog = Dialog::Replace(path);
-                return Ok(());
-            }
-            // Names are for display. Never interpret a name as a path.
-            let id = mercs_net::identity::hex(&mercs_net::identity::sha256(title.as_bytes()));
-            root.join(format!("{}.omd", &id[..24]))
-        };
-        self.draft.save(&path, &title, replace)?;
-        self.dirty = false;
-        self.title = title;
-        self.dialog = Dialog::None;
-        self.message = format!("Saved {}", path.display());
-        Ok(())
-    }
-    fn draw(&mut self, ui: &mut Ui, archive: &Archive) -> bool {
-        let mut discard = false;
-        let result = match &self.dialog {
-            Dialog::None => {
-                let m = &self.draft.preview().mech;
-                let free = lab::remaining_tonnage(&m.config, m.technology_base) as f32 / 100.;
-                section(
-                    ui,
-                    &format!(
-                        "MECHLAB   /   {}    {free:.2} t free",
-                        m.designation.to_uppercase()
-                    ),
-                );
-                note(
-                    ui,
-                    if self.dirty {
-                        "Working copy   /   Unsaved edits"
-                    } else {
-                        "Working copy   /   No cost"
-                    },
-                );
-                ui.horizontal_wrapped(|ui| {
-                    for (i, label) in ["REFIT", "GROUPS", "CHANGES"].into_iter().enumerate() {
-                        if chip(ui, label, self.tab == i) {
-                            self.tab = i;
-                        }
-                    }
-                    if chip(ui, "SAVE AS", false) {
-                        self.dialog = Dialog::Save;
-                        self.message.clear();
-                    }
-                    if chip(ui, "IMPORT", false) {
-                        self.dialog = Dialog::Import;
-                        self.message.clear();
-                    }
-                    if !self.undo.is_empty() && chip(ui, "UNDO", false) {
-                        self.draft = self.undo.pop().unwrap();
-                        self.log.pop();
-                        self.dirty = true;
-                        self.message.clear();
-                    }
-                });
-                if let Err(why) = self.draft.validate() {
-                    ui.colored_label(colour(palette::DANGER), why);
-                }
-                if !self.message.is_empty() {
-                    note(ui, &self.message);
-                }
-                ui.separator();
-                match self.tab {
-                    0 => self.refit(ui),
-                    1 => self.groups(ui),
-                    _ => {
-                        if self.log.is_empty() {
-                            note(ui, "No changes in this session.");
-                        }
-                        for line in &self.log {
-                            note(ui, line);
-                        }
-                    }
-                }
-                return false;
-            }
-            Dialog::Save => {
-                super::menu_pages::field(ui, "Design name", &mut self.title, "Name this copy");
-                if action(ui, "SAVE", Kind::Primary) {
-                    self.save(archive, None)
-                } else {
-                    Ok(())
-                }
-            }
-            Dialog::Replace(path) => {
-                note(ui, &format!("Replace the saved design “{}”?", self.title));
-                if action(ui, "OVERWRITE", Kind::Danger) {
-                    self.save(archive, Some(path.clone()))
-                } else {
-                    Ok(())
-                }
-            }
-            Dialog::Import => {
-                super::menu_pages::field(
-                    ui,
-                    "Design file",
-                    &mut self.import,
-                    "Path to an .omd file",
-                );
-                note(
-                    ui,
-                    "Load a local file into this working copy. Undo returns to the previous copy.",
-                );
-                if action(ui, "IMPORT", Kind::Primary) {
-                    read_design(archive, std::path::Path::new(self.import.trim())).map(|d| {
-                        self.title = d.title;
-                        self.change("Imported design".into(), |draft| {
-                            *draft = d.draft.unwrap();
-                            Ok(())
-                        });
-                        self.dialog = Dialog::None;
-                    })
-                } else {
-                    Ok(())
-                }
-            }
-            Dialog::Discard => {
-                note(
-                    ui,
-                    "Discard this working copy? Saved files will stay in your library.",
-                );
-                if action(ui, "DISCARD CHANGES", Kind::Danger) {
-                    discard = true;
-                }
-                Ok(())
-            }
-        };
-        if let Err(e) = result {
-            self.message = e;
-        }
-        if !self.message.is_empty() {
-            note(ui, &self.message);
-        }
-        if action(ui, "KEEP EDITING", Kind::Secondary) {
-            self.dialog = Dialog::None;
-        }
-        discard
-    }
-    fn refit(&mut self, ui: &mut Ui) {
-        let m = self.draft.preview().mech.clone();
-        let config = &m.config;
-        let xl = lab::has_alternate_engine(config);
-        ui.horizontal_wrapped(|ui| {
-            if chip(ui, if xl { "FIT STANDARD" } else { "FIT XL" }, false) {
-                self.edit(
-                    if xl { "Standard engine" } else { "XL engine" }.into(),
-                    LabEdit::AlternateEngine { alternate: !xl },
-                );
-            }
-            for by in [-1, 1] {
-                let n = config.movement + by;
-                if chip(ui, &format!("WALK {by:+}"), false) {
-                    self.edit(format!("Walk {n}"), LabEdit::Movement { movement: n });
-                }
-            }
-            note(
-                ui,
-                &format!(
-                    "Walk {}   /   {} armour points free",
-                    config.movement,
-                    self.draft.preview().armour_points_allowed()
-                        - self.draft.preview().armour_points()
-                ),
-            );
-        });
-        let names = mercs_shell::shell::SECTION_NAMES;
-        ui.horizontal_wrapped(|ui| {
-            for (i, label) in names.iter().enumerate() {
-                let short = match *label {
-                    "Head" => "HD",
-                    "Left arm" => "LA",
-                    "Right arm" => "RA",
-                    "Left torso" => "LT",
-                    "Centre torso" => "CT",
-                    "Right torso" => "RT",
-                    "Left leg" => "LL",
-                    "Right leg" => "RL",
-                    other => other,
-                };
-                if chip(ui, short, self.section == i) {
-                    self.section = i;
-                }
-            }
-        });
-        let s = self.section;
-        let piece = &config.pieces[s];
-        let free = piece
-            .active_critical_slots()
-            .iter()
-            .filter(|&&v| v == 0)
-            .count();
-        note(
-            ui,
-            &format!("{}   /   {free} free critical slots", names[s]),
-        );
-        for (side, label, points) in [
-            (lab::ArmourSide::Front, "Front", piece.armor),
-            (lab::ArmourSide::Rear, "Rear", piece.rear_armor),
-        ] {
-            if points < 0 {
-                continue;
-            }
-            ui.horizontal(|ui| {
-                for delta in [-1, 1] {
-                    if chip(ui, if delta < 0 { "−" } else { "+" }, false) {
-                        self.edit(
-                            format!("{} {label} {delta:+}", names[s]),
-                            LabEdit::Armour {
-                                section: s,
-                                side,
-                                delta,
-                            },
-                        );
-                    }
-                }
-                note(ui, &format!("{label} armour    {points}"));
-            });
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for (slot, &v) in piece.active_critical_slots().iter().enumerate() {
-            if v == 0 || v == u16::MAX || !seen.insert(v) {
-                continue;
-            }
-            let name = config
-                .weapons
-                .iter()
-                .find(|gun| gun.equipment_code == u32::from(v))
-                .map_or_else(|| format!("Critical {v}"), |gun| weapon(gun.weapon_class));
-            if chip(ui, &format!("REMOVE   {name}"), false) {
-                self.edit(
-                    format!("Removed {name} from {}", names[s]),
-                    LabEdit::Remove { section: s, slot },
-                );
-            }
-        }
-        for (inventory_index, item) in self.draft.preview().inventory.clone().iter().enumerate() {
-            let name = if item.class == mercs_campaign::career::ItemClass::Weapon {
-                weapon(item.catalog_index as u32)
-            } else {
-                format!("{:?} {}", item.class, item.catalog_index)
-            };
-            if chip(ui, &format!("REFIT   {name}"), false) {
-                self.edit(
-                    format!("Fitted {name} to {}", names[s]),
-                    LabEdit::Place {
-                        inventory_index,
-                        section: s,
-                    },
-                );
-            }
-        }
-    }
-    fn groups(&mut self, ui: &mut Ui) {
-        note(
-            ui,
-            "Select a group per entry. Modes apply to your Enhanced pilot.",
-        );
-        let guns = self.draft.preview().mech.config.weapons.clone();
-        let cell = ((ui.available_width() - 152.) / 5. - 16.).clamp(52., 100.);
-        egui::ScrollArea::horizontal()
-            .id_salt("group-grid")
-            .show(ui, |ui| {
-                egui::Grid::new("weapon-groups")
-                    .spacing(egui::vec2(5., 5.))
-                    .show(ui, |ui| {
-                        note(ui, "MODE");
-                        for i in 0..5 {
-                            let mode = self.draft.modes[i];
-                            if row(ui, if mode { "ALL" } else { "CHAIN" }, mode, cell + 10.)
-                                .clicked()
-                            {
-                                self.change(
-                                    format!(
-                                        "G{} mode: {}",
-                                        i + 1,
-                                        if mode { "chain" } else { "group" }
-                                    ),
-                                    |d| {
-                                        d.modes[i] = !mode;
-                                        Ok(())
-                                    },
-                                );
-                            }
-                        }
-                        ui.end_row();
-                        note(ui, "FITTED");
-                        for i in 0..5 {
-                            let n = guns
-                                .iter()
-                                .filter(|w| w.constructor_selector() == i)
-                                .count();
-                            note(ui, &format!("G{} ({n})", i + 1));
-                        }
-                        ui.end_row();
-                        for gun in guns {
-                            let name = weapon(gun.weapon_class);
-                            note(ui, &format!("{} #{}", name, gun.instance));
-                            for i in 0..5 {
-                                let active = gun.constructor_selector() == i;
-                                if row(
-                                    ui,
-                                    &format!("{}{}", if active { "G" } else { "" }, i + 1),
-                                    active,
-                                    cell + 10.,
-                                )
-                                .clicked()
-                                    && !active
-                                {
-                                    self.change(
-                                        format!("{name} #{} to G{}", gun.instance, i + 1),
-                                        |d| d.assign(gun.equipment_code, i as u8 + 1),
-                                    );
-                                }
-                            }
-                            ui.end_row();
-                        }
-                    });
-            });
-    }
+    BAY.with_borrow_mut(|b| {
+        b.screen = ViewMode::Mission;
+        b.notice.clear();
+    });
 }
 
-pub(crate) fn edit(slot: usize, code: &str, archive: &Archive) {
-    BAY.with_borrow_mut(|b| {
-        let current = b.current(slot, code);
-        b.slot = slot;
-        match current.working(archive) {
-            Ok(draft) => {
-                b.screen = ViewMode::Lab(Box::new(Editor {
-                    draft,
-                    title: current.title,
-                    section: 1,
-                    tab: 0,
-                    dirty: false,
-                    dialog: Dialog::None,
-                    log: Vec::new(),
-                    import: String::new(),
-                    message: String::new(),
-                    undo: Vec::new(),
-                }))
-            }
-            Err(e) => b.status = e,
-        }
-    });
+/// What the Mech block shows this pass: the slot's design, or the design
+/// highlighted in the selector, with how it stands against the slot's.
+pub(super) struct Shown {
+    pub design: Design,
+    /// Highlighted in the selector and not the slot's own: not chosen yet.
+    pub previewing: bool,
+    pub compare: Option<String>,
 }
-pub(super) fn message(ui: &mut Ui) {
+pub(super) fn shown(slot: usize, code: &str, archive: &Archive) -> Shown {
     BAY.with_borrow(|b| {
-        if !b.status.is_empty() {
-            note(ui, &b.status);
+        let current = b.current(slot, code);
+        if let ViewMode::Picker(picker) = &b.screen
+            && b.slot == slot
+            && let Some(highlit) = picker.selected()
+            && !highlit.same(&current)
+        {
+            return Shown {
+                compare: highlit.against(&current, archive),
+                design: highlit.clone(),
+                previewing: true,
+            };
         }
-    });
-}
-pub(super) fn overlay(ui: &mut Ui, part: Part, source: &Archive, current_code: &str) -> bool {
-    BAY.with_borrow_mut(|b| {
-        let slot = b.slot;
-        let current = b.current(slot, current_code);
-        let mut accepted = None;
-        let mut exit = false;
-        match &mut b.screen {
-            ViewMode::Roster | ViewMode::Mission => return false,
-            ViewMode::Picker(picker) => match part {
-                Part::Body => {
-                    let height = ui.clip_rect().height().clamp(220., 650.) - 12.;
-                    ui.columns(2, |cols| {
-                        let preview = picker.selected().unwrap_or(&current);
-                        draw_preview(&mut cols[0], source, preview, height, true);
-                        if picker.draw(&mut cols[1], height, &current) {
-                            accepted = picker.selected().filter(|d| d.error.is_none()).cloned();
-                        }
-                    });
-                }
-                Part::Footer => {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if let Some(d) = picker.selected().filter(|d| d.error.is_none())
-                            && action(ui, &format!("USE FOR {}", LABELS[slot]), Kind::Primary)
-                        {
-                            accepted = Some(d.clone());
-                        }
-                        if action(ui, "CANCEL", Kind::Secondary) {
-                            exit = true;
-                        }
-                    });
-                }
-            },
-            ViewMode::Lab(lab) => match part {
-                Part::Body => {
-                    let height = ui.clip_rect().height().clamp(220., 650.) - 12.;
-                    let width = ui.available_width();
-                    ui.horizontal_top(|ui| {
-                        let left = (width * 0.38).min((width - 470.).max(170.));
-                        let d = Design {
-                            title: lab.title.clone(),
-                            code: lab.draft.preview().mech.designation.clone(),
-                            draft: Some(lab.draft.clone()),
-                            ..Default::default()
-                        };
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(left, height),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_width(left);
-                                draw_preview(ui, source, &d, height, false);
-                            },
-                        );
-                        ui.vertical(|ui| {
-                            ui.set_width((width - left - 16.).max(220.));
-                            egui::ScrollArea::vertical()
-                                .id_salt(("lab", lab.tab))
-                                .max_height(height)
-                                .show(ui, |ui| exit = lab.draw(ui, source));
-                        });
-                    });
-                }
-                Part::Footer => {
-                    if lab.dialog == Dialog::None {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if action(ui, "APPLY", Kind::Primary) {
-                                match lab.draft.validate() {
-                                    Ok(()) => {
-                                        accepted = Some(Design {
-                                            code: lab.draft.preview().mech.designation.clone(),
-                                            title: lab.title.clone(),
-                                            draft: Some(lab.draft.clone()),
-                                            saved: !lab.dirty && !lab.title.is_empty(),
-                                            error: None,
-                                        })
-                                    }
-                                    Err(e) => lab.message = e,
-                                }
-                            }
-                            if action(ui, "CANCEL", Kind::Secondary) {
-                                if lab.dirty {
-                                    lab.dialog = Dialog::Discard;
-                                } else {
-                                    exit = true;
-                                }
-                            }
-                        });
-                    }
-                }
-            },
+        Shown {
+            design: current,
+            previewing: false,
+            compare: None,
         }
-        if let Some(choice) = accepted {
-            b.pending = Some((slot, choice));
-            exit = true;
-        }
-        if exit {
-            b.screen = ViewMode::Roster;
-            b.status.clear();
-            ui.ctx().request_repaint();
-        }
-        true
     })
 }
+
+/// A stock configuration as the Mech block shows it: the seat a server
+/// gave.
+pub(super) fn stock_shown(code: &str) -> Shown {
+    Shown {
+        design: Design::stock(code),
+        previewing: false,
+        compare: None,
+    }
+}
+/// A stock configuration by name: "Atlas AS7-D".
+pub(super) fn stock_label(code: &str, archive: &Archive) -> String {
+    Design::stock(code).base_label(archive)
+}
+/// A stock configuration's code and tonnage: "ATL00STD, 100 t".
+pub(super) fn stock_facts(code: &str, _archive: &Archive) -> String {
+    let d = Design::stock(code);
+    if d.row().is_none() {
+        return String::new();
+    }
+    format!("{} \u{00b7} {} t", d.code.to_uppercase(), d.tons())
+}
+
+/// Move the selector's highlight a row, as the page's own previous and next
+/// buttons do while it is open.
+pub(super) fn step_highlight(step: isize) {
+    BAY.with_borrow_mut(|b| {
+        if let ViewMode::Picker(picker) = &mut b.screen {
+            picker.step(step);
+        }
+    });
+}
+
+/// **The selector, drawn in `rect`** for the slot it was opened on. A choice
+/// is left for [`take`]; CANCEL and a choice both close it.
+pub(super) fn selector(ui: &mut Ui, b: B, rect: egui::Rect, code: &str) {
+    BAY.with_borrow_mut(|bay| {
+        let slot = bay.slot;
+        let current = bay.current(slot, code);
+        let ViewMode::Picker(picker) = &mut bay.screen else {
+            return;
+        };
+        match picker.draw(ui, b, rect, slot, &current) {
+            Asked::Nothing => return,
+            Asked::Cancel => {}
+            Asked::Use => {
+                if let Some(choice) = picker.selected().filter(|d| d.error.is_none()).cloned() {
+                    bay.pending = Some((slot, choice));
+                }
+            }
+        }
+        bay.screen = ViewMode::Roster;
+        bay.status.clear();
+        ui.ctx().request_repaint();
+    });
+}
+
+/// **The Mech block** both pages share (the boards' left column): the chips,
+/// the name at 30, the line saying what it is, the compare line while another
+/// Mech is highlighted, and the live preview, with the weapons as an overlay
+/// on its left edge (`loadout`, the desktop's Instant Action page) or as one
+/// summary line (touch).
+///
+/// **The Mech stands free and large** (the owner, 2026-12-17: "I don't want
+/// to have a frame or background behind the 3D preview of the mech, and the
+/// preview itself can be made larger, partly behind the CHANGE MECH row of
+/// buttons and the [name, code and weapons] rows"): no panel and no border,
+/// from the name's row down into the buttons' row (`under`, that row's
+/// height below `rect`), and drawn first, so the words here and the
+/// caller's buttons lie over it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn mech_block(
+    ui: &mut Ui,
+    b: B,
+    rect: egui::Rect,
+    archive: &Archive,
+    shown: &Shown,
+    chips: &[(&str, Tag)],
+    loadout: bool,
+    compare_width: f32,
+    under: f32,
+) {
+    let painter = ui.painter().clone();
+    let d = &shown.design;
+    // The rows' places first: the preview is drawn before their words.
+    let chip_h = b.px(16.0);
+    let name_size = if b.touch { 24.0 } else { 30.0 };
+    let name = d.label(archive).to_uppercase();
+    let name_top = rect.top() + chip_h + b.px(6.0);
+    let sub_top = name_top + b.px(name_size) + b.px(6.0);
+    let sub = lb::paragraph(
+        &painter,
+        b,
+        &d.sub(archive),
+        Face::M4,
+        11.0,
+        1.3,
+        rect.width(),
+        2,
+    );
+    let line_top = sub_top + sub.size().y + b.px(6.0);
+    let fitted = d.loadout(archive);
+    let compare = shown.compare.as_ref().map(|line| {
+        lb::paragraph(
+            &painter,
+            b,
+            line,
+            Face::M5,
+            11.0,
+            1.35,
+            compare_width.min(rect.width()),
+            2,
+        )
+    });
+    // Touch has no overlay: the one summary line.
+    let summary = fitted
+        .as_ref()
+        .filter(|_| compare.is_none() && b.touch)
+        .map(Loadout::summary);
+    let mut y = line_top;
+    if let Some(galley) = &compare {
+        y += galley.size().y + b.px(6.0);
+    } else if summary.is_some() {
+        y += b.px(12.0) + b.px(6.0);
+    }
+    // The room between the words and the buttons, which the weapons and a
+    // slot with no Mech keep to.
+    let area = egui::Rect::from_min_max(egui::pos2(rect.left(), y), rect.max);
+    let room = area.height() >= b.px(40.0);
+    let mut drawn = false;
+    if room && let Some(chassis) = d.row() {
+        let entry = mercs_shell::shell::HangarRow {
+            list: mercs_shell::shell::BayList::ForSale,
+            index: 0,
+            mech: mercs_shell::shell::MechLine {
+                identity: None,
+                designation: d.code.clone(),
+                display_name: name.clone(),
+                chassis_key: chassis.key.into(),
+                tonnage: d.tons(),
+                era_year: 0,
+                value: 0,
+                repair_cost: 0,
+                damaged: false,
+                pilot: None,
+                sections: Vec::new(),
+            },
+            loadout: Default::default(),
+            price: 0,
+            affordable: true,
+        };
+        // The preview's own camera leaves room all round the Mech for its
+        // turn (it stands about 0.7 of a square's side), and only the
+        // Mech's own pixels are drawn, so it is given a square that much
+        // larger than the reach it is to fill, centred on it.
+        let reach = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), name_top),
+            egui::pos2(rect.right(), rect.bottom() + under * 0.75),
+        );
+        let side = (reach.height() * 1.42).min(rect.width() * 1.25);
+        let lane = egui::Rect::from_center_size(reach.center(), egui::Vec2::splat(side));
+        drawn = super::bay_detail::turn_lane(ui, Some(archive), Some(&entry), lane);
+    }
+    // The chips.
+    let mut x = rect.left();
+    for (words, kind) in chips {
+        let r = lb::tag(
+            &painter,
+            b,
+            egui::pos2(x, rect.top()),
+            words,
+            *kind,
+            10.0,
+            (3.0, 7.0),
+        );
+        x = r.right() + b.px(8.0);
+    }
+    // The name, and each line under it, over the Mech where it reaches.
+    let title = lb::text(
+        &painter,
+        b,
+        &name,
+        Face::C7,
+        name_size,
+        0.03,
+        Some(rect.width()),
+    );
+    let title_at = egui::pos2(
+        rect.left(),
+        name_top + (b.px(name_size) - title.size().y) * 0.5,
+    );
+    lb::over(&painter, b, title_at, title, colour(palette::TEXT_TITLE));
+    // What it is.
+    lb::over(
+        &painter,
+        b,
+        egui::pos2(rect.left(), sub_top),
+        sub,
+        colour(palette::TEXT_BODY),
+    );
+    if let Some(galley) = compare {
+        lb::over(
+            &painter,
+            b,
+            egui::pos2(rect.left(), line_top),
+            galley,
+            colour(palette::AMBER_BRIGHT),
+        );
+    } else if let Some(summary) = &summary {
+        let galley = lb::text(
+            &painter,
+            b,
+            summary,
+            Face::M4,
+            10.0,
+            0.0,
+            Some(rect.width()),
+        );
+        let at = egui::pos2(rect.left(), line_top + b.px(6.0) - galley.size().y * 0.5);
+        lb::over(&painter, b, at, galley, colour(palette::TEXT_BODY));
+    }
+    if !room {
+        return;
+    }
+    if !drawn {
+        // A slot with no Mech to show (RANDOM, the server's choice): the
+        // board's dashed place for one.
+        let frame = if d.row().is_some() {
+            let width = (area.height() * 0.845).min(area.width());
+            egui::Rect::from_center_size(area.center(), egui::vec2(width, area.height()))
+        } else {
+            area
+        };
+        painter.rect_filled(frame, 0.0, tone::black(0.3));
+        lb::dashed(&painter, b, frame, tone::white(0.18));
+        lb::centred(
+            &painter,
+            frame.center() - egui::vec2(0.0, b.px(8.0)),
+            lb::text(&painter, b, "LIVE 3D PREVIEW", Face::C6, 11.0, 0.14, None),
+            colour(palette::TEXT_MUTED),
+        );
+        lb::centred(
+            &painter,
+            frame.center() + egui::vec2(0.0, b.px(8.0)),
+            lb::text(
+                &painter,
+                b,
+                &name,
+                Face::M4,
+                10.0,
+                0.0,
+                Some(frame.width() - b.px(16.0)),
+            ),
+            colour(palette::TEXT_DISABLED),
+        );
+    }
+    let Some(fitted) = fitted.filter(|_| loadout && !b.touch) else {
+        return;
+    };
+    // The weapons, over the preview's left edge and fading to clear.
+    let over = egui::Rect::from_min_size(area.min, egui::vec2(b.px(168.0), area.height()));
+    let fade = |a: f32| egui::Color32::from_rgba_unmultiplied(6, 6, 8, (a * 255.0) as u8);
+    let mid = over.left() + over.width() * 0.55;
+    for (from, to, left, right) in [
+        (over.left(), mid, 0.72, 0.45),
+        (mid, over.right(), 0.45, 0.0),
+    ] {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(egui::pos2(from, over.top()), fade(left));
+        mesh.colored_vertex(egui::pos2(to, over.top()), fade(right));
+        mesh.colored_vertex(egui::pos2(to, over.bottom()), fade(right));
+        mesh.colored_vertex(egui::pos2(from, over.bottom()), fade(left));
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    let p = painter.with_clip_rect(over.intersect(ui.clip_rect()));
+    let mut y = over.top() + b.px(8.0);
+    let heading = lb::heading(&p, b, egui::pos2(over.left(), y), "WEAPONS");
+    lb::left(
+        &p,
+        heading.right() + b.px(6.0),
+        heading.center().y,
+        lb::text(
+            &p,
+            b,
+            &format!("\u{00b7} {} fitted", fitted.fitted),
+            Face::M4,
+            9.0,
+            0.0,
+            None,
+        ),
+        colour(palette::TEXT_MUTED),
+    );
+    y += b.px(10.0) + b.px(5.0);
+    let line = lb::paragraph(
+        &p,
+        b,
+        &fitted.groups_line(),
+        Face::M4,
+        9.5,
+        1.35,
+        b.px(140.0),
+        4,
+    );
+    let line_top = over.bottom() - b.px(8.0) - line.size().y;
+    // Rows of 18, closed up when a long loadout would meet the sentence.
+    let room = (line_top - b.px(6.0) - y).max(b.px(12.0));
+    let step = (room / fitted.rows.len().max(1) as f32).min(b.px(23.0));
+    let small = step < b.px(17.0);
+    for row in &fitted.rows {
+        let cy = y + step * 0.5;
+        let square = egui::Rect::from_center_size(
+            egui::pos2(over.left() + b.px(7.0), cy),
+            egui::Vec2::splat(b.px(if small { 11.0 } else { 14.0 })),
+        );
+        let ink = if row.group_fire {
+            p.rect_filled(square, 0.0, colour(palette::AMBER));
+            colour(palette::ON_AMBER)
+        } else {
+            colour(palette::AMBER_BRIGHT)
+        };
+        lb::outline(&p, square, b.px(1.5).max(1.0), colour(palette::AMBER));
+        lb::centred(
+            &p,
+            square.center(),
+            lb::text(
+                &p,
+                b,
+                &(row.group + 1).to_string(),
+                Face::C7,
+                if small { 8.0 } else { 9.0 },
+                0.0,
+                None,
+            ),
+            ink,
+        );
+        let count = if row.count > 1 {
+            format!("\u{00d7}{}", row.count)
+        } else {
+            String::new()
+        };
+        let count_galley = lb::text(&p, b, &count, Face::M4, 9.5, 0.0, None);
+        let name_x = over.left() + b.px(20.0);
+        let name_width = over.right() - b.px(28.0) - name_x - count_galley.size().x - b.px(6.0);
+        let end = lb::left(
+            &p,
+            name_x,
+            cy,
+            lb::text(
+                &p,
+                b,
+                &row.name,
+                Face::C6,
+                if small { 10.5 } else { 11.5 },
+                0.03,
+                Some(name_width),
+            ),
+            colour(palette::TEXT),
+        );
+        lb::left(
+            &p,
+            end + b.px(6.0),
+            cy,
+            count_galley,
+            colour(palette::TEXT_MUTED),
+        );
+        y += step;
+    }
+    p.galley(
+        egui::pos2(over.left(), line_top),
+        line,
+        colour(palette::TEXT_MUTED),
+    );
+}
+
+include!("design_lab.rs");
 
 pub(crate) fn launch(shell: &mut Shell, archive: &Archive) -> Effect {
     if busy() {
@@ -1276,20 +1875,6 @@ pub(crate) fn review(
             }
         });
     };
-    let lab = |change: &dyn Fn(&mut Editor)| {
-        edit(slot, code, source);
-        BAY.with_borrow_mut(|b| {
-            if let ViewMode::Lab(lab) = &mut b.screen {
-                change(lab);
-            }
-        });
-    };
-    let mode = |lab: &mut Editor| {
-        lab.change("G2 mode: group".into(), |d| {
-            d.modes[1] = true;
-            Ok(())
-        });
-    };
     match state {
         "picker" => picker(&|p| p.query = "mad cat".into()),
         "picker-open" => picker(&|_| {}),
@@ -1298,54 +1883,84 @@ pub(crate) fn review(
             p.class = 3;
             p.tech = 2;
         }),
+        "picker-compare" => picker(&|p| {
+            p.query = "atlas".into();
+        }),
         "picker-none" => picker(&|p| p.query = "zeuss".into()),
-        "lab" => lab(&|_| {}),
-        "groups" => lab(&|lab| lab.tab = 1),
-        "changes" => lab(&|lab| {
-            mode(lab);
-            lab.tab = 2;
-        }),
-        "lab-refused" => lab(&|lab| {
-            for _ in 0..4 {
-                let movement = lab.draft.preview().mech.config.movement + 1;
-                lab.edit(format!("Walk {movement}"), LabEdit::Movement { movement });
-            }
-        }),
-        "lab-discard" => lab(&|lab| {
-            mode(lab);
-            lab.dialog = Dialog::Discard;
-        }),
-        "lab-save" => lab(&|lab| {
-            mode(lab);
-            lab.title = "Ridge Runner II".into();
-            lab.dialog = Dialog::Save;
-        }),
-        "lab-replace" => lab(&|lab| {
-            mode(lab);
-            lab.title = "Brawler".into();
-            lab.dialog = Dialog::Replace(PathBuf::from("brawler.omd"));
-        }),
-        "lab-import" => lab(&|lab| {
-            lab.import = "night-raider.omd".into();
-            lab.dialog = Dialog::Import;
-            if let Err(why) = read_design(source, std::path::Path::new("night-raider.omd")) {
-                lab.message = why;
-            }
-        }),
+        // The working copy: the campaign's Mechlab, swapped in by the
+        // caller ([`swap_lab`]) and put in its state by [`review_lab`].
+        "lab" | "lab-refused" | "lab-discard" | "lab-save" | "lab-replace" | "lab-import" => {
+            edit(slot, code, source);
+        }
         // The roster after APPLY: this slot flies an edited, unsaved copy.
         "applied" => BAY.with_borrow_mut(|b| {
             if let Ok(mut draft) = Draft::new(source, code) {
                 draft.modes[1] = true;
-                b.slots[slot] = Some(Design {
+                let d = Design {
                     code: code.to_ascii_lowercase(),
                     draft: Some(draft),
                     ..Default::default()
-                });
+                };
+                b.notice = applied_notice(slot, &d, source);
+                b.slots[slot] = Some(d);
             }
         }),
         _ => return false,
     }
     true
+}
+/// **A working copy's lab put in a still's state**, once [`swap_lab`] has
+/// swapped it in: an edit the lab refuses, or an edit and a dialog.
+pub(crate) fn review_lab(shell: &mut Shell, source: &Archive, state: &str) {
+    if shell.design_lab_state().is_none() {
+        return;
+    }
+    if state == "lab-refused" {
+        for _ in 0..4 {
+            let movement = shell.lab_bench().map_or(0, |m| m.config.movement) + 1;
+            let _ = shell.lab_movement(movement);
+        }
+        return;
+    }
+    if state != "lab" && state != "lab-import" {
+        let _ = shell.lab_group_fire(1, true);
+    }
+    BAY.with_borrow_mut(|b| {
+        let ViewMode::Lab(lab) = &mut b.screen else {
+            return;
+        };
+        match state {
+            "lab-discard" => lab.dialog = Dialog::Discard,
+            "lab-save" => {
+                lab.title = "Ridge Runner II".into();
+                lab.dialog = Dialog::Save;
+            }
+            "lab-replace" => {
+                lab.title = "Brawler".into();
+                lab.dialog = Dialog::Replace(PathBuf::from("brawler.omd"));
+            }
+            "lab-import" => {
+                lab.import = "night-raider.omd".into();
+                lab.dialog = Dialog::Import;
+                if let Err(why) = read_design(source, std::path::Path::new("night-raider.omd")) {
+                    lab.import_error = why;
+                }
+            }
+            _ => {}
+        }
+    });
+}
+/// The harness's still taken: the player's shell back in its place if a
+/// working copy's lab stood there, and the roster again.
+pub(crate) fn review_leave(shell: &mut Shell) {
+    BAY.with_borrow_mut(|b| {
+        if let ViewMode::Lab(lab) = &mut b.screen
+            && let Some(mut own) = lab.parked.take()
+        {
+            std::mem::swap(shell, &mut own);
+        }
+    });
+    review_close();
 }
 /// Back to the roster for the harness's next still: no question asked, and
 /// nothing applied.
@@ -1354,6 +1969,7 @@ pub(crate) fn review_close() {
         b.screen = ViewMode::Roster;
         b.pending = None;
         b.status.clear();
+        b.notice.clear();
     });
 }
 /// The multiplayer page's preferred seat as an edited local copy of `code`
@@ -1386,6 +2002,9 @@ mod tests {
                 ..Default::default()
             },
             search: "timber wolf mad cat prime".into(),
+            title: "Blue Bay".into(),
+            variant: String::new(),
+            sub: String::new(),
         };
         let mut p = Picker {
             query: "MAD blue tbr".into(),
@@ -1409,8 +2028,23 @@ mod tests {
     }
 
     #[test]
+    fn names_keep_a_designation_and_soften_capitals() {
+        assert_eq!(name_case("MAD CAT"), "Mad Cat");
+        assert_eq!(name_case("PRIME"), "Prime");
+        assert_eq!(name_case("AS7-D"), "AS7-D");
+        assert_eq!(name_case("A"), "A");
+        assert_eq!(name_case("MAN O' WAR"), "Man O' War");
+    }
+
+    /// **The working copy is the campaign's Mechlab, and commits nothing
+    /// until APPLY.** EDIT A COPY swaps the lab's shell in; CANCEL with an
+    /// edit asks first and leaves the player's shell untouched and parked;
+    /// APPLY gives the shell back with the copy in the one slot, and the
+    /// launch carries the copy's fire modes.
+    #[test]
     #[ignore = "needs MERCS_PRJ"]
     fn picker_draft_cancel_and_isolated_apply() {
+        use mercs_shell::shell::DesignAsk;
         let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
         let archive = Archive::open(std::fs::read(&path).unwrap())
             .unwrap()
@@ -1422,31 +2056,53 @@ mod tests {
         shell.open_instant_action_setup(&archive, 32202);
         let original = shell.instant_action.clone().unwrap();
         let code = original.configuration(original.player[0]).unwrap();
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let frame = |shell: &mut Shell| {
+            let _ = context.run(egui::RawInput::default(), |context| {
+                lab_frame(context, shell, &archive);
+            });
+        };
         edit(0, code, &archive);
-        BAY.with_borrow_mut(|b| {
-            let ViewMode::Lab(editor) = &mut b.screen else {
-                panic!("no editor")
+        assert!(busy());
+        assert!(
+            swap_lab(&mut shell, &archive),
+            "the lab's shell is swapped in"
+        );
+        assert!(shell.design_lab_state().is_some() && shell.instant_action.is_none());
+        assert_eq!(
+            shell.lab_edits().len(),
+            0,
+            "a stock copy starts with no edits"
+        );
+        // An edit, then CANCEL: asked first, nothing left yet.
+        let _ = shell.lab_group_fire(1, true);
+        assert_eq!(shell.lab_edits().len(), 1);
+        assert!(back(), "BACK is the lab's CANCEL");
+        frame(&mut shell);
+        BAY.with_borrow(|b| {
+            let ViewMode::Lab(lab) = &b.screen else {
+                panic!("the lab is still open")
             };
-            editor.change("Mode".into(), |d| {
-                d.modes[1] = true;
-                Ok(())
-            });
+            assert!(lab.dialog == Dialog::Discard && lab.want == Want::Running);
         });
+        assert!(
+            !swap_lab(&mut shell, &archive),
+            "and the lab stays in place"
+        );
+        // KEEP EDITING (BACK closes the question), then APPLY.
         assert!(back() && busy());
-        assert!(back() && busy());
+        frame(&mut shell);
+        let _ = shell.accept_mechlab();
+        frame(&mut shell);
+        assert!(
+            swap_lab(&mut shell, &archive),
+            "the player's shell comes back"
+        );
+        assert!(!busy() && shell.design_lab_state().is_none());
         assert_eq!(shell.instant_action.as_ref(), Some(&original));
-        assert!(matches!(launch(&mut shell, &archive), Effect::None));
-        BAY.with_borrow_mut(|b| {
-            let ViewMode::Lab(editor) = &b.screen else {
-                panic!()
-            };
-            b.slots[0] = Some(Design {
-                code: code.into(),
-                draft: Some(editor.draft.clone()),
-                ..Default::default()
-            });
-            b.screen = ViewMode::Roster;
-        });
+        assert_eq!(take(0).as_deref(), Some(code));
+        assert_eq!(design(0, code).origin(), Origin::Edited);
         let Effect::InstantActionMission(flight) = launch(&mut shell, &archive) else {
             panic!("no launch")
         };
@@ -1461,6 +2117,76 @@ mod tests {
         let after = shell.instant_action.as_ref().unwrap();
         assert_eq!(after.setup(), original.setup());
         assert_eq!(after.selected, original.selected);
+        // DISCARD AND RETURN leaves the slot as it was.
+        forget(0);
+        edit(0, code, &archive);
+        assert!(swap_lab(&mut shell, &archive));
+        let _ = shell.lab_group_fire(2, true);
+        shell.ask_design_lab(DesignAsk::Cancel);
+        frame(&mut shell);
+        BAY.with_borrow_mut(|b| {
+            let ViewMode::Lab(lab) = &mut b.screen else {
+                panic!("the lab is still open")
+            };
+            assert!(lab.dialog == Dialog::Discard);
+            lab.dialog = Dialog::None;
+            lab.want = Want::Close;
+        });
+        assert!(swap_lab(&mut shell, &archive));
+        assert!(take(0).is_none(), "nothing was applied");
+        assert_eq!(design(0, code).origin(), Origin::Stock);
+        // (The launch above left its briefing on the page: the choices are
+        // what must be as they were.)
+        let after = shell.instant_action.as_ref().unwrap();
+        assert_eq!(after.setup(), original.setup());
+        assert_eq!(after.selected, original.selected);
         reset_ia();
+    }
+
+    /// **The selector opens on the slot's Mech**: first in the list, marked
+    /// current, highlighted, and neither "not chosen yet" nor compared with
+    /// itself (item 31, C6). Another row highlighted is compared with it.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn the_selector_opens_on_the_current_mech_and_compares_only_others() {
+        let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+        let archive = Archive::open(std::fs::read(&path).unwrap())
+            .unwrap()
+            .with_random_catalog(&std::fs::read(path.with_file_name("MW2SHELL.DLL")).unwrap())
+            .unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join("bay-test-open"),
+        ));
+        shell.open_instant_action_setup(&archive, 32202);
+        let page = shell.instant_action.clone().unwrap();
+        let code = page.configuration(page.player[0]).unwrap();
+        assert!(review(&page, &archive, "picker-open"));
+        BAY.with_borrow(|b| {
+            let ViewMode::Picker(p) = &b.screen else {
+                panic!("no selector")
+            };
+            assert_eq!(p.focus, 0, "the highlight is on the first row");
+            assert_eq!(p.rows[0].design.code, code, "which is the slot's Mech");
+        });
+        let at_rest = shown(0, code, &archive);
+        assert!(!at_rest.previewing && at_rest.compare.is_none());
+        step_highlight(1);
+        let other = shown(0, code, &archive);
+        assert!(other.previewing);
+        let line = other.compare.expect("compared with the slot's Mech");
+        assert!(line.starts_with("Against Timber Wolf Prime: "), "{line}");
+        // RANDOM and EMPTY lead an enemy point's list, and are no Mech.
+        let mut enemy = page.clone();
+        enemy.select(4);
+        assert!(review(&enemy, &archive, "picker-open"));
+        BAY.with_borrow(|b| {
+            let ViewMode::Picker(p) = &b.screen else {
+                panic!("no selector")
+            };
+            let heads: Vec<_> = p.rows.iter().take(2).map(|r| r.title.as_str()).collect();
+            assert_eq!(heads, ["RANDOM", "EMPTY"]);
+            assert!(p.rows[0].sub.starts_with("A random Mech"));
+        });
+        review_close();
     }
 }

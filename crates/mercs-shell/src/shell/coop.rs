@@ -1166,6 +1166,71 @@ mod tests {
         assert!(tight.coop_lab_leaving());
     }
 
+    /// **A design's working copy** (item 31, `design_lab.rs`) is the
+    /// career's lab on a Mech of nobody's, as a player's co-op lab is: it
+    /// opens at the MechLab without the tab bar, charges nothing, records
+    /// each edit and not one the lab refuses, offers a group's fire mode,
+    /// keeps a part it fits (its inventory is a catalogue), and hands APPLY
+    /// to its caller rather than committing anything.
+    #[test]
+    fn a_design_working_copy_is_the_careers_lab_and_commits_nothing() {
+        use crate::shell::DesignAsk;
+        let mut source = fixture();
+        let career = source.career.as_mut().unwrap();
+        let id = add_mech(career, "jr700std");
+        let stock = career
+            .hangar
+            .iter()
+            .find(|m| m.identity == Some(id))
+            .unwrap()
+            .clone();
+        let part = mercs_campaign::career::Item {
+            class: mercs_campaign::career::ItemClass::Weapon,
+            catalog_index: 56,
+            value: 0,
+            installed: None,
+            damaged: false,
+        };
+        let store = SaveStore::new(std::env::temp_dir().join("mercs-design-lab-test"));
+        let mut lab = Shell::design_lab(store, stock.clone(), vec![part], "YOU", "Jenner JR7-D");
+        assert_eq!(lab.screen, Screen::MechLab);
+        assert_eq!(lab.design_lab_state().map(|l| l.slot.as_str()), Some("YOU"));
+        assert!(!lab.top_bar().shows_tabs, "no tabs in a working copy's lab");
+        let view = lab.mechlab_view(&NoSource);
+        assert!(!view.choosing && !view.shows_balance);
+        assert_eq!(view.charge, 0);
+        assert!(view.cost_note.starts_with("Working copy"));
+        // An edit is recorded, and one the lab refuses is not.
+        let front = stock.config.pieces[1].armor;
+        lab.lab_replay(rules::LabEdit::Armour {
+            section: 1,
+            side: lab::ArmourSide::Front,
+            delta: -1,
+        })
+        .unwrap();
+        assert_eq!(lab.lab_edits().len(), 1);
+        assert_eq!(lab.lab_bench().unwrap().config.pieces[1].armor, front - 1);
+        let refused = lab.lab_replay(rules::LabEdit::Remove {
+            section: 0,
+            slot: 99,
+        });
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(lab.lab_edits().len(), 1);
+        // A group's mode is offered here, as in a career's lab and unlike a
+        // co-op player's.
+        let _ = lab.lab_group_fire(1, true);
+        assert_eq!(lab.lab_edits().len(), 2);
+        assert!(lab.lab_bench().unwrap().group_fire[1]);
+        // ACCEPT is the frame's APPLY: asked once, nothing committed.
+        let _ = lab.accept_mechlab();
+        assert_eq!(lab.take_design_ask(), Some(DesignAsk::Apply));
+        assert_eq!(lab.take_design_ask(), None);
+        lab.ask_design_lab(DesignAsk::Cancel);
+        assert_eq!(lab.take_design_ask(), Some(DesignAsk::Cancel));
+        assert_eq!(lab.career.as_ref().unwrap().hangar[0], stock);
+        assert_eq!(lab.career.as_ref().unwrap().inventory.len(), 1);
+    }
+
     fn mech_armour(shell: &Shell, id: Identity) -> i32 {
         mech(shell, id).unwrap().config.pieces[1].armor
     }

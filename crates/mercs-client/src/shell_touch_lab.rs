@@ -214,10 +214,12 @@ fn lab_head(
         x += width + kit::GAP;
     }
     let right = frame.at(936.0, 0.0).x;
-    let name = view.focus.as_ref().map_or_else(
-        || "No Mech".to_owned(),
-        |m| format!("{} · bay {}", m.display_name, view.selected + 1),
-    );
+    let name = design_lab(ui.ctx()).unwrap_or_else(|| {
+        view.focus.as_ref().map_or_else(
+            || "No Mech".to_owned(),
+            |m| format!("{} · bay {}", m.display_name, view.selected + 1),
+        )
+    });
     let clip = painter.with_clip_rect(egui::Rect::from_min_max(
         frame.at(x + 8.0, kit::PAGE_TOP),
         frame.at(936.0, kit::PAGE_TOP + 48.0),
@@ -1389,6 +1391,18 @@ fn lab_costs(ui: &mut Ui, frame: &Frame, view: &MechLabView) {
     });
 }
 
+/// What the shell sets while the lab is a design's working copy
+/// (`Shell::design_lab`): the line saying whose slot it is, drawn at the
+/// lab's head in the Mech's place and read by the bar; empty outside one.
+pub(crate) const DESIGN_LAB: &str = "touch-lab-design";
+
+/// The working copy's line ([`DESIGN_LAB`]), if the lab is one.
+fn design_lab(context: &egui::Context) -> Option<String> {
+    context
+        .data(|d| d.get_temp::<String>(egui::Id::new(DESIGN_LAB)))
+        .filter(|line| !line.is_empty())
+}
+
 /// **The MechLab** (board 3): see the section's head. `coop` is the
 /// player's allowance left in a co-op lab (`Some(None)` unlimited); `None`
 /// outside one. The pad starts on the chosen section (LOADOUT), the first
@@ -1478,7 +1492,15 @@ pub(super) fn mechlab(
         // The bar: OWNED MECHS (DISCARD & RETURN with work pending, BACK TO
         // LOBBY in a co-op lab), COST DETAILS, the readout, ACCEPT.
         let bar = kit::bottom_bar(ui, *frame, None);
+        // A design's working copy (item 31): the bar is its thin frame,
+        // CANCEL, the design's file (SAVE AS, with IMPORT in its dialog)
+        // and APPLY.
+        let design = design_lab(ui.ctx()).is_some();
         let (left, left_act) = match coop {
+            _ if design => (
+                "CANCEL",
+                Act::LabDesign(mercs_shell::shell::DesignAsk::Cancel),
+            ),
             Some(_) => ("BACK TO LOBBY", Act::LabLeaveCoop),
             None if view.pending => ("DISCARD & RETURN", Act::LabDiscard),
             None => ("OWNED MECHS", Act::LabOwnedMechs),
@@ -1500,13 +1522,23 @@ pub(super) fn mechlab(
             ui,
             cost_id,
             bar.button(208.0, 160.0),
-            if costs { "CLOSE COSTS" } else { "COST DETAILS" },
+            if design {
+                "DESIGN FILE"
+            } else if costs {
+                "CLOSE COSTS"
+            } else {
+                "COST DETAILS"
+            },
             Kind::Glass,
             true,
         )
         .clicked()
         {
-            act = Some(Act::LabCosts(!costs));
+            act = Some(if design {
+                Act::LabDesign(mercs_shell::shell::DesignAsk::SaveAs)
+            } else {
+                Act::LabCosts(!costs)
+            });
         }
         if costs {
             start = Some(cost_id);
@@ -1578,7 +1610,13 @@ pub(super) fn mechlab(
             ui,
             egui::Id::new("touch-lab-accept"),
             bar.primary(176.0),
-            if coop.is_some() { "SEND" } else { "ACCEPT" },
+            if design {
+                "APPLY"
+            } else if coop.is_some() {
+                "SEND"
+            } else {
+                "ACCEPT"
+            },
             Kind::Primary,
             view.accept_refusal.is_none() && view.focus.is_some(),
         )

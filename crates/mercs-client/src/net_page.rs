@@ -1,322 +1,1057 @@
-// **The title's MULTIPLAYER page, drawn** (ADR 0141): the menu pages' look
-// (`menu_pages`), over the client's state for it (`crate::net_shell`).
+// **The title's MULTIPLAYER page, drawn** (ADR 0141), to Layout B's `Net`
+// board (items 09 and 31) over the client's state for it (`crate::net_shell`).
 //
 // The original's NetMech shell began with a callsign and a transport, then
 // the game list with each game's player count, and its Mech selection came
 // later in the ready room (`docs/behavior/netmech.md`, *Session flow*).
-// This page is that flow's first screen with the lobby still to come: the
-// callsign, the Mech asked for in the hello, the games LAN discovery finds,
-// and a direct connect by address. JOIN takes the command line's path in.
+// This page is that flow's first screen: the Mech preferred at the left, as
+// the Instant Action page shows one (`design_bay::mech_block`), and at the
+// right the callsign, the four lists of games (ADR 0158: the LAN's, the
+// internet's, the favourites and the recent servers, every row with a
+// star), a direct connect by address and the password.
 //
-// ADR 0158: the games list is one of four, switched at its head: the LAN's,
-// the internet's (the master server's, with its filters and order), the
-// favourites and the recent servers. Every row carries a star.
+// **What you asked for and what the server accepts are always shown apart**
+// (the board's rule). The right column becomes a panel for each of the
+// join's states the client has: a custom design that no join can name yet, a
+// seat offered for review (the Mech asked for, or another), and a join that
+// failed, with item 22's troubleshooter in it. The board's lobby with every
+// pilot's readiness, a choice among free seats and a reconnect to a held
+// seat need the server and are not drawn.
 
 use super::design_bay;
-use super::menu_pages::{
-    Kind, action, claim_focus, field, lit, note, paint_glass, secret_field, section, segments,
-};
-use super::title_screen::{Part, ink, mix, tracked};
+use super::ia_page;
+use super::layout_b::{self as lb, B, Face, Look, Tag, tone};
+use super::title_screen::Part;
 use super::*;
 
 use crate::net_browser::{Listed, REGIONS, RULES, Saved, step};
-use crate::net_shell::{List, Offered, Page, Pick, Target};
+use crate::net_shell::{List, Offered, Page, Pick};
 
-/// A page row's height, as the menu pages'.
-const ROW_HEIGHT: f32 = 46.0;
+/// The context flag: JOIN was pressed with a custom design preferred, and
+/// the page is showing why that cannot be asked for.
+const LOCAL_REFUSAL: &str = "net-local-refusal";
 
-/// One part of the MULTIPLAYER page.
-pub(super) fn multiplayer(ui: &mut Ui, part: Part, archive: Option<&Archive>) {
-    // A co-op lobby held (ADR 0222 §11): the page is the lobby's.
-    if crate::coop_remote::active() {
-        match part {
-            Part::Body => super::coop_lobby_page::body(ui),
-            Part::Footer => super::coop_lobby_page::footer(ui),
-        }
-        return;
-    }
-    crate::net_shell::with(|page| {
-        let code = page
-            .asked_mech()
-            .map_or("", |m| &m.configuration)
-            .to_owned();
-        if let Some(source) = archive
-            && design_bay::overlay(ui, part, source, &code)
-        {
-            if let Some(choice) = design_bay::take(design_bay::NETWORK)
-                && let Some(i) = page
-                    .mechs
-                    .iter()
-                    .position(|m| m.configuration.eq_ignore_ascii_case(&choice))
-            {
-                page.mech = i;
-                page.refusal = None;
-            }
-            return;
-        }
-        if let Some(offer) = &page.offer {
-            let changed = offer.changed();
-            match part {
-                Part::Body => {
-                    section(
-                        ui,
-                        if changed {
-                            "REQUESTED SEAT TAKEN"
-                        } else {
-                            "READY CHECK"
-                        },
-                    );
-                    note(
-                        ui,
-                        &format!(
-                            "{}   /   {}   /   {}",
-                            page.callsign(),
-                            offer.server,
-                            offer.map()
-                        ),
-                    );
-                    note(
-                        ui,
-                        &format!(
-                            "Requested   {}",
-                            design_bay::name(design_bay::NETWORK, &offer.requested)
-                        ),
-                    );
-                    note(
-                        ui,
-                        &format!("Server offer   {}", offer.offered.to_uppercase()),
-                    );
-                    if changed {
-                        note(
-                            ui,
-                            "This is a different Mech. Accept it to fly, or decline to change your request.",
-                        );
-                    }
-                    if let Some(source) = archive {
-                        design_bay::preview(
-                            ui,
-                            source,
-                            design_bay::NETWORK,
-                            &offer.offered,
-                            ui.clip_rect().height() - 145.,
-                        );
-                    }
-                }
-                Part::Footer => {
-                    if action(ui, "DECLINE", Kind::Secondary) {
-                        page.decline_seat();
-                    } else if action(
-                        ui,
-                        if changed { "ACCEPT AND READY" } else { "READY" },
-                        Kind::Primary,
-                    ) {
-                        page.accept_seat();
-                    }
-                }
-            }
-            return;
-        }
-        match part {
-            Part::Body => {
-                if let Some(source) = archive {
-                    let h = ui.clip_rect().height().clamp(250., 670.) - 12.;
-                    ui.columns(2,|cols|{
-                        let left=&mut cols[0];
-                        design_bay::preview(left,source,design_bay::NETWORK,&code,h-106.);
-                        left.horizontal_wrapped(|ui|{
-                            if design_bay::chip(ui,"CHANGE MECH",false){
-                                design_bay::open(design_bay::NETWORK,&code,page.mechs.iter().map(|m|m.configuration.clone()),source);
-                            }
-                            if !code.is_empty()&&design_bay::chip(ui,"MECHLAB",false){design_bay::edit(design_bay::NETWORK,&code,source);}
-                        });
-                        if design_bay::custom_seat(){
-                            note(left,"Local design only. This server protocol accepts named variants. Choose a stock or host-provided variant before joining.");
-                            if design_bay::chip(left,"USE BASE VARIANT",false){design_bay::forget(design_bay::NETWORK);}
-                        }else{note(left,"Server seat   /   Pending");}
-                        design_bay::message(left);
-                        egui::ScrollArea::vertical().id_salt("network-options").max_height(h).show(&mut cols[1],|ui|body(ui,page));
-                    });
-                } else {
-                    body(ui, page);
-                }
-            }
-            Part::Footer => footer(ui, page),
-        }
-    });
+thread_local! {
+    /// The still harness's lever: the custom design's panel as JOIN opens it.
+    static REVIEW_LOCAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn return_to_addons(ui: &mut Ui) {
+/// Show (or put away) the custom design's panel for the harness's still.
+pub(crate) fn review_local_refusal(shown: bool) {
+    REVIEW_LOCAL.set(shown);
+}
+
+/// One part of a co-op lobby held (ADR 0222 §11): the page is the lobby's,
+/// in the title's own pane.
+pub(super) fn coop_lobby(ui: &mut Ui, part: Part) {
+    match part {
+        Part::Body => super::coop_lobby_page::body(ui),
+        Part::Footer => super::coop_lobby_page::footer(ui),
+    }
+}
+
+/// **The page**, across the whole screen. Answers whether BACK was pressed
+/// with nothing of the page's own to close first.
+pub(super) fn multiplayer(ui: &mut Ui, archive: Option<&Archive>) -> bool {
+    crate::net_shell::with(|page| board(ui, page, archive))
+}
+
+fn return_to_addons(ui: &mut Ui, b: B, at: egui::Rect, id: egui::Id) {
     if std::env::var_os("MERCS_SUPERVISED").is_some()
-        && action(ui, "CLOSE GAME AND OPEN ADDONS", Kind::Secondary)
+        && lb::button(
+            ui,
+            b,
+            at,
+            id,
+            "CLOSE GAME AND OPEN ADDONS",
+            Look::Outline,
+            true,
+        )
+        .clicked()
     {
         crate::launcher_api::RETURN_TO_ADDONS.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
-fn body(ui: &mut Ui, page: &mut Page) {
-    note(ui, "Choose a game or enter a server address.");
-    // Why the last join came back, first: it is what he looks for.
-    if let Some(refusal) = &page.refusal {
-        ui.add_space(16.0);
-        refusal_box(ui, refusal);
-        if refusal.lines.iter().any(|s| s.contains("ADDONS")) {
-            return_to_addons(ui);
-        }
-        troubleshooter(ui, page);
+/// What the right column is showing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// The games and the fields.
+    Browse,
+    /// JOIN pressed with a custom design preferred.
+    LocalDesign,
+    /// A seat held for review: another Mech than the one asked for.
+    SeatOther,
+    /// A seat held for review: the Mech asked for.
+    SeatAsked,
+    /// The last join failed.
+    Failed,
+}
+
+#[allow(clippy::too_many_lines)]
+fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
+    let b = B::of(ui.ctx());
+    let screen = ui.max_rect();
+    let f = ia_page::frame(ui, b, screen);
+    let painter = ui.painter().clone();
+    let id = ui.id().with("multiplayer");
+    let code = page
+        .asked_mech()
+        .map_or("", |m| &m.configuration)
+        .to_owned();
+    // A choice made in the selector, or a copy applied in the lab.
+    if let Some(choice) = design_bay::take(design_bay::NETWORK)
+        && let Some(i) = page
+            .mechs
+            .iter()
+            .position(|m| m.configuration.eq_ignore_ascii_case(&choice))
+    {
+        page.mech = i;
+        page.refusal = None;
     }
+    if design_bay::screen() == design_bay::Screen::Lab {
+        return false;
+    }
+    let picking = design_bay::screen() == design_bay::Screen::Selector;
+    let local_id = egui::Id::new(LOCAL_REFUSAL);
+    let mut local = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(local_id))
+        .unwrap_or(false)
+        || REVIEW_LOCAL.get();
+    if !design_bay::custom_seat() {
+        local = false;
+    }
+    let state = match &page.offer {
+        Some(offer) if offer.changed() => State::SeatOther,
+        Some(_) => State::SeatAsked,
+        None if local => State::LocalDesign,
+        None if page.refusal.is_some() => State::Failed,
+        None => State::Browse,
+    };
+    let joining = page.joining();
+
+    ia_page::chrome(
+        &painter,
+        b,
+        &f,
+        "MULTIPLAYER",
+        "VERSUS \u{00b7} CO-OP CAREERS KEEP THEIR OWN LOBBY, MECHS AND MONEY",
+    );
+    // The state, at the heading's right.
+    let (phase, kind) = match (state, &joining) {
+        (_, Some(_)) => ("CONNECTING", Tag::Amber),
+        (State::SeatOther | State::LocalDesign, _) => {
+            ("JOINING \u{00b7} WAITING FOR YOU", Tag::Amber)
+        }
+        (State::SeatAsked, _) => ("SEAT ACCEPTED", Tag::Green),
+        (State::Failed, _) => ("JOIN FAILED", Tag::Red),
+        (State::Browse, _) => ("NOT CONNECTED", Tag::Line),
+    };
+    let phase_w = lb::tag_width(&painter, b, phase, kind, 10.0, 8.0);
+    lb::tag(
+        &painter,
+        b,
+        egui::pos2(f.inner.right() - phase_w, f.inner.top() + b.pick(14.0, 2.0)),
+        phase,
+        kind,
+        10.0,
+        (4.0, 8.0),
+    );
+
+    let side_w = b.pick(380.0, 452.0);
+    let picker_w = b.pick(372.0, 452.0);
+    let left = egui::Rect::from_min_max(
+        f.main.min,
+        egui::pos2(f.main.right() - side_w - b.px(18.0), f.main.bottom()),
+    );
+    let side = egui::Rect::from_min_max(
+        egui::pos2(f.main.right() - side_w, f.main.top()),
+        f.main.max,
+    );
+    let btn_h = b.pick(32.0, 48.0);
+
+    // The right column first: its controls are made before the buttons under
+    // the preview, so the pad's first step and the keys' Tab start on the
+    // games and reach each one's star.
+    let mut join = false;
+    if !picking {
+        match state {
+            State::Browse => browse(ui, b, side, page, id),
+            State::Failed => failed(ui, b, side, page, id),
+            State::LocalDesign => {
+                let design = archive.map_or_else(
+                    || "This design".to_owned(),
+                    |a| design_bay::design(design_bay::NETWORK, &code).label(a),
+                );
+                let base = archive.map_or_else(
+                    || code.to_uppercase(),
+                    |a| design_bay::stock_label(&code, a),
+                );
+                let server = page.target().map_or_else(String::new, |t| t.said());
+                let panel = Seat {
+                    heading: format!(
+                        "SEAT \u{00b7} {} \u{00b7} STOCK DESIGNS ONLY",
+                        server.to_uppercase()
+                    ),
+                    edge: tone::red(0.6),
+                    asked: (
+                        design.clone(),
+                        "a custom design, kept on this computer".to_owned(),
+                    ),
+                    got: (
+                        "NOT ACCEPTED".to_owned(),
+                        "servers seat stock designs".to_owned(),
+                    ),
+                    got_ink: tone::RED_INK,
+                    got_edge: tone::red(0.6),
+                    message: format!(
+                        "{design} is a custom design, and a server seats only stock configurations today. Nothing was changed for you: choose what to fly."
+                    ),
+                    buttons: vec![
+                        (
+                            format!("FLY ITS BASE \u{00b7} {}", base.to_uppercase()),
+                            "FLY ITS BASE",
+                            true,
+                        ),
+                        ("CHOOSE ANOTHER MECH".to_owned(), "ANOTHER MECH", false),
+                        ("BACK TO THE GAMES".to_owned(), "BACK", false),
+                    ],
+                    foot: "A join names a stock configuration. Carrying a design in the join comes with the next protocol.",
+                };
+                match seat_panel(ui, b, side, id, &panel) {
+                    Some(0) => {
+                        design_bay::forget(design_bay::NETWORK);
+                        local = false;
+                        join = true;
+                    }
+                    Some(1) => {
+                        local = false;
+                        if let Some(source) = archive {
+                            design_bay::open(
+                                design_bay::NETWORK,
+                                &code,
+                                page.mechs.iter().map(|m| m.configuration.clone()),
+                                source,
+                            );
+                        }
+                    }
+                    Some(_) => local = false,
+                    None => {}
+                }
+            }
+            State::SeatOther | State::SeatAsked => {
+                let Some(offer) = &page.offer else {
+                    return false;
+                };
+                let name = |code: &str| {
+                    archive
+                        .map_or_else(|| code.to_uppercase(), |a| design_bay::stock_label(code, a))
+                };
+                let facts = |code: &str| {
+                    archive.map_or_else(String::new, |a| design_bay::stock_facts(code, a))
+                };
+                let (asked, offered) = (name(&offer.requested), name(&offer.offered));
+                let server = offer.server.to_uppercase();
+                let panel = if state == State::SeatOther {
+                    Seat {
+                        heading: format!(
+                            "SEAT \u{00b7} {server} \u{00b7} {}",
+                            offer.map().to_uppercase()
+                        ),
+                        edge: colour(palette::AMBER),
+                        asked: (
+                            if offer.requested.is_empty() {
+                                "The server's choice".to_owned()
+                            } else {
+                                asked.clone()
+                            },
+                            facts(&offer.requested),
+                        ),
+                        got: (
+                            offered.clone(),
+                            format!("{} \u{00b7} its free seat", facts(&offer.offered)),
+                        ),
+                        got_ink: colour(palette::AMBER_BRIGHT),
+                        got_edge: colour(palette::AMBER),
+                        message: if offer.requested.is_empty() {
+                            format!(
+                                "The server has seated you in its {offered}. Nothing launches until you accept it."
+                            )
+                        } else {
+                            format!(
+                                "The server has seated you in its {offered} instead of your {asked}. Nothing launches until you accept it."
+                            )
+                        },
+                        buttons: vec![
+                            (
+                                format!("ACCEPT THE {}", offered.to_uppercase()),
+                                "ACCEPT",
+                                true,
+                            ),
+                            ("CHOOSE ANOTHER MECH".to_owned(), "ANOTHER MECH", false),
+                            ("LEAVE THE SERVER".to_owned(), "LEAVE", false),
+                        ],
+                        foot: "The server assigns its seats before anyone joins; a seat's Mech is fixed.",
+                    }
+                } else {
+                    Seat {
+                        heading: format!(
+                            "SEAT \u{00b7} {server} \u{00b7} {}",
+                            offer.map().to_uppercase()
+                        ),
+                        edge: tone::GREEN,
+                        asked: (asked, facts(&offer.requested)),
+                        got: (
+                            offered.clone(),
+                            format!("{} \u{00b7} accepted", facts(&offer.offered)),
+                        ),
+                        got_ink: tone::GREEN_INK,
+                        got_edge: tone::GREEN,
+                        message: format!(
+                            "Your seat flies the {offered}, as you asked. READY takes you into the match."
+                        ),
+                        buttons: vec![
+                            ("READY".to_owned(), "READY", true),
+                            ("LEAVE THE SERVER".to_owned(), "LEAVE", false),
+                        ],
+                        foot: "The server holds this seat for you until you are ready or leave.",
+                    }
+                };
+                let other = state == State::SeatOther;
+                match seat_panel(ui, b, side, id, &panel) {
+                    Some(0) => page.accept_seat(),
+                    Some(1) if other => {
+                        page.decline_seat();
+                        if let Some(source) = archive {
+                            design_bay::open(
+                                design_bay::NETWORK,
+                                &code,
+                                page.mechs.iter().map(|m| m.configuration.clone()),
+                                source,
+                            );
+                        }
+                    }
+                    Some(_) => {
+                        page.decline_seat();
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    // The left: the Mech preferred, or the seat the server gave.
+    let seat_code = page.offer.as_ref().map(|o| o.offered.clone());
+    let note_h = if b.touch { 0.0 } else { b.px(16.0) };
+    let block = egui::Rect::from_min_max(
+        left.min,
+        egui::pos2(left.right(), left.bottom() - btn_h - b.px(6.0) - note_h),
+    );
+    match archive {
+        Some(archive) => {
+            let (shown, chips): (design_bay::Shown, Vec<(&str, Tag)>) = match (&seat_code, state) {
+                (Some(seat), State::SeatAsked) => (
+                    design_bay::stock_shown(seat),
+                    vec![
+                        ("YOUR SEAT", Tag::Solid),
+                        ("ACCEPTED BY THE SERVER", Tag::Green),
+                    ],
+                ),
+                _ => {
+                    let shown = design_bay::shown(design_bay::NETWORK, &code, archive);
+                    let second = if shown.previewing {
+                        ("PREVIEWING \u{00b7} NOT CHOSEN YET", Tag::Dashed)
+                    } else {
+                        ("LOCAL \u{00b7} NOT YET SENT", Tag::Dashed)
+                    };
+                    (shown, vec![("YOUR PREFERENCE", Tag::Solid), second])
+                }
+            };
+            let clear = f.panel.right() - picker_w - b.pick(22.0, 14.0) - b.px(12.0) - left.left();
+            design_bay::mech_block(
+                ui,
+                b,
+                block,
+                archive,
+                &shown,
+                &chips,
+                false,
+                clear.max(b.px(120.0)),
+                btn_h + b.px(6.0),
+            );
+        }
+        // No archive (a test's page): the name alone.
+        None => {
+            lb::tag(
+                &painter,
+                b,
+                block.min,
+                "YOUR PREFERENCE",
+                Tag::Solid,
+                10.0,
+                (3.0, 7.0),
+            );
+            let name = page
+                .asked_mech()
+                .map_or("THE SERVER'S CHOICE".to_owned(), |m| m.label.to_uppercase());
+            lb::left(
+                &painter,
+                block.left(),
+                block.top() + b.px(22.0 + 15.0),
+                lb::text(
+                    &painter,
+                    b,
+                    &name,
+                    Face::C7,
+                    if b.touch { 24.0 } else { 30.0 },
+                    0.03,
+                    Some(block.width()),
+                ),
+                colour(palette::TEXT_TITLE),
+            );
+        }
+    }
+    // Under the preview: previous, CHANGE MECH, next, EDIT A COPY IN MECHLAB.
+    let by = left.bottom() - btn_h - note_h;
+    let arrow_w = b.pick(28.0, 48.0);
+    let mut x = left.left();
+    let mut place = |w: f32| {
+        let r = egui::Rect::from_min_size(egui::pos2(x, by), egui::vec2(w, btn_h));
+        x += w + b.px(8.0);
+        r
+    };
+    let prev = place(arrow_w);
+    let change = place(lb::button_width(
+        &painter,
+        b,
+        "CHANGE MECH",
+        Look::Amber,
+        if b.touch { 18.0 } else { 14.0 },
+    ));
+    let next = place(arrow_w);
+    let edit = place(lb::button_width(
+        &painter,
+        b,
+        "EDIT A COPY IN MECHLAB",
+        Look::Outline,
+        if b.touch { 16.0 } else { 14.0 },
+    ));
+    // The Mech stands partly behind this row: a dark glass under each
+    // button keeps its words readable over it.
+    for under in [prev, change, next, edit] {
+        painter.rect_filled(under, 0.0, tone::black(0.6));
+    }
+    let free = page.offer.is_none() && joining.is_none();
+    let mut by_step = 0;
+    if ia_page::arrow(ui, b, prev, id.with("previous"), false).clicked() {
+        by_step = -1;
+    }
+    if lb::button(
+        ui,
+        b,
+        change,
+        id.with("change"),
+        "CHANGE MECH",
+        Look::Amber,
+        archive.is_some() && free,
+    )
+    .clicked()
+        && !picking
+        && let Some(source) = archive
+    {
+        design_bay::open(
+            design_bay::NETWORK,
+            &code,
+            page.mechs.iter().map(|m| m.configuration.clone()),
+            source,
+        );
+    }
+    if ia_page::arrow(ui, b, next, id.with("next"), true).clicked() {
+        by_step = 1;
+    }
+    if by_step != 0 && free {
+        if picking {
+            design_bay::step_highlight(by_step);
+        } else if !page.mechs.is_empty() {
+            let count = page.mechs.len() as isize;
+            page.mech = (page.mech as isize + by_step).rem_euclid(count) as usize;
+            design_bay::forget(design_bay::NETWORK);
+        }
+    }
+    if lb::button(
+        ui,
+        b,
+        edit,
+        id.with("edit"),
+        "EDIT A COPY IN MECHLAB",
+        Look::Outline,
+        archive.is_some() && free && !picking && !code.is_empty(),
+    )
+    .clicked()
+        && let Some(source) = archive
+    {
+        design_bay::edit(design_bay::NETWORK, &code, source);
+    }
+    if !b.touch {
+        lb::left(
+            &painter,
+            left.left(),
+            left.bottom() - b.px(6.0),
+            lb::text(
+                &painter,
+                b,
+                if state == State::SeatAsked {
+                    "Changing Mech leaves your seat and asks again."
+                } else {
+                    "The same selector as Instant Action, saved designs included."
+                },
+                Face::M4,
+                10.0,
+                0.0,
+                Some(left.width()),
+            ),
+            colour(palette::TEXT_MUTED),
+        );
+    }
+
+    // The footer: BACK, what is selected and what JOIN will do, JOIN.
+    let cy = f.foot.center().y;
+    let back_w = lb::button_width(&painter, b, "BACK", Look::Outline, 16.0);
+    let back_at = egui::Rect::from_min_size(
+        egui::pos2(f.foot.left(), cy - btn_h * 0.5),
+        egui::vec2(back_w, btn_h),
+    );
+    let mut back = false;
+    if lb::button(ui, b, back_at, id.with("back"), "BACK", Look::Outline, true).clicked() {
+        if local {
+            local = false;
+        } else if !design_bay::back() {
+            back = true;
+        }
+    }
+    let lobby = page.picked_coop();
+    let asks_password = lobby.as_ref().is_some_and(|l| l.locked) && page.password.is_empty();
+    let ready = joining.is_none() && page.target().is_some();
+    let failure = state == State::Failed;
+    let custom = design_bay::custom_seat();
+    let (line, ink) = match (&joining, &lobby, state) {
+        _ if design_bay::status().is_some() => {
+            (design_bay::status().unwrap_or_default(), tone::RED_INK)
+        }
+        (Some(said), _, _) => (
+            format!("Joining {said}\u{2026}"),
+            colour(palette::AMBER_BRIGHT),
+        ),
+        (_, _, State::SeatOther | State::SeatAsked | State::LocalDesign) => (
+            "Nothing launches until you choose.".to_owned(),
+            colour(palette::TEXT_MUTED),
+        ),
+        (_, _, State::Failed) => (
+            page.refusal.as_ref().map_or_else(String::new, |notice| {
+                format!("{} \u{00b7} see the panel above", notice.title)
+            }),
+            tone::RED_INK,
+        ),
+        (None, Some(row), _) if asks_password => (
+            format!("{} is locked. Enter its password to join.", row.name),
+            colour(palette::AMBER_BRIGHT),
+        ),
+        (None, Some(row), _) => (
+            format!("{}, a co-op lobby, as {}", row.name, page.callsign()),
+            colour(palette::TEXT_MUTED),
+        ),
+        (None, None, _) => match page.target() {
+            Some(target) => {
+                let at = target.said();
+                let mech = if custom {
+                    let design = archive.map_or_else(
+                        || "a custom design".to_owned(),
+                        |a| design_bay::design(design_bay::NETWORK, &code).label(a),
+                    );
+                    format!("prefers {design} (a custom design; servers fly stock only)")
+                } else {
+                    page.asked_mech()
+                        .map_or_else(|| "the server's Mech".to_owned(), short_mech)
+                };
+                (
+                    format!("Selected {at} \u{00b7} {} \u{00b7} {mech}", page.callsign()),
+                    colour(palette::TEXT_MUTED),
+                )
+            }
+            None => (
+                "Choose a game or enter a server address.".to_owned(),
+                colour(palette::TEXT_MUTED),
+            ),
+        },
+    };
+    let mut right = f.foot.right();
+    let browsing = matches!(state, State::Browse | State::Failed) && !picking;
+    if browsing {
+        let primary_pad = if b.touch { 34.0 } else { 18.0 };
+        let (label, enabled) = match &lobby {
+            Some(_) => ("JOIN CO-OP", ready && !asks_password),
+            None if failure => ("RECONNECT", ready),
+            None => ("JOIN", ready),
+        };
+        let w = lb::button_width(&painter, b, label, Look::Go, primary_pad);
+        let at = egui::Rect::from_min_max(egui::pos2(right - w, f.foot.top()), f.foot.max);
+        if lb::button(ui, b, at, id.with("join"), label, Look::Go, enabled).clicked() {
+            match &lobby {
+                Some(row) => page.join_coop(row),
+                None if custom => local = true,
+                None => join = true,
+            }
+        }
+        right = at.left() - b.px(10.0);
+        // ADR 0222 §11: a co-op lobby by the address typed.
+        if !page.address.trim().is_empty() && lobby.is_none() {
+            let w = lb::button_width(&painter, b, "JOIN CO-OP", Look::Outline, 14.0);
+            let at = egui::Rect::from_min_size(
+                egui::pos2(right - w, cy - btn_h * 0.5),
+                egui::vec2(w, btn_h),
+            );
+            if lb::button(
+                ui,
+                b,
+                at,
+                id.with("join-coop"),
+                "JOIN CO-OP",
+                Look::Outline,
+                joining.is_none(),
+            )
+            .clicked()
+            {
+                let name = page.callsign().to_owned();
+                let hash = page.prj_hash.unwrap_or_default();
+                let password = page.password.clone();
+                crate::coop_remote::with(|l| l.join(&page.address, &name, hash, &password));
+            }
+            right = at.left() - b.px(10.0);
+        }
+    }
+    if picking {
+        right = f.panel.right() - picker_w - b.px(8.0);
+    }
+    let line_left = back_at.right() + b.px(10.0);
+    if right > line_left {
+        lb::left(
+            &painter,
+            line_left,
+            cy,
+            lb::text(
+                &painter,
+                b,
+                &line,
+                Face::M4,
+                10.0,
+                0.0,
+                Some(right - line_left),
+            ),
+            ink,
+        );
+    }
+    if join {
+        page.review_seat = true;
+        page.join();
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(local_id, local));
+
+    // The selector, over the right of the panel.
+    if picking {
+        let at = egui::Rect::from_min_max(
+            egui::pos2(f.panel.right() - picker_w, f.panel.top()),
+            f.panel.max,
+        )
+        .shrink(1.0);
+        design_bay::selector(ui, b, at, &code);
+    }
+    back
+}
+
+/// What a seat panel says.
+struct Seat {
+    heading: String,
+    edge: egui::Color32,
+    /// YOU ASKED FOR: the name, and the line under it.
+    asked: (String, String),
+    /// THE SERVER OFFERS.
+    got: (String, String),
+    got_ink: egui::Color32,
+    got_edge: egui::Color32,
+    message: String,
+    /// The buttons down the panel, each with its short word for the touch
+    /// frame (where they stand side by side), and whether it is the solid
+    /// one.
+    buttons: Vec<(String, &'static str, bool)>,
+    foot: &'static str,
+}
+
+/// **A seat panel** (the board's states 2 to 4): its heading, the two cards
+/// (what you asked for, what the server offers), a sentence, and full-width
+/// buttons, the first one solid. Answers the button pressed.
+fn seat_panel(ui: &mut Ui, b: B, rect: egui::Rect, id: egui::Id, seat: &Seat) -> Option<usize> {
+    let painter = ui.painter().clone();
+    lb::boxed(&painter, rect, tone::black(0.5), seat.edge);
+    let inner = rect.shrink(b.px(12.0));
+    lb::left(
+        &painter,
+        inner.left(),
+        inner.top() + b.px(5.0),
+        lb::text(
+            &painter,
+            b,
+            &seat.heading,
+            Face::C6,
+            10.0,
+            0.14,
+            Some(inner.width()),
+        ),
+        colour(palette::AMBER_DIM),
+    );
+    let mut y = inner.top() + b.px(10.0 + 8.0);
+    let card_w = (inner.width() - b.px(6.0)) * 0.5;
+    let card_h = b.px(60.0);
+    for (i, (label, (name, sub), edge, ink)) in [
+        (
+            "YOU ASKED FOR",
+            &seat.asked,
+            tone::white(0.14),
+            colour(palette::TEXT_TITLE),
+        ),
+        ("THE SERVER OFFERS", &seat.got, seat.got_edge, seat.got_ink),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let card = egui::Rect::from_min_size(
+            egui::pos2(inner.left() + i as f32 * (card_w + b.px(6.0)), y),
+            egui::vec2(card_w, card_h),
+        );
+        lb::outline(&painter, card, 1.0, edge);
+        let x = card.left() + b.px(8.0);
+        let w = card.width() - b.px(16.0);
+        lb::left(
+            &painter,
+            x,
+            card.top() + b.px(13.0),
+            lb::text(&painter, b, label, Face::C6, 9.5, 0.14, Some(w)),
+            colour(palette::TEXT_MUTED),
+        );
+        lb::left(
+            &painter,
+            x,
+            card.top() + b.px(28.0),
+            lb::text(&painter, b, name, Face::C7, 13.0, 0.0, Some(w)),
+            ink,
+        );
+        painter.galley(
+            egui::pos2(x, card.top() + b.px(36.0)),
+            lb::paragraph(&painter, b, sub, Face::M4, 9.5, 1.2, w, 2),
+            colour(palette::TEXT_MUTED),
+        );
+    }
+    y += card_h + b.px(8.0);
+    let btn_h = b.pick(34.0, 48.0);
+    let mut pressed = None;
+    let mut button = |ui: &mut Ui, i: usize, at: egui::Rect, label: &str, primary: bool| {
+        let look = if primary {
+            Look::Primary
+        } else {
+            Look::Outline
+        };
+        let response = lb::button(ui, b, at, id.with(("seat", i)), label, look, true);
+        super::menu_pages::claim_focus(ui, &response);
+        if response.clicked() {
+            pressed = Some(i);
+        }
+    };
+    if b.touch {
+        // The touch frame is short: the buttons stand side by side at the
+        // panel's foot under their short words, and the note is left out.
+        let gap = b.px(6.0);
+        let count = seat.buttons.len() as f32;
+        let w = (inner.width() - (count - 1.0) * gap) / count;
+        let top = inner.bottom() - btn_h;
+        painter.galley(
+            egui::pos2(inner.left(), y),
+            lb::paragraph(
+                &painter,
+                b,
+                &seat.message,
+                Face::B4,
+                12.5,
+                1.4,
+                inner.width(),
+                3,
+            ),
+            colour(palette::TEXT),
+        );
+        for (i, (_, short, primary)) in seat.buttons.iter().enumerate() {
+            let at = egui::Rect::from_min_size(
+                egui::pos2(inner.left() + i as f32 * (w + gap), top),
+                egui::vec2(w, btn_h),
+            );
+            button(ui, i, at, short, *primary);
+        }
+        return pressed;
+    }
+    painter.galley(
+        egui::pos2(inner.left(), y),
+        lb::paragraph(
+            &painter,
+            b,
+            &seat.message,
+            Face::B4,
+            12.5,
+            1.45,
+            inner.width(),
+            5,
+        ),
+        colour(palette::TEXT),
+    );
+    // The foot's note, then the buttons above it, from the bottom.
+    let foot = lb::paragraph(
+        &painter,
+        b,
+        seat.foot,
+        Face::M4,
+        9.5,
+        1.35,
+        inner.width(),
+        3,
+    );
+    let foot_top = inner.bottom() - foot.size().y;
+    painter.galley(
+        egui::pos2(inner.left(), foot_top),
+        foot,
+        colour(palette::TEXT_DISABLED),
+    );
+    let count = seat.buttons.len() as f32;
+    let mut top = foot_top - b.px(8.0) - count * btn_h - (count - 1.0) * b.px(6.0);
+    for (i, (label, _, primary)) in seat.buttons.iter().enumerate() {
+        let at = egui::Rect::from_min_size(
+            egui::pos2(inner.left(), top),
+            egui::vec2(inner.width(), btn_h),
+        );
+        button(ui, i, at, label, *primary);
+        top += btn_h + b.px(6.0);
+    }
+    pressed
+}
+
+/// **The games and the fields** (the board's first state): the callsign,
+/// the four lists as one tab bar, the list, and DIRECT CONNECT beside
+/// PASSWORD at the foot. On touch, where the height holds less, the callsign
+/// and the two fields are the bar's fifth tab, CONNECT.
+fn browse(ui: &mut Ui, b: B, rect: egui::Rect, page: &mut Page, id: egui::Id) {
+    let painter = ui.painter().clone();
+    let gap = b.px(8.0);
+    let field_h = b.pick(32.0, 48.0);
+    let connect_id = egui::Id::new("net-touch-connect");
+    let mut connect = b.touch
+        && ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(connect_id))
+            .unwrap_or(false);
+    let mut y = rect.top();
     // Why the last co-op lobby was left or would not have this player.
     if let Some(why) = crate::coop_remote::with(|l| l.error.clone()) {
-        ui.add_space(16.0);
+        let galley = lb::paragraph(&painter, b, &why, Face::B4, 11.0, 1.35, rect.width(), 3);
+        let h = galley.size().y;
+        painter.galley(egui::pos2(rect.left(), y), galley, tone::RED_INK);
+        y += h + gap;
         if why.contains("ADDONS") {
-            return_to_addons(ui);
+            let at = egui::Rect::from_min_size(
+                egui::pos2(rect.left(), y),
+                egui::vec2(rect.width(), field_h),
+            );
+            return_to_addons(ui, b, at, id.with("addons"));
+            y += field_h + gap;
         }
-        ui.label(
-            RichText::new(why)
-                .font(ui::font_id(&type_ramp::BODY))
-                .color(colour(palette::DANGER)),
+    }
+    let callsign = |ui: &mut Ui, page: &mut Page, y: f32, width: f32| -> f32 {
+        lb::heading(ui.painter(), b, egui::pos2(rect.left(), y), "CALLSIGN");
+        let at = egui::Rect::from_min_size(
+            egui::pos2(rect.left(), y + b.px(15.0)),
+            egui::vec2(width, field_h),
         );
-    }
-    ui.add_space(22.0);
-    let hint = page.default_name.clone();
-    field(ui, "Callsign", &mut page.name, &hint);
-    ui.add_space(16.0);
-    section(ui, "Mech");
-    if let Some(next) = mech_row(ui, &page.mechs, page.mech) {
-        page.mech = next;
-
-        design_bay::forget(design_bay::NETWORK);
-    }
-    ui.add_space(4.0);
-    note(
-        ui,
-        "Stock or host-provided variants only. Review your actual seat before Ready.",
-    );
-    ui.add_space(24.0);
-    let heading = ui.cursor();
-    if page.scroll_to_list {
-        // At once: a still's frames do not advance an animation.
-        ui.scroll_to_rect_animation(
-            egui::Rect::from_min_size(heading.min, egui::vec2(10.0, 10.0)),
-            Some(Align::TOP),
-            egui::style::ScrollAnimation::none(),
+        let hint = page.default_name.clone();
+        let response = lb::field(
+            ui,
+            b,
+            at,
+            id.with("callsign"),
+            &mut page.name,
+            &hint,
+            14.0,
+            10.0,
+            0.0,
+            false,
+            false,
         );
+        crate::osk::offer(ui.ctx(), &response, "Callsign", &page.name, false);
+        at.bottom()
+    };
+    let fields = |ui: &mut Ui, page: &mut Page, y: f32| -> f32 {
+        let password_w = b.px(130.0);
+        let address_w = rect.width() - password_w - b.px(6.0);
+        lb::heading(
+            ui.painter(),
+            b,
+            egui::pos2(rect.left(), y),
+            "DIRECT CONNECT",
+        );
+        lb::heading(
+            ui.painter(),
+            b,
+            egui::pos2(rect.left() + address_w + b.px(6.0), y),
+            "PASSWORD",
+        );
+        let top = y + b.px(15.0);
+        let address =
+            egui::Rect::from_min_size(egui::pos2(rect.left(), top), egui::vec2(address_w, field_h));
+        let response = lb::field(
+            ui,
+            b,
+            address,
+            id.with("address"),
+            &mut page.address,
+            "Host or host:port (default 47100)",
+            12.0,
+            10.0,
+            0.0,
+            false,
+            false,
+        )
+        .on_hover_text("The first join pins the server's certificate. Later joins must match it.");
+        crate::osk::offer(ui.ctx(), &response, "Direct connect", &page.address, false);
+        if response.changed() {
+            page.typed_address();
+        }
+        let password = egui::Rect::from_min_size(
+            egui::pos2(address.right() + b.px(6.0), top),
+            egui::vec2(password_w, field_h),
+        );
+        let response = lb::field(
+            ui,
+            b,
+            password,
+            id.with("password"),
+            &mut page.password,
+            "not saved",
+            12.0,
+            10.0,
+            0.0,
+            false,
+            true,
+        )
+        .on_hover_text("Needed for a locked game. Cleared when you quit.");
+        crate::osk::offer(ui.ctx(), &response, "Password", &page.password, true);
+        address.bottom()
+    };
+    if !b.touch {
+        y = callsign(ui, page, y, rect.width()) + gap;
     }
-    section(ui, "Games");
+    // The four lists, one joined bar (and CONNECT on touch).
     let lists = [
         (List::Lan, "THIS NETWORK"),
         (List::Internet, "INTERNET"),
         (List::Favourites, "FAVOURITES"),
         (List::Recent, "RECENT"),
     ];
-    if let Some(list) = segments(ui, &lists, page.list) {
-        page.show(list);
+    let tab_h = b.pick(28.0, 48.0);
+    let tabs = lists.len() + usize::from(b.touch);
+    let tab_w = (rect.width() + (tabs as f32 - 1.0)) / tabs as f32;
+    for (i, (list, label)) in lists.iter().enumerate() {
+        let at = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + i as f32 * (tab_w - 1.0), y),
+            egui::vec2(tab_w, tab_h),
+        );
+        let response = lb::tab(
+            ui,
+            b,
+            at,
+            id.with(("list", i)),
+            label,
+            page.list == *list && !connect,
+            false,
+            if b.touch { 11.0 } else { 10.5 },
+        );
+        // The open list's tab takes the page's first focus.
+        if page.list == *list {
+            super::menu_pages::claim_focus(ui, &response);
+        }
+        if response.clicked() {
+            page.show(*list);
+            connect = false;
+        }
     }
-    ui.add_space(12.0);
-    match page.list {
-        List::Lan => lan_list(ui, page),
-        List::Internet => internet_list(ui, page),
-        List::Favourites | List::Recent => kept_list(ui, page),
+    if b.touch {
+        let at = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + lists.len() as f32 * (tab_w - 1.0), y),
+            egui::vec2(tab_w, tab_h),
+        );
+        if lb::tab(
+            ui,
+            b,
+            at,
+            id.with("connect"),
+            "CONNECT",
+            connect,
+            false,
+            11.0,
+        )
+        .clicked()
+        {
+            connect = true;
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(connect_id, connect));
     }
-    ui.add_space(18.0);
-    if field(
-        ui,
-        "Direct connect",
-        &mut page.address,
-        "Host or host:port (default 47100)",
-    )
-    .changed()
-    {
-        page.typed_address();
+    y += tab_h + gap;
+    if connect {
+        let bottom = callsign(ui, page, y, rect.width());
+        fields(ui, page, bottom + gap);
+        return;
     }
-    ui.add_space(4.0);
-    note(
-        ui,
-        "The first join pins the server certificate. Future joins must match.",
+    let list_bottom = if b.touch {
+        rect.bottom()
+    } else {
+        let top = rect.bottom() - b.px(15.0) - field_h;
+        fields(ui, page, top);
+        top - gap
+    };
+    let area = egui::Rect::from_min_max(
+        egui::pos2(rect.left(), y),
+        egui::pos2(rect.right(), list_bottom),
     );
-    ui.add_space(18.0);
-    secret_field(ui, "Password", &mut page.password, "none");
-    ui.add_space(4.0);
-    note(ui, "Required for locked games. Cleared when you quit.");
+    let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(area).id_salt("games"));
+    list_ui.set_clip_rect(area.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical()
+        .id_salt(("net-games", page.list as u8))
+        .auto_shrink([false, false])
+        .max_height(area.height())
+        .show(&mut list_ui, |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(0.0, b.px(4.0));
+            match page.list {
+                List::Lan => lan_list(ui, b, page),
+                List::Internet => internet_list(ui, b, page),
+                List::Favourites | List::Recent => kept_list(ui, b, page),
+            }
+        });
 }
 
-fn footer(ui: &mut Ui, page: &mut Page) {
-    // A co-op lobby of the master's list is joined through the lobby's
-    // page, and its lock asks for the password first.
-    let lobby = page.picked_coop();
-    let asks_password = lobby.as_ref().is_some_and(|l| l.locked) && page.password.is_empty();
-    let joining = page.joining();
-    let ready = joining.is_none() && page.target().is_some();
-    let failure = joining.is_none() && page.refusal.is_some();
-    let line = match (joining, &lobby) {
-        (None, _) if failure => page
-            .refusal
-            .as_ref()
-            .map(|notice| format!("{} · See details above", notice.title)),
-        (Some(said), _) => Some(format!("Joining {said}\u{2026}")),
-        (None, Some(row)) if asks_password => Some(format!(
-            "{} is locked. Enter its password to join.",
-            row.name
-        )),
-        (None, Some(row)) => Some(format!(
-            "{}, a co-op lobby, as {}",
-            row.name,
-            page.callsign()
-        )),
-        (None, None) => page.target().map(|target: Target| {
-            let at = target.said();
-            let mech = page
-                .asked_mech()
-                .map_or_else(|| "the server's Mech".to_owned(), short_mech);
-            format!("Selected {at} · {} · {mech}", page.callsign())
-        }),
-    };
-    if let Some(line) = &line {
-        ui.add_space(16.0);
-        let status = RichText::new(line)
-            .font(ui::font_id(&type_ramp::LIST_SUB))
-            .color(colour(if failure {
-                palette::DANGER
-            } else {
-                palette::AMBER_BRIGHT
-            }));
-        if ui::touch::kit::fitted(ui.ctx()) {
-            ui.add_sized(
-                [ui.available_width() - 360., 48.],
-                egui::Label::new(status).truncate(),
-            );
-        } else {
-            ui.label(status);
-        }
-    }
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        match &lobby {
-            Some(row) => {
-                if ready && !asks_password && action(ui, "JOIN CO-OP", Kind::Primary) {
-                    page.join_coop(row);
-                }
-            }
-            None => {
-                if ready
-                    && !design_bay::custom_seat()
-                    && action(
-                        ui,
-                        if failure { "RECONNECT" } else { "JOIN" },
-                        Kind::Primary,
-                    )
-                {
-                    page.review_seat = true;
-                    page.join();
-                }
-            }
-        }
-        // ADR 0222 §11: a co-op lobby by the address typed.
-        if !page.address.trim().is_empty() && action(ui, "JOIN CO-OP", Kind::Secondary) {
-            let name = page.callsign().to_owned();
-            let hash = page.prj_hash.unwrap_or_default();
-            let password = page.password.clone();
-            crate::coop_remote::with(|l| l.join(&page.address, &name, hash, &password));
-        }
-    });
+/// A line in a list that is no game: what the list is doing, or why it is
+/// empty.
+fn list_note(ui: &mut Ui, b: B, words: &str) {
+    let width = ui.available_width();
+    let galley = lb::paragraph(ui.painter(), b, words, Face::M4, 10.0, 1.4, width, 3);
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(width, galley.size().y + b.px(4.0)),
+        egui::Sense::hover(),
+    );
+    ui.painter()
+        .galley(rect.min, galley, colour(palette::TEXT_MUTED));
 }
 
 /// What a row's press did.
@@ -329,26 +1064,29 @@ enum Press {
     Star,
 }
 
-/// **The LAN's games** (ADR 0141): name, map, pilots of slots, rules, the
-/// address it is joined at and the ping; a game on another protocol or
+/// **The LAN's games** (ADR 0141): name, pilots of slots and ping; map,
+/// rules and the address it is joined at; a game on another protocol or
 /// build says it will refuse this one.
-fn lan_list(ui: &mut Ui, page: &mut Page) {
+fn lan_list(ui: &mut Ui, b: B, page: &mut Page) {
     if let Some(error) = &page.browser_error {
-        note(ui, error);
+        list_note(ui, b, error);
     } else if page.servers.is_empty() {
-        note(ui, "Looking for LAN games…");
+        list_note(ui, b, "Looking for LAN games\u{2026}");
     }
     let servers = page.servers.clone();
     for server in &servers {
         let info = &server.info;
-        let title = format!("{} \u{00b7} {}", info.name, info.map);
-        let detail = format!(
-            "{} of {} pilots \u{00b7} {} \u{00b7} {} \u{00b7} {} ms",
+        let figures = format!(
+            "{} of {} \u{00b7} {} ms",
             info.players,
             info.slots,
-            info.rules,
-            server.join_addresses()[0],
             server.ping.as_millis()
+        );
+        let detail = format!(
+            "{} \u{00b7} {} \u{00b7} {}",
+            info.map,
+            info.rules,
+            server.join_addresses()[0]
         );
         let warning = if info.protocol != mercs_net::msg::PROTOCOL_VERSION {
             Some("Another protocol: it refuses this build")
@@ -365,9 +1103,11 @@ fn lan_list(ui: &mut Ui, page: &mut Page) {
         let pick = Pick::Lan(server.game_addr);
         match server_row(
             ui,
+            b,
             page.selected.as_ref() == Some(&pick),
             page.is_favourite(&saved),
-            &title,
+            &info.name,
+            &figures,
             &detail,
             warning,
             false,
@@ -376,14 +1116,13 @@ fn lan_list(ui: &mut Ui, page: &mut Page) {
             Press::Star => page.star(saved),
             Press::None => {}
         }
-        ui.add_space(6.0);
     }
 }
 
 /// **The internet's games** (ADR 0158): the master server's list, what it
 /// is doing (asking, answered, unreachable and why), its filters and
 /// order, and the rows.
-fn internet_list(ui: &mut Ui, page: &mut Page) {
+fn internet_list(ui: &mut Ui, b: B, page: &mut Page) {
     let master = page.internet.master.clone();
     let master = if master.is_empty() {
         crate::net_browser::master_url()
@@ -394,32 +1133,46 @@ fn internet_list(ui: &mut Ui, page: &mut Page) {
     let now = std::time::Instant::now();
     // What the list is doing, beside its REFRESH.
     let status = master_status(page, &host, now);
-    ui.horizontal(|ui| {
-        if action(ui, "REFRESH", Kind::Secondary) {
-            page.internet.refresh();
-        }
-        ui.add_space(12.0);
-        ui.label(
-            RichText::new(status)
-                .font(ui::font_id(&type_ramp::LIST_SUB))
-                .color(colour(palette::TEXT_MUTED)),
-        );
-    });
-    ui.add_space(10.0);
+    let width = ui.available_width();
+    let btn_h = b.pick(24.0, 48.0);
+    let (row, _) = ui.allocate_exact_size(egui::vec2(width, btn_h), egui::Sense::hover());
+    let refresh_w = lb::button_width(ui.painter(), b, "REFRESH", Look::Small, 8.0);
+    let at = egui::Rect::from_min_size(row.min, egui::vec2(refresh_w, btn_h));
+    let id = ui.id().with("refresh");
+    if lb::button(ui, b, at, id, "REFRESH", Look::Small, true).clicked() {
+        page.internet.refresh();
+    }
+    let galley = lb::paragraph(
+        ui.painter(),
+        b,
+        &status,
+        Face::M4,
+        9.5,
+        1.25,
+        width - refresh_w - b.px(8.0),
+        2,
+    );
+    ui.painter().galley(
+        egui::pos2(
+            at.right() + b.px(8.0),
+            row.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        colour(palette::TEXT_MUTED),
+    );
     if let Some(error) = page.internet.error() {
         let error = error.to_owned();
-        master_box(ui, &host, &error, !page.internet.rows.is_empty());
-        ui.add_space(10.0);
+        master_box(ui, b, &host, &error, !page.internet.rows.is_empty());
     }
     // Filters over no list at all would only say nothing twice.
     if page.internet.rows_at.is_some() {
-        filters_row(ui, page);
-        ui.add_space(10.0);
+        filters_row(ui, b, page);
     }
     let rows = page.listed();
     if rows.is_empty() && page.internet.rows_at.is_some() {
-        note(
+        list_note(
             ui,
+            b,
             if page.internet.rows.is_empty() {
                 "The master lists no games now."
             } else {
@@ -428,14 +1181,17 @@ fn internet_list(ui: &mut Ui, page: &mut Page) {
         );
     }
     for row in &rows {
-        listed_row(ui, page, row, Pick::Listed(row.id.clone()), None);
+        listed_row(ui, b, page, row, Pick::Listed(row.id.clone()), None);
     }
 }
 
 /// One of the master's games as a row, starred by its certificate.
-fn listed_row(ui: &mut Ui, page: &mut Page, row: &Listed, pick: Pick, kept: Option<&Saved>) {
-    let title = format!("{} \u{00b7} {}", row.name, row.map);
-    let mut detail = row.figures(page.lan_ping(&row.fingerprint));
+fn listed_row(ui: &mut Ui, b: B, page: &mut Page, row: &Listed, pick: Pick, kept: Option<&Saved>) {
+    let mut detail = format!(
+        "{} \u{00b7} {}",
+        row.map,
+        row.figures(page.lan_ping(&row.fingerprint))
+    );
     detail.push_str(&format!(" \u{00b7} {}", row.endpoint));
     if kept.is_some() {
         detail.push_str(" \u{00b7} listed now");
@@ -448,9 +1204,11 @@ fn listed_row(ui: &mut Ui, page: &mut Page, row: &Listed, pick: Pick, kept: Opti
     let warning = row.warning();
     match server_row(
         ui,
+        b,
         page.selected.as_ref() == Some(&pick),
         page.is_favourite(&saved),
-        &title,
+        &row.name,
+        "",
         &detail,
         warning.as_deref(),
         row.locked,
@@ -459,7 +1217,6 @@ fn listed_row(ui: &mut Ui, page: &mut Page, row: &Listed, pick: Pick, kept: Opti
         Press::Star => page.star(saved),
         Press::None => {}
     }
-    ui.add_space(6.0);
 }
 
 /// The internet list's line beside REFRESH.
@@ -497,53 +1254,66 @@ fn games(n: usize) -> String {
 
 /// **The master unreachable** (today's normal: it is not live yet): said
 /// plainly, with the reason, and what works without it.
-fn master_box(ui: &mut Ui, host: &str, error: &str, has_rows: bool) {
-    egui::Frame::new()
-        .fill(ink(palette::AMBER_DIM, 0.10))
-        .stroke(egui::Stroke::new(1.0, ink(palette::AMBER_DIM, 0.55)))
-        .inner_margin(egui::Margin::symmetric(20, 14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let title = tracked(
-                ui.painter(),
-                "THE MASTER SERVER CANNOT BE REACHED",
-                16.0,
-                0.10,
-                true,
-            );
-            let (rect, _) = ui.allocate_exact_size(title.size(), egui::Sense::hover());
-            ui.painter()
-                .galley(rect.min, title, colour(palette::AMBER_BRIGHT));
-            ui.add_space(6.0);
-            // The reason as the client met it, named by the host once.
-            let mut reason = if error.contains(host) {
-                error.to_owned()
-            } else {
-                format!("{host}: {error}")
-            };
-            if !reason.ends_with('.') {
-                reason.push('.');
-            }
-            let mut lines = vec![
-                reason,
-                "Checking for internet games every 15 seconds.".to_owned(),
-                "LAN, direct join and saved servers still work.".to_owned(),
-            ];
-            if has_rows {
-                lines.insert(1, "The games below are from its last answer.".to_owned());
-            }
-            for line in &lines {
-                ui.label(
-                    RichText::new(line)
-                        .font(ui::font_id(&type_ramp::BODY))
-                        .color(colour(palette::TEXT)),
-                );
-            }
-        });
+fn master_box(ui: &mut Ui, b: B, host: &str, error: &str, has_rows: bool) {
+    // The reason as the client met it, named by the host once.
+    let mut reason = if error.contains(host) {
+        error.to_owned()
+    } else {
+        format!("{host}: {error}")
+    };
+    if !reason.ends_with('.') {
+        reason.push('.');
+    }
+    let mut lines = vec![
+        reason,
+        "Checking for internet games every 15 seconds.".to_owned(),
+        "LAN, direct join and saved servers still work.".to_owned(),
+    ];
+    if has_rows {
+        lines.insert(1, "The games below are from its last answer.".to_owned());
+    }
+    let width = ui.available_width();
+    let inner_w = width - b.px(20.0);
+    let body = lb::paragraph(
+        ui.painter(),
+        b,
+        &lines.join(" "),
+        Face::B4,
+        11.0,
+        1.4,
+        inner_w,
+        6,
+    );
+    let height = b.px(8.0 + 12.0 + 5.0) + body.size().y + b.px(8.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let painter = ui.painter().clone();
+    lb::boxed(&painter, rect, tone::amber(0.08), tone::amber(0.45));
+    let x = rect.left() + b.px(10.0);
+    lb::left(
+        &painter,
+        x,
+        rect.top() + b.px(8.0 + 6.0),
+        lb::text(
+            &painter,
+            b,
+            "THE MASTER SERVER CANNOT BE REACHED",
+            Face::C7,
+            12.0,
+            0.08,
+            Some(inner_w),
+        ),
+        colour(palette::AMBER_BRIGHT),
+    );
+    painter.galley(
+        egui::pos2(x, rect.top() + b.px(8.0 + 12.0 + 5.0)),
+        body,
+        colour(palette::TEXT),
+    );
 }
 
-/// The internet list's filters and order, as chips that step or switch.
-fn filters_row(ui: &mut Ui, page: &mut Page) {
+/// The internet list's filters and order, as chips that step or switch,
+/// wrapped to the list's width.
+fn filters_row(ui: &mut Ui, b: B, page: &mut Page) {
     let any = |v: &Option<String>| v.as_deref().map(str::to_uppercase);
     let rules: Vec<String> = RULES.iter().map(|r| (*r).to_owned()).collect();
     let mut modes: Vec<String> = crate::net_browser::MODES
@@ -557,56 +1327,76 @@ fn filters_row(ui: &mut Ui, page: &mut Page) {
     }
     let maps: Vec<String> = page.internet.seen_maps.iter().cloned().collect();
     let regions: Vec<String> = REGIONS.iter().map(|(c, _)| (*c).to_owned()).collect();
+    let label = |name: &str, v: Option<String>| {
+        format!("{name}: {}", v.unwrap_or_else(|| "ANY".to_owned()))
+    };
+    let filters = &page.filters;
+    let region = filters
+        .region
+        .as_deref()
+        .map(|r| crate::net_browser::region_name(r).to_uppercase());
+    let mut chips = vec![
+        (label("RULES", any(&filters.rules)), filters.rules.is_some()),
+        (label("MODE", any(&filters.mode)), filters.mode.is_some()),
+        (label("MAP", any(&filters.map)), filters.map.is_some()),
+        (label("REGION", region), filters.region.is_some()),
+        ("NOT FULL".to_owned(), filters.not_full),
+        ("THIS VERSION ONLY".to_owned(), filters.this_version),
+    ];
+    let clear = filters.any();
+    if clear {
+        chips.push(("CLEAR".to_owned(), false));
+    }
+    chips.push((format!("SORT: {}", page.sort.label()), false));
+    // Lay the chips out, wrapping, then take the room they need.
+    let (chip_h, size, pad, gap) = (
+        b.pick(24.0, 48.0),
+        if b.touch { 12.0 } else { 10.0 },
+        if b.touch { 14.0 } else { 8.0 },
+        b.px(6.0),
+    );
+    let width = ui.available_width();
+    let origin = ui.cursor().min;
+    let (mut x, mut y) = (0.0_f32, 0.0_f32);
+    let mut places = Vec::new();
+    for (words, _) in &chips {
+        let w = lb::tab_width(ui.painter(), b, words, size, pad);
+        if x > 0.0 && x + w > width {
+            x = 0.0;
+            y += chip_h + gap;
+        }
+        places.push(egui::Rect::from_min_size(
+            origin + egui::vec2(x, y),
+            egui::vec2(w, chip_h),
+        ));
+        x += w + gap;
+    }
+    ui.allocate_exact_size(egui::vec2(width, y + chip_h), egui::Sense::hover());
+    let id = ui.id().with("filters");
+    let mut pressed = None;
+    for (i, ((words, on), at)) in chips.iter().zip(&places).enumerate() {
+        if lb::tab(ui, b, *at, id.with(i), words, *on, true, size).clicked() {
+            pressed = Some(i);
+        }
+    }
     let filters = &mut page.filters;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-        let label = |name: &str, v: Option<String>| {
-            format!("{name}: {}", v.unwrap_or_else(|| "ANY".to_owned()))
-        };
-        if chip(
-            ui,
-            &label("RULES", any(&filters.rules)),
-            filters.rules.is_some(),
-        ) {
-            filters.rules = step(&rules, &filters.rules);
-        }
-        if chip(
-            ui,
-            &label("MODE", any(&filters.mode)),
-            filters.mode.is_some(),
-        ) {
-            filters.mode = step(&modes, &filters.mode);
-        }
-        if chip(ui, &label("MAP", any(&filters.map)), filters.map.is_some()) {
-            filters.map = step(&maps, &filters.map);
-        }
-        let region = filters
-            .region
-            .as_deref()
-            .map(|r| crate::net_browser::region_name(r).to_uppercase());
-        if chip(ui, &label("REGION", region), filters.region.is_some()) {
-            filters.region = step(&regions, &filters.region);
-        }
-        if chip(ui, "NOT FULL", filters.not_full) {
-            filters.not_full = !filters.not_full;
-        }
-        if chip(ui, "THIS VERSION ONLY", filters.this_version) {
-            filters.this_version = !filters.this_version;
-        }
-        if filters.any() && chip(ui, "CLEAR", false) {
-            *filters = crate::net_browser::Filters::default();
-        }
-        ui.add_space(10.0);
-        if chip(ui, &format!("SORT: {}", page.sort.label()), false) {
-            page.sort = page.sort.next();
-        }
-    });
+    match pressed {
+        Some(0) => filters.rules = step(&rules, &filters.rules),
+        Some(1) => filters.mode = step(&modes, &filters.mode),
+        Some(2) => filters.map = step(&maps, &filters.map),
+        Some(3) => filters.region = step(&regions, &filters.region),
+        Some(4) => filters.not_full = !filters.not_full,
+        Some(5) => filters.this_version = !filters.this_version,
+        Some(6) if clear => *filters = crate::net_browser::Filters::default(),
+        Some(_) => page.sort = page.sort.next(),
+        None => {}
+    }
 }
 
 /// **The favourites or the recent servers**: each joinable at its kept
 /// address with its kept certificate; a favourite the master or the LAN
 /// lists now shows its live entry.
-fn kept_list(ui: &mut Ui, page: &mut Page) {
+fn kept_list(ui: &mut Ui, b: B, page: &mut Page) {
     let favourites = page.list == List::Favourites;
     let kept = if favourites {
         page.favourites.clone()
@@ -614,8 +1404,9 @@ fn kept_list(ui: &mut Ui, page: &mut Page) {
         page.recent.clone()
     };
     if kept.is_empty() {
-        note(
+        list_note(
             ui,
+            b,
             if favourites {
                 "Star a game to save it here."
             } else {
@@ -625,31 +1416,34 @@ fn kept_list(ui: &mut Ui, page: &mut Page) {
         return;
     }
     if let Some(error) = page.internet.error() {
-        note(
+        list_note(
             ui,
+            b,
             &format!("Directory unavailable ({error}). Using saved addresses."),
         );
-        ui.add_space(8.0);
     }
     for saved in &kept {
         let pick = Pick::Saved(saved.clone());
         if let Some(live) = page.live(saved).cloned() {
-            listed_row(ui, page, &live, pick, Some(saved));
+            listed_row(ui, b, page, &live, pick, Some(saved));
             continue;
         }
-        let (title, detail, warning) = if let Some(lan) = page.live_lan(saved) {
+        let (title, figures, detail) = if let Some(lan) = page.live_lan(saved) {
             let info = &lan.info;
             (
-                format!("{} \u{00b7} {}", info.name, info.map),
+                info.name.clone(),
                 format!(
-                    "{} of {} pilots \u{00b7} {} \u{00b7} on this network at {} \u{00b7} {} ms",
+                    "{} of {} \u{00b7} {} ms",
                     info.players,
                     info.slots,
-                    info.rules,
-                    lan.join_addresses()[0],
                     lan.ping.as_millis()
                 ),
-                None,
+                format!(
+                    "{} \u{00b7} {} \u{00b7} on this network at {}",
+                    info.map,
+                    info.rules,
+                    lan.join_addresses()[0]
+                ),
             )
         } else {
             let pinned = if saved.fingerprint.is_some() {
@@ -664,153 +1458,165 @@ fn kept_list(ui: &mut Ui, page: &mut Page) {
             };
             (
                 saved.name.clone(),
+                String::new(),
                 format!("{at} \u{00b7} not listed now \u{00b7} {pinned}"),
-                None,
             )
         };
         match server_row(
             ui,
+            b,
             page.selected.as_ref() == Some(&pick),
             page.is_favourite(saved),
             &title,
+            &figures,
             &detail,
-            warning,
+            None,
             false,
         ) {
             Press::Row => page.select(pick),
             Press::Star => page.star(saved.clone()),
             Press::None => {}
         }
-        ui.add_space(6.0);
     }
 }
 
-/// A small control that steps a filter or switches it: lit amber while it
-/// narrows the list.
-fn chip(ui: &mut Ui, text: &str, on: bool) -> bool {
-    let label = tracked(ui.painter(), text, 13.0, 0.10, true);
-    let height = if ui::touch::kit::fitted(ui.ctx()) {
-        48.0
-    } else {
-        32.0
-    };
-    let size = egui::vec2(label.size().x + 28.0, height);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let response = ui::follow_focus(response).on_hover_cursor(egui::CursorIcon::PointingHand);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, text));
-    claim_focus(ui, &response);
-    let lit = lit(ui, &response);
-    let painter = ui.painter();
-    if on {
-        painter.rect_filled(rect, 0.0, ink(palette::AMBER, 0.82 + 0.18 * lit));
-    } else {
-        paint_glass(painter, rect, lit, palette::AMBER_DIM);
-    }
-    let ink_of = if on {
-        colour(palette::ON_AMBER)
-    } else {
-        mix(palette::TEXT, palette::TEXT_TITLE, lit, 1.0)
-    };
-    painter.galley(rect.center() - label.size() * 0.5, label, ink_of);
-    response.clicked()
+/// The side of a row's star, in board pixels: a control of its own.
+fn star_side(b: B) -> f32 {
+    b.pick(28.0, 48.0)
 }
 
-/// **A server in a list**: its name and map over its figures, a warning
-/// under them when something stands in the way, the picked one held lit,
-/// and a star at its right (the menu pages' saved-career row, with the
-/// star).
+/// **A game in a list** (the board's game row): its name with its pilots
+/// and ping at the right, then its map, mode and address, with STOCK ONLY
+/// at the right while a custom design is preferred; a warning under them
+/// when something stands in the way; the picked one held lit; and a star at
+/// its right, which the board does not draw and a favourite needs.
+#[allow(clippy::too_many_arguments)]
 fn server_row(
     ui: &mut Ui,
+    b: B,
     selected: bool,
     starred: bool,
     title: &str,
+    figures: &str,
     detail: &str,
     warning: Option<&str>,
     locked: bool,
 ) -> Press {
     let width = ui.available_width();
-    // A locked row keeps room beside its star for the padlock.
-    let star_room = if locked { 100.0 } else { 56.0 };
-    let wrap = (width - 48.0 - star_room).max(80.0);
-    let name = tracked(ui.painter(), &title.to_uppercase(), 18.0, 0.08, true);
-    let line = ui.painter().layout(
-        detail.to_owned(),
-        ui::font_id(&type_ramp::LIST_SUB),
-        colour(palette::TEXT_MUTED),
-        wrap,
-    );
-    let warned = warning.map(|w| {
-        ui.painter().layout(
-            w.to_owned(),
-            ui::font_id(&type_ramp::LIST_SUB),
-            colour(palette::MONEY_NEG),
-            wrap,
-        )
-    });
-    let height = (9.0
-        + name.size().y
-        + 2.0
-        + line.size().y
-        + warned.as_ref().map_or(0.0, |w| w.size().y + 2.0)
-        + 10.0)
-        .max(62.0);
+    let height = b.pick(44.0, 56.0) + if warning.is_some() { b.px(13.0) } else { 0.0 };
     // **The row and its star are two controls side by side** (round
     // eight): the row's press stops short of the star's square, so the
     // keys' arrows reach the star as the pad's Right does (egui's arrows
     // pass over a control that lies inside another's rectangle).
     let (id, rect) = ui.allocate_space(egui::vec2(width, height));
-    let centre = egui::pos2(rect.right() - 30.0, rect.center().y);
-    let side = if ui::touch::kit::fitted(ui.ctx()) {
-        48.0
-    } else {
-        44.0
-    };
-    let area = egui::Rect::from_center_size(centre, egui::Vec2::splat(side));
-    let response = ui.interact(rect.with_max_x(area.left() - 2.0), id, egui::Sense::click());
-    let response = ui::follow_focus(response).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let side = star_side(b);
+    let area = egui::Rect::from_center_size(
+        egui::pos2(rect.right() - b.px(4.0) - side * 0.5, rect.center().y),
+        egui::Vec2::splat(side),
+    );
+    let row_at = rect.with_max_x(area.left() - 2.0);
+    let response = ui::follow_focus(ui.interact(row_at, id, egui::Sense::click()))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(detail);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, title)
     });
-    claim_focus(ui, &response);
-    let lit = lit(ui, &response).max(if selected { 0.7 } else { 0.0 });
-    let painter = ui.painter();
-    paint_glass(
-        painter,
+    super::menu_pages::claim_focus(ui, &response);
+    let hot = response.hovered() || response.has_focus();
+    let painter = ui.painter().clone();
+    painter.rect_filled(
         rect,
-        lit,
+        0.0,
         if selected {
-            palette::AMBER
+            tone::amber(0.12)
         } else {
-            palette::AMBER_DIM
+            tone::white(if hot { 0.06 } else { 0.03 })
         },
     );
-    if selected {
-        painter.rect_stroke(
-            rect,
-            0.0,
-            egui::Stroke::new(1.0, ink(palette::AMBER, 0.55)),
-            egui::StrokeKind::Inside,
-        );
+    lb::outline(
+        &painter,
+        rect,
+        1.0,
+        if selected {
+            colour(palette::AMBER)
+        } else {
+            tone::white(if hot { 0.25 } else { 0.1 })
+        },
+    );
+    let x = rect.left() + b.px(10.0);
+    let right = row_at.right() - b.px(6.0);
+    let (top, mid) = if b.touch {
+        (rect.top() + b.px(19.0), rect.top() + b.px(38.0))
+    } else {
+        (rect.top() + b.px(14.0), rect.top() + b.px(30.0))
+    };
+    // The first line: the name, and the pilots and ping at its right.
+    let mut name_right = right;
+    if !figures.is_empty() {
+        name_right = lb::right(
+            &painter,
+            right,
+            top,
+            lb::text(&painter, b, figures, Face::M4, 10.0, 0.0, None),
+            colour(palette::TEXT_MUTED),
+        ) - b.px(6.0);
     }
-    let x = rect.left() + 24.0 + 6.0 * lit;
-    let name_height = name.size().y;
-    let line_height = line.size().y;
-    painter.galley(
-        egui::pos2(x, rect.top() + 9.0),
-        name,
+    lb::left(
+        &painter,
+        x,
+        top,
+        lb::text(
+            &painter,
+            b,
+            title,
+            Face::C7,
+            if b.touch { 15.0 } else { 13.0 },
+            0.04,
+            Some(name_right - x),
+        ),
         if selected {
             colour(palette::AMBER_BRIGHT)
         } else {
-            mix(palette::TEXT, palette::TEXT_TITLE, lit, 1.0)
+            colour(palette::TEXT_TITLE)
         },
     );
-    let y = rect.top() + 11.0 + name_height;
-    painter.galley(egui::pos2(x, y), line, colour(palette::TEXT_MUTED));
-    if let Some(warned) = warned {
-        painter.galley(
-            egui::pos2(x, y + line_height + 2.0),
-            warned,
-            colour(palette::MONEY_NEG),
+    // The second: where and what, and what the server will fly.
+    let mut detail_right = right;
+    if locked {
+        paint_padlock(&painter, b, egui::pos2(right - b.px(6.0), mid), selected);
+        detail_right -= b.px(18.0);
+    }
+    if design_bay::custom_seat() {
+        detail_right = lb::right(
+            &painter,
+            detail_right,
+            mid,
+            lb::text(&painter, b, "STOCK ONLY", Face::C6, 9.5, 0.1, None),
+            tone::AMBER_MID,
+        ) - b.px(6.0);
+    }
+    lb::left(
+        &painter,
+        x,
+        mid,
+        lb::text(
+            &painter,
+            b,
+            detail,
+            Face::M4,
+            10.0,
+            0.0,
+            Some(detail_right - x),
+        ),
+        colour(palette::TEXT_MUTED),
+    );
+    if let Some(warning) = warning {
+        lb::left(
+            &painter,
+            x,
+            mid + b.px(13.0),
+            lb::text(&painter, b, warning, Face::M4, 9.5, 0.0, Some(right - x)),
+            tone::RED_INK,
         );
     }
     // The star at the row's right: its own press, lit under the pointer
@@ -821,14 +1627,37 @@ fn server_row(
     star.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, starred, "Favourite")
     });
-    let hot = star.hovered() || star.has_focus();
-    paint_star(ui.painter(), centre, 11.0, starred, hot);
-    if locked {
-        paint_padlock(
-            ui.painter(),
-            egui::pos2(centre.x - 44.0, centre.y),
-            selected,
-        );
+    if star.has_focus() {
+        // **The keys' Left from a star is its own row**, as the pad's Left
+        // is. Left to itself egui's arrow weighs a tab above the list as
+        // nearer than the row beside it, whose centre lies far to the left.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                star.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        if ui.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+    }
+    let star_hot = star.hovered() || star.has_focus();
+    paint_star(
+        &painter,
+        area.center(),
+        b.pick(7.0, 10.0),
+        starred,
+        star_hot,
+    );
+    if b.touch {
+        for (r, at) in [(&response, row_at), (&star, area)] {
+            if r.has_focus() {
+                ui::touch::kit::ring(&painter, at, ui::touch::kit::Ring::Inside);
+            }
+        }
     }
     if star.clicked() {
         Press::Star
@@ -841,36 +1670,48 @@ fn server_row(
 
 /// **A padlock** (a listed game whose host set a password): a body and a
 /// shackle, drawn, so the glyph atlas holds nothing for it.
-fn paint_padlock(painter: &egui::Painter, centre: egui::Pos2, selected: bool) {
+fn paint_padlock(painter: &egui::Painter, b: B, centre: egui::Pos2, selected: bool) {
     let ink = if selected {
         colour(palette::AMBER_BRIGHT)
     } else {
         colour(palette::TEXT_MUTED)
     };
-    let body = egui::Rect::from_center_size(centre + egui::vec2(0.0, 4.0), egui::vec2(16.0, 12.0));
-    painter.rect_filled(body, 2.0, ink);
-    let stroke = egui::Stroke::new(2.0, ink);
-    let (left, right, top) = (body.left() + 3.5, body.right() - 3.5, body.top() - 6.0);
-    painter.line_segment(
-        [egui::pos2(left, body.top()), egui::pos2(left, top + 3.0)],
-        stroke,
+    let k = b.px(1.0) * 0.6;
+    let body = egui::Rect::from_center_size(
+        centre + egui::vec2(0.0, 4.0 * k),
+        egui::vec2(16.0 * k, 12.0 * k),
     );
-    painter.line_segment(
-        [egui::pos2(right, body.top()), egui::pos2(right, top + 3.0)],
-        stroke,
+    painter.rect_filled(body, 2.0 * k, ink);
+    let stroke = egui::Stroke::new(2.0 * k, ink);
+    let (left, right, top) = (
+        body.left() + 3.5 * k,
+        body.right() - 3.5 * k,
+        body.top() - 6.0 * k,
     );
-    painter.line_segment(
-        [egui::pos2(left + 1.5, top), egui::pos2(right - 1.5, top)],
-        stroke,
-    );
-    painter.line_segment(
-        [egui::pos2(left, top + 3.0), egui::pos2(left + 1.5, top)],
-        stroke,
-    );
-    painter.line_segment(
-        [egui::pos2(right, top + 3.0), egui::pos2(right - 1.5, top)],
-        stroke,
-    );
+    for segment in [
+        [
+            egui::pos2(left, body.top()),
+            egui::pos2(left, top + 3.0 * k),
+        ],
+        [
+            egui::pos2(right, body.top()),
+            egui::pos2(right, top + 3.0 * k),
+        ],
+        [
+            egui::pos2(left + 1.5 * k, top),
+            egui::pos2(right - 1.5 * k, top),
+        ],
+        [
+            egui::pos2(left, top + 3.0 * k),
+            egui::pos2(left + 1.5 * k, top),
+        ],
+        [
+            egui::pos2(right, top + 3.0 * k),
+            egui::pos2(right - 1.5 * k, top),
+        ],
+    ] {
+        painter.line_segment(segment, stroke);
+    }
 }
 
 /// A five-pointed star: filled amber when starred, an outline otherwise.
@@ -926,280 +1767,181 @@ fn short_mech(mech: &Offered) -> String {
     format!("the {name}")
 }
 
-/// **What to do about the failed join** (item 22): TROUBLESHOOT, RETRY and
-/// BACK under the notice, and the troubleshooter's panel when it is open.
+/// **The join that failed** (the board's red panel, and item 22): the
+/// notice the command line shows in a window of its own (`net_notice`), in
+/// the right column, with what to do about it.
 ///
-/// RETRY runs the same join again to the game still selected, with the
-/// Mech, callsign and password as they stand, and asks for the seat afresh.
-/// BACK puts the notice away and keeps the selection. The panel says the
-/// step that failed, then offers one bounded check of the selected
+/// TROUBLESHOOT, RETRY and BACK TO THE GAMES sit under the notice's words
+/// and above everything long, so a pad's step reaches them. RETRY runs the
+/// same join again to the game still selected, with the Mech, callsign and
+/// password as they stand, and asks for the seat afresh. BACK TO THE GAMES
+/// puts the notice away and keeps the selection. The troubleshooter, open,
+/// says the step that failed, then offers one bounded check of the selected
 /// address, which can be cancelled, and a redacted summary, copied when and
 /// only when its button is pressed; under them, what is known and what to
 /// try, in [`crate::net_diagnosis`]'s words.
-fn troubleshooter(ui: &mut Ui, page: &mut Page) {
-    let open = page.troubleshoot.open;
-    ui.add_space(8.0);
-    ui.horizontal_wrapped(|ui| {
-        if page.diagnosis().is_some()
-            && action(
-                ui,
-                if open {
-                    "HIDE TROUBLESHOOTING"
-                } else {
-                    "TROUBLESHOOT"
-                },
-                Kind::Secondary,
-            )
-        {
-            page.troubleshoot(!open);
-        }
-        if page.retry_available()
-            && !design_bay::custom_seat()
-            && action(ui, "RETRY", Kind::Primary)
-        {
-            page.retry();
-        }
-        if action(ui, "BACK", Kind::Secondary) {
-            page.dismiss_refusal();
-        }
-    });
-    let Some(diagnosis) = page.diagnosis().filter(|_| page.troubleshoot.open) else {
+#[allow(clippy::too_many_lines)]
+fn failed(ui: &mut Ui, b: B, rect: egui::Rect, page: &mut Page, id: egui::Id) {
+    let Some(refusal) = page.refusal.clone() else {
         return;
     };
-    let line = |ui: &mut Ui, text: &str, colour_of: theme::Colour| {
-        ui.label(
-            RichText::new(text)
-                .font(ui::font_id(&type_ramp::BODY))
-                .color(colour(colour_of)),
-        );
-    };
-    ui.add_space(8.0);
-    egui::Frame::new()
-        .fill(ink(palette::AMBER, 0.06))
-        .stroke(egui::Stroke::new(1.0, ink(palette::AMBER, 0.35)))
-        .inner_margin(egui::Margin::symmetric(20, 14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            note(ui, "Step that failed");
-            line(ui, diagnosis.phase.said(), palette::TEXT);
-            ui.add_space(8.0);
+    let painter = ui.painter().clone();
+    lb::boxed(
+        &painter,
+        rect,
+        egui::Color32::from_rgba_unmultiplied(8, 8, 10, 230),
+        tone::RED,
+    );
+    let inner = rect.shrink(b.pick(16.0, 12.0));
+    let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt("failed"));
+    panel.set_clip_rect(inner.intersect(ui.clip_rect()));
+    let open = page.troubleshoot.open;
+    egui::ScrollArea::vertical()
+        .id_salt("net-failed")
+        .auto_shrink([false, false])
+        .max_height(inner.height())
+        .show(&mut panel, |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(0.0, b.px(6.0));
+            let width = ui.available_width();
+            let put = |ui: &mut Ui, galley: std::sync::Arc<egui::Galley>, ink: egui::Color32| {
+                let (at, _) = ui.allocate_exact_size(egui::vec2(width, galley.size().y), egui::Sense::hover());
+                ui.painter().galley(at.min, galley, ink);
+            };
+            let words = |ui: &mut Ui, text: &str, ink: egui::Color32| {
+                let galley = lb::paragraph(ui.painter(), b, text, Face::B4, 12.5, 1.45, width, 12);
+                put(ui, galley, ink);
+            };
+            let small = |ui: &mut Ui, text: &str| {
+                let galley = lb::paragraph(ui.painter(), b, text, Face::M4, 10.0, 1.35, width, 8);
+                put(ui, galley, colour(palette::TEXT_MUTED));
+            };
+            let heading = |ui: &mut Ui, text: &str| {
+                let galley = lb::text(ui.painter(), b, text, Face::C6, 10.0, 0.14, Some(width));
+                put(ui, galley, colour(palette::AMBER_DIM));
+            };
+            // The buttons of a row, wrapped to the panel; answers the one
+            // pressed.
+            let row = |ui: &mut Ui, key: &str, buttons: &[(&str, Look)]| -> Option<usize> {
+                let btn_h = b.pick(30.0, 48.0);
+                let gap = b.px(6.0);
+                let origin = ui.cursor().min;
+                let (mut x, mut y) = (0.0_f32, 0.0_f32);
+                let mut places = Vec::new();
+                for (label, look) in buttons {
+                    let w = lb::button_width(ui.painter(), b, label, *look, 12.0);
+                    if x > 0.0 && x + w > width {
+                        x = 0.0;
+                        y += btn_h + gap;
+                    }
+                    places.push(egui::Rect::from_min_size(origin + egui::vec2(x, y), egui::vec2(w, btn_h)));
+                    x += w + gap;
+                }
+                ui.allocate_exact_size(egui::vec2(width, y + btn_h), egui::Sense::hover());
+                let mut pressed = None;
+                for (i, ((label, look), at)) in buttons.iter().zip(&places).enumerate() {
+                    if lb::button(ui, b, *at, id.with((key, i)), label, *look, true).clicked() {
+                        pressed = Some(i);
+                    }
+                }
+                pressed
+            };
+            let title = lb::paragraph(ui.painter(), b, &refusal.title.to_uppercase(), Face::C7, 15.0, 1.15, width, 2);
+            put(ui, title, tone::RED_INK);
+            for line in &refusal.lines {
+                words(ui, line, colour(palette::TEXT));
+            }
+            // The step that failed, as the standalone notice says it.
+            if let Some(step) = refusal.step_line() {
+                small(ui, &step);
+            }
+            if refusal.lines.iter().any(|s| s.contains("ADDONS")) {
+                let (at, _) = ui.allocate_exact_size(egui::vec2(width, b.pick(30.0, 48.0)), egui::Sense::hover());
+                return_to_addons(ui, b, at, id.with("addons"));
+            }
+            // What to do about it.
+            let mut buttons: Vec<(&str, Look)> = Vec::new();
+            let diagnosed = page.diagnosis().is_some();
+            if diagnosed {
+                buttons.push((if open { "HIDE TROUBLESHOOTING" } else { "TROUBLESHOOT" }, Look::Outline));
+            }
+            let can_retry = page.retry_available() && !design_bay::custom_seat();
+            if can_retry {
+                buttons.push(("RETRY", Look::Primary));
+            }
+            buttons.push(("BACK TO THE GAMES", Look::Outline));
+            match row(ui, "act", &buttons).map(|i| buttons[i].0) {
+                Some("TROUBLESHOOT" | "HIDE TROUBLESHOOTING") => page.troubleshoot(!open),
+                Some("RETRY") => {
+                    page.retry();
+                }
+                Some(_) => page.dismiss_refusal(),
+                None => {}
+            }
+            let Some(diagnosis) = page.diagnosis().filter(|_| page.troubleshoot.open) else {
+                return;
+            };
+            ui.add_space(b.px(4.0));
+            heading(ui, "STEP THAT FAILED");
+            words(ui, diagnosis.phase.said(), colour(palette::TEXT));
             // The panel's actions before its reading: a pad's step goes
             // only to a control on screen, and on a phone's height the
             // reading alone is taller than the screen.
             let checking = page.rechecking();
             let checkable = checking.is_some() || page.recheck_available();
-            ui.horizontal_wrapped(|ui| {
-                if checking.is_some() {
-                    if action(ui, "CANCEL CHECK", Kind::Secondary) {
-                        page.cancel_recheck();
-                    }
-                } else if checkable && action(ui, "CHECK AGAIN", Kind::Secondary) {
+            let mut checks: Vec<(&str, Look)> = Vec::new();
+            if checking.is_some() {
+                checks.push(("CANCEL CHECK", Look::Outline));
+            } else if checkable {
+                checks.push(("CHECK AGAIN", Look::Outline));
+            }
+            checks.push((
+                if page.troubleshoot.copied {
+                    "SUMMARY COPIED"
+                } else {
+                    "COPY SUMMARY"
+                },
+                Look::Outline,
+            ));
+            match row(ui, "check", &checks).map(|i| checks[i].0) {
+                Some("CANCEL CHECK") => page.cancel_recheck(),
+                Some("CHECK AGAIN") => {
                     page.start_recheck();
                 }
-                if action(
-                    ui,
-                    if page.troubleshoot.copied {
-                        "SUMMARY COPIED"
-                    } else {
-                        "COPY SUMMARY"
-                    },
-                    Kind::Secondary,
-                ) {
+                Some(_) => {
                     page.copy_summary();
                 }
-            });
+                None => {}
+            }
             if let Some(elapsed) = checking {
-                line(
+                words(
                     ui,
-                    &format!(
-                        "Checking the selected address\u{2026} {:.0} s",
-                        elapsed.as_secs_f32()
-                    ),
-                    palette::AMBER_BRIGHT,
+                    &format!("Checking the selected address\u{2026} {:.0} s", elapsed.as_secs_f32()),
+                    colour(palette::AMBER_BRIGHT),
                 );
                 ui.ctx().request_repaint();
             } else if let Some(result) = page.troubleshoot.result {
-                line(ui, &result.said(), palette::AMBER_BRIGHT);
+                words(ui, &result.said(), colour(palette::AMBER_BRIGHT));
             }
-            ui.add_space(8.0);
-            note(ui, "What is known");
-            line(ui, diagnosis.reason.known(), palette::TEXT);
-            ui.add_space(8.0);
-            note(ui, "What to try");
+            heading(ui, "WHAT IS KNOWN");
+            words(ui, diagnosis.reason.known(), colour(palette::TEXT));
+            heading(ui, "WHAT TO TRY");
             for (index, advice) in diagnosis.advice(true).iter().enumerate() {
-                line(ui, &format!("{}. {advice}", index + 1), palette::TEXT);
+                words(ui, &format!("{}. {advice}", index + 1), colour(palette::TEXT));
             }
             if !diagnosis.retry_may_help() {
-                ui.add_space(4.0);
-                note(
-                    ui,
-                    "Retrying without changing that will get the same answer.",
-                );
+                small(ui, "Retrying without changing that will get the same answer.");
             }
-            ui.add_space(8.0);
             if checkable {
-                note(
+                small(
                     ui,
                     "CHECK AGAIN asks the selected game's address once, for up to 4 seconds. No seat is requested and nothing else is contacted.",
                 );
             }
-            note(
+            small(
                 ui,
                 "COPY SUMMARY copies this build, the step, the time and the advice. It leaves out addresses, names, passwords and keys, and goes nowhere unless you paste it.",
             );
         });
-}
-
-/// Why the last join failed: the notice the command line shows in a
-/// window of its own (`net_notice`, the gaps' group 3a), on the page.
-fn refusal_box(ui: &mut Ui, refusal: &crate::net_notice::Notice) {
-    egui::Frame::new()
-        .fill(ink(palette::DANGER, 0.10))
-        .stroke(egui::Stroke::new(1.0, ink(palette::DANGER, 0.55)))
-        .inner_margin(egui::Margin::symmetric(20, 14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let title = tracked(
-                ui.painter(),
-                &refusal.title.to_uppercase(),
-                16.0,
-                0.10,
-                true,
-            );
-            let (rect, _) = ui.allocate_exact_size(title.size(), egui::Sense::hover());
-            ui.painter()
-                .galley(rect.min, title, colour(palette::AMBER_BRIGHT));
-            ui.add_space(6.0);
-            for line in &refusal.lines {
-                ui.label(
-                    RichText::new(line)
-                        .font(ui::font_id(&type_ramp::BODY))
-                        .color(colour(palette::TEXT)),
-                );
-            }
-            // The step that failed, as the standalone notice says it.
-            if let Some(step) = refusal.step_line() {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(step)
-                        .font(ui::font_id(&type_ramp::LIST_SUB))
-                        .color(colour(palette::TEXT_MUTED)),
-                );
-            }
-        });
-}
-
-/// The Mech asked for, between arrows that step through the offered list
-/// (or left and right while the row has the focus): the resolution row's
-/// control, over a list.
-fn mech_row(ui: &mut Ui, mechs: &[Offered], value: usize) -> Option<usize> {
-    let touch = ui::touch::kit::fitted(ui.ctx());
-    let height = if touch { 48. } else { ROW_HEIGHT };
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
-    let response = ui::follow_focus(response);
-    let figure = mechs
-        .get(value)
-        .map_or_else(String::new, |m| m.label.clone());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &figure));
-    claim_focus(ui, &response);
-    let lit = lit(ui, &response);
-    let step =
-        |by: isize| -> Option<usize> { value.checked_add_signed(by).filter(|&i| i < mechs.len()) };
-    let mut next = None;
-    if response.has_focus() {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                response.id,
-                egui::EventFilter {
-                    horizontal_arrows: true,
-                    ..Default::default()
-                },
-            );
-        });
-        let (left, right) = ui.input(|i| {
-            (
-                i.key_pressed(egui::Key::ArrowLeft),
-                i.key_pressed(egui::Key::ArrowRight),
-            )
-        });
-        if left {
-            next = step(-1);
-        } else if right {
-            next = step(1);
-        }
-    }
-    let painter = ui.painter();
-    paint_glass(painter, rect, lit, palette::AMBER_DIM);
-    let count = painter.layout_no_wrap(
-        format!("{} of {}", value + 1, mechs.len()),
-        ui::font_id(&type_ramp::LIST_SUB),
-        colour(palette::TEXT_MUTED),
-    );
-    let cy = rect.center().y;
-    painter.galley(
-        egui::pos2(rect.left() + 24.0, cy - count.size().y * 0.5),
-        count,
-        colour(palette::TEXT_MUTED),
-    );
-    let figure = tracked(painter, &figure.to_uppercase(), 18.0, 0.06, true);
-    let right = rect.right() - 24.0;
-    let figure_x = right - if touch { 48. } else { 30.0 } - figure.size().x;
-    painter.galley(
-        egui::pos2(figure_x, cy - figure.size().y * 0.5),
-        figure,
-        mix(palette::AMBER, palette::AMBER_BRIGHT, lit, 1.0),
-    );
-    let arrow = |ui: &Ui, x: f32, towards: f32, id: &str, enabled: bool| -> bool {
-        let area = egui::Rect::from_center_size(
-            egui::pos2(x, cy),
-            egui::vec2(
-                if touch { 48. } else { 26.0 },
-                if touch { 48. } else { ROW_HEIGHT - 8.0 },
-            ),
-        );
-        let response = ui.interact(area, ui.id().with(("mech", id)), egui::Sense::click());
-        let hot = response.hovered() && enabled;
-        let fill = if !enabled {
-            ink(palette::TEXT_MUTED, 0.35)
-        } else if hot {
-            colour(palette::AMBER_BRIGHT)
-        } else {
-            colour(palette::AMBER_DIM)
-        };
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![
-                egui::pos2(x - 5.0 * towards, cy - 7.0),
-                egui::pos2(x - 5.0 * towards, cy + 7.0),
-                egui::pos2(x + 5.0 * towards, cy),
-            ],
-            fill,
-            egui::Stroke::NONE,
-        ));
-        enabled && response.clicked()
-    };
-    let lower = step(-1);
-    let higher = step(1);
-    if arrow(
-        ui,
-        figure_x - if touch { 24. } else { 18.0 },
-        -1.0,
-        "lower",
-        lower.is_some(),
-    ) {
-        next = lower;
-    }
-    if arrow(
-        ui,
-        right - if touch { 24. } else { 12.0 },
-        1.0,
-        "higher",
-        higher.is_some(),
-    ) {
-        next = higher;
-    }
-    ui.add_space(4.0);
-    next.filter(|&v| v != value)
 }
 
 #[cfg(test)]
@@ -1207,17 +1949,17 @@ mod tests {
     use super::*;
     use crate::pad_bindings::MenuNav;
 
-    /// The page drawn as the title draws it, the body in a scroll area;
+    /// The page drawn as the title draws it, a board across the screen;
     /// the focused control's rectangle after, in points.
     fn frame(host: &mut crate::ui::UiHost) -> Option<egui::Rect> {
         let mut rect = None;
         for _ in 0..2 {
             let _ = host.run((1280, 800), |context| {
-                egui::CentralPanel::default().show(context, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("test-page")
-                        .show(ui, |ui| multiplayer(ui, Part::Body, None));
-                });
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(context, |ui| {
+                        let _ = multiplayer(ui, None);
+                    });
                 rect = context
                     .memory(egui::Memory::focused)
                     .and_then(|id| context.read_response(id))
@@ -1235,12 +1977,14 @@ mod tests {
         }
     }
 
+    /// A game's row: most of the right column wide, two lines high.
     fn is_row(rect: egui::Rect) -> bool {
-        rect.width() > 400.0 && rect.height() >= 60.0
+        rect.width() > 300.0 && (48.0..90.0).contains(&rect.height())
     }
 
+    /// A row's star: the one square control that small.
     fn is_star(rect: egui::Rect) -> bool {
-        (rect.width() - 44.0).abs() < 1.0 && (rect.height() - 44.0).abs() < 1.0
+        (rect.width() - rect.height()).abs() < 1.0 && (28.0..56.0).contains(&rect.width())
     }
 
     /// **The star by the pad and by the keys** (the owner's round-seven
@@ -1335,6 +2079,7 @@ mod tests {
     // ------------------------------------------------ the troubleshooter
 
     use crate::net_diagnosis::{Phase, Reason, Recheck};
+    use crate::net_shell::Target;
     use crate::ui::touch::kit;
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
@@ -1426,11 +2171,11 @@ mod tests {
                 .into_iter()
                 .map(|(_, rect)| rect)
                 .collect();
-            egui::CentralPanel::default().show(context, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("test-page")
-                    .show(ui, |ui| multiplayer(ui, Part::Body, None));
-            });
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(context, |ui| {
+                    let _ = multiplayer(ui, None);
+                });
             seen.texts = drawn(context);
             seen.screen = context.screen_rect();
             seen.focus = context
@@ -1507,11 +2252,11 @@ mod tests {
     /// **The troubleshooter worked from the page with the pointer**: the
     /// notice says its step; TROUBLESHOOT opens the step, what is known and
     /// what to try; CHECK AGAIN shows what it found; COPY SUMMARY copies the
-    /// redacted summary; RETRY starts the same join; BACK puts the notice
-    /// away with the address still typed.
+    /// redacted summary; RETRY starts the same join; BACK TO THE GAMES puts
+    /// the notice away with the address still typed.
     #[test]
     fn the_troubleshooter_is_worked_from_the_page() {
-        let size = (1280, 1800);
+        let size = (1728, 1080);
         failed_page();
         let mut host = crate::ui::UiHost::new();
         let seen = settled(&mut host, size);
@@ -1521,16 +2266,16 @@ mod tests {
             seen.words()
         );
         assert!(seen.says("Failed while: reaching the server [connecting/no-reply]"));
-        assert!(!seen.says("What is known"), "the panel waits to be asked");
-        let (retry, back) = (seen.button("RETRY"), seen.button("BACK"));
+        assert!(!seen.says("WHAT IS KNOWN"), "the panel waits to be asked");
+        let (retry, back) = (seen.button("RETRY"), seen.button("BACK TO THE GAMES"));
         assert!(!retry.intersects(back));
 
         let seen = press(&mut host, size, seen.button("TROUBLESHOOT").center());
         for said in [
-            "Step that failed",
+            "STEP THAT FAILED",
             "Reaching the server",
-            "What is known",
-            "What to try",
+            "WHAT IS KNOWN",
+            "WHAT TO TRY",
             "1. Check with the host that the server is running.",
             "2. Confirm the address and the game's port with the host.",
             "HIDE TROUBLESHOOTING",
@@ -1587,7 +2332,7 @@ mod tests {
         // BACK: the notice put away, what was typed kept.
         failed_page();
         let seen = settled(&mut host, size);
-        let seen = press(&mut host, size, seen.button("BACK").center());
+        let seen = press(&mut host, size, seen.button("BACK TO THE GAMES").center());
         assert!(!seen.says("COULD NOT REACH THE SERVER"));
         assert!(!seen.says("TROUBLESHOOT"));
         crate::net_shell::with(|page| {
@@ -1602,7 +2347,7 @@ mod tests {
     /// address, and a notice with no diagnosis offers BACK alone.
     #[test]
     fn a_refusal_needing_a_change_says_so_and_offers_no_check() {
-        let size = (1280, 1800);
+        let size = (1728, 1080);
         failed_page();
         crate::net_shell::with(|page| {
             page.refusal = Some(
@@ -1632,8 +2377,8 @@ mod tests {
             page.refusal = Some(crate::net_notice::Notice::from("The match ended."));
         });
         let seen = settled(&mut host, size);
-        assert!(seen.says("BACK") && seen.says("RETRY"));
-        assert!(!seen.says("TROUBLESHOOT") && !seen.says("What is known"));
+        assert!(seen.says("BACK TO THE GAMES") && seen.says("RETRY"));
+        assert!(!seen.says("TROUBLESHOOT") && !seen.says("WHAT IS KNOWN"));
     }
 
     /// **The page with the panel open, on the touch frame**: on each of the
@@ -1648,7 +2393,7 @@ mod tests {
         let controls = [
             "HIDE TROUBLESHOOTING",
             "RETRY",
-            "BACK",
+            "BACK TO THE GAMES",
             "CHECK AGAIN",
             "COPY SUMMARY",
         ];
@@ -1761,7 +2506,7 @@ mod tests {
             failed_page();
             let mut host = kit::test_host(720.0, density);
             let seen = settled(&mut host, size);
-            let back = seen.button("BACK");
+            let back = seen.button("BACK TO THE GAMES");
             assert!(seen.screen.contains_rect(back), "{size:?}: BACK in view");
             let _ = press(&mut host, size, back.center());
             assert!(

@@ -5975,7 +5975,11 @@ pub fn selftest_screens(bytes: &[u8]) {
         if let Some(key) = press.take() {
             host.push_key(key);
         }
-        for _ in 0..if name.starts_with("mechlab") { 4 } else { 2 } {
+        for _ in 0..if name.starts_with("mechlab") || name.starts_with("lab") {
+            4
+        } else {
+            2
+        } {
             let (painted, _) = host.run(size, |context| {
                 if let Some(folder) = browse.take() {
                     context.data_mut(|d| d.insert_temp(egui::Id::new("crest-browse"), folder));
@@ -6044,11 +6048,10 @@ pub fn selftest_screens(bytes: &[u8]) {
             "picker",
             "picker-open",
             "picker-filters",
+            "picker-compare",
             "picker-none",
             "picker-keyboard",
             "lab",
-            "groups",
-            "changes",
             "lab-refused",
             "lab-discard",
             "lab-save",
@@ -6061,6 +6064,11 @@ pub fn selftest_screens(bytes: &[u8]) {
                 continue;
             }
             screens::design_bay::review(shell.instant_action.as_ref().unwrap(), &bound, screen);
+            // A working copy's lab is the campaign's, swapped in as the
+            // client's loop swaps it, then put in the still's state.
+            if screens::design_bay::swap_lab(&mut shell, &bound) {
+                screens::design_bay::review_lab(&mut shell, &bound, screen);
+            }
             if keyboard {
                 // A pass first, so the search field has offered itself.
                 shoot(screen, &mut shell);
@@ -6069,7 +6077,7 @@ pub fn selftest_screens(bytes: &[u8]) {
             }
             shoot(screen, &mut shell);
             touch_keys.set(None);
-            screens::design_bay::review_close();
+            screens::design_bay::review_leave(&mut shell);
         }
         // An enemy point's selector, which also lists RANDOM and EMPTY.
         if let Some(page) = &mut shell.instant_action {
@@ -8269,7 +8277,15 @@ pub fn selftest_net_shell(bytes: &[u8]) {
         page.typed_address();
         page.name = "Hanson".to_owned();
     });
+    // On touch the callsign and the two fields are the bar's fifth tab.
+    let connect_tab = |open: bool| {
+        host.borrow().context().data_mut(|d| {
+            d.insert_temp(egui::Id::new("net-touch-connect"), open);
+        });
+    };
+    connect_tab(true);
     shoot("connect", &mut shell);
+    connect_tab(false);
     // A refusal, as the page tells it once a join comes back.
     crate::net_shell::with(|page| {
         page.returned(Some(crate::net_play::refusal_notice(
@@ -8313,7 +8329,7 @@ pub fn selftest_net_shell(bytes: &[u8]) {
         }
         at
     };
-    selftest_net_browser(
+    let walked = selftest_net_browser(
         &mut |name, shell| shoot(name, shell),
         &mut |press, shell| nudge(press, shell),
         &mut shell,
@@ -8343,7 +8359,11 @@ pub fn selftest_net_shell(bytes: &[u8]) {
     crate::net_shell::with(crate::net_shell::Page::close);
     drop(responder);
     let _ = std::fs::remove_dir_all(&root);
-    println!("selftest-net-shell: ok");
+    if walked {
+        println!("selftest-net-shell: ok");
+    } else {
+        println!("selftest-net-shell: failed");
+    }
 }
 
 /// **The join's states as stills** (item 31, beside the design's Net
@@ -8397,7 +8417,9 @@ fn selftest_net_join(
     shoot("join-troubleshooter", shell);
     reopen();
     screens::design_bay::review_network(archive, Some("tbr00std"));
+    screens::net_page::review_local_refusal(true);
     shoot("join-local-design", shell);
+    screens::net_page::review_local_refusal(false);
     screens::design_bay::review_network(archive, None);
     if std::env::var_os("MERCS_NET_IDENTITY").is_none() {
         println!(
@@ -8444,7 +8466,7 @@ fn selftest_net_browser(
     shoot: &mut dyn FnMut(&str, &mut Shell),
     nudge: &mut dyn FnMut(Nudge, &mut Shell) -> Option<egui::Rect>,
     shell: &mut Shell,
-) {
+) -> bool {
     use crate::net_browser::{Filters, Listed, Saved, listing_version};
     use crate::net_shell::{List, Pick};
     let listed = |name: &str, map: &str, players: u8, slots: u8, last: u8| Listed {
@@ -8493,7 +8515,7 @@ fn selftest_net_browser(
         Ok(master) => master,
         Err(e) => {
             println!("selftest-net-shell: the stand-in master: {e}");
-            return;
+            return false;
         }
     };
     let wait = |what: &str| {
@@ -8572,8 +8594,22 @@ fn selftest_net_browser(
     // round-seven flight: "the star works with the mouse only"): the pad
     // steps down to a game's row, Right to its star and A stars it; then
     // the keys, Tab to the next row and its star, and Space.
-    let row = |at: Option<egui::Rect>| at.is_some_and(|r| r.width() > 400.0 && r.height() >= 60.0);
-    let star = |at: Option<egui::Rect>| at.is_some_and(|r| (r.width() - 44.0).abs() < 1.0);
+    // A game's row is most of the right column wide and two lines high;
+    // its star is the one square control that small (Layout B's sizes, on
+    // the desktop's frame and the touch frame).
+    // (A row is 44 board pixels high on the desktop, 79 points, where a
+    // field is 58; on the touch frame it is 56.)
+    let tall = if crate::ui::touch::touch_shell() {
+        54.0
+    } else {
+        70.0
+    };
+    let row = |at: Option<egui::Rect>| at.is_some_and(|r| r.width() > 300.0 && r.height() >= tall);
+    let star = |at: Option<egui::Rect>| {
+        at.is_some_and(|r| {
+            (r.width() - r.height()).abs() < 1.0 && (28.0..=60.0).contains(&r.width())
+        })
+    };
     let mut at = nudge(Nudge::Pad(crate::pad_bindings::MenuNav::Down), shell);
     let mut steps = 1;
     while !row(at) && steps < 24 {
@@ -8599,6 +8635,9 @@ fn selftest_net_browser(
         "selftest-net-shell: the pad's A: favourites {:?}",
         starred()
     );
+    // **The walk is the harness's own check** (item 31): Batch 4's stills
+    // showed the pad landing on MECHLAB and nothing said so.
+    let by_pad = star(on_star) && !starred().is_empty();
     shoot("internet-star-pad", shell);
     let next = nudge(Nudge::Key(egui::Key::Tab), shell);
     let next_star = nudge(Nudge::Key(egui::Key::Tab), shell);
@@ -8612,6 +8651,7 @@ fn selftest_net_browser(
         "selftest-net-shell: the keys' Space: favourites {:?}",
         starred()
     );
+    let by_keys = star(next_star) && starred().len() == 2;
     shoot("internet-star-keys", shell);
     let _ = nudge(Nudge::Unfocus, shell);
     // Filters: FRE2, not full, this version only.
@@ -8715,6 +8755,15 @@ fn selftest_net_browser(
         page.recent.clear();
     });
     drop(master);
+    if !by_pad {
+        println!("selftest-net-shell: FAILED: the pad did not reach and press a game's star");
+    }
+    if !by_keys {
+        println!(
+            "selftest-net-shell: FAILED: the keys did not reach and press a second game's star"
+        );
+    }
+    by_pad && by_keys
 }
 
 pub(crate) use crate::machine::paths::{data_dir, env_path};
@@ -12271,6 +12320,11 @@ impl ApplicationHandler for ShellApp<'_> {
         if crate::coop_remote::with(|lobby| lobby.swap_lab(self.shell)) {
             self.repaint_due = true;
         }
+        // A design's working copy, the campaign's Mechlab on it, swapped in
+        // or out the same way (item 31).
+        if screens::design_bay::swap_lab(self.shell, self.archive) {
+            self.repaint_due = true;
+        }
         if let Some(window) = &self.window
             && (self.repaint_due
                 || self.vr.active()
@@ -12419,7 +12473,7 @@ mod screens {
     mod menu_pages {
         include!("menu_pages.rs");
     }
-    mod net_page {
+    pub(crate) mod net_page {
         include!("net_page.rs");
     }
     mod server_page {
@@ -12442,6 +12496,9 @@ mod screens {
     }
     mod shell_touch {
         include!("shell_touch.rs");
+    }
+    pub(crate) mod layout_b {
+        include!("layout_b.rs");
     }
     pub(crate) mod design_bay {
         include!("design_bay.rs");
@@ -13889,6 +13946,9 @@ mod screens {
         notice: &mut Option<String>,
         effect: &mut Option<Effect>,
     ) {
+        // A design's working copy (item 31): its frame's asks answered and
+        // its dialog drawn over the lab, whichever lab is on screen.
+        design_bay::lab_frame(context, shell, archive);
         if let Some(fresh) = shell.take_notice() {
             *notice = Some(fresh);
         }
@@ -15167,6 +15227,16 @@ mod screens {
             // Board 3's MechLab, its steps; a co-op player's lab too.
             View::MechLab(lab) => {
                 let coop = shell.coop_lab_state().map(|lab| lab.allowance_left);
+                // A working copy's lab says whose slot it is at its head.
+                let design = shell.design_lab_state().map_or_else(String::new, |lab| {
+                    format!(
+                        "Working copy for {} \u{00b7} the stock {} is kept",
+                        lab.slot, lab.base
+                    )
+                });
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(shell_touch::DESIGN_LAB), design);
+                });
                 shell_touch::mechlab(context, lab, Some(archive), coop, &shown)
             }
             // Board 3's Repair.
@@ -15399,6 +15469,10 @@ mod screens {
             Some(Act::LabAccept) => shell.accept_mechlab(),
             Some(Act::LabLeaveCoop) => {
                 shell.leave_coop_lab();
+                Effect::None
+            }
+            Some(Act::LabDesign(ask)) => {
+                shell.ask_design_lab(ask);
                 Effect::None
             }
             // The page's own, applied above.
@@ -15662,22 +15736,10 @@ mod screens {
         // `MERCS_INSTANT_ACTION=bet1scn1`). Its strap names the rules the
         // mission flies under, the shell's preset (Options).
         let ia_open = title_alone && !net_open && shell.instant_action_open();
-        let ia_strap = format!(
-            "{} RULES  ·  NO PAY OR SAVES",
-            if shell.ruleset.rules.preset() == Preset::Classic {
-                "CLASSIC"
-            } else {
-                "ENHANCED"
-            }
-        );
         let chosen = {
             let (marked, heading, strap, wide) = match view {
-                _ if ia_open => (
-                    Choice::InstantAction,
-                    "INSTANT ACTION",
-                    ia_strap.as_str(),
-                    true,
-                ),
+                // Layout B draws its own heading and strap (`ia_page`).
+                _ if ia_open => (Choice::InstantAction, "INSTANT ACTION", "", true),
                 _ if net_open => (
                     Choice::Multiplayer,
                     "MULTIPLAYER",
@@ -15714,7 +15776,23 @@ mod screens {
                 ),
                 _ => (Choice::Close, "", "", false),
             };
+            // The multiplayer page is a board too, unless a co-op lobby is
+            // held: the lobby's page keeps the title's own pane.
+            let net_board = net_open && !crate::coop_remote::active();
             let mut page = |ui: &mut Ui, part: Part| {
+                // A board: one call, the whole screen, its own BACK.
+                if ia_open {
+                    if part == Part::Body && ia_page::page(ui, shell, archive, effect) {
+                        back(shell);
+                    }
+                    return;
+                }
+                if net_board {
+                    if part == Part::Body && net_page::multiplayer(ui, Some(archive)) {
+                        close_net();
+                    }
+                    return;
+                }
                 if part == Part::Footer
                     && menu_pages::action(ui, "BACK", menu_pages::Kind::Secondary)
                 {
@@ -15729,8 +15807,7 @@ mod screens {
                     return;
                 }
                 match view {
-                    _ if ia_open => ia_page::page(ui, shell, archive, part, effect),
-                    _ if net_open => net_page::multiplayer(ui, part, Some(archive)),
+                    _ if net_open => net_page::coop_lobby(ui, part),
                     View::NewCareer(_) => {
                         menu_pages::new_career(ui, shell, archive, part, notice, effect);
                     }
@@ -15753,6 +15830,7 @@ mod screens {
                 heading,
                 strap,
                 wide,
+                board: ia_open || net_board,
                 take_focus: matches!(view, View::NewCareer(_)),
                 draw: &mut page,
             });

@@ -3,7 +3,7 @@
 //! It never supplies an executable, a career record or authority to change a seat.
 use crate::edits;
 use mercs_campaign::{
-    career::{Launch, Mech, Mode},
+    career::{Item, ItemClass, Launch, Mech, Mode},
     catalog,
     coop::LabEdit,
     lab,
@@ -21,6 +21,11 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"OMDES01\n";
+/// **Version 2** (tester feedback item 31): the copy was made in a lab that
+/// holds the parts catalogue ([`catalogue`]), so an edit that fits a part
+/// names its place in that list. A version 1 file was made in a lab holding
+/// nothing but what the copy removed, and is still read that way.
+const MAGIC_CATALOGUE: &[u8; 8] = b"OMDES02\n";
 const MAX_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug)]
@@ -29,6 +34,38 @@ pub struct Draft {
     working: lab::WorkingCopy,
     changes: Vec<LabEdit>,
     pub modes: [bool; WEAPON_GROUPS],
+    /// The copy's lab holds the parts catalogue (version 2 of the file).
+    catalogue: bool,
+}
+
+/// **The parts a working copy's lab offers**: every weapon a Mech mounts, a
+/// ton of ammunition for each that uses it, and the equipment the lab fits
+/// by hand (single and double heat sinks, CASE, a jump jet, MASC). The lab
+/// is a Mercenary-mode one: it charges nothing, and fitting a part does not
+/// use it up, so one of each is all of them.
+///
+/// **The order is part of the design file's format.** A version 2 file's
+/// edits name a part by its place here: add to the end, never reorder.
+#[must_use]
+pub fn catalogue() -> Vec<Item> {
+    let part = |class, catalog_index| Item {
+        class,
+        catalog_index,
+        value: 0,
+        installed: None,
+        damaged: false,
+    };
+    // Not for a Mech's lab: the nuclear missile (30) and the torpedo (32).
+    let weapons = || (0..catalog::SHELL_WEAPONS.len() as i32).filter(|i| !matches!(i, 30 | 32));
+    weapons()
+        .map(|i| part(ItemClass::Weapon, i))
+        .chain(
+            weapons()
+                .filter(|&i| catalog::SHELL_WEAPONS[i as usize].ammunition_per_ton > 0)
+                .map(|i| part(ItemClass::Ammunition, i)),
+        )
+        .chain([1, 2, 5, 6, 10].map(|i| part(ItemClass::Equipment, i)))
+        .collect()
 }
 
 fn stock_hash(stock: &Mech) -> [u8; 32] {
@@ -45,7 +82,31 @@ pub fn matches(query: &str, chassis: &str, variant: &str, title: &str) -> bool {
 }
 
 impl Draft {
+    /// A new copy of `variant`'s stock design, its lab holding the parts
+    /// catalogue.
     pub fn new(source: &impl ResourceSource, variant: &str) -> Result<Self, String> {
+        Self::build(source, variant, true)
+    }
+
+    /// **A copy made by doing `edits` again on the stock design**, as the
+    /// campaign's Mechlab recorded them ([`mercs_shell::Shell::lab_edits`]):
+    /// the design a working copy's lab session leaves. `like` is the copy
+    /// the session opened, whose lab (with the catalogue or without) the
+    /// edits were made in. The groups' fire modes are the Mech's own.
+    pub fn replay(
+        source: &impl ResourceSource,
+        like: &Self,
+        edits: &[LabEdit],
+    ) -> Result<Self, String> {
+        let mut draft = Self::build(source, &like.stock.designation, like.catalogue)?;
+        for edit in edits {
+            draft.edit(*edit)?;
+        }
+        draft.modes = draft.working.mech.group_fire;
+        Ok(draft)
+    }
+
+    fn build(source: &impl ResourceSource, variant: &str, catalogue: bool) -> Result<Self, String> {
         if variant.len() != 8 || !variant.is_ascii() {
             return Err("Invalid variant code.".into());
         }
@@ -71,18 +132,48 @@ impl Draft {
             group_fire: Default::default(),
             config,
         };
-        let working = lab::WorkingCopy::new(&stock, &[], Mode::Mercenary);
+        let parts = if catalogue {
+            self::catalogue()
+        } else {
+            Vec::new()
+        };
+        let working = lab::WorkingCopy::new(&stock, &parts, Mode::Mercenary);
         Ok(Self {
             stock,
             working,
             changes: vec![],
             modes: [false; WEAPON_GROUPS],
+            catalogue,
         })
     }
 
     #[must_use]
     pub fn preview(&self) -> &lab::WorkingCopy {
         &self.working
+    }
+
+    /// The stock design this copy was made from, as it ships: what a
+    /// screen compares the copy with to list its changes.
+    #[must_use]
+    pub fn stock(&self) -> &Mech {
+        &self.stock
+    }
+
+    /// The edits that make this copy from its stock design, in order.
+    #[must_use]
+    pub fn edits(&self) -> &[LabEdit] {
+        &self.changes
+    }
+
+    /// The parts this copy's lab starts with: the catalogue, or nothing
+    /// for a copy read from a version 1 file.
+    #[must_use]
+    pub fn parts(&self) -> Vec<Item> {
+        if self.catalogue {
+            catalogue()
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn edit(&mut self, edit: LabEdit) -> Result<(), String> {
@@ -187,7 +278,11 @@ impl Draft {
         if title.trim().is_empty() || title.len() > 96 || title.chars().any(char::is_control) {
             return Err("Choose a non-empty name of at most 96 bytes.".into());
         }
-        let mut data = MAGIC.to_vec();
+        let mut data = if self.catalogue {
+            MAGIC_CATALOGUE.to_vec()
+        } else {
+            MAGIC.to_vec()
+        };
         data.extend(self.stock.designation.as_bytes());
         data.extend(stock_hash(&self.stock));
         data.push(u8::try_from(title.len()).unwrap());
@@ -249,16 +344,21 @@ impl Draft {
         if sha256(body) != digest {
             return Err(INVALID.into());
         }
-        let mut input = body
-            .strip_prefix(MAGIC)
-            .ok_or("Unsupported design version.")?;
+        let (mut input, catalogue) = match body.strip_prefix(MAGIC_CATALOGUE) {
+            Some(rest) => (rest, true),
+            None => (
+                body.strip_prefix(MAGIC)
+                    .ok_or("Unsupported design version.")?,
+                false,
+            ),
+        };
         let mut take = |n| {
             let (head, tail) = input.split_at_checked(n).ok_or(INVALID)?;
             input = tail;
             Ok::<_, &str>(head)
         };
         let variant = std::str::from_utf8(take(8)?).map_err(|_| INVALID)?;
-        let mut draft = Self::new(source, variant)?;
+        let mut draft = Self::build(source, variant, catalogue)?;
         if take(32)? != stock_hash(&draft.stock) {
             return Err("The base variant has changed.".into());
         }
@@ -299,6 +399,140 @@ mod tests {
         assert!(matches("WOLF tbr", "Timber Wolf", "TBR00STD", ""));
         assert!(matches("blue", "Timber Wolf", "TBR00STD", "Blue Bay"));
         assert!(!matches("blue", "Timber Wolf", "TBR00STD", ""));
+    }
+
+    /// The catalogue's order is the version 2 file's: every weapon but the
+    /// two no Mech mounts, then their ammunition, then the five pieces of
+    /// equipment the lab fits by hand.
+    #[test]
+    fn the_parts_catalogue_keeps_its_order() {
+        let parts = catalogue();
+        let weapons: Vec<i32> = parts
+            .iter()
+            .filter(|p| p.class == ItemClass::Weapon)
+            .map(|p| p.catalog_index)
+            .collect();
+        assert_eq!(weapons.len(), 64);
+        assert_eq!(weapons[..3], [0, 1, 2]);
+        assert!(!weapons.contains(&30) && !weapons.contains(&32));
+        assert_eq!(
+            parts[..64]
+                .iter()
+                .filter(|p| p.class == ItemClass::Weapon)
+                .count(),
+            64
+        );
+        let ammunition = parts
+            .iter()
+            .filter(|p| p.class == ItemClass::Ammunition)
+            .count();
+        assert_eq!(ammunition, 46, "one for each weapon that uses it");
+        let tail: Vec<_> = parts[64 + ammunition..]
+            .iter()
+            .map(|p| (p.class, p.catalog_index))
+            .collect();
+        assert_eq!(
+            tail,
+            [1, 2, 5, 6, 10].map(|i| (ItemClass::Equipment, i)),
+            "and the equipment last"
+        );
+        assert!(parts.iter().all(|p| p.value == 0 && !p.damaged));
+    }
+
+    /// **A Batch 4 design file still loads, and a new copy fits from the
+    /// catalogue.** A version 1 file was made in a lab holding only what the
+    /// copy removed, so its edits name parts by their place in that; it is
+    /// read and written back the same way. A new copy's lab holds the
+    /// catalogue, its file says so (version 2), and a part fitted from the
+    /// catalogue stays in it. The lab's own record of edits, done again,
+    /// makes the same design.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_version_1_design_still_loads_and_a_new_copy_fits_from_the_catalogue() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let first_weapon = |draft: &Draft| {
+            let config = &draft.preview().mech.config;
+            let gun = &config.weapons[0];
+            config
+                .pieces
+                .iter()
+                .enumerate()
+                .find_map(|(section, piece)| {
+                    piece
+                        .active_critical_slots()
+                        .iter()
+                        .position(|&v| u32::from(v) == gun.equipment_code)
+                        .map(|slot| (section, slot))
+                })
+                .expect("the first weapon's place")
+        };
+        // Version 1: nothing in the lab until something is removed.
+        let mut old = Draft::build(&archive, "tbr00std", false).unwrap();
+        assert!(old.parts().is_empty() && old.preview().inventory.is_empty());
+        let (section, slot) = first_weapon(&old);
+        old.edit(LabEdit::Remove { section, slot }).unwrap();
+        assert_eq!(old.preview().inventory.len(), 1);
+        old.edit(LabEdit::Place {
+            inventory_index: 0,
+            section,
+        })
+        .unwrap();
+        let path = std::env::temp_dir().join(format!("omd-v1-{}.omd", std::process::id()));
+        old.save(&path, "Batch four", true).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC), "written as version 1");
+        let (title, restored) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(title, "Batch four");
+        assert_eq!(restored.preview(), old.preview());
+        assert!(restored.parts().is_empty(), "and read as version 1");
+        restored.save(&path, "Batch four", true).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes,
+            "saved again, the same file"
+        );
+
+        // Version 2: the catalogue, and a part fitted from it.
+        let mut new = Draft::new(&archive, "tbr00std").unwrap();
+        let parts = new.parts();
+        assert_eq!(parts, catalogue());
+        assert_eq!(new.preview().inventory, parts);
+        let (section, slot) = first_weapon(&new);
+        new.edit(LabEdit::Remove { section, slot }).unwrap();
+        // A Clan machine gun (catalogue place 10) where the weapon was.
+        assert_eq!(parts[10].catalog_index, 10);
+        new.edit(LabEdit::Place {
+            inventory_index: 10,
+            section,
+        })
+        .unwrap();
+        assert_eq!(
+            new.preview().inventory[..parts.len()],
+            parts[..],
+            "fitting a part does not use the catalogue up"
+        );
+        new.edit(LabEdit::GroupFire {
+            group: 2,
+            group_fire: true,
+        })
+        .unwrap();
+        new.modes = new.preview().mech.group_fire;
+        new.save(&path, "Catalogue", true).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(MAGIC_CATALOGUE));
+        let (_, restored) = Draft::load(&archive, &path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(restored.preview(), new.preview());
+        assert_eq!(restored.modes, new.modes);
+        // The lab's record, done again on the stock design.
+        let replayed = Draft::replay(&archive, &new, new.edits()).unwrap();
+        assert_eq!(replayed.preview(), new.preview());
+        assert_eq!(replayed.modes, [false, false, true, false, false]);
+        // And a version 1 copy's record is done again in a version 1 lab.
+        let replayed = Draft::replay(&archive, &old, old.edits()).unwrap();
+        assert_eq!(replayed.preview(), old.preview());
+        assert!(replayed.parts().is_empty());
     }
 
     #[test]

@@ -46,6 +46,43 @@ enum Kind {
     Folder,
     Zip,
     Disc,
+    /// A saved Mech design (`.omd`), for the working copy's IMPORT.
+    Design,
+}
+
+impl Kind {
+    /// The file type's name in the dialog's filter.
+    fn named(self) -> &'static str {
+        match self {
+            Self::Disc => "Disc image",
+            Self::Design => "OpenMercs design",
+            _ => "ADDONS ZIP",
+        }
+    }
+    /// The filter's pattern, as Explorer's dialog takes it.
+    fn pattern(self) -> &'static str {
+        match self {
+            Self::Disc => "*.iso;*.mdf",
+            Self::Design => "*.omd",
+            _ => "*.zip",
+        }
+    }
+    /// The same in both cases, for a dialog that matches case.
+    #[cfg_attr(windows, allow(dead_code))]
+    fn globs(self) -> &'static str {
+        match self {
+            Self::Disc => "*.iso *.ISO *.mdf *.MDF",
+            Self::Design => "*.omd *.OMD",
+            _ => "*.zip *.ZIP",
+        }
+    }
+}
+
+/// **A design file chosen** (the working copy's IMPORT DESIGN): the answer
+/// is [`Chosen::Folder`] with the file's path.
+#[allow(dead_code)]
+pub fn choose_design(owner: Option<isize>, start: Option<&Path>) -> Receiver<Chosen> {
+    pick(owner, "Import a design", start, Kind::Design)
 }
 
 #[allow(dead_code)]
@@ -263,16 +300,8 @@ mod imp {
                 name: *const u16,
                 spec: *const u16,
             }
-            let name = wide(std::ffi::OsStr::new(if kind == Kind::Disc {
-                "Disc image"
-            } else {
-                "ADDONS ZIP"
-            }));
-            let spec = wide(std::ffi::OsStr::new(if kind == Kind::Disc {
-                "*.iso;*.mdf"
-            } else {
-                "*.zip"
-            }));
+            let name = wide(std::ffi::OsStr::new(kind.named()));
+            let spec = wide(std::ffi::OsStr::new(kind.pattern()));
             let filter = Filter {
                 name: name.as_ptr(),
                 spec: spec.as_ptr(),
@@ -379,10 +408,10 @@ mod imp {
             if kind != Kind::Folder {
                 script = script.replacen(
                     "choose folder",
-                    if kind == Kind::Disc {
-                        "choose file"
-                    } else {
+                    if kind == Kind::Zip {
                         "choose file of type {\"public.zip-archive\"}"
+                    } else {
+                        "choose file"
                     },
                     1,
                 );
@@ -402,13 +431,9 @@ mod imp {
         zenity
             .arg("--file-selection")
             .arg(if kind != Kind::Folder {
-                if kind == Kind::Disc {
-                    "--file-filter=*.iso *.ISO *.mdf *.MDF"
-                } else {
-                    "--file-filter=*.zip *.ZIP"
-                }
+                format!("--file-filter={}", kind.globs())
             } else {
-                "--directory"
+                "--directory".to_owned()
             })
             .arg(format!("--title={title}"));
         if let Some(start) = start {
@@ -425,11 +450,7 @@ mod imp {
             })
             .arg(start.map_or_else(|| ".".to_owned(), |s| s.display().to_string()));
         if kind != Kind::Folder {
-            kdialog.arg(if kind == Kind::Disc {
-                "*.iso *.ISO *.mdf *.MDF"
-            } else {
-                "*.zip *.ZIP"
-            });
+            kdialog.arg(kind.globs());
         }
         vec![zenity, kdialog]
     }

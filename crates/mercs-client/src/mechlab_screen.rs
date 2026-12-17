@@ -818,6 +818,44 @@ pub(super) fn draw(
                 }
             });
         });
+    } else if let Some(lab) = shell.design_lab_state().cloned() {
+        // **A design's working copy** (item 31): the lab is the career's,
+        // and its bar is the copy's thin frame. APPLY puts the copy in the
+        // slot it was opened for; the client answers each of the four.
+        use mercs_shell::shell::DesignAsk;
+        bottom_bar(context, shell, notice, |ui, shell| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary_enabled(
+                    ui,
+                    &format!("APPLY TO {}", lab.slot),
+                    view.accept_refusal.is_none() && view.focus.is_some(),
+                ) {
+                    shell.accept_mechlab();
+                }
+                for (label, ask) in [
+                    ("SAVE AS", DesignAsk::SaveAs),
+                    ("IMPORT", DesignAsk::Import),
+                    ("CANCEL", DesignAsk::Cancel),
+                ] {
+                    if glass(ui, label) {
+                        shell.ask_design_lab(ask);
+                    }
+                }
+                muted(
+                    ui,
+                    &format!(
+                        "Working copy for {} \u{00b7} the stock {} is kept",
+                        lab.slot, lab.base
+                    ),
+                );
+                if let Some(reason) = view.accept_refusal {
+                    muted(ui, reason);
+                }
+                // The lab's own word on an edit it refused: the bar's
+                // notice is laid out past these, beyond the right edge.
+                notice_line(ui, notice);
+            });
+        });
     } else {
         bottom_bar(context, shell, notice, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -942,7 +980,8 @@ pub(super) fn draw(
                 muted(ui, "Buy a Mech in the hangar to begin.");
             }
             ui.horizontal(|ui| {
-                if glass(ui, "OWNED MECHS") {
+                // A working copy's lab holds the one Mech: no list to go to.
+                if shell.design_lab_state().is_none() && glass(ui, "OWNED MECHS") {
                     shell.return_to_lab_list();
                 }
                 label(

@@ -510,6 +510,9 @@ impl Shell {
         if career.mode == Mode::Mercenary {
             view.cost_note = "Mercenary mode: customisation is free. Tonnage limits still apply.";
         }
+        if self.design_lab.is_some() {
+            view.cost_note = "Working copy: customisation is free. Tonnage limits still apply.";
+        }
         view.sections = config
             .pieces
             .iter()
@@ -672,7 +675,7 @@ impl Shell {
 
     /// **An edit on the working copy**, recorded when it is made (the
     /// record a co-op Mechlab sends: C12f).
-    fn mutate_lab(&mut self, edit: mercs_campaign::coop::LabEdit) -> Effect {
+    pub(super) fn mutate_lab(&mut self, edit: mercs_campaign::coop::LabEdit) -> Effect {
         if !self.require_service(Service::Customise) {
             return Effect::None;
         }
@@ -838,6 +841,18 @@ impl Shell {
         }
         if self.coop_lab.is_some() {
             return self.accept_coop_lab();
+        }
+        // A design's working copy: the frame's APPLY, taken by the client.
+        if self.design_lab.is_some() {
+            if self
+                .lab_working
+                .as_ref()
+                .is_some_and(|d| d.distribution.is_some())
+            {
+                return self.refuse(lab::EditRefusal::IncompleteRefit.message());
+            }
+            self.ask_design_lab(super::design_lab::DesignAsk::Apply);
+            return Effect::None;
         }
         let (Some(career), Some(draft)) = (&mut self.career, &self.lab_working) else {
             return self.refuse("There is no working Mech.");

@@ -141,6 +141,9 @@ pub(super) enum Act {
     LabAccept,
     /// MechLab: BACK TO LOBBY in a co-op lab (`leave_coop_lab`).
     LabLeaveCoop,
+    /// MechLab: a working copy's frame (`ask_design_lab`): CANCEL, or the
+    /// design's file.
+    LabDesign(mercs_shell::shell::DesignAsk),
     /// MechLab: a step at the head or ADD EQUIPMENT / TO THE SLOTS (the
     /// page's own, [`LAB_STEP`]).
     LabStep(usize),

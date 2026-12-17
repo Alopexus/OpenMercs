@@ -66,6 +66,10 @@ pub(super) struct Pane<'a> {
     /// pages take it only from a focused column, which is a pad or a
     /// keyboard, since a lit control is what a focused one looks like.
     pub take_focus: bool,
+    /// **The page draws its own panel across the whole screen** (Layout B's
+    /// boards, item 31): the title gives it no glass, heading, strap or
+    /// footer, and calls it once, as [`Part::Body`], with the whole screen.
+    pub board: bool,
     /// Draw one part of the page into the pane.
     pub draw: &'a mut dyn FnMut(&mut egui::Ui, Part),
 }
@@ -633,6 +637,18 @@ fn draw_pane(
     } else {
         ease_out(((now - arrived) / PANE_SECONDS).clamp(0.0, 1.0) as f32)
     };
+    if pane.board {
+        let mut page = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(context.screen_rect())
+                .layout(egui::Layout::top_down(egui::Align::Min))
+                .id_salt(("title-board", pane.marked as u8)),
+        );
+        page.multiply_opacity(shown);
+        (pane.draw)(&mut page, Part::Body);
+        context.data_mut(|d| d.remove::<bool>(egui::Id::new(FOCUS_FIRST)));
+        return shown < 1.0;
+    }
     let width = if pane.wide {
         space.width()
     } else {
@@ -1199,6 +1215,7 @@ mod tests {
                         heading: "OPTIONS",
                         strap: "",
                         wide: false,
+                        board: false,
                         take_focus,
                         draw: &mut draw_page,
                     });
