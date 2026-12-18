@@ -37,6 +37,8 @@ pub fn to_wire(edit: LabEdit) -> WireEdit {
         LabEdit::GroupFire { group, group_fire } => w(8, i(group), i32::from(group_fire), 0),
         // A weapon's groups (item 29, `RULE` 142).
         LabEdit::WeaponGroups { weapon, set } => w(9, i(weapon), i32::from(set), 0),
+        // A design's heat sinks set to double or single (ADR 0285).
+        LabEdit::HeatSinks { double } => w(10, i32::from(double), 0, 0),
     }
 }
 
@@ -90,6 +92,13 @@ pub fn from_wire(edit: WireEdit) -> Option<LabEdit> {
         9 => LabEdit::WeaponGroups {
             weapon: index(edit.a)?,
             set: u8::try_from(edit.b).ok().filter(|set| *set < 32)?,
+        },
+        10 => LabEdit::HeatSinks {
+            double: match edit.a {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
         },
         _ => return None,
     })
@@ -148,6 +157,8 @@ mod tests {
                 set: 0b1_0101,
             },
             LabEdit::WeaponGroups { weapon: 0, set: 0 },
+            LabEdit::HeatSinks { double: true },
+            LabEdit::HeatSinks { double: false },
         ];
         for edit in edits {
             assert_eq!(from_wire(to_wire(edit)), Some(edit));
@@ -158,8 +169,15 @@ mod tests {
     fn a_malformed_edit_is_refused_and_spoils_the_refit() {
         let bad = [
             WireEdit {
-                kind: 10,
+                kind: 11,
                 a: 0,
+                b: 0,
+                c: 0,
+            },
+            // A heat-sink kind that is neither (ADR 0285).
+            WireEdit {
+                kind: 10,
+                a: 2,
                 b: 0,
                 c: 0,
             },

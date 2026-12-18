@@ -218,6 +218,14 @@ fn support_from_authored(name: &str, authored: AuthoredPerson) -> Support {
     }
 }
 
+/// **How many double heat sinks a market stocks for each one its
+/// definition lists** (ADR 0285, a departure in both rulesets): three. In
+/// the original the upgrade kit made a double of every fitted single, so a
+/// market needed to sell few: 59 of the archive's 173 definitions list one
+/// (one of them four) and no other lists any. A kit now returns the sinks
+/// as they were and makes no double, and the markets carry the difference.
+pub const DOUBLE_SINKS_STOCKED: usize = 3;
+
 /// A contract from a definition, as the loader at `0x1006B879` fills the
 /// career record and the offered lists. The starting lists come back
 /// beside it for a career being created; every later load discards them,
@@ -249,13 +257,20 @@ pub fn contract_from_definition(
         });
     }
     for equipment in &definition.equipment_for_sale {
-        offered.items.push(Item {
-            class: ItemClass::Equipment,
-            catalog_index: equipment.refit_action,
-            value: equipment.value,
-            installed: Some(equipment.words[0]).filter(|w| *w != -1),
-            damaged: false,
-        });
+        let stocked = if equipment.refit_action == 2 {
+            DOUBLE_SINKS_STOCKED
+        } else {
+            1
+        };
+        for _ in 0..stocked {
+            offered.items.push(Item {
+                class: ItemClass::Equipment,
+                catalog_index: equipment.refit_action,
+                value: equipment.value,
+                installed: Some(equipment.words[0]).filter(|w| *w != -1),
+                damaged: false,
+            });
+        }
     }
     for ammunition in &definition.ammunition_for_sale {
         for _ in 0..ammunition.count.max(0) {
@@ -928,6 +943,35 @@ mod tests {
             },
         );
         source
+    }
+
+    /// **A market stocks three double heat sinks for each one its
+    /// definition lists** (ADR 0285), and one of everything else it lists,
+    /// the kits and the single sink among them.
+    #[test]
+    fn a_market_stocks_three_doubles_for_each_one_listed() {
+        let source = source();
+        let mut definition = source.definition("CAMP").unwrap();
+        definition.equipment_for_sale = [1, 2, 3, 4, 2]
+            .into_iter()
+            .map(|refit_action| EquipmentForSale {
+                refit_action,
+                value: 10_000,
+                words: [0, 0, 0],
+            })
+            .collect();
+        let (contract, _) = contract_from_definition("CAMP", &definition, &source).unwrap();
+        let stocked = |index| {
+            contract
+                .offered
+                .items
+                .iter()
+                .filter(|i| i.class == ItemClass::Equipment && i.catalog_index == index)
+                .count()
+        };
+        assert_eq!(stocked(2), 2 * DOUBLE_SINKS_STOCKED);
+        assert_eq!(DOUBLE_SINKS_STOCKED, 3);
+        assert_eq!([stocked(1), stocked(3), stocked(4)], [1, 1, 1]);
     }
 
     /// The loader's fill: a Mech from a MEK with the key, designation and

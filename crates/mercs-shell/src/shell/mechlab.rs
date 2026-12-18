@@ -182,6 +182,12 @@ pub struct MechLabView {
     pub movement_refusals: [Option<&'static str>; 2],
     pub engine_refusal: Option<String>,
     pub double_heat_sinks: bool,
+    /// **This lab sets the heat sinks' kind by a switch** (a design's
+    /// working copy, ADR 0285; a career's lab fits a kit): the Whole Mech
+    /// panel offers it, [`Shell::lab_heat_sinks`].
+    pub sink_switch: bool,
+    /// Why the switch cannot be thrown just now.
+    pub sink_refusal: Option<&'static str>,
     pub distribution: Option<lab::DistributedRefit>,
     pub assignment_refusal: Option<&'static str>,
     pub refit_offers: Vec<LabRefitOffer>,
@@ -232,6 +238,8 @@ impl Default for MechLabView {
             allowance_refusals: [None; 2],
             movement_refusals: [None; 2],
             engine_refusal: None,
+            sink_switch: false,
+            sink_refusal: None,
             double_heat_sinks: false,
             distribution: None,
             assignment_refusal: None,
@@ -273,6 +281,12 @@ impl Shell {
         view.choosing = self.lab_choosing;
         if let Some(draft) = &self.lab_working {
             view.double_heat_sinks = lab::has_double_heat_sinks(&draft.mech.config);
+            view.sink_switch = self.design_lab.is_some();
+            view.sink_refusal = draft
+                .clone()
+                .set_heat_sink_kind(!view.double_heat_sinks)
+                .err()
+                .map(lab::EditRefusal::message);
             view.engine_refusal = draft
                 .clone()
                 .set_alternate_engine(!view.alternate_engine)
@@ -456,6 +470,7 @@ impl Shell {
             view.allowance_refusals = [Some(reason); 2];
             view.movement_refusals = [Some(reason); 2];
             view.engine_refusal = Some(reason.into());
+            view.sink_refusal = Some(reason);
             view.assignment_refusal = Some(reason);
             for section in &mut view.sections {
                 section.armour_refusals = [Some(reason); 4];
@@ -674,9 +689,10 @@ impl Shell {
             if let Some(mech) = career.hangar.get(self.selection.mech) {
                 self.lab_edits.clear();
                 let working = lab::WorkingCopy::new(mech, &career.inventory, career.mode);
-                // A design's working copy holds no conversion kits.
+                // A design's working copy: its heat sinks' kind is the
+                // lab's switch (ADR 0285).
                 self.lab_working = Some(if self.design_lab.is_some() {
-                    working.first_sink_deciding()
+                    working.for_a_design()
                 } else {
                     working
                 });
@@ -761,6 +777,13 @@ impl Shell {
     }
     pub fn lab_engine_type(&mut self, alternate: bool) -> Effect {
         self.mutate_lab(LabEdit::AlternateEngine { alternate })
+    }
+
+    /// **The heat sinks' kind set by the switch of a design's lab** (ADR
+    /// 0285): every fitted sink comes off, back to the lab's stock. A
+    /// career's lab refuses it and names the kit.
+    pub fn lab_heat_sinks(&mut self, double: bool) -> Effect {
+        self.mutate_lab(LabEdit::HeatSinks { double })
     }
 
     /// **A fitted weapon put in a weapon group** (tester feedback item

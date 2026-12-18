@@ -1037,7 +1037,8 @@ fn lab_armour(
 }
 
 /// **The lab's ENGINE** (decision 8: rows of steppers in the same frame):
-/// WALK, the engine's type, ARMOUR SPACE; the heat sinks' kind as a word.
+/// WALK, the engine's type, ARMOUR SPACE; the heat sinks' kind as a word,
+/// and in a design's lab a fourth row that switches it (ADR 0285).
 /// Answers the pad's start.
 fn lab_engine(
     ui: &mut Ui,
@@ -1048,7 +1049,7 @@ fn lab_engine(
     let painter = ui.painter().clone();
     let right = frame.at(936.0, 0.0).x;
     let mut start = None;
-    let rows: [(&str, String, Option<&str>); 3] = [
+    let mut rows: Vec<(&str, String, Option<&str>)> = vec![
         (
             "WALK",
             format!("engine {}", view.engine_rating),
@@ -1078,6 +1079,17 @@ fn lab_engine(
             view.allowance_refusals.iter().flatten().next().copied(),
         ),
     ];
+    if view.sink_switch {
+        rows.push((
+            "HEAT SINKS",
+            if view.double_heat_sinks {
+                "double heat sinks".to_owned()
+            } else {
+                "single heat sinks".to_owned()
+            },
+            view.sink_refusal,
+        ));
+    }
     for (i, (label, sub, why)) in rows.into_iter().enumerate() {
         let row = frame.rect(kit::MARGIN, 160.0 + 64.0 * i as f32, 912.0, kit::ROW_TWO);
         painter.rect_filled(
@@ -1156,6 +1168,27 @@ fn lab_engine(
                 .clicked()
                 {
                     *act = Some(Act::LabEngine(!view.alternate_engine));
+                }
+            }
+            3 => {
+                if kit::button(
+                    ui,
+                    id,
+                    egui::Rect::from_min_size(
+                        egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
+                        egui::vec2(kit::STEPPER_WIDTH, 48.0),
+                    ),
+                    if view.double_heat_sinks {
+                        "TO SINGLES"
+                    } else {
+                        "TO DOUBLES"
+                    },
+                    Kind::Glass,
+                    view.sink_refusal.is_none(),
+                )
+                .clicked()
+                {
+                    *act = Some(Act::LabHeatSinks(!view.double_heat_sinks));
                 }
             }
             _ => {

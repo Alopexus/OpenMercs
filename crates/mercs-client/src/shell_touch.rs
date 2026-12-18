@@ -121,6 +121,9 @@ pub(super) enum Act {
     LabMovement(i32),
     /// MechLab: FIT XL (true) or FIT STANDARD (`lab_engine_type`).
     LabEngine(bool),
+    /// A design's MechLab: TO DOUBLES (true) or TO SINGLES
+    /// (`lab_heat_sinks`).
+    LabHeatSinks(bool),
     /// MechLab: ARMOUR SPACE's step (`lab_armour_allowance`).
     LabAllowance(i32),
     /// MechLab: ASSIGN ONE HERE in a refit (`lab_assign_refit`).

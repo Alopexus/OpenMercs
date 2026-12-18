@@ -381,6 +381,11 @@ pub enum LabEdit {
         group: usize,
         group_fire: bool,
     },
+    /// The heat sinks' kind set by a design's lab (ADR 0285): double, or
+    /// single. A career's lab refuses it: there a kit changes the kind.
+    HeatSinks {
+        double: bool,
+    },
     /// A fitted weapon's groups, several or none (item 29, `RULE` 142):
     /// its place in the configuration's weapons, and its set, a bit a group.
     WeaponGroups {
@@ -412,6 +417,7 @@ impl LabEdit {
             Self::WeaponGroup { weapon, group } => working.set_weapon_group(weapon, group),
             Self::GroupFire { group, group_fire } => working.set_group_fire(group, group_fire),
             Self::WeaponGroups { weapon, set } => working.set_weapon_groups(weapon, set),
+            Self::HeatSinks { double } => working.set_heat_sink_kind(double),
         }
     }
 }

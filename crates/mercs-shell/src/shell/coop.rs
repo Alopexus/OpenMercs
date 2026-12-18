@@ -1319,6 +1319,19 @@ mod tests {
         let _ = lab.lab_group_fire(1, true);
         assert_eq!(lab.lab_edits().len(), 2);
         assert!(lab.lab_bench().unwrap().group_fire[1]);
+        // The heat sinks' kind is this lab's switch (ADR 0285), on record
+        // as an edit; a career's lab offers none and fits a kit.
+        let view = lab.mechlab_view(&NoSource);
+        assert!(view.sink_switch && view.sink_refusal.is_none());
+        let double = view.double_heat_sinks;
+        let _ = lab.lab_heat_sinks(!double);
+        assert_eq!(lab.lab_edits().len(), 3);
+        assert_eq!(lab.mechlab_view(&NoSource).double_heat_sinks, !double);
+        let _ = lab.lab_heat_sinks(!double);
+        assert_eq!(lab.lab_edits().len(), 3, "the same kind again is refused");
+        source.screen = Screen::MechLab;
+        let view = source.mechlab_view(&NoSource);
+        assert!(!view.sink_switch, "a career's lab fits a kit");
         // ACCEPT is the frame's APPLY: asked once, nothing committed.
         let _ = lab.accept_mechlab();
         assert_eq!(lab.take_design_ask(), Some(DesignAsk::Apply));

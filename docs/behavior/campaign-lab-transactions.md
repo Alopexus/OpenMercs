@@ -822,9 +822,10 @@ would not fit on a Mech he had upgraded while singles still did:
   **one single placed then turns it back to a single-sink Mech**, after which
   every double is refused until the kit is fitted again. This is the
   original's behaviour. **The lab departs from it** on the owner's decision of
-  the same day (ADR 0285): in a career only a kit changes the kind, and a kit
-  returns the sinks as what they were. The lab of a design's working copy,
-  which holds no kits, still places sinks as this section describes.
+  the same day (ADR 0285): placing a sink never changes the kind; a kit does
+  in a career and a switch does in a design's working copy; and the fitted
+  sinks are returned as what they were. Only a stored design's edits are done
+  again as this section describes.
 
 Not read: whether a placement can arrive with no section selected. In that
 case the dispatch skips the placement and returns success with the kind

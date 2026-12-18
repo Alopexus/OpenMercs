@@ -8,20 +8,21 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
-## A Mech's heat-sink kind changes only by a kit, and a kit hands the sinks back, 2026-12-18 — built, unflown
+## A Mech's heat-sink kind changes only by a kit or a design's switch, and the sinks are handed back, 2026-12-18 — built, unflown
 
-[ADR 0285](decisions/0285-a-mechs-heat-sink-kind-changes-only-by-a-kit.md), both rulesets, no `RULE`. The
+[ADR 0285](decisions/0285-a-mechs-heat-sink-kind-is-its-own.md), both rulesets, no `RULE`. The
 owner's decision of 18 December, after a tester upgraded a Mech to double heat sinks and could then fit only
 singles.
 
 **In the original** the upgrade kit turns every fitted single into a loose double, the downgrade kit leaves
 each double as a fitted single, and with no sink fitted the first one placed decides the Mech's kind without a
-word, so one single placed after the upgrade undoes it. **Here**, in a career's lab, a Mech's kind is its own
-and only a kit changes it; a sink of the other kind is refused, with the kit named; and a kit takes every
-fitted sink off and returns each as what it was, singles as singles and doubles as doubles. A kit therefore
-makes no double: a career buys them, one a market where the kits are sold, or strips them from a Mech that
-carries them. A design's working copy holds no kits and keeps the original's placement rule. **To put the
-original's behaviour back**: the ADR names the two functions.
+word, so one single placed after the upgrade undoes it. **Here** a Mech's kind is its own: placing a sink never
+changes it, and a sink of the other kind is refused with what to do named. In a career a kit changes the kind;
+in a design's working copy, which holds no kits, a switch on the Whole Mech panel does. Either way every fitted
+sink comes off and is returned as what it was, singles as singles and doubles as doubles. A kit therefore makes
+no double, and a market stocks three doubles for each one the archive lists. A design that used the switch is
+a version 4 file. **To put the original's behaviour back**: the ADR names the two functions and the market's
+constant.
 
 ## A net game seats a joiner's own Mechlab design, 2026-12-17 — built, unflown
 

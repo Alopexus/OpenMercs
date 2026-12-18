@@ -1397,6 +1397,21 @@ pub(super) fn draw(
                             "SINGLE SINKS"
                         },
                     );
+                    // A design's lab sets the kind here (ADR 0285); a
+                    // career's lab fits a kit from its inventory.
+                    if view.sink_switch
+                        && step(
+                            ui,
+                            if view.double_heat_sinks {
+                                "SWITCH TO SINGLES"
+                            } else {
+                                "SWITCH TO DOUBLES"
+                            },
+                            view.sink_refusal,
+                        )
+                    {
+                        shell.lab_heat_sinks(!view.double_heat_sinks);
+                    }
                 });
                 muted(
                     ui,

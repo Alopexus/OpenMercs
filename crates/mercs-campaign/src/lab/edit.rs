@@ -85,12 +85,11 @@ pub enum EditRefusal {
     /// A single heat sink for a Mech whose sinks are double: the downgrade
     /// kit comes first (ADR 0285).
     NeedsDowngradeKit,
-    /// A double heat sink in a lab without kits, with a single fitted:
-    /// the singles come off first.
-    SinglesFitted,
-    /// A single heat sink in a lab without kits, with a double fitted:
-    /// the doubles come off first.
-    DoublesFitted,
+    /// A double heat sink for a design whose sinks are set to single: the
+    /// lab's switch comes first.
+    SetToSingles,
+    /// A single heat sink for a design whose sinks are set to double.
+    SetToDoubles,
     IntrinsicCase,
     AlreadyInstalled,
     MovementLimit,
@@ -139,11 +138,11 @@ impl EditRefusal {
             Self::NeedsDowngradeKit => {
                 "This Mech has double heat sinks. Fit the Downgrade heat sinks kit before a single."
             }
-            Self::SinglesFitted => {
-                "This Mech has single heat sinks fitted. Remove them before fitting a double."
+            Self::SetToSingles => {
+                "This Mech is set to single heat sinks. Switch it to doubles in Whole Mech first."
             }
-            Self::DoublesFitted => {
-                "This Mech has double heat sinks fitted. Remove them before fitting a single."
+            Self::SetToDoubles => {
+                "This Mech is set to double heat sinks. Switch it to singles in Whole Mech first."
             }
             Self::IntrinsicCase => "Clan chassis already contain CASE.",
             Self::AlreadyInstalled => "This equipment is already installed.",
@@ -171,8 +170,12 @@ pub struct WorkingCopy {
     /// Session-global in the original, retained across Mechs by the shell.
     pub trim_cursor: usize,
     pub distribution: Option<DistributedRefit>,
-    /// The original's rule for a Mech's heat-sink kind, kept only by a lab
-    /// that holds no conversion kits. See [`Self::first_sink_deciding`].
+    /// A design's working copy: its heat sinks' kind is a switch of the
+    /// lab's own, since it holds no conversion kits. See
+    /// [`Self::for_a_design`].
+    design: bool,
+    /// The original's placement rule, for doing a stored design's edits
+    /// again. See [`Self::first_sink_deciding`].
     first_sink_decides: bool,
 }
 
@@ -195,20 +198,54 @@ impl WorkingCopy {
                 .sum(),
             trim_cursor: 0,
             distribution: None,
+            design: false,
             first_sink_decides: false,
         }
     }
 
-    /// **This lab holds no conversion kits** (a design's working copy,
-    /// whose parts are a fixed list a stored design names by position): the
-    /// original's rule stands in it. With no sink fitted the first one
-    /// placed decides the Mech's kind, and with one fitted the other kind
-    /// is refused until those come off. Every other lab follows ADR 0285:
-    /// a Mech's kind is its own, shown in the lab, and only a kit changes it.
+    /// **A design's working copy** (ADR 0285): a lab that charges nothing
+    /// and holds no conversion kits, so the Mech's heat-sink kind is set by
+    /// a switch of the lab's own, [`Self::set_heat_sink_kind`]. Placing a
+    /// sink never changes the kind here either.
+    #[must_use]
+    pub fn for_a_design(mut self) -> Self {
+        self.design = true;
+        self
+    }
+
+    /// **The original's placement rule, for a stored design's edits done
+    /// again.** A design saved before ADR 0285 may have changed its kind
+    /// the original's way: with no sink fitted, the first one placed
+    /// decided it. Under that rule every edit a lab accepts today gives
+    /// the same Mech, so a stored design is always replayed under it, and
+    /// a player's own edits never are.
     #[must_use]
     pub fn first_sink_deciding(mut self) -> Self {
         self.first_sink_decides = true;
         self
+    }
+
+    /// [`Self::first_sink_deciding`] for the length of a replay.
+    pub fn set_first_sink_deciding(&mut self, on: bool) {
+        self.first_sink_decides = on;
+    }
+
+    /// **The heat sinks' kind set by the lab's switch** (ADR 0285): a
+    /// design's working copy only, where it stands in for the two kits and
+    /// does what they do. Every fitted sink comes off and goes back to the
+    /// lab's stock as what it was, and the Mech is of the new kind with
+    /// none fitted. A career's lab refuses and names the kit.
+    pub fn set_heat_sink_kind(&mut self, double: bool) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            if !draft.design {
+                return Err(if double {
+                    EditRefusal::NeedsUpgradeKit
+                } else {
+                    EditRefusal::NeedsDowngradeKit
+                });
+            }
+            draft.convert_heat_sinks(double)
+        })
     }
 
     fn transaction(
@@ -651,21 +688,20 @@ impl WorkingCopy {
             }
             ItemClass::Equipment => match item.catalog_index {
                 1 | 2 => {
-                    // **A Mech's heat-sink kind is its own, and only a kit
-                    // changes it (ADR 0285, a departure in both rulesets).**
-                    // The kind covers the ten sinks in the engine, so a Mech
-                    // with none fitted has one all the same, and the lab
-                    // shows it. A sink of the other kind is refused whether
-                    // or not one is fitted, with the kit to fit named.
+                    // **A Mech's heat-sink kind is its own (ADR 0285, a
+                    // departure in both rulesets).** It covers the ten sinks
+                    // in the engine, so a Mech with none fitted has one all
+                    // the same, and the lab shows it. Only a kit changes it,
+                    // or the switch of a design's lab. A sink of the other
+                    // kind is refused whether or not one is fitted, with
+                    // what to do named.
                     //
                     // The original, 0x10014703: with no external sink fitted
                     // the sink being placed decides the kind, in either
                     // direction, with no kit and nothing said; with one
-                    // fitted, 0x100147EF refuses the other kind. A kit leaves
-                    // a Mech with none fitted, so the first sink put back
-                    // could undo it unseen. Only a lab without kits keeps
-                    // that rule (`first_sink_deciding`): there it is the one
-                    // way to change the kind.
+                    // fitted, 0x100147EF refuses the other kind. That rule
+                    // is kept for doing a stored design's edits again
+                    // (`first_sink_deciding`) and for nothing else.
                     let double = item.catalog_index == 2;
                     let strict = !self.first_sink_decides;
                     if !strict
@@ -679,11 +715,11 @@ impl WorkingCopy {
                         config.base_cooling = if double { 20 } else { 10 };
                     }
                     if double != has_double_heat_sinks(config) {
-                        return Err(match (strict, double) {
-                            (true, true) => EditRefusal::NeedsUpgradeKit,
-                            (true, false) => EditRefusal::NeedsDowngradeKit,
-                            (false, true) => EditRefusal::SinglesFitted,
-                            (false, false) => EditRefusal::DoublesFitted,
+                        return Err(match (self.design, double) {
+                            (false, true) => EditRefusal::NeedsUpgradeKit,
+                            (false, false) => EditRefusal::NeedsDowngradeKit,
+                            (true, true) => EditRefusal::SetToSingles,
+                            (true, false) => EditRefusal::SetToDoubles,
                         });
                     }
                     (
@@ -965,38 +1001,95 @@ mod tests {
         }
     }
 
-    /// **A lab without kits keeps the original's rule** (a design's
-    /// working copy): with no sink fitted the first one placed decides the
-    /// kind, and with one fitted the other kind is refused until the fitted
-    /// ones come off. Its parts are not used up.
+    /// **A design's lab sets the kind by its switch** (ADR 0285): placing
+    /// a sink never changes it; the switch takes the fitted sinks off, back
+    /// to the lab's stock as what they were; a career's lab refuses the
+    /// switch and names the kit.
     #[test]
-    fn a_lab_without_kits_takes_its_kind_from_the_first_sink_placed() {
+    fn a_designs_lab_sets_the_kind_by_its_switch_and_a_careers_refuses_it() {
         let mut baseline = mech("cmd", 3025);
         baseline.config.pieces[3].critical_slot_count = 9;
-        let mut draft =
-            WorkingCopy::new(&baseline, &[sink(1), sink(2)], Mode::Mercenary).first_sink_deciding();
-        assert!(!has_double_heat_sinks(&draft.mech.config));
-        let (single, double) = (at(&draft, 1), at(&draft, 2));
-        draft.place_critical(double, 3).unwrap();
-        assert!(has_double_heat_sinks(&draft.mech.config));
-        assert_eq!(draft.mech.config.base_cooling, 22);
+        baseline.config.pieces[3].critical_slots[1] = 8001;
+        baseline.config.base_cooling = 11;
+        let parts = [sink(1), sink(2)];
+        let mut draft = WorkingCopy::new(&baseline, &parts, Mode::Mercenary).for_a_design();
         let before = draft.clone();
+        assert_eq!(draft.place_critical(1, 3), Err(EditRefusal::SetToSingles));
         assert_eq!(
-            draft.place_critical(single, 3),
-            Err(EditRefusal::DoublesFitted)
+            draft.set_heat_sink_kind(false),
+            Err(EditRefusal::AlreadyInstalled)
         );
         assert_eq!(draft, before);
-        assert!(EditRefusal::DoublesFitted.message().contains("Remove"));
-        draft.remove_critical(3, 1).unwrap();
-        let single = at(&draft, 1);
-        draft.place_critical(single, 3).unwrap();
-        assert!(!has_double_heat_sinks(&draft.mech.config));
-        assert_eq!(draft.mech.config.base_cooling, 11);
-        let double = at(&draft, 2);
+        assert!(EditRefusal::SetToSingles.message().contains("Whole Mech"));
+
+        draft.set_heat_sink_kind(true).unwrap();
+        assert!(has_double_heat_sinks(&draft.mech.config));
+        assert!(draft.mech.pending_change);
+        assert_eq!(draft.mech.config.base_cooling, 20);
+        assert_eq!(draft.inventory.len(), 3, "the single is back in stock");
+        assert_eq!(draft.inventory[2].catalog_index, 1);
         assert_eq!(
-            draft.place_critical(double, 3),
-            Err(EditRefusal::SinglesFitted)
+            draft.place_critical(0, 3),
+            Err(EditRefusal::SetToDoubles),
+            "with none fitted too"
         );
+        draft.place_critical(1, 3).unwrap();
+        assert_eq!(draft.mech.config.base_cooling, 22);
+        assert_eq!(draft.inventory.len(), 3, "a design's part is not used up");
+        draft.set_heat_sink_kind(false).unwrap();
+        assert_eq!(draft.mech.config.base_cooling, 10);
+        assert_eq!(draft.inventory[3].catalog_index, 2, "one double back");
+
+        for mode in [Mode::Mercenary, Mode::MercenaryCommander] {
+            let mut career = WorkingCopy::new(&baseline, &parts, mode);
+            let before = career.clone();
+            assert_eq!(
+                career.set_heat_sink_kind(true),
+                Err(EditRefusal::NeedsUpgradeKit)
+            );
+            assert_eq!(career, before);
+        }
+    }
+
+    /// **A stored design's edits are done again under the original's
+    /// rule**: a design saved before ADR 0285 that took its sinks off and
+    /// fitted the other kind still makes the Mech it made, and every edit
+    /// today's lab accepts gives the same Mech under it.
+    #[test]
+    fn a_stored_designs_edits_replay_under_the_first_sink_rule() {
+        let mut baseline = mech("cmd", 3025);
+        baseline.config.pieces[3].critical_slot_count = 9;
+        baseline.config.pieces[3].critical_slots[1] = 8001;
+        baseline.config.base_cooling = 11;
+        let parts = [sink(1), sink(2)];
+        let mut old = WorkingCopy::new(&baseline, &parts, Mode::Mercenary)
+            .for_a_design()
+            .first_sink_deciding();
+        // As a designer did it before: the single off, a double on.
+        assert_eq!(
+            old.place_critical(1, 3),
+            Err(EditRefusal::SetToSingles),
+            "refused while one of the other kind is fitted, as it was"
+        );
+        old.remove_critical(3, 1).unwrap();
+        old.place_critical(1, 3).unwrap();
+        assert!(has_double_heat_sinks(&old.mech.config));
+        assert_eq!(old.mech.config.base_cooling, 22);
+
+        // Today's way to the same Mech, played under both rules.
+        let today = |mut draft: WorkingCopy| {
+            draft.set_heat_sink_kind(true).unwrap();
+            draft.place_critical(1, 3).unwrap();
+            draft.mech.config
+        };
+        let strict = today(WorkingCopy::new(&baseline, &parts, Mode::Mercenary).for_a_design());
+        let replayed = today(
+            WorkingCopy::new(&baseline, &parts, Mode::Mercenary)
+                .for_a_design()
+                .first_sink_deciding(),
+        );
+        assert_eq!(strict, replayed);
+        assert_eq!(strict, old.mech.config);
     }
 
     fn sink(catalog_index: i32) -> Item {

@@ -34,6 +34,13 @@ const MAGIC_CATALOGUE: &[u8; 8] = b"OMDES02\n";
 /// layout. Written only where a design has a shared group, so every other
 /// design is written as version 1 or 2 as before.
 const MAGIC_SHARED: &[u8; 8] = b"OMDES03\n";
+/// **Version 4** (ADR 0285): a design whose heat sinks' kind was set by
+/// the lab's switch. Its edits hold that edit (wire kind 10), which a
+/// reader of versions 1 to 3 does not know, so the file says so before
+/// them. The layout is version 3's, lab byte and all, and a version 4
+/// reader knows the set edits too. Written only where a design has the
+/// switch's edit, so every other design is written as before.
+const MAGIC_SINKS: &[u8; 8] = b"OMDES04\n";
 const MAX_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug)]
@@ -146,9 +153,12 @@ impl Draft {
         } else {
             Vec::new()
         };
-        // A design's lab has no conversion kits: its parts are the list a
-        // stored design names by position.
-        let working = lab::WorkingCopy::new(&stock, &parts, Mode::Mercenary).first_sink_deciding();
+        // A design's lab, its heat sinks' kind set by the lab's switch. A
+        // copy here is made by doing stored edits again, and a design saved
+        // before ADR 0285 may have changed its kind the original's way.
+        let working = lab::WorkingCopy::new(&stock, &parts, Mode::Mercenary)
+            .for_a_design()
+            .first_sink_deciding();
         Ok(Self {
             stock,
             working,
@@ -294,8 +304,12 @@ impl Draft {
             return Err("Choose a non-empty name of at most 96 bytes.".into());
         }
         let shared = !self.working.mech.shared_weapon_sets().is_empty();
-        let mut data = if shared {
-            let mut data = MAGIC_SHARED.to_vec();
+        let sinks = self
+            .changes
+            .iter()
+            .any(|edit| matches!(edit, LabEdit::HeatSinks { .. }));
+        let mut data = if sinks || shared {
+            let mut data = if sinks { MAGIC_SINKS } else { MAGIC_SHARED }.to_vec();
             data.push(u8::from(self.catalogue));
             data
         } else if self.catalogue {
@@ -384,7 +398,10 @@ impl Draft {
         if sha256(body) != digest {
             return Err(INVALID.into());
         }
-        let (mut input, catalogue) = if let Some(rest) = body.strip_prefix(MAGIC_SHARED) {
+        let (mut input, catalogue) = if let Some(rest) = body
+            .strip_prefix(MAGIC_SINKS)
+            .or_else(|| body.strip_prefix(MAGIC_SHARED))
+        {
             match rest.split_first() {
                 Some((0, rest)) => (rest, false),
                 Some((1, rest)) => (rest, true),
@@ -706,6 +723,89 @@ mod tests {
         new.save(&path, "Plain", true).unwrap();
         assert!(fs::read(&path).unwrap().starts_with(MAGIC_CATALOGUE));
         fs::remove_file(&path).unwrap();
+    }
+
+    /// **A design whose sinks were set by the lab's switch is version 4**
+    /// (ADR 0285): a Timber Wolf's doubles switched to singles and a single
+    /// fitted is written as version 4, read back the same Mech and saved
+    /// again the same file; without the switch's edit it is version 2. A
+    /// design that changed its kind the original's way, its sinks taken off
+    /// by hand and the other kind fitted, as a lab before ADR 0285 allowed,
+    /// is still read, and is still a version 2 file.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_design_with_switched_sinks_is_version_4_and_an_older_one_still_loads() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let path = std::env::temp_dir().join(format!("omd-v4-{}.omd", std::process::id()));
+        let single = catalogue()
+            .iter()
+            .position(|p| p.class == ItemClass::Equipment && p.catalog_index == 1)
+            .unwrap();
+        let sinks = |draft: &Draft| -> Vec<(usize, usize)> {
+            draft
+                .preview()
+                .mech
+                .config
+                .pieces
+                .iter()
+                .enumerate()
+                .flat_map(|(section, piece)| {
+                    piece
+                        .active_critical_slots()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, code)| **code / 100 == 80)
+                        .map(move |(slot, _)| (section, slot))
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+
+        let mut new = Draft::new(&archive, "tbr00std").unwrap();
+        assert!(lab::has_double_heat_sinks(&new.preview().mech.config));
+        let (section, _) = sinks(&new)[0];
+        new.edit(LabEdit::HeatSinks { double: false }).unwrap();
+        assert!(sinks(&new).is_empty(), "the switch takes the doubles off");
+        assert_eq!(new.preview().mech.config.base_cooling, 10);
+        new.edit(LabEdit::Place {
+            inventory_index: single,
+            section,
+        })
+        .unwrap();
+        assert_eq!(new.preview().mech.config.base_cooling, 11);
+        new.save(&path, "Singles", true).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC_SINKS), "written as version 4");
+        let (title, restored) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(title, "Singles");
+        assert_eq!(restored.preview(), new.preview());
+        restored.save(&path, "Singles", true).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes,
+            "saved again, the same file"
+        );
+        let replayed = Draft::replay(&archive, &new, new.edits()).unwrap();
+        assert_eq!(replayed.preview(), new.preview());
+
+        // The original's way, as a design saved before the switch has it.
+        let mut old = Draft::new(&archive, "tbr00std").unwrap();
+        while let Some(&(section, slot)) = sinks(&old).first() {
+            old.edit(LabEdit::Remove { section, slot }).unwrap();
+        }
+        old.edit(LabEdit::Place {
+            inventory_index: single,
+            section,
+        })
+        .unwrap();
+        assert_eq!(old.preview().mech.config, new.preview().mech.config);
+        old.save(&path, "By hand", true).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(MAGIC_CATALOGUE));
+        let (_, back) = Draft::load(&archive, &path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(back.preview().mech.config, new.preview().mech.config);
     }
 
     #[test]

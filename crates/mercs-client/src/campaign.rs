@@ -15682,6 +15682,7 @@ mod screens {
             ),
             Some(Act::LabMovement(movement)) => shell.lab_movement(movement),
             Some(Act::LabEngine(alternate)) => shell.lab_engine_type(alternate),
+            Some(Act::LabHeatSinks(double)) => shell.lab_heat_sinks(double),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),
