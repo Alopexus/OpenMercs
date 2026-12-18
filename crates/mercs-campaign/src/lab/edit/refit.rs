@@ -33,34 +33,43 @@ impl WorkingCopy {
             * if has_double_heat_sinks(config) { 2 } else { 1 };
     }
 
-    /// 0x10015CBE returns all external sinks as loose doubles. 0x10015EE3
-    /// retains the first slot of each instance when converting back to singles.
-    /// Neither callback consumes its action-kit record or checks stock capacity.
+    /// **A conversion kit takes every fitted sink off and hands each back as
+    /// what it was** (ADR 0285, a departure in both rulesets): the upgrade
+    /// returns the singles as singles, the downgrade the doubles as doubles,
+    /// and the Mech is left of the new kind with none fitted. The sinks of
+    /// the new kind are the player's to own and fit.
+    ///
+    /// The original converts instead. `0x10015CBE` clears every sink cell
+    /// and adds a loose *double* for each cell, so a kit turned every
+    /// single into a double for its own price. `0x10015EE3` keeps the first
+    /// cell of each double as a fitted single. As there, neither kit is used
+    /// up and neither checks the stock's capacity.
     pub(super) fn convert_heat_sinks(&mut self, double: bool) -> Result<(), EditRefusal> {
-        if has_double_heat_sinks(&self.mech.config) == double {
+        let was_double = has_double_heat_sinks(&self.mech.config);
+        if was_double == double {
             return Err(EditRefusal::AlreadyInstalled);
         }
-        let mut returned = 0;
-        let mut seen = std::collections::BTreeSet::new();
+        let each = heat_sink_slots_each(&self.mech.config, self.mech.technology_base);
+        let mut cells = 0;
         for piece in &mut self.mech.config.pieces {
             let active = piece.active_critical_slots().len();
             for code in &mut piece.critical_slots[..active] {
-                if *code / 100 == 80 && (double || !seen.insert(*code % 100)) {
+                if *code / 100 == 80 {
                     *code = 0;
-                    returned += 1;
+                    cells += 1;
                 }
             }
         }
-        if double {
-            for _ in 0..returned {
-                self.inventory.push(Item {
-                    class: ItemClass::Equipment,
-                    catalog_index: 2,
-                    value: catalog::CRITICAL_EQUIPMENT[2].value_per_critical,
-                    installed: None,
-                    damaged: false,
-                });
-            }
+        // A sink is as many cells as its kind takes, as the cooling counts.
+        let kind = if was_double { 2 } else { 1 };
+        for _ in 0..cells / each {
+            self.inventory.push(Item {
+                class: ItemClass::Equipment,
+                catalog_index: kind,
+                value: catalog::CRITICAL_EQUIPMENT[kind as usize].value_per_critical,
+                installed: None,
+                damaged: false,
+            });
         }
         self.mech.config.trailer_unknown[1] = i32::from(double);
         self.refresh_cooling();

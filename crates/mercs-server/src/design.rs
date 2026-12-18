@@ -146,7 +146,9 @@ impl Draft {
         } else {
             Vec::new()
         };
-        let working = lab::WorkingCopy::new(&stock, &parts, Mode::Mercenary);
+        // A design's lab has no conversion kits: its parts are the list a
+        // stored design names by position.
+        let working = lab::WorkingCopy::new(&stock, &parts, Mode::Mercenary).first_sink_deciding();
         Ok(Self {
             stock,
             working,

@@ -673,8 +673,13 @@ impl Shell {
                 .min(career.hangar.len().saturating_sub(1));
             if let Some(mech) = career.hangar.get(self.selection.mech) {
                 self.lab_edits.clear();
-                self.lab_working =
-                    Some(lab::WorkingCopy::new(mech, &career.inventory, career.mode));
+                let working = lab::WorkingCopy::new(mech, &career.inventory, career.mode);
+                // A design's working copy holds no conversion kits.
+                self.lab_working = Some(if self.design_lab.is_some() {
+                    working.first_sink_deciding()
+                } else {
+                    working
+                });
                 self.lab_working.as_mut().unwrap().trim_cursor = self.lab_trim_cursor;
             }
         }

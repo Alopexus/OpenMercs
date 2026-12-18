@@ -84,7 +84,15 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
         }
     }
     assert_eq!(kits.len(), 4);
-    let stock: Vec<_> = kits.values().cloned().collect();
+    let mut stock: Vec<_> = kits.values().cloned().collect();
+    // One double the player bought: a kit makes none (ADR 0285).
+    stock.push(mercs_campaign::career::Item {
+        class: ItemClass::Equipment,
+        catalog_index: 2,
+        value: 10_000,
+        installed: None,
+        damaged: false,
+    });
     let mut cooling = 0;
     let mut refitted_sinks = 0;
     let mut loose_sink_cases = 0;
@@ -122,6 +130,30 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
         let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
         let was_double = lab::has_double_heat_sinks(&draft.mech.config);
         sink_kinds[usize::from(was_double)] += 1;
+        let fitted = |draft: &WorkingCopy| {
+            draft
+                .mech
+                .config
+                .pieces
+                .iter()
+                .flat_map(|p| p.active_critical_slots())
+                .filter(|c| **c / 100 == 80)
+                .count()
+        };
+        let owned_sinks = |draft: &WorkingCopy, index| {
+            draft
+                .inventory
+                .iter()
+                .filter(|i| i.catalog_index == index)
+                .count()
+        };
+        // The sinks fitted as shipped: a double's cells by the chassis.
+        let sinks = fitted(&draft)
+            / match (was_double, owned.technology_base) {
+                (false, _) => 1,
+                (true, 0) => 2,
+                (true, _) => 3,
+            };
         if was_double {
             let index = draft
                 .inventory
@@ -129,32 +161,16 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
                 .position(|i| i.catalog_index == 4)
                 .unwrap();
             draft.place_critical(index, 0).unwrap();
+            assert_eq!(fitted(&draft), 0, "{name}: the downgrade takes them off");
+            assert_eq!(
+                owned_sinks(&draft, 2),
+                1 + sinks,
+                "{name}: each double comes back as one double"
+            );
+            assert_eq!(draft.mech.config.base_cooling, 10);
         }
         assert!(!lab::has_double_heat_sinks(&draft.mech.config));
-        let instances: BTreeSet<_> = draft
-            .mech
-            .config
-            .pieces
-            .iter()
-            .flat_map(|p| p.active_critical_slots())
-            .filter(|c| **c / 100 == 80)
-            .copied()
-            .collect();
-        let slots = draft
-            .mech
-            .config
-            .pieces
-            .iter()
-            .flat_map(|p| p.active_critical_slots())
-            .filter(|c| **c / 100 == 80)
-            .count();
-        if was_double {
-            assert_eq!(
-                slots,
-                instances.len(),
-                "{name}: downgrade must leave one slot per sink"
-            );
-        }
+        let doubles = owned_sinks(&draft, 2);
         let index = draft
             .inventory
             .iter()
@@ -162,17 +178,20 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
             .unwrap();
         draft.place_critical(index, 0).unwrap();
         assert!(lab::has_double_heat_sinks(&draft.mech.config));
+        assert_eq!(fitted(&draft), 0);
         assert_eq!(
             draft.mech.config.base_cooling, 20,
-            "{name}: converted sinks are loose"
+            "{name}: the upgrade takes the singles off"
         );
         assert_eq!(
-            draft
-                .inventory
-                .iter()
-                .filter(|i| i.catalog_index == 2)
-                .count(),
-            slots
+            owned_sinks(&draft, 1),
+            if was_double { 0 } else { sinks },
+            "{name}: each single comes back as a single"
+        );
+        assert_eq!(
+            owned_sinks(&draft, 2),
+            doubles,
+            "{name}: the upgrade makes no double"
         );
         assert_eq!(
             draft
@@ -188,7 +207,13 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
             0
         );
         cooling += 1;
-        if let Some(index) = draft.inventory.iter().position(|i| i.catalog_index == 2) {
+        // A Mech that shipped with a sink fitted has room for a double.
+        if let Some(index) = draft
+            .inventory
+            .iter()
+            .position(|i| i.catalog_index == 2)
+            .filter(|_| sinks > 0)
+        {
             loose_sink_cases += 1;
             if let Some(section) = (0..8).find(|s| draft.clone().place_critical(index, *s).is_ok())
             {
