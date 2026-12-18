@@ -221,6 +221,8 @@ jobs:
           cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" tools/release/bom.py > "deliver/$TARGET-bom.json"
           "$PYTHON" tools/release/rehearsal.py deliver
           bash tools/release/linux-rehearsal.sh deliver "$RUNNER_TEMP/install"
+      - name: Verify update consent and failure recovery with matching ephemeral trust
+        run: '"$PYTHON" tools/release/pair.py "$RUNNER_TEMP"'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rehearsal-linux-x64-${{ needs.verify.outputs.sha }}

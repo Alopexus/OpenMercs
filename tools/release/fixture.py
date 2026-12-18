@@ -47,7 +47,7 @@ def fixture():
         finally:
             endpoint.shutdown()
             worker.join()
-def exercise(setup,a,b,root,real):
+def exercise(setup,a,b,root,real,target="windows-x64"):
     env=dict(os.environ,MERCS_JOYSTICKS="off",MERCS_PAD="off")
     def run(*cmd,code=0):
         p=subprocess.run(cmd,env=env,timeout=600,capture_output=True,text=True,errors="replace")
@@ -62,7 +62,7 @@ def exercise(setup,a,b,root,real):
     def exe(name="update"):
         return folder()/("mercs-"+name+(".exe" if os.name=="nt" else ""))
     def version(package):
-        return json.loads((package/"windows-x64.json").read_bytes())["version"]
+        return json.loads((package/(target+".json")).read_bytes())["version"]
     if root.exists():
         raise ValueError("use a fresh isolated folder")
     # A missing package cannot reserve the final installation name.
@@ -126,4 +126,5 @@ if __name__=="__main__":
     for key in ("setup","a","b","root"):
         p.add_argument(key,type=Path)
     p.add_argument("--real",action="store_true")
+    p.add_argument("--target",default="windows-x64")
     exercise(**vars(p.parse_args()))

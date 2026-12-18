@@ -47,6 +47,8 @@ A release build sets `MERCS_BUILD_ID`, `OPENMERCS_CHANNEL` and `OPENMERCS_UPDATE
 
 `linux-rehearsal.sh <deliver> <scratch>` installs a delivered folder into a scratch home, starts the launcher without a window through the bootstrap, refuses a second install, repairs a damaged file, removes, and installs again. It needs no display and touches nothing outside the scratch folder.
 
+`pair.py <work>` is the update's proof, the one Windows has: with `TARGET=linux-x64` it packs a predecessor from the same runtime, installs it, and serves the newer package from a loopback feed. A bad signature, a bad pack and a cut download are each refused; the update is offered, taken through the launcher, rolled back, and refused as a replay; then repair, removal and a second install, with a career file kept throughout.
+
 ## Not qualified
 
 - ARM, and any 32-bit system.
