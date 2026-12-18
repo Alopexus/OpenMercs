@@ -79,7 +79,12 @@ pub enum EditRefusal {
     WeaponLimit,
     AmmoLimit,
     WrongSection,
-    WrongHeatSink,
+    /// A double heat sink for a Mech whose sinks are single, with one of
+    /// them fitted: the upgrade kit comes first.
+    SinglesFitted,
+    /// A single heat sink for a Mech whose sinks are double, with one of
+    /// them fitted: the downgrade kit comes first.
+    DoublesFitted,
     IntrinsicCase,
     AlreadyInstalled,
     MovementLimit,
@@ -122,7 +127,12 @@ impl EditRefusal {
             Self::WeaponLimit => "Only fourteen weapons may be fitted.",
             Self::AmmoLimit => "No more ammunition bins may be fitted.",
             Self::WrongSection => "This item cannot be fitted in that section.",
-            Self::WrongHeatSink => "The heat sink type must match this Mech.",
+            Self::SinglesFitted => {
+                "This Mech has single heat sinks. Fit the Upgrade heat sinks kit before a double."
+            }
+            Self::DoublesFitted => {
+                "This Mech has double heat sinks. Fit the Downgrade heat sinks kit before a single."
+            }
             Self::IntrinsicCase => "Clan chassis already contain CASE.",
             Self::AlreadyInstalled => "This equipment is already installed.",
             Self::MovementLimit => "The engine rating must remain within 10 to 400.",
@@ -613,8 +623,12 @@ impl WorkingCopy {
             }
             ItemClass::Equipment => match item.catalog_index {
                 1 | 2 => {
-                    // 0x10014703 permits either kind when no external sink is
-                    // installed; this is not a conversion-kit transaction.
+                    // 0x10014703: with no external sink fitted, the sink
+                    // being placed decides the Mech's kind, in either
+                    // direction, with no kit and nothing said. A placement
+                    // that then fails restores the kind (the transaction).
+                    // With one fitted, 0x100147EF refuses the other kind and
+                    // names the kit that has to come first.
                     if !config
                         .pieces
                         .iter()
@@ -625,7 +639,11 @@ impl WorkingCopy {
                         config.base_cooling = if item.catalog_index == 2 { 20 } else { 10 };
                     }
                     if (item.catalog_index == 2) != has_double_heat_sinks(config) {
-                        return Err(EditRefusal::WrongHeatSink);
+                        return Err(if item.catalog_index == 2 {
+                            EditRefusal::SinglesFitted
+                        } else {
+                            EditRefusal::DoublesFitted
+                        });
                     }
                     (
                         8000,
@@ -798,6 +816,87 @@ mod tests {
             Err(EditRefusal::WrongSection)
         );
         assert_eq!(draft, unchanged);
+    }
+
+    /// **After the upgrade kit the first sink placed decides the kind**, as
+    /// in the original: the kit strips every sink, so a single placed next
+    /// turns the Mech back to single sinks without a word, and doubles are
+    /// then refused with the kit to fit named. A double placed first keeps
+    /// the Mech double and a single is refused. A placement with no room
+    /// leaves the kind as it was.
+    #[test]
+    fn the_first_sink_after_a_kit_decides_the_kind_and_the_other_is_refused_by_name() {
+        let sink = |catalog_index| Item {
+            class: ItemClass::Equipment,
+            catalog_index,
+            value: 10_000,
+            installed: None,
+            damaged: false,
+        };
+        let mut baseline = mech("cmd", 3025);
+        // Two single sinks in the right torso, and room for more.
+        baseline.config.pieces[3].critical_slot_count = 9;
+        baseline.config.pieces[3].critical_slots[1] = 8001;
+        baseline.config.pieces[3].critical_slots[2] = 8002;
+        baseline.config.base_cooling = 12;
+        let stock = [sink(3), sink(1), sink(1)];
+        let mut kitted = WorkingCopy::new(&baseline, &stock, Mode::MercenaryCommander);
+        let at = |draft: &WorkingCopy, index| {
+            draft
+                .inventory
+                .iter()
+                .position(|i| i.catalog_index == index)
+                .unwrap()
+        };
+        let kit = at(&kitted, 3);
+        kitted.place_critical(kit, 3).unwrap();
+        assert!(has_double_heat_sinks(&kitted.mech.config));
+        assert_eq!(kitted.mech.config.base_cooling, 20, "the sinks came off");
+        assert_eq!(
+            kitted
+                .inventory
+                .iter()
+                .filter(|i| i.catalog_index == 2)
+                .count(),
+            2,
+            "and came back as loose doubles"
+        );
+
+        // No room in the head for a double's three slots: nothing changes.
+        let before = kitted.clone();
+        let double = at(&kitted, 2);
+        assert_eq!(kitted.place_critical(double, 0), Err(EditRefusal::NoSpace));
+        assert_eq!(kitted, before);
+
+        // A single first: the Mech is a single-sink Mech again.
+        let mut single_first = kitted.clone();
+        let single = at(&single_first, 1);
+        single_first.place_critical(single, 3).unwrap();
+        assert!(!has_double_heat_sinks(&single_first.mech.config));
+        assert_eq!(single_first.mech.config.base_cooling, 11);
+        let double = at(&single_first, 2);
+        let before = single_first.clone();
+        for section in 0..8 {
+            assert_eq!(
+                single_first.place_critical(double, section),
+                Err(EditRefusal::SinglesFitted)
+            );
+        }
+        assert_eq!(single_first, before);
+        assert!(EditRefusal::SinglesFitted.message().contains("Upgrade"));
+
+        // A double first: it stays a double-sink Mech, and a single is refused.
+        let mut double_first = kitted.clone();
+        let double = at(&double_first, 2);
+        double_first.place_critical(double, 3).unwrap();
+        assert!(has_double_heat_sinks(&double_first.mech.config));
+        assert_eq!(double_first.mech.config.base_cooling, 22);
+        let single = at(&double_first, 1);
+        assert_eq!(
+            double_first.place_critical(single, 3),
+            Err(EditRefusal::DoublesFitted)
+        );
+        assert!(EditRefusal::DoublesFitted.message().contains("Downgrade"));
     }
 
     /// **A weapon's groups, several or none** (tester feedback item 29):

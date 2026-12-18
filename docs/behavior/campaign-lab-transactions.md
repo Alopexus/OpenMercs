@@ -793,6 +793,40 @@ After changing sink criticals, derive cooling from their count and kind.
 The zero-external-sink helper `0x10014703` permits fitting either kind and
 changes the kind without a conversion kit when no external sink remains.
 
+Read to the instruction on 2026-12-18, after a tester's report that doubles
+would not fit on a Mech he had upgraded while singles still did:
+
+- The helper takes the kind of the sink being placed. It scans the working
+  copy's eight sections of twelve cells for any code from 8000 to 8099 and
+  returns if it finds one; otherwise it writes its argument to the kind. That
+  is its only write. It has two callers, both in the placement dispatch
+  `0x100147EF`: the single-sink arm passes 0 and the double-sink arm passes 1.
+  There is no confirmation, and the technology base is not tested; the base
+  only chooses two or three slots for a double.
+- After the helper, a single is refused when the kind is still double and a
+  double when it is still single. Each refusal shows a message that names the
+  remedy: the doubles must first be downgraded, or the singles first upgraded.
+  With an external sink fitted the helper writes nothing, so these messages
+  are what a mismatched sink meets.
+- The career's stock gate comes before the helper: without a matching record
+  in stock the placement returns with no message and no change.
+- The placement's entry snapshots the kind and the two sink totals, and the
+  exit for insufficient criticals restores them. A sink that finds no room
+  therefore leaves the kind as it was.
+- Nothing on this path stores a cooling of 10 or 20. Adding a sink recounts
+  the cells from 8000 to 8049 and derives the mass from the count and the
+  slots each sink takes.
+- The upgrade kit `0x10015CBE` clears every sink cell, adds one loose double
+  for each cell cleared and sets the kind to double. A Mech fresh from the kit
+  therefore has no external sink, and the first sink placed decides its kind:
+  **one single placed then turns it back to a single-sink Mech**, after which
+  every double is refused until the kit is fitted again. This is the
+  original's behaviour, and the lab reproduces it.
+
+Not read: whether a placement can arrive with no section selected. In that
+case the dispatch skips the placement and returns success with the kind
+already written.
+
 The manual-removal capacity check is not `slot_cost(returned_item)`.
 `0x100139A2` passes the whole critical code to `0x10061C29`, which classifies
 that value times 100 through `0x10061B13`. Almost every installed code therefore
