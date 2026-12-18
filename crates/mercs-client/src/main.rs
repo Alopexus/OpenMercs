@@ -130,8 +130,8 @@ mod net_notice;
 // ADR 0143, round six: a net game's options, and only those.
 mod net_options;
 mod net_play;
-mod no_window;
 mod net_puppet;
+mod no_window;
 // ADR 0158: the MULTIPLAYER page's internet list, favourites and recent.
 mod net_browser;
 // ADR 0141: the title's MULTIPLAYER page.
