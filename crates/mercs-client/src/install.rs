@@ -389,6 +389,19 @@ const INSTALL_FOLDERS: [&str; 5] = [
     "MERCS",
 ];
 
+/// `folder` of [`INSTALL_FOLDERS`] under `drive`. Off Windows each part is
+/// matched whatever its case, as Windows would have: a Wine drive is a
+/// folder on a file system that tells `Program Files` from `program files`.
+fn under(drive: &Path, folder: &str) -> PathBuf {
+    folder.split('\\').fold(drive.to_path_buf(), |path, part| {
+        if cfg!(windows) {
+            path.join(part)
+        } else {
+            entry(&path, part).unwrap_or_else(|| path.join(part))
+        }
+    })
+}
+
 /// **Where the game is looked for**, in order: beside the client and one
 /// folder up (a player who unpacks OpenMercs into the game's folder, or
 /// beside it), then the installers' own folders on each drive that is
@@ -404,17 +417,55 @@ pub fn candidates_from(exe: Option<&Path>, drives: &[PathBuf]) -> Vec<PathBuf> {
     }
     for drive in drives {
         for folder in INSTALL_FOLDERS {
-            folders.push(drive.join(folder));
+            folders.push(under(drive, folder));
         }
     }
     folders
 }
 
-/// The fixed drives' roots on Windows, `C:` to `Z:`, that are there; none
-/// elsewhere, where the original never installed itself.
+/// **The C: drives Wine keeps**, for a system the original never installed
+/// itself on: a player there has the game where a Windows installer put it,
+/// inside a Wine prefix. In order: `prefix` (Wine's own `WINEPREFIX`, when
+/// set), Wine's default prefix in `home`, then each prefix Lutris and
+/// Bottles made, which keep one a game. Only drives that are there.
+#[must_use]
+pub fn wine_drives(home: Option<&Path>, prefix: Option<&Path>) -> Vec<PathBuf> {
+    let mut prefixes: Vec<PathBuf> = prefix.map(Path::to_path_buf).into_iter().collect();
+    if let Some(home) = home {
+        prefixes.push(home.join(".wine"));
+        for shelf in [
+            "Games",
+            ".local/share/bottles/bottles",
+            ".var/app/com.usebottles.bottles/data/bottles/bottles",
+        ] {
+            let mut made: Vec<PathBuf> = std::fs::read_dir(home.join(shelf))
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .collect();
+            made.sort();
+            prefixes.extend(made);
+        }
+    }
+    let mut drives = Vec::new();
+    for prefix in prefixes {
+        let drive = prefix.join("drive_c");
+        if drive.is_dir() && !drives.contains(&drive) {
+            drives.push(drive);
+        }
+    }
+    drives
+}
+
+/// The fixed drives' roots on Windows, `C:` to `Z:`, that are there;
+/// elsewhere [`wine_drives`].
 fn drives() -> Vec<PathBuf> {
     if !cfg!(windows) {
-        return Vec::new();
+        return wine_drives(
+            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+            std::env::var_os("WINEPREFIX").map(PathBuf::from).as_deref(),
+        );
     }
     ('C'..='Z')
         .map(|letter| PathBuf::from(format!(r"{letter}:\")))
@@ -750,7 +801,10 @@ mod tests {
         assert_eq!(folders.len(), 2 + 2 * INSTALL_FOLDERS.len());
         assert_eq!(
             folders[2],
-            Path::new(r"C:\").join(r"Program Files\Activision\Mercenaries Titanium")
+            Path::new(r"C:\")
+                .join("Program Files")
+                .join("Activision")
+                .join("Mercenaries Titanium")
         );
         assert!(folders.iter().any(|f| f.starts_with(r"E:\")));
         assert_eq!(candidates_from(None, &[]), Vec::<PathBuf>::new());
@@ -763,6 +817,53 @@ mod tests {
             "there, but no archive"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// **Off Windows the search reaches into Wine's C: drives**: the prefix
+    /// Wine was told to use, its default, and the ones Lutris and Bottles
+    /// keep a game each; a prefix without a drive is passed over. Inside a
+    /// drive the installer's folders are found whatever their case.
+    #[test]
+    fn wine_prefixes_are_drives_and_their_folders_match_in_any_case() {
+        let home = scratch("wine");
+        let named = home.join("elsewhere").join("prefix");
+        for prefix in [
+            named.clone(),
+            home.join(".wine"),
+            home.join("Games").join("mercs"),
+            home.join(".local/share/bottles/bottles").join("Old games"),
+        ] {
+            std::fs::create_dir_all(prefix.join("drive_c")).unwrap();
+        }
+        std::fs::create_dir_all(home.join("Games").join("native-game")).unwrap();
+        assert_eq!(
+            wine_drives(Some(&home), Some(&named)),
+            [
+                named.join("drive_c"),
+                home.join(".wine").join("drive_c"),
+                home.join("Games").join("mercs").join("drive_c"),
+                home.join(".local/share/bottles/bottles")
+                    .join("Old games")
+                    .join("drive_c"),
+            ]
+        );
+        assert_eq!(wine_drives(Some(&home), Some(&home.join(".wine"))).len(), 3);
+        assert_eq!(wine_drives(None, None), Vec::<PathBuf>::new());
+
+        let drive = home.join(".wine").join("drive_c");
+        let installed = drive
+            .join("program files")
+            .join("ACTIVISION")
+            .join("Mercenaries Titanium");
+        std::fs::create_dir_all(&installed).unwrap();
+        let folders = candidates_from(None, std::slice::from_ref(&drive));
+        assert_eq!(folders.len(), INSTALL_FOLDERS.len());
+        assert!(folders[0].is_dir(), "{} is there", folders[0].display());
+        if !cfg!(windows) {
+            assert_eq!(folders[0], installed);
+        }
+        assert_eq!(folders[4], drive.join("MERCS"), "absent, named as is");
+        std::fs::remove_dir_all(&home).ok();
     }
 
     /// **The path is remembered beside the saves and forgotten when the

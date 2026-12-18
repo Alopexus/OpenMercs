@@ -40,5 +40,5 @@ The OpenXR path compiles for Linux and has not been run. ARM is not built.
 ## Known gaps
 
 - Log file names carry UTC on Linux, where Windows uses local time.
-- The first-run page's list of usual install locations names only the program's own folder on Linux. The original never installed itself there.
+- The original never installed itself on Linux. The search for it looks beside the program and in the C: drive of Wine's prefixes: `WINEPREFIX`, `~/.wine`, and the ones Lutris and Bottles keep. A copy anywhere else is named by the player.
 - The rehearsal workflow's Linux job is written and has not run on a hosted runner.

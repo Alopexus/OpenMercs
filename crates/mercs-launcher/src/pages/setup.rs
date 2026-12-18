@@ -98,7 +98,8 @@ impl Pages {
         if let Some(parent) = self.install.root.parent() {
             places.push(parent.display().to_string());
         }
-        #[cfg(windows)]
+        // The search's own folders (`install::candidates`): under each
+        // drive on Windows, under each Wine prefix's C: drive elsewhere.
         for name in [
             r"Program Files\Activision\Mercenaries Titanium",
             r"Program Files (x86)\Activision\Mercenaries Titanium",
@@ -106,7 +107,11 @@ impl Pages {
             r"Games\Mercenaries Titanium",
             "MERCS",
         ] {
-            places.push(format!(r"<drive>:\{name}"));
+            places.push(if cfg!(windows) {
+                format!(r"<drive>:\{name}")
+            } else {
+                format!("<Wine C:>/{}", name.replace('\\', "/"))
+            });
         }
         ui.spacing_mut().item_spacing = vec2(16., 0.);
         for row in places.chunks(2) {

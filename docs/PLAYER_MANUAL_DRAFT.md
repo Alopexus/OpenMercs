@@ -38,7 +38,7 @@ The upper-case or lower-case spelling of a name does not matter. The first six r
 Where the program looks, in this order:
 
 1. Beside the program, and one folder up from it.
-2. On each drive, the folders the original's installer uses: `Program Files\Activision\Mercenaries Titanium`, `Program Files (x86)\Activision\Mercenaries Titanium`, `Activision\Mercenaries Titanium`, `Games\Mercenaries Titanium`, and `MERCS`.
+2. On each drive, the folders the original's installer uses: `Program Files\Activision\Mercenaries Titanium`, `Program Files (x86)\Activision\Mercenaries Titanium`, `Activision\Mercenaries Titanium`, `Games\Mercenaries Titanium`, and `MERCS`. On Linux and macOS a drive is the C: drive of a Wine prefix: the one `WINEPREFIX` names, `~/.wine`, and the ones Lutris and Bottles keep.
 3. The folder it remembered from an earlier start (it keeps this in `install.json`, beside your saves).
 4. If it finds nothing, it asks you (section 3).
 

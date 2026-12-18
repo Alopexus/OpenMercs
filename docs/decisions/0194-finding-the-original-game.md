@@ -38,8 +38,10 @@ player's own copy, and say plainly what it found.
    that is there the folders the original installs itself into (`Program
    Files\Activision\Mercenaries Titanium`, its `(x86)` twin,
    `Activision\Mercenaries Titanium`, `Games\Mercenaries Titanium`,
-   `MERCS`). The first usable install is remembered and the log says
-   where it was found.
+   `MERCS`). Off Windows a drive is the C: drive of a Wine prefix:
+   `WINEPREFIX`, `~/.wine`, and each prefix Lutris (`~/Games`) and
+   Bottles keep; the folders match there whatever their case. The first
+   usable install is remembered and the log says where it was found.
 4. **The player**, asked in a window.
 
 **A run with nobody at it takes `MERCS_PRJ` alone** and stops without it,
