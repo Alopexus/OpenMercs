@@ -782,6 +782,22 @@ impl<T: 'static> EventLoop<T> {
 
     #[cfg(x11_platform)]
     fn new_x11_any_thread() -> Result<EventLoop<T>, EventLoopError> {
+        // OpenMercs: the X11 event loop loads these two libraries the first
+        // time it reads the keyboard and panics when one is absent. Say which
+        // one, as an error the program can show.
+        if xkbcommon_dl::xkbcommon_option().is_none() {
+            return Err(EventLoopError::Os(os_error!(OsError::Misc(
+                "libxkbcommon is not installed; windows on X11 need it (the package is \
+                 libxkbcommon0 on Debian and Ubuntu, libxkbcommon on Fedora and Arch)"
+            ))));
+        }
+        if xkbcommon_dl::x11::xkbcommon_x11_option().is_none() {
+            return Err(EventLoopError::Os(os_error!(OsError::Misc(
+                "libxkbcommon-x11 is not installed; windows on X11 need it (the package is \
+                 libxkbcommon-x11-0 on Debian and Ubuntu, libxkbcommon-x11 on Fedora and Arch)"
+            ))));
+        }
+
         let xconn = match X11_BACKEND.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Ok(xconn) => xconn.clone(),
             Err(err) => {

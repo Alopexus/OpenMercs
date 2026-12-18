@@ -26,7 +26,7 @@ On an Ubuntu 22.04 build host, at the commits of this decision:
 
 - The six programs build, and the whole workspace's tests pass, the server's included.
 - The programs ask for glibc 2.35 at most and link only the libraries named above.
-- The launcher opens and draws on Wayland and on X11. On X11 it stops at once when `libxkbcommon-x11` is absent; the setup names that library when it is missing.
+- The launcher opens and draws on Wayland and on X11. On X11 no window opens when `libxkbcommon-x11` is absent: the setup names that library when it is missing, and the launcher and the client say so when they start, in a message box when there is no terminal.
 - The client reaches its title with no Vulkan driver and no sound device, drawing in software and saying that there is no output device.
 - The client's mission self-test runs through Vulkan on Mesa's software driver. Its 182 simulation steps give the same fingerprint as the Windows build's, so the two systems step a mission alike.
 - The setup's rehearsal passes: install into a folder with a space in its name, the launcher answering through the bootstrap, a second install refused, a damaged file repaired, removal, and installation again over what removal left.

@@ -11,6 +11,8 @@ mod folder_dialog;
 mod keyboard_mouse;
 #[path = "../../mercs-client/src/machine.rs"]
 mod machine;
+#[path = "../../mercs-client/src/no_window.rs"]
+mod no_window;
 #[allow(dead_code)]
 #[path = "../../mercs-client/src/menu_nav.rs"]
 mod pad_bindings;

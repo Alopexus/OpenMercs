@@ -130,6 +130,7 @@ mod net_notice;
 // ADR 0143, round six: a net game's options, and only those.
 mod net_options;
 mod net_play;
+mod no_window;
 mod net_puppet;
 // ADR 0158: the MULTIPLAYER page's internet list, favourites and recent.
 mod net_browser;
@@ -277,6 +278,22 @@ pub(crate) fn new_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopE
     #[cfg(not(target_os = "android"))]
     {
         EventLoop::new()
+    }
+}
+
+/// **The event loop of a run a player started**, or the reason there is
+/// none, said plainly, and the program's end: a player's run has nothing to
+/// do without a window, and a panic's report would bury the one line that
+/// says what to install.
+pub(crate) fn event_loop_or_exit() -> EventLoop<()> {
+    match new_event_loop() {
+        Ok(event_loop) => event_loop,
+        Err(error) => {
+            let reason = no_window::reason(&error);
+            eprintln!("OpenMercs: {reason}");
+            no_window::show(&reason);
+            std::process::exit(2)
+        }
     }
 }
 

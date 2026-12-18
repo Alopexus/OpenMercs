@@ -7727,7 +7727,7 @@ pub fn selftest_coop_join(bytes: Vec<u8>, path: String) {
     if let Ok(more) = std::env::var("MERCS_COOP_PLAYER_ARGS") {
         arguments.extend(more.split_whitespace().map(str::to_owned));
     }
-    let mut event_loop = crate::new_event_loop().expect("an event loop");
+    let mut event_loop = crate::event_loop_or_exit();
     let mut window: Option<Arc<Window>> = None;
     let sound = crate::audio::SoundHost::open(&bytes);
     let outcome = crate::net_play::play(
@@ -7975,7 +7975,7 @@ pub fn selftest_coop_launch(bytes: Vec<u8>, path: String) {
             .collect::<Vec<_>>()
     );
     check_listing(false);
-    let mut event_loop = crate::new_event_loop().expect("an event loop");
+    let mut event_loop = crate::event_loop_or_exit();
     let mut window: Option<Arc<Window>> = None;
     let extra = ["--net-seconds".to_owned(), format!("{seconds}")];
     let quit = fly_coop(
@@ -10502,7 +10502,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
     // initial Play visits the opening, never a shortcut to a particular page.
     let mut opening = crate::opening::Opening::for_launch();
     let _vr_campaign = crate::vr_frames::campaign();
-    let mut event_loop = crate::new_event_loop().expect("an event loop");
+    let mut event_loop = crate::event_loop_or_exit();
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut window: Option<Arc<Window>> = None;
     // **The old texture caches' level 1** (P9, the owner's Q12 of stage 5):

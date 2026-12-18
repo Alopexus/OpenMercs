@@ -16,7 +16,12 @@ use winit::{
 };
 
 pub fn open(install: Install) -> Result<(), String> {
-    let events = EventLoop::new().map_err(|e| e.to_string())?;
+    let events = EventLoop::new().map_err(|error| {
+        // Started from a desktop's menu there is no terminal: say it there.
+        let reason = crate::no_window::reason(&error);
+        crate::no_window::show(&reason);
+        reason
+    })?;
     let host = ui::UiHost::new();
     let mut pages = Pages::new(install, host.context());
     pages.init();
