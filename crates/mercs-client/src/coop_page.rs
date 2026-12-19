@@ -45,15 +45,21 @@ fn not_hosting(
             ui,
             "Assign Mechs and refit budgets to up to three guests.",
         );
-        ui.add_space(8.0);
-        muted(
-            ui,
-            &format!(
-                "Lobby on {}. Missions use the next port.",
-                std::env::var("MERCS_COOP_BIND")
-                    .unwrap_or_else(|_| crate::coop_host::DEFAULT_BIND.to_owned())
-            ),
-        );
+        ui.add_space(12.0);
+        // Where the lobby listens (ADR 0291): every address, or one of
+        // this machine's; a press steps to the next and remembers it.
+        section_label(ui, "Listen on");
+        let picker = host.picker();
+        ui.horizontal(|ui| {
+            if picker.lever {
+                data(ui, &picker.label);
+            } else if glass(ui, &picker.label) {
+                host.pick_next();
+            }
+            muted(ui, "Missions use the next port.");
+        });
+        let picker = host.picker();
+        muted(ui, &picker.join);
         ui.add_space(12.0);
         section_label(ui, "Lobby password");
         ui.horizontal(|ui| {
@@ -123,7 +129,11 @@ fn hosting(
 ) {
     ui.horizontal(|ui| {
         section_label(ui, "Hosting");
-        data(ui, &page.address.to_string());
+        // Where a friend joins, never the wildcard it listens on.
+        data(
+            ui,
+            &host.join_line().unwrap_or_else(|| page.address.to_string()),
+        );
         if let Some(contract) = &page.contract {
             muted(ui, &format!("contract {contract}"));
         }

@@ -340,8 +340,9 @@ pub(crate) fn browser_options() -> BrowserOptions {
 pub(crate) static NO_FILE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// The page's remembered choices, in the settings directory.
-fn settings_file() -> Option<PathBuf> {
+/// The page's remembered choices, in the settings directory (the co-op
+/// host's pick of address beside them, `crate::coop_host::SETTING`).
+pub(crate) fn settings_file() -> Option<PathBuf> {
     if cfg!(test) || NO_FILE.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
@@ -1238,6 +1239,15 @@ impl Page {
         }
         for saved in &self.recent {
             text.push_str(&format!("recent={}\n", saved.line()));
+        }
+        // The co-op host's pick of address is kept as the file had it.
+        if let Ok(old) = std::fs::read_to_string(file)
+            && old
+                .lines()
+                .any(|l| l.starts_with(crate::coop_host::SETTING))
+        {
+            let listen = crate::coop_host::remembered_in(&old);
+            text = crate::coop_host::remember_in(&text, listen);
         }
         if let Err(e) = std::fs::write(file, text) {
             println!("net-shell: {}: {e}", file.display());

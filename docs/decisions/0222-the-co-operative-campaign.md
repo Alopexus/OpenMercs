@@ -363,7 +363,8 @@ guests. Who flies which of sig4's three is by seat order (not asked).
   listed game's player does (ADR 0160).
 - The lobby's address is still the loopback by default
   (`MERCS_COOP_BIND`); a lobby listed from a loopback address is only
-  reachable from this PC. Each mission's match listens on the next port,
+  reachable from this PC. (Since ADR 0291, part 2: every address by
+  default, or one picked on the CO-OP page.) Each mission's match listens on the next port,
   which nothing maps for an internet player yet.
 - The player's side: a listed lobby is joined from the MULTIPLAYER page's
   INTERNET list (ADR 0158's amendment); JOIN CO-OP by an address typed sends

@@ -214,6 +214,8 @@ pub(super) enum Act {
     CoopListOnline,
     /// Co-op: HIDE A LOCKED LOBBY.
     CoopHideLocked,
+    /// Co-op: LISTEN ON, the next address (`Host::pick_next`).
+    CoopListen,
     /// Co-op: ADMIT (`CoopLobby::admit`).
     CoopAdmit(mercs_campaign::coop::PlayerKey),
     /// Co-op: TURN AWAY (`CoopLobby::turn_away`).
@@ -7562,7 +7564,7 @@ mod tests {
         let page_view = coop_fixture();
         let state = CoopHostState {
             lobby: true,
-            bind: "0.0.0.0:47200".into(),
+            join_at: vec!["192.168.7.32:47200".into()],
             ..Default::default()
         };
         let raven = [2u8; 32];
@@ -7630,8 +7632,82 @@ mod tests {
             &[
                 ((850.0, 396.0), Act::CoopHost),
                 ((620.0, 240.0), Act::CoopListOnline),
+                ((240.0, 280.0), Act::CoopListen),
             ],
         );
+    }
+
+    /// **A lobby on every address never says `0.0.0.0`**: the hosting
+    /// page names the addresses a friend joins at.
+    #[test]
+    fn coop_hosting_never_says_the_wildcard() {
+        let mut page_view = coop_fixture();
+        page_view.address = "0.0.0.0:47100".parse().unwrap();
+        let shown = |state: &CoopHostState, hosting: bool| {
+            let (size, density) = kit::DISPLAYS[0];
+            let mut host = kit::test_host(720.0, density);
+            let mut drawn = Vec::new();
+            for _ in 0..2 {
+                host.run(size, |context| {
+                    let _ = coop(context, hosting.then_some(&page_view), state, &None);
+                    drawn = texts(context);
+                });
+            }
+            drawn
+                .into_iter()
+                .map(|(text, ..)| text)
+                .collect::<Vec<String>>()
+        };
+        // None found: no address said, and not the wildcard.
+        let state = CoopHostState {
+            lobby: true,
+            ..Default::default()
+        };
+        let drawn = shown(&state, true);
+        assert!(
+            !drawn.iter().any(|t| t.contains("0.0.0.0")),
+            "the wildcard is no address to give a friend: {drawn:?}"
+        );
+        // Two found: the first in the status, the second beside it.
+        let state = CoopHostState {
+            lobby: true,
+            join_at: vec!["192.168.7.32:47100".into(), "25.4.5.6:47100".into()],
+            ..Default::default()
+        };
+        let drawn = shown(&state, true);
+        assert!(
+            drawn
+                .iter()
+                .any(|t| t.starts_with("HOSTING · 192.168.7.32:47100")),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| t.contains("also at 25.4.5.6:47100")),
+            "{drawn:?}"
+        );
+        assert!(!drawn.iter().any(|t| t.contains("0.0.0.0")), "{drawn:?}");
+        // Not hosting: the pick and where a friend will join.
+        let idle = CoopHostState {
+            picker: crate::coop_host::Picker {
+                label: "EVERY ADDRESS".into(),
+                join: crate::coop_host::join_said(
+                    crate::coop_host::Listen::Every,
+                    &["192.168.7.32".parse().unwrap()],
+                ),
+                lever: false,
+            },
+            ..Default::default()
+        };
+        let drawn = shown(&idle, false);
+        assert!(
+            drawn.iter().any(|t| t == "LISTEN ON: EVERY ADDRESS"),
+            "{drawn:?}"
+        );
+        assert!(
+            drawn.iter().any(|t| t == "Join at 192.168.7.32:47100"),
+            "{drawn:?}"
+        );
+        assert!(!drawn.iter().any(|t| t.contains("0.0.0.0")), "{drawn:?}");
     }
 
     #[test]

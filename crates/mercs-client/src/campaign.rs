@@ -8328,7 +8328,18 @@ pub fn selftest_coop_page(bytes: &[u8]) {
             ),
         }
     };
+    // The picker over a stand-in machine's addresses (nothing is looked
+    // for, nothing remembered): every address, then one picked.
+    let lan: std::net::IpAddr = std::net::Ipv4Addr::new(192, 168, 7, 32).into();
+    let hamachi: std::net::IpAddr = std::net::Ipv4Addr::new(25, 4, 5, 6).into();
+    crate::coop_host::with(|h| {
+        h.set_found(vec![lan, hamachi]);
+        h.set_picked(crate::coop_host::Listen::Every);
+    });
     shoot("off", &mut shell);
+    crate::coop_host::with(|h| h.set_picked(crate::coop_host::Listen::One(lan)));
+    shoot("off-one", &mut shell);
+    crate::coop_host::with(|h| h.set_picked(crate::coop_host::Listen::Every));
     let commander =
         match mercs_net::identity::Identity::load_or_create(&out.join("coop-page-commander.key")) {
             Ok(identity) => identity.public_key(),
@@ -15806,8 +15817,8 @@ mod screens {
                         list_online: h.list_online,
                         hide_locked: h.hide_locked,
                         lobby: h.lobby().is_some(),
-                        bind: std::env::var("MERCS_COOP_BIND")
-                            .unwrap_or_else(|_| crate::coop_host::DEFAULT_BIND.to_owned()),
+                        picker: h.picker(),
+                        join_at: h.join_at().iter().map(ToString::to_string).collect(),
                     };
                     (h.page(shell), state)
                 });
@@ -16172,6 +16183,10 @@ mod screens {
             }
             Some(Act::CoopHideLocked) => {
                 crate::coop_host::with(|h| h.hide_locked = !h.hide_locked);
+                Effect::None
+            }
+            Some(Act::CoopListen) => {
+                crate::coop_host::with(crate::coop_host::Host::pick_next);
                 Effect::None
             }
             Some(Act::CoopAdmit(key)) => {

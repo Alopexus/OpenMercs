@@ -443,7 +443,7 @@ The dedicated server is a program of its own, `mercs-server`, or a window of the
 
 Co-op is a career with friends. The commander hosts the career, up to three players join as members of the crew, each flies a Mech of the commander's bay that the commander assigns, and may refit it within an allowance the commander sets. The commander chooses the contract and launches; the guests fly the lance.
 
-- **Host**: in a career, open the **CO-OP** tab and press **HOST CO-OP**. Set a lobby password if you want one. **LIST ON THE INTERNET** puts the lobby on the master server's list while it forms. Players waiting to join appear with **ADMIT** and **TURN AWAY**; you assign each a Mech from your bay, set the allowance, and wait for each to mark Ready. **LAUNCH** is on the contract's briefing.
+- **Host**: in a career, open the **CO-OP** tab and press **HOST CO-OP**. The lobby listens on every network the computer is on, and the page says the addresses to give your friends; **LISTEN ON** picks one address of this computer instead, or **THIS COMPUTER ONLY**, and the choice is remembered. The first time you host, Windows asks whether to let the game through the firewall: allow it, or nobody else can join. Set a lobby password if you want one. **LIST ON THE INTERNET** puts the lobby on the master server's list while it forms. Players waiting to join appear with **ADMIT** and **TURN AWAY**; you assign each a Mech from your bay, set the allowance, and wait for each to mark Ready. **LAUNCH** is on the contract's briefing.
 - **Join**: on the **MULTIPLAYER** page, pick the lobby (or type its address) and press **JOIN CO-OP**. A locked lobby asks for its password first.
 
 ---
@@ -521,7 +521,7 @@ Each fault below is one the project's own documents or messages name.
 | A row in Options is greyed under Classic | Classic's look keeps the original's, whatever is chosen. |
 | A row in Options names a setting and says it decides the row | A developer's setting is set in the environment. Remove it. |
 | The game closes at the start | Run `mercs-client --report` and send the zip (section 12). |
-| Another player cannot join your co-op lobby | The lobby listens on this computer only. The CO-OP page names the setting that changes this, `MERCS_COOP_BIND`. See [M22]. |
+| Another player cannot join your co-op lobby | Check **LISTEN ON** on the CO-OP page: **EVERY ADDRESS** takes players from any network, **THIS COMPUTER ONLY** none. Give them an address the page says, and allow the game through the firewall. See [M22]. |
 | A join is refused "Another build" or "Another protocol" | The host and you run different builds. |
 | A saved career from an older build | See [M25] below. |
 

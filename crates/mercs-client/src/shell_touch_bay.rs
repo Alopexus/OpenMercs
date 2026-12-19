@@ -1523,8 +1523,12 @@ pub(super) struct CoopHostState {
     pub(super) hide_locked: bool,
     /// The lobby is up (`Host::lobby`).
     pub(super) lobby: bool,
-    /// Where the lobby listens (MERCS_COOP_BIND or the default).
-    pub(super) bind: String,
+    /// Where the lobby will listen: the picker's label and the line saying
+    /// where a friend joins (`crate::coop_host::Host::picker`).
+    pub(super) picker: crate::coop_host::Picker,
+    /// Where a friend joins the lobby that is up, never `0.0.0.0`
+    /// (`crate::coop_host::Host::join_at`).
+    pub(super) join_at: Vec<String>,
 }
 
 /// The words of SAY or the password after a key (context keys), for
@@ -1682,18 +1686,42 @@ fn coop_not_hosting(
         );
         panel_box(&painter, pane, palette::PANEL_GLASS, Some(palette::AMBER));
         panel_title(&painter, pane, "Co-operative campaign");
-        let words = format!(
-            "Host this career for up to three players. Each joins as a member of your crew, flies a Mech of your bay you assign them, and may refit it within the allowance you set. You choose the contract and launch; they fly your lance.\n\nThe lobby listens on {} (MERCS_COOP_BIND); each mission's match on the next port.",
-            state.bind
-        );
+        let words = "Host this career for up to three players. Each joins as a member of your crew, flies a Mech of your bay you assign them, and may refit it within the allowance you set. You choose the contract and launch; they fly your lance.";
         line(
             &painter,
             frame.at(36.0, 150.0),
-            &words,
+            words,
             kit::size::BODY,
             Face::Body,
             0.0,
             palette::TEXT_BODY,
+            Some(420.0),
+        );
+        // Where the lobby listens (ADR 0291): every address, or one of this
+        // machine's; a press steps to the next. MERCS_COOP_BIND decides
+        // alone when it is set.
+        let picker = &state.picker;
+        let listen = format!("LISTEN ON: {}", picker.label);
+        if kit::button(
+            ui,
+            egui::Id::new("touch-coop-listen"),
+            frame.rect(36.0, 256.0, 420.0, 48.0),
+            &listen,
+            Kind::Glass,
+            !picker.lever,
+        )
+        .clicked()
+        {
+            act = Some(Act::CoopListen);
+        }
+        line(
+            &painter,
+            frame.at(36.0, 310.0),
+            &picker.join,
+            kit::size::LABEL,
+            Face::Body,
+            0.0,
+            palette::TEXT_MUTED,
             Some(420.0),
         );
         let (password, _) = coop_field(
@@ -2238,21 +2266,25 @@ fn coop_hosting(
             .iter()
             .filter(|r| r.row.connected && r.row.ready)
             .count();
+        // Where a friend joins (ADR 0291), never the wildcard listened on.
+        let address = match state.join_at.first() {
+            Some(at) => at.clone(),
+            None if page_view.address.ip().is_unspecified() => "EVERY ADDRESS".to_owned(),
+            None => page_view.address.to_string(),
+        };
         let status = if page_view.in_flight {
-            format!("HOSTING · {} · MISSION IN FLIGHT", page_view.address)
+            format!("HOSTING · {address} · MISSION IN FLIGHT")
         } else if flying.is_empty() {
-            format!("HOSTING · {}", page_view.address)
+            format!("HOSTING · {address}")
         } else if page_view.all_ready {
-            format!("HOSTING · {} · ALL READY", page_view.address)
+            format!("HOSTING · {address} · ALL READY")
         } else {
-            format!(
-                "HOSTING · {} · {} OF {} READY",
-                page_view.address,
-                ready,
-                flying.len()
-            )
+            format!("HOSTING · {address} · {} OF {} READY", ready, flying.len())
         };
         let mut second = Vec::new();
+        if state.join_at.len() > 1 {
+            second.push(format!("also at {}", state.join_at[1..].join(", ")));
+        }
         if let Some(contract) = &page_view.contract {
             second.push(format!("contract {contract}"));
         }
