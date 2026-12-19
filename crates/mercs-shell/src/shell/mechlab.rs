@@ -457,14 +457,14 @@ impl Shell {
                                         let ammo = item.class
                                             == mercs_campaign::career::ItemClass::Ammunition;
                                         format!(
-                                            "{} · {} crit · {:.2} T",
-                                            if row.technology_base == 0 {
-                                                "Clan"
-                                            } else {
-                                                "Inner Sphere"
-                                            },
+                                            "{} · {} crit · {}",
+                                            super::mechlab_equipment::technology(row),
                                             if ammo { 1 } else { row.critical_slots },
-                                            if ammo { 1.0 } else { row.mass as f32 / 100.0 }
+                                            super::mechlab_equipment::tons(if ammo {
+                                                100
+                                            } else {
+                                                row.mass
+                                            })
                                         )
                                     })
                             }

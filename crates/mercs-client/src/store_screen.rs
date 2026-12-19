@@ -1,5 +1,7 @@
 use super::*;
-use mercs_shell::shell::{StockAction, StockFilter, StockLine, StockQuote, StoreView};
+use mercs_shell::shell::{
+    STOCK_MANY, StockAction, StockFilter, StockKey, StockLine, StockQuote, StoreView,
+};
 pub(crate) mod prop {
     include!("store_prop_screen.rs");
 }
@@ -17,6 +19,17 @@ pub(super) fn region(context: &egui::Context, id: &str, rect: [f32; 4], add: imp
             ui.set_max_height(rect[3]);
             add(ui);
         });
+}
+/// Whether the selected row of a list stands elsewhere than when it was
+/// last drawn: a repaired copy joined its intact row, a last one went, a
+/// filter changed. The list then scrolls to it, the least that shows it.
+pub(super) fn selection_moved(context: &egui::Context, list: &str, at: usize) -> bool {
+    let id = egui::Id::new(("store-selection-at", list));
+    context.data_mut(|data| {
+        let before = data.get_temp::<usize>(id);
+        data.insert_temp(id, at);
+        before.is_some_and(|before| before != at)
+    })
 }
 fn stock_row(ui: &mut Ui, row: &StockLine, selected: bool, offered: bool) -> bool {
     let tint = match row.category {
@@ -77,6 +90,13 @@ fn quote(ui: &mut Ui, shell: &mut Shell, quote: &StockQuote, funds: i32) {
         quote.delta,
         quote.after,
     );
+    // BUY FIVE beside BUY ONE, SELL FIVE beside SELL ONE: up to five of
+    // the row, as many as can be had (`transact_stock_up_to`).
+    let five = match quote.action {
+        StockAction::Buy => Some("BUY FIVE"),
+        StockAction::Sell => Some("SELL FIVE"),
+        StockAction::Repair => None,
+    };
     ui.horizontal(|ui| {
         let clicked = if quote.action == StockAction::Buy {
             primary_enabled(ui, title, quote.refusal.is_none())
@@ -90,14 +110,60 @@ fn quote(ui: &mut Ui, shell: &mut Shell, quote: &StockQuote, funds: i32) {
         if clicked {
             shell.transact_stock(quote.action, &quote.key);
         }
-        muted(
-            ui,
-            &format!("Storage after: {} / 200", quote.capacity_after),
-        );
+        if let Some(five) = five
+            && ui::follow_focus(ui.add_enabled(
+                quote.refusal.is_none(),
+                egui::Button::new(five).min_size(egui::vec2(150.0, 36.0)),
+            ))
+            .clicked()
+        {
+            shell.transact_stock_up_to(quote.action, &quote.key, STOCK_MANY);
+        }
+        if five.is_none() {
+            muted(
+                ui,
+                &format!("Storage after: {} / 200", quote.capacity_after),
+            );
+        }
     });
+    // With two buttons the line goes under them, and says what FIVE takes.
+    if let Some(five) = five {
+        let mut words = format!("Storage after: {} / 200", quote.capacity_after);
+        if quote.refusal.is_none() {
+            words += &format!(" · {five}: {} for {}", quote.many, money(quote.many_delta));
+        }
+        muted(ui, &words);
+    }
     if let Some(reason) = &quote.refusal {
         label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, reason);
     }
+}
+/// **The selected item's details** (`StockLine::facts`, the shell's
+/// weapon table): each name and its figure, `across` of them a line;
+/// nothing for equipment.
+fn details(ui: &mut Ui, id: &str, line: Option<&StockLine>, across: usize) {
+    let Some(line) = line.filter(|line| !line.facts.is_empty()) else {
+        return;
+    };
+    section_label(ui, "Details");
+    egui::Grid::new(id)
+        .num_columns(2 * across)
+        .spacing([16.0, 2.0])
+        .min_row_height(18.0)
+        .show(ui, |ui| {
+            for facts in line.facts.chunks(across) {
+                for (name, figure) in facts {
+                    label(ui, &type_ramp::BODY_SMALL, palette::TEXT_MUTED, name);
+                    label(ui, &type_ramp::BODY_SMALL, palette::TEXT, figure);
+                }
+                ui.end_row();
+            }
+        });
+}
+/// The line a selection stands on.
+fn chosen<'a>(lines: &'a [StockLine], key: &Option<StockKey>) -> Option<&'a StockLine> {
+    let key = key.as_ref()?;
+    lines.iter().find(|line| line.key == *key)
 }
 pub(super) fn draw(
     context: &egui::Context,
@@ -105,11 +171,16 @@ pub(super) fn draw(
     view: &StoreView,
     notice: &Option<String>,
 ) {
-    bottom_bar(context, shell, notice, |ui, shell| {
+    // The button at the right end takes the bar's whole width, so the notice
+    // is laid out in what it leaves: after it, the bar drew it off screen.
+    bottom_bar(context, shell, &None, |ui, shell| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if glass(ui, "OPEN MECHLAB") {
                 shell.select_tab(mercs_shell::Tab::MechLab);
             }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                notice_line(ui, notice);
+            });
         });
     });
     egui::CentralPanel::default().show(context, |_| {});
@@ -142,7 +213,10 @@ pub(super) fn draw(
             [32.0, 168.0, 900.0, 808.0],
             |ui| {
                 panel(ui, "Contract stock", |ui| {
-                    muted(ui, "Buy one copy at a time. Prices are stored C-bills.");
+                    muted(
+                        ui,
+                        "Buy one copy at a time, or five. Prices are stored C-bills.",
+                    );
                     ui.add_space(10.0);
                     prop::draw(ui, view.display);
                     egui::ScrollArea::vertical()
@@ -151,8 +225,8 @@ pub(super) fn draw(
                         .min_scrolled_height(208.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            for row in &view.offered {
-                                ui.push_id(row.key.index, |ui| {
+                            for (at, row) in view.offered.iter().enumerate() {
+                                let shown = ui.push_id(row.key.index, |ui| {
                                     if stock_row(
                                         ui,
                                         row,
@@ -162,6 +236,11 @@ pub(super) fn draw(
                                         shell.select_stock(true, row.key.clone());
                                     }
                                 });
+                                if view.offered_selection.as_ref() == Some(&row.key)
+                                    && selection_moved(ui.ctx(), "offered", at)
+                                {
+                                    shown.response.scroll_to_me(None);
+                                }
                                 ui.add_space(4.0);
                             }
                             if view.offered.is_empty() {
@@ -169,11 +248,20 @@ pub(super) fn draw(
                             }
                         });
                     ui.add_space(14.0);
-                    if let Some(q) = view.quotes.iter().find(|q| q.action == StockAction::Buy) {
-                        quote(ui, shell, q, view.balance);
-                    }
-                    ui.add_space(10.0);
-                    muted(ui, mercs_shell::shell::MARKET_NOTE);
+                    // The quote and, beside it, the selection's details.
+                    ui.columns(2, |columns| {
+                        if let Some(q) = view.quotes.iter().find(|q| q.action == StockAction::Buy) {
+                            quote(&mut columns[0], shell, q, view.balance);
+                        }
+                        details(
+                            &mut columns[1],
+                            "store-offered-details",
+                            chosen(&view.offered, &view.offered_selection),
+                            1,
+                        );
+                        columns[1].add_space(6.0);
+                        muted(&mut columns[1], mercs_shell::shell::MARKET_NOTE);
+                    });
                 });
             },
         );
@@ -196,8 +284,8 @@ pub(super) fn draw(
                     .min_scrolled_height(290.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for row in &view.owned {
-                            ui.push_id(row.key.index, |ui| {
+                        for (at, row) in view.owned.iter().enumerate() {
+                            let shown = ui.push_id(row.key.index, |ui| {
                                 if stock_row(
                                     ui,
                                     row,
@@ -207,6 +295,11 @@ pub(super) fn draw(
                                     shell.select_stock(false, row.key.clone());
                                 }
                             });
+                            if view.owned_selection.as_ref() == Some(&row.key)
+                                && selection_moved(ui.ctx(), "owned", at)
+                            {
+                                shown.response.scroll_to_me(None);
+                            }
                             ui.add_space(4.0);
                         }
                         if view.owned.is_empty() {
@@ -214,10 +307,20 @@ pub(super) fn draw(
                         }
                     });
                 ui.add_space(10.0);
-                for q in view.quotes.iter().filter(|q| q.action != StockAction::Buy) {
-                    quote(ui, shell, q, view.balance);
+                // SELL and REPAIR side by side with the selection's details
+                // under them, all above the bottom bar; the details alone
+                // where nothing is sold.
+                let quotes = view.quotes.iter().filter(|q| q.action != StockAction::Buy);
+                if !view.read_only {
+                    ui.columns(2, |columns| {
+                        for (q, column) in quotes.zip(columns) {
+                            quote(column, shell, q, view.balance);
+                        }
+                    });
                     ui.add_space(10.0);
                 }
+                let owned = chosen(&view.owned, &view.owned_selection);
+                details(ui, "store-owned-details", owned, 2);
             });
         },
     );
@@ -341,6 +444,9 @@ mod tests {
         shell.select_tab(mercs_shell::Tab::Store);
         let context = egui::Context::default();
         crate::ui::install_theme(&context);
+        // The texts of the last frame, to find a commit by its words: its
+        // button is the lowest of them, under its title.
+        let drawn = std::cell::RefCell::new(Vec::new());
         let frame = |shell: &mut Shell, events: Vec<egui::Event>| {
             let _ = context.run(
                 egui::RawInput {
@@ -353,8 +459,18 @@ mod tests {
                 },
                 |context| {
                     super::super::draw(context, shell, &archive, &mut None, &mut None);
+                    *drawn.borrow_mut() = super::super::super::store_screen_tests::texts(context);
                 },
             );
+        };
+        let button = |label: &str| {
+            drawn
+                .borrow()
+                .iter()
+                .filter(|shown| shown.text == label)
+                .map(|shown| shown.rect.center())
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .unwrap_or_else(|| panic!("{label} is drawn"))
         };
         let click = |shell: &mut Shell, pos: egui::Pos2| {
             frame(shell, vec![egui::Event::PointerMoved(pos)]);
@@ -380,7 +496,8 @@ mod tests {
             .iter()
             .find(|q| q.action == StockAction::Buy)
             .unwrap();
-        click(&mut shell, egui::pos2(100.0, 875.0));
+        let at = button("BUY ONE");
+        click(&mut shell, at);
         assert_eq!(
             shell.career.as_ref().unwrap().balance,
             quote.after,
@@ -392,7 +509,8 @@ mod tests {
             .into_iter()
             .find(|q| q.action == StockAction::Repair)
             .unwrap();
-        click(&mut shell, egui::pos2(1060.0, 928.0));
+        let at = button("REPAIR ONE");
+        click(&mut shell, at);
         assert_eq!(
             shell.career.as_ref().unwrap().balance,
             quote.after,
@@ -413,7 +531,8 @@ mod tests {
             .into_iter()
             .find(|q| q.action == StockAction::Sell)
             .unwrap();
-        click(&mut shell, egui::pos2(1060.0, 740.0));
+        let at = button("SELL ONE");
+        click(&mut shell, at);
         assert_eq!(
             shell.career.as_ref().unwrap().balance,
             quote.after,
@@ -432,7 +551,8 @@ mod tests {
             .iter()
             .find(|q| q.action == StockAction::Buy)
             .unwrap();
-        click(&mut shell, egui::pos2(100.0, 875.0));
+        let at = button("BUY ONE");
+        click(&mut shell, at);
         assert_eq!(shell.career.as_ref().unwrap().balance, quote.after);
         assert!(
             shell

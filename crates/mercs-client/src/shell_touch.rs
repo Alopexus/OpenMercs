@@ -106,6 +106,9 @@ pub(super) enum Act {
     /// Store: BUY ONE, SELL ONE or REPAIR ONE on the quote of that action
     /// (`transact_stock`).
     StockTransact(mercs_shell::shell::StockAction),
+    /// Store: BUY FIVE or SELL FIVE on the quote of that action
+    /// (`transact_stock_up_to` with `STOCK_MANY`).
+    StockTransactMany(mercs_shell::shell::StockAction),
     /// Store: OPEN MECHLAB (`select_tab`).
     OpenMechLab,
     /// MechLab: an owned Mech's row (`choose_lab_mech`).
@@ -3729,10 +3732,10 @@ fn hangar_rename(
 // decision 4), the SEARCH field and the storage count; the prop you turn
 // (232 x 136, its own drag lane, PAUSE and RESET VIEW under it), the list
 // (376, rows of 48 with the category bar) and the quote (288); in the bar
-// OPEN MECHLAB, the readout and the one commit (BUY ONE, or SELL ONE with
-// REPAIR ONE beside OPEN MECHLAB). The presses are the desktop's `Shell`
-// calls (`screens::touch_page`), the prop the desktop's
-// (`store_screen::prop::turn_lane`), the quotes the shell's.
+// OPEN MECHLAB, BUY FIVE, the readout and the one commit (BUY ONE, or SELL
+// ONE with SELL FIVE, and REPAIR ONE beside OPEN MECHLAB). The presses are
+// the desktop's `Shell` calls (`screens::touch_page`), the prop the
+// desktop's (`store_screen::prop::turn_lane`), the quotes the shell's.
 
 /// The touch Store's mode (a context key): 0 CONTRACT STOCK, 1 OWNED.
 pub(super) const STORE_OWNED: &str = "touch-store-owned";
@@ -3838,6 +3841,32 @@ fn stock_row(
     response
 }
 
+/// **A stock line's details** (`StockLine::facts`): each name (12 body)
+/// with its figure (12 mono) at one left edge, a line each.
+fn stock_facts(ui: &mut Ui, facts: &[(&'static str, String)]) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for (name, words) in facts {
+            let text = |words: &str, face| {
+                kit::text(ui.painter(), words, kit::size::LABEL, face, 0.0, None)
+            };
+            let (name, words) = (text(name, Face::Body), text(words, Face::Mono));
+            let height = name.size().y.max(words.size().y);
+            let (rect, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), height),
+                egui::Sense::hover(),
+            );
+            for (x, galley, ink) in [
+                (0.0, name, palette::TEXT_MUTED),
+                (88.0, words, palette::TEXT),
+            ] {
+                let at = egui::pos2(rect.left() + x, rect.center().y - galley.size().y * 0.5);
+                ui.painter().galley(at, galley, kit::colour(ink));
+            }
+        }
+    });
+}
+
 /// The words of a quote's action, as the desktop's.
 fn quote_title(action: mercs_shell::shell::StockAction) -> &'static str {
     use mercs_shell::shell::StockAction;
@@ -3845,6 +3874,15 @@ fn quote_title(action: mercs_shell::shell::StockAction) -> &'static str {
         StockAction::Buy => "BUY ONE",
         StockAction::Sell => "SELL ONE",
         StockAction::Repair => "REPAIR ONE",
+    }
+}
+
+/// The FIVE beside a commit's ONE.
+fn five_title(action: mercs_shell::shell::StockAction) -> &'static str {
+    if action == mercs_shell::shell::StockAction::Buy {
+        "BUY FIVE"
+    } else {
+        "SELL FIVE"
     }
 }
 
@@ -4041,6 +4079,10 @@ pub(super) fn store(
                 }
                 if selected {
                     start = Some(id);
+                    let list = ["touch offered", "touch owned"][usize::from(owned)];
+                    if store_screen::selection_moved(ui.ctx(), list, position) {
+                        show_in_scroll(ui.ctx(), rect.y_range());
+                    }
                 }
                 if position == 0 {
                     first = Some(id);
@@ -4101,7 +4143,7 @@ pub(super) fn store(
                     if owned {
                         "Choose an owned item to sell or repair it."
                     } else {
-                        "Buy one copy at a time. Prices are stored C-bills."
+                        "Buy one copy at a time, or five. Prices are stored C-bills."
                     },
                     kit::size::BODY,
                     Face::Body,
@@ -4126,6 +4168,8 @@ pub(super) fn store(
                 Face::Condensed,
                 palette::TEXT_TITLE,
             );
+            // Its details first, all in view without a scroll.
+            stock_facts(ui, &item.facts);
             para(
                 ui,
                 &format!("{} · {}", item.detail, item.condition),
@@ -4180,6 +4224,20 @@ pub(super) fn store(
                     Face::Mono,
                     palette::TEXT_MUTED,
                 );
+                if quote.many > 0 {
+                    para(
+                        ui,
+                        &format!(
+                            "{}: {} for {}",
+                            five_title(quote.action),
+                            quote.many,
+                            figure(quote.many_delta)
+                        ),
+                        kit::size::LABEL,
+                        Face::Mono,
+                        palette::AMBER,
+                    );
+                }
                 if let Some(why) = &quote.refusal {
                     para(ui, why, kit::size::BODY, Face::Body, palette::MONEY_NEG);
                 }
@@ -4191,7 +4249,7 @@ pub(super) fn store(
         if kit::button(
             ui,
             egui::Id::new("touch-store-mechlab"),
-            bar.button(kit::MARGIN, 160.0),
+            bar.button(kit::MARGIN, 136.0),
             "OPEN MECHLAB",
             Kind::Glass,
             true,
@@ -4210,7 +4268,7 @@ pub(super) fn store(
             && kit::button(
                 ui,
                 egui::Id::new("touch-store-repair"),
-                bar.button(kit::MARGIN + 160.0 + kit::GAP, 152.0),
+                bar.button(kit::MARGIN + 136.0 + kit::GAP, 120.0),
                 "REPAIR ONE",
                 Kind::Glass,
                 repair.refusal.is_none(),
@@ -4220,6 +4278,21 @@ pub(super) fn store(
             act = Some(Act::StockTransact(StockAction::Repair));
         }
         let commit = quotes.iter().find(|q| q.action == commit_action);
+        // BUY FIVE or SELL FIVE, in one place in both modes, left of the
+        // readout: up to five of the row, as many as can be had.
+        if let Some(quote) = commit
+            && kit::button(
+                ui,
+                egui::Id::new("touch-store-five"),
+                bar.button(kit::MARGIN + 136.0 + 120.0 + 2.0 * kit::GAP, 112.0),
+                five_title(commit_action),
+                Kind::Glass,
+                quote.refusal.is_none(),
+            )
+            .clicked()
+        {
+            act = Some(Act::StockTransactMany(commit_action));
+        }
         let (middle, delta, after) = match commit {
             Some(q) => (
                 if q.delta > 0 { "CREDIT" } else { "CHARGE" },
@@ -6302,6 +6375,7 @@ mod tests {
             quantity: 1 + index,
             slots_each: 1,
             value: 40_000,
+            facts: vec![("Heat", "3".into()), ("Range", "270 m".into())],
         };
         let offered = vec![
             line(0, "Medium Laser", false),
@@ -6317,6 +6391,8 @@ mod tests {
             capacity_after: 7,
             consequence: format!("{action:?} consequence."),
             refusal: refusal.map(str::to_owned),
+            many: usize::from(refusal.is_none()) * 5,
+            many_delta: if refusal.is_none() { delta * 5 } else { 0 },
         };
         mercs_shell::shell::StoreView {
             read_only: false,
@@ -6343,8 +6419,8 @@ mod tests {
     }
 
     /// **The Store** (board 3): in CONTRACT STOCK the chip cycles to the
-    /// next filter, a row picks by its place, BUY ONE and OPEN MECHLAB
-    /// answer; the pad starts on the chosen item and reaches the modes,
+    /// next filter, a row picks by its place, BUY ONE, BUY FIVE and OPEN
+    /// MECHLAB answer; the pad starts on the chosen item and reaches the modes,
     /// the chip, SEARCH and RESET VIEW; the prop's lane is no target and
     /// there is no PAUSE (the owner, 2026-12-09): a touch stops the prop's
     /// turn, a drag turns it, it resumes 5 seconds after. In OWNED, SELL
@@ -6366,12 +6442,13 @@ mod tests {
                 ((330.0, 128.0), Act::StockFilter(StockFilter::Energy)),
                 ((400.0, 161.0 + 24.0), Act::StockPick(true, 0)),
                 ((850.0, 396.0), Act::StockTransact(StockAction::Buy)),
+                ((352.0, 396.0), Act::StockTransactMany(StockAction::Buy)),
                 ((100.0, 396.0), Act::OpenMechLab),
             ],
         );
         // Two modes, the chip, SEARCH, RESET VIEW, three rows, OPEN
-        // MECHLAB, BUY ONE.
-        assert_eq!(pressables.len(), 10, "{pressables:?}");
+        // MECHLAB, BUY FIVE, BUY ONE.
+        assert_eq!(pressables.len(), 11, "{pressables:?}");
         assert!(
             pressables
                 .iter()
@@ -6399,10 +6476,11 @@ mod tests {
             &[
                 ((400.0, 161.0 + 24.0), Act::StockPick(false, 0)),
                 ((850.0, 396.0), Act::StockTransact(StockAction::Sell)),
+                ((352.0, 396.0), Act::StockTransactMany(StockAction::Sell)),
             ],
         );
         // REPAIR ONE is dark: two rows in place of three, no REPAIR.
-        assert_eq!(pressables.len(), 9, "{pressables:?}");
+        assert_eq!(pressables.len(), 10, "{pressables:?}");
         let (phone, density) = kit::DISPLAYS[0];
         let mut host = kit::test_host(720.0, density);
         let mut drawn = Vec::new();

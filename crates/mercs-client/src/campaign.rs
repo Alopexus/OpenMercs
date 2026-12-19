@@ -16004,6 +16004,14 @@ mod screens {
                 }
                 Effect::None
             }
+            Some(Act::StockTransactMany(action)) => {
+                let quote =
+                    store.and_then(|store| store.quotes.iter().find(|q| q.action == action));
+                if let Some(quote) = quote {
+                    shell.transact_stock_up_to(action, &quote.key, mercs_shell::shell::STOCK_MANY);
+                }
+                Effect::None
+            }
             Some(Act::OpenMechLab) => {
                 shell.select_tab(mercs_shell::Tab::MechLab);
                 Effect::None
@@ -17042,6 +17050,12 @@ mod contract_screen_tests {
 #[cfg(test)]
 mod save_screen_tests {
     include!("save_screen_tests.rs");
+}
+
+#[cfg(test)]
+mod store_screen_tests {
+    include!("store_screen_tests.rs");
+    include!("store_five_tests.rs");
 }
 
 /// Actual screen functions + actual live model + shared native compositor.

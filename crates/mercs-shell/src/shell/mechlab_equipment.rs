@@ -79,6 +79,23 @@ pub(super) fn weapon_label(index: usize) -> String {
     row.name.into()
 }
 
+/// The technology a weapon table row is marked with: `Clan` for base 0,
+/// `Inner Sphere` otherwise. The Mechlab's inventory line and the store's
+/// details say it alike.
+pub(super) fn technology(row: &mercs_campaign::catalog::ShellWeapon) -> &'static str {
+    if row.technology_base == 0 {
+        "Clan"
+    } else {
+        "Inner Sphere"
+    }
+}
+
+/// A mass in the weapon table's hundredths of a ton, as the Mechlab's
+/// inventory line prints it (`1.00 T`).
+pub(super) fn tons(hundredths: i32) -> String {
+    format!("{:.2} T", hundredths as f32 / 100.0)
+}
+
 pub(super) fn critical_weapon(code: u16, config: &MekConfig) -> Option<usize> {
     match decode_critical_slot(code) {
         CriticalSlotCode::Weapon { weapon_class, .. } => Some(usize::from(weapon_class)),

@@ -1,5 +1,5 @@
 //! One inventory, filtered views, and quotes from the authoritative transactions.
-use super::mechlab_equipment::{weapon_category, weapon_label};
+use super::mechlab_equipment::{technology, tons, weapon_category, weapon_label};
 use super::*;
 use mercs_campaign::career::{Item, ItemClass, Offered};
 
@@ -97,7 +97,12 @@ pub struct StockLine {
     pub quantity: usize,
     pub slots_each: i32,
     pub value: i32,
+    /// The item's details from the shell's weapon table, each a name and
+    /// its figure ([`facts`]); none for equipment.
+    pub facts: Vec<(&'static str, String)>,
 }
+/// How many BUY FIVE and SELL FIVE take at most.
+pub const STOCK_MANY: usize = 5;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockQuote {
     pub action: StockAction,
@@ -107,6 +112,11 @@ pub struct StockQuote {
     pub capacity_after: i32,
     pub consequence: String,
     pub refusal: Option<String>,
+    /// How many of [`STOCK_MANY`] the FIVE button would take as things
+    /// stand (the stock, the funds and the storage), and what they come to;
+    /// none with the single action refused.
+    pub many: usize,
+    pub many_delta: i32,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StoreView {
@@ -220,9 +230,103 @@ fn rows(items: &[Item], state: &StockState) -> Vec<StockLine> {
             quantity: 1,
             slots_each: lab::slot_cost(item),
             value: item.value,
+            facts: facts(item),
         });
     }
     rows
+}
+/// **A weapon's or its ammunition's details** for the store, each a name
+/// and its figure, from the shell's weapon table
+/// (`catalog::SHELL_WEAPONS`): after the technology, which the Mechlab's
+/// inventory line also names first and in the same words, in the order of
+/// the original's weapons table (Type, Heat, Damage, Range, Mass, Crit,
+/// Ammo). A negative damage is per missile. The range is the table's
+/// maximum, in metres (its unit: BattleTech's long range at thirty metres a
+/// hex), and its minimum where it has one, in the hexes the table and the
+/// original's screen give it in. Ammunition names the weapon it feeds and
+/// its shots, one ton a record. None for equipment.
+fn facts(item: &Item) -> Vec<(&'static str, String)> {
+    let Some(row) = (item.class != ItemClass::Equipment)
+        .then(|| usize::try_from(item.catalog_index).ok())
+        .flatten()
+        .and_then(|index| mercs_campaign::catalog::SHELL_WEAPONS.get(index))
+    else {
+        return Vec::new();
+    };
+    let shots = (
+        "Shots a ton",
+        if row.ammunition_per_ton > 0 {
+            row.ammunition_per_ton.to_string()
+        } else {
+            "\u{2014}".to_owned()
+        },
+    );
+    let slots = ("Critical slots", lab::slot_cost(item).to_string());
+    let technology = ("Technology", technology(row).to_owned());
+    if item.class == ItemClass::Ammunition {
+        return vec![
+            technology,
+            ("Feeds", weapon_label(item.catalog_index as usize)),
+            shots,
+            ("Mass", tons(100)),
+            slots,
+        ];
+    }
+    let damage = match row.damage {
+        0 => "\u{2014}".to_owned(),
+        missile if missile < 0 => format!("{} a missile", -missile),
+        damage => damage.to_string(),
+    };
+    let range = match (row.maximum_range, row.minimum_range) {
+        (maximum, _) if maximum <= 0 => "\u{2014}".to_owned(),
+        (maximum, minimum) if minimum > 0 => format!("{maximum} m, minimum {minimum} hexes"),
+        (maximum, _) => format!("{maximum} m"),
+    };
+    let mut facts = vec![
+        technology,
+        ("Heat", row.heat.to_string()),
+        ("Damage", damage),
+        ("Range", range),
+        ("Mass", tons(row.mass)),
+        slots,
+    ];
+    if row.ammunition_per_ton > 0 {
+        facts.push(shots);
+    }
+    facts
+}
+/// What up to [`STOCK_MANY`] of the row of `key` come to: the presses run
+/// on copies, one record at a time on the row's own record as it stands, as
+/// [`Shell::transact_stock_up_to`] runs them.
+fn many_of(
+    career: &Career,
+    offered: &Offered,
+    state: &StockState,
+    action: StockAction,
+    key: &StockKey,
+) -> (usize, i32) {
+    let (mut career, mut offered) = (career.clone(), offered.clone());
+    let (mut index, mut count, mut delta) = (key.index, 0, 0i32);
+    while count < STOCK_MANY {
+        let Ok(receipt) = transact(&mut career, &mut offered, action, index) else {
+            break;
+        };
+        count += 1;
+        delta = delta.wrapping_add(receipt.balance_delta);
+        let list = if action == StockAction::Buy {
+            &offered.items
+        } else {
+            &career.inventory
+        };
+        let Some(row) = rows(list, state)
+            .into_iter()
+            .find(|r| r.key.item == key.item)
+        else {
+            break;
+        };
+        index = row.key.index;
+    }
+    (count, delta)
 }
 /// The row a selection stands on: the row of its item wherever that now
 /// sits (a list holds one row an item), else the first row shown. The key
@@ -234,12 +338,25 @@ fn selected(rows: &[StockLine], selection: &Option<StockKey>) -> Option<StockKey
         .or_else(|| rows.first())
         .map(|r| r.key.clone())
 }
+/// The single transaction on the row of the record at `index`. **The row's
+/// last copy is taken**: the copies are equal, and a row stands in its list
+/// where its first one does, so taking the first sent a row whose copies
+/// stand apart (one sold back goes to the market's end) down the list.
 fn transact(
     career: &mut Career,
     offered: &mut Offered,
     action: StockAction,
     index: usize,
 ) -> Result<lab::Receipt, lab::Refusal> {
+    let list = if action == StockAction::Buy {
+        &offered.items
+    } else {
+        &career.inventory
+    };
+    let index = list
+        .get(index)
+        .and_then(|item| list.iter().rposition(|i| i == item))
+        .unwrap_or(index);
     match action {
         StockAction::Buy => lab::store_buy(career, offered, index),
         StockAction::Sell => lab::store_sell(career, offered, index),
@@ -348,13 +465,35 @@ impl Shell {
                             0
                         }
                 },
+                many_delta: 0,
+                many: 0,
                 consequence,
                 refusal,
             });
+            let quote = view.quotes.last_mut().expect("just pushed");
+            if quote.refusal.is_none() && action != StockAction::Repair {
+                (quote.many, quote.many_delta) = many_of(career, offered, &self.stock, action, key);
+            }
         }
         view
     }
+    /// One BUY ONE, SELL ONE or REPAIR ONE: [`Self::transact_stock_up_to`]
+    /// with one wanted.
     pub fn transact_stock(&mut self, action: StockAction, key: &StockKey) -> Effect {
+        self.transact_stock_up_to(action, key, 1)
+    }
+    /// **BUY FIVE and SELL FIVE** (and ONE, with `wanted` 1): up to
+    /// `wanted` records of the row of `key`, one after another, each the
+    /// single action at its own price, as many as the row holds and the
+    /// funds and the storage allow. The selection follows the item as for
+    /// one. With fewer than wanted the notice says how many and what
+    /// stopped it; with none, the refusal is BUY ONE's.
+    pub fn transact_stock_up_to(
+        &mut self,
+        action: StockAction,
+        key: &StockKey,
+        wanted: usize,
+    ) -> Effect {
         if !self.require_service(Service::EquipmentMarket) {
             return Effect::None;
         }
@@ -378,61 +517,114 @@ impl Shell {
         if list.get(key.index) != Some(&key.item) {
             return self.refuse("Stock changed. Select the item again.");
         }
+        let wanted = wanted.max(1);
+        let mut key = key.clone();
+        let (mut done, mut total, mut last_one, mut stopped) = (0usize, 0i32, false, None);
+        while done < wanted {
+            match self.stock_step(action, &key) {
+                Ok((receipt, kept)) => {
+                    done += 1;
+                    total = total.wrapping_add(receipt.balance_delta);
+                    let Some(kept) = kept else {
+                        last_one = true;
+                        break;
+                    };
+                    key = kept;
+                    // A sale that ends the session (no Mech, and none can be
+                    // afforded) is the last, as with SELL ONE.
+                    if self.cinematic.is_some() {
+                        break;
+                    }
+                }
+                Err(why) => {
+                    stopped = Some(why);
+                    break;
+                }
+            }
+        }
+        if done == 0 {
+            let why = stopped.unwrap_or(lab::Refusal::NoSuchRecord);
+            return self.refuse(stock_refusal(why));
+        }
+        let last = match (last_one, action) {
+            (true, StockAction::Buy) => " That was the last one on offer.",
+            (true, StockAction::Sell) => " That was the last one in storage.",
+            _ => "",
+        };
+        let verb = match action {
+            StockAction::Buy => "Bought",
+            StockAction::Sell => "Sold",
+            StockAction::Repair => "Repaired",
+        };
+        self.notice = Some(if wanted == 1 {
+            format!("Transaction complete: {total:+} C-bills.{last}")
+        } else if done == wanted {
+            format!("{verb} {done}, {total:+} C-bills.{last}")
+        } else {
+            let why = stopped.map_or_else(String::new, |why| format!(" {}", stock_refusal(why)));
+            format!("{verb} {done} of {wanted}, {total:+} C-bills.{last}{why}")
+        });
+        Effect::None
+    }
+    /// One record of the row of `key` bought, sold or repaired, and the
+    /// selection moved on as the player sees it: the receipt, and the row's
+    /// key while a record of it is left.
+    fn stock_step(
+        &mut self,
+        action: StockAction,
+        key: &StockKey,
+    ) -> Result<(lab::Receipt, Option<StockKey>), lab::Refusal> {
+        let (Some(career), Some(contract)) = (&mut self.career, &mut self.contract) else {
+            return Err(lab::Refusal::NoSuchRecord);
+        };
+        let list = if action == StockAction::Buy {
+            &contract.offered.items
+        } else {
+            &career.inventory
+        };
         // Where the row stood in the list as the player sees it, to choose
         // its neighbour when this takes the last one.
         let stood = rows(list, &self.stock)
             .iter()
             .position(|r| r.key.item == key.item);
-        match transact(career, &mut contract.offered, action, key.index) {
-            Ok(receipt) => {
-                // **The selection follows the item** (item 24). Clearing it
-                // here sent every later press to the list's first row. The
-                // row acted on stays selected while a record of it is left;
-                // a repaired record is followed to the row it joins; and
-                // with the last one gone, the row that took its place is
-                // selected (the next one, or the last).
-                let buying = action == StockAction::Buy;
-                let list = if buying {
-                    &contract.offered.items
-                } else {
-                    &career.inventory
-                };
-                let now = rows(list, &self.stock);
-                let listed = |item: &Item| now.iter().find(|r| r.key.item == *item);
-                let repaired = Item {
-                    damaged: false,
-                    ..key.item.clone()
-                };
-                let kept = listed(&key.item)
-                    .or_else(|| (action == StockAction::Repair).then(|| listed(&repaired))?);
-                let last_one = kept.is_none();
-                let next = kept
-                    .or_else(|| stood.and_then(|at| now.get(at).or(now.last())))
-                    .map(|r| r.key.clone());
-                if buying {
-                    self.stock.offered = next;
-                } else {
-                    self.stock.owned = next;
-                }
-                // A clean lab snapshot may predate this purchase. Recreate it on
-                // entry; no draft is accepted by a Store action.
-                self.lab_working = None;
-                self.notice = Some(format!(
-                    "Transaction complete: {:+} C-bills.{}",
-                    receipt.balance_delta,
-                    match (last_one, action) {
-                        (true, StockAction::Buy) => " That was the last one on offer.",
-                        (true, StockAction::Sell) => " That was the last one in storage.",
-                        _ => "",
-                    }
-                ));
-                if action == StockAction::Sell {
-                    self.check_replacement_mech();
-                }
-                Effect::None
-            }
-            Err(why) => self.refuse(stock_refusal(why)),
+        let receipt = transact(career, &mut contract.offered, action, key.index)?;
+        // **The selection follows the item** (item 24). Clearing it here
+        // sent every later press to the list's first row. The row acted on
+        // stays selected while a record of it is left; a repaired record is
+        // followed to the row it joins; and with the last one gone, the row
+        // that took its place is selected (the next one, or the last).
+        let buying = action == StockAction::Buy;
+        let list = if buying {
+            &contract.offered.items
+        } else {
+            &career.inventory
+        };
+        let now = rows(list, &self.stock);
+        let listed = |item: &Item| now.iter().find(|r| r.key.item == *item);
+        let repaired = Item {
+            damaged: false,
+            ..key.item.clone()
+        };
+        let kept = listed(&key.item)
+            .or_else(|| (action == StockAction::Repair).then(|| listed(&repaired))?)
+            .map(|r| r.key.clone());
+        let next = kept.clone().or_else(|| {
+            stood
+                .and_then(|at| now.get(at).or(now.last()))
+                .map(|r| r.key.clone())
+        });
+        if buying {
+            self.stock.offered = next;
+        } else {
+            self.stock.owned = next;
         }
+        // A clean lab snapshot may predate this purchase. Recreate it on
+        // entry; no draft is accepted by a Store action.
+        self.lab_working = None;
+        if action == StockAction::Sell {
+            self.check_replacement_mech();
+        }
+        Ok((receipt, kept))
     }
 }
 
@@ -721,5 +913,328 @@ mod tests {
         let before = s.career.clone();
         s.transact_stock(StockAction::Sell, &sell.key);
         assert_eq!(s.career, before);
+    }
+    /// BUY FIVE or SELL FIVE as the store's screens press it: the quote of
+    /// the view drawn, up to [`STOCK_MANY`].
+    fn press_five(s: &mut Shell, action: StockAction) -> StockQuote {
+        let quote = s
+            .store_view()
+            .quotes
+            .into_iter()
+            .find(|q| q.action == action)
+            .expect("a quote for the selection");
+        s.transact_stock_up_to(action, &quote.key, STOCK_MANY);
+        quote
+    }
+    /// A row whose copies stand apart in the list (one sold back goes to the
+    /// market's end) keeps its place while any is left, bought or sold.
+    #[test]
+    fn a_row_with_copies_apart_keeps_its_place() {
+        let mut s = market();
+        s.career.as_mut().unwrap().balance = 200_000_000;
+        let laser = s.contract.as_ref().unwrap().offered.items[0].clone();
+        s.contract
+            .as_mut()
+            .unwrap()
+            .offered
+            .items
+            .push(laser.clone());
+        let place = |lines: &[StockLine]| lines.iter().position(|l| l.key.item == laser);
+        s.select_stock(true, s.store_view().offered[0].key.clone());
+        for left in [2, 1] {
+            press(&mut s, StockAction::Buy);
+            let view = s.store_view();
+            assert_eq!(count(&view.offered, 56), left);
+            assert_eq!(place(&view.offered), Some(0), "{left} left on offer");
+        }
+        let other = s.contract.as_ref().unwrap().offered.items[1].clone();
+        s.career.as_mut().unwrap().inventory = vec![laser.clone(), other, laser.clone()];
+        s.select_stock(false, s.store_view().owned[0].key.clone());
+        press(&mut s, StockAction::Sell);
+        assert_eq!(place(&s.store_view().owned), Some(0), "one left in storage");
+    }
+    /// **BUY FIVE** on the third row (six on offer at 9,000): five of that
+    /// row at the single price, the row still selected, the first row
+    /// untouched, and the notice says five. The quote said so first.
+    #[test]
+    fn buy_five_buys_five_at_the_single_price_and_keeps_the_row() {
+        let mut s = market();
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        let quote = press_five(&mut s, StockAction::Buy);
+        assert_eq!((quote.many, quote.many_delta), (5, -45_000), "the quote");
+        let view = s.store_view();
+        assert_eq!(count(&view.owned, 58), 5);
+        assert_eq!(count(&view.offered, 58), 1);
+        assert_eq!(count(&view.offered, 56), 2, "the first row is untouched");
+        assert_eq!(view.balance, 100_000 - 45_000);
+        assert_eq!(
+            view.offered_selection.map(|k| k.item.catalog_index),
+            Some(58)
+        );
+        let notice = s.notice.clone().unwrap();
+        assert!(notice.contains("Bought 5"), "{notice}");
+        assert!(!notice.contains(" of 5"), "{notice}");
+    }
+    /// One FIVE leaves the career, the market and the selection exactly as
+    /// five ONEs do, a damaged duplicate sold first included.
+    #[test]
+    fn a_five_is_five_ones() {
+        for action in [StockAction::Buy, StockAction::Sell] {
+            let after = |five: bool| {
+                let mut s = market();
+                s.career.as_mut().unwrap().balance = 200_000_000;
+                let copy = |damaged| Item {
+                    class: ItemClass::Weapon,
+                    catalog_index: 58,
+                    value: 9_000,
+                    installed: None,
+                    damaged,
+                };
+                s.career.as_mut().unwrap().inventory =
+                    [false, true, false, false, false, false].map(copy).to_vec();
+                let view = s.store_view();
+                s.select_stock(true, view.offered[2].key.clone());
+                s.select_stock(false, view.owned[0].key.clone());
+                if five {
+                    press_five(&mut s, action);
+                } else {
+                    for _ in 0..5 {
+                        press(&mut s, action);
+                    }
+                }
+                let view = s.store_view();
+                (s.career, s.contract, view)
+            };
+            assert!(after(true) == after(false), "{action:?}");
+        }
+    }
+    /// With fewer on offer than five: all there are, the notice says how
+    /// many and that they were the last, and nothing of the row that took
+    /// the selection is bought.
+    #[test]
+    fn buy_five_stops_at_the_stock_and_says_how_many() {
+        let mut s = market();
+        let row = s.store_view().offered[0].key.clone();
+        assert_eq!(row.item.catalog_index, 56);
+        s.select_stock(true, row);
+        assert_eq!(s.store_view().quotes[0].many, 2, "the quote: two of five");
+        press_five(&mut s, StockAction::Buy);
+        let view = s.store_view();
+        assert_eq!(count(&view.owned, 56), 2);
+        assert_eq!(count(&view.offered, 56), 0);
+        assert_eq!(count(&view.offered, 8), 1, "the next row is untouched");
+        assert_eq!(view.balance, 100_000 - 80_000);
+        let notice = s.notice.clone().unwrap();
+        assert!(notice.contains("Bought 2 of 5"), "{notice}");
+        assert!(notice.contains("last one on offer"), "{notice}");
+        assert_eq!(
+            view.offered_selection.map(|k| k.item.catalog_index),
+            Some(8),
+            "the row that took its place"
+        );
+    }
+    /// With funds for two: two, and the notice says the funds stopped it.
+    #[test]
+    fn buy_five_stops_at_the_funds_and_says_so() {
+        let mut s = market();
+        s.career.as_mut().unwrap().balance = 20_000;
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        assert_eq!(s.store_view().quotes[0].many, 2);
+        press_five(&mut s, StockAction::Buy);
+        let view = s.store_view();
+        assert_eq!((count(&view.owned, 58), view.balance), (2, 2_000));
+        let notice = s.notice.clone().unwrap();
+        assert!(notice.contains("Bought 2 of 5"), "{notice}");
+        assert!(notice.contains("Insufficient funds"), "{notice}");
+        // And with nothing affordable it buys none, as BUY ONE refuses.
+        let quote = press_five(&mut s, StockAction::Buy);
+        assert!(quote.refusal.is_some() && quote.many == 0);
+        assert_eq!(count(&s.store_view().owned, 58), 2);
+        assert!(
+            s.notice
+                .as_deref()
+                .unwrap()
+                .starts_with("Insufficient funds")
+        );
+    }
+    /// With storage for one more: one, and the notice says storage.
+    #[test]
+    fn buy_five_stops_at_the_storage_and_says_so() {
+        let mut s = market();
+        let slots = lab::slot_cost(&s.contract.as_ref().unwrap().offered.items[3]);
+        assert!(slots >= 1);
+        let filler = Item {
+            class: ItemClass::Ammunition,
+            catalog_index: 47,
+            value: 0,
+            installed: None,
+            damaged: false,
+        };
+        let room = slots as usize;
+        s.career.as_mut().unwrap().inventory = std::iter::repeat_n(filler, 200 - room).collect();
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        press_five(&mut s, StockAction::Buy);
+        let view = s.store_view();
+        assert_eq!(count(&view.owned, 58), 1);
+        let notice = s.notice.clone().unwrap();
+        assert!(notice.contains("Bought 1 of 5"), "{notice}");
+        assert!(notice.contains("Storage full"), "{notice}");
+    }
+    /// **SELL FIVE** undoes BUY FIVE at the sale's own price, and stops at
+    /// what is owned, saying how many.
+    #[test]
+    fn sell_five_undoes_buy_five_and_stops_at_what_is_owned() {
+        let mut s = market();
+        // Rich enough to replace a Mech: no sale ends the session.
+        s.career.as_mut().unwrap().balance = 200_000_000;
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        press_five(&mut s, StockAction::Buy);
+        let owned = s
+            .store_view()
+            .owned
+            .iter()
+            .find(|l| l.key.item.catalog_index == 58)
+            .unwrap()
+            .key
+            .clone();
+        s.select_stock(false, owned);
+        let quote = press_five(&mut s, StockAction::Sell);
+        assert_eq!((quote.many, quote.many_delta), (5, 5 * 5_400));
+        let view = s.store_view();
+        assert_eq!(count(&view.owned, 58), 0);
+        assert_eq!(count(&view.offered, 58), 6, "back on the market");
+        assert_eq!(view.balance, 200_000_000 - 45_000 + 27_000);
+        let notice = s.notice.clone().unwrap();
+        assert!(notice.contains("Sold 5"), "{notice}");
+        assert!(notice.contains("last one in storage"), "{notice}");
+        // Two owned: SELL FIVE sells the two.
+        s.career.as_mut().unwrap().inventory = vec![
+            Item {
+                class: ItemClass::Weapon,
+                catalog_index: 56,
+                value: 40_000,
+                installed: None,
+                damaged: false,
+            };
+            2
+        ];
+        let owned = s.store_view().owned[0].key.clone();
+        s.select_stock(false, owned);
+        press_five(&mut s, StockAction::Sell);
+        assert!(s.career.as_ref().unwrap().inventory.is_empty());
+        assert!(s.notice.as_deref().unwrap().contains("Sold 2 of 5"));
+    }
+    /// With no Mech and no money for one, the first sale ends the session:
+    /// SELL FIVE sells that one and no more.
+    #[test]
+    fn sell_five_stops_at_the_sale_that_ends_the_session() {
+        let mut s = market();
+        let copy = s.contract.as_ref().unwrap().offered.items[3].clone();
+        s.career.as_mut().unwrap().inventory = vec![copy; 5];
+        press_five(&mut s, StockAction::Sell);
+        assert!(s.cinematic().is_some());
+        assert_eq!(s.career.as_ref().unwrap().inventory.len(), 4);
+        assert!(s.notice.as_deref().unwrap().contains("Sold 1 of 5"));
+    }
+    /// In Mercenary mode the store is locked for FIVE as for ONE.
+    #[test]
+    fn buy_five_and_sell_five_are_locked_in_mercenary_mode() {
+        let mut s = market();
+        s.career.as_mut().unwrap().inventory = vec![Item {
+            class: ItemClass::Weapon,
+            catalog_index: 56,
+            value: 40_000,
+            installed: None,
+            damaged: false,
+        }];
+        s.career.as_mut().unwrap().mode = Mode::Mercenary;
+        let before = (s.career.clone(), s.contract.clone());
+        for action in [StockAction::Buy, StockAction::Sell] {
+            let quote = press_five(&mut s, action);
+            assert!(quote.refusal.is_some() && quote.many == 0);
+            assert_eq!((s.career.clone(), s.contract.clone()), before);
+            assert!(s.notice.as_deref().unwrap().contains("locked"));
+        }
+    }
+    /// **The details** of a laser, a missile launcher, an autocannon and
+    /// its ammunition, from the shell's weapon table; none for equipment.
+    #[test]
+    fn a_weapons_details_come_from_the_weapon_table() {
+        let item = |class, catalog_index| Item {
+            class,
+            catalog_index,
+            value: 1,
+            installed: None,
+            damaged: false,
+        };
+        let shown = facts;
+        fn owned(list: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
+            list.iter().map(|(k, v)| (*k, (*v).to_owned())).collect()
+        }
+        assert_eq!(
+            shown(&item(ItemClass::Weapon, 56)),
+            owned(&[
+                ("Technology", "Inner Sphere"),
+                ("Heat", "3"),
+                ("Damage", "5"),
+                ("Range", "270 m"),
+                ("Mass", "1.00 T"),
+                ("Critical slots", "1"),
+            ]),
+            "the medium laser"
+        );
+        assert_eq!(
+            shown(&item(ItemClass::Weapon, 35)),
+            owned(&[
+                ("Technology", "Inner Sphere"),
+                ("Heat", "6"),
+                ("Damage", "1 a missile"),
+                ("Range", "630 m, minimum 6 hexes"),
+                ("Mass", "10.00 T"),
+                ("Critical slots", "5"),
+                ("Shots a ton", "6"),
+            ]),
+            "the LRM 20"
+        );
+        assert_eq!(
+            shown(&item(ItemClass::Weapon, 47)),
+            owned(&[
+                ("Technology", "Inner Sphere"),
+                ("Heat", "3"),
+                ("Damage", "10"),
+                ("Range", "450 m"),
+                ("Mass", "12.00 T"),
+                ("Critical slots", "7"),
+                ("Shots a ton", "10"),
+            ]),
+            "the AC/10"
+        );
+        assert_eq!(
+            shown(&item(ItemClass::Ammunition, 47)),
+            owned(&[
+                ("Technology", "Inner Sphere"),
+                ("Feeds", "AC/10"),
+                ("Shots a ton", "10"),
+                ("Mass", "1.00 T"),
+                ("Critical slots", "1"),
+            ]),
+            "the AC/10's ammunition"
+        );
+        assert_eq!(
+            shown(&item(ItemClass::Weapon, 23))[0],
+            ("Technology", "Clan".to_owned()),
+            "an ER medium laser"
+        );
+        assert!(shown(&item(ItemClass::Equipment, 1)).is_empty());
+        // On the line the store lists.
+        let s = market();
+        assert_eq!(
+            s.store_view().offered[0].facts,
+            shown(&item(ItemClass::Weapon, 56))
+        );
     }
 }

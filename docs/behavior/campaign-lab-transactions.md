@@ -1109,6 +1109,40 @@ Confidence: `confirmed` for the capacity rule, both credit factors, the
 damaged-duplicate substitution, the permanent disposal branch, the last-match
 scan, the unchanged stored value, and the unsigned wait comparison.
 
+### BUY FIVE, SELL FIVE and the details (an addition, 2026-12-19)
+
+The original store buys and sells one record a press. **BUY FIVE** and
+**SELL FIVE** (`Shell::transact_stock_up_to` with `STOCK_MANY`) are an
+addition above it, under Classic and Enhanced alike: up to five presses of
+the single transaction on the selected row, one after another, each with the
+routine above and its own price, so five of them leave the career exactly as
+five BUY ONEs or SELL ONEs would (a SELL FIVE on an intact row still sells
+damaged duplicates first). They stop at the first refusal (funds, storage),
+when the row's last record has gone, or at a sale that ends the session, and the notice says how many of five
+were taken and why. With none possible the refusal is the single action's.
+The quote shows how many the button would take and what they come to.
+Mercenary mode refuses both, as it refuses one. No repair has a FIVE.
+
+A store row is every equal record, and stands where its first one does. The
+shell therefore takes the row's **last** copy: the original's own index is a
+record's, and the copies are equal, so the career is the same, but a row whose
+copies stand apart (one sold back goes to the market's end, and 13 of the 173
+authored markets open with such a row) keeps its place until its last copy
+goes. When the selected row does move, as when a repaired copy joins its
+intact row, the list scrolls to it.
+
+The store's **details** for a selected weapon or its ammunition are the
+shell's weapon table's figures (`catalog::SHELL_WEAPONS`), in the order of
+the original's own weapons table (`0x10002C8B` on formats Heat, Damage, the
+minimum, the two bands, the maximum, Mass, Crit and Ammo, each a bare number
+or `-`), after the technology in the Mechlab's words. The original prints no
+unit: its minimum and bands are tabletop hexes (the LRM's 6, 7 and 14) and
+its maximum is metres (BattleTech's long range at thirty metres a hex, see
+[weapons and projectiles](weapons-and-projectiles.md)). The store shows the
+maximum in metres and the minimum, where there is one, in hexes. The
+simulation's own minimum-range gate is a different figure (thirty metres on
+the LRMs); the store's is the table's.
+
 ## Mech bay transactions
 
 Preferred address `0x10038EB7`, with price preview at `0x10037EFA`.
