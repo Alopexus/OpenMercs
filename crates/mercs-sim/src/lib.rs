@@ -32,6 +32,7 @@ pub mod craft_course;
 pub mod craft_defence;
 pub mod craft_patrol;
 pub mod craft_routes;
+pub mod craft_spacing;
 pub mod craft_trail;
 pub mod damage;
 pub mod debris_gravity;

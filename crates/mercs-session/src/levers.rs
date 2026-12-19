@@ -232,10 +232,47 @@ pub fn hidden_failures_from(
         mercs_sim::hidden_failures::HiddenFailures::Shown
     }
 }
+/// **The craft spacing's distance lever** (`RULE` 145, ADR 0288), in metres
+/// between two craft's centres. A look the owner tunes in flight; the
+/// stand-in is `mercs_sim::craft_spacing::DISTANCE`'s.
+pub const CRAFT_SPACING_DISTANCE_LEVER: &str = "MERCS_CRAFT_SPACING_DISTANCE";
+
+/// **The distance craft of one flight keep for this flight** (`RULE` 145),
+/// in world units: the stand-in, or [`CRAFT_SPACING_DISTANCE_LEVER`]'s
+/// metres where `var` names a number from 10 to 500; anything else keeps
+/// the stand-in. Sealed in a net game as the strafe's numbers are. **Not a
+/// rule of the career and not recorded**: a recording flown with the lever
+/// set replays as flown only with the same lever set.
+pub fn craft_spacing_distance_from(var: impl Fn(&str) -> Option<String>) -> f32 {
+    use mercs_sim::craft_spacing::{DISTANCE, DISTANCE_MAXIMUM, DISTANCE_MINIMUM};
+    var(CRAFT_SPACING_DISTANCE_LEVER)
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .map(|metres| metres * 100.0)
+        .filter(|units| (DISTANCE_MINIMUM..=DISTANCE_MAXIMUM).contains(units))
+        .unwrap_or(DISTANCE)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The craft spacing's distance lever** (`RULE` 145): none said, the
+    /// stand-in; said, its metres; out of range or unreadable, the stand-in.
+    #[test]
+    fn the_spacing_lever_sets_the_distance_or_keeps_the_stand_in() {
+        use mercs_sim::craft_spacing::DISTANCE;
+        assert_eq!(craft_spacing_distance_from(|_| None), DISTANCE);
+        let said = |v: &'static str| {
+            craft_spacing_distance_from(move |name| {
+                (name == CRAFT_SPACING_DISTANCE_LEVER).then(|| v.to_owned())
+            })
+        };
+        assert_eq!(said(" 80"), 8_000.0);
+        assert_eq!(said("10"), 1_000.0);
+        assert_eq!(said("5"), DISTANCE);
+        assert_eq!(said("900"), DISTANCE);
+        assert_eq!(said("far"), DISTANCE);
+    }
 
     /// **The sideways drive's levers** (`RULE` 143): none said, the
     /// stand-ins; each said, its number (the build in seconds, as ticks);

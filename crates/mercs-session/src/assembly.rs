@@ -1534,6 +1534,17 @@ pub fn configure(
         "manoeuvre gate: {:?} (MERCS_MANOEUVRE_GATE=every for the rule before RULE 49: an aircraft attacking a static object took manoeuvre 0 and circled it in the unstick)",
         rules.manoeuvre_gate
     );
+    // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
+    // Enhanced's column; Classic and an older recording none), at the
+    // session's distance (the stand-in, or the lever's).
+    runtime.craft_spacing = rules.craft_spacing;
+    runtime.craft_spacing_distance = crate::levers::craft_spacing_distance_from(crate::levers::var);
+    println!(
+        "craft spacing: {:?} at {:.0} m (Kept: a fighter gives way to another of its group within the distance, RULE 145; Off: nothing but their spheres, Classic's and before RULE 145; MERCS_CRAFT_SPACING=off|kept, MERCS_CRAFT_SPACING_DISTANCE in metres, stand-in {:.0})",
+        rules.craft_spacing,
+        runtime.craft_spacing_distance / 100.0,
+        mercs_sim::craft_spacing::DISTANCE / 100.0,
+    );
     // **The mission tables repaired** (G12, both presets, `RULE` 52
     // placeholder; an older recording and the lever keep them as authored).
     let repaired =

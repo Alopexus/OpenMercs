@@ -209,6 +209,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         machine_gun_rounds,
         target_aim,
         hover_strafe,
+        craft_spacing,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -330,6 +331,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         machine_gun_rounds,
         target_aim,
         hover_strafe,
+        craft_spacing,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -553,6 +555,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             machine_gun_rounds: pick!(rules.machine_gun_rounds),
             target_aim: pick!(rules.target_aim),
             hover_strafe: pick!(rules.hover_strafe),
+            craft_spacing: pick!(rules.craft_spacing),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1026,6 +1029,8 @@ mod tests {
         ("MERCS_LEG_LOSS", "classic"),
         // RULE 143: no hovercraft strafes under Classic.
         ("MERCS_HOVER_STRAFE", "classic"),
+        // RULE 145: no craft gives way under Classic.
+        ("MERCS_CRAFT_SPACING", "classic"),
         // RULE 144: gra5's protect left as both builds read it.
         ("MERCS_OBJECTIVE_REPAIRS", "classic"),
         ("MERCS_ARMOUR_FACING", "classic"),

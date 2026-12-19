@@ -124,6 +124,8 @@ mod mission_verdict;
 mod modern_shadows;
 mod music;
 mod muzzle_clip;
+#[cfg(test)]
+mod spa2_spacing_tests;
 // ADR 0277: text chat in multiplayer and co-op missions.
 mod letter;
 mod match_chat;

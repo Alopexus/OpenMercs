@@ -125,6 +125,7 @@ pub struct Overrides {
     pub bot_react: Option<mercs_campaign::ruleset::BotReact>,
     pub machine_gun_rounds: Option<mercs_campaign::ruleset::MachineGunRounds>,
     pub hover_strafe: Option<mercs_campaign::ruleset::HoverStrafe>,
+    pub craft_spacing: Option<mercs_campaign::ruleset::CraftSpacing>,
     pub texture_filter: Option<TextureFilter>,
     pub fades: Option<Fades>,
     pub eight_bit_look: Option<bool>,
@@ -283,6 +284,7 @@ impl Overrides {
             || self.bot_react.is_some()
             || self.machine_gun_rounds.is_some()
             || self.hover_strafe.is_some()
+            || self.craft_spacing.is_some()
             || self.texture_filter.is_some()
             || self.fades.is_some()
             || self.eight_bit_look.is_some()
@@ -630,6 +632,9 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.hover_strafe {
         rules.hover_strafe = v;
+    }
+    if let Some(v) = overrides.craft_spacing {
+        rules.craft_spacing = v;
     }
     // A newly requested triple on the short cadence must finish before
     // the next unit. Leave stored custom 138 combinations alone on replay.

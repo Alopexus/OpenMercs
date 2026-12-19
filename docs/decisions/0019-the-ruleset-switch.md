@@ -1703,6 +1703,14 @@ Enhanced; a save from before 52 takes its column's; a recording that predates it
 `MERCS_OBJECTIVE_REPAIRS=closed` or `enhanced` gives 2. Classic's column is unchanged. See
 [0293](0293-gra5s-protect-is-closed-once-its-work-is-done.md).
 
+Version 145 (the tester batch's item 48, spa2scn1's two fighters flying on top of each other) appends one byte
+after 143's: **whether craft of one flight keep their distance**, `Rules::craft_spacing`, 0 none (`Off`, the
+original's, Classic's column), 1 a fighter gives way to another of its group within the spacing distance, by a
+turn (`Kept`, **Enhanced's column**). A departure. A save that predates it takes its column's; a recording that
+predates it replays as flown (none). `MERCS_CRAFT_SPACING=off` or `classic` gives 0, `kept` or `on` 1. The
+distance, 60 m, is a stand-in set by the session's lever `MERCS_CRAFT_SPACING_DISTANCE` (metres). See
+[0288](0288-craft-of-one-flight-keep-their-distance.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

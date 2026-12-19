@@ -8,6 +8,20 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## Craft of one flight keep their distance, Enhanced, 2026-12-19 — built, unflown
+
+[ADR 0288](decisions/0288-craft-of-one-flight-keep-their-distance.md), `RULE` version 145, Enhanced's column. A
+tester of `spa2scn1`: "the two mercenary fighters do not respect each other's space".
+
+**In the original** nothing keeps two AI craft apart but their collision spheres: spa2's two fighters, sent at one
+station, fly abreast 32 to 36 m apart between centres for 45 s and cross at the target 30 m apart, their spheres
+touching and their drawn shapes overlapping. **Here**, under Enhanced, a fighter gives way to another of its group
+within 60 m between centres (or about to be within 75 m), by a turn, the one on its attack run or held by its
+orders keeping its course; spa2's fighters now pass no closer than 64 m and still destroy the station. The same
+reaches `spa1scn1`, `out2scn1` and `wol2scn1`, the other scenes with two fighters in one group. Classic flies as
+the original. **To put the original's behaviour back**: `MERCS_CRAFT_SPACING=off`. The distance:
+`MERCS_CRAFT_SPACING_DISTANCE` (metres).
+
 ## A contract offers the salvage its evaluation promises, 2026-12-19 — built, unflown
 
 [ADR 0294](decisions/0294-a-contract-offers-the-salvage-its-evaluation-promises.md), both rulesets, no `RULE`.
@@ -5124,6 +5138,7 @@ the GPU plan.
 | `MERCS_HELD_CRAFT=drawn` | buz1's, big1's and mcc4's and mcc7's DropShips drawn from the start, where their path tasks hold them (801 m over buz1's mesa, 500 m and 63 m up), as both builds draw them (drawing only) |
 | `MERCS_OBJECTIVE_REPAIRS=authored` | the mission tables as authored, both builds' and this project's before `RULE` 52: mcc1scn1's hidden "Rendezvous with Rebel Mech at Nav Beta" holds the end, so a pilot who skips the optional meeting at Nav Alpha finishes both primaries and the mission runs on |
 | `MERCS_OBJECTIVE_REPAIRS=corrected` | under Enhanced, the tables as both builds read them with mcc1's repair alone, the rule before `RULE` 144: gra5scn1's hidden protect of the building, which nothing marks successful, holds the end, so the flight runs on after the building is identified and the three Mechs destroyed |
+| `MERCS_CRAFT_SPACING=off` | under Enhanced, nothing keeps craft of one flight apart but their collision spheres, the rule before `RULE` 145: spa2scn1's two fighters fly abreast 32 to 36 m apart and cross at their target 30 m apart |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |
 | `MERCS_WORLD_COLLISION=before` | the world's collision as before `RULE` 55: a destroyed static's colliders still swept and its surfaces still stood on (mcc1's destroyed wall sections still block), and a polygon of either facing stood on (an actor set on spa3's overhanging cave walls and walked out through them) |
 | `MERCS_UNBOUND_TARGETS=pending` | a mission record that bound no target kept pending for good, this project's before `RULE` 61, not answered on its first evaluation as both builds answer it: spa3scn1 and bet3scn1 never end with their hostiles dead (spa3's nuke fails it at four minutes), mcc1's raiders stand 35 s, and mcc7's POW camp protects bind nothing; `MERCS_UNBOUND_TARGETS=recovered` answers it as both builds, a protect that guards nothing failing at once (mcc7's two at the first second) |

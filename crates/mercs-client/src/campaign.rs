@@ -1262,6 +1262,19 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `off` (or `classic`, `none`, `before`, `original`) nothing keeps
+        // craft apart but their spheres, the rule before `RULE` 145; `kept`
+        // (or `on`, `enhanced`) a fighter gives way to its flight.
+        craft_spacing: if is(
+            CRAFT_SPACING_LEVER,
+            &["off", "classic", "none", "before", "original"],
+        ) {
+            Some(mercs_campaign::ruleset::CraftSpacing::Off)
+        } else if is(CRAFT_SPACING_LEVER, &["kept", "on", "enhanced"]) {
+            Some(mercs_campaign::ruleset::CraftSpacing::Kept)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -1966,6 +1979,14 @@ pub const MG_ROUNDS_LEVER: &str = "MERCS_MG_ROUNDS";
 /// numbers are the session's own levers (`MERCS_STRAFE_SPEED`,
 /// `MERCS_STRAFE_BUILD`, `MERCS_STRAFE_TOTAL`), not a rule's.
 pub const HOVER_STRAFE_LEVER: &str = "MERCS_HOVER_STRAFE";
+
+/// **`MERCS_CRAFT_SPACING=kept|on|enhanced` or
+/// `off|classic|none|before|original`**: whether craft of one flight keep
+/// their distance (`RULE` 145, ADR 0288, `mercs_sim::craft_spacing`). `kept`
+/// is Enhanced's column, `off` Classic's. Any value against the column makes
+/// a flight Custom. Its distance is the session's own lever
+/// (`MERCS_CRAFT_SPACING_DISTANCE`, metres), not a rule's.
+pub const CRAFT_SPACING_LEVER: &str = "MERCS_CRAFT_SPACING";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -3890,6 +3911,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
+                read: |f| d(f.craft_spacing),
+                columns: ["Off", "Kept"],
+                lever: CRAFT_SPACING_LEVER,
+                words: &[
+                    ("off classic none before original OFF", "Off"),
+                    ("kept on enhanced", "Kept"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "fixed_spacing_on_the_long_cycle",
                 read: |f| d(f.machine_gun_rounds),
                 lever: MG_ROUNDS_LEVER,
@@ -4921,6 +4954,16 @@ mod presentation_tests {
                 read: |f| d(f.hover_strafe),
                 careers: both(),
                 at: 142,
+                stored: &[],
+                replays: "Off",
+                words: &[],
+            },
+            // RULE 145: a recording at 144 replays no craft spacing.
+            RecordingRow {
+                test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
+                read: |f| d(f.craft_spacing),
+                careers: both(),
+                at: 144,
                 stored: &[],
                 replays: "Off",
                 words: &[],

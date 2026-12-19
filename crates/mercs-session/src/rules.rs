@@ -579,6 +579,11 @@ pub struct FlightRules {
     /// 0283): Enhanced's column; none in Classic and in a recording made
     /// before 143.
     pub hover_strafe: mercs_sim::hover_strafe::HoverStrafe,
+    /// Whether craft of one flight keep their distance
+    /// (`mercs_sim::craft_spacing::CraftSpacing`, `RULE` version 145, ADR
+    /// 0288): Enhanced's column; none in Classic and in a recording made
+    /// before 145.
+    pub craft_spacing: mercs_sim::craft_spacing::CraftSpacing,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1348,6 +1353,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HoverStrafe::Strafe => {
                     mercs_sim::hover_strafe::HoverStrafe::Strafe
+                }
+            },
+            craft_spacing: match resolved.rules.craft_spacing {
+                mercs_campaign::ruleset::CraftSpacing::Off => {
+                    mercs_sim::craft_spacing::CraftSpacing::Off
+                }
+                mercs_campaign::ruleset::CraftSpacing::Kept => {
+                    mercs_sim::craft_spacing::CraftSpacing::Kept
                 }
             },
             target_aim: match resolved.rules.target_aim {

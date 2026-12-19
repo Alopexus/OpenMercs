@@ -2143,6 +2143,25 @@ pub enum HoverStrafe {
     Strafe,
 }
 
+/// **Whether craft of one flight keep their distance** (`RULE` version 145,
+/// Enhanced's column, ADR 0288; a tester of `spa2scn1`: "the two mercenary
+/// fighters do not respect each other's space"): a departure. Both builds
+/// keep two AI craft apart by their collision spheres alone; under this rule
+/// a fighter its orders drive gives way to another of its group within the
+/// spacing distance, by a turn, the one on its attack run or held by its
+/// orders keeping its course. Classic keeps none; every recording made
+/// before 145 replays none. `MERCS_CRAFT_SPACING=off` (or `classic`) for
+/// none, `kept` (or `on`) for it; `MERCS_CRAFT_SPACING_DISTANCE` (metres)
+/// sets the distance. See `mercs_sim::craft_spacing`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CraftSpacing {
+    /// Nothing but the collision spheres: Classic's column and every
+    /// recording made before `RULE` version 145.
+    Off,
+    /// A fighter gives way to another of its flight: Enhanced's column.
+    Kept,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2634,6 +2653,9 @@ pub struct Rules {
     /// Whether a hovercraft seat strafes (`RULE` version 143, its byte
     /// after 141's): none in Classic, the sideways drive in Enhanced.
     pub hover_strafe: HoverStrafe,
+    /// Whether craft of one flight keep their distance (`RULE` version
+    /// 145, its byte after 143's): none in Classic, kept in Enhanced.
+    pub craft_spacing: CraftSpacing,
 }
 
 impl Rules {
@@ -2914,6 +2936,9 @@ impl Rules {
         target_aim: TargetAim::Torso,
         // No sideways drive (RULE 143, ADR 0283): the original's.
         hover_strafe: HoverStrafe::Off,
+        // Nothing keeps craft apart but their spheres (RULE 145, ADR
+        // 0288): the original's.
+        craft_spacing: CraftSpacing::Off,
     };
 
     /// The project's departures, every one: the default.
@@ -3165,6 +3190,9 @@ impl Rules {
         // A hovercraft seat strafes (RULE 143, ADR 0283): the tester
         // batch's item 30.
         hover_strafe: HoverStrafe::Strafe,
+        // A fighter gives way to another of its flight (RULE 145, ADR
+        // 0288): a tester of spa2scn1.
+        craft_spacing: CraftSpacing::Kept,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4171,6 +4199,10 @@ mod tests {
         row!("the_hover_strafe_parts_the_columns";
             hover_strafe: HoverStrafe::Off, HoverStrafe::Strafe
             => {hover_strafe: HoverStrafe::Off}, {hover_strafe: HoverStrafe::Strafe});
+        // RULE 145's spacing: Classic none, Enhanced kept.
+        row!("the_craft_spacing_parts_the_columns";
+            craft_spacing: CraftSpacing::Off, CraftSpacing::Kept
+            => {craft_spacing: CraftSpacing::Off}, {craft_spacing: CraftSpacing::Kept});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

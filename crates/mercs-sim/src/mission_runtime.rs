@@ -3448,6 +3448,14 @@ pub struct MissionRuntime {
     /// placeholder, both presets: at the player's cadence; the runtime's
     /// default both builds' cached refresh). See [`crate::craft_course`].
     pub craft_course: crate::craft_course::CraftCourse,
+    /// **Whether craft of one flight keep their distance** (`RULE` version
+    /// 145, Enhanced's column, ADR 0288; the runtime's default both builds'
+    /// none), the distance they keep, in world units, and the bearing each
+    /// AI slot gives way along this update (empty when none does). See
+    /// [`crate::craft_spacing`].
+    pub craft_spacing: crate::craft_spacing::CraftSpacing,
+    pub craft_spacing_distance: f32,
+    pub craft_giving_way: Vec<Option<(f32, bool)>>,
     /// **Where a class 8 craft's smoke leaves it** (R18, `RULE` version 70,
     /// placeholder, both presets: behind its engines, as both builds; the
     /// runtime's default this project's rule before, at the nose). See
@@ -4140,6 +4148,9 @@ impl MissionRuntime {
             craft_patrols: Vec::new(),
             craft_aerodynes: Vec::new(),
             craft_course: crate::craft_course::CraftCourse::Cached,
+            craft_spacing: crate::craft_spacing::CraftSpacing::Off,
+            craft_spacing_distance: crate::craft_spacing::DISTANCE,
+            craft_giving_way: Vec::new(),
             craft_trail: crate::craft_trail::CraftTrail::Nose,
             spawns_settled: false,
             spawns_set_down: Vec::new(),
@@ -4268,6 +4279,9 @@ impl MissionRuntime {
         // the leaders answer what their groups sighted.
         self.sight_defended_craft();
         self.step_group_orders();
+        // **Which craft give way to their flight** (`RULE` 145), read once
+        // from where every actor stands before any of them moves.
+        self.read_craft_spacing();
 
         for index in 0..self.ai.len() {
             self.step_ai_actor(index, report);
@@ -6847,6 +6861,17 @@ impl MissionRuntime {
         // rest of the mission, or driving back into the wreck at full
         // throttle once it let go (owner flight, 2026-09-23).
         let mut input = self.ai[index].input;
+        // **A fighter giving way to its flight** (`RULE` 145, ADR 0288):
+        // the AI's own yaw law toward the bearing it gives way along, its
+        // throttle eased when the other is ahead of it, its orders as they
+        // stand.
+        if let Some((away, eased)) = self.craft_giving_way.get(index).copied().flatten() {
+            let error = Self::bearing_error(away, self.ai[index].mech.heading_degrees);
+            input.turn = ai::classic_ai_yaw_command(error) / crate::movement::LEG_PAN_INPUT_RANGE;
+            if eased {
+                input.throttle = input.throttle.min(crate::craft_spacing::EASED_THROTTLE);
+            }
+        }
         if let Some((turn, reverse)) = clearing {
             input.turn = turn;
             input.throttle = 1.0;
@@ -6867,6 +6892,77 @@ impl MissionRuntime {
             (self.slope_pull, self.slope_limit),
         );
         self.spawn_ai_shots(index, report);
+    }
+
+    /// **Which craft give way to their flight this update** (`RULE` 145,
+    /// [`crate::craft_spacing`]): every fighter that an AI state runs (a
+    /// flying craft reads as supported at the height its class holds, so
+    /// that is not asked), read where it stands and as it moves, and for each one that
+    /// gives way how it does (`craft_spacing::steer`).
+    /// Nothing under [`crate::craft_spacing::CraftSpacing::Off`].
+    fn read_craft_spacing(&mut self) {
+        use crate::craft_spacing::{self as spacing, Craft};
+        self.craft_giving_way.clear();
+        if !self.craft_spacing.keeps() {
+            return;
+        }
+        let craft: Vec<Craft> = self
+            .ai
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, a)| {
+                let spec = &a.mech.spec;
+                let flying =
+                    crate::craft_patrol::is_fighter(spec.actor_class, spec.collision_radius)
+                        && !a.mech.destroyed
+                        && a.rules.state != ai::UNASSIGNED_STATE;
+                if !flying {
+                    return None;
+                }
+                let at = a.mech.position;
+                let attacking = a.rules.state == AiState::Target as i16
+                    || a.rules.state == AiState::Attack as i16;
+                let working = a.rules.targets.working;
+                let target = (working != 0)
+                    .then(|| self.world.position(TargetHandle(working)))
+                    .flatten();
+                let on_run = target.is_some_and(|t| {
+                    let plan = ((t.x - at.x).powi(2) + (t.z - at.z).powi(2)).sqrt();
+                    let bearing = Self::bearing_degrees(at, t).rem_euclid(360.0);
+                    let error = Self::bearing_error(bearing, a.mech.heading_degrees);
+                    spacing::on_run(attacking, plan, error)
+                });
+                Some(Craft {
+                    slot,
+                    group: a.group,
+                    position: at,
+                    step: Vector3 {
+                        x: a.mech.motion_x.velocity,
+                        y: a.mech.motion_y.velocity,
+                        z: a.mech.motion_z.velocity,
+                    },
+                    heading_degrees: a.mech.heading_degrees,
+                    held: a.input.throttle <= 0.0,
+                    on_run,
+                })
+            })
+            .collect();
+        if craft.len() < 2 {
+            return;
+        }
+        let giving = spacing::give_way(&craft, self.craft_spacing_distance);
+        if giving.is_empty() {
+            return;
+        }
+        self.craft_giving_way = vec![None; self.ai.len()];
+        for (giver, keeper, _) in giving {
+            let mech = &self.ai[giver].mech;
+            self.craft_giving_way[giver] = Some(spacing::steer(
+                mech.position,
+                self.ai[keeper].mech.position,
+                mech.heading_degrees,
+            ));
+        }
     }
 
     /// **The legs the wreck-clearance rule puts on an AI Mech this tick**, as

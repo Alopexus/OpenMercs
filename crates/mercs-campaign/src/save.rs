@@ -47,21 +47,22 @@ use crate::ruleset::{
     ActorGravity, ActorGround, ActorRest, AiAim, AiBackoff, AiGroupFire, AiHold, AiLead,
     AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArmourFacing, BotReact,
     Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftClimb, CraftCourse, CraftDefence,
-    CraftPatrol, CraftRoutes, CraftTrail, DamageShade, DeathCard, DebrisGravity, DebrisRoof,
-    DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth, EmptySections,
-    EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks, FormationFrame,
-    GroundRelief, GroupKeys, HeadThrow, HeldWake, HoverStrafe, HudStyle, HullAlignment,
-    JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw, MachineGunRounds,
-    ManoeuvreGate, MechGait, MechModels, MekJoin, MissileAgility, MissileAim, MissileLead,
-    MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers,
-    ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame, PathClearance,
-    PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi, ReticleLock,
-    RoofTiers, Rotor, Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle,
-    SlenderBoxes, SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop,
-    SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
-    StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
-    TorsoDraw, TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire,
-    WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard, DebrisGravity,
+    DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth,
+    EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks,
+    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HoverStrafe, HudStyle,
+    HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw,
+    MachineGunRounds, ManoeuvreGate, MechGait, MechModels, MekJoin, MissileAgility, MissileAim,
+    MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop, NarcBeacon,
+    NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame,
+    PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi,
+    ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats,
+    ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace,
+    SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere,
+    StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter,
+    Thermal, ThrownMuzzles, TorsoDraw, TurnedBoxes, UnboundTargets, ViewPitch, WalkOff,
+    WalkOffPush, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance,
+    WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1093,7 +1094,13 @@ const HEAD_VERSION: u16 = 1;
 /// Enhanced career saved at 52 to 143, which stored the repairs (1) as its
 /// column, takes 2 ([`take_corrections`]). **A recording that predates it
 /// replays as flown**: gra5 runs on.
-const RULESET_VERSION: u16 = 144;
+/// 145 (a tester of spa2scn1: "the two mercenary fighters do not respect
+/// each other's space") appends one byte after 143's: **whether craft of
+/// one flight keep their distance**, 0 none (the original's), 1 a fighter
+/// gives way (Classic 0, Enhanced 1; ADR 0288). A save that predates it
+/// takes its column's. **A recording that predates it replays as flown**:
+/// none.
+const RULESET_VERSION: u16 = 145;
 /// The version from which Classic's column is the sweep with the original's
 /// chain trigger and one cursor (`RULE` 133): a Classic career saved at 129
 /// to 132 stored the sweep as its column.
@@ -2407,6 +2414,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         HoverStrafe::Off => 0,
         HoverStrafe::Strafe => 1,
     });
+    // Version 145: one byte. 0 nothing keeps craft apart; 1 a fighter gives
+    // way to another of its flight (`mercs_sim::craft_spacing`).
+    body.u8(match rules.craft_spacing {
+        CraftSpacing::Off => 0,
+        CraftSpacing::Kept => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -2972,6 +2985,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 143: no hovercraft seat strafed.
     if version < 143 {
         ruleset.rules.hover_strafe = HoverStrafe::Off;
+    }
+    // Flown before version 145: no craft gave way.
+    if version < 145 {
+        ruleset.rules.craft_spacing = CraftSpacing::Off;
     }
     Ok(ruleset)
 }
@@ -4212,6 +4229,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.hover_strafe
         },
+        // Nor, before 145, the craft spacing.
+        craft_spacing: if version < 145 {
+            Rules::CLASSIC.craft_spacing
+        } else {
+            ruleset.rules.craft_spacing
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4220,6 +4243,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.group_keys = as_classic_now.group_keys;
         ruleset.rules.machine_gun_rounds = as_classic_now.machine_gun_rounds;
         ruleset.rules.hover_strafe = as_classic_now.hover_strafe;
+        ruleset.rules.craft_spacing = as_classic_now.craft_spacing;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -4626,6 +4650,8 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         target_aim: Rules::ENHANCED.target_aim,
         // From version 143; read there, or the column's.
         hover_strafe: Rules::ENHANCED.hover_strafe,
+        // From version 145; read there, or the column's.
+        craft_spacing: Rules::ENHANCED.craft_spacing,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6007,6 +6033,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 145: whether craft of one flight keep their distance.
+    let craft_spacing = if version >= 145 {
+        Some(cursor.code("craft spacing", |c| match c {
+            0 => Some(CraftSpacing::Off),
+            1 => Some(CraftSpacing::Kept),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6152,6 +6188,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         machine_gun_rounds: machine_gun_rounds.unwrap_or(Rules::CLASSIC.machine_gun_rounds),
         target_aim: target_aim.unwrap_or(Rules::CLASSIC.target_aim),
         hover_strafe: hover_strafe.unwrap_or(Rules::CLASSIC.hover_strafe),
+        craft_spacing: craft_spacing.unwrap_or(Rules::CLASSIC.craft_spacing),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6263,6 +6300,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         machine_gun_rounds: machine_gun_rounds.unwrap_or(column.machine_gun_rounds),
         target_aim: target_aim.unwrap_or(column.target_aim),
         hover_strafe: hover_strafe.unwrap_or(column.hover_strafe),
+        craft_spacing: craft_spacing.unwrap_or(column.craft_spacing),
         ..rules
     };
     let as_classic = Presentation {
@@ -7209,7 +7247,8 @@ mod tests {
     /// fixture changes only the version and keeps its existing value 1.
     /// From `0xa2eb_e922_365c_f1c5` by version 140, again only the version.
     /// From `0xafd5_1348_31d9_1a53` by version 143's byte, the strafe.
-    const FIXTURE_FINGERPRINT: u64 = 0xff59_d1d3_ffa7_fefe;
+    /// From `0xff59_d1d3_ffa7_fefe` by version 145's byte, the craft spacing.
+    const FIXTURE_FINGERPRINT: u64 = 0x7ea4_1e56_93b6_f4ab;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7229,6 +7268,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 145's craft spacing, kept");
                 assert_eq!(
                     body.pop(),
                     Some(1),
@@ -8942,6 +8982,7 @@ mod tests {
                     machine_gun_rounds: preset.rules.machine_gun_rounds,
                     target_aim: preset.rules.target_aim,
                     hover_strafe: preset.rules.hover_strafe,
+                    craft_spacing: preset.rules.craft_spacing,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9100,6 +9141,7 @@ mod tests {
                         machine_gun_rounds: flat_flown.rules.machine_gun_rounds,
                         target_aim: flat_flown.rules.target_aim,
                         hover_strafe: flat_flown.rules.hover_strafe,
+                        craft_spacing: flat_flown.rules.craft_spacing,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9378,6 +9420,7 @@ mod tests {
                     machine_gun_rounds: preset.rules.machine_gun_rounds,
                     target_aim: preset.rules.target_aim,
                     hover_strafe: preset.rules.hover_strafe,
+                    craft_spacing: preset.rules.craft_spacing,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9427,7 +9470,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                143.. => 88,
+                145.. => 89,
+                143..=144 => 88,
                 141..=142 => 87,
                 138..=140 => 86,
                 136..=137 => 85,
@@ -9629,6 +9673,7 @@ mod tests {
                         machine_gun_rounds: preset.rules.machine_gun_rounds,
                         target_aim: preset.rules.target_aim,
                         hover_strafe: preset.rules.hover_strafe,
+                        craft_spacing: preset.rules.craft_spacing,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -9784,6 +9829,7 @@ mod tests {
                         machine_gun_rounds: preset.rules.machine_gun_rounds,
                         target_aim: preset.rules.target_aim,
                         hover_strafe: preset.rules.hover_strafe,
+                        craft_spacing: preset.rules.craft_spacing,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -9991,6 +10037,7 @@ mod tests {
                 machine_gun_rounds: old_enhanced.rules.machine_gun_rounds,
                 target_aim: old_enhanced.rules.target_aim,
                 hover_strafe: old_enhanced.rules.hover_strafe,
+                craft_spacing: old_enhanced.rules.craft_spacing,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10315,6 +10362,7 @@ mod tests {
                 open_probe: Rules::ENHANCED.open_probe,
                 machine_gun_rounds: Rules::ENHANCED.machine_gun_rounds,
                 hover_strafe: Rules::ENHANCED.hover_strafe,
+                craft_spacing: Rules::ENHANCED.craft_spacing,
                 ..unled
             },
             "a Custom tilt keeps its end"
@@ -10339,6 +10387,7 @@ mod tests {
                     machine_gun_rounds: MachineGunRounds::One,
                     target_aim: TargetAim::Legs,
                     hover_strafe: HoverStrafe::Off,
+                    craft_spacing: CraftSpacing::Off,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10390,6 +10439,7 @@ mod tests {
                     open_probe: Rules::ENHANCED.open_probe,
                     machine_gun_rounds: Rules::ENHANCED.machine_gun_rounds,
                     hover_strafe: Rules::ENHANCED.hover_strafe,
+                    craft_spacing: Rules::ENHANCED.craft_spacing,
                     ..forward
                 },
                 "the forward drive kept"
@@ -11130,6 +11180,11 @@ mod tests {
             // Enhanced's protect closed, a value of 52's byte: its row is
             // `every_older_career_keeps_its_recordings`'s.
             Rule::since(144, 0, vec![field!(objective_repairs: ObjectiveRepairs)]),
+            Rule::since(
+                145,
+                1,
+                vec![field!(craft_spacing: CraftSpacing; columns CraftSpacing::Off, CraftSpacing::Kept; stores CraftSpacing::Off, CraftSpacing::Kept; replays CraftSpacing::Off)],
+            ),
         ]
     }
 
@@ -11387,9 +11442,10 @@ mod tests {
         assert_eq!(migrated.rules, Rules::CLASSIC);
         assert_eq!(migrated.presentation, file.ruleset.presentation);
         file.ruleset.rules.weapon_pace = Rules::ENHANCED.weapon_pace;
-        // A Custom career saved at 139 stores no hover strafe: the default
-        // column's, Enhanced's (143).
+        // A Custom career saved at 139 stores no hover strafe nor craft
+        // spacing: the default column's, Enhanced's (143, 145).
         file.ruleset.rules.hover_strafe = Rules::ENHANCED.hover_strafe;
+        file.ruleset.rules.craft_spacing = Rules::ENHANCED.craft_spacing;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12110,6 +12166,7 @@ mod tests {
             machine_gun_rounds: MachineGunRounds::One,
             target_aim: TargetAim::Legs,
             hover_strafe: HoverStrafe::Off,
+            craft_spacing: CraftSpacing::Off,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12206,6 +12263,7 @@ mod tests {
             machine_gun_rounds: MachineGunRounds::One,
             target_aim: TargetAim::Legs,
             hover_strafe: HoverStrafe::Off,
+            craft_spacing: CraftSpacing::Off,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
