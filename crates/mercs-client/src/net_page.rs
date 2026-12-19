@@ -443,6 +443,10 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                 }
             };
             let clear = f.panel.right() - picker_w - b.pick(22.0, 14.0) - b.px(12.0) - left.left();
+            // The weapons over the preview's left edge, as Instant Action
+            // lists them (the owner, 19 December: "Lets have the
+            // multiplayer mech preview frame do this as well"); the Net
+            // board drew none. On touch, its one summary line.
             design_bay::mech_block(
                 ui,
                 b,
@@ -450,7 +454,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                 archive,
                 &shown,
                 &chips,
-                false,
+                true,
                 clear.max(b.px(120.0)),
                 btn_h + b.px(6.0),
             );
@@ -2830,5 +2834,216 @@ mod tests {
             }
         }
         crate::net_shell::with(|page| *page = Page::default());
+    }
+
+    // ------------------------------------------------ the preview's weapons
+
+    /// Every text the pass drew, where, and whether it was cut short.
+    fn drawn_cut(context: &egui::Context) -> Vec<(String, egui::Rect, bool)> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect, bool)>) {
+            match shape {
+                egui::Shape::Text(text) => out.push((
+                    text.galley.job.text.clone(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                    text.galley.elided,
+                )),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        // The layers first: the context is not to be read inside its own
+        // graphics.
+        let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        layers.push(egui::LayerId::background());
+        layers.sort_by_key(|layer| (layer.order as u8, layer.id.value()));
+        layers.dedup();
+        let mut out = Vec::new();
+        context.graphics(|graphics| {
+            for layer in layers {
+                if let Some(list) = graphics.get(layer) {
+                    for clipped in list.all_entries() {
+                        walk(&clipped.shape, &mut out);
+                    }
+                }
+            }
+        });
+        out
+    }
+
+    /// **The preview lists the Mech's weapons as Instant Action's does**
+    /// (the owner, 19 December: "Instant action correctly lists the
+    /// selected mechs weapons along the left side of the preview frame.
+    /// Lets have the multiplayer mech preview frame do this as well"). The
+    /// page over the Titanium archive with the Timber Wolf preferred, stock
+    /// and as a working copy applied: on the desktop the list over the
+    /// preview's left edge (`design_bay::mech_block`, Instant Action's own)
+    /// draws WEAPONS, the count fitted, every line of the design's weapons
+    /// uncut and the groups' sentence, and none of it lies on a control; on
+    /// the touch frame the one summary line Instant Action's touch page
+    /// draws. Then every Mech the page offers, on the desktop: no weapon's
+    /// name cut short and none on a control.
+    ///
+    /// ```text
+    /// MERCS_PRJ=".../MW2.PRJ" cargo test -p mercs-client --bin mercs-client --release the_preview_lists_the_weapons -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "needs the Titanium archive (MERCS_PRJ)"]
+    fn the_preview_lists_the_weapons_as_instant_action_does() {
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").expect("MERCS_PRJ")).expect("MW2.PRJ");
+        let archive = Archive::open(bytes.clone()).expect("the archive");
+        crate::net_shell::NO_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+        let nobody = std::net::UdpSocket::bind("127.0.0.1:0").expect("a loopback socket");
+        let code = "tbr00std";
+        let open = || {
+            crate::net_shell::with(|page| {
+                *page = Page::default();
+                page.open_at(
+                    &bytes,
+                    mercs_net::discovery::BrowserOptions {
+                        targets: vec![nobody.local_addr().expect("its address")],
+                        ..mercs_net::discovery::BrowserOptions::default()
+                    },
+                );
+                page.mech = page
+                    .mechs
+                    .iter()
+                    .position(|m| m.configuration == code)
+                    .expect("the Timber Wolf offered");
+            });
+        };
+        let desktop = || {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(1080.0);
+            (host, (1920, 1080))
+        };
+        let (touch_size, density) = kit::DISPLAYS[0];
+        let touch = || (kit::test_host(720.0, density), touch_size);
+        for custom in [false, true] {
+            design_bay::review_network(&archive, custom.then_some(code));
+            let shown = design_bay::shown(design_bay::NETWORK, code, &archive);
+            assert_eq!(
+                shown.design.origin() == design_bay::Origin::Stock,
+                !custom,
+                "the slot holds the {} design",
+                if custom { "custom" } else { "stock" }
+            );
+            let fitted = shown.design.loadout(&archive).expect("the weapons fitted");
+            assert!(fitted.rows.len() > 3, "{fitted:?}");
+            for on_touch in [false, true] {
+                open();
+                let (mut host, size) = if on_touch { touch() } else { desktop() };
+                let mut texts = Vec::new();
+                let mut pressables = Vec::new();
+                for _ in 0..3 {
+                    let _ = host.run(size, |context| {
+                        pressables = kit::pressables(context)
+                            .into_iter()
+                            .map(|(_, rect)| rect)
+                            .collect::<Vec<_>>();
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(context, |ui| {
+                                let _ = multiplayer(ui, Some(&archive));
+                            });
+                        texts = drawn_cut(context);
+                    });
+                }
+                let case = format!(
+                    "{} {}",
+                    if custom { "custom" } else { "stock" },
+                    if on_touch { "touch" } else { "desktop" }
+                );
+                let words: Vec<&str> = texts.iter().map(|(said, ..)| said.as_str()).collect();
+                let at = |text: &str| texts.iter().find(|(said, ..)| said == text);
+                if on_touch {
+                    assert!(
+                        at(&fitted.summary()).is_some(),
+                        "{case}: the summary line {:?} among {words:?}",
+                        fitted.summary()
+                    );
+                    continue;
+                }
+                assert!(
+                    at("WEAPONS").is_some(),
+                    "{case}: the preview lists no weapons: {words:?}"
+                );
+                let count = format!("\u{00b7} {} fitted", fitted.fitted);
+                assert!(at(&count).is_some(), "{case}: {count:?} among {words:?}");
+                assert!(
+                    at(&fitted.groups_line()).is_some(),
+                    "{case}: the groups' sentence among {words:?}"
+                );
+                let mut listed = vec![at("WEAPONS").expect("WEAPONS").1];
+                for row in &fitted.rows {
+                    let (_, rect, cut) = at(&row.name)
+                        .unwrap_or_else(|| panic!("{case}: {} not listed: {words:?}", row.name));
+                    assert!(!cut, "{case}: {} is cut short at {rect:?}", row.name);
+                    listed.push(*rect);
+                }
+                for rect in listed {
+                    assert!(
+                        rect.left() < size.0 as f32 / 2.0,
+                        "{case}: the list at {rect:?} is not at the preview's left"
+                    );
+                    if let Some(under) = pressables.iter().find(|p| p.intersects(rect)) {
+                        panic!("{case}: the list at {rect:?} lies on a control at {under:?}");
+                    }
+                }
+            }
+        }
+        // Every Mech the page offers, on the desktop: each name in the list
+        // whole, and none of the list on a control.
+        design_bay::review_network(&archive, None);
+        open();
+        let offered: Vec<String> = crate::net_shell::with(|page| {
+            page.mechs.iter().map(|m| m.configuration.clone()).collect()
+        });
+        assert!(offered.len() > 40, "{offered:?}");
+        let (mut host, size) = desktop();
+        let mut cut = Vec::new();
+        for (index, code) in offered.iter().enumerate() {
+            crate::net_shell::with(|page| page.mech = index);
+            let mut texts = Vec::new();
+            let mut pressables = Vec::new();
+            for _ in 0..2 {
+                let _ = host.run(size, |context| {
+                    pressables = kit::pressables(context)
+                        .into_iter()
+                        .map(|(_, rect)| rect)
+                        .collect::<Vec<_>>();
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(context, |ui| {
+                            let _ = multiplayer(ui, Some(&archive));
+                        });
+                    texts = drawn_cut(context);
+                });
+            }
+            let shown = design_bay::shown(design_bay::NETWORK, code, &archive);
+            let Some(fitted) = shown.design.loadout(&archive) else {
+                continue;
+            };
+            for row in &fitted.rows {
+                let (_, rect, elided) = texts
+                    .iter()
+                    .find(|(said, ..)| *said == row.name)
+                    .unwrap_or_else(|| panic!("{code}: {} not listed", row.name));
+                if *elided {
+                    cut.push(format!("{code}: {}", row.name));
+                }
+                if let Some(under) = pressables.iter().find(|p| p.intersects(*rect)) {
+                    panic!("{code}: {} at {rect:?} lies on a control at {under:?}", row.name);
+                }
+            }
+        }
+        assert!(cut.is_empty(), "weapon names cut short: {cut:?}");
+        crate::net_shell::with(|page| {
+            page.close();
+            *page = Page::default();
+        });
     }
 }
