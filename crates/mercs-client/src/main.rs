@@ -231,6 +231,7 @@ mod wading;
 mod water_marks;
 mod world_assets;
 mod world_repair;
+mod write_in;
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;

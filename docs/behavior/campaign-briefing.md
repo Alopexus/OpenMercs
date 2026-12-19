@@ -83,7 +83,25 @@ The text is Windows-1252; `0x92` is the apostrophe.
   `MASG`, and
   `IVA2BRF1` on `IVA4CAM1`, so those briefings were missing or wrong
   ([item 28](sigurd-contract-fields.md)).
+- **The text writes itself in** (an addition the owner asked for on
+  2026-12-20; presentation only, both presets, desktop, touch and the
+  headset's panel): the ORDERS, the JOURNAL and an opened MercNet article
+  draw in letter by letter at 600 letters a second, each letter appearing
+  near white and cooling to its own colour over 0.3 s
+  (`crate::write_in`). A page full of the desktop's pane, about 1,700
+  letters, takes a little over three seconds. The page is laid out whole
+  from the first frame and only the letters' colours change, so nothing
+  moves while it draws and the
+  finished page is the page as it was drawn before. A page writes in the
+  first time it is shown in a visit to its screen; coming back shows it
+  finished. Any click, key, pad button or scroll finishes it at once and
+  still does what it does. Less flashing shows the text whole. **The
+  original's text-draw sound, item 50 of the shell's sound run
+  ([shell-audio](shell-audio.md)), is not played yet**: the shell's player
+  loops only a room's bed, so the write-in logs where the sound would start
+  and stop and plays nothing.
 
 Tests: `authored::tests`, `deployment_tests::the_briefing_carries_its_orders_and_its_journal`,
 `screens::the_briefing_movie_plays_in_its_panel_and_the_rest_fill_the_window`,
+`write_in::tests`, `shell_touch::tests::orders_and_an_article_write_in_and_settle_on_todays_page`,
 and the archive census `media::tests::every_briefing_lays_out_its_orders_and_its_journal`.

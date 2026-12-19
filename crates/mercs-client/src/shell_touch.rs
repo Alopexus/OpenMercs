@@ -922,27 +922,29 @@ pub(super) fn mercnet(
                     );
                     ui.add_space(10.0);
                     crate::letter::controls(ui);
-                    if news.news.is_empty() {
-                        read_line(
-                            ui,
-                            &touch_ramp().data,
-                            palette::TEXT_MUTED,
-                            mercs_shell::shell::NO_NEWS,
-                        );
-                    } else {
-                        authored_in(ui, &news.news, Register::Orders, &touch_ramp());
-                    }
-                    if !news.body.is_empty() {
-                        ui.add_space(16.0);
-                        read_line(
-                            ui,
-                            &touch_ramp().section,
-                            palette::AMBER_DIM,
-                            "THE CONTRACT",
-                        );
-                        ui.add_space(6.0);
-                        authored_in(ui, &news.body, Register::Orders, &touch_ramp());
-                    }
+                    article_writes_in(ui, news, |ui| {
+                        if news.news.is_empty() {
+                            read_line(
+                                ui,
+                                &touch_ramp().data,
+                                palette::TEXT_MUTED,
+                                mercs_shell::shell::NO_NEWS,
+                            );
+                        } else {
+                            authored_in(ui, &news.news, Register::Orders, &touch_ramp());
+                        }
+                        if !news.body.is_empty() {
+                            ui.add_space(16.0);
+                            read_line(
+                                ui,
+                                &touch_ramp().section,
+                                palette::AMBER_DIM,
+                                "THE CONTRACT",
+                            );
+                            ui.add_space(6.0);
+                            authored_in(ui, &news.body, Register::Orders, &touch_ramp());
+                        }
+                    });
                 }
                 None => read_line(
                     ui,
@@ -1254,10 +1256,10 @@ pub(super) fn briefing(
             left.max - egui::vec2(12.0, 1.0),
         );
         scroll_region(ui, reading, ("touch-briefing", journal_open), |ui| {
-            match (&briefing.journal, journal_open) {
+            briefing_writes_in(ui, briefing, |ui| match (&briefing.journal, journal_open) {
                 (Some(journal), true) => authored_in(ui, journal, Register::Journal, &touch_ramp()),
                 _ => authored_in(ui, &briefing.orders_page, Register::Orders, &touch_ramp()),
-            }
+            })
         });
         let lance_shown = ui
             .ctx()
@@ -5614,6 +5616,100 @@ mod tests {
         view: &mercs_shell::shell::BriefingView,
     ) -> Option<Act> {
         briefing(context, view, Some(1_000_000), &None)
+    }
+
+    /// **The orders and an article write themselves in** (`crate::write_in`)
+    /// and settle on today's page: on the phone, the page `moment` seconds
+    /// after it first drew (`None`: drawn still, as today), as pixels.
+    fn written_in(
+        page: &mut dyn FnMut(&egui::Context) -> Option<Act>,
+        moment: Option<f64>,
+    ) -> Vec<[u8; 4]> {
+        let (size, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut painted = None;
+        for clock in [0.0, moment.unwrap_or(0.0)] {
+            let (paint, _) = host.run(size, |context| {
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(crate::write_in::CLOCK), clock);
+                    d.insert_temp(egui::Id::new(TITLE_STILL), moment.is_none());
+                });
+                let _ = page(context);
+            });
+            painted = Some(paint);
+        }
+        let mut frame = mercs_render::raster::Framebuffer::new(size.0, size.1);
+        painted.unwrap().paint(&mut frame);
+        frame.colour
+    }
+
+    /// **Finished, the briefing's orders and a MercNet article are today's
+    /// page, pixel for pixel**; partway they are not; and a tap on LAUNCH
+    /// while the orders write in still launches.
+    #[test]
+    fn orders_and_an_article_write_in_and_settle_on_todays_page() {
+        let long =
+            "Proceed to the nav point and destroy the convoy. Expect light resistance. ".repeat(8);
+        let briefing = mercs_shell::shell::BriefingView {
+            orders_page: words(&long),
+            journal: Some(words("The journal.")),
+            detail: detail(),
+            can_launch: true,
+            ..Default::default()
+        };
+        let news = mercs_shell::shell::MercNetView {
+            dispatches: vec![mercs_shell::shell::DispatchLine {
+                definition: "sig1cam1".into(),
+                campaign_year: 3049,
+                faction: "FRR".into(),
+                headline: "PERIPHERY RAID".into(),
+                unread: true,
+            }],
+            selected_dispatch: Some(mercs_campaign::records::Dispatch {
+                definition: "sig1cam1".into(),
+                campaign_year: 3049,
+                faction: "FRR".into(),
+                news: long.clone(),
+                body: "The contract's text.".into(),
+                read: false,
+            }),
+            news: words(&long),
+            body: words("The contract's text."),
+            unread: 1,
+            ..Default::default()
+        };
+        type Page<'a> = &'a mut dyn FnMut(&egui::Context) -> Option<Act>;
+        let pages: [(&str, Page); 2] = [
+            ("briefing", &mut |context| briefing_page(context, &briefing)),
+            ("mercnet", &mut |context| mercnet(context, &news, &None)),
+        ];
+        for (name, page) in pages {
+            let today = written_in(page, None);
+            let partway = written_in(page, Some(0.2));
+            let finished = written_in(page, Some(30.0));
+            assert!(partway != today, "{name}: partway is today's page");
+            assert!(finished == today, "{name}: finished is not today's page");
+        }
+        // LAUNCH, tapped while the orders write in.
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let page = &mut |context: &egui::Context| {
+            context.data_mut(|d| d.insert_temp(egui::Id::new(crate::write_in::CLOCK), 0.1_f64));
+            briefing_page(context, &briefing)
+        };
+        pass(&mut host, phone, Vec::new(), page);
+        pass(&mut host, phone, Vec::new(), page);
+        assert!(crate::write_in::writing(host.context()));
+        let at = Frame::of(host.context()).at(850.0, 396.0);
+        let mut got = Vec::new();
+        for events in tap(at) {
+            got.extend(pass(&mut host, phone, events, page).0);
+        }
+        assert_eq!(got, [Act::Launch]);
+        assert!(
+            !crate::write_in::writing(host.context()),
+            "the tap finished it"
+        );
     }
 
     /// **Depart Starport**: DEPART (the pad's start) and BACK TO

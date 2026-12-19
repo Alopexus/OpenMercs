@@ -6104,6 +6104,8 @@ pub fn selftest_screens(bytes: &[u8]) {
     let browse = std::cell::Cell::new(None::<std::path::PathBuf>);
     // The touch Hangar's RENAME editor open on this Mech for a shot.
     let renaming = std::cell::Cell::new(None::<mercs_campaign::career::Identity>);
+    // Text writing itself in, held at a share of its length for a shot.
+    let held = std::cell::Cell::new(None::<f32>);
     let mut shoot = |name: &str, shell: &mut Shell| {
         let mut effect = None;
         let mut paint = None;
@@ -6140,6 +6142,10 @@ pub fn selftest_screens(bytes: &[u8]) {
                 // The title's animations at their ends, so the picture is the
                 // settled screen.
                 context.data_mut(|d| d.insert_temp(egui::Id::new(screens::TITLE_STILL), true));
+                context.data_mut(|d| match held.get() {
+                    Some(share) => d.insert_temp(egui::Id::new(crate::write_in::HELD), share),
+                    None => d.remove::<f32>(egui::Id::new(crate::write_in::HELD)),
+                });
                 match salvage_review.get() {
                     Some((wrecks, leave)) => screens::touch_salvage_review(context, wrecks, leave),
                     None => screens::draw(context, shell, &archive, &mut notice, &mut effect),
@@ -6550,7 +6556,7 @@ pub fn selftest_screens(bytes: &[u8]) {
         return;
     }
     if std::env::var_os("MERCS_SELFTEST_TERMS").is_some() {
-        review_terms(&mut shell, &archive, &touch_flag, &mut shoot);
+        review_terms(&mut shell, &archive, &touch_flag, &held, &mut shoot);
         println!("selftest-shell: terms ok");
         return;
     }
@@ -9813,13 +9819,32 @@ fn review_briefing(shell: &mut Shell, archive: &Archive) {
 /// (`MASBCAM1`) and Sigurd's (`SIG1CAM1`) offered on one board, and each in
 /// turn on the board, its departure review, its contract page, its MercNet
 /// dispatch and the dropship's briefing with the lance and the terms shown.
-/// Each starts from the same docked company.
+/// Each starts from the same docked company. With `MERCS_SELFTEST_WRITE_IN`
+/// the dispatch and the briefing are shot again as their text writes in
+/// (`crate::write_in`), at its start, a third, two thirds and its end.
 fn review_terms(
     shell: &mut Shell,
     archive: &Archive,
     flag: &std::cell::Cell<Option<(&'static str, bool)>>,
+    held: &std::cell::Cell<Option<f32>>,
     shoot: &mut impl FnMut(&str, &mut Shell),
 ) {
+    let strip = std::env::var_os("MERCS_SELFTEST_WRITE_IN").is_some();
+    let write_in = |base: &str, shell: &mut Shell, shoot: &mut dyn FnMut(&str, &mut Shell)| {
+        if !strip {
+            return;
+        }
+        for (moment, share) in [
+            ("start", 0.05),
+            ("third", 0.33),
+            ("two-thirds", 0.67),
+            ("end", 1.0),
+        ] {
+            held.set(Some(share));
+            shoot(&format!("{base}-write-in-{moment}"), shell);
+        }
+        held.set(None);
+    };
     let career = shell.career.clone().expect("the self-test's career");
     let mut board = shell.contract.clone().expect("the self-test's board");
     board.board_open = true;
@@ -9849,6 +9874,7 @@ fn review_terms(
             shell.select_dispatch(at);
         }
         shoot(&format!("terms-mercnet-{name}"), shell);
+        write_in(&format!("terms-mercnet-{name}"), shell, shoot);
         let seat = shell.career.as_ref().and_then(|c| {
             let player = c.player()?;
             let mech = c.hangar.first()?.identity?;
@@ -9864,6 +9890,7 @@ fn review_terms(
         shell.accept_offer(archive);
         flag.set(Some((screens::TOUCH_BRIEFING_LANCE, true)));
         shoot(&format!("terms-briefing-{name}"), shell);
+        write_in(&format!("terms-briefing-{name}"), shell, shoot);
         flag.set(None);
         println!(
             "selftest-shell: terms {name}: screen {:?}, notice {:?}",
@@ -13442,6 +13469,42 @@ mod screens {
         authored_in(ui, blocks, register, &ReadingRamp::DESKTOP);
     }
 
+    /// **A briefing's ORDERS or JOURNAL writing itself in**
+    /// ([`crate::write_in`]), once a visit to the briefing; held finished in
+    /// a screen's picture ([`TITLE_STILL`]).
+    fn briefing_writes_in<R>(
+        ui: &mut Ui,
+        briefing: &mercs_shell::shell::BriefingView,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let detail = &briefing.detail;
+        let visit = egui::Id::new(("write-in briefing", &detail.definition, &detail.scenario));
+        let journal = briefing.journal_open && briefing.journal.is_some();
+        let name = if journal { "journal" } else { "orders" };
+        crate::write_in::page(ui, held_still(ui), visit, visit.with(journal), name, add)
+    }
+
+    /// **A MercNet article writing itself in**, once a visit to MercNet.
+    fn article_writes_in<R>(
+        ui: &mut Ui,
+        news: &mercs_shell::shell::MercNetView,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let visit = egui::Id::new("write-in mercnet");
+        let article = news
+            .selected_dispatch
+            .as_ref()
+            .map(|d| d.definition.as_str());
+        let page = visit.with((news.selected, article));
+        crate::write_in::page(ui, held_still(ui), visit, page, "article", add)
+    }
+
+    fn held_still(ui: &Ui) -> bool {
+        ui.ctx()
+            .data(|d| d.get_temp::<bool>(egui::Id::new(TITLE_STILL)))
+            .unwrap_or(false)
+    }
+
     /// [`authored`] in a ramp of the caller's.
     fn authored_in(
         ui: &mut Ui,
@@ -15055,17 +15118,19 @@ mod screens {
                                             );
                                             ui.add_space(12.0);
                                             crate::letter::controls(ui);
-                                            if news.news.is_empty() {
-                                                muted(ui, mercs_shell::shell::NO_NEWS);
-                                            } else {
-                                                authored(ui, &news.news, Register::Orders);
-                                            }
-                                            if !news.body.is_empty() {
-                                                ui.add_space(24.0);
-                                                section_label(ui, "The contract");
-                                                ui.add_space(8.0);
-                                                authored(ui, &news.body, Register::Orders);
-                                            }
+                                            article_writes_in(ui, &news, |ui| {
+                                                if news.news.is_empty() {
+                                                    muted(ui, mercs_shell::shell::NO_NEWS);
+                                                } else {
+                                                    authored(ui, &news.news, Register::Orders);
+                                                }
+                                                if !news.body.is_empty() {
+                                                    ui.add_space(24.0);
+                                                    section_label(ui, "The contract");
+                                                    ui.add_space(8.0);
+                                                    authored(ui, &news.body, Register::Orders);
+                                                }
+                                            });
                                         }
                                         None => muted(ui, "Nothing on the wire."),
                                     }
@@ -15268,12 +15333,18 @@ mod screens {
                                 .max_height(ui.available_height().max(200.0))
                                 .show(ui, |ui| {
                                     ui::pad_scroll(ui);
-                                    match (&briefing.journal, journal_open) {
-                                        (Some(journal), true) => {
-                                            authored(ui, journal, Register::Journal)
+                                    briefing_writes_in(ui, &briefing, |ui| {
+                                        match (&briefing.journal, journal_open) {
+                                            (Some(journal), true) => {
+                                                authored(ui, journal, Register::Journal)
+                                            }
+                                            _ => authored(
+                                                ui,
+                                                &briefing.orders_page,
+                                                Register::Orders,
+                                            ),
                                         }
-                                        _ => authored(ui, &briefing.orders_page, Register::Orders),
-                                    }
+                                    });
                                 });
                         });
                         panel(&mut columns[1], "Briefing transmission", |ui| {
