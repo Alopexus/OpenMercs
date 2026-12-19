@@ -500,65 +500,105 @@ fn draw_model(
         if crate::shell_environment::active(ui.ctx()) {
             crate::shell_environment::submit(ui.ctx(),crate::shell_environment::Request {model:model.clone(),turn:angle,selected:None,wear,rect,click:None,scale:ui.ctx().pixels_per_point()});
         } else {
-        let key = format!(
-            "{chassis}:{crest_key:?}:{}:{wear:?}:{render_size:?}{}",
-            angle.to_bits(),
-            if remade.is_some() { ":remade" } else { "" }
-        );
-        let image_id = egui::Id::new("bay-preview-image");
-        let cached = ui
+        // A lane's preview (`turn_lane`) is rendered at the lane's pixels,
+        // anti-aliased and under its own lights, off the frame; a
+        // self-test's still, and the Hangar's own preview, on it.
+        let sharp = ui
             .ctx()
-            .data(|d| d.get_temp::<(String, egui::TextureHandle, egui::Rect)>(image_id));
+            .data(|d| d.get_temp::<bool>(egui::Id::new(SHARP_LANE)))
+            .unwrap_or(false);
+        let look = format!(
+            "{chassis}:{crest_key:?}:{wear:?}:{render_size:?}{}{}",
+            if remade.is_some() { ":remade" } else { "" },
+            if sharp { ":lane" } else { "" }
+        );
+        let context = ui.ctx().clone();
+        let still = context
+            .data(|d| d.get_temp::<bool>(egui::Id::new(super::TITLE_STILL)))
+            .unwrap_or(false);
+        let off_frame = sharp && !still && preview_worker_on();
+        // **Paced** (a lane's, off the frame): as many samples as the last
+        // pictures' cost says fit [`preview_budget`] while the Mech turns,
+        // and every sample the target allows once it holds still.
+        let full = if sharp {
+            preview_samples(render_size)
+        } else {
+            1
+        };
+        let turned = format!("{look}:{}@", angle.to_bits());
+        let key_at = |samples: u32| format!("{turned}{samples}");
+        let image_id = egui::Id::new("bay-preview-image");
+        let cached =
+            context.data(|d| d.get_temp::<(String, egui::TextureHandle, egui::Rect)>(image_id));
         let (texture, uv) = match cached {
-            Some((k, texture, uv)) if k == key => (texture, uv),
+            Some((k, texture, uv)) if k == key_at(full) => (texture, uv),
             previous => {
-                let frame = match &remade {
-                    Some(remade) => remade.render(render_size, angle, usize::MAX, wear),
-                    None => model.render(render_size, angle, usize::MAX, wear),
-                };
-                let pixels: Vec<u8> = frame.image.colour.iter().flatten().copied().collect();
-                // Keep the full camera framing, but don't rasterise the large
-                // transparent margins as a textured UI quad on every frame.
-                // One texel of padding preserves the bilinear silhouette edge.
-                let mut min = [render_size.0, render_size.1];
-                let mut max = [0, 0];
-                for (index, pixel) in frame.image.colour.iter().enumerate() {
-                    if pixel[3] == 0 {
-                        continue;
-                    }
-                    let x = index as u32 % render_size.0;
-                    let y = index as u32 / render_size.0;
-                    min[0] = min[0].min(x);
-                    min[1] = min[1].min(y);
-                    max[0] = max[0].max(x + 1);
-                    max[1] = max[1].max(y + 1);
-                }
-                let uv = egui::Rect::from_min_max(
-                    egui::pos2(
-                        min[0].saturating_sub(1) as f32 / render_size.0 as f32,
-                        min[1].saturating_sub(1) as f32 / render_size.1 as f32,
-                    ),
-                    egui::pos2(
-                        (max[0] + 1).min(render_size.0) as f32 / render_size.0 as f32,
-                        (max[1] + 1).min(render_size.1) as f32 / render_size.1 as f32,
-                    ),
-                );
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [render_size.0 as usize, render_size.1 as usize],
-                    &pixels,
-                );
-                let texture = if let Some((_, mut texture, _)) = previous {
-                    texture.set(image, egui::TextureOptions::LINEAR);
-                    texture
+                // The same turn at fewer samples: the Mech holds still, so
+                // the whole picture is asked for; the paced one is drawn
+                // until it is in.
+                let holding = previous
+                    .as_ref()
+                    .is_some_and(|(k, _, _)| k.starts_with(&turned));
+                let samples = if !off_frame || holding {
+                    full
                 } else {
-                    ui.ctx()
-                        .load_texture("bay-preview", image, egui::TextureOptions::LINEAR)
+                    samples_within(render_size, full, cost_per_sample(), preview_budget())
                 };
-                ui.ctx()
-                    .data_mut(|d| d.insert_temp(image_id, (key, texture.clone(), uv)));
-                (texture, uv)
+                let job = PreviewJob {
+                    key: key_at(samples),
+                    look: look.clone(),
+                    model: model.clone(),
+                    remade: remade.clone(),
+                    size: render_size,
+                    samples,
+                    angle,
+                    wear,
+                    rig: if sharp {
+                        crate::hangar::preview_light::Rig::chosen()
+                    } else {
+                        None
+                    },
+                    asked: std::time::Instant::now(),
+                    off_frame,
+                };
+                // What was drawn on the pass before this one is drawn until
+                // the next picture is in; one left from an earlier visit is
+                // not.
+                let pass = context.cumulative_pass_nr();
+                let shown_id = egui::Id::new(SHOWN_PASS);
+                let shown = context.data(|d| d.get_temp::<u64>(shown_id));
+                let previous =
+                    previous.filter(|_| !off_frame || shown.is_some_and(|s| s + 1 >= pass));
+                let image = if off_frame {
+                    post_preview(job, &context);
+                    // A picture of the Mech, or the look, the pilot has
+                    // just stepped past is not shown.
+                    take_preview().filter(|made| made.look == look)
+                } else {
+                    Some(job.make())
+                };
+                match (image, previous) {
+                    (Some(made), previous) => {
+                        trace_preview(rect, context.pixels_per_point(), &made);
+                        let PreviewImage { key, image, uv, .. } = made;
+                        let texture = if let Some((_, mut texture, _)) = previous {
+                            texture.set(image, egui::TextureOptions::LINEAR);
+                            texture
+                        } else {
+                            context.load_texture("bay-preview", image, egui::TextureOptions::LINEAR)
+                        };
+                        context.data_mut(|d| d.insert_temp(image_id, (key, texture.clone(), uv)));
+                        (texture, uv)
+                    }
+                    (None, Some((_, texture, uv))) => (texture, uv),
+                    (None, None) => return,
+                }
             }
         };
+        // The pass is read before the write: the context's lock is not
+        // re-entrant, and a read inside `data_mut` waits on itself.
+        let pass = context.cumulative_pass_nr();
+        context.data_mut(|d| d.insert_temp(egui::Id::new(SHOWN_PASS), pass));
         if uv.is_positive() {
             ui.painter().image(
                 texture.id(),
@@ -571,6 +611,457 @@ fn draw_model(
             );
         }
         }
+}
+
+/// **The most samples one preview frame renders**: the memory bound. A
+/// sample holds 9 bytes while it is drawn (colour, depth, and the frame's
+/// section byte), so the bound is 63 MB of transient memory on the CPU; the
+/// image the GPU is given is one sample in four of it at most.
+pub(super) const PREVIEW_MOST_SAMPLES: u64 = 7_000_000;
+
+/// **Samples a pixel along each side** where the bound allows: four a
+/// pixel, averaged, so the silhouette and the panel lines are anti-aliased
+/// and the rasteriser's nearest texel fetch no longer sparkles as the Mech
+/// turns (`MERCS_PREVIEW_SAMPLES`, 1 to 4, sets it).
+pub(super) const PREVIEW_SAMPLES: u32 = 2;
+
+/// `MERCS_PREVIEW_TARGET=before`: the target as it was before the owner's
+/// "quite low-resolution" (480 wide whatever the lane, one sample a pixel).
+fn preview_target_before() -> bool {
+    static BEFORE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BEFORE.get_or_init(|| {
+        std::env::var("MERCS_PREVIEW_TARGET").is_ok_and(|v| v.eq_ignore_ascii_case("before"))
+    })
+}
+
+/// **The size the preview of a lane of `lane` points is rendered at** on a
+/// display of `scale` pixels a point: **the lane's own pixels** (the
+/// owner, tester plan 4: "quite low-resolution"; it was 480 wide whatever
+/// the lane, which the toolkit then stretched over 1.7 to 2.7 pixels a
+/// texel), giving way, shape kept, only past [`PREVIEW_MOST_SAMPLES`].
+pub(super) fn preview_size(lane: egui::Vec2, scale: f32) -> (u32, u32) {
+    if preview_target_before() {
+        return (
+            480,
+            (480.0 * lane.y / lane.x.max(1.0)).clamp(320.0, 880.0) as u32,
+        );
+    }
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let mut size = (lane.x.max(1.0) * scale, lane.y.max(1.0) * scale);
+    let most = PREVIEW_MOST_SAMPLES as f32;
+    if size.0 * size.1 > most {
+        let shrink = (most / (size.0 * size.1)).sqrt();
+        size = (size.0 * shrink, size.1 * shrink);
+    }
+    let (mut w, mut h) = (
+        (size.0.round() as u32).max(1),
+        (size.1.round() as u32).max(1),
+    );
+    // Rounding may step a pixel past the bound.
+    while u64::from(w) * u64::from(h) > PREVIEW_MOST_SAMPLES {
+        if w >= h {
+            w -= 1;
+        } else {
+            h -= 1;
+        }
+    }
+    (w, h)
+}
+
+/// **Samples a pixel, along each side**, for a preview rendered at `size`:
+/// [`PREVIEW_SAMPLES`] (or `MERCS_PREVIEW_SAMPLES`), fewer where that many
+/// would pass [`PREVIEW_MOST_SAMPLES`], one at the least.
+pub(super) fn preview_samples(size: (u32, u32)) -> u32 {
+    if preview_target_before() {
+        return 1;
+    }
+    static WANTED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    let wanted = *WANTED.get_or_init(|| {
+        std::env::var("MERCS_PREVIEW_SAMPLES")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|s| (1..=4).contains(s))
+            .unwrap_or(PREVIEW_SAMPLES)
+    });
+    let pixels = u64::from(size.0) * u64::from(size.1);
+    (1..=wanted)
+        .rev()
+        .find(|s| pixels * u64::from(s * s) <= PREVIEW_MOST_SAMPLES)
+        .unwrap_or(1)
+}
+
+/// The context's flag `turn_lane` raises around its `draw_model`: render
+/// this preview at its own size, anti-aliased, off the frame.
+const SHARP_LANE: &str = "bay-preview-sharp";
+/// The pass the software preview was last drawn on.
+const SHOWN_PASS: &str = "bay-preview-shown";
+
+/// **How long one picture of a lane's preview may take while the Mech
+/// turns**, in milliseconds (`MERCS_PREVIEW_BUDGET_MS`, 5 to 500): the
+/// samples a pixel give way to it, the target's size never does. 40 ms
+/// keeps the turn at 25 pictures a second or more on a CPU half as quick
+/// as the one it was measured on.
+pub(super) const PREVIEW_BUDGET_MS: f32 = 40.0;
+
+/// [`PREVIEW_BUDGET_MS`], or its lever.
+fn preview_budget() -> f32 {
+    static BUDGET: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        std::env::var("MERCS_PREVIEW_BUDGET_MS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|ms| (5.0..=500.0).contains(ms))
+            .unwrap_or(PREVIEW_BUDGET_MS)
+    })
+}
+
+/// The last pictures' cost, nanoseconds a sample (an `f32`'s bits; 0 until
+/// one is made), weighed half to the newest so a change of Mech is felt at
+/// once.
+static COST_PER_SAMPLE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn cost_per_sample() -> Option<f32> {
+    let bits = COST_PER_SAMPLE.load(std::sync::atomic::Ordering::Relaxed);
+    (bits != 0).then(|| f32::from_bits(bits))
+}
+
+fn record_cost(samples: u64, took: std::time::Duration) {
+    if samples == 0 {
+        return;
+    }
+    let newest = took.as_nanos() as f32 / samples as f32;
+    let weighed = cost_per_sample().map_or(newest, |last| (last + newest) * 0.5);
+    COST_PER_SAMPLE.store(weighed.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// **The samples a side a turning preview at `size` is made with**: the
+/// most, up to `full`, that `cost` (nanoseconds a sample, as measured) says
+/// fit `budget_ms`; `full` until a picture has been measured, one at the
+/// least.
+pub(super) fn samples_within(
+    size: (u32, u32),
+    full: u32,
+    cost: Option<f32>,
+    budget_ms: f32,
+) -> u32 {
+    let Some(cost) = cost else {
+        return full.max(1);
+    };
+    let pixels = f64::from(size.0) * f64::from(size.1);
+    (1..=full.max(1))
+        .rev()
+        .find(|s| pixels * f64::from(s * s) * f64::from(cost) <= f64::from(budget_ms) * 1e6)
+        .unwrap_or(1)
+}
+
+/// `MERCS_PREVIEW_WORKER=off`: a lane's preview rendered on the frame, as
+/// the Hangar's own is.
+fn preview_worker_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !std::env::var("MERCS_PREVIEW_WORKER").is_ok_and(|v| v.eq_ignore_ascii_case("off"))
+    })
+}
+
+/// **One picture of the preview to make**: the Mech, its turn, the target
+/// and its samples a side.
+struct PreviewJob {
+    key: String,
+    /// The key less the turn: the Mech and its look, the target and its
+    /// samples. A picture made for another look is not shown.
+    look: String,
+    model: std::sync::Arc<crate::hangar::MechPreview>,
+    remade: Option<std::sync::Arc<crate::hangar::remade_soft::RemadeSoft>>,
+    size: (u32, u32),
+    samples: u32,
+    angle: f32,
+    wear: [u8; 8],
+    /// The lights a lane's preview draws under; `None` is the hall's.
+    rig: Option<crate::hangar::preview_light::Rig>,
+    asked: std::time::Instant,
+    off_frame: bool,
+}
+
+/// **A picture made**, ready for the toolkit: the image at the target's
+/// size and the part of it the Mech covers.
+struct PreviewImage {
+    key: String,
+    look: String,
+    image: egui::ColorImage,
+    uv: egui::Rect,
+    size: (u32, u32),
+    samples: u32,
+    remade: bool,
+    /// The rasteriser's time, and the whole job's (render, resolve, crop).
+    rendered: std::time::Duration,
+    made: std::time::Duration,
+    asked: std::time::Instant,
+    off_frame: bool,
+}
+
+impl PreviewJob {
+    /// **Render the Mech at `samples` times the target along each side,
+    /// average each block into one pixel** ([`resolve`]), and find the part
+    /// the Mech covers.
+    fn make(self) -> PreviewImage {
+        let started = std::time::Instant::now();
+        let (w, h) = self.size;
+        let sampled = (w * self.samples, h * self.samples);
+        let rig = self.rig.as_ref();
+        let frame = match &self.remade {
+            Some(remade) => remade.render_lit(sampled, self.angle, usize::MAX, self.wear, rig),
+            None => self
+                .model
+                .render_picture(sampled, self.angle, self.wear, rig),
+        };
+        let rendered = started.elapsed();
+        let colour = resolve(frame.image.colour, sampled, self.samples);
+        // Keep the full camera framing, but don't rasterise the large
+        // transparent margins as a textured UI quad on every frame.
+        // One texel of padding preserves the bilinear silhouette edge.
+        let mut min = [w, h];
+        let mut max = [0, 0];
+        for (index, pixel) in colour.iter().enumerate() {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let x = index as u32 % w;
+            let y = index as u32 / w;
+            min[0] = min[0].min(x);
+            min[1] = min[1].min(y);
+            max[0] = max[0].max(x + 1);
+            max[1] = max[1].max(y + 1);
+        }
+        let uv = egui::Rect::from_min_max(
+            egui::pos2(
+                min[0].saturating_sub(1) as f32 / w as f32,
+                min[1].saturating_sub(1) as f32 / h as f32,
+            ),
+            egui::pos2(
+                (max[0] + 1).min(w) as f32 / w as f32,
+                (max[1] + 1).min(h) as f32 / h as f32,
+            ),
+        );
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [w as usize, h as usize],
+            colour.as_flattened(),
+        );
+        record_cost(
+            u64::from(sampled.0) * u64::from(sampled.1),
+            started.elapsed(),
+        );
+        PreviewImage {
+            key: self.key,
+            look: self.look,
+            image,
+            uv,
+            size: self.size,
+            samples: self.samples,
+            remade: self.remade.is_some(),
+            rendered,
+            made: started.elapsed(),
+            asked: self.asked,
+            off_frame: self.off_frame,
+        }
+    }
+}
+
+/// **`samples` x `samples` blocks of `colour` (straight alpha, `sampled`
+/// in size) averaged into one pixel each**: the alpha by coverage, the
+/// colour weighted by it, so an edge pixel the Mech half covers is the
+/// Mech's colour at half its alpha and the page shows through as much.
+/// Rows are shared among the machine's cores. One sample is `colour` as it
+/// stands.
+fn resolve(colour: Vec<[u8; 4]>, sampled: (u32, u32), samples: u32) -> Vec<[u8; 4]> {
+    let s = samples.max(1) as usize;
+    if s == 1 {
+        return colour;
+    }
+    let (sw, sh) = (sampled.0 as usize, sampled.1 as usize);
+    let (w, h) = (sw / s, sh / s);
+    let mut out = vec![[0u8; 4]; w * h];
+    if w == 0 || h == 0 {
+        return out;
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get().clamp(1, 8));
+    let rows = h.div_ceil(cores);
+    let n = (s * s) as u32;
+    let colour = &colour;
+    std::thread::scope(|scope| {
+        for (band, chunk) in out.chunks_mut(rows * w).enumerate() {
+            scope.spawn(move || {
+                for (i, pixel) in chunk.iter_mut().enumerate() {
+                    let (x, y) = (i % w, band * rows + i / w);
+                    let mut sum = [0u32; 4];
+                    for dy in 0..s {
+                        let row = (y * s + dy) * sw + x * s;
+                        for p in &colour[row..row + s] {
+                            let a = u32::from(p[3]);
+                            for c in 0..3 {
+                                sum[c] += u32::from(p[c]) * a;
+                            }
+                            sum[3] += a;
+                        }
+                    }
+                    if sum[3] > 0 {
+                        let average = |c: usize| ((sum[c] + sum[3] / 2) / sum[3]) as u8;
+                        *pixel = [
+                            average(0),
+                            average(1),
+                            average(2),
+                            ((sum[3] + n / 2) / n) as u8,
+                        ];
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
+/// **The preview's worker**: one thread that makes the newest picture asked
+/// of it, so a lane's preview never holds the frame (a remade Mech at a
+/// 1440p lane's pixels, anti-aliased, is some 40 ms of rasterising). The
+/// page draws the last picture made until the next is in.
+struct PreviewWorker {
+    state: std::sync::Mutex<WorkerState>,
+    asked: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct WorkerState {
+    /// The newest job, which replaces one not yet begun.
+    waiting: Option<(PreviewJob, egui::Context)>,
+    /// The key of the job being made.
+    making: Option<String>,
+    /// The last picture made and not yet taken.
+    made: Option<PreviewImage>,
+}
+
+/// The worker, started on first use; `None` if its thread would not start,
+/// for the caller to make the picture on the frame.
+fn preview_worker() -> Option<&'static PreviewWorker> {
+    static WORKER: std::sync::OnceLock<Option<&'static PreviewWorker>> = std::sync::OnceLock::new();
+    *WORKER.get_or_init(|| {
+        let worker: &'static PreviewWorker = Box::leak(Box::new(PreviewWorker {
+            state: std::sync::Mutex::new(WorkerState::default()),
+            asked: std::sync::Condvar::new(),
+        }));
+        std::thread::Builder::new()
+            .name("mech-preview".into())
+            .spawn(move || {
+                loop {
+                    let (job, context) = {
+                        let mut state = worker.state.lock().unwrap_or_else(|e| e.into_inner());
+                        loop {
+                            if let Some((job, context)) = state.waiting.take() {
+                                state.making = Some(job.key.clone());
+                                break (job, context);
+                            }
+                            state = worker.asked.wait(state).unwrap_or_else(|e| e.into_inner());
+                        }
+                    };
+                    let made = job.make();
+                    {
+                        let mut state = worker.state.lock().unwrap_or_else(|e| e.into_inner());
+                        state.making = None;
+                        state.made = Some(made);
+                    }
+                    context.request_repaint();
+                }
+            })
+            .ok()
+            .map(|_| worker)
+    })
+}
+
+/// **Ask the worker for `job`'s picture**, unless it is being made, made,
+/// or asked for already; it replaces a job not yet begun. With no worker
+/// the picture is made here and left to be taken.
+fn post_preview(job: PreviewJob, context: &egui::Context) {
+    let Some(worker) = preview_worker() else {
+        let made = job.make();
+        FALLBACK.with_borrow_mut(|slot| *slot = Some(made));
+        return;
+    };
+    let mut state = worker.state.lock().unwrap_or_else(|e| e.into_inner());
+    if state.making.as_deref() == Some(job.key.as_str())
+        || state.made.as_ref().is_some_and(|m| m.key == job.key)
+        || state
+            .waiting
+            .as_ref()
+            .is_some_and(|(w, _)| w.key == job.key)
+    {
+        return;
+    }
+    state.waiting = Some((job, context.clone()));
+    worker.asked.notify_one();
+}
+
+thread_local! {
+    /// The picture made on the frame when the worker would not start.
+    static FALLBACK: std::cell::RefCell<Option<PreviewImage>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// **The newest picture the worker has made**, if one is in.
+fn take_preview() -> Option<PreviewImage> {
+    match preview_worker() {
+        Some(worker) => worker
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .made
+            .take(),
+        None => FALLBACK.with_borrow_mut(Option::take),
+    }
+}
+
+/// **`MERCS_PREVIEW_TRACE=1`: one line for each picture the software
+/// preview shows**: the lane it is drawn into (points and pixels), the
+/// display's scale, the target the Mech is rendered at and its samples a
+/// pixel, the part of the lane the Mech's own pixels cover and how far the
+/// toolkit's bilinear filter stretches each texel over it, and the times:
+/// the rasteriser's, the whole picture's, and from asking to showing.
+fn trace_preview(rect: egui::Rect, scale: f32, made: &PreviewImage) {
+    if std::env::var("MERCS_PREVIEW_TRACE").as_deref() != Ok("1") {
+        return;
+    }
+    let (uv, target, samples) = (made.uv, made.size, made.samples);
+    let drawn = uv.size() * rect.size() * scale;
+    let texels = uv.size() * egui::vec2(target.0 as f32, target.1 as f32);
+    println!(
+        "mech preview: lane {:.0}x{:.0} pt at ({:.0}, {:.0}), scale {scale:.3}, lane {:.0}x{:.0} px; \
+         target {}x{} px, {samples} sample(s) a side, texels nearest in the rasteriser, linear in the toolkit; \
+         Mech drawn over {:.0}x{:.0} px from {:.0}x{:.0} texels ({:.2} px a texel); {}; \
+         render {:.1} ms, picture {:.1} ms, asked to shown {:.1} ms, {}",
+        rect.width(),
+        rect.height(),
+        rect.left(),
+        rect.top(),
+        rect.width() * scale,
+        rect.height() * scale,
+        target.0,
+        target.1,
+        drawn.x,
+        drawn.y,
+        texels.x,
+        texels.y,
+        drawn.y / texels.y.max(1.0),
+        if made.remade { "remade" } else { "archive" },
+        made.rendered.as_secs_f64() * 1000.0,
+        made.made.as_secs_f64() * 1000.0,
+        made.asked.elapsed().as_secs_f64() * 1000.0,
+        if made.off_frame {
+            "off the frame"
+        } else {
+            "on the frame"
+        },
+    );
 }
 
 pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>, size: egui::Vec2) {
@@ -670,10 +1161,9 @@ pub(super) fn turn_lane_dressed(
         Some(dressed) => format!("{chassis}:{dressed:?}"),
         None => chassis,
     };
-    let render_size = (
-        480,
-        (480.0 * rect.height() / rect.width().max(1.0)).clamp(320.0, 880.0) as u32,
-    );
+    let render_size = preview_size(rect.size(), ui.ctx().pixels_per_point());
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new(SHARP_LANE), true));
     draw_model(
         ui,
         entry,
@@ -685,6 +1175,8 @@ pub(super) fn turn_lane_dressed(
         clock.turn as f32,
         render_size,
     );
+    ui.ctx()
+        .data_mut(|d| d.remove::<bool>(egui::Id::new(SHARP_LANE)));
     true
 }
 
@@ -745,6 +1237,268 @@ pub(crate) mod tests {
             (held.turn - start - 0.056).abs() < 1e-12,
             "resuming must not catch up the held time"
         );
+    }
+
+    /// **The preview is rendered at the lane's own pixels** (the owner:
+    /// "quite low-resolution"; it was 480 wide whatever the lane): the
+    /// lane's points times the display's scale, the lanes as the pages
+    /// draw them (traced by their self-tests) at 1920x1080, 2560x1440 and on
+    /// the touch frame at 2400x1080; and anti-aliased, two samples a side,
+    /// where that stays within the bound.
+    #[test]
+    fn the_preview_target_follows_the_lane_and_the_scale() {
+        for (lane, scale, want) in [
+            // Instant Action at 1920x1080 and 2560x1440.
+            (egui::vec2(962.0, 962.0), 1.0, (962, 962)),
+            (egui::vec2(962.0, 962.0), 4.0 / 3.0, (1283, 1283)),
+            // Multiplayer at the same two.
+            (egui::vec2(921.0, 921.0), 1.0, (921, 921)),
+            (egui::vec2(921.0, 921.0), 4.0 / 3.0, (1228, 1228)),
+            // Both on the touch frame at 2400x1080, and the touch Hangar's
+            // drag lane there.
+            (egui::vec2(339.0, 339.0), 2.455, (832, 832)),
+            (egui::vec2(240.0, 248.0), 2.455, (589, 609)),
+            // A lane that is not square keeps its shape.
+            (egui::vec2(600.0, 400.0), 1.5, (900, 600)),
+        ] {
+            let size = preview_size(lane, scale);
+            assert_eq!(size, want, "{lane:?} at {scale}");
+            assert_eq!(preview_samples(size), 2, "{size:?} is anti-aliased");
+        }
+    }
+
+    /// **The resolve averages by coverage**: a block the Mech half covers is
+    /// the Mech's colour at half alpha (not darkened toward the clear
+    /// background's black), a full one its average, an empty one clear.
+    #[test]
+    fn the_resolve_keeps_an_edge_its_colour_at_its_coverage() {
+        let (red, blue, clear) = ([200, 40, 20, 255], [20, 40, 200, 255], [0, 0, 0, 0]);
+        // Three 2x2 blocks side by side, 6 x 2 samples.
+        let colour = vec![
+            red, clear, red, blue, clear, clear, red, clear, red, blue, clear, clear,
+        ];
+        let out = resolve(colour, (6, 2), 2);
+        assert_eq!(
+            out,
+            vec![[200, 40, 20, 128], [110, 40, 110, 255], [0, 0, 0, 0]]
+        );
+        assert_eq!(resolve(vec![red, blue], (2, 1), 1), vec![red, blue]);
+    }
+
+    /// **The memory bound holds at the largest size**: Instant Action's
+    /// lane (the larger) on a 4K display and past it, and a lane no display
+    /// draws, render within [`PREVIEW_MOST_SAMPLES`], giving up the extra
+    /// samples first and the size only past that.
+    #[test]
+    fn the_preview_stays_within_its_memory_bound() {
+        for (lane, scale) in [
+            (egui::vec2(962.0, 962.0), 2.0),
+            (egui::vec2(962.0, 962.0), 3.0),
+            (egui::vec2(4000.0, 3000.0), 4.0),
+        ] {
+            let size = preview_size(lane, scale);
+            let samples = u64::from(preview_samples(size));
+            let rendered = u64::from(size.0) * u64::from(size.1) * samples * samples;
+            assert!(
+                rendered <= PREVIEW_MOST_SAMPLES,
+                "{lane:?} at {scale}: {size:?} x{samples}"
+            );
+        }
+        // 4K keeps its full size at one sample: 1924 x 1924.
+        assert_eq!(preview_size(egui::vec2(962.0, 962.0), 2.0), (1924, 1924));
+        assert_eq!(preview_samples((1924, 1924)), 1);
+        // Past the bound the size gives way, keeping its shape.
+        let (w, h) = preview_size(egui::vec2(4000.0, 3000.0), 4.0);
+        assert!((w as f32 / h as f32 - 4.0 / 3.0).abs() < 0.01, "{w}x{h}");
+        assert!(u64::from(w) * u64::from(h) <= PREVIEW_MOST_SAMPLES);
+    }
+
+    /// **A turning preview gives up samples, never its size, to its time
+    /// budget**, by the cost measured: every sample until a picture has
+    /// been measured; at the remade Mech's 8 to 11 ns a sample (measured on
+    /// the development machine) the multiplayer page's 1080p target turns
+    /// at two samples a side and its 1440p one at one; on a CPU twice as
+    /// slow the 1080p one gives way too; never fewer than one.
+    #[test]
+    fn a_turning_preview_keeps_to_its_time_budget() {
+        assert_eq!(samples_within((1228, 1228), 2, None, 40.0), 2);
+        assert_eq!(samples_within((1228, 1228), 2, Some(11.0), 40.0), 1);
+        assert_eq!(samples_within((921, 921), 2, Some(8.0), 40.0), 2);
+        assert_eq!(samples_within((921, 921), 2, Some(16.0), 40.0), 1);
+        assert_eq!(samples_within((1924, 1924), 1, Some(100.0), 40.0), 1);
+        assert_eq!(samples_within((921, 921), 2, Some(11.0), 400.0), 2);
+    }
+
+    /// **The pictures for the owner's sheet**: the same Mech at the same
+    /// turn, as the pages made it before (480 wide, one sample, the hall's
+    /// light) and now (each page's target at each size, its samples, and
+    /// one sample as it turns), the archive's Mech, the remade one, and the
+    /// remade one in a design's paint. Written to `MERCS_PREVIEW_SHEET_OUT`.
+    #[test]
+    #[ignore = "review instrument; needs MERCS_PRJ, MERCS_REMAKE and MERCS_PREVIEW_SHEET_OUT"]
+    fn preview_pictures_for_the_sheet() {
+        let out = std::path::PathBuf::from(std::env::var("MERCS_PREVIEW_SHEET_OUT").unwrap());
+        std::fs::create_dir_all(&out).unwrap();
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let chassis = std::env::var("MERCS_PREVIEW_CHASSIS").unwrap_or_else(|_| "timbrwlf".into());
+        let model = std::sync::Arc::new(
+            crate::hangar::MechPreview::build_archive(&bytes, &chassis).unwrap(),
+        );
+        let light = (
+            0.65,
+            mercs_render::math::Vec3::new(-0.35, -0.78, -0.5),
+            0.65,
+        );
+        let geometry = mercs_assets::chassis_model::geometry(&bytes, &chassis, 1);
+        let sides = std::array::from_fn(|s| s as u8);
+        let remade = crate::hangar::remade_soft::build_dressed(
+            &chassis,
+            &geometry,
+            sides,
+            light,
+            crate::remake::Dress::market(&chassis),
+        )
+        .map(std::sync::Arc::new);
+        let painted = crate::hangar::remade_soft::build_dressed(
+            &chassis,
+            &geometry,
+            sides,
+            light,
+            crate::remake::Dress::owned(&bytes, "tiger desert".into(), 42, "gold".into(), None),
+        )
+        .map(std::sync::Arc::new);
+        let turn = std::env::var("MERCS_PREVIEW_SHEET_TURN")
+            .ok()
+            .and_then(|t| t.parse::<f32>().ok())
+            .unwrap_or(std::f32::consts::PI + 0.75);
+        let rig = crate::hangar::preview_light::Rig::chosen();
+        for (mech, soft) in [("archive", None), ("remade", remade), ("painted", painted)] {
+            if mech != "archive" && soft.is_none() {
+                continue;
+            }
+            for (look, size) in [
+                ("before", (480, 480)),
+                ("ia-1080", (962, 962)),
+                ("ia-1440", (1283, 1283)),
+                ("mp-1080", (921, 921)),
+                ("mp-1440", (1228, 1228)),
+                ("touch", (832, 832)),
+            ] {
+                let before = look == "before";
+                let samples = preview_samples(size);
+                for (suffix, samples) in [("", samples), ("-turning", 1)] {
+                    if before && !suffix.is_empty() {
+                        continue;
+                    }
+                    let made = PreviewJob {
+                        key: String::new(),
+                        look: String::new(),
+                        model: model.clone(),
+                        remade: soft.clone(),
+                        size,
+                        samples: if before { 1 } else { samples },
+                        angle: turn,
+                        wear: [0; 8],
+                        rig: if before { None } else { rig },
+                        asked: std::time::Instant::now(),
+                        off_frame: false,
+                    }
+                    .make();
+                    let pixels: Vec<[u8; 4]> = made
+                        .image
+                        .pixels
+                        .iter()
+                        .map(|c| c.to_srgba_unmultiplied())
+                        .collect();
+                    std::fs::write(
+                        out.join(format!("{mech}-{look}{suffix}.png")),
+                        mercs_render::png::encode_rgba(size.0, size.1, &pixels),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+
+    /// **What one picture of a lane's preview costs**, the archive's Mech
+    /// and (with `MERCS_REMAKE` naming the packages) the remade one: the
+    /// target as it was (480 wide, one sample, the hall's light) and the
+    /// lanes' targets now (their samples, the rig, the resolve and the
+    /// crop), the median and the most of twenty turns each.
+    #[test]
+    #[ignore = "release-mode timing instrument; needs MW2.PRJ via MERCS_PRJ, MERCS_REMAKE for the remade"]
+    fn preview_render_cost_by_size() {
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let chassis = std::env::var("MERCS_PREVIEW_CHASSIS").unwrap_or_else(|_| "timbrwlf".into());
+        let model = std::sync::Arc::new(
+            crate::hangar::MechPreview::build_archive(&bytes, &chassis).unwrap(),
+        );
+        let remade = std::env::var_os("MERCS_REMAKE").and_then(|_| {
+            let geometry = mercs_assets::chassis_model::geometry(&bytes, &chassis, 1);
+            crate::hangar::remade_soft::build_dressed(
+                &chassis,
+                &geometry,
+                std::array::from_fn(|s| s as u8),
+                (
+                    0.65,
+                    mercs_render::math::Vec3::new(-0.35, -0.78, -0.5),
+                    0.65,
+                ),
+                crate::remake::Dress::market(&chassis),
+            )
+            .map(std::sync::Arc::new)
+        });
+        let rig = crate::hangar::preview_light::Rig::chosen();
+        let cases: [(&str, (u32, u32), bool); 7] = [
+            ("before", (480, 480), false),
+            ("IA 1080p", (962, 962), true),
+            ("IA 1440p", (1283, 1283), true),
+            ("MP 1080p", (921, 921), true),
+            ("MP 1440p", (1228, 1228), true),
+            ("touch", (832, 832), true),
+            ("IA 4K", (1924, 1924), true),
+        ];
+        for (label, size, lane) in cases {
+            for remade in [None, remade.clone()] {
+                let name = if remade.is_some() {
+                    "remade"
+                } else {
+                    "archive"
+                };
+                if name == "remade" && std::env::var_os("MERCS_REMAKE").is_none() {
+                    continue;
+                }
+                let samples = if lane { preview_samples(size) } else { 1 };
+                let mut times = Vec::new();
+                for index in 0..20 {
+                    let job = PreviewJob {
+                        key: String::new(),
+                        look: String::new(),
+                        model: model.clone(),
+                        remade: remade.clone(),
+                        size,
+                        samples,
+                        angle: 3.34 + index as f32 * 0.004,
+                        wear: [0; 8],
+                        rig: if lane { rig } else { None },
+                        asked: std::time::Instant::now(),
+                        off_frame: false,
+                    };
+                    let started = std::time::Instant::now();
+                    std::hint::black_box(job.make());
+                    times.push(started.elapsed().as_secs_f64() * 1000.0);
+                }
+                times.sort_by(f64::total_cmp);
+                println!(
+                    "preview cost: {chassis} {name} {label}: target {}x{} x{samples} a side, \
+                     median {:.1} ms, max {:.1} ms",
+                    size.0,
+                    size.1,
+                    times[times.len() / 2],
+                    times[times.len() - 1]
+                );
+            }
+        }
     }
 
     #[cfg(feature = "instruments")]

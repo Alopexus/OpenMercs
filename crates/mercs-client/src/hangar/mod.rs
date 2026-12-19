@@ -79,6 +79,7 @@
 /// tries any path into it is refused by the compiler (`E0603`, module `bay`
 /// is private) rather than by a scan of the source.
 mod bay;
+pub mod preview_light;
 pub mod remade_soft;
 
 use mercs_assets::chassis_model::{self, ChassisFace};
@@ -771,6 +772,30 @@ pub fn compose(hangar: &Hangar, target: &mut Framebuffer, turn: f32) -> DrawStat
     stats
 }
 
+/// **A Mech preview's pass under its light rig** ([`preview_light`]): what
+/// [`compose`] draws of a preview's scene (its faces alone; a preview has
+/// no authored bay), lit by the key, fill and rim turned with the camera in
+/// place of the hall's ambient and sun.
+fn compose_preview(scene: &Hangar, target: &mut Framebuffer, turn: f32, rig: &preview_light::Rig) {
+    let size = (target.width, target.height);
+    let mvp = scene.camera(size.0 as f32 / size.1.max(1) as f32, turn);
+    let lights = rig.lights(scene.bounds, turn);
+    let mut device = mercs_render::software::SoftwareDevice::new(target, &scene.images);
+    {
+        let mut stage = mercs_render::submit::Stage::new(&mut device, size);
+        stage.faces(
+            &mut DrawStats::default(),
+            mvp,
+            &scene.faces,
+            rig.lighting(&lights),
+            &scene.images,
+            canopy_reflection(),
+            scene.reach(turn),
+        );
+    }
+    mercs_render::device::Device::frame_boundary(&mut device);
+}
+
 /// A chassis-only instrument view. Geometry and textures use the same binding
 /// and software-device path as the hall; the toolkit receives its finished image.
 pub struct MechPreview {
@@ -1151,6 +1176,32 @@ impl MechPreview {
             selected,
             wear,
             false,
+            None,
+        )
+    }
+
+    /// [`Self::render`] for the picture alone, nothing selected, under
+    /// `rig` where one is given (a page's preview lane; `None` is the
+    /// hall's ambient and sun, as [`Self::render`] draws): the section pass
+    /// is left out where nothing reads it (no wear), as
+    /// [`remade_soft::RemadeSoft::render_lit`] leaves it out.
+    #[must_use]
+    pub fn render_picture(
+        &self,
+        size: (u32, u32),
+        turn: f32,
+        wear: [u8; 8],
+        rig: Option<&preview_light::Rig>,
+    ) -> MechPreviewFrame {
+        render_scene(
+            &self.scene,
+            &self.sections,
+            size,
+            turn,
+            usize::MAX,
+            wear,
+            true,
+            rig,
         )
     }
 }
@@ -1160,6 +1211,9 @@ impl MechPreview {
 /// With `skip_idle_mask` the section pass is left out where nothing reads it
 /// (no wear, nothing selected), and every pixel is "no section": the remade
 /// Mech's forty thousand faces would draw twice a frame for nothing.
+/// Under `rig` the picture is lit by its key, fill and rim
+/// ([`compose_preview`]); with none, by the hall's ambient and sun.
+#[allow(clippy::too_many_arguments)]
 fn render_scene(
     scene: &Hangar,
     sections: &[Option<u8>],
@@ -1168,11 +1222,17 @@ fn render_scene(
     selected: usize,
     wear: [u8; 8],
     skip_idle_mask: bool,
+    rig: Option<&preview_light::Rig>,
 ) -> MechPreviewFrame {
     {
         let mut frame = Framebuffer::new(size.0, size.1);
         frame.colour.fill([0; 4]);
-        compose(scene, &mut frame, turn);
+        match rig {
+            Some(rig) => compose_preview(scene, &mut frame, turn, rig),
+            None => {
+                compose(scene, &mut frame, turn);
+            }
+        }
         if skip_idle_mask && selected >= 8 && wear == [0; 8] {
             let sections = vec![255; frame.colour.len()];
             return MechPreviewFrame {
@@ -1686,7 +1746,7 @@ mod mech_preview_tests {
             for k in 0..4 {
                 let turn = front + k as f32 * std::f32::consts::FRAC_PI_2;
                 let started = Instant::now();
-                let frame = soft.render(size, turn, usize::MAX, [0; 8]);
+                let frame = soft.render_lit(size, turn, usize::MAX, [0; 8], None);
                 draws.push(ms(started));
                 save(&format!("remade/{name}-t{k}-remade.png"), &frame.image);
                 save(

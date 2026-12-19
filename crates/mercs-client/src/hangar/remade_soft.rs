@@ -58,14 +58,17 @@ pub struct RemadeSoft {
 }
 
 impl RemadeSoft {
-    /// One frame, as `MechPreview::render` draws the archive's.
+    /// One frame, as `MechPreview::render` draws the archive's, under `rig`
+    /// where one is given (a page's preview lane; `None` is the hall's
+    /// ambient and sun).
     #[must_use]
-    pub fn render(
+    pub fn render_lit(
         &self,
         size: (u32, u32),
         turn: f32,
         selected: usize,
         wear: [u8; 8],
+        rig: Option<&super::preview_light::Rig>,
     ) -> MechPreviewFrame {
         render_scene(
             &self.scene,
@@ -75,6 +78,7 @@ impl RemadeSoft {
             selected,
             wear,
             true,
+            rig,
         )
     }
 }

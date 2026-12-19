@@ -473,3 +473,44 @@ package folder under that directory. The generated scene name alone would
 pick the same folder on every planet. Drawing and collision read the same
 ordered folders. Campaign and network launches skip the pilot directory.
 See [the mesa review](../world-assets/instant-action-mesas.md).
+
+## The preview at the lane's own pixels, under its own lights (2026-12-20)
+
+His words: "3D mech preview in instant action and Multiplayer is quite low-resolution at the moment, lets fix
+that, also improve it's lighting in the preview." A presentation change on the software preview of a page's lane
+(`bay_detail::turn_lane`, `turn_lane_dressed`: Instant Action, multiplayer, and the touch Hangar's drag lane). The
+desktop Hangar's software preview, the MechLab's and the room's draw are unchanged.
+
+**Where the softness came from** (traced with `MERCS_PREVIEW_TRACE=1` on both pages' self-tests): every lane's
+Mech was rendered 480 wide whatever the lane, one sample a pixel with the nearest texel, and the toolkit stretched
+it over the lane with a bilinear filter. Instant Action's lane is 962 points square (193, 65), the multiplayer
+page's 921 (141, 71), both 339 on the touch frame at 2.455 pixels a point: 1.73 to 2.67 screen pixels a texel, so
+blurred, with stair-stepped edges blurred again.
+
+**Now** (`bay_detail::preview_size`, `preview_samples`): the lane's points times the display's scale (962, 1283
+and 832 pixels for Instant Action at 1080p, 1440p and on touch; 921, 1228 and 832 for multiplayer), two samples a
+side averaged by coverage (`resolve`), within 7,000,000 samples a picture (about 63 MB while it is drawn, on the
+CPU; the texture the GPU is given is the target, 6.6 MB at most at 1440p, 14.8 MB on a 4K display, where the
+bound leaves one sample a side). One texel a screen pixel.
+
+**Off the frame and paced**: a lane's picture is made on one worker thread and the page draws the last one until
+the next is in (the newest request replaces one not begun; a picture of a look the pilot stepped past is dropped).
+While the Mech turns, the samples a side give way to a budget of 40 ms a picture by the cost the last pictures
+measured (`samples_within`; `MERCS_PREVIEW_BUDGET_MS`); once it holds still, the whole picture is asked for. A
+self-test's still is made on the frame at every sample.
+
+**The lights** (`hangar::preview_light`, all numbers there): ambient 0.24; a warm key 0.92 at 40 degrees to the
+viewer's left, 35 up; a cool fill 0.36 at 60 to the right, 5 up; a rim 0.85 from behind at 155, 30 up; drawn as
+one-sided point lights far off with boxes wide enough to hold the Mech, so each falls as a parallel light, and
+turned with the camera. The hall's sun is off for these pictures. Levers: `MERCS_PREVIEW_AMBIENT`,
+`MERCS_PREVIEW_KEY`, `MERCS_PREVIEW_FILL`, `MERCS_PREVIEW_RIM` (intensity,azimuth,elevation),
+`MERCS_PREVIEW_LIGHTS=before` (the hall's light), `MERCS_PREVIEW_TARGET=before` (480 wide, one sample),
+`MERCS_PREVIEW_SAMPLES` (1 to 4), `MERCS_PREVIEW_WORKER=off` (on the frame).
+
+**Measured** (`bay_detail::tests::preview_render_cost_by_size`, a Ryzen 7 5800X shared with other checks, the
+Timber Wolf, median and most of 20 turns, the whole picture with its resolve): before, 480 wide, archive 1.2 to
+2.1 ms (2.6 at most), remade 7.7 to 11.9 (15.2); now at two samples, Instant Action 1080p archive 16.4 (19.4),
+remade 28.9 (34.4); 1440p 30.5 (32.2) and 44.8 (51.6); multiplayer 1080p 16.0 (20.7) and 27.2 (29.9); 1440p 27.5
+to 43.7 (44.6) and 43.0 to 66.0 (67.5); touch 13.1 to 18.7 (21.6) and 23.6 to 34.9 (41.7). The page pays none of
+it. A CPU about half as quick (a Ryzen 5 1600, an i7-6700T) turns the 1080p and 1440p lanes at one sample a side
+(about 15 to 35 ms a picture) and makes the two-sample picture, about 50 to 120 ms, when the turn stops.
