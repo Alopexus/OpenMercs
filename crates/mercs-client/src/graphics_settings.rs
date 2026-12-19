@@ -862,6 +862,12 @@ pub struct Graphics {
     /// draws neither. From the next flight; `MERCS_HEAT_GLOW` and
     /// `MERCS_HEAT_SHIMMER` over it, each for its own.
     pub heat_glow: bool,
+    /// **A Mech's reactor going up, as a shockwave** (ADR 0289,
+    /// `crate::shockwave`, Enhanced): on by default, and a file from before
+    /// the row takes it on. A run under no settings draws none; less
+    /// flashing and a headset draw none. From the next flight;
+    /// `MERCS_SHOCKWAVE` over it.
+    pub shockwave: bool,
 }
 
 /// **The motion telemetry's row** (ADR 0202, `crate::telemetry`): a UDP
@@ -925,6 +931,7 @@ impl Default for Graphics {
             vr_recoil: false,
             bloom: true,
             heat_glow: true,
+            shockwave: true,
         }
     }
 }
@@ -2397,6 +2404,7 @@ mod tests {
             vr_recoil: true,
             bloom: false,
             heat_glow: false,
+            shockwave: false,
         };
         let text = serde_json::to_string(&graphics).unwrap();
         assert!(

@@ -321,6 +321,9 @@ pub enum Part {
     /// **The heat's shimmer** round overheating Mechs (ADR 0233,
     /// `mech_glow`): its copy and its pass.
     HeatShimmer,
+    /// **A Mech's reactor going up, as a shockwave** (ADR 0289,
+    /// `shockwave`): its copy and its pass.
+    Shockwave,
     /// The queue's writes ahead of a HUD submission: the layer, the
     /// instances, the palette.
     HudUploads,
@@ -343,7 +346,7 @@ pub enum Part {
 
 impl Part {
     /// Every row, in the order the report prints them.
-    pub const ALL: [Self; 57] = [
+    pub const ALL: [Self; 58] = [
         Self::ShadowMap,
         Self::ShadowLayer0,
         Self::ShadowLayer1,
@@ -394,6 +397,7 @@ impl Part {
         Self::BloomComposite,
         Self::Sheen,
         Self::HeatShimmer,
+        Self::Shockwave,
         Self::HudUploads,
         Self::Hud,
         Self::Panel,
@@ -456,6 +460,7 @@ impl Part {
             Self::BloomComposite => "bloom: composite",
             Self::Sheen => "bloom: sheen",
             Self::HeatShimmer => "heat shimmer",
+            Self::Shockwave => "shockwave",
             Self::HudUploads => "HUD: uploads",
             Self::Hud => "HUD: draws",
             Self::Panel => "VR panels: menu, comfort, camera",
@@ -520,6 +525,7 @@ impl Part {
             Self::BloomComposite => "bloom_composite",
             Self::Sheen => "bloom_sheen",
             Self::HeatShimmer => "heat_shimmer",
+            Self::Shockwave => "shockwave",
             Self::HudUploads => "hud_uploads",
             Self::Hud => "hud",
             Self::Panel => "panel",
@@ -587,7 +593,8 @@ impl Part {
             | Self::BloomEighth
             | Self::BloomComposite
             | Self::Sheen
-            | Self::HeatShimmer => Self::Post,
+            | Self::HeatShimmer
+            | Self::Shockwave => Self::Post,
             Self::HudUploads | Self::Hud => Self::HudUploads,
             Self::Panel | Self::Window | Self::EyeCopy | Self::Between | Self::Other => Self::Other,
         }

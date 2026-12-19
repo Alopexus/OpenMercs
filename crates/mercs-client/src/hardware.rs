@@ -243,6 +243,11 @@ pub mod sheen;
 #[path = "hardware/mech_glow.rs"]
 pub mod mech_glow;
 
+/// A Mech's reactor going up, as a shockwave (ADR 0289, Enhanced):
+/// `MERCS_SHOCKWAVE`.
+#[path = "hardware/shockwave.rs"]
+pub mod shockwave;
+
 /// Lights on the remade Mechs (ADR 0261, Enhanced): `MERCS_MECH_LIGHTS`.
 #[path = "hardware/mech_lights.rs"]
 pub mod mech_lights;
@@ -2072,6 +2077,8 @@ pub struct Hardware {
     bloom: bloom::Held,
     /// The heat's shimmer this frame asked for (ADR 0233).
     haze: mech_glow::Held,
+    /// The shockwaves this frame let and asked for (ADR 0289).
+    shockwave: shockwave::Held,
     pub report: AdapterReport,
 }
 
@@ -2387,6 +2394,7 @@ impl Hardware {
             smaa: smaa::Held::default(),
             bloom: bloom::Held::default(),
             haze: mech_glow::Held::default(),
+            shockwave: shockwave::Held::default(),
             report,
         })
     }
@@ -2663,6 +2671,7 @@ impl Hardware {
         self.forget_anti_aliasing();
         self.forget_bloom();
         self.forget_heat_haze();
+        self.forget_shockwave();
         if self.surface_suspended() {
             return Ok(false);
         }
@@ -3819,12 +3828,14 @@ impl Device for Hardware {
         self.encode_pass();
     }
 
-    /// The scene ends: anti-aliased if the frame asked ([`smaa`]),
-    /// bloomed if it asked ([`bloom`]), then scaled up if it was drawn
-    /// smaller, the frame's own size following ([`scene_scale`]); `None`
-    /// where the scene was the frame's size.
+    /// The scene ends: the heat's shimmer and the shockwaves where the
+    /// frame asked ([`mech_glow`], [`shockwave`]), anti-aliased if it asked
+    /// ([`smaa`]), bloomed if it asked ([`bloom`]), then scaled up if it was
+    /// drawn smaller, the frame's own size following ([`scene_scale`]);
+    /// `None` where the scene was the frame's size.
     fn finish_scene(&mut self) -> Option<(u32, u32)> {
         self.shimmer_finished_scene(mech_glow::COCKPIT_DEPTH);
+        self.shockwave_finished_scene(mech_glow::COCKPIT_DEPTH);
         self.anti_alias_finished_scene();
         self.bloom_finished_scene();
         self.finish_scaled_scene()
@@ -4040,6 +4051,14 @@ impl Device for Hardware {
         hazes: &[mercs_render::device::Haze],
     ) {
         self.ask_heat_haze(view_projection, hazes);
+    }
+
+    fn shockwave(
+        &mut self,
+        view_projection: mercs_render::math::Mat4,
+        rings: &[mercs_render::device::Shockwave],
+    ) {
+        self.ask_shockwave(view_projection, rings);
     }
 
     fn draw_water(

@@ -47,6 +47,7 @@ pub enum Id {
     HorizonFog,
     Bloom,
     HeatGlow,
+    Shockwave,
     DashModel,
     CockpitBob,
     CockpitMode,
@@ -180,6 +181,7 @@ pub const fn label(id: Id) -> &'static str {
         Id::HorizonFog => "Horizon fog",
         Id::Bloom => "Bloom",
         Id::HeatGlow => "Heat glow and shimmer",
+        Id::Shockwave => "Explosion shockwave",
         Id::DashModel => "Side displays",
         Id::CockpitBob => "Cockpit bob",
         Id::CockpitMode => "Flights start",
@@ -239,6 +241,7 @@ pub const fn note(id: Id) -> &'static str {
         Id::HorizonFog => "Soften the distant horizon.",
         Id::Bloom => "Add glow around bright lights. Unavailable in VR.",
         Id::HeatGlow => "Hot Mechs glow and distort the air.",
+        Id::Shockwave => "A Mech's reactor blast ripples the air. Unavailable in VR.",
         Id::DashModel => "Show 3D models or silhouettes on side displays.",
         Id::CockpitBob => "Camera bounce while walking.",
         Id::CockpitMode => "Quiet moves instruments to the HUD. End toggles in flight.",
@@ -306,7 +309,8 @@ pub const fn when(id: Id) -> When {
         | Id::WorldRenderer
         | Id::RecordFlights
         | Id::Bloom
-        | Id::HeatGlow => When::NextFlight,
+        | Id::HeatGlow
+        | Id::Shockwave => When::NextFlight,
         Id::Clouds | Id::VerticalSync | Id::Renderer | Id::TextureFilter | Id::Mips => {
             When::NextStart
         }
@@ -349,6 +353,7 @@ pub fn lever(id: Id) -> Option<String> {
         Id::Bloom => named(crate::hardware::bloom::LEVER),
         Id::HeatGlow => named(crate::hardware::mech_glow::HEAT_LEVER)
             .or_else(|| named(crate::hardware::mech_glow::SHIMMER_LEVER)),
+        Id::Shockwave => named(crate::shockwave::LEVER),
         Id::DashModel => named("MERCS_DASH_MODEL"),
         Id::CockpitBob => named("MERCS_COCKPIT_BOB"),
         Id::CockpitMode => named("MERCS_COCKPIT_MODE"),
@@ -392,6 +397,7 @@ pub const fn greyed(id: Id, scene: &Scene) -> Option<&'static str> {
         | Id::HorizonFog
         | Id::Bloom
         | Id::HeatGlow
+        | Id::Shockwave
             if scene.classic_look =>
         {
             Some("Requires Enhanced visuals.")
@@ -602,6 +608,7 @@ fn choices_of(id: Id, settings: &Graphics, scene: &Scene) -> Option<Choices> {
         Id::HorizonFog => choices(&OFF_ON, settings.horizon_fog, |s, v| s.horizon_fog = v),
         Id::Bloom => choices(&OFF_ON, settings.bloom, |s, v| s.bloom = v),
         Id::HeatGlow => choices(&OFF_ON, settings.heat_glow, |s, v| s.heat_glow = v),
+        Id::Shockwave => choices(&OFF_ON, settings.shockwave, |s, v| s.shockwave = v),
         Id::DashModel => choices(
             &[
                 (g::DashModel::Model, "3D MODEL"),
@@ -1051,6 +1058,7 @@ impl PageTab {
                 Row(Id::Particles),
                 Row(Id::Bloom),
                 Row(Id::HeatGlow),
+                Row(Id::Shockwave),
                 Row(Id::FieldOfView),
                 Row(Id::PerformanceOverlay),
             ],
@@ -1153,10 +1161,10 @@ mod tests {
         }
         assert_eq!(
             rows.len(),
-            52,
+            53,
             "the cloud profile and the rows the page had before the tabs, the foliage's distance, the frame rate cap, \
-             the performance overlay, the dynamic scale, the headset's recoil, the bloom and the \
-             heat glow"
+             the performance overlay, the dynamic scale, the headset's recoil, the bloom, the \
+             heat glow and the shockwave"
         );
         for tab in PageTab::ALL {
             assert!(

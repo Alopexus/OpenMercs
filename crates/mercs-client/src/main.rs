@@ -196,6 +196,7 @@ mod shell_navigation;
 mod shell_roster;
 mod shell_sound;
 mod shell_transition;
+mod shockwave;
 mod sky_remade;
 mod slope_materials;
 mod sound_library;
@@ -2635,6 +2636,9 @@ struct Client {
     /// What disturbs the water's surface: the rings, the wakes and the
     /// churn its shader sums (ADR 0218). See [`water_marks`].
     water_marks: water_marks::WaterMarks,
+    /// **A Mech's reactor going up, as a shockwave** (ADR 0289): the rings
+    /// its deaths threw. Presentation only. See [`shockwave`].
+    shockwaves: shockwave::Shockwaves,
     /// How many scripted nukes the runtime had fired the last time the
     /// palette was asked to jump for one; see `MissionRuntime::nukes_fired`.
     nukes_seen: u64,
@@ -3143,6 +3147,14 @@ impl Simulation for Client {
             // The pieces of it the clearings throw aside.
             self.debris.throw_cover(&self.sim.runtime, &thrown);
         }
+        // A Mech's reactor going up throws a ring (ADR 0289; presentation
+        // only): the step's deaths, as a replay and a net game's copy see
+        // them too.
+        let runtime = &self.sim.runtime;
+        self.shockwaves
+            .observe(&runtime.effects, runtime.tick, |at| {
+                shockwave::mech_wreck_at(runtime, at)
+            });
         lit_split::mark("step: debris");
         if let Some(trace) = self.missile_trace.as_mut() {
             trace.observe(&self.sim.runtime);
@@ -14199,6 +14211,20 @@ fn compose_world_view(
                 .heat_haze(projection.multiply(each.rotation()), &hazes);
         }
     }
+    // **A Mech's reactor going up, as a shockwave** (ADR 0289,
+    // `MERCS_SHOCKWAVE`): every live ring seen from this view; the device
+    // draws them only where the frame lets it (`compose_hardware`).
+    if let Some(look) = shockwave::look() {
+        let eye64 = each.eye_f64(placement.eye);
+        let rings = client
+            .shockwaves
+            .about(eye64, client.sim.runtime.tick, &look);
+        if !rings.is_empty() {
+            stage
+                .device
+                .shockwave(projection.multiply(each.rotation()), &rings);
+        }
+    }
     lit_split::mark("remade Mechs");
     laps.lap(2);
     // **The backdrop after the opaque world, and before the translucent
@@ -16022,6 +16048,14 @@ fn compose_hardware_views(
         },
         hardware::bloom::darkness(hardware::bloom::light_of(client.weather.authored)),
         COCKPIT_DEPTH_RANGE,
+    );
+    // **The shockwaves** (ADR 0289, `shockwave`): as the bloom, the
+    // desktop's Enhanced flight alone, and not under less flashing.
+    hardware.shockwave_scene(
+        given.is_none()
+            && !hardware::image_look::classic_images()
+            && !client.eight_bit
+            && !graphics_settings::reduce_flashing(),
     );
     // **The frame's views** (F5): the caller's (a headset's eyes, V3), the
     // desktop's one, or the stereo preview's two eyes side by side
@@ -19977,6 +20011,7 @@ fn build_mission(
     let page = graphics_settings::played();
     let _ = hardware::bloom::settle(page.map(|page| page.bloom));
     let _ = hardware::mech_glow::settle(page.map(|page| page.heat_glow));
+    let _ = shockwave::settle(page.map(|page| page.shockwave));
     // **The ruleset, resolved in one place** (ADR 0019): the launch's,
     // or Enhanced with no career, with the environment's overrides laid
     // over either.
@@ -21619,6 +21654,7 @@ fn build_mission(
         plumes,
         wading: wading::Wading::load(),
         water_marks: water_marks::WaterMarks::from_env(),
+        shockwaves: shockwave::Shockwaves::default(),
         world,
         static_faces,
         nukes_seen: 0,
@@ -23425,6 +23461,7 @@ fn main() {
         // passing near him.
         let (mut closing_frames, mut incoming_frames, mut near_frames) = (0u32, 0u32, 0u32);
         rotor_still_effects(&mut client);
+        shockwave::selftest_stage(&mut client, true);
         let mut selftest_hat = head_look::HatSource::from_env();
         // **The bound flight devices** (ADR 0110): the bindings file's,
         // applied to the hat source's devices on the run's clock, through an
@@ -24862,6 +24899,7 @@ fn main() {
         }
         rotor_still(&mut client);
         death_card_still(&mut client);
+        shockwave::selftest_stage(&mut client, false);
         // The HUD's drive readings under the written frames: the speed, the
         // top speed the Enhanced bar is scaled to, the throttle and reverse
         // (round fourteen's classic-throttle), and Classic's speed needle,

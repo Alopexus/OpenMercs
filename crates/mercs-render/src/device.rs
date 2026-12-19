@@ -1418,6 +1418,18 @@ pub struct Haze {
     pub strength: f32,
 }
 
+/// **A shockwave's ring** (ADR 0289, [`Device::shockwave`]): the blast's
+/// middle about the eye, how far the ring has grown, its band's half width
+/// either side of its edge, all in the frame's world units, and how strongly
+/// it pushes the scene under the band outwards, as a share of that width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shockwave {
+    pub at: [f32; 3],
+    pub radius: f32,
+    pub width: f32,
+    pub strength: f32,
+}
+
 /// **What a run of draws gives the bloom's glow** (ADR 0230,
 /// [`Device::glow_effects`]): a device that feeds the bloom from the
 /// effects draws them again, against the scene's depth, into a target the
@@ -2303,6 +2315,13 @@ pub trait Device {
     /// default and by the software rasteriser.
     fn heat_haze(&mut self, view_projection: crate::math::Mat4, hazes: &[Haze]) {
         let _ = (view_projection, hazes);
+    }
+    /// **A Mech's reactor going up, as a shockwave** (ADR 0289), its rings
+    /// seen through `view_projection` (about the eye) in the viewport in
+    /// force: the scene under each ring's band pushed outwards. Ignored by
+    /// default and by the software rasteriser.
+    fn shockwave(&mut self, view_projection: crate::math::Mat4, rings: &[Shockwave]) {
+        let _ = (view_projection, rings);
     }
     /// **Draw a river's water** (item 11): `triangles`, three corners each,
     /// in `frame`'s light and fog, blended over the world, tested against
