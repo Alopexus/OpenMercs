@@ -111,13 +111,22 @@ pub fn wanted() -> bool {
 /// is fitted to, made only then) and answers `None`, for the caller to draw
 /// the archive's `preview` meanwhile; the thread asks `context` for a
 /// frame when it is done.
-pub fn request(
+///
+/// **In a dress of its own** (ADR 0287, a design's livery): `dress` is the
+/// look's key and the dress, kept apart from the market's Mech of the same
+/// chassis; `None` is the market's.
+pub fn request_dressed(
     context: &egui::Context,
     chassis: &str,
     preview: &MechPreview,
     model: impl FnOnce() -> ChassisModel,
+    dress: Option<(String, crate::remake::Dress)>,
 ) -> Option<Arc<RemadeSoft>> {
-    let key = chassis.to_ascii_lowercase();
+    let package = chassis.to_ascii_lowercase();
+    let (key, dress) = match dress {
+        Some((look, dress)) => (format!("{package}:{look}"), Some(dress)),
+        None => (package.clone(), None),
+    };
     {
         let mut jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
         match jobs.states.get(&key) {
@@ -127,7 +136,7 @@ pub fn request(
         }
         // No folder, no thread: most chassis have no package.
         if !crate::remake::root()
-            .join(&key)
+            .join(&package)
             .join("remake.json")
             .is_file()
         {
@@ -136,6 +145,7 @@ pub fn request(
         }
         jobs.states.insert(key.clone(), State::Loading);
     }
+    let key_for_absent = key.clone();
     let model = model();
     let sides = preview.sides;
     let light = (
@@ -148,7 +158,8 @@ pub fn request(
         .name("remade-preview".into())
         .spawn(move || {
             let started = Instant::now();
-            let built = build(&key, &model, sides, light);
+            let dress = dress.unwrap_or_else(|| crate::remake::Dress::market(&package));
+            let built = build_dressed(&package, &model, sides, light, dress);
             let mut jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
             match built {
                 Some(soft) => {
@@ -178,7 +189,7 @@ pub fn request(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .states
-            .insert(chassis.to_ascii_lowercase(), State::Absent);
+            .insert(key_for_absent, State::Absent);
     }
     None
 }
@@ -188,14 +199,17 @@ pub fn request(
 /// (the stage culls by winding), its sections taken through `sides` as the
 /// archive's are.
 #[must_use]
-pub fn build(
+///
+/// In `dress`: a design's livery, or the market's
+/// (`crate::remake::Dress::market`).
+pub fn build_dressed(
     chassis: &str,
     model: &ChassisModel,
     sides: [u8; 8],
     light: (f32, Vec3, f32),
+    dress: crate::remake::Dress,
 ) -> Option<RemadeSoft> {
-    let remade =
-        crate::remake::dressed(chassis, model, crate::remake::Dress::market(chassis)).ok()?;
+    let remade = crate::remake::dressed(chassis, model, dress).ok()?;
     let albedo = texture(remade.albedo());
     let tint = remade.dress.bay_tint();
     let glass_colour: [u8; 3] =

@@ -471,6 +471,56 @@ fn seat_designs(
     }
 }
 
+/// **What each slot's design wears** (protocol 31, ADR 0287): `kept` with
+/// `designs` told after it, a slot told a design with no livery (or its
+/// stock Mech again) wearing none.
+fn liveries_of(
+    mut kept: BTreeMap<mercs_net::msg::Slot, mercs_net::msg::SlotLivery>,
+    designs: &[mercs_net::msg::SlotDesign],
+) -> BTreeMap<mercs_net::msg::Slot, mercs_net::msg::SlotLivery> {
+    for d in designs {
+        match &d.livery {
+            Some(livery) => {
+                kept.insert(d.slot, livery.clone());
+            }
+            None => {
+                kept.remove(&d.slot);
+            }
+        }
+    }
+    kept
+}
+
+/// **Each pilot's remade Mech in his design's livery** (ADR 0287): the
+/// actor of every slot told one, by the presentation's pilot it is, its
+/// defaults filled in as a career's are (the company's scheme, the slot's
+/// place for its number).
+fn dress_pilots(client: &mut crate::Client, net: &NetPlay) {
+    let own = usize::from(net.slot);
+    let wearing: BTreeMap<usize, crate::remake::Wearing> = net
+        .liveries
+        .iter()
+        .filter_map(|(&slot, livery)| {
+            let pilot = presented_pilot(own, usize::from(slot));
+            let actor = client.sim.runtime.pilots.get(pilot)?.actor_index?;
+            Some((
+                actor,
+                (
+                    livery
+                        .scheme
+                        .clone()
+                        .unwrap_or_else(|| mercs_campaign::livery::COMPANY_SCHEME.to_owned()),
+                    livery.number.unwrap_or(slot.saturating_add(1)),
+                    livery.visor.clone(),
+                ),
+            ))
+        })
+        .collect();
+    if let Some(mission) = client.remade.as_mut() {
+        mission.pilots = wearing;
+    }
+}
+
 /// The presentation's pilot for slot `p`, its own pilot `own` made pilot 0.
 fn presented_pilot(own: usize, p: usize) -> usize {
     if p == own {
@@ -1846,6 +1896,10 @@ pub(crate) struct NetPlay {
     /// **Designs told in the match** not yet seated on the presentation's
     /// copy ([`ServerReliable::Design`]).
     designs: Vec<mercs_net::msg::SlotDesign>,
+    /// **What each slot's design wears** (protocol 31, ADR 0287), by slot:
+    /// the welcome's and those told in the match, for the remade Mechs'
+    /// dress ([`dress_pilots`]).
+    liveries: BTreeMap<mercs_net::msg::Slot, mercs_net::msg::SlotLivery>,
     /// His team, the welcome's: his group, his squad in a team game.
     team: mercs_net::msg::Team,
     /// **Where the server has its moving scenery**, by path task, the
@@ -2022,6 +2076,7 @@ impl NetPlay {
             design_archive: None,
             durability: 1.0,
             designs: Vec::new(),
+            liveries: liveries_of(BTreeMap::new(), &welcome.designs),
             poses: BTreeMap::new(),
             reseated: false,
             watched: None,
@@ -2132,23 +2187,30 @@ impl NetPlay {
                     // **A slot's design changed in the match** (protocol
                     // 30): built into the prediction's copy now, and into
                     // the presentation's at its next step.
-                    Ok(ServerReliable::Design(d)) => match self.design_archive.clone() {
-                        Some(archive) => {
-                            seat_designs(
-                                &mut self.predictor.session_mut().runtime,
-                                &archive,
-                                std::slice::from_ref(&d),
-                                self.durability,
-                                |p| p,
-                                "the prediction",
-                            );
-                            self.designs.push(d);
+                    // What it wears (protocol 31), for the remade Mechs.
+                    Ok(ServerReliable::Design(d)) => {
+                        self.liveries = liveries_of(
+                            std::mem::take(&mut self.liveries),
+                            std::slice::from_ref(&d),
+                        );
+                        match self.design_archive.clone() {
+                            Some(archive) => {
+                                seat_designs(
+                                    &mut self.predictor.session_mut().runtime,
+                                    &archive,
+                                    std::slice::from_ref(&d),
+                                    self.durability,
+                                    |p| p,
+                                    "the prediction",
+                                );
+                                self.designs.push(d);
+                            }
+                            None => println!(
+                                "net: slot {} flies a design, and this match keeps no archive to build it",
+                                d.slot
+                            ),
                         }
-                        None => println!(
-                            "net: slot {} flies a design, and this match keeps no archive to build it",
-                            d.slot
-                        ),
-                    },
+                    }
                     Ok(ServerReliable::Success(slot)) => {
                         let line = success_line(self.scores.as_ref(), slot);
                         println!("net: success of slot {slot}: {line:?}");
@@ -4209,6 +4271,7 @@ pub(crate) fn puppet_step(client: &mut crate::Client) -> mercs_session::Stepped 
     if let Some(mut net) = client.net.take() {
         net.present(&mut client.sim.runtime, Instant::now());
         present_watched(client, &mut net);
+        dress_pilots(client, &net);
         client.net = Some(net);
     }
     mercs_session::Stepped {
@@ -4320,6 +4383,32 @@ pub(crate) fn flies_a_recording(client: &crate::Client) -> bool {
 mod tests {
     use super::*;
     use mercs_net::msg::ScoreLine;
+
+    /// **What each slot's design wears, as told** (protocol 31, ADR
+    /// 0287): the welcome's liveries, then a slot told a design in the
+    /// match takes its livery, and a slot told one with none (a design
+    /// with no paint, or its stock Mech again) wears none.
+    #[test]
+    fn each_slots_livery_follows_what_the_server_told() {
+        use mercs_net::msg::{SlotDesign, SlotLivery};
+        let worn = |scheme: &str| SlotLivery {
+            scheme: Some(scheme.into()),
+            number: Some(7),
+            visor: None,
+        };
+        let told = |slot, livery| SlotDesign {
+            slot,
+            mech: vec![1],
+            livery,
+        };
+        let welcome = liveries_of(
+            BTreeMap::new(),
+            &[told(0, Some(worn("desert"))), told(2, None)],
+        );
+        assert_eq!(welcome, BTreeMap::from([(0, worn("desert"))]));
+        let later = liveries_of(welcome, &[told(2, Some(worn("night"))), told(0, None)]);
+        assert_eq!(later, BTreeMap::from([(2, worn("night"))]));
+    }
 
     #[test]
     fn wreck_hits_follow_the_server_without_replaying_and_regeneration_still_corrects() {

@@ -105,7 +105,12 @@ use crate::motion::OwnMotion;
 /// strafe) and the join's own design extend these messages on 30, before
 /// any release: see [`OwnGroups`], [`InputState`] and [`ClientHello`].
 /// Client, launcher and server are built together from here.
-pub const PROTOCOL_VERSION: u16 = 30;
+/// 31 (ADR 0287): a seated design says what it wears ([`SlotDesign::livery`]):
+/// the scheme, unit number and windscreen coating the server read from the
+/// joiner's design file, so every client draws his Mech in them. A 30
+/// client could not read the message, so the two are refused each other at
+/// the hello.
+pub const PROTOCOL_VERSION: u16 = 31;
 
 /// The server's simulation tick (182 Hz).
 pub type Tick = u32;
@@ -129,6 +134,9 @@ pub const MAX_MECH_BYTES: usize = 64;
 /// file's own limit (`mercs_server::design`'s, 16 KiB), well under the
 /// launch's.
 pub const MAX_DESIGN_BYTES: usize = 16 * 1024;
+/// The longest name a seated design's livery carries ([`SlotLivery`]),
+/// bytes: a livery's own limit (`mercs_campaign::livery::NAME_MAX`).
+pub const MAX_LIVERY_NAME_BYTES: usize = 32;
 pub const MAX_CHAT_BYTES: usize = 200;
 /// Bounds on what a hostile peer can make the receiver allocate.
 pub const MAX_LAUNCH_BYTES: usize = 64 * 1024;
@@ -366,18 +374,68 @@ pub struct ServerWelcome {
 pub struct SlotDesign {
     pub slot: Slot,
     pub mech: Vec<u8>,
+    /// **What the design wears** (protocol 31, ADR 0287), as the server
+    /// read it from the joiner's design file and held it to what the game
+    /// offers; `None` for a design with no livery and a stock Mech again.
+    pub livery: Option<SlotLivery>,
+}
+
+/// **A seated design's livery** (protocol 31, ADR 0287): its camouflage
+/// scheme, its unit number and its windscreen coating, each `None` where the
+/// design leaves it to the default (`mercs_campaign::livery::Livery`'s
+/// fields; this crate does not know the campaign's types).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SlotLivery {
+    pub scheme: Option<String>,
+    pub number: Option<u8>,
+    pub visor: Option<String>,
 }
 
 fn write_slot_design(w: &mut BitWriter, d: &SlotDesign) {
     w.write_u8(d.slot);
     w.write_bytes(&d.mech);
+    w.write_bool(d.livery.is_some());
+    if let Some(livery) = &d.livery {
+        for name in [&livery.scheme, &livery.visor] {
+            w.write_bool(name.is_some());
+            if let Some(name) = name {
+                w.write_str(name);
+            }
+        }
+        w.write_bool(livery.number.is_some());
+        if let Some(number) = livery.number {
+            w.write_u8(number);
+        }
+    }
 }
 
 fn read_slot_design(r: &mut BitReader) -> Result<SlotDesign, BitError> {
-    Ok(SlotDesign {
-        slot: r.read_u8()?,
-        mech: r.read_bytes(MAX_DESIGN_BYTES)?,
-    })
+    let slot = r.read_u8()?;
+    let mech = r.read_bytes(MAX_DESIGN_BYTES)?;
+    let livery = if r.read_bool()? {
+        let mut name = || -> Result<Option<String>, BitError> {
+            Ok(if r.read_bool()? {
+                Some(r.read_str(MAX_LIVERY_NAME_BYTES)?)
+            } else {
+                None
+            })
+        };
+        let scheme = name()?;
+        let visor = name()?;
+        let number = if r.read_bool()? {
+            Some(r.read_u8()?)
+        } else {
+            None
+        };
+        Some(SlotLivery {
+            scheme,
+            number,
+            visor,
+        })
+    } else {
+        None
+    };
+    Ok(SlotDesign { slot, mech, livery })
 }
 
 impl ServerWelcome {
@@ -3468,13 +3526,13 @@ mod tests {
         }
     }
 
-    /// **Protocol 30 and 29 refuse each other** (item 32: the pilot's own
-    /// weapon groups in his status, every held group key in his input): a
-    /// server of either side refuses a hello of the other by the protocol,
-    /// saying both numbers, whatever else matches.
+    /// **Protocol 31 and 30 refuse each other** (ADR 0287: a seated design
+    /// says what it wears, which a 30 client cannot read; before it, item
+    /// 32's 30 against 29): a server of either side refuses a hello of the
+    /// other by the protocol, saying both numbers, whatever else matches.
     #[test]
-    fn protocol_30_and_29_refuse_each_other() {
-        assert_eq!(PROTOCOL_VERSION, 30, "item 32's one protocol change");
+    fn protocol_31_and_30_refuse_each_other() {
+        assert_eq!(PROTOCOL_VERSION, 31, "the livery's one protocol change");
         let terms = HandshakeTerms {
             build: "b1".into(),
             prj_hash: hash(1),
@@ -3493,17 +3551,17 @@ mod tests {
             password: [0; 32],
             design: None,
         };
-        assert!(terms.check_hello(&hello(30)).is_ok());
-        let refused = terms.check_hello(&hello(29)).unwrap_err();
+        assert!(terms.check_hello(&hello(31)).is_ok());
+        let refused = terms.check_hello(&hello(30)).unwrap_err();
         assert_eq!(refused.reason, RefuseReason::Protocol);
-        assert_eq!(refused.detail, "server 30, client 29");
-        // The hello crosses the wire with its number: a 29 client's
-        // reaches a 30 server as 29.
-        let m = ClientReliable::Hello(Box::new(hello(29)));
+        assert_eq!(refused.detail, "server 31, client 30");
+        // The hello crosses the wire with its number: a 30 client's
+        // reaches a 31 server as 30.
+        let m = ClientReliable::Hello(Box::new(hello(30)));
         let ClientReliable::Hello(back) = ClientReliable::decode(&m.encode()).unwrap() else {
             panic!("a hello");
         };
-        assert_eq!(back.protocol, 29);
+        assert_eq!(back.protocol, 30);
     }
 
     /// **The join carries an optional design** (protocol 30, the owner's
@@ -3569,6 +3627,7 @@ mod tests {
             designs: vec![SlotDesign {
                 slot: 0,
                 mech: vec![9; 300],
+                livery: None,
             }],
         });
         assert_eq!(ServerReliable::decode(&welcome.encode()).unwrap(), welcome);
@@ -3576,14 +3635,61 @@ mod tests {
             ServerReliable::Design(SlotDesign {
                 slot: 3,
                 mech: vec![5; 40],
+                livery: None,
             }),
             // Back to the slot's own configuration.
             ServerReliable::Design(SlotDesign {
                 slot: 3,
                 mech: Vec::new(),
+                livery: None,
             }),
         ] {
             assert_eq!(ServerReliable::decode(&message.encode()).unwrap(), message);
         }
+    }
+
+    /// **A seated design says what it wears** (protocol 31, ADR 0287): the
+    /// scheme, the number and the coating the server read from the joiner's
+    /// design cross with the Mech record, in the welcome and on their own,
+    /// each choice or its default; a design with no livery crosses with
+    /// none. A name longer than a livery's is not read.
+    #[test]
+    fn a_seated_design_says_what_it_wears() {
+        assert_eq!(PROTOCOL_VERSION, 31);
+        let painted = SlotDesign {
+            slot: 2,
+            mech: vec![7; 60],
+            livery: Some(SlotLivery {
+                scheme: Some("tiger desert".into()),
+                number: Some(42),
+                visor: Some("gold".into()),
+            }),
+        };
+        let partial = SlotDesign {
+            slot: 1,
+            mech: vec![3; 20],
+            livery: Some(SlotLivery {
+                scheme: None,
+                number: None,
+                visor: Some("dark".into()),
+            }),
+        };
+        let plain = SlotDesign {
+            slot: 0,
+            mech: vec![1; 10],
+            livery: None,
+        };
+        for design in [&painted, &partial, &plain] {
+            let message = ServerReliable::Design(design.clone());
+            assert_eq!(ServerReliable::decode(&message.encode()).unwrap(), message);
+        }
+        let too_long = ServerReliable::Design(SlotDesign {
+            livery: Some(SlotLivery {
+                scheme: Some("x".repeat(MAX_LIVERY_NAME_BYTES + 1)),
+                ..SlotLivery::default()
+            }),
+            ..painted
+        });
+        assert!(ServerReliable::decode(&too_long.encode()).is_err());
     }
 }

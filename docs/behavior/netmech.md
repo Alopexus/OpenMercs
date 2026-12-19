@@ -267,7 +267,10 @@ simulation's command-line parser `0x10016200`):
   Design`), and each builds it into its copies. A server without the option
   (the default) refuses any design: "This server flies stock configurations
   only." Its LAN reply says which (`ServerInfo::custom_designs`); the master's
-  listing does not.
+  listing does not. Since protocol 31 (ADR 0287) the seated design's record
+  goes with what the design wears (`SlotDesign::livery`: its camouflage
+  scheme, unit number and windscreen coating, held to what the game offers),
+  and each client draws that pilot's remade Mech in it.
 - **Here, a server may bar Clan Mechs and technology** (ADR 0296,
   2026-12-20; the owner: "to keep games fair"). Allowed by default, as every
   server before. Started with `--no-clan`, a server refuses at the join

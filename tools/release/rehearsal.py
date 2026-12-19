@@ -17,7 +17,7 @@ def report(folder, target, sha, version, public):
     Ed25519PublicKey.from_public_bytes(key).verify((folder / (target + '.sig')).read_bytes(), data)
     manifest = json.loads(data)
     identity = dict(channel='local', target=target, revision=sha, build=sha[:10],
-                    version=version, sequence=1000002, protocol=30, rules=143, sdk=1, master=1,
+                    version=version, sequence=1000002, protocol=31, rules=143, sdk=1, master=1,
                     key_id=hashlib.sha256(key).hexdigest()[:16])
     if any(manifest[k] != v for k, v in identity.items()):
         raise ValueError('unexpected fixture identity')

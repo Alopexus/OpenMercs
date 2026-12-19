@@ -1016,7 +1016,7 @@ struct Host {
     vacated: BTreeSet<usize>,
     /// **Each pilot slot's Mech record, where a design was seated in it**
     /// (protocol 30): what the welcome and [`ServerReliable::Design`] tell.
-    slot_designs: BTreeMap<usize, Vec<u8>>,
+    slot_designs: BTreeMap<usize, (Vec<u8>, Option<mercs_net::msg::SlotLivery>)>,
     /// **Every actor as shots met it, for the rewind** (ADR 0135).
     history: crate::rewind::ShotHistory,
     /// What the transport's limits had done at the last second's line.
@@ -2161,7 +2161,7 @@ impl Host {
                     .no_clan
                     .as_ref()
                     .and_then(|archive| match &design {
-                        Some((_, mech)) => crate::design::clan_refusal(mech),
+                        Some((_, mech, _)) => crate::design::clan_refusal(mech),
                         None => crate::design::stock_clan_refusal(&**archive, &hello.mech),
                     });
                 if let Some(why) = clan {
@@ -2172,9 +2172,10 @@ impl Host {
                     return self.refuse(conn, RefuseReason::Design, why);
                 }
                 // A design asks for the seat its base flies.
-                let asked_for = design
-                    .as_ref()
-                    .map_or_else(|| hello.mech.clone(), |(_, mech)| mech.designation.clone());
+                let asked_for = design.as_ref().map_or_else(
+                    || hello.mech.clone(),
+                    |(_, mech, _)| mech.designation.clone(),
+                );
                 let Some((slot, role)) = self.free_place(&hello.public_key, &asked_for) else {
                     return self.refuse(
                         conn,
@@ -2238,7 +2239,7 @@ impl Host {
                     let flies = self.config.slot_mechs.get(p).cloned().unwrap_or_default();
                     let fits = design
                         .as_ref()
-                        .filter(|(_, mech)| same_mech(&flies, &mech.designation));
+                        .filter(|(_, mech, _)| same_mech(&flies, &mech.designation));
                     if let (Some(_), None) = (&design, fits)
                         && self.config.log
                     {
@@ -2246,7 +2247,11 @@ impl Host {
                             "server: {name}'s design is not seated: slot {slot} flies {flies}, not its base"
                         );
                     }
-                    self.seat_design(conn, p, fits.map(|(title, mech)| (title.as_str(), mech)));
+                    self.seat_design(
+                        conn,
+                        p,
+                        fits.map(|(title, mech, livery)| (title.as_str(), mech, livery)),
+                    );
                 }
                 let welcome = ServerWelcome {
                     team_chat: matches!(role, Role::Pilot(_))
@@ -2425,10 +2430,11 @@ impl Host {
     fn welcome_designs(&self) -> Vec<SlotDesign> {
         self.slot_designs
             .iter()
-            .filter_map(|(&p, mech)| {
+            .filter_map(|(&p, (mech, livery))| {
                 Some(SlotDesign {
                     slot: Slot::try_from(p).ok()?,
                     mech: mech.clone(),
+                    livery: livery.clone(),
                 })
             })
             .collect()
@@ -2445,20 +2451,25 @@ impl Host {
         &mut self,
         conn: ConnId,
         p: usize,
-        design: Option<(&str, &mercs_campaign::career::Mech)>,
+        design: Option<(
+            &str,
+            &mercs_campaign::career::Mech,
+            &mercs_campaign::livery::Livery,
+        )>,
     ) {
         let Some(custom) = self.config.custom_designs.clone() else {
             return;
         };
         let stock;
-        let (title, mech) = match design {
+        let plain = mercs_campaign::livery::Livery::default();
+        let (title, mech, livery) = match design {
             Some(design) => design,
             None if self.slot_designs.contains_key(&p) => {
                 let code = self.config.slot_mechs.get(p).cloned().unwrap_or_default();
                 match crate::design::Draft::new(&*custom.archive, &code) {
                     Ok(draft) => {
                         stock = draft.mech();
-                        ("its stock configuration", &stock)
+                        ("its stock configuration", &stock, &plain)
                     }
                     Err(why) => {
                         crate::say!("server: slot {p}'s stock {code} does not build again: {why}");
@@ -2486,11 +2497,25 @@ impl Host {
             return;
         }
         let record = mercs_campaign::save::encode_coop_mech(mech, &[]).0;
+        // **What it wears** (protocol 31, ADR 0287): the livery the judge
+        // read from the design and held to what the game offers.
+        let livery = (!livery.is_default()).then(|| mercs_net::msg::SlotLivery {
+            scheme: livery.scheme.clone(),
+            number: livery.number,
+            visor: livery.visor.clone(),
+        });
         if self.config.log {
             crate::say!(
-                "server: slot {p} flies {title} ({} on {chassis}, {} bytes)",
+                "server: slot {p} flies {title} ({} on {chassis}, {} bytes){}",
                 mech.designation,
-                record.len()
+                record.len(),
+                livery.as_ref().map_or_else(String::new, |l| format!(
+                    ", wearing {} / {} / {}",
+                    l.scheme.as_deref().unwrap_or("its scheme"),
+                    l.number
+                        .map_or_else(|| "its number".to_owned(), |n| format!("{n:02}")),
+                    l.visor.as_deref().unwrap_or("its coating")
+                ))
             );
         }
         self.report.seated_designs.push((
@@ -2502,9 +2527,10 @@ impl Host {
         let message = ServerReliable::Design(SlotDesign {
             slot: Slot::try_from(p).unwrap_or(Slot::MAX),
             mech: record.clone(),
+            livery: livery.clone(),
         })
         .encode();
-        self.slot_designs.insert(p, record);
+        self.slot_designs.insert(p, (record, livery));
         let others: Vec<ConnId> = self
             .remotes
             .values()

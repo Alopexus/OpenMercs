@@ -276,6 +276,84 @@ fn a_joiner_is_seated_in_his_design_and_every_copy_flies_it() {
     assert!(metres_a_second > 1.0, "it walked");
 }
 
+/// **Every client is told what a seated design wears** (protocol 31, ADR
+/// 0287). Over the loopback, a pilot already in the match (slot 1, no
+/// design) is told the second joiner's painted Timber Wolf in the match:
+/// the scheme, the number and the coating the joiner's design file holds,
+/// as the server's judge read them. The joiner's own welcome says the same,
+/// as every later joiner's does (the welcome's designs).
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_client_is_told_what_a_seated_design_wears() {
+    use mercs_campaign::livery::Livery;
+    use mercs_net::msg::SlotLivery;
+    let bytes = archive();
+    let lab = lab(&bytes);
+    let mut draft = edited(&lab);
+    draft
+        .set_livery(Livery {
+            scheme: Some("tiger desert".into()),
+            number: Some(42),
+            visor: Some("gold".into()),
+        })
+        .expect("a livery the game offers");
+    let design = draft.to_bytes("Painted Wolf").expect("the file");
+    let worn = Some(SlotLivery {
+        scheme: Some("tiger desert".into()),
+        number: Some(42),
+        visor: Some("gold".into()),
+    });
+    // Slot 1's own Mech, which the first pilot asks for.
+    let settings = mercs_server::match_settings(&bytes, SCENE, MECH, Ruleset::ENHANCED)
+        .expect("the configuration is in the archive");
+    let assembled = mercs_session::net_game::assemble_pilots(&bytes, &settings, 2)
+        .expect("the match assembles with two pilots");
+    let slot_mechs = mercs_server::world_view::slot_mechs(&assembled.session, &assembled.report);
+    println!("slot Mechs: {slot_mechs:?}");
+    let h = host_for(&bytes, true, false);
+    let mut there = bot_for(&h, &bytes, "Hanson");
+    there.mech = slot_mechs[1].clone();
+    there.seconds = 7.0;
+    there.log = true;
+    let there = std::thread::spawn(move || bot::run(&there).expect("the first pilot flies"));
+    std::thread::sleep(Duration::from_millis(1_500));
+    let mut painted = bot_for(&h, &bytes, "Kell");
+    painted.mech = MECH.to_owned();
+    painted.design = Some(design);
+    painted.seconds = 4.0;
+    painted.log = true;
+    let painted = std::thread::spawn(move || bot::run(&painted).expect("the joiner flies"));
+    let (there, painted) = (
+        there.join().expect("the first's thread"),
+        painted.join().expect("the joiner's thread"),
+    );
+    h.stop();
+    let report = h.join();
+    assert_eq!(report.refused_designs, Vec::<String>::new());
+    let wp = painted.welcome.as_ref().expect("the joiner is welcomed");
+    let wt = there.welcome.as_ref().expect("the first is welcomed");
+    println!(
+        "slots: first {}, joiner {}; the first was told {:?}",
+        wt.slot,
+        wp.slot,
+        there
+            .designs
+            .iter()
+            .map(|d| (d.slot, &d.livery))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!((wt.slot, wp.slot), (1, 0));
+    assert!(wt.designs.is_empty(), "nothing seated when the first came");
+    let told = there
+        .designs
+        .iter()
+        .find(|d| d.slot == wp.slot)
+        .expect("the first is told the joiner's design in the match");
+    assert_eq!(told.livery, worn, "and what it wears");
+    let own = wp.designs.iter().find(|d| d.slot == 0).expect("his own");
+    assert_eq!(own.livery, worn);
+}
+
 /// **A stock-only server refuses a design, and its base is seated.** A
 /// server started without `--custom-designs` (every server before) refuses
 /// the hello with the design's own reason and says it flies stock only; the

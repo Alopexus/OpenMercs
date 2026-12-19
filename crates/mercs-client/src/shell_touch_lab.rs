@@ -4,7 +4,8 @@
 // the owned-Mech list, then the lab in its steps at the page's head,
 // LOADOUT / ARMOUR / ENGINE / GROUPS, with ADD EQUIPMENT as LOADOUT's
 // second step. GROUPS is tester feedback item 23's, added to the board's
-// three: each fitted weapon's group and each group's fire mode.
+// three: each fitted weapon's group and each group's fire mode. A design's
+// working copy has a fifth, PAINT (ADR 0287): the desktop's paint block.
 // Fitting is tap, not drag (decision 1): choose the section (the Mech or
 // the grid), ADD EQUIPMENT, FIT a stock row into it (`lab_place`); each
 // slot has its own remove button. A refusal is the row's red second line
@@ -17,7 +18,7 @@
 use mercs_shell::shell::{LabCategory, MechLabView};
 
 /// The touch MechLab's step (a context key): 0 LOADOUT, 1 ADD EQUIPMENT,
-/// 2 ARMOUR, 3 ENGINE, 4 GROUPS.
+/// 2 ARMOUR, 3 ENGINE, 4 GROUPS, 5 PAINT (a design's working copy).
 pub(super) const LAB_STEP: &str = "touch-lab-step";
 
 /// COST DETAILS open (a context key): the work area is the costs' page.
@@ -263,20 +264,25 @@ fn lab_head(
     let painter = ui.painter().clone();
     let mut pressed = None;
     let mut x = kit::MARGIN;
+    // PAINT where the lab paints its Mech (a design's working copy).
+    let paint = touch_paint(ui.ctx()).is_some();
     for (i, (label, width)) in [
         ("LOADOUT", 112.0),
         ("ARMOUR", 112.0),
         ("ENGINE", 104.0),
         ("GROUPS", 104.0),
+        ("PAINT", 96.0),
     ]
     .into_iter()
+    .take(if paint { 5 } else { 4 })
     .enumerate()
     {
         let on = match i {
             0 => step <= 1,
             1 => step == 2,
             2 => step == 3,
-            _ => step == 4,
+            3 => step == 4,
+            _ => step == 5,
         };
         if kit::segment(
             ui,
@@ -1405,6 +1411,105 @@ fn lab_engine(
 /// The ENGINE step's rows: the kit's two-line row and a gap of 8.
 const ENGINE_PITCH: f32 = 64.0;
 
+/// The PAINT step's rows ([`mechlab_screen::TOUCH_PAINT`]), where the lab
+/// paints its Mech.
+fn touch_paint(context: &egui::Context) -> Option<mechlab_screen::TouchPaint> {
+    context.data(|d| {
+        d.get_temp::<Option<mechlab_screen::TouchPaint>>(egui::Id::new(mechlab_screen::TOUCH_PAINT))
+            .flatten()
+    })
+}
+
+/// The PAINT step's value field: as wide as the longest scheme's name.
+const PAINT_VALUE: f32 = 208.0;
+
+/// **PAINT** (ADR 0287; a design's working copy): the desktop's paint block
+/// as the ENGINE step's rows, SCHEME, NUMBER and VISOR, each a stepper whose
+/// value is the choice (muted while it is the default), Left and Right on
+/// the pad stepping it. Three rows, so all of them stand above the fold on
+/// the phone's frame. The pad starts on SCHEME.
+fn lab_paint(ui: &mut Ui, frame: &Frame, act: &mut Option<Act>) -> Option<egui::Id> {
+    let paint = touch_paint(ui.ctx())?;
+    let right = frame.at(936.0, 0.0).x;
+    let mut start = None;
+    let area = frame.rect(
+        kit::MARGIN,
+        160.0,
+        912.0,
+        whole_rows(192.0 + frame.extra(), ENGINE_PITCH),
+    );
+    scroll_region(ui, area, "touch-lab-paint", |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (row, value, at_default, [lower, higher]) in paint.rows {
+            let (slot, _) =
+                ui.allocate_exact_size(egui::vec2(904.0, ENGINE_PITCH), egui::Sense::hover());
+            let rect = egui::Rect::from_min_size(slot.min, egui::vec2(912.0, kit::ROW_TWO));
+            let painter = ui.painter().clone();
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(rect.left(), rect.bottom() - 1.0),
+                    egui::vec2(rect.width(), 1.0),
+                ),
+                0.0,
+                egui::Color32::from_white_alpha(31),
+            );
+            let (label, sub) = match row {
+                mechlab_screen::PaintRow::Scheme => ("SCHEME", "the camouflage"),
+                mechlab_screen::PaintRow::Number => ("NUMBER", "the unit number"),
+                mechlab_screen::PaintRow::Visor => ("VISOR", "the canopy's coating"),
+            };
+            line_mid(
+                &painter,
+                rect.left(),
+                rect.center().y - 9.0,
+                label,
+                kit::size::BUTTON,
+                Face::Condensed,
+                0.04,
+                palette::TEXT_TITLE,
+                false,
+            );
+            line_mid(
+                &painter,
+                rect.left(),
+                rect.center().y + 11.0,
+                if at_default {
+                    "the default · free, applies at once"
+                } else {
+                    sub
+                },
+                kit::size::DATA,
+                Face::Mono,
+                0.0,
+                palette::TEXT_MUTED,
+                false,
+            );
+            let id = egui::Id::new(("touch-lab-paint", label));
+            if let Some(by) = stepper_stop(
+                ui,
+                id,
+                right,
+                rect.center().y,
+                &value,
+                if at_default {
+                    palette::TEXT_MUTED
+                } else {
+                    palette::AMBER
+                },
+                lower,
+                higher,
+                (PAINT_VALUE, kit::GAP),
+            ) {
+                *act = Some(Act::LabPaint(row, by));
+            }
+            if start.is_none() {
+                start = Some(id);
+            }
+        }
+    });
+    start
+}
+
 /// The GROUPS step's cells: five to a row, 72 by the kit's 48, 8 apart.
 const GROUP_CELL: f32 = 72.0;
 const GROUP_CELLS: f32 = 5.0 * GROUP_CELL + 4.0 * kit::GAP;
@@ -1741,6 +1846,8 @@ fn mechlab_page(
                 ),
                 false,
             ),
+            // PAINT: what it costs, nothing.
+            (None, 5) => ("paint · free, and it applies at once".to_owned(), false),
             // GROUPS: where the modes are flown, in the line's room.
             (None, 4) => (
                 match view.fire_modes {
@@ -1778,6 +1885,7 @@ fn mechlab_page(
                 2 => lab_armour(ui, frame, view, &mut act),
                 3 => lab_engine(ui, frame, view, &mut act),
                 4 => lab_groups(ui, frame, view, &mut act),
+                5 if touch_paint(ui.ctx()).is_some() => lab_paint(ui, frame, &mut act),
                 _ => lab_loadout(ui, frame, view, archive, &mut act),
             };
             start = got;

@@ -7,6 +7,7 @@ use mercs_campaign::{
     catalog,
     coop::LabEdit,
     lab,
+    livery::{COMPANY_SCHEME, Livery},
     progression::ResourceSource,
 };
 use mercs_net::{
@@ -41,14 +42,22 @@ const MAGIC_SHARED: &[u8; 8] = b"OMDES03\n";
 /// reader knows the set edits too. Written only where a design has the
 /// switch's edit, so every other design is written as before.
 const MAGIC_SINKS: &[u8; 8] = b"OMDES04\n";
-/// **Version 5** (ADR 0286): a design whose armour or structure was set by
-/// the lab's switches. Its edits hold those edits (wire kinds 11 and 12),
-/// which a reader of versions 1 to 4 does not know, so the file says so
-/// before them. The layout is version 4's, lab byte and all. Written only
-/// where a design has one of the switches' edits, so every other design is
-/// written as before.
+/// **Version 5** (ADR 0286, 0287): a design whose armour or structure was
+/// set by the lab's switches, or that wears a livery. Its edits hold the
+/// switches' edits (wire kinds 11 and 12), which a reader of versions 1 to 4
+/// does not know, so the file says so before them. The layout is version
+/// 4's, lab byte and all, with the livery after the lab byte: the scheme's
+/// name (a byte of length, then its bytes; length 0 the default), the unit
+/// number (one byte, [`NO_NUMBER`] the default) and the windscreen coating's
+/// name (as the scheme's). Written only where a design has one of the
+/// switches' edits or a livery, so every other design is written as before.
 const MAGIC_SWITCHES: &[u8; 8] = b"OMDES05\n";
 const MAX_BYTES: usize = 16 * 1024;
+/// A version 5 file's unit number when the design leaves it to its seat.
+const NO_NUMBER: u8 = 0xFF;
+/// **Why a design's livery is refused**: a scheme or a coating the game
+/// does not offer ([`Livery::offered`]).
+pub const NOT_OFFERED: &str = "The game does not offer that paint.";
 
 #[derive(Clone, Debug)]
 pub struct Draft {
@@ -58,6 +67,9 @@ pub struct Draft {
     pub modes: [bool; WEAPON_GROUPS],
     /// The copy's lab holds the parts catalogue (version 2 of the file).
     catalogue: bool,
+    /// **What it wears** (ADR 0287): its scheme, number and coating, the
+    /// defaults `None`. Not an edit: paint is not a refit.
+    livery: Livery,
 }
 
 /// **The parts a working copy's lab offers**: every weapon a Mech mounts, a
@@ -121,6 +133,7 @@ impl Draft {
         edits: &[LabEdit],
     ) -> Result<Self, String> {
         let mut draft = Self::build(source, &like.stock.designation, like.catalogue)?;
+        draft.livery.clone_from(&like.livery);
         for edit in edits {
             draft.edit(*edit)?;
         }
@@ -174,7 +187,24 @@ impl Draft {
             changes: vec![],
             modes: [false; WEAPON_GROUPS],
             catalogue,
+            livery: Livery::default(),
         })
+    }
+
+    /// **What the design wears** (ADR 0287), the defaults `None`.
+    #[must_use]
+    pub fn livery(&self) -> &Livery {
+        &self.livery
+    }
+
+    /// Paint the design: only what the game offers ([`Livery::offered`]);
+    /// a refusal changes nothing.
+    pub fn set_livery(&mut self, livery: Livery) -> Result<(), String> {
+        if !livery.offered() {
+            return Err(NOT_OFFERED.into());
+        }
+        self.livery = livery;
+        Ok(())
     }
 
     #[must_use]
@@ -274,6 +304,20 @@ impl Draft {
         seat.mech
             .weapon_sets
             .clone_from(&self.working.mech.weapon_sets);
+        // **Its livery** (ADR 0287), the defaults filled in as a career's
+        // are: the company's scheme, the seat's place for its number.
+        if !self.livery.is_default() {
+            seat.livery = Some((
+                self.livery
+                    .scheme
+                    .clone()
+                    .unwrap_or_else(|| COMPANY_SCHEME.to_owned()),
+                self.livery
+                    .number
+                    .unwrap_or_else(|| u8::try_from(index + 1).unwrap_or(1)),
+                self.livery.visor.clone(),
+            ));
+        }
         if index == 0 {
             mercs_session::launch::player_modes(launch, self.modes);
         }
@@ -320,7 +364,7 @@ impl Draft {
                 edit,
                 LabEdit::FerroFibrous { .. } | LabEdit::EndoSteel { .. }
             )
-        });
+        }) || !self.livery.is_default();
         // The lowest version that holds the design. Version 5's own fields,
         // when it has any, follow its lab byte.
         let mut data = if switches || sinks || shared {
@@ -333,6 +377,16 @@ impl Draft {
             }
             .to_vec();
             data.push(u8::from(self.catalogue));
+            if switches {
+                let name = |data: &mut Vec<u8>, name: &Option<String>| {
+                    let name = name.as_deref().unwrap_or_default();
+                    data.push(u8::try_from(name.len()).unwrap_or(0));
+                    data.extend(name.as_bytes());
+                };
+                name(&mut data, &self.livery.scheme);
+                data.push(self.livery.number.unwrap_or(NO_NUMBER));
+                name(&mut data, &self.livery.visor);
+            }
             data
         } else if self.catalogue {
             MAGIC_CATALOGUE.to_vec()
@@ -420,6 +474,7 @@ impl Draft {
         if sha256(body) != digest {
             return Err(INVALID.into());
         }
+        let five = body.starts_with(MAGIC_SWITCHES);
         let (mut input, catalogue) = if let Some(rest) = body
             .strip_prefix(MAGIC_SWITCHES)
             .or_else(|| body.strip_prefix(MAGIC_SINKS))
@@ -445,8 +500,26 @@ impl Draft {
             input = tail;
             Ok::<_, &str>(head)
         };
+        // Version 5's livery, after the lab byte.
+        let mut livery = Livery::default();
+        if five {
+            fn name<'a>(
+                take: &mut impl FnMut(usize) -> Result<&'a [u8], &'static str>,
+            ) -> Result<Option<String>, String> {
+                let len = usize::from(take(1)?[0]);
+                let bytes = take(len)?;
+                (len > 0)
+                    .then(|| std::str::from_utf8(bytes).map(str::to_owned))
+                    .transpose()
+                    .map_err(|_| INVALID.to_owned())
+            }
+            livery.scheme = name(&mut take)?;
+            livery.number = Some(take(1)?[0]).filter(|&n| n != NO_NUMBER);
+            livery.visor = name(&mut take)?;
+        }
         let variant = std::str::from_utf8(take(8)?).map_err(|_| INVALID)?;
         let mut draft = Self::build(source, variant, catalogue)?;
+        draft.set_livery(livery)?;
         if take(32)? != stock_hash(&draft.stock) {
             return Err("The base variant has changed.".into());
         }
@@ -488,7 +561,7 @@ impl Draft {
 /// lab's own gate on leaving ([`lab::accept`]: the tonnage). The answer is the
 /// Mech the server derived, never one taken from the bytes, or the lab's
 /// words for why not.
-pub fn judge(source: &impl ResourceSource, bytes: &[u8]) -> Result<(String, Mech), String> {
+pub fn judge(source: &impl ResourceSource, bytes: &[u8]) -> Result<(String, Mech, Livery), String> {
     let (title, draft) = Draft::decode(source, bytes)?;
     let mech = draft.mech();
     let consumed = lab::consumed_tonnage(&mech.config, mech.technology_base);
@@ -500,7 +573,7 @@ pub fn judge(source: &impl ResourceSource, bytes: &[u8]) -> Result<(String, Mech
         0,
         Mode::Mercenary,
     ) {
-        lab::Accept::Committed { .. } => Ok((title, mech)),
+        lab::Accept::Committed { .. } => Ok((title, mech, draft.livery)),
         _ => Err("Design exceeds the chassis tonnage.".into()),
     }
 }
@@ -1134,7 +1207,7 @@ mod tests {
         );
         let replayed = Draft::replay(&archive, &new, new.edits()).unwrap();
         assert_eq!(replayed.preview(), new.preview());
-        let (_, judged) = judge(&archive, &bytes).unwrap();
+        let (_, judged, _) = judge(&archive, &bytes).unwrap();
         assert_eq!(judged.config, new.preview().mech.config);
 
         // Version 4's header on a version 5 design: refused.
@@ -1157,6 +1230,170 @@ mod tests {
         let (_, back) = Draft::load(&archive, &path).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(back.preview(), plain.preview());
+    }
+
+    /// **A design wears a livery** (ADR 0287): a camouflage scheme, a unit
+    /// number and a windscreen coating the game offers, set on the copy,
+    /// written in version 5 after the lab byte, read back the same, saved
+    /// again the same file, kept when the lab's edits are done again,
+    /// judged by the server with the Mech, and put on the Instant Action seat
+    /// the design is applied to. A scheme or a coating the game does not
+    /// offer is refused by the copy and, in a file, by the reader (the
+    /// server's judge). A design with a switch and no livery is version 5
+    /// with the defaults; one with neither is version 2, as before.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_design_keeps_its_livery_in_version_5_and_a_livery_not_offered_is_refused() {
+        use mercs_campaign::livery::Livery;
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let path = std::env::temp_dir().join(format!("omd-livery-{}.omd", std::process::id()));
+        let worn = Livery {
+            scheme: Some("desert".into()),
+            number: Some(7),
+            visor: Some("gold".into()),
+        };
+        let mut new = Draft::new(&archive, "tbr00std").unwrap();
+        assert_eq!(new.livery(), &Livery::default(), "a new copy wears none");
+        new.set_livery(worn.clone()).unwrap();
+        new.edit(LabEdit::ArmourAllowance { delta: -1 }).unwrap();
+        new.save(&path, "Painted", true).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC_SWITCHES), "written as version 5");
+        let (title, restored) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(title, "Painted");
+        assert_eq!(restored.livery(), &worn);
+        assert_eq!(restored.preview(), new.preview());
+        restored.save(&path, "Painted", true).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes,
+            "saved again, the same file"
+        );
+        let replayed = Draft::replay(&archive, &new, new.edits()).unwrap();
+        assert_eq!(
+            replayed.livery(),
+            &worn,
+            "kept when the edits are done again"
+        );
+        let (_, judged, livery) = judge(&archive, &bytes).unwrap();
+        assert_eq!(livery, worn, "the server's judge reads it");
+        assert_eq!(judged.config, new.preview().mech.config);
+
+        // Only what the game offers: a copy refuses it, and so does a file
+        // whose scheme was changed to one the game does not have.
+        for refused in [
+            Livery {
+                scheme: Some("chrome".into()),
+                ..Livery::default()
+            },
+            Livery {
+                visor: Some("mirror".into()),
+                ..Livery::default()
+            },
+            Livery {
+                number: Some(100),
+                ..Livery::default()
+            },
+        ] {
+            assert!(new.set_livery(refused.clone()).is_err(), "{refused:?}");
+        }
+        assert_eq!(new.livery(), &worn, "a refused livery changes nothing");
+        let at = bytes
+            .windows(6)
+            .position(|w| w == b"desert")
+            .expect("the scheme's name in the file");
+        let mut forged = bytes[..bytes.len() - 32].to_vec();
+        forged[at..at + 6].copy_from_slice(b"chrome");
+        forged.extend(sha256(&forged));
+        let why = judge(&archive, &forged).unwrap_err();
+        println!("a scheme the game does not offer: {why}");
+        assert!(why.contains("paint"), "{why}");
+
+        // A switch and no livery: version 5, the defaults written.
+        let mut switched = Draft::new(&archive, "tbr00std").unwrap();
+        let ferro = lab::has_ferro_fibrous(&switched.preview().mech.config);
+        switched.edit(LabEdit::FerroFibrous { on: !ferro }).unwrap();
+        while switched.validate().is_err() {
+            switched
+                .edit(LabEdit::ArmourAllowance { delta: -1 })
+                .unwrap();
+        }
+        switched.save(&path, "Switched", true).unwrap();
+        let file = fs::read(&path).unwrap();
+        assert!(file.starts_with(MAGIC_SWITCHES));
+        let (_, back) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(back.livery(), &Livery::default());
+        assert_eq!(back.preview(), switched.preview());
+        // Neither: version 2.
+        let mut plain = Draft::new(&archive, "tbr00std").unwrap();
+        plain.edit(LabEdit::ArmourAllowance { delta: -1 }).unwrap();
+        plain.save(&path, "Plain", true).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(MAGIC_CATALOGUE));
+        fs::remove_file(&path).unwrap();
+    }
+
+    /// **An Instant Action seat wears its design's livery** (ADR 0287): the
+    /// player's seat and a lance mate's take the scheme, the number and the
+    /// coating, the defaults filled in (the company's scheme, the seat's
+    /// place); a design with no livery leaves the seat's as it was.
+    #[test]
+    #[ignore = "needs original MERCS_PRJ and its catalogue"]
+    fn an_instant_action_seat_wears_its_designs_livery() {
+        use mercs_campaign::{
+            instant_action::{self, EnemyPick, EnemySkill, Setup},
+            livery::{COMPANY_SCHEME, Livery},
+            ruleset::Ruleset,
+        };
+        let p = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+        let archive = mercs_shell::Archive::open(fs::read(&p).unwrap())
+            .unwrap()
+            .with_random_catalog(&fs::read(p.with_file_name("MW2SHELL.DLL")).unwrap())
+            .unwrap();
+        let setup = Setup {
+            player: vec!["tbr00std".into(), "cmd00std".into()],
+            enemy: vec![EnemyPick::Random],
+            mission: 0,
+            difficulty: 0,
+            planet: None,
+            seed: 5,
+        };
+        let mut launch =
+            instant_action::build(&setup, EnemySkill::Page, &archive, Ruleset::ENHANCED)
+                .unwrap()
+                .launch;
+        assert_eq!(launch.player.livery, None);
+        let mut player = Draft::new(&archive, "tbr00std").unwrap();
+        player
+            .set_livery(Livery {
+                scheme: Some("night".into()),
+                number: None,
+                visor: Some("cobalt".into()),
+            })
+            .unwrap();
+        player.apply_to(&mut launch, 0).unwrap();
+        assert_eq!(
+            launch.player.livery,
+            Some(("night".into(), 1, Some("cobalt".into())))
+        );
+        let mut mate = Draft::new(&archive, "cmd00std").unwrap();
+        mate.set_livery(Livery {
+            number: Some(42),
+            ..Livery::default()
+        })
+        .unwrap();
+        mate.apply_to(&mut launch, 1).unwrap();
+        assert_eq!(
+            launch.lance[0].livery,
+            Some((COMPANY_SCHEME.into(), 42, None))
+        );
+        let before = launch.clone();
+        Draft::new(&archive, "cmd00std")
+            .unwrap()
+            .apply_to(&mut launch, 1)
+            .unwrap();
+        assert_eq!(launch, before, "a design with no livery leaves the seat's");
     }
 
     /// **A design made before a design's ferro-fibrous and endo steel slots
@@ -1231,7 +1468,7 @@ mod tests {
             assert_eq!(back.preview(), draft.preview(), "{variant}");
             back.save(&path, "Older", true).unwrap();
             assert_eq!(fs::read(&path).unwrap(), bytes, "{variant}: the same file");
-            let (_, judged) =
+            let (_, judged, _) =
                 judge(&archive, &bytes).unwrap_or_else(|why| panic!("{variant}: {why}"));
             assert_eq!(judged.config, draft.preview().mech.config);
             loaded += 1;

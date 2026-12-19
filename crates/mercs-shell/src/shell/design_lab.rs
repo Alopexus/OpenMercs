@@ -47,12 +47,18 @@ impl Shell {
     #[must_use]
     pub fn design_lab(
         store: SaveStore,
-        mech: Mech,
+        mut mech: Mech,
         inventory: Vec<mercs_campaign::career::Item>,
         slot: &str,
         base: &str,
     ) -> Shell {
         let mut career = Career::new(Mode::Mercenary, "working copy", "Working copy", "Pilot", 0);
+        // A stock copy has no identity: the scratch career owns it, so the
+        // Mechlab's PAINT has a Mech to paint (ADR 0287). The design is
+        // made from the lab's edits on the stock Mech, never from this one.
+        if mech.identity.is_none() {
+            mech.identity = Some(career.allocate_identity());
+        }
         career.inventory = inventory;
         career.hangar = vec![mech];
         let mut shell = Shell::new(store);
@@ -114,6 +120,30 @@ impl Shell {
         }
     }
 
+    /// **The copy's livery** (ADR 0287): what the Mechlab's PAINT chose for
+    /// the lab's one Mech, the defaults `None`. Paint is not a refit, so it
+    /// is no edit; the client keeps it with the design.
+    #[must_use]
+    pub fn design_livery(&self) -> mercs_campaign::livery::Livery {
+        self.design_identity()
+            .and_then(|identity| self.livery(identity))
+            .map(|(chosen, _)| chosen)
+            .unwrap_or_default()
+    }
+
+    /// Put `livery` on the copy, as the design was opened wearing it.
+    pub fn set_design_livery(&mut self, livery: mercs_campaign::livery::Livery) {
+        if let Some(identity) = self.design_identity() {
+            let _ = self.set_livery(identity, livery);
+        }
+    }
+
+    /// The lab's one Mech's identity, in a working copy's shell.
+    fn design_identity(&self) -> Option<mercs_campaign::career::Identity> {
+        self.design_lab.as_ref()?;
+        self.career.as_ref()?.hangar.first()?.identity
+    }
+
     /// The Mech on the lab's bench as it stands, edits and all.
     #[must_use]
     pub fn lab_bench(&self) -> Option<&Mech> {
@@ -125,6 +155,48 @@ impl Shell {
 mod tests {
     use super::super::tests::{NoSource, bay};
     use super::*;
+
+    /// **A working copy wears a livery the lab sets** (ADR 0287): the copy
+    /// of a stock Mech, which no career owns and which comes with no
+    /// identity, is the scratch career's own Mech in the lab, so the
+    /// Mechlab's PAINT has a Mech to paint; a livery the copy was opened in
+    /// is on it, a choice made is the copy's, and it is not one of the lab's
+    /// edits (paint is not a refit).
+    #[test]
+    fn a_working_copy_wears_a_livery_the_lab_sets() {
+        use mercs_campaign::livery::Livery;
+        let mut bay = bay(0, 1);
+        let mut mech = bay.contract.take().unwrap().offered.mechs.remove(0);
+        mech.identity = None;
+        let store = SaveStore::new(std::env::temp_dir().join("mercs-design-lab-livery"));
+        let worn = Livery {
+            scheme: Some("desert".into()),
+            number: None,
+            visor: Some("gold".into()),
+        };
+        let mut lab = Shell::design_lab(store, mech, Vec::new(), "YOU", "Base");
+        let identity = lab
+            .mechlab_view(&NoSource)
+            .focus
+            .and_then(|m| m.identity)
+            .expect("the copy is the lab's own Mech");
+        assert_eq!(lab.design_livery(), Livery::default());
+        lab.set_design_livery(worn.clone());
+        assert_eq!(lab.design_livery(), worn);
+        let (chosen, (scheme, number)) = lab.livery(identity).expect("the lab's Mech");
+        assert_eq!(
+            (chosen, scheme.as_str(), number),
+            (worn.clone(), "desert", 1)
+        );
+        let night = Livery {
+            scheme: Some("night".into()),
+            ..worn
+        };
+        let _ = lab.set_livery(identity, night.clone());
+        assert_eq!(lab.design_livery(), night, "PAINT's choice is the copy's");
+        assert!(lab.lab_edits().is_empty(), "and not an edit");
+        assert!(lab.notice.is_none(), "{:?}", lab.notice);
+    }
 
     /// **BACK in a design's working copy is its CANCEL** (Escape, a pad's B,
     /// Android's Back): the frame is asked, which leaves at once or asks

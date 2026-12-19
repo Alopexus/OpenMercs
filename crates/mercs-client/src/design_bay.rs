@@ -1694,7 +1694,30 @@ pub(super) fn mech_block(
         );
         let side = (reach.height() * 1.42).min(rect.width() * 1.25);
         let lane = egui::Rect::from_center_size(reach.center(), egui::Vec2::splat(side));
-        drawn = super::bay_detail::turn_lane(ui, Some(archive), Some(&entry), lane);
+        // **In the design's livery** (ADR 0287), where it wears one: the
+        // company's scheme and the first place for what it leaves unset.
+        let dressed = d
+            .draft
+            .as_ref()
+            .map(Draft::livery)
+            .filter(|livery| !livery.is_default())
+            .map(|livery| {
+                (
+                    livery
+                        .scheme
+                        .clone()
+                        .unwrap_or_else(|| mercs_campaign::livery::COMPANY_SCHEME.to_owned()),
+                    livery.number.unwrap_or(1),
+                    livery.visor.clone(),
+                )
+            });
+        drawn = super::bay_detail::turn_lane_dressed(
+            ui,
+            Some(archive),
+            Some(&entry),
+            lane,
+            dressed.as_ref(),
+        );
     }
     // The chips.
     let mut x = rect.left();
@@ -2036,13 +2059,25 @@ pub(crate) fn review(
         "picker-none" => picker(&|p| p.query = "zeuss".into()),
         // The working copy: the campaign's Mechlab, swapped in by the
         // caller ([`swap_lab`]) and put in its state by [`review_lab`].
-        "lab" | "lab-refused" | "lab-discard" | "lab-save" | "lab-replace" | "lab-import" => {
+        "lab" | "lab-refused" | "lab-discard" | "lab-save" | "lab-replace" | "lab-import"
+        | "lab-paint" => {
             edit(slot, code, source);
         }
-        // The roster after APPLY: this slot flies an edited, unsaved copy.
-        "applied" => BAY.with_borrow_mut(|b| {
+        // The roster after APPLY: this slot flies an edited, unsaved copy;
+        // painted (ADR 0287), in two camouflages and two coatings.
+        "applied" | "applied-paint-a" | "applied-paint-b" => BAY.with_borrow_mut(|b| {
             if let Ok(mut draft) = Draft::new(source, code) {
                 draft.modes[1] = true;
+                let paint = |scheme: &str, number, visor: &str| mercs_campaign::livery::Livery {
+                    scheme: Some(scheme.into()),
+                    number: Some(number),
+                    visor: Some(visor.into()),
+                };
+                let _ = match state {
+                    "applied-paint-a" => draft.set_livery(paint("tiger desert", 42, "gold")),
+                    "applied-paint-b" => draft.set_livery(paint("night", 7, "cobalt")),
+                    _ => Ok(()),
+                };
                 let d = Design {
                     code: code.to_ascii_lowercase(),
                     draft: Some(draft),
@@ -2060,6 +2095,15 @@ pub(crate) fn review(
 /// swapped it in: an edit the lab refuses, or an edit and a dialog.
 pub(crate) fn review_lab(shell: &mut Shell, source: &Archive, state: &str) {
     if shell.design_lab_state().is_none() {
+        return;
+    }
+    // PAINT chosen (ADR 0287): the desktop's block and the touch PAINT step.
+    if state == "lab-paint" {
+        shell.set_design_livery(mercs_campaign::livery::Livery {
+            scheme: Some("tiger desert".into()),
+            number: Some(42),
+            visor: Some("gold".into()),
+        });
         return;
     }
     if state == "lab-refused" {

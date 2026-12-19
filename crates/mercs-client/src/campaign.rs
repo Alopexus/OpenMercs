@@ -6217,7 +6217,10 @@ pub fn selftest_screens(bytes: &[u8]) {
             "lab-save",
             "lab-replace",
             "lab-import",
+            "lab-paint",
             "applied",
+            "applied-paint-a",
+            "applied-paint-b",
         ] {
             let keyboard = screen == "picker-keyboard";
             if (keyboard || screen == "picker-filters-open") && !touch_frame {
@@ -6235,7 +6238,20 @@ pub fn selftest_screens(bytes: &[u8]) {
                 touch_open.set(Some("Find Mech"));
                 touch_keys.set(Some(crate::osk::Keyboard::default()));
             }
+            // The touch lab's PAINT step (ADR 0287).
+            if screen == "lab-paint" && touch_frame {
+                touch_mode.set(Some((screens::TOUCH_LAB_STEP, 5)));
+            }
             shoot(screen, &mut shell);
+            // A painted design's remade preview is built off the frame
+            // (`remade_soft`): shot again once it is ready.
+            if screen.starts_with("applied-paint") {
+                std::thread::sleep(std::time::Duration::from_millis(1_500));
+                shoot(screen, &mut shell);
+            }
+            if screen == "lab-paint" && touch_frame {
+                touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
+            }
             touch_keys.set(None);
             screens::design_bay::review_leave(&mut shell);
         }
@@ -10382,6 +10398,74 @@ pub fn selftest_remake_lance(bytes: Vec<u8>, path: String) {
     };
     crate::remake_mission_review::lance(client, &bytes);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **`--selftest-remake-design`** (ADR 0287): an Instant Action launch of
+/// two Commandos, each seat given a design painted its own way (two
+/// camouflages, two coatings, two numbers) as APPLY gives it
+/// (`Draft::apply_to`), flown, and each Mech's frames written by the remade
+/// lance's review (`MERCS_REMAKE_REVIEW` names the folder).
+pub fn selftest_remake_design(bytes: Vec<u8>, path: String) {
+    use mercs_campaign::instant_action::{self, EnemyPick, EnemySkill, Setup};
+    use mercs_campaign::livery::Livery;
+    let archive = match Archive::open(bytes.clone()) {
+        Ok(archive) => bind_random_catalog(archive, &path),
+        Err(error) => {
+            println!("remake design: the archive could not be indexed: {error}");
+            return;
+        }
+    };
+    let setup = Setup {
+        player: vec!["cmd00std".into(), "cmd00std".into()],
+        enemy: vec![EnemyPick::Mech("cmd00std".into())],
+        mission: 0,
+        difficulty: 0,
+        planet: None,
+        seed: 5,
+    };
+    let mut launch = match instant_action::build(
+        &setup,
+        EnemySkill::Page,
+        &archive,
+        mercs_campaign::ruleset::Ruleset::ENHANCED,
+    ) {
+        Ok(built) => built.launch,
+        Err(error) => {
+            println!("remake design: no Instant Action launch: {error:?}");
+            return;
+        }
+    };
+    for (seat, (scheme, number, visor)) in [("tiger desert", 42, "gold"), ("night", 7, "cobalt")]
+        .into_iter()
+        .enumerate()
+    {
+        let painted = mercs_server::design::Draft::new(&archive, "cmd00std").and_then(|mut d| {
+            d.set_livery(Livery {
+                scheme: Some(scheme.into()),
+                number: Some(number),
+                visor: Some(visor.into()),
+            })?;
+            d.apply_to(&mut launch, seat)?;
+            Ok(())
+        });
+        if let Err(why) = painted {
+            println!("remake design: seat {seat}'s design: {why}");
+        }
+    }
+    for slot in std::iter::once(&launch.player).chain(&launch.lance) {
+        println!(
+            "remake design:   {} in {} wears {:?}",
+            slot.person_name, slot.mech.designation, slot.livery
+        );
+    }
+    let sound = crate::audio::SoundHost::null(&bytes);
+    let Some(MissionBuild { client, .. }) =
+        build_mission(&bytes, &path, &[], None, Some(&launch), sound)
+    else {
+        println!("remake design: the scene {} did not assemble", launch.scene);
+        return;
+    };
+    crate::remake_mission_review::lance(client, &bytes);
 }
 
 /// One more lance mate, seated in a copy of the career's first Mech, as
@@ -16131,8 +16215,14 @@ mod screens {
                         lab.slot, lab.base
                     )
                 });
+                // PAINT where the desktop draws it, in a working copy alone
+                // (ADR 0287): a career's touch lab has no paint of its own.
+                let paint = shell
+                    .design_lab_state()
+                    .and_then(|_| mechlab_screen::touch_paint(shell, archive));
                 context.data_mut(|d| {
                     d.insert_temp(egui::Id::new(shell_touch::DESIGN_LAB), design);
+                    d.insert_temp(egui::Id::new(mechlab_screen::TOUCH_PAINT), paint);
                 });
                 shell_touch::mechlab(context, lab, Some(archive), coop, &shown)
             }
@@ -16389,6 +16479,7 @@ mod screens {
             Some(Act::LabFerroFibrous(on)) => shell.lab_ferro_fibrous(on),
             Some(Act::LabEndoSteel(on)) => shell.lab_endo_steel(on),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
+            Some(Act::LabPaint(row, by)) => mechlab_screen::step_paint(shell, archive, row, by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),
             Some(Act::LabWeaponGroups(weapon, set)) => shell.lab_weapon_groups(weapon, set),

@@ -427,6 +427,136 @@ fn paint(ui: &mut Ui, shell: &mut Shell, identity: mercs_campaign::career::Ident
     }
 }
 
+/// **One of the paint's three choices**, for the touch lab's PAINT step
+/// (ADR 0287), which steps them one at a time as the desktop's `<` and `>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaintRow {
+    Scheme,
+    Number,
+    Visor,
+}
+
+/// **What the touch lab's PAINT step shows** (a context key,
+/// [`TOUCH_PAINT`]), as the desktop's block does: each row's value, whether
+/// it is the default (shown muted), and whether it steps down and up.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TouchPaint {
+    pub(crate) rows: Vec<(PaintRow, String, bool, [bool; 2])>,
+}
+
+/// The context key the touch lab reads its PAINT step from; absent where
+/// the lab draws no paint.
+pub(crate) const TOUCH_PAINT: &str = "touch-lab-paint";
+
+/// The lab's Mech's identity and its chassis's package name, where the
+/// desktop draws its PAINT: the remade Mechs drawn and a Mech the shell
+/// can paint.
+fn paintable(
+    shell: &Shell,
+    archive: &Archive,
+) -> Option<(mercs_campaign::career::Identity, String)> {
+    if !crate::remake::enabled() {
+        return None;
+    }
+    let view = shell.mechlab_view(archive);
+    let mech = view.focus.as_ref()?;
+    let identity = mech.identity?;
+    shell.livery(identity)?;
+    Some((
+        identity,
+        super::super::chassis_of(archive.bytes(), &mech.chassis_key, &mech.designation),
+    ))
+}
+
+/// **The touch lab's PAINT rows** for the lab's Mech, by the desktop's
+/// rules ([`paint`]): `None` where the desktop draws no PAINT.
+pub(crate) fn touch_paint(shell: &Shell, archive: &Archive) -> Option<TouchPaint> {
+    use mercs_campaign::livery::{COMPANY_SCHEME, NUMBER_MAX};
+    let (identity, chassis) = paintable(shell, archive)?;
+    let (chosen, (_, number)) = shell.livery(identity)?;
+    let visors = crate::remake::visor_names();
+    let mut rows = vec![
+        (
+            PaintRow::Scheme,
+            chosen
+                .scheme
+                .clone()
+                .unwrap_or_else(|| COMPANY_SCHEME.to_owned()),
+            chosen.scheme.is_none(),
+            [true, true],
+        ),
+        (
+            PaintRow::Number,
+            format!("{number:02}"),
+            chosen.number.is_none(),
+            [number > 0, number < NUMBER_MAX],
+        ),
+    ];
+    if !visors.is_empty() {
+        let default_visor = crate::remake::default_visor_for(&chassis);
+        rows.push((
+            PaintRow::Visor,
+            chosen.visor.clone().unwrap_or(default_visor),
+            chosen.visor.is_none(),
+            [true, true],
+        ));
+    }
+    Some(TouchPaint { rows })
+}
+
+/// **A paint row stepped by `by`** (the touch lab's PAINT), as the
+/// desktop's `<` and `>` step it: the schemes in a ring from the company's,
+/// the number within two digits, the coatings in a ring, the chassis's own
+/// coating chosen back as its default.
+pub(crate) fn step_paint(shell: &mut Shell, archive: &Archive, row: PaintRow, by: i8) -> Effect {
+    use mercs_campaign::livery::NUMBER_MAX;
+    let Some((identity, chassis)) = paintable(shell, archive) else {
+        return Effect::None;
+    };
+    let Some((chosen, (_, number))) = shell.livery(identity) else {
+        return Effect::None;
+    };
+    let mut wanted = chosen.clone();
+    let ring = |len: usize, at: usize| (at + len).wrapping_add_signed(isize::from(by)) % len;
+    match row {
+        PaintRow::Scheme => {
+            let schemes: Vec<Option<String>> = std::iter::once(None)
+                .chain(crate::remake::scheme_names().into_iter().map(Some))
+                .collect();
+            let at = schemes
+                .iter()
+                .position(|c| *c == chosen.scheme)
+                .unwrap_or(0);
+            wanted.scheme = schemes[ring(schemes.len(), at)].clone();
+        }
+        PaintRow::Number => {
+            let next = number.saturating_add_signed(by);
+            if next == number || next > NUMBER_MAX {
+                return Effect::None;
+            }
+            wanted.number = Some(next);
+        }
+        PaintRow::Visor => {
+            let visors = crate::remake::visor_names();
+            if visors.is_empty() {
+                return Effect::None;
+            }
+            let default_visor = crate::remake::default_visor_for(&chassis);
+            let visor = chosen
+                .visor
+                .clone()
+                .unwrap_or_else(|| default_visor.clone());
+            let at = visors.iter().position(|v| *v == visor).unwrap_or(0);
+            let name = visors[ring(visors.len(), at)].clone();
+            wanted.visor = (name != default_visor).then_some(name);
+        }
+    }
+    if wanted == chosen {
+        return Effect::None;
+    }
+    shell.set_livery(identity, wanted)
+}
+
 /// The paint rows' measures: the label column, the number's field, the
 /// coating's label and field, a stepper button's least size, the space
 /// between items and the extra space between the number and the coating.
@@ -516,8 +646,16 @@ fn chooser(
         ui::font_id(&type_ramp::DATA),
         colour(if at_default { palette::TEXT_MUTED } else { palette::TEXT }),
     );
-    if step(ui, ">", refusals[1]) {
+    let next = step_response(ui, ">", refusals[1]);
+    if next.clicked() {
         by = Some(1);
+    }
+    // A pad's Left and Right step the value while its focus rests on
+    // either button, as on the lab's other values (`value_steps`).
+    match ui::pad_value(ui.ctx(), back.id, next.id) {
+        Some(-1) if refusals[0].is_none() => by = Some(-1),
+        Some(1) if refusals[1].is_none() => by = Some(1),
+        _ => {}
     }
     by
 }

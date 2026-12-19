@@ -92,7 +92,7 @@ class PayloadTests(unittest.TestCase):
                 (source/('mercs-'+exe+('.exe' if target=='windows-x64' else ''))).write_bytes(b'fixture')
             for channel,fixture,ok in [('local',False,False),('preview',True,False),('local',True,True)]:
                 out = self.root/(target+channel+str(fixture))
-                args = (source,out,'1.0.0-rc.1','a'*40,key,target,1000001,143,30,channel,1024)
+                args = (source,out,'1.0.0-rc.1','a'*40,key,target,1000001,143,31,channel,1024)
                 if ok:
                     pack(*args,fixture_only=fixture)
                 else:
@@ -111,7 +111,7 @@ class PayloadTests(unittest.TestCase):
                     (source/('mercs-'+exe+'.exe')).write_bytes(b'fixture')
             out = self.root/('out-'+omitted)
             with self.assertRaisesRegex(ValueError, 'missing mercs-'+omitted):
-                pack(source,out,'1.0.0','a'*40,key,'windows-x64',1,143,30,'local',1024)
+                pack(source,out,'1.0.0','a'*40,key,'windows-x64',1,143,31,'local',1024)
             self.assertFalse((out/'windows-x64.sig').exists())
 
     def test_shell_manifest_must_match_before_copy(self):
@@ -129,13 +129,13 @@ class PayloadTests(unittest.TestCase):
             (source/'remake'/filename).write_bytes(b'fixture')
             with self.assertRaisesRegex(ValueError, 'protected input'):
                 pack(source,self.root/('out-'+filename),'1.0.0','a'*40,key,
-                     'windows-x64',1,143,30,'local',1024,fixture_only=True)
+                     'windows-x64',1,143,31,'local',1024,fixture_only=True)
 
     def test_production_channels_are_bound_to_release_type(self):
         for version,channel in [('1.0.0','preview'),('1.0.0-rc.1','stable'),('1.0.0','unknown')]:
             with self.assertRaisesRegex(ValueError, 'channel does not match'):
                 pack(self.root,self.root/'out',version,'a'*40,self.root/'never-read',
-                     'windows-x64',1,143,30,channel,1024)
+                     'windows-x64',1,143,31,channel,1024)
 
     def test_every_desktop_notice_matches_about(self):
         import re

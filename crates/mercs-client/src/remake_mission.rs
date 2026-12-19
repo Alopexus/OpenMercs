@@ -498,6 +498,10 @@ pub struct Mission {
     /// Each lance mate's livery from the launch, by the actor it was spawned
     /// as: its scheme, its number and its coating.
     pub lance: BTreeMap<usize, (String, u8, Option<String>)>,
+    /// **Each net game pilot's design's livery** (protocol 31, ADR 0287),
+    /// by the actor he flies: what the server told his design wears, worn
+    /// whatever his side, with his side's insignia.
+    pub pilots: BTreeMap<usize, (String, u8, Option<String>)>,
     /// The player's cockpit interior, where there is one ([`Mission::with_cockpit`]).
     cockpit: Option<Arc<crate::remake_cockpit::Interior>>,
     /// The cockpit's light under a night arena's sky ([`Sources::cockpit_night`]).
@@ -810,6 +814,7 @@ impl Mission {
             player: None,
             player_visor: None,
             lance: BTreeMap::new(),
+            pilots: BTreeMap::new(),
             cockpit: None,
             cockpit_night: sources.cockpit_night,
             statics: crate::remade_statics::Statics::default(),
@@ -1273,6 +1278,19 @@ impl Mission {
         slot: Option<i32>,
     ) -> Dress {
         let place = slot.filter(|s| (0..99).contains(s)).map(|s| s as u8 + 1);
+        // A net game pilot in his design's livery, on either side.
+        if let Some((scheme, number, visor)) = self.pilots.get(&actor) {
+            return Dress {
+                scheme: scheme.clone(),
+                number: Some(*number),
+                insignia: if company {
+                    self.company_insignia
+                } else {
+                    team.and_then(|t| self.team_insignia.get(&t)).copied()
+                },
+                visor: visor.clone(),
+            };
+        }
         if let Some((scheme, number, visor)) = self.lance.get(&actor).filter(|_| company) {
             return Dress {
                 scheme: scheme.clone(),

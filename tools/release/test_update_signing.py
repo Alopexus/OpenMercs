@@ -50,13 +50,13 @@ class UpdateSigning(unittest.TestCase):
             d = Path(td)
             with self.assertRaisesRegex(ValueError, 'outside the package'):
                 pack.pack(d,d/'output','1.0.0','a'*40,d/'remake'/'key.data',
-                          'windows-x64',1,143,30,'local',1024)
+                          'windows-x64',1,143,31,'local',1024)
             self.assertFalse((d/'output').exists())
 
     def test_refuse_invalid_protocol_before_opening_signer(self):
         with TemporaryDirectory() as td:
             d = Path(td)
-            for rules, protocol in ((142,30), (143,29)):
+            for rules, protocol in ((142,31), (143,30)):
                 with self.assertRaisesRegex(ValueError, 'rules or protocol'):
                     pack.pack(d,d/'output','1.0.0','a'*40,d/'absent.key',
                               'windows-x64',1,rules,protocol,'local',1024)

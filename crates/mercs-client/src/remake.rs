@@ -1561,7 +1561,11 @@ pub fn dressed(chassis: &str, model: &ChassisModel, dress: Dress) -> Result<Rema
 /// chassis's default, [`default_visor_for`], filled in where the chassis is
 /// known). Kept in the UI's context each frame, as the crest is
 /// (`crate::crest::cache_context`), for the preview builders.
-pub type Worn = BTreeMap<i32, (String, u8, Option<String>)>;
+pub type Worn = BTreeMap<i32, Wearing>;
+
+/// **What one Mech wears**: its scheme's name and its number, the defaults
+/// filled in, and its coating (`None`: its chassis's default).
+pub type Wearing = (String, u8, Option<String>);
 
 /// Put the career's liveries in the context, replacing them only when they
 /// change.
@@ -1607,6 +1611,29 @@ pub fn scheme_names() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **What a design may wear is what the client draws** (ADR 0287): the
+    /// names a server holds a design's livery to
+    /// (`mercs_campaign::livery::SCHEMES`, `VISORS`) are the authored
+    /// files' own, in their order, so the lab offers nothing a server
+    /// refuses and a server refuses nothing the lab offers.
+    #[test]
+    fn the_liveries_a_design_may_wear_are_the_authored_ones() {
+        let schemes: Vec<String> = schemes(&root())
+            .expect("schemes.json")
+            .schemes
+            .iter()
+            .map(|s| s.name.clone())
+            .collect();
+        assert_eq!(schemes, mercs_campaign::livery::SCHEMES);
+        let visors: Vec<String> = read_visors(&root())
+            .expect("visors.json")
+            .visors
+            .iter()
+            .map(|v| v.name.clone())
+            .collect();
+        assert_eq!(visors, mercs_campaign::livery::VISORS);
+    }
 
     fn commando() -> PathBuf {
         root().join("commando")

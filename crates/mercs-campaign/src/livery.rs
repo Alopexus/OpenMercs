@@ -20,6 +20,31 @@ pub const COMPANY_SCHEME: &str = "roughriders";
 /// The highest unit number two digits can show.
 pub const NUMBER_MAX: u8 = 99;
 
+/// **The camouflage schemes the game offers**, by name, in the order the
+/// client's authored file lists them (`assets/remake/schemes.json`). What a
+/// design may wear ([`Livery::offered`]), so a server can refuse a name the
+/// game has no paint for; the client's test holds this list to the file.
+pub const SCHEMES: [&str; 11] = [
+    "woodland",
+    "desert",
+    "winter",
+    "roughriders",
+    "tiger desert",
+    "night",
+    "crimson",
+    "industrial",
+    "urban",
+    "naval",
+    "savanna",
+];
+
+/// **The windscreen coatings the game offers**, by name, in the order of
+/// the client's authored file (`assets/remake/visors.json`), as
+/// [`SCHEMES`] is kept.
+pub const VISORS: [&str; 9] = [
+    "clear", "gold", "amber", "emerald", "cobalt", "rose", "violet", "smoke", "dark",
+];
+
 /// One Mech's choices. `None` is "the default" for each.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Livery {
@@ -52,6 +77,15 @@ impl Livery {
         self.scheme.as_deref().is_none_or(plain_name)
             && self.visor.as_deref().is_none_or(plain_name)
             && self.number.is_none_or(|n| n <= NUMBER_MAX)
+    }
+
+    /// **Every choice is one the game offers**: a scheme among [`SCHEMES`],
+    /// a coating among [`VISORS`], a number of two digits. What a design's
+    /// livery is held to (a career keeps an unknown name, [`Self::valid`]).
+    pub fn offered(&self) -> bool {
+        self.valid()
+            && self.scheme.as_deref().is_none_or(|s| SCHEMES.contains(&s))
+            && self.visor.as_deref().is_none_or(|v| VISORS.contains(&v))
     }
 }
 

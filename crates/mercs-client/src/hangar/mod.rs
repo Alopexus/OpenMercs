@@ -977,7 +977,7 @@ impl MechPreview {
 
     /// **The archive's Mech alone**, for the software preview: the remade
     /// package is not read here, on the frame, but by
-    /// [`remade_soft::request`] off it.
+    /// [`remade_soft::request_dressed`] off it.
     pub fn build_archive(bytes: &[u8], chassis: &str) -> Option<Self> {
         Self::build_with_sides(
             bytes,
@@ -1670,7 +1670,13 @@ mod mech_preview_tests {
                 archive.scene.sun,
                 archive.scene.sunlight,
             );
-            let Some(soft) = remade_soft::build(name, &model, archive.sides, light) else {
+            let Some(soft) = remade_soft::build_dressed(
+                name,
+                &model,
+                archive.sides,
+                light,
+                crate::remake::Dress::market(name),
+            ) else {
                 println!("review: remade {name}: did not build ({:?})", package.err());
                 continue;
             };

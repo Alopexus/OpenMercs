@@ -22665,6 +22665,10 @@ fn main() {
         campaign::selftest_remake_lance(bytes, path);
         return;
     }
+    if arguments.iter().any(|a| a == "--selftest-remake-design") {
+        campaign::selftest_remake_design(bytes, path);
+        return;
+    }
     if arguments.iter().any(|a| a == "--selftest-remake-bay") {
         campaign::selftest_remake_bay(bytes);
         return;

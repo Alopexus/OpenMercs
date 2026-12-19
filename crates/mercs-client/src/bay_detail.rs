@@ -331,6 +331,7 @@ fn bay_model(
     ui: &Ui,
     archive: &Archive,
     entry: &HangarRow,
+    dressed: Option<&crate::remake::Wearing>,
 ) -> (
     String,
     Option<u64>,
@@ -348,8 +349,11 @@ fn bay_model(
             None
         };
         let crest_key = crest.as_ref().map(|c| c.fingerprint());
-        // An owned Mech in its livery (ADR 0043); one for sale in the market's.
-        let worn = if entry.list == BayList::Owned {
+        // An owned Mech in its livery (ADR 0043); one for sale in the market's;
+        // a design's in its own (ADR 0287).
+        let worn = if let Some(dressed) = dressed {
+            Some(dressed.clone())
+        } else if entry.list == BayList::Owned {
             crate::remake::worn(ui.ctx(), entry.mech.identity)
         } else {
             None
@@ -395,17 +399,36 @@ fn bay_model(
                     m
                 })
             });
-        // A Mech nobody owns, dressed for the market: an owned one's livery
-        // and crest are the room's and the archive's here.
+        // A Mech nobody owns, dressed for the market, or a design in its
+        // livery: an owned one's livery and crest are the room's and the
+        // archive's here.
         let remade = match &model {
             Some(model)
                 if software
                     && entry.list != BayList::Owned
                     && crate::hangar::remade_soft::wanted() =>
             {
-                crate::hangar::remade_soft::request(ui.ctx(), &chassis, model, || {
-                    mercs_assets::chassis_model::geometry(archive.bytes(), &chassis, 1)
-                })
+                crate::hangar::remade_soft::request_dressed(
+                    ui.ctx(),
+                    &chassis,
+                    model,
+                    || mercs_assets::chassis_model::geometry(archive.bytes(), &chassis, 1),
+                    dressed.map(|(scheme, number, visor)| {
+                        let visor = visor
+                            .clone()
+                            .unwrap_or_else(|| crate::remake::default_visor_for(&chassis));
+                        (
+                            format!("{scheme}:{number}:{visor}"),
+                            crate::remake::Dress::owned(
+                                archive.bytes(),
+                                scheme.clone(),
+                                *number,
+                                visor,
+                                None,
+                            ),
+                        )
+                    }),
+                )
             }
             _ => None,
         };
@@ -556,7 +579,7 @@ pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>,
             ui.allocate_space(size);
             return;
         };
-        let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry);
+        let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, None);
         let Some(model) = model else {
             muted(ui, "Preview unavailable");
             return;
@@ -616,6 +639,18 @@ pub(super) fn turn_lane(
     entry: Option<&HangarRow>,
     rect: egui::Rect,
 ) -> bool {
+    turn_lane_dressed(ui, archive, entry, rect, None)
+}
+
+/// **[`turn_lane`] with the Mech in `dressed`** (ADR 0287): a design's own
+/// scheme, number and coating, the defaults filled in, where it wears any.
+pub(super) fn turn_lane_dressed(
+    ui: &mut Ui,
+    archive: Option<&Archive>,
+    entry: Option<&HangarRow>,
+    rect: egui::Rect,
+    dressed: Option<&crate::remake::Wearing>,
+) -> bool {
     let response = ui.interact(rect, egui::Id::new("touch-bay-lane"), egui::Sense::DRAG);
     let Some(entry) = entry else {
         return false;
@@ -626,9 +661,14 @@ pub(super) fn turn_lane(
     let Some(archive) = archive else {
         return false;
     };
-    let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry);
+    let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, dressed);
     let Some(model) = model else {
         return false;
+    };
+    // The software frame is kept by its look: the livery is part of it.
+    let chassis = match dressed {
+        Some(dressed) => format!("{chassis}:{dressed:?}"),
+        None => chassis,
     };
     let render_size = (
         480,

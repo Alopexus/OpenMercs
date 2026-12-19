@@ -138,6 +138,9 @@ pub(super) enum Act {
     LabEndoSteel(bool),
     /// MechLab: ARMOUR SPACE's step (`lab_armour_allowance`).
     LabAllowance(i32),
+    /// A design's MechLab, PAINT: a row's step (ADR 0287,
+    /// `mechlab_screen::step_paint`).
+    LabPaint(mechlab_screen::PaintRow, i8),
     /// MechLab: ASSIGN ONE HERE in a refit (`lab_assign_refit`).
     LabAssignRefit(usize),
     /// MechLab, GROUPS: a weapon's group cell, the weapon and the group

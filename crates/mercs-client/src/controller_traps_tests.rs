@@ -690,3 +690,122 @@ fn controller_traps_b_steps_back_before_it_leaves() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// **A design's paint walks and steps with the pad** (ADR 0287): in a
+/// working copy of a stock Mech (no identity, as Instant Action's EDIT A
+/// COPY opens one), on the desktop at 1280 by 720 and 1920 by 1080 and on
+/// the phone's frame's PAINT step, the pad's walk from its first stop
+/// reaches the scheme's control in view, Right steps the scheme on and Left
+/// back with the ring kept on it, and the number steps down from its
+/// default 01. The copy's livery is what changed; the lab's edits are not.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_designs_paint_walks_and_steps() {
+    let archive = archive();
+    crate::remake::set_career_models(true);
+    let mut failures = Vec::new();
+    for display in DISPLAYS {
+        let mut rig = Rig::new(&archive, display, "paint");
+        let mut mech = rig.shell.career.as_ref().unwrap().hangar[0].clone();
+        mech.identity = None;
+        rig.shell = Shell::design_lab(
+            SaveStore::new(rig.root.join("design-lab")),
+            mech,
+            mercs_server::design::catalogue(),
+            "YOU",
+            "Self-test",
+        );
+        let name = rig.name.clone();
+        if rig.touch() {
+            rig.look();
+            rig.host
+                .context()
+                .data_mut(|d| d.insert_temp(egui::Id::new(screens::TOUCH_LAB_STEP), 5usize));
+        }
+        let seen = rig.look();
+        rig.still(&seen, &format!("paint-{}", display.name()));
+        // The scheme's control: the desktop's first `<`, the touch row's
+        // stepper.
+        let scheme_stop = if rig.touch() {
+            Some(egui::Id::new(("touch-lab-paint", "SCHEME")))
+        } else {
+            rig.stop_of("<", true)
+        };
+        let Some(scheme_stop) = scheme_stop else {
+            failures.push(format!("{name}: no paint drawn"));
+            continue;
+        };
+        let reached = rig.walk(&|rig, seen| {
+            rig.focus() == Some(scheme_stop)
+                && rig
+                    .host
+                    .context()
+                    .read_response(scheme_stop)
+                    .is_some_and(|r| seen.screen.contains_rect(r.interact_rect))
+        });
+        if let Err(tried) = &reached {
+            failures.push(format!(
+                "{name}: the walk did not reach the scheme ({} stops)",
+                tried.len()
+            ));
+            continue;
+        }
+        // The walk's own steps may step a value on its way (an armour
+        // stepper is one too): the edits are counted from here.
+        let edits = rig.shell.lab_edits().len();
+        let scheme = |rig: &Rig| rig.shell.design_livery().scheme;
+        let start = scheme(&rig);
+        rig.put_focus(scheme_stop);
+        rig.pad(&[MenuNav::Right]);
+        let on = scheme(&rig);
+        rig.put_focus(scheme_stop);
+        rig.pad(&[MenuNav::Left]);
+        let back = scheme(&rig);
+        println!("controller-traps: {name}: scheme {start:?}, Right {on:?}, Left {back:?}");
+        if on == start || back != start {
+            failures.push(format!(
+                "{name}: Right and Left gave {on:?} then {back:?} from {start:?}"
+            ));
+        }
+        if rig.focus() != Some(scheme_stop) {
+            failures.push(format!("{name}: a step moved the ring off the scheme"));
+        }
+        // The number, one down from where it stands (its default 01, or
+        // what the walk's own Right on it left): the pad's Down from the
+        // scheme comes to it (the touch row's stepper, the desktop's second
+        // row's `<`).
+        rig.put_focus(scheme_stop);
+        let seen = rig.pad(&[MenuNav::Down]);
+        println!(
+            "controller-traps: {name}: Down from the scheme rests on {:?}",
+            seen.focus
+        );
+        let number_stop = rig.focus().filter(|&id| {
+            if rig.touch() {
+                id == egui::Id::new(("touch-lab-paint", "NUMBER"))
+            } else {
+                seen.focus.as_deref() == Some("<")
+            }
+        });
+        let Some(number_stop) = number_stop else {
+            failures.push(format!("{name}: no number drawn"));
+            continue;
+        };
+        let was = rig.shell.design_livery().number.unwrap_or(1);
+        rig.put_focus(number_stop);
+        rig.pad(&[MenuNav::Left]);
+        let number = rig.shell.design_livery().number;
+        println!("controller-traps: {name}: number {was:02}, Left {number:?}");
+        if number != Some(was - 1) {
+            failures.push(format!(
+                "{name}: Left on the number gave {number:?}: {:?}, the ring on {:?}",
+                rig.shell.design_livery(),
+                rig.look().focus
+            ));
+        }
+        if rig.shell.lab_edits().len() != edits {
+            failures.push(format!("{name}: paint made an edit"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

@@ -44,6 +44,9 @@ struct Editor {
     /// How many edits the lab had on record when the copy was last opened
     /// or saved: more, or fewer, is unsaved work.
     kept: usize,
+    /// The copy's livery when it was last opened or saved (ADR 0287): paint
+    /// is no edit, so a change of it is counted here.
+    kept_livery: mercs_campaign::livery::Livery,
     /// CANCEL asked from outside the lab's own bar (BACK, Escape).
     leave: bool,
     message: String,
@@ -156,6 +159,9 @@ fn changes(draft: &Draft) -> Vec<String> {
     if stock.base_cooling != now.base_cooling || stock.jump != now.jump {
         out.push("~ heat sinks or jump jets".into());
     }
+    if !draft.livery().is_default() {
+        out.push("~ paint".into());
+    }
     out
 }
 
@@ -184,6 +190,7 @@ impl Editor {
             want: Want::Open,
             parked: None,
             kept: 0,
+            kept_livery: mercs_campaign::livery::Livery::default(),
             leave: false,
             message: String::new(),
             dialog: Dialog::None,
@@ -210,6 +217,8 @@ impl Editor {
         );
         let mut lab = Shell::design_lab(store, stock, self.draft.parts(), caption(slot), &base);
         lab.ruleset = ruleset;
+        // What the copy wears (ADR 0287), on the lab's Mech for PAINT.
+        lab.set_design_livery(self.draft.livery().clone());
         for edit in self.draft.edits() {
             lab.lab_replay(*edit)?;
         }
@@ -239,14 +248,17 @@ impl Editor {
         Ok(lab)
     }
 
-    /// The design as the lab has it now.
+    /// The design as the lab has it now: its edits done again, and what
+    /// PAINT chose for it (ADR 0287).
     fn current(&self, lab: &Shell, archive: &Archive) -> Result<Draft, String> {
-        Draft::replay(archive, &self.draft, lab.lab_edits())
+        let mut draft = Draft::replay(archive, &self.draft, lab.lab_edits())?;
+        draft.set_livery(lab.design_livery())?;
+        Ok(draft)
     }
 
     /// Whether the lab holds work that no file has.
     fn dirty(&self, lab: &Shell) -> bool {
-        lab.lab_edits().len() != self.kept
+        lab.lab_edits().len() != self.kept || lab.design_livery() != self.kept_livery
     }
 
     /// The first free name after the title: "Brawler 2", "Brawler 3".
@@ -292,6 +304,7 @@ impl Editor {
         };
         self.current(lab, archive)?.save(&path, &title, replace)?;
         self.kept = lab.lab_edits().len();
+        self.kept_livery = lab.design_livery();
         self.title = title;
         self.dialog = Dialog::None;
         self.message.clear();
@@ -365,6 +378,7 @@ pub(crate) fn swap_lab(shell: &mut Shell, archive: &Archive) -> bool {
                         std::mem::swap(shell, &mut made);
                         lab.parked = Some(Box::new(made));
                         lab.kept = shell.lab_edits().len();
+                        lab.kept_livery = shell.design_livery();
                         lab.want = Want::Running;
                     }
                     Err(why) => {
