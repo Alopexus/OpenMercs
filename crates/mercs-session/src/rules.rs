@@ -810,6 +810,9 @@ impl FlightRules {
                 mercs_campaign::ruleset::ObjectiveRepairs::Corrected => {
                     mercs_sim::objective_repairs::ObjectiveRepairs::Corrected
                 }
+                mercs_campaign::ruleset::ObjectiveRepairs::Closed => {
+                    mercs_sim::objective_repairs::ObjectiveRepairs::Closed
+                }
             },
             spawn_placement: match resolved.rules.spawn_placement {
                 mercs_campaign::ruleset::SpawnPlacement::Authored => {

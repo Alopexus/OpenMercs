@@ -86,6 +86,8 @@ mod frame_limit;
 mod frame_log;
 mod gait_set_off;
 mod generated_planet;
+#[cfg(test)]
+mod gra5_ending_tests;
 mod graphics_settings;
 mod ground_tally;
 mod handover;

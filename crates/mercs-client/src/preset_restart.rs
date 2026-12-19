@@ -1026,6 +1026,8 @@ mod tests {
         ("MERCS_LEG_LOSS", "classic"),
         // RULE 143: no hovercraft strafes under Classic.
         ("MERCS_HOVER_STRAFE", "classic"),
+        // RULE 144: gra5's protect left as both builds read it.
+        ("MERCS_OBJECTIVE_REPAIRS", "classic"),
         ("MERCS_ARMOUR_FACING", "classic"),
         ("MERCS_CONVERGENCE", "classic"),
         ("MERCS_AI_LINE_OF_FIRE", "classic"),

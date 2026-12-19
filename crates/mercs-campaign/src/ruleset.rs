@@ -586,6 +586,14 @@ pub enum ObjectiveRepairs {
     /// The records `mercs_sim::objective_repairs::REPAIRS` names no longer
     /// hold the end.
     Corrected,
+    /// `Corrected`, and each record `mercs_sim::objective_repairs::CLOSERS`
+    /// names, a protect nothing in its table can succeed, closed by a
+    /// control appended to its group once the group's other work is done
+    /// (`RULE` version 144, **Enhanced's column**; a tester of gra5scn1:
+    /// the mission "is broken and doesn't complete"). gra5's hidden
+    /// protect of the building held the end for ever in both builds. A
+    /// departure; Classic runs on as the original.
+    Closed,
 }
 
 /// **Where an actor authored inside a building starts**
@@ -2963,7 +2971,9 @@ impl Rules {
         // Round an obstacle at speed (R10; the owner's Q12 and Q21 of stage
         // 7).
         ai_steering: AiSteering::Round,
-        objective_repairs: ObjectiveRepairs::Corrected,
+        // gra5's protect closed once its work is done (`RULE` 144, a
+        // tester of gra5scn1); Classic runs on as the original.
+        objective_repairs: ObjectiveRepairs::Closed,
         // Beside a building it was authored inside (R11; the owner's Q10 of
         // stage 9).
         spawn_placement: SpawnPlacement::Beside,
@@ -4097,9 +4107,11 @@ mod tests {
         row!("both_presets_turn_to_the_clear_side";
             obstacle_side: ObstacleSide::Clear, ObstacleSide::Clear
             => {obstacle_side: ObstacleSide::Centre});
-        row!("both_presets_repair_the_mission_tables";
-            objective_repairs: ObjectiveRepairs::Corrected, ObjectiveRepairs::Corrected
-            => {objective_repairs: ObjectiveRepairs::Authored});
+        row!("both_presets_repair_the_mission_tables_and_enhanced_closes_gra5_s_protect";
+            objective_repairs: ObjectiveRepairs::Corrected, ObjectiveRepairs::Closed
+            => {objective_repairs: ObjectiveRepairs::Authored},
+               {objective_repairs: ObjectiveRepairs::Corrected},
+               {objective_repairs: ObjectiveRepairs::Closed});
         row!("both_presets_take_the_world_s_collision_as_both_builds";
             world_collision: WorldCollision::Recovered, WorldCollision::Recovered
             => {world_collision: WorldCollision::Before});

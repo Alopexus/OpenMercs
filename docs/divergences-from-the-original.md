@@ -1,12 +1,26 @@
 # How this game plays differently from the original
 
 Status: **the register of every change that alters play**, maintained by hand.
-Last updated 2026-12-18.
+Last updated 2026-12-19.
 
 This project's rule is that the original's behaviour is what runs, and that
 anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
+
+## gra5scn1 ends once its building is identified and its Mechs destroyed, Enhanced, 2026-12-19 — built, unflown
+
+[ADR 0293](decisions/0293-gra5s-protect-is-closed-once-its-work-is-done.md), `RULE` version 144, Enhanced's
+column; waiting on the owner's word. A tester reported that GRA5CAM1 never completes.
+
+**In the original** `gra5scn1`'s player group holds a hidden, mandatory "protect the building" with no deadline,
+and no record in its table ever marks it successful. A protect can only fail before its deadline, and both
+builds end a mission in success only when every mandatory record has succeeded, so with the building identified
+and the three Mechs destroyed the flight runs on for ever. Of the 18 such protects in the campaign it is the only
+one the authors left unclosed. **Here**, under Enhanced, a control appended to the table marks the protect
+successful once the other two records have succeeded, and the mission is won on that pass; destroying the
+building first still loses it, as authored. Classic runs on as the original. **To put the original's behaviour
+back**: `MERCS_OBJECTIVE_REPAIRS=corrected`.
 
 ## A Mech's heat-sink kind changes only by a kit or a design's switch, and the sinks are handed back, 2026-12-18 — built, unflown
 
@@ -5095,6 +5109,7 @@ the GPU plan.
 | `MERCS_MANOEUVRE_GATE=every` | the manoeuvre selection's jump gate asked of every class, this project's before `RULE` 49: an aircraft attacking a static object takes manoeuvre 0 and circles it in the unstick (spa2's fighters ramming each other to death at the station) |
 | `MERCS_HELD_CRAFT=drawn` | buz1's, big1's and mcc4's and mcc7's DropShips drawn from the start, where their path tasks hold them (801 m over buz1's mesa, 500 m and 63 m up), as both builds draw them (drawing only) |
 | `MERCS_OBJECTIVE_REPAIRS=authored` | the mission tables as authored, both builds' and this project's before `RULE` 52: mcc1scn1's hidden "Rendezvous with Rebel Mech at Nav Beta" holds the end, so a pilot who skips the optional meeting at Nav Alpha finishes both primaries and the mission runs on |
+| `MERCS_OBJECTIVE_REPAIRS=corrected` | under Enhanced, the tables as both builds read them with mcc1's repair alone, the rule before `RULE` 144: gra5scn1's hidden protect of the building, which nothing marks successful, holds the end, so the flight runs on after the building is identified and the three Mechs destroyed |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |
 | `MERCS_WORLD_COLLISION=before` | the world's collision as before `RULE` 55: a destroyed static's colliders still swept and its surfaces still stood on (mcc1's destroyed wall sections still block), and a polygon of either facing stood on (an actor set on spa3's overhanging cave walls and walked out through them) |
 | `MERCS_UNBOUND_TARGETS=pending` | a mission record that bound no target kept pending for good, this project's before `RULE` 61, not answered on its first evaluation as both builds answer it: spa3scn1 and bet3scn1 never end with their hostiles dead (spa3's nuke fails it at four minutes), mcc1's raiders stand 35 s, and mcc7's POW camp protects bind nothing; `MERCS_UNBOUND_TARGETS=recovered` answers it as both builds, a protect that guards nothing failing at once (mcc7's two at the first second) |

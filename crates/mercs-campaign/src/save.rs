@@ -1086,7 +1086,14 @@ const HEAD_VERSION: u16 = 1;
 /// original's), 1 the sideways drive (Classic 0, Enhanced 1; ADR 0283). A
 /// save that predates it takes its column's. **A recording that predates
 /// it replays as flown**: none.
-const RULESET_VERSION: u16 = 143;
+/// 144 (a tester of gra5scn1: the mission "is broken and doesn't
+/// complete") appends nothing: **52's byte gains the value 2, the tables
+/// repaired with gra5's protect closed** once its building is identified
+/// and its three Mechs destroyed (Enhanced's column; ADR 0293). An
+/// Enhanced career saved at 52 to 143, which stored the repairs (1) as its
+/// column, takes 2 ([`take_corrections`]). **A recording that predates it
+/// replays as flown**: gra5 runs on.
+const RULESET_VERSION: u16 = 144;
 /// The version from which Classic's column is the sweep with the original's
 /// chain trigger and one cursor (`RULE` 133): a Classic career saved at 129
 /// to 132 stored the sweep as its column.
@@ -1107,6 +1114,10 @@ const ENHANCED_KEYS_TOGETHER_VERSION: u16 = 137;
 /// several groups or none (`RULE` 142): an Enhanced career saved at 137 to
 /// 141 stored 137's keys as its column.
 const ENHANCED_SHARED_GROUPS_VERSION: u16 = 142;
+/// The version from which Enhanced's column closes gra5's protect (`RULE`
+/// 144): an Enhanced career saved at 52 to 143 stored the repairs alone as
+/// its column.
+const ENHANCED_CLOSED_PROTECT_VERSION: u16 = 144;
 /// The version from which an AI Mech's reverse follows its walk cycle in
 /// both columns (`RULE` 130): a career saved before it stored the reverse
 /// at once as its column.
@@ -1930,6 +1941,8 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
     body.u8(match rules.objective_repairs {
         ObjectiveRepairs::Authored => 0,
         ObjectiveRepairs::Corrected => 1,
+        // From version 144 (a file of before never stores it).
+        ObjectiveRepairs::Closed => 2,
     });
     // Version 53 appends nothing here (W15's placeholder).
     // Version 54 (R11): two bytes.
@@ -4241,6 +4254,19 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
             ruleset.rules.group_keys = as_enhanced_now.group_keys;
         }
     }
+    // Enhanced's column left gra5's protect open from 52 to 143 (`RULE`
+    // 144 closes it, ADR 0293).
+    if version < ENHANCED_CLOSED_PROTECT_VERSION
+        && ruleset.rules.objective_repairs == ObjectiveRepairs::Corrected
+    {
+        let as_enhanced_now = Rules {
+            objective_repairs: Rules::ENHANCED.objective_repairs,
+            ..ruleset.rules
+        };
+        if as_enhanced_now.preset() == crate::ruleset::Preset::Enhanced {
+            ruleset.rules.objective_repairs = as_enhanced_now.objective_repairs;
+        }
+    }
     ruleset
 }
 
@@ -5160,17 +5186,21 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
-    // Version 52 (G12): whether the mission tables' repairs apply, **the
-    // same in both columns**; a recording is set back to the tables as
-    // authored by [`decode_ruleset`]. (Version 51 appends nothing.)
+    // Version 52 (G12): whether the mission tables' repairs apply, the
+    // same in both columns until version 144 closed gra5's protect in
+    // Enhanced's; a save that predates it takes its column's, and a
+    // recording is set back to the tables as authored by
+    // [`decode_ruleset`]. (Version 51 appends nothing.)
     let objective_repairs = if version >= 52 {
-        cursor.code("objective repairs", |c| match c {
+        Some(cursor.code("objective repairs", |c| match c {
             0 => Some(ObjectiveRepairs::Authored),
             1 => Some(ObjectiveRepairs::Corrected),
+            // From version 144 (a file of before never stores it).
+            2 => Some(ObjectiveRepairs::Closed),
             _ => None,
-        })?
+        })?)
     } else {
-        Rules::CLASSIC.objective_repairs
+        None
     };
     // Version 54 (R11): where an actor authored inside a building starts,
     // **by column** (a save that predates it takes its own preset's), and
@@ -6016,7 +6046,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         spawn_drop,
         manoeuvre_gate,
         ai_steering: ai_steering.unwrap_or(Rules::CLASSIC.ai_steering),
-        objective_repairs,
+        objective_repairs: objective_repairs.unwrap_or(Rules::CLASSIC.objective_repairs),
         spawn_placement: spawn_placement.unwrap_or(Rules::CLASSIC.spawn_placement),
         obstacle_side,
         world_collision,
@@ -6162,7 +6192,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         spawn_drop,
         manoeuvre_gate,
         ai_steering: ai_steering.unwrap_or(column.ai_steering),
-        objective_repairs,
+        objective_repairs: objective_repairs.unwrap_or(column.objective_repairs),
         spawn_placement: spawn_placement.unwrap_or(column.spawn_placement),
         obstacle_side,
         world_collision,
@@ -7179,7 +7209,7 @@ mod tests {
     /// fixture changes only the version and keeps its existing value 1.
     /// From `0xa2eb_e922_365c_f1c5` by version 140, again only the version.
     /// From `0xafd5_1348_31d9_1a53` by version 143's byte, the strafe.
-    const FIXTURE_FINGERPRINT: u64 = 0xcac3_318f_1266_dc6a;
+    const FIXTURE_FINGERPRINT: u64 = 0xff59_d1d3_ffa7_fefe;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7396,8 +7426,8 @@ mod tests {
                 assert_eq!(body.pop(), Some(1), "version 54's spawn placement, beside");
                 assert_eq!(
                     body.pop(),
-                    Some(1),
-                    "version 52's objective repairs, corrected"
+                    Some(2),
+                    "version 52's objective repairs, closed (144's value)"
                 );
                 assert_eq!(body.pop(), Some(1), "version 50's AI steering, round");
                 assert_eq!(
@@ -7865,6 +7895,8 @@ mod tests {
                 139 | 140 => 0, // Classic changes column within 138's byte.
                 // Enhanced's shared groups, a value in 129's byte (142).
                 142 => 0,
+                // Enhanced's protect closed, a value in 52's byte (144).
+                144 => 0,
                 _ => 1,
             })
             .sum()
@@ -10763,8 +10795,10 @@ mod tests {
                 "the_objective_repairs_load_from_their_own_version",
                 52,
                 1,
-                vec![field!(objective_repairs: ObjectiveRepairs; columns ObjectiveRepairs::Corrected, ObjectiveRepairs::Corrected; stores ObjectiveRepairs::Authored; replays ObjectiveRepairs::Authored)],
-            ),
+                vec![field!(objective_repairs: ObjectiveRepairs; columns ObjectiveRepairs::Corrected, ObjectiveRepairs::Closed; stores ObjectiveRepairs::Authored; replays ObjectiveRepairs::Authored)],
+            )
+            // 2 is 144's closed protect.
+            .no_value(&[(1, 3)]),
             Rule::row(
                 "the_spawn_placement_and_obstacle_side_load_from_their_own_version",
                 54,
@@ -11093,6 +11127,9 @@ mod tests {
                 1,
                 vec![field!(hover_strafe: HoverStrafe; columns HoverStrafe::Off, HoverStrafe::Strafe; stores HoverStrafe::Off, HoverStrafe::Strafe; replays HoverStrafe::Off)],
             ),
+            // Enhanced's protect closed, a value of 52's byte: its row is
+            // `every_older_career_keeps_its_recordings`'s.
+            Rule::since(144, 0, vec![field!(objective_repairs: ObjectiveRepairs)]),
         ]
     }
 
@@ -11808,6 +11845,48 @@ mod tests {
         assert!(
             decode_ruleset(&bad).is_err(),
             "the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings: 7 is no value"
+        );
+
+        // Enhanced's protect closed (144, no byte appended; a value of 52's
+        // byte, 2): Enhanced's repairs (52 to 143, and a career of before
+        // 52, which takes its column) move; a recording keeps what it
+        // stored; a Custom career keeps its value; Classic's repairs are
+        // Classic's column and kept.
+        assert_eq!(
+            appended_since(143),
+            appended_since(144),
+            "enhanced_closes_gra5_s_protect_and_keeps_its_recordings: 144 appends nothing"
+        );
+        moved!("enhanced_closes_gra5_s_protect_and_keeps_its_recordings", 144;
+            [Ruleset::ENHANCED]; objective_repairs: ObjectiveRepairs::Closed;
+            then {objective_repairs: ObjectiveRepairs::Corrected};
+            careers [51, 52, 100, 143];
+            kept 143, [ObjectiveRepairs::Authored];
+            recordings [52, 143]);
+        let mut file = fixture();
+        file.ruleset = Ruleset::CLASSIC;
+        assert_eq!(
+            decode(&ruleset_at(&encode(&file), 143))
+                .expect("143 loads")
+                .ruleset,
+            Ruleset::CLASSIC,
+            "enhanced_closes_gra5_s_protect_and_keeps_its_recordings: Classic's repairs kept"
+        );
+        let mut bad = encode_ruleset(&Ruleset::CLASSIC);
+        let repairs = bad.len() - 1 - appended_since(52);
+        assert_eq!(
+            bad[repairs], 1,
+            "enhanced_closes_gra5_s_protect_and_keeps_its_recordings: the byte is 52's"
+        );
+        assert_eq!(
+            encode_ruleset(&Ruleset::ENHANCED)[repairs],
+            2,
+            "enhanced_closes_gra5_s_protect_and_keeps_its_recordings: Enhanced's is 2"
+        );
+        bad[repairs] = 3;
+        assert!(
+            decode_ruleset(&bad).is_err(),
+            "enhanced_closes_gra5_s_protect_and_keeps_its_recordings: 3 is no value"
         );
     }
 
