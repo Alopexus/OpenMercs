@@ -2944,11 +2944,12 @@ mod tests {
                             .into_iter()
                             .map(|(_, rect)| rect)
                             .collect::<Vec<_>>();
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::NONE)
-                            .show(context, |ui| {
+                        egui::CentralPanel::default().frame(egui::Frame::NONE).show(
+                            context,
+                            |ui| {
                                 let _ = multiplayer(ui, Some(&archive));
-                            });
+                            },
+                        );
                         texts = drawn_cut(context);
                     });
                 }
@@ -3036,7 +3037,10 @@ mod tests {
                     cut.push(format!("{code}: {}", row.name));
                 }
                 if let Some(under) = pressables.iter().find(|p| p.intersects(*rect)) {
-                    panic!("{code}: {} at {rect:?} lies on a control at {under:?}", row.name);
+                    panic!(
+                        "{code}: {} at {rect:?} lies on a control at {under:?}",
+                        row.name
+                    );
                 }
             }
         }
