@@ -202,7 +202,9 @@ pub fn writing(context: &egui::Context) -> bool {
 
 /// **A press that finishes the text**: a button, a key (a pad's buttons
 /// arrive as keys) or a scroll. A pointer moving over the page does not.
-fn finishes(event: &egui::Event) -> bool {
+/// The debrief's count finishes on the same presses
+/// ([`crate::count_up`]).
+pub(crate) fn finishes(event: &egui::Event) -> bool {
     matches!(
         event,
         egui::Event::PointerButton { pressed: true, .. }

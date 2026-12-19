@@ -454,6 +454,35 @@ read (`debrief::TABLE_REPAIRS`, `debrief::with_table`); both presets;
 `debrief_text::tests` in `mercs-shell`, and the archive census
 `media::tests::every_debrief_lays_out_its_report_and_its_news`.
 
+**The figures count** (the owner, 20 December 2026; presentation only, both
+presets, desktop, touch and the headset's panel, which draws the same
+page). The original prints its figures at once. Here the reward counts up
+from nothing to its amount in 1 s, holds for 0.5 s, and then the balance
+counts from the balance before to the balance after in 1 s: up for a gain,
+down for a net loss (`crate::count_up`, its three constants
+`REWARD_SECONDS`, `PAUSE_SECONDS` and `TOTAL_SECONDS`). The reward is the
+desktop Settlement column's *Compensation*, *Rates and kills* and *Total
+income*, and the touch frame's PAY. The balance is the desktop's *Balance
+after*, and on the touch frame BALANCE and the header's C-BILLS. Each count
+eases out and ends exactly on its figure. While it counts, a figure is
+padded to the width of its final figure, so nothing beside it moves. The
+expenses, the balance before, the kills and the text's own table do not
+count. The settlement is made and autosaved before the page draws, as
+before. The count goes by the clock, not by frames, and leaves no record
+beyond the shell's run. Any click, key, wheel, touch or pad button finishes
+both counts at once and still acts, and every control works from the first
+frame. A debrief shown again after another screen shows its figures
+finished, as does a screen's picture. No sound and no setting: *less
+flashing* does not stop it, because nothing here flashes.
+`MERCS_SELFTEST_COUNT` under `MERCS_SELFTEST_DEBRIEF` shoots five moments of
+gra3's debriefs and of a Jandex flown for nothing, a net loss. Tests: `count_up::tests`; in the client's touch tests
+`the_debrief_counts_its_pay_then_its_balance`,
+`a_net_loss_counts_the_balance_down`,
+`continue_works_while_the_figures_count` and
+`the_desktop_settlement_counts_and_finishes_as_today`; and, with the
+archive,
+`the_debriefs_count_leaves_the_books_alone_and_continue_continues`.
+
 Confidence: `confirmed` for the name, the selection, the two panels, `\q`
 and the table's columns and order, and the appended lines; the button
 captions (`lbba`, `lbbdb`) are art not read.

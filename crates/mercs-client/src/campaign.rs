@@ -6106,6 +6106,8 @@ pub fn selftest_screens(bytes: &[u8]) {
     let renaming = std::cell::Cell::new(None::<mercs_campaign::career::Identity>);
     // Text writing itself in, held at a share of its length for a shot.
     let held = std::cell::Cell::new(None::<f32>);
+    // The debrief's figures counting, held at a moment for a shot.
+    let counted = std::cell::Cell::new(None::<f64>);
     let mut shoot = |name: &str, shell: &mut Shell| {
         let mut effect = None;
         let mut paint = None;
@@ -6145,6 +6147,10 @@ pub fn selftest_screens(bytes: &[u8]) {
                 context.data_mut(|d| match held.get() {
                     Some(share) => d.insert_temp(egui::Id::new(crate::write_in::HELD), share),
                     None => d.remove::<f32>(egui::Id::new(crate::write_in::HELD)),
+                });
+                context.data_mut(|d| match counted.get() {
+                    Some(seconds) => d.insert_temp(egui::Id::new(crate::count_up::HELD), seconds),
+                    None => d.remove::<f64>(egui::Id::new(crate::count_up::HELD)),
                 });
                 match salvage_review.get() {
                     Some((wrecks, leave)) => screens::touch_salvage_review(context, wrecks, leave),
@@ -6551,7 +6557,7 @@ pub fn selftest_screens(bytes: &[u8]) {
     shell.found_company(&archive);
     shell.finish_cinematic();
     if debriefs {
-        review_debriefs(&mut shell, &archive, &mut shoot);
+        review_debriefs(&mut shell, &archive, &counted, &mut shoot);
         println!("selftest-shell: debriefs ok");
         return;
     }
@@ -9631,8 +9637,18 @@ fn verify_save(archive: &Archive, root: PathBuf, slot: &str) {
 /// contract won and lost; and (B16b) bet4 failed and big1 won (flown by
 /// `mas1cam1`), whose texts lack a `\q`, corrected and as authored. The
 /// objectives are fixtures, some named after gra3's records (ADR 0094),
-/// not a flight's result.
-fn review_debriefs(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(&str, &mut Shell)) {
+/// not a flight's result. With `MERCS_SELFTEST_COUNT`, gra3 won and failed
+/// and a Jandex flown for nothing (a net loss) under Enhanced are shot
+/// again as their figures count (`crate::count_up`): at the start, halfway
+/// through the reward, in the pause, halfway through the total and
+/// finished.
+fn review_debriefs(
+    shell: &mut Shell,
+    archive: &Archive,
+    counted: &std::cell::Cell<Option<f64>>,
+    shoot: &mut impl FnMut(&str, &mut Shell),
+) {
+    use crate::count_up::{PAUSE_SECONDS, REWARD_SECONDS, SECONDS, TOTAL_SECONDS};
     use mercs_campaign::debrief::DebriefTable;
     use mercs_campaign::progression::ResourceSource;
     use mercs_campaign::ruleset::Ruleset;
@@ -9729,6 +9745,17 @@ fn review_debriefs(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(
             table,
         ));
     }
+    // The count's strip also wants a net loss: Jandex pays no award, and
+    // flown with no objectives and no kills it costs its running costs.
+    if std::env::var_os("MERCS_SELFTEST_COUNT").is_some() {
+        cases.push((
+            "jandex-loss",
+            Some("masbcam1".into()),
+            2,
+            Vec::new(),
+            corrected,
+        ));
+    }
     let founded = shell.career.clone();
     for (preset, ruleset) in [
         ("classic", Ruleset::CLASSIC),
@@ -9779,7 +9806,7 @@ fn review_debriefs(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(
                 },
                 handoff: CareerHandoff {
                     status: 1,
-                    kills_first: 2,
+                    kills_first: if *label == "jandex-loss" { 0 } else { 2 },
                     kills_second: 0,
                 },
                 damage: Vec::new(),
@@ -9796,6 +9823,35 @@ fn review_debriefs(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(
                 );
             }
             shoot(&format!("debrief-{label}-{preset}"), shell);
+            if std::env::var_os("MERCS_SELFTEST_COUNT").is_some()
+                && preset == "enhanced"
+                && (label.starts_with("gra3-") || *label == "jandex-loss")
+            {
+                if let Some(record) = &shell.debrief {
+                    let s = &record.settlement;
+                    println!(
+                        "selftest-shell: count debrief-{label}: income {}, expenses {}, balance {} -> {}",
+                        s.gross_payment.wrapping_add(s.compensation),
+                        s.expenses,
+                        s.balance_before,
+                        s.balance_after
+                    );
+                }
+                for (moment, seconds) in [
+                    ("start", 0.0),
+                    ("mid-reward", REWARD_SECONDS * 0.5),
+                    ("pause", REWARD_SECONDS + PAUSE_SECONDS * 0.5),
+                    (
+                        "mid-total",
+                        REWARD_SECONDS + PAUSE_SECONDS + TOTAL_SECONDS * 0.5,
+                    ),
+                    ("finished", SECONDS),
+                ] {
+                    counted.set(Some(seconds));
+                    shoot(&format!("debrief-{label}-{preset}-count-{moment}"), shell);
+                }
+                counted.set(None);
+            }
             if *label == "gra3-failed" {
                 shell.debrief_page(true);
                 shoot(&format!("debrief-{label}-news-{preset}"), shell);
@@ -13512,6 +13568,77 @@ mod screens {
             .unwrap_or(false)
     }
 
+    /// **The debrief's figures counting** ([`crate::count_up`]), once a
+    /// debrief, named by its figures; held finished in a screen's picture
+    /// ([`TITLE_STILL`]). Desktop and touch draw from it.
+    fn debrief_count(
+        ui: &Ui,
+        record: &mercs_shell::shell::DebriefRecord,
+    ) -> crate::count_up::Moment {
+        let s = &record.settlement;
+        let debrief = egui::Id::new((
+            "count-up debrief",
+            &record.definition,
+            &record.scenario,
+            record.success,
+            s.gross_payment,
+            s.compensation,
+            s.expenses,
+            s.balance_before,
+            s.balance_after,
+        ));
+        crate::count_up::debrief(ui.ctx(), held_still(ui), debrief)
+    }
+
+    /// **The desktop debrief's Settlement column**, its income and its
+    /// balance after as they stand at `moment` of their count
+    /// ([`crate::count_up`]); finished, the column as it always was.
+    fn debrief_settlement(
+        ui: &mut Ui,
+        record: &mercs_shell::shell::DebriefRecord,
+        moment: crate::count_up::Moment,
+    ) {
+        use crate::count_up::figure;
+        let s = &record.settlement;
+        let income = s.gross_payment.wrapping_add(s.compensation);
+        let reward = |amount: i32| figure(moment.reward(amount), amount, money);
+        // The original's debrief prints the award as
+        // "Contract compensation" and sums it into
+        // "Total Income" (0x1001B7E0).
+        data(ui, &format!("Compensation    {}", reward(s.compensation)));
+        data(ui, &format!("Rates and kills {}", reward(s.gross_payment)));
+        data(ui, &format!("Confirmed kills {}", s.confirmed_kills));
+        data(ui, &format!("Total income    {}", reward(income)));
+        let e = record.expense_breakdown;
+        data(ui, &format!("Mech expenses    {}", money(-e.mechs)));
+        data(ui, &format!("Fixed expenses   {}", money(-e.fixed)));
+        data(ui, &format!("Crew salaries    {}", money(-e.crew)));
+        data(ui, &format!("Support salaries {}", money(-e.support)));
+        data(ui, &format!("Expenses total  {}", money(-s.expenses)));
+        ui.add_space(8.0);
+        data(ui, &format!("Balance before  {}", money(s.balance_before)));
+        let balance = moment.total(s.balance_before, s.balance_after);
+        label(
+            ui,
+            &type_ramp::READOUT_BALANCE,
+            if balance < 0 {
+                palette::MONEY_NEG
+            } else {
+                palette::AMBER
+            },
+            &format!(
+                "Balance after   {}",
+                figure(balance, s.balance_after, money)
+            ),
+        );
+        if !s.applied {
+            muted(
+                ui,
+                "Computed and not applied: the linear mode keeps no books.",
+            );
+        }
+    }
+
     /// [`authored`] in a ramp of the caller's.
     fn authored_in(
         ui: &mut Ui,
@@ -15767,45 +15894,9 @@ mod screens {
                                     debrief.news_open,
                                 );
                             });
+                        let moment = debrief_count(&columns[1], record);
                         panel(&mut columns[1], "Settlement", |ui| {
-                            let s = &record.settlement;
-                            // The original's debrief prints the award as
-                            // "Contract compensation" and sums it into
-                            // "Total Income" (0x1001B7E0).
-                            data(ui, &format!("Compensation    {}", money(s.compensation)));
-                            data(ui, &format!("Rates and kills {}", money(s.gross_payment)));
-                            data(ui, &format!("Confirmed kills {}", s.confirmed_kills));
-                            data(
-                                ui,
-                                &format!(
-                                    "Total income    {}",
-                                    money(s.gross_payment.wrapping_add(s.compensation))
-                                ),
-                            );
-                            let e = record.expense_breakdown;
-                            data(ui, &format!("Mech expenses    {}", money(-e.mechs)));
-                            data(ui, &format!("Fixed expenses   {}", money(-e.fixed)));
-                            data(ui, &format!("Crew salaries    {}", money(-e.crew)));
-                            data(ui, &format!("Support salaries {}", money(-e.support)));
-                            data(ui, &format!("Expenses total  {}", money(-s.expenses)));
-                            ui.add_space(8.0);
-                            data(ui, &format!("Balance before  {}", money(s.balance_before)));
-                            label(
-                                ui,
-                                &type_ramp::READOUT_BALANCE,
-                                if s.balance_after < 0 {
-                                    palette::MONEY_NEG
-                                } else {
-                                    palette::AMBER
-                                },
-                                &format!("Balance after   {}", money(s.balance_after)),
-                            );
-                            if !s.applied {
-                                muted(
-                                    ui,
-                                    "Computed and not applied: the linear mode keeps no books.",
-                                );
-                            }
+                            debrief_settlement(ui, record, moment);
                         });
                     });
                 });

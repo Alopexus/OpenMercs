@@ -688,3 +688,162 @@ fn a_promised_salvage_settles_from_a_save_before_the_mission() {
     }
     assert!(wrong.is_empty(), "settled against the rule: {wrong:?}");
 }
+
+/// **The debrief's figures count and leave the books alone** (desktop):
+/// a company flies Jandex (`MASBCAM1`, no award and no objectives, so a
+/// net loss of its running costs) and returns to the debrief. The
+/// settlement was made and saved before the page drew: the career's
+/// balance and the autosave's bytes are the same at the first frame, partway
+/// through the count and at its end. Partway through the reward the
+/// balance after shows its old figure; at the end its new one. CONTINUE,
+/// pressed while the figures count, continues.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn the_debriefs_count_leaves_the_books_alone_and_continue_continues() {
+    fn frame(
+        host: &mut crate::ui::UiHost,
+        shell: &mut Shell,
+        archive: &Archive,
+        clock: f64,
+    ) -> Vec<(String, egui::Rect)> {
+        fn walk(shape: &egui::Shape, at: egui::Vec2, out: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => out.push((
+                    text.galley.text().to_owned(),
+                    text.galley.rect.translate(text.pos.to_vec2() + at),
+                )),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, at, out)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        host.run((960, 600), |context| {
+            context.data_mut(|d| d.insert_temp(egui::Id::new(crate::write_in::CLOCK), clock));
+            screens::draw(context, shell, archive, &mut None, &mut None);
+            let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+            if !layers.contains(&egui::LayerId::background()) {
+                layers.push(egui::LayerId::background());
+            }
+            context.graphics(|graphics| {
+                for layer in layers {
+                    if let Some(list) = graphics.get(layer) {
+                        for clipped in list.all_entries() {
+                            walk(&clipped.shape, egui::Vec2::ZERO, &mut out);
+                        }
+                    }
+                }
+            });
+        });
+        out
+    }
+    fn desktop() -> crate::ui::UiHost {
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(theme::frame::HEIGHT);
+        host
+    }
+    let figure = |drawn: &[(String, egui::Rect)]| {
+        let (text, _) = drawn
+            .iter()
+            .find(|(t, _)| t.starts_with("Balance after"))
+            .unwrap_or_else(|| panic!("no balance after: {drawn:?}"));
+        let digits = text["Balance after".len()..].trim();
+        let (sign, digits) = match digits.strip_prefix("− ") {
+            Some(rest) => (-1, rest),
+            None => (1, digits),
+        };
+        sign * digits.replace(',', "").parse::<i32>().unwrap()
+    };
+    let archive = archive();
+    let mut shell = company(&archive, &["masbcam1"], "count-up");
+    deploy(&mut shell, &archive, 0);
+    seat(&mut shell);
+    shell.accept_offer(&archive);
+    let Effect::Launch(_) = shell.launch() else {
+        panic!("the launch was refused: {:?}", shell.notice);
+    };
+    let Effect::Saved(autosave) = shell.mission_returned(result(true)) else {
+        panic!("the settlement did not save: {:?}", shell.notice);
+    };
+    assert_eq!(shell.screen, Screen::Debrief);
+    let record = shell.debrief.clone().expect("the debrief's record");
+    let s = &record.settlement;
+    assert!(s.applied);
+    assert!(
+        s.balance_after < s.balance_before,
+        "a net loss: {} -> {}",
+        s.balance_before,
+        s.balance_after
+    );
+    let books = |shell: &Shell| {
+        (
+            shell.career.as_ref().unwrap().balance,
+            std::fs::read(&autosave).expect("the autosave"),
+        )
+    };
+    let settled = books(&shell);
+    assert_eq!(settled.0, s.balance_after, "settled before the page drew");
+    let mut host = desktop();
+    let first = frame(&mut host, &mut shell, &archive, 0.0);
+    assert_eq!(books(&shell), settled, "the first frame");
+    assert_eq!(
+        figure(&first),
+        s.balance_before,
+        "the count starts at the old figure"
+    );
+    let partway = frame(
+        &mut host,
+        &mut shell,
+        &archive,
+        crate::count_up::REWARD_SECONDS * 0.5,
+    );
+    assert_eq!(
+        figure(&partway),
+        s.balance_before,
+        "the reward is still counting"
+    );
+    assert!(crate::count_up::counting(host.context()));
+    assert_eq!(books(&shell), settled, "partway");
+    let last = frame(&mut host, &mut shell, &archive, crate::count_up::SECONDS);
+    assert_eq!(figure(&last), s.balance_after);
+    assert!(!crate::count_up::counting(host.context()));
+    assert_eq!(books(&shell), settled, "the last frame");
+    println!(
+        "count-up: Jandex balance {} -> {} on the page, career {}, autosave {} bytes unchanged",
+        s.balance_before,
+        s.balance_after,
+        settled.0,
+        settled.1.len()
+    );
+    // CONTINUE, pressed while the figures count, continues.
+    let mut host = desktop();
+    frame(&mut host, &mut shell, &archive, 0.0);
+    let drawn = frame(&mut host, &mut shell, &archive, 0.2);
+    assert!(crate::count_up::counting(host.context()));
+    let (_, button) = drawn
+        .iter()
+        .find(|(t, _)| t == "CONTINUE")
+        .expect("CONTINUE drawn");
+    let at = button.center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    host.push_events(vec![egui::Event::PointerMoved(at)]);
+    frame(&mut host, &mut shell, &archive, 0.25);
+    host.push_events(vec![press(true)]);
+    frame(&mut host, &mut shell, &archive, 0.3);
+    assert!(
+        !crate::count_up::counting(host.context()),
+        "the press finished the count"
+    );
+    assert_eq!(
+        shell.screen,
+        Screen::Debrief,
+        "nothing acts on the press alone"
+    );
+    host.push_events(vec![press(false)]);
+    frame(&mut host, &mut shell, &archive, 0.35);
+    assert_ne!(shell.screen, Screen::Debrief, "CONTINUE continued");
+}

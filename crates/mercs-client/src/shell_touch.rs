@@ -751,6 +751,18 @@ fn header(
     balance: Option<i32>,
     after: impl FnOnce(&egui::Painter, f32, f32),
 ) {
+    header_counted(ui, frame, title, balance.map(|b| (b, b)), after);
+}
+
+/// [`header`] with its balance counting (the Debrief, `crate::count_up`):
+/// the figure shown and the figure it counts to, whose width it keeps.
+fn header_counted(
+    ui: &mut Ui,
+    frame: &Frame,
+    title: &str,
+    balance: Option<(i32, i32)>,
+    after: impl FnOnce(&egui::Painter, f32, f32),
+) {
     let painter = ui.painter().clone();
     let band = egui::Rect::from_min_max(
         frame.screen.min,
@@ -764,7 +776,7 @@ fn header(
     );
     let cy = band.center().y;
     let mut right = frame.at(960.0 - kit::MARGIN, 0.0).x;
-    if let Some(balance) = balance {
+    if let Some((balance, last)) = balance {
         let ink = if balance < 0 {
             palette::MONEY_NEG
         } else {
@@ -774,7 +786,7 @@ fn header(
             &painter,
             right,
             cy,
-            &figure(balance),
+            &crate::count_up::figure(balance, last, figure),
             kit::size::BALANCE,
             Face::Mono,
             0.0,
@@ -1726,11 +1738,18 @@ pub(super) fn debrief(
             header(ui, frame, "DEBRIEF", balance, |_, _, _| {});
             return;
         };
-        header(
+        // The pay and the balance count (`crate::count_up`); the header's
+        // C-BILLS is the balance after and counts with it.
+        let moment = debrief_count(ui, record);
+        let s = &record.settlement;
+        let counted = balance
+            .filter(|b| s.applied && *b == s.balance_after)
+            .map(|b| (moment.total(s.balance_before, b), b));
+        header_counted(
             ui,
             frame,
             &format!("DEBRIEF · {}", record.definition.to_uppercase()),
-            balance,
+            counted.or(balance.map(|b| (b, b))),
             |painter, x, cy| {
                 let (words, ink) = if record.success {
                     ("MISSION SUCCESS", palette::MONEY_POS)
@@ -1994,18 +2013,36 @@ pub(super) fn debrief(
             palette::TEXT_TITLE,
             false,
         );
-        let s = &record.settlement;
         let income = s.gross_payment.wrapping_add(s.compensation);
-        let after_ink = if s.balance_after < 0 {
+        let balance_shown = moment.total(s.balance_before, s.balance_after);
+        let after_ink = if balance_shown < 0 {
             palette::MONEY_NEG
         } else {
             palette::AMBER
         };
         let mut y = settlement.top() + 38.0;
-        for (label, amount, ink, size, tall) in [
-            ("PAY", income, palette::MONEY_POS, 16.0, 30.0),
-            ("EXPENSES", -s.expenses, palette::MONEY_NEG, 16.0, 30.0),
-            ("BALANCE", s.balance_after, after_ink, 20.0, 36.0),
+        for (label, (amount, last), ink, size, tall) in [
+            (
+                "PAY",
+                (moment.reward(income), income),
+                palette::MONEY_POS,
+                16.0,
+                30.0,
+            ),
+            (
+                "EXPENSES",
+                (-s.expenses, -s.expenses),
+                palette::MONEY_NEG,
+                16.0,
+                30.0,
+            ),
+            (
+                "BALANCE",
+                (balance_shown, s.balance_after),
+                after_ink,
+                20.0,
+                36.0,
+            ),
         ] {
             painter.rect_filled(
                 egui::Rect::from_min_size(
@@ -2031,7 +2068,7 @@ pub(super) fn debrief(
                 &painter,
                 settlement.right() - 12.0,
                 cy,
-                &figure(amount),
+                &crate::count_up::figure(amount, last, figure),
                 size,
                 Face::Mono,
                 0.0,
@@ -5976,6 +6013,325 @@ mod tests {
                 .collect();
             assert_eq!(salvage, [line]);
         }
+    }
+
+    /// What one debrief drew on the phone: its pixels and its texts.
+    struct Debriefed {
+        pixels: Vec<[u8; 4]>,
+        drawn: Vec<(String, f32, String, egui::Rect)>,
+    }
+
+    impl Debriefed {
+        /// The figure drawn on `label`'s line, right of it: its text and
+        /// its rect.
+        fn beside(&self, label: &str) -> (String, egui::Rect) {
+            let (.., at) = self
+                .drawn
+                .iter()
+                .find(|(text, ..)| text == label)
+                .unwrap_or_else(|| panic!("{label} drawn: {:?}", self.drawn));
+            self.drawn
+                .iter()
+                .filter(|(_, _, _, rect)| {
+                    (rect.center().y - at.center().y).abs() < 3.0 && rect.left() > at.right()
+                })
+                .min_by(|a, b| a.3.left().total_cmp(&b.3.left()))
+                .map(|(text, _, _, rect)| (text.clone(), *rect))
+                .unwrap_or_else(|| panic!("no figure beside {label}"))
+        }
+
+        /// The C-BILLS figure in the header, right of its unit.
+        fn header(&self) -> (String, egui::Rect) {
+            self.beside("C-BILLS")
+        }
+    }
+
+    /// Where two pictures of one size differ: how many pixels, and the
+    /// range of their indices.
+    fn differing(a: &[[u8; 4]], b: &[[u8; 4]]) -> String {
+        let at: Vec<usize> = (0..a.len().min(b.len()))
+            .filter(|&i| a[i] != b[i])
+            .collect();
+        format!(
+            "{} pixels differ, from {:?} to {:?}",
+            at.len(),
+            at.first(),
+            at.last()
+        )
+    }
+
+    /// A figure as the shell writes it, read back.
+    fn amount(text: &str) -> i32 {
+        let text = text.trim();
+        let (sign, digits) = match text.strip_prefix("− ") {
+            Some(rest) => (-1, rest),
+            None => (1, text),
+        };
+        sign * digits
+            .replace(',', "")
+            .parse::<i32>()
+            .unwrap_or_else(|_| panic!("{text:?}"))
+    }
+
+    /// **The debrief `moment` seconds after it first drew** on the phone,
+    /// by the test's clock (`None`: drawn still, today's page), its header
+    /// showing the balance after.
+    fn debriefed(record: &mercs_shell::shell::DebriefRecord, moment: Option<f64>) -> Debriefed {
+        let after = record.settlement.balance_after;
+        let view = mercs_shell::shell::DebriefView {
+            record: Some(record.clone()),
+            balance: after,
+            text: None,
+            news_open: false,
+        };
+        let (size, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut painted = None;
+        let mut drawn = Vec::new();
+        // The first pass counts from its start in every case, so the font
+        // atlas holds the same letters whichever page the second draws.
+        for (pass, clock) in [0.0, moment.unwrap_or(0.0)].into_iter().enumerate() {
+            let (paint, _) = host.run(size, |context| {
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(crate::write_in::CLOCK), clock);
+                    d.insert_temp(egui::Id::new(TITLE_STILL), moment.is_none() && pass == 1);
+                });
+                let _ = debrief(context, &view, Some(after), &None);
+                drawn = texts(context);
+            });
+            painted = Some(paint);
+        }
+        let mut frame = mercs_render::raster::Framebuffer::new(size.0, size.1);
+        painted.unwrap().paint(&mut frame);
+        Debriefed {
+            pixels: frame.colour,
+            drawn,
+        }
+    }
+
+    /// The reward's count, the pause, the total's count and the end.
+    const MID_REWARD: f64 = crate::count_up::REWARD_SECONDS * 0.5;
+    const PAUSE: f64 = crate::count_up::REWARD_SECONDS + crate::count_up::PAUSE_SECONDS * 0.5;
+    const MID_TOTAL: f64 = crate::count_up::REWARD_SECONDS
+        + crate::count_up::PAUSE_SECONDS
+        + crate::count_up::TOTAL_SECONDS * 0.5;
+
+    /// **The debrief's PAY counts up, then its BALANCE and the header's
+    /// C-BILLS count from the balance before to the balance after**, each
+    /// figure in today's place and width throughout; finished, the page is
+    /// today's, pixel for pixel; partway it is not.
+    #[test]
+    fn the_debrief_counts_its_pay_then_its_balance() {
+        let record = record();
+        let today = debriefed(&record, None);
+        let (pay, before, after) = (300_000, 1_000_000, 1_257_500);
+        assert_eq!(today.beside("PAY").0, "300,000");
+        assert_eq!(today.beside("BALANCE").0, "1,257,500");
+        assert_eq!(today.header().0, "1,257,500");
+        let mid_reward = debriefed(&record, Some(MID_REWARD));
+        let shown = amount(&mid_reward.beside("PAY").0);
+        assert!(0 < shown && shown < pay, "partway the pay is {shown}");
+        assert_eq!(
+            amount(&mid_reward.beside("BALANCE").0),
+            before,
+            "partway through the pay the balance is the old one"
+        );
+        assert_eq!(amount(&mid_reward.header().0), before);
+        assert!(mid_reward.pixels != today.pixels, "partway is today's page");
+        let pause = debriefed(&record, Some(PAUSE));
+        assert_eq!(amount(&pause.beside("PAY").0), pay);
+        assert_eq!(amount(&pause.beside("BALANCE").0), before);
+        let mid_total = debriefed(&record, Some(MID_TOTAL));
+        let balance = amount(&mid_total.beside("BALANCE").0);
+        assert!(before < balance && balance < after, "{balance}");
+        assert_eq!(
+            amount(&mid_total.header().0),
+            balance,
+            "the header counts with it"
+        );
+        let finished = debriefed(&record, Some(30.0));
+        assert!(
+            finished.pixels == today.pixels,
+            "finished is not today's page: {}",
+            differing(&finished.pixels, &today.pixels)
+        );
+        assert_eq!(finished.drawn, today.drawn);
+        // Nothing moves while the figures count.
+        for (moment, drawn) in [
+            ("mid reward", &mid_reward),
+            ("pause", &pause),
+            ("mid total", &mid_total),
+        ] {
+            for label in ["PAY", "BALANCE"] {
+                assert_eq!(
+                    drawn.beside(label).1,
+                    today.beside(label).1,
+                    "{moment}: {label}'s figure moved"
+                );
+            }
+            assert_eq!(
+                drawn.header().1,
+                today.header().1,
+                "{moment}: the header's figure"
+            );
+            let unit = |d: &Debriefed| d.drawn.iter().find(|t| t.0 == "C-BILLS").unwrap().3;
+            assert_eq!(unit(drawn), unit(&today), "{moment}: C-BILLS moved");
+        }
+    }
+
+    /// **A net loss counts down**: a mission that paid nothing shows a PAY
+    /// of nothing throughout, and the balance falls from before to after.
+    #[test]
+    fn a_net_loss_counts_the_balance_down() {
+        let mut record = record();
+        let s = &mut record.settlement;
+        (s.gross_payment, s.compensation, s.balance_after) = (0, 0, 957_500);
+        let today = debriefed(&record, None);
+        let mut last = 1_000_000;
+        for moment in [MID_REWARD, PAUSE, MID_TOTAL, 30.0] {
+            let drawn = debriefed(&record, Some(moment));
+            assert_eq!(amount(&drawn.beside("PAY").0), 0, "{moment}");
+            let balance = amount(&drawn.beside("BALANCE").0);
+            assert!(balance <= last && balance >= 957_500, "{moment}: {balance}");
+            assert_eq!(amount(&drawn.header().0), balance, "{moment}");
+            last = balance;
+        }
+        let mid_total = debriefed(&record, Some(MID_TOTAL));
+        let balance = amount(&mid_total.beside("BALANCE").0);
+        assert!(957_500 < balance && balance < 1_000_000, "{balance}");
+        assert_eq!(last, 957_500);
+        let finished = debriefed(&record, Some(30.0));
+        assert!(
+            finished.pixels == today.pixels,
+            "{}",
+            differing(&finished.pixels, &today.pixels)
+        );
+    }
+
+    /// **A press on CONTINUE while the figures count continues**, by a tap
+    /// and by the pad's A, and finishes the count on its press.
+    #[test]
+    fn continue_works_while_the_figures_count() {
+        let view = mercs_shell::shell::DebriefView {
+            record: Some(record()),
+            balance: 1_257_500,
+            text: None,
+            news_open: false,
+        };
+        let (phone, density) = kit::DISPLAYS[0];
+        let page = &mut |context: &egui::Context| {
+            context.data_mut(|d| d.insert_temp(egui::Id::new(crate::write_in::CLOCK), 0.3_f64));
+            debrief(context, &view, Some(1_257_500), &None)
+        };
+        let mut host = kit::test_host(720.0, density);
+        pass(&mut host, phone, Vec::new(), page);
+        pass(&mut host, phone, Vec::new(), page);
+        assert!(crate::count_up::counting(host.context()));
+        let at = Frame::of(host.context()).at(850.0, 396.0);
+        let mut got = Vec::new();
+        for events in tap(at) {
+            got.extend(pass(&mut host, phone, events, page).0);
+        }
+        assert_eq!(got, [Act::ContinueDebrief]);
+        assert!(
+            !crate::count_up::counting(host.context()),
+            "the tap finished it"
+        );
+        // The pad: its first step lands on CONTINUE, its A presses it.
+        let mut host = kit::test_host(720.0, density);
+        pass(&mut host, phone, Vec::new(), page);
+        pass(&mut host, phone, Vec::new(), page);
+        host.push_pad_step(MenuNav::Down);
+        pass(&mut host, phone, Vec::new(), page);
+        assert!(crate::count_up::counting(host.context()));
+        host.push_pad_step(MenuNav::Accept);
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            got.extend(pass(&mut host, phone, Vec::new(), page).0);
+        }
+        assert_eq!(got, [Act::ContinueDebrief]);
+        assert!(!crate::count_up::counting(host.context()));
+    }
+
+    /// **The desktop's Settlement column counts its income, then its
+    /// balance after**, each figure as wide as today's; finished, it is
+    /// today's column, its words exactly the lines it always showed.
+    #[test]
+    fn the_desktop_settlement_counts_and_finishes_as_today() {
+        let record = record();
+        let column = |moment: Option<f64>| {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(theme::frame::HEIGHT);
+            let mut painted = None;
+            let mut drawn = Vec::new();
+            // As on the phone: the same first pass, the same atlas.
+            for (pass, clock) in [0.0, moment.unwrap_or(0.0)].into_iter().enumerate() {
+                let (paint, _) = host.run((960, 600), |context| {
+                    context.data_mut(|d| {
+                        d.insert_temp(egui::Id::new(crate::write_in::CLOCK), clock);
+                        d.insert_temp(egui::Id::new(TITLE_STILL), moment.is_none() && pass == 1);
+                    });
+                    egui::CentralPanel::default().show(context, |ui| {
+                        let moment = debrief_count(ui, &record);
+                        panel(ui, "Settlement", |ui| {
+                            debrief_settlement(ui, &record, moment);
+                        });
+                    });
+                    drawn = texts(context);
+                });
+                painted = Some(paint);
+            }
+            let mut frame = mercs_render::raster::Framebuffer::new(960, 600);
+            painted.unwrap().paint(&mut frame);
+            (frame.colour, drawn)
+        };
+        let line = |drawn: &[(String, f32, String, egui::Rect)], start: &str| {
+            drawn
+                .iter()
+                .find(|t| t.0.starts_with(start))
+                .map(|t| (t.0.clone(), t.3))
+                .unwrap_or_else(|| panic!("{start}: {drawn:?}"))
+        };
+        let figure_of = |text: &str, label: &str| amount(&text[label.len()..]);
+        let (today, today_drawn) = column(None);
+        let words: Vec<&str> = today_drawn.iter().map(|t| t.0.as_str()).collect();
+        for wanted in [
+            "Compensation    280,000",
+            "Rates and kills 20,000",
+            "Confirmed kills 2",
+            "Total income    300,000",
+            "Balance before  1,000,000",
+            "Balance after   1,257,500",
+        ] {
+            assert!(words.contains(&wanted), "{wanted}: {words:?}");
+        }
+        let (mid_reward, drawn) = column(Some(MID_REWARD));
+        assert!(mid_reward != today, "partway is today's column");
+        let (income, _) = line(&drawn, "Total income");
+        let shown = figure_of(&income, "Total income");
+        assert!(0 < shown && shown < 300_000, "{income}");
+        let (after, _) = line(&drawn, "Balance after");
+        assert_eq!(figure_of(&after, "Balance after"), 1_000_000);
+        let (_, drawn) = column(Some(MID_TOTAL));
+        let (after, rect) = line(&drawn, "Balance after");
+        let shown = figure_of(&after, "Balance after");
+        assert!(1_000_000 < shown && shown < 1_257_500, "{after}");
+        assert_eq!(
+            rect,
+            line(&today_drawn, "Balance after").1,
+            "the line moved"
+        );
+        assert_eq!(
+            line(&drawn, "Total income").1,
+            line(&today_drawn, "Total income").1
+        );
+        let (finished, finished_drawn) = column(Some(30.0));
+        assert!(
+            finished == today,
+            "finished is not today's column: {}",
+            differing(&finished, &today)
+        );
+        assert_eq!(finished_drawn, today_drawn);
     }
 
     /// **The pages that ask once**: the safe one left and the pad's start,

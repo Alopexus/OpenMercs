@@ -47,6 +47,7 @@ mod combat_log;
 mod compare;
 mod contact_trace;
 mod controls_page;
+mod count_up;
 mod cpu_hint;
 mod crash_report;
 mod crest;
