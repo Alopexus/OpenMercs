@@ -34,7 +34,7 @@ typographic marks to typed ones on both sides, so `christian's` finds `Christian
 
 `mercs_formats::proofread` holds one row a resource, field and exact text, replaced as a whole
 word only. Another edition's or an add-on's text matches no row. Corrected text matches no row,
-so a second pass changes nothing. 101 of the archive's 3,842 texts are changed.
+so a second pass changes nothing. 102 of the archive's 3,842 texts are changed.
 
 | Written | Shown as | Why | Where (occurrences) |
 | --- | --- | --- | --- |
@@ -98,6 +98,7 @@ so a second pass changes nothing. 101 of the archive's 3,842 texts are changed.
 | `an small` | `a small` | the article | BET4CAM1 body, BET5CAM1 body, BETYCAM1 body, BETZCAM1 body, IVA4CAM1 body, IVA5CAM1 body, LUT5CAM1 body, LUT6CAM1 body, MCC5CAM1 body, MCC6CAM1 body, MCC7CAM1 body, NOVICE18 body, OUT4CAM1 body, SIG4CAM1 body, SOL4CAM1 body, SOL5CAM1 body, SOL6CAM1 body, WOL4CAM1 body, WOL5CAM1 body |
 | `an narrow` | `a narrow` | the article | PILOT5 biography |
 | `1.000,000` | `1,000,000` | a figure's separator | MASECAM1 body |
+| `\t\t500,00` | `\t\t500,000` | a figure's missing digit: the mission pays 500,000, as GRA2BRF1 writes the same pay (the owner's decision, 2026-12-19). Anchored on the tabs before it, which the whole-word rule needs here | GRA1BRF1 orders |
 | `They must be stopped .` | `They must be stopped.` | a space before the full stop | MCC7BRF1 orders |
 | `tMay 3, 3045` | `\tMay 3, 3045` | a tab escape that lost its backslash | BIG1BRF1 orders |
 | `Hansons Rough-Riders` | `Hanson's Roughriders` | as the same paragraph reads in NOVICE1 and in this text's own title | TRA1CAM1 body ×2, TRAWCAM1 body ×2 |

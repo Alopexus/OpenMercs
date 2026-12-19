@@ -65,6 +65,8 @@ mod proofread_tests;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod terms_tests;
 pub use recovery::SalvageLeaveView;
 mod repair;
 mod roster;
@@ -2670,6 +2672,11 @@ pub struct Terms {
     pub declared: mercs_campaign::terms::Declared,
     /// What its mission's briefing declares as `Mission Pay:`.
     pub mission_pay: Option<String>,
+    /// The declared maximum pay is the whole contract's, paid over its
+    /// missions, from the audited table
+    /// ([`mercs_campaign::terms::AUDITED_WHOLE_CONTRACT`]); never read out
+    /// of the text.
+    pub maximum_is_whole_contract: bool,
 }
 
 impl Terms {
@@ -2679,8 +2686,13 @@ impl Terms {
     /// or "none".
     #[must_use]
     pub fn declared_lines(&self) -> Vec<(&'static str, &str)> {
+        let maximum = if self.maximum_is_whole_contract {
+            "Maximum pay (whole contract)"
+        } else {
+            "Maximum pay"
+        };
         [
-            ("Maximum pay", self.declared.maximum_pay.as_deref()),
+            (maximum, self.declared.maximum_pay.as_deref()),
             ("Minimum pay", self.declared.minimum_pay.as_deref()),
             ("Mission pay", self.mission_pay.as_deref()),
             ("Salvage rights", self.declared.salvage_rights.as_deref()),
@@ -2690,18 +2702,24 @@ impl Terms {
         .collect()
     }
 
-    /// The pay an offer's line names: a generated contract's award, in the
-    /// screen's own figures; an authored one's declared maximum pay, else
-    /// its mission pay; `None` where it declares neither.
+    /// The pay an offer's line names, with its verb: a generated contract's
+    /// award, in the screen's own figures; an authored one's declared
+    /// maximum pay, else its mission pay; `None` where it declares neither.
+    /// A whole contract's maximum says so after the figure, which a narrow
+    /// row keeps in sight: "pays 3,000,000 C-Bills plus bounty and bonus
+    /// over the whole contract".
     #[must_use]
-    pub fn offer_pay(&self, figure: impl Fn(i32) -> String) -> Option<String> {
+    pub fn offer_pays(&self, figure: impl Fn(i32) -> String) -> Option<String> {
         match self.generated {
-            Some((pay, _)) => Some(figure(pay)),
-            None => self
-                .declared
-                .maximum_pay
-                .clone()
-                .or_else(|| self.mission_pay.clone()),
+            Some((pay, _)) => Some(format!("pays {}", figure(pay))),
+            None => match (&self.declared.maximum_pay, &self.mission_pay) {
+                (Some(maximum), _) if self.maximum_is_whole_contract => Some(format!(
+                    "pays {} over the whole contract",
+                    maximum.trim_end_matches('.')
+                )),
+                (Some(pay), _) | (None, Some(pay)) => Some(format!("pays {pay}")),
+                (None, None) => None,
+            },
         }
     }
 }
@@ -2714,11 +2732,16 @@ pub(crate) fn terms_of(contract: &Contract, source: &impl ResourceSource) -> Ter
             ..Terms::default()
         };
     }
+    let declared = mercs_campaign::terms::declared(&contract.body_text);
+    let maximum_is_whole_contract = declared.maximum_pay.as_deref().is_some_and(|maximum| {
+        mercs_campaign::terms::maximum_is_whole_contract(&contract.definition, maximum)
+    });
     Terms {
         generated: None,
-        declared: mercs_campaign::terms::declared(&contract.body_text),
+        declared,
         mission_pay: briefing_orders(contract, |name| source.briefing_orders(name))
             .and_then(|orders| mercs_campaign::terms::mission_pay(&orders)),
+        maximum_is_whole_contract,
     }
 }
 

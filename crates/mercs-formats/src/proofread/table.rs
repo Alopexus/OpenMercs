@@ -2,7 +2,7 @@
 //! One row a resource, field and exact text; `*` is any scene's objective.
 use super::{Correction, Field};
 
-pub const CORRECTIONS: [Correction; 168] = [
+pub const CORRECTIONS: [Correction; 169] = [
     Correction {
         resource: "*",
         field: Field::Objective,
@@ -122,6 +122,12 @@ pub const CORRECTIONS: [Correction; 168] = [
         field: Field::Body,
         find: "sensative",
         replace: "sensitive",
+    },
+    Correction {
+        resource: "gra1brf1",
+        field: Field::Orders,
+        find: "\\t\\t500,00",
+        replace: "\\t\\t500,000",
     },
     Correction {
         resource: "gra5dbfs",

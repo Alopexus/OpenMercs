@@ -362,9 +362,82 @@ pub const AUDITED_MISSION_PAY: [(&str, &str); 47] = [
     ("wol5brf1", "5,000,000 plus bounty."),
 ];
 
+/// One audited contract-long maximum: a definition of [`AUDITED`], the
+/// missions of its contract and the sum of their awards.
+pub type WholeContract = (&'static str, usize, i32);
+
+/// **The evaluations whose maximum pay is the whole contract's**, audited on
+/// 2026-12-19 (`docs/behavior/contract-terms.md`): the contract runs several
+/// missions, and their awards on the way that succeeds every time (career
+/// mode's selector: a definition of selector 0, 1 or 3 loads its first
+/// success successor) add up to the evaluation's maximum exactly. GRA1's
+/// 3,000,000 is GRA1 500,000, GRA2 500,000 and GRA3 2,000,000. A contract of
+/// one mission, whose maximum is that mission's pay, is not here, nor is
+/// one whose awards do not add up to its maximum (`OUT1CAM1`, `WOL1CAM1`).
+/// `mercs-shell`'s `terms_table` test derives this table from the archive.
+pub const AUDITED_WHOLE_CONTRACT: [WholeContract; 11] = [
+    ("bet1cam1", 3, 1_500_000),
+    ("betvcam1", 3, 1_500_000),
+    ("gra1cam1", 3, 3_000_000),
+    ("iva1cam1", 3, 2_000_000),
+    ("lut1cam1", 4, 10_000_000),
+    ("mcc1cam1", 4, 1_500_000),
+    ("sig1cam1", 3, 3_000_000),
+    ("sol1cam1", 3, 4_000_000),
+    ("spa1cam1", 3, 2_500_000),
+    ("tra1cam1", 4, 300_000),
+    ("trawcam1", 4, 300_000),
+];
+
+/// Whether `maximum`, the maximum pay `definition`'s evaluation declares, is
+/// the whole contract's ([`AUDITED_WHOLE_CONTRACT`]). The text must be the
+/// audited one: another edition's or an add-on's evaluation under the same
+/// name is its own, and is not labelled.
+#[must_use]
+pub fn maximum_is_whole_contract(definition: &str, maximum: &str) -> bool {
+    AUDITED_WHOLE_CONTRACT
+        .iter()
+        .any(|row| row.0.eq_ignore_ascii_case(definition))
+        && AUDITED
+            .iter()
+            .any(|row| row.0.eq_ignore_ascii_case(definition) && row.1 == Some(maximum))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_contract_maximum_is_named_by_its_definition_and_its_own_text() {
+        let gra1 = "3,000,000 C-Bills plus bounty and bonus.";
+        assert!(maximum_is_whole_contract("gra1cam1", gra1));
+        assert!(maximum_is_whole_contract("GRA1cam1", gra1));
+        assert!(maximum_is_whole_contract(
+            "sol1cam1",
+            "4,000,000 C-Bills plus bounty."
+        ));
+        // Another text under the same name is another contract's.
+        assert!(!maximum_is_whole_contract("gra1cam1", "500,000 C-Bills."));
+        // A contract of one mission: its maximum is that mission's pay.
+        assert!(!maximum_is_whole_contract(
+            "mas1cam1",
+            "400,000 C-Bills plus bounty and bonus."
+        ));
+        assert!(!maximum_is_whole_contract(
+            "masbcam1",
+            "5,000,000 C-Bills plus bounty and bonus."
+        ));
+        // Awards that do not add up to the maximum.
+        assert!(!maximum_is_whole_contract(
+            "wol1cam1",
+            "8,000,000 C-Bills plus bounty and bonus."
+        ));
+        for row in AUDITED_WHOLE_CONTRACT {
+            let audited = AUDITED.iter().find(|a| a.0 == row.0).expect("audited");
+            assert!(audited.1.is_some(), "{row:?}");
+            assert!(row.1 > 1 && row.2 > 0, "{row:?}");
+        }
+    }
 
     /// The Jandex contract's evaluation as `MASBCAM1` writes it, in the
     /// archive's escapes.
@@ -424,5 +497,9 @@ mod tests {
         briefings.sort_unstable();
         briefings.dedup();
         assert_eq!(briefings.len(), AUDITED_MISSION_PAY.len());
+        let mut whole: Vec<&str> = AUDITED_WHOLE_CONTRACT.iter().map(|row| row.0).collect();
+        whole.sort_unstable();
+        whole.dedup();
+        assert_eq!(whole.len(), AUDITED_WHOLE_CONTRACT.len());
     }
 }

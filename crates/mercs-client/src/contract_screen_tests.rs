@@ -96,6 +96,17 @@ fn dispatch(shell: &mut Shell, archive: &Archive, definition: &str) {
 /// at 960 x 600, or on the touch frame of the owner's phone, with the
 /// context's `flags` set (a touch page's own switches).
 fn drawn(shell: &mut Shell, archive: &Archive, touch: bool, flags: &[(&str, bool)]) -> Vec<String> {
+    drawn_still(shell, archive, touch, flags, None)
+}
+
+/// [`drawn`], and the settled pass painted to the PNG `still` names.
+fn drawn_still(
+    shell: &mut Shell,
+    archive: &Archive,
+    touch: bool,
+    flags: &[(&str, bool)],
+    still: Option<&std::path::Path>,
+) -> Vec<String> {
     fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
         match shape {
             egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
@@ -112,8 +123,8 @@ fn drawn(shell: &mut Shell, archive: &Archive, touch: bool, flags: &[(&str, bool
         (host, (960, 600))
     };
     let mut out = Vec::new();
-    for _ in 0..2 {
-        host.run(size, |context| {
+    for pass in 0..2 {
+        let (paint, _) = host.run(size, |context| {
             for (key, value) in flags {
                 context.data_mut(|d| d.insert_temp(egui::Id::new(*key), *value));
             }
@@ -134,6 +145,18 @@ fn drawn(shell: &mut Shell, archive: &Archive, touch: bool, flags: &[(&str, bool
                 }
             });
         });
+        if pass == 1
+            && let Some(path) = still
+        {
+            let mut layer = Framebuffer::new(size.0, size.1);
+            paint.paint_changed(None, &mut layer);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(
+                path,
+                mercs_render::png::encode_rgba(size.0, size.1, &layer.colour),
+            )
+            .unwrap();
+        }
     }
     out
 }
@@ -190,10 +213,32 @@ fn before_the_mission(
     archive: &Archive,
     index: usize,
 ) -> Vec<(&'static str, bool, Vec<String>)> {
+    before_the_mission_stills(shell, archive, index, None)
+}
+
+/// [`before_the_mission`], each screen also painted into `stills` where it
+/// is given: `board-desktop.png`, `departure-touch.png` and so on.
+fn before_the_mission_stills(
+    shell: &mut Shell,
+    archive: &Archive,
+    index: usize,
+    stills: Option<&std::path::Path>,
+) -> Vec<(&'static str, bool, Vec<String>)> {
     let mut out = Vec::new();
     let mut shoot = |shell: &mut Shell, name: &'static str, flags: &[(&str, bool)]| {
         for touch in [false, true] {
-            out.push((name, touch, drawn(shell, archive, touch, flags)));
+            let still = stills.map(|folder| {
+                folder.join(format!(
+                    "{}-{}.png",
+                    name.replace(' ', "-"),
+                    if touch { "touch" } else { "desktop" }
+                ))
+            });
+            out.push((
+                name,
+                touch,
+                drawn_still(shell, archive, touch, flags, still.as_deref()),
+            ));
         }
     };
     shell.select_tab(Tab::Contracts);
@@ -282,6 +327,79 @@ fn jandex_reads_as_it_declares_before_it_is_flown() {
                     }
                     let shown: Vec<&String> = texts.iter().filter(|t| computed(t)).collect();
                     assert!(shown.is_empty(), "{at}: a computed term: {shown:?}");
+                }
+            }
+        }
+    }
+}
+
+/// **Item 47b: GRA1's 3,000,000 is the whole contract's.** The evaluation's
+/// maximum is the six-month contract (GRA1 500,000, GRA2 500,000, GRA3
+/// 2,000,000) and the first mission pays 500,000, which its briefing writes
+/// "500,00". On the board, the departure review, the contract page and the
+/// dropship, on the desktop and on touch, under both presets and both career
+/// modes: the maximum reads "Maximum pay (whole contract)", the offer line
+/// "... over the whole contract", and the mission pay its whole figure. A contract
+/// of one mission (`MAS1CAM1`) keeps "Maximum pay". With `MERCS_TERMS_STILLS`
+/// set to a folder, the Commander company's GRA1 screens are painted there.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn gra1_reads_its_whole_contract_and_its_mission_pay() {
+    use mercs_campaign::career::Mode;
+    use mercs_campaign::ruleset::Preset;
+    let archive = archive();
+    let stills = std::env::var_os("MERCS_TERMS_STILLS").map(std::path::PathBuf::from);
+    for mode in [Mode::MercenaryCommander, Mode::Mercenary] {
+        // Enhanced first: its stills are painted before any assertion.
+        for preset in [Preset::Enhanced, Preset::Classic] {
+            for (index, name) in [(0, "gra1cam1"), (1, "mas1cam1")] {
+                let tag = format!("whole-{name}-{mode:?}-{preset:?}");
+                let mut shell = company_as(&archive, &["gra1cam1", "mas1cam1"], &tag, mode, preset);
+                let folder = stills.as_ref().filter(|_| {
+                    name == "gra1cam1"
+                        && mode == Mode::MercenaryCommander
+                        && preset == Preset::Enhanced
+                });
+                for (screen, touch, texts) in before_the_mission_stills(
+                    &mut shell,
+                    &archive,
+                    index,
+                    folder.map(|f| f.as_path()),
+                ) {
+                    let at = format!("{name} {mode:?} {preset:?} {screen} touch {touch}");
+                    let has = |words: &str| texts.iter().any(|t| t.contains(words));
+                    if name == "mas1cam1" {
+                        // Its own lines; the board also lists GRA1's offer.
+                        assert!(has("Maximum pay     400,000"), "{at}: {texts:?}");
+                        assert!(!has("Maximum pay (whole contract)"), "{at}: {texts:?}");
+                        assert!(
+                            !texts
+                                .iter()
+                                .any(|t| t.contains("400,000") && t.contains("whole contract")),
+                            "{at}: {texts:?}"
+                        );
+                        continue;
+                    }
+                    // The label on its own line, the value in the values'
+                    // column under it.
+                    let at_label = texts
+                        .iter()
+                        .position(|t| t == "Maximum pay (whole contract)");
+                    assert!(
+                        at_label.is_some_and(|i| texts.get(i + 1).map(String::as_str)
+                            == Some("                3,000,000 C-Bills plus bounty and bonus.")),
+                        "{at}: {texts:?}"
+                    );
+                    assert!(has("500,000 plus bounty and bonus."), "{at}: {texts:?}");
+                    assert!(!has("500,00 plus"), "{at}: the typo: {texts:?}");
+                    if screen == "board" {
+                        assert!(
+                            has(
+                                "· pays 3,000,000 C-Bills plus bounty and bonus over the whole contract ·"
+                            ),
+                            "{at}: the offer line: {texts:?}"
+                        );
+                    }
                 }
             }
         }

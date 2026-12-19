@@ -177,6 +177,23 @@ mod tests {
         );
     }
 
+    /// `GRA1BRF1` writes its mission pay "500,00", a digit short of the
+    /// 500,000 the mission pays and `GRA2BRF1` writes. The row anchors on
+    /// the tab before the figure; the whole figure and other briefings stay.
+    #[test]
+    fn gra1s_mission_pay_reads_its_whole_figure() {
+        let orders = "Mean Temperature:\\t25 Celsius.\\n\r\nMission Pay:\\t\\t500,00 plus bounty and bonus.\\n \r\nExpected Resistance:\\tDread Legion\\n";
+        let shown = correct("GRA1BRF1", Field::Orders, orders);
+        assert!(
+            shown.contains("Mission Pay:\\t\\t500,000 plus bounty and bonus.\\n"),
+            "{shown}"
+        );
+        assert_eq!(shown.len(), orders.len() + 1);
+        assert_eq!(correct("gra1brf1", Field::Orders, &shown), shown);
+        assert_eq!(correct("gra2brf1", Field::Orders, orders), orders);
+        assert_eq!(correct("gra1brf1", Field::Body, orders), orders);
+    }
+
     /// Every row is safe to apply twice: its replacement holds no whole-word
     /// occurrence of its own text, nor of any other row's for that field.
     #[test]

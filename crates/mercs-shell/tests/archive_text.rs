@@ -197,7 +197,7 @@ fn the_reviewed_corrections_meet_the_archive_and_apply_once() {
     for id in &changed {
         println!("  {id}");
     }
-    assert_eq!(changed.len(), 101);
+    assert_eq!(changed.len(), 102);
     // The two the owner named, as the board and the hiring hall show them.
     let shown = |name: &str, field| {
         let (_, _, text) = texts
@@ -209,6 +209,17 @@ fn the_reviewed_corrections_meet_the_archive_and_apply_once() {
     assert!(shown("bet4cam1", Field::Body).contains("Counter-Insurgency Contract"));
     assert!(!shown("bet4cam1", Field::Body).contains("Countract"));
     assert!(shown("out1cam1", Field::Body).contains("The ideal candidate has"));
+    // GRA1's mission pay, a digit short in the archive, as GRA2's reads.
+    let gra1 = shown("gra1brf1", Field::Orders);
+    assert!(
+        gra1.contains("Mission Pay:\\t\\t500,000 plus bounty and bonus."),
+        "{gra1}"
+    );
+    assert!(!gra1.contains("500,00 "));
+    assert_eq!(
+        mercs_campaign::terms::mission_pay(&gra1).as_deref(),
+        Some("500,000 plus bounty and bonus.")
+    );
     assert!(texts.iter().all(|(n, f, t)| {
         let shown = proofread::correct(n, *f, t);
         n.ends_with("bio") || (!shown.contains("Countract") && !shown.contains("canidate"))

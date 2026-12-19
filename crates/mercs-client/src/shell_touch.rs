@@ -5095,6 +5095,7 @@ mod tests {
                 salvage_rights: Some("Excellent".into()),
             },
             mission_pay: Some("250,000 C-Bills plus bounty and bonus.".into()),
+            maximum_is_whole_contract: false,
         }
     }
 

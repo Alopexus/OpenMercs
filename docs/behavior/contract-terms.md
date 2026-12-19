@@ -40,7 +40,7 @@ reaches:
 | The evaluation's maximum is the whole contract's, the award one mission's | `BET1CAM1`/`BETVCAM1` (1,500,000 against 250,000), `GRA1CAM1`, `SOL1CAM1`, `SPA1CAM1` |
 | **Declared salvage rights, gate says no** | `SIG1CAM1` (Excellent), `MCC1CAM1`, `TRA1CAM1`, `TRAWCAM1` (Poor). `BETVCAM1` (Excellent) was here while the gate read the definition's name; it flies `BET1SCN1` and the gate allows it |
 | No salvage rights declared, gate says yes | the Mercenary contracts whose scenes the table allows: `MAS1CAM1`, `MAS2CAM1`, `MAS4CAM1`, `MAS5CAM1`, `MASBCAM1`, `MASCCAM1`, `MASDCAM1`, `MASECAM1`, `MASGCAM1` (their evaluations have no salvage line). `BET1CAM1`, `BETVCAM1`, `GRA1CAM1`, `IVA1CAM1`, `LUT1CAM1`, `OUT1CAM1`, `SOL1CAM1`, `SPA1CAM1` and `WOL1CAM1` declare rights and the gate agrees |
-| A briefing's mission pay is another figure than the award | `BET3`, `BET5`, `GRA3`, `IVA3`, `SPA3` (and their alias contracts); `GRA1BRF1` writes "500,00" |
+| A briefing's mission pay is another figure than the award | `BET3`, `BET5`, `GRA3`, `IVA3`, `SPA3` (and their alias contracts); `GRA1BRF1` writes "500,00", shown as "500,000" since 2026-12-19 (below) |
 | A briefing says "None." or "Bounty." and the award pays | `GRA5CAM1` (5,000,000), `SIG3CAM1`, `SIG4CAM1` (3,000,000), `MCC5CAM1` (250,000) |
 | The declared minimum is not the failure award | `MASDCAM1` (declares 100,000, `award_b` 100), `SOL1CAM1` (200,000 against 0) |
 
@@ -63,6 +63,49 @@ presets and both career modes:
   its pay is its award and its salvage line the gate's answer. Its terms are generated, and they
   are what it settles.
 - The departure review shows the same lines as the board, which it did not before.
+- **A contract-long maximum is labelled as one** (the owner's decision, 2026-12-19). A tester
+  read GRA1's "Maximum pay 3,000,000" beside its "Mission pay 500,000" and expected the first
+  debrief to pay 3,000,000. The 3,000,000 is the whole six-month contract. Where an evaluation's
+  maximum is the whole contract's, the label reads *Maximum pay (whole contract)*, on its own
+  line with the value beneath it in the values' column, and the offer line reads "pays
+  3,000,000 C-Bills plus bounty and bonus over the whole contract". The qualifier follows the
+  figure because the touch board's offer row shows only about 52 characters, and the figure
+  must stay in sight there. A contract of one mission keeps *Maximum pay* and "pays ...".
+
+## Which maximum is the whole contract's
+
+`mercs_campaign::terms::AUDITED_WHOLE_CONTRACT`, audited on 2026-12-19: an evaluation whose
+contract runs more than one mission, and whose missions' awards (`contract_award_a`) on the way
+that succeeds every time add up to the maximum exactly. That way follows career mode's selector
+from the contract's first definition: selector 0, 1 or 3 loads the first success successor, and
+anything else ends the contract. `terms_table`'s
+`a_whole_contract_maximum_is_its_missions_awards` derives the table from the archive and holds
+it to it. Figures are read only in that audit; at run time the screens label a maximum when the
+definition is in the table and its evaluation's text is the audited one, so another edition's or
+an add-on's evaluation under the same name keeps the plain label.
+
+| Contract | Missions (all succeeded) | Awards | Sum = maximum |
+| --- | --- | --- | --- |
+| `BET1CAM1` | BET1, BET2, BET3 | 250,000 + 250,000 + 1,000,000 | 1,500,000 |
+| `BETVCAM1` | BETV, BETW, BETX | 250,000 + 250,000 + 1,000,000 | 1,500,000 |
+| `GRA1CAM1` | GRA1, GRA2, GRA3 | 500,000 + 500,000 + 2,000,000 | 3,000,000 |
+| `IVA1CAM1` | IVA1, IVA2, IVA3 | 0 + 0 + 2,000,000 | 2,000,000 |
+| `LUT1CAM1` | LUT1, LUT2, LUT3, LUT4 | 0 + 0 + 0 + 10,000,000 | 10,000,000 |
+| `MCC1CAM1` | MCC1, MCC2, MCC3, MCC4 | 0 + 0 + 0 + 1,500,000 | 1,500,000 |
+| `SIG1CAM1` | SIG1, SIG2, SIG3 | 0 + 0 + 3,000,000 | 3,000,000 |
+| `SOL1CAM1` | SOL1, SOL2, SOL3 | 1,000,000 + 1,000,000 + 2,000,000 | 4,000,000 |
+| `SPA1CAM1` | SPA1, SPA2, SPA3 | 500,000 + 500,000 + 1,500,000 | 2,500,000 |
+| `TRA1CAM1` | TRA1, TRA2, TRA3, TRA4 | 0 + 0 + 0 + 300,000 | 300,000 |
+| `TRAWCAM1` | TRAW, TRAX, TRAY, TRAZ | 0 + 0 + 0 + 300,000 | 300,000 |
+
+Not labelled: the 18 Mercenary contracts of one mission (`MAS*`, `RANVCAM1`; Jandex's 5,000,000 is
+its one mission's promise, which it does not pay), `OUT1CAM1` (4,000,000 declared, awards 0, 0
+and 0 on success; OUT3's `award_b` is 4,000,000) and `WOL1CAM1` (8,000,000 declared; WOL1, WOL2
+and WOL5 award 5,000,000).
+
+GRA1BRF1's mission pay is shown "500,000 plus bounty and bonus." through the reviewed corrections
+([archive text](archive-text-corrections.md)); `AUDITED_MISSION_PAY` keeps the archive's
+"500,00".
 
 After the mission nothing changes: the debrief, the settlement, the salvage gate and the calendar
 pay and recover exactly as before, and the debrief says "Salvage: none on this contract." where the

@@ -12871,7 +12871,9 @@ mod screens {
     /// line each with its label padded to `width`: a generated contract's
     /// pay and salvage, which are what it settles (`allowed` the word for
     /// salvage it may offer); an authored contract's declared fields, only
-    /// those it declares, each in its own words.
+    /// those it declares, each in its own words. A label as long as the
+    /// column ("Maximum pay (whole contract)") stands on its own line and
+    /// its value under the others' values, so every value keeps one column.
     fn term_lines(terms: &mercs_shell::shell::Terms, width: usize, allowed: &str) -> Vec<String> {
         match terms.generated {
             Some((pay, salvage)) => vec![
@@ -12885,7 +12887,16 @@ mod screens {
             None => terms
                 .declared_lines()
                 .into_iter()
-                .map(|(label, value)| format!("{label:<w$}{value}", w = width.max(16)))
+                .flat_map(|(label, value)| {
+                    let w = width.max(16);
+                    if label.len() < w {
+                        vec![format!("{label:<w$}{value}")]
+                    } else {
+                        // Two lines, not one with a break: a label drops
+                        // the spaces that open a row after a break.
+                        vec![label.to_owned(), format!("{:w$}{value}", "")]
+                    }
+                })
                 .collect(),
         }
     }
@@ -12895,8 +12906,8 @@ mod screens {
     fn offer_summary(offer: &mercs_shell::shell::OfferLine) -> String {
         let pays = offer
             .terms
-            .offer_pay(money)
-            .map(|pay| format!(" · pays {pay}"))
+            .offer_pays(money)
+            .map(|pays| format!(" · {pays}"))
             .unwrap_or_default();
         format!("{}{pays} · scene {}", offer.dates, offer.scenario)
     }
@@ -12936,7 +12947,16 @@ mod screens {
     }
 
     fn data(ui: &mut Ui, text: &str) {
-        label(ui, &type_ramp::DATA, palette::TEXT, text);
+        if text.starts_with(' ') {
+            // A justified layout trims a row's leading spaces; a value set
+            // under the others' column (a long term's label above it) keeps
+            // its indent in a plain left one.
+            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                label(ui, &type_ramp::DATA, palette::TEXT, text);
+            });
+        } else {
+            label(ui, &type_ramp::DATA, palette::TEXT, text);
+        }
     }
 
     /// The career's date and what the contract in view means for it (item

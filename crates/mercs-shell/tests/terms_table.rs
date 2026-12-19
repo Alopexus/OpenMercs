@@ -175,10 +175,23 @@ fn every_offer_carries_its_declared_terms() {
             "{name}"
         );
         let briefing = format!("{}brf1", &header.scenario[..4]).to_ascii_lowercase();
+        // The table records the archive's text; a screen shows it proofread,
+        // and GRA1BRF1's "500,00" reads as the 500,000 it pays.
+        let shown = missions.get(briefing.as_str()).map(|pay| {
+            if briefing == "gra1brf1" {
+                "500,000 plus bounty and bonus."
+            } else {
+                pay
+            }
+        });
+        assert_eq!(terms.mission_pay.as_deref(), shown, "{name} ({briefing})");
+        // A contract-long maximum is labelled from the audited table alone.
         assert_eq!(
-            terms.mission_pay.as_deref(),
-            missions.get(briefing.as_str()).copied(),
-            "{name} ({briefing})"
+            terms.maximum_is_whole_contract,
+            terms::AUDITED_WHOLE_CONTRACT
+                .iter()
+                .any(|row| row.0 == name.as_str()),
+            "{name}"
         );
         println!(
             "{name:<9} pays {:?} min {:?} salvage {:?} mission {:?}",
@@ -190,4 +203,76 @@ fn every_offer_carries_its_declared_terms() {
     }
     println!("{authored_offers} authored offers, {generated} generated");
     assert!(authored_offers > 0 && generated > 0);
+}
+
+/// A contract's definitions on the way that succeeds every time, from its
+/// first, by career mode's selector: 0, 1 and 3 load the first success
+/// successor, anything else ends the contract. With the sum of their
+/// `contract_award_a`.
+fn contract_chain(source: &Archive, first: &str) -> (Vec<String>, i64) {
+    let (mut chain, mut sum) = (Vec::new(), 0i64);
+    let mut name = first.to_owned();
+    while let Some(definition) = source.definition(&name)
+        && let Some(header) = definition.header
+        && !chain.contains(&name)
+    {
+        sum += i64::from(header.award_a);
+        chain.push(name);
+        match (
+            header.campaign_type_selector,
+            definition.success_successors.first(),
+        ) {
+            (0 | 1 | 3, Some(next)) => name = next.to_ascii_lowercase(),
+            _ => break,
+        }
+    }
+    (chain, sum)
+}
+
+/// The figure a declared pay opens with ("3,000,000 C-Bills ..."), for the
+/// audit's comparison only.
+fn leading_figure(text: &str) -> Option<i64> {
+    let digits: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ',')
+        .filter(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+/// **Item 47b: which maximum is the whole contract's.** Every audited
+/// evaluation whose contract runs more than one mission and whose awards on
+/// that way add up to its maximum exactly is in
+/// `terms::AUDITED_WHOLE_CONTRACT`, with its missions and the sum; no other
+/// is. GRA1's 3,000,000 is GRA1 500,000, GRA2 500,000 and GRA3 2,000,000.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_whole_contract_maximum_is_its_missions_awards() {
+    let source = archive();
+    let mut found = Vec::new();
+    for row in terms::AUDITED {
+        let Some(maximum) = row.1 else { continue };
+        let (chain, sum) = contract_chain(&source, row.0);
+        let whole = chain.len() > 1 && leading_figure(maximum) == Some(sum);
+        println!(
+            "{:<9} {:<46} {} missions, awards {sum:>9}{}: {}",
+            row.0,
+            maximum,
+            chain.len(),
+            if whole { " WHOLE CONTRACT" } else { "" },
+            chain.join(" ")
+        );
+        if whole {
+            found.push((row.0, chain.len(), i32::try_from(sum).unwrap()));
+        }
+    }
+    assert_eq!(found, terms::AUDITED_WHOLE_CONTRACT.to_vec());
+    let (gra1, sum) = contract_chain(&source, "gra1cam1");
+    assert_eq!(
+        (gra1.as_slice(), sum),
+        (
+            &["gra1cam1".to_owned(), "gra2cam1".into(), "gra3cam1".into()][..],
+            3_000_000
+        )
+    );
 }
