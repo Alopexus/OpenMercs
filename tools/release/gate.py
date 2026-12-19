@@ -25,7 +25,7 @@ def version(tag):
         raise ValueError('release version does not match shared network build stamp')
     for source, pattern in (
         ('net/src/msg.rs', r'pub const PROTOCOL_VERSION: u16 = 31;'),
-        ('campaign/src/save.rs', r'const RULESET_VERSION: u16 = 143;'),
+        ('campaign/src/save.rs', r'const RULESET_VERSION: u16 = 145;'),
         ('master/src/protocol.rs', r'pub const PROTOCOL: u32 = 1;'),
         ('update/src/main.rs', r'\s*&& m\.sdk == 1'),
     ):
@@ -70,7 +70,7 @@ def check(root,revision,tag,public,receipt):
         meta=json.loads(file.read_bytes())
         if meta['revision']!=revision or meta['version']!=tag[1:] or meta['target']!=target or meta['channel']!=expected_channel:
             raise ValueError('wrong release identity')
-        if meta['build']!=revision[:10] or meta['schema']!=1 or meta['protocol']!=31 or meta['rules']!=143 or meta['sdk']!=1 or meta['master']!=1:
+        if meta['build']!=revision[:10] or meta['schema']!=1 or meta['protocol']!=31 or meta['rules']!=145 or meta['sdk']!=1 or meta['master']!=1:
             raise ValueError('bad compatibility identifiers')
         if type(meta['sequence']) is not int or meta['sequence']!=sequence or meta['rollback']!='previous-healthy':
             raise ValueError('wrong sequence or rollback policy')

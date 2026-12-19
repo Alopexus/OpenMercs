@@ -23,7 +23,7 @@ class RehearsalTests(unittest.TestCase):
         self.runtime.mkdir()
         (self.runtime / 'OpenMercs.apk').write_bytes(b'fixture')
         self.dest = self.root / 'deliver'
-        self.args = (self.runtime, self.dest, '1.0.0', self.sha, self.key, 'android-arm64', 1000002, 143, 31)
+        self.args = (self.runtime, self.dest, '1.0.0', self.sha, self.key, 'android-arm64', 1000002, 145, 31)
 
     def test_review_apk_cannot_be_signed_as_distribution(self):
         for fixture in (True, False):
@@ -59,7 +59,7 @@ class RehearsalTests(unittest.TestCase):
         for name in ('client', 'launcher', 'update', 'server', 'bot'):
             (runtime / ('mercs-' + name)).write_bytes(b'fixture')
         dest = self.root / 'linux-deliver'
-        pack(runtime, dest, '1.0.0', self.sha, self.key, 'linux-x64', 1000002, 143, 31,
+        pack(runtime, dest, '1.0.0', self.sha, self.key, 'linux-x64', 1000002, 145, 31,
              'local', 8, fixture_only=True)
         names = ('OpenMercs-Setup-linux-x64.sh', 'mercs-update-linux-x64',
                  'OpenMercs-SDK-linux-x64.zip', 'linux-x64-bom.json')

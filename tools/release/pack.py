@@ -36,7 +36,7 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
         raise ValueError("expected major.minor.patch or major.minor.patch-rc.N")
     if not re.fullmatch('[a-f0-9]{40}',revision) or not 0 < part_size <= 1_900_000_000:
         raise ValueError("revision or part size")
-    if (rules, protocol) != (143, 31):
+    if (rules, protocol) != (145, 31):
         raise ValueError('unexpected rules or protocol')
     if fixture_only and channel != 'local':
         raise ValueError('fixtures must stay on the local channel')
