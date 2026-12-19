@@ -11436,6 +11436,14 @@ impl Client {
         let mut ease = self.needle_ease.get();
         state.speed_needle = ease.advance(lever, self.runtime.tick);
         self.needle_ease.set(ease);
+        // **The recovered radar's nav points are Classic's** (`0x100504B4`):
+        // the Enhanced HUD marks nav points its own way, and its map is the
+        // recovered radar's drawing over a state that does not say Enhanced,
+        // so the lists stay empty under it and that map is drawn as before.
+        if enhanced_hud::enabled() {
+            state.radar_nav_points = [None; hud::RADAR_NAV_POINTS];
+            state.radar_nav_target = None;
+        }
         // **The Command Computer is not part of a draw set**, like the message
         // bar: it is a panel the player reads while the world carries on, so
         // it is attached after the HUD rather than inside it.
@@ -23934,7 +23942,15 @@ fn main() {
                 let runtime = &mut client.sim.runtime;
                 match selftest_nav_point(runtime, n) {
                     Some((handle, heading, metres)) => {
-                        runtime.pilots[0].mech.heading_degrees = heading;
+                        // `MERCS_SELFTEST_NAV_BEARING=<degrees>`: turned so
+                        // the nav point stands that far off the nose, for
+                        // the radar's nav points' review (the rim is
+                        // narrower ahead than abeam on a wide frame).
+                        let off = std::env::var("MERCS_SELFTEST_NAV_BEARING")
+                            .ok()
+                            .and_then(|v| v.trim().parse::<f32>().ok())
+                            .unwrap_or(0.0);
+                        runtime.pilots[0].mech.heading_degrees = heading - off;
                         if std::env::var("MERCS_SELFTEST_LOCK").is_ok_and(|v| v == "nav") {
                             runtime.pilots[0].lock = Some(handle);
                         }
@@ -23949,6 +23965,26 @@ fn main() {
                     client.radar_mode_before_map = client.radar_mode;
                     client.radar_mode = 4;
                 }
+            }
+            // `MERCS_SELFTEST_RADAR_ZOOM_IN=<n>`: at the first frame the
+            // radar's zoom-in key pressed `n` times in its opening mode, as
+            // `RADAR_ZOOM_IN` does; three take the small radar's 1,000 m
+            // round to its wrap, 2,000 m. The radar's nav points' review (a
+            // nav point inside the rim and the same one past it).
+            if frame == 0
+                && !replaying
+                && let Some(n) = std::env::var("MERCS_SELFTEST_RADAR_ZOOM_IN")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+            {
+                let mode = client.radar_mode;
+                for _ in 0..n {
+                    client.radar_zoom.zoom_in(mode);
+                }
+                println!(
+                    "selftest: radar zoomed in {n} times, {:.0} units across",
+                    client.radar_zoom.range(mode)
+                );
             }
             if lock_target && client.sim.runtime.pilots[0].lock.is_none() {
                 // **The nearest hostile, not the one under the aim.** The

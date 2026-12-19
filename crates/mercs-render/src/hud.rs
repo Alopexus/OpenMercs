@@ -445,8 +445,8 @@ pub struct Incoming {
 /// **A nav point, for the Enhanced HUD's compass and radar**: where it
 /// stands in the radar's frame (as [`Contact`]), its authored name (*Nav
 /// Alpha*), whether it has been reached (the marker's `0x20`), and whether
-/// it is the target. The recovered radar draws nav points only as the
-/// target; these are the player's own, the markers its group owns.
+/// it is the target. These are the player's own, the markers its group
+/// owns; the recovered radar draws its own list, [`RadarNav`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NavMark {
     pub east: f32,
@@ -454,6 +454,26 @@ pub struct NavMark {
     pub name: [u8; TARGET_NAME],
     pub reached: bool,
     pub is_target: bool,
+}
+
+/// How many nav points the recovered radar can draw: every slot of the
+/// marker table (`mercs_sim::sensors::MARKER_TABLE_CAPACITY`), which its
+/// marker loop walks to the live count (`0x100504B4`).
+pub const RADAR_NAV_POINTS: usize = 128;
+
+/// **A nav point on the recovered radar**: where it stands in the radar's
+/// frame, as a [`Contact`] does, and whether it has been reached (the
+/// marker's `0x20`, which picks its shape). The radar's marker loop
+/// (`0x100504B4`) draws every one of [`HudState::radar_nav_points`], and its
+/// target draw (`0x10050131`, the marker arm) the held one,
+/// [`HudState::radar_nav_target`]. See `docs/behavior/hud.md`, *The radar*.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadarNav {
+    /// World units to the player's right.
+    pub east: f32,
+    /// World units ahead of the player.
+    pub north: f32,
+    pub reached: bool,
 }
 
 /// How many contacts the radar can draw: every slot of the actor table (60)
@@ -920,6 +940,17 @@ pub struct HudState {
     pub incoming: [Option<Incoming>; INCOMING],
     /// The player's nav points, for the Enhanced HUD (see [`NavMark`]).
     pub nav_points: [Option<NavMark>; NAV_POINTS],
+    /// **The nav points the recovered radar draws** (`0x100504B4`): every
+    /// marker in use that the player's group owns (`+0xC` against
+    /// `[0x10090698]`) and that is not an actor's temporary one (the flag
+    /// word's bit 0), in the marker table's order. See [`RadarNav`]. **Empty
+    /// under the Enhanced HUD** (the client's `hud_original`), which marks
+    /// nav points its own way, its map included.
+    pub radar_nav_points: [Option<RadarNav>; RADAR_NAV_POINTS],
+    /// **The held nav point**, for the recovered radar's target draw
+    /// (`0x10050131`'s marker arm): the marker the player targets, `None`
+    /// while he holds no marker, and under the Enhanced HUD. See [`RadarNav`].
+    pub radar_nav_target: Option<RadarNav>,
     /// The radar's range in world units across its pane.
     pub radar_range: f32,
     /// The radar mode: 0 off, 1 small, 2 large, 4 the full-screen map.
@@ -1065,6 +1096,8 @@ impl Default for HudState {
             locked_on: None,
             incoming: [None; INCOMING],
             nav_points: [None; NAV_POINTS],
+            radar_nav_points: [None; RADAR_NAV_POINTS],
+            radar_nav_target: None,
             radar_range: 200_000.0,
             radar_mode: 1,
             radar_pane_rendered: false,

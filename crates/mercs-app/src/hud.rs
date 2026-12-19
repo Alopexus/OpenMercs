@@ -198,6 +198,8 @@ pub fn state_from_runtime(
     state.incoming = incoming(runtime, sources.group_teams);
     if radar {
         state.nav_points = nav_points(runtime, target, sources.radar_mode == 4);
+        (state.radar_nav_points, state.radar_nav_target) =
+            radar_nav(runtime, target, sources.radar_mode == 4);
     }
     state.radar_mode = if radar { sources.radar_mode } else { 0 };
     state.radar_range = sources.radar_range;
@@ -938,6 +940,91 @@ fn nav_points(
         });
     }
     marks
+}
+
+/// **The nav points the recovered radar draws** (`0x100504B4`), and the
+/// held one its target draw marks (`0x10050131`), in the radar's frame as
+/// [`contacts`] places its contacts. See [`radar_nav_in`].
+fn radar_nav(
+    runtime: &MissionRuntime,
+    target: Option<TargetHandle>,
+    north_up: bool,
+) -> (
+    [Option<mercs_render::hud::RadarNav>; mercs_render::hud::RADAR_NAV_POINTS],
+    Option<mercs_render::hud::RadarNav>,
+) {
+    let basis = runtime.pilots[0].mech.forward();
+    let forward = if north_up {
+        Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        }
+    } else {
+        Vector3 {
+            x: basis.x,
+            y: 0.0,
+            z: basis.z,
+        }
+    };
+    radar_nav_in(
+        &runtime.world,
+        u32::from(runtime.pilots[0].group),
+        runtime.pilots[0].mech.position,
+        forward,
+        target,
+    )
+}
+
+/// [`radar_nav`] over a world, for the player's `group`, standing at `me`
+/// with the radar's up along `forward`.
+///
+/// **The marker loop** (`0x100504B4`, which the radar's overlay calls before
+/// anything else, in every mode, the map's too) walks the marker table to
+/// its live count and keeps a marker whose group (`+0xC`) is the local
+/// player's (`[0x10090698]`), which is in use (`+0`), and whose flag word
+/// (`+0x24`) has **bit 0 clear**: an actor's temporary marker (a patrol's
+/// return point, which `0x1000A68E` plants) is not drawn, though the player's group may
+/// own it. **The target draw's marker arm** (`0x10050131`) takes the held
+/// marker as the targeting record has it, with no test of group or bit.
+/// Both say *reached* by the flag word's `0x20` (`0x100500F1`; its second
+/// test ORs a set bit in and never fails).
+fn radar_nav_in(
+    world: &mercs_sim::world::World,
+    group: u32,
+    me: Vector3,
+    forward: Vector3,
+    target: Option<TargetHandle>,
+) -> (
+    [Option<mercs_render::hud::RadarNav>; mercs_render::hud::RADAR_NAV_POINTS],
+    Option<mercs_render::hud::RadarNav>,
+) {
+    use mercs_render::hud::{RADAR_NAV_POINTS, RadarNav};
+    let place = |marker: &mercs_sim::world::MarkerObject| {
+        let (east, north) =
+            radar_frame(forward, marker.position.x - me.x, marker.position.z - me.z);
+        RadarNav {
+            east,
+            north,
+            reached: marker.flags.intersects(ContactFlags(0x20)),
+        }
+    };
+    let mut points = [None; RADAR_NAV_POINTS];
+    let drawn = (0..world.markers.len()).filter_map(|slot| {
+        let marker = world.markers.get(i32::try_from(slot).ok()?)?;
+        (marker.in_use
+            && marker.owning_group == group
+            && !marker.flags.intersects(ContactFlags(0x1)))
+        .then_some(marker)
+    });
+    for (point, marker) in points.iter_mut().zip(drawn) {
+        *point = Some(place(marker));
+    }
+    let held = target
+        .filter(|handle| handle.family() == Some(TargetFamily::NavigationMarker))
+        .and_then(|handle| world.markers.get(i32::from(handle.slot())))
+        .map(place);
+    (points, held)
 }
 
 /// **The lancemates, for the Enhanced HUD**: the player group's actors in
@@ -2498,6 +2585,68 @@ mod tests {
             line(readout_line(&world, blank, &unrelated, None)),
             "Nav Point"
         );
+    }
+
+    /// **The recovered radar's nav points** (`0x100504B4`): the player's
+    /// group's markers in use, less an actor's temporary one (bit 0), each in
+    /// the radar's frame and reached by `0x20`; and the held marker for the
+    /// target draw, whoever owns it.
+    #[test]
+    fn the_radar_lists_the_groups_nav_points_and_the_held_one() {
+        use mercs_sim::movement::Vector3;
+        use mercs_sim::world::{MARKER_NAME, MarkerObject, World};
+
+        let mut world = World::new();
+        let marker = |x: f32, z: f32, flags: u16, group: u32, in_use: bool| MarkerObject {
+            position: Vector3 { x, y: 0.0, z },
+            radius: 500.0,
+            flags: ContactFlags(flags),
+            owner_handle: 0,
+            owning_group: group,
+            in_use,
+            discovered_by: 0,
+            name: [0; MARKER_NAME],
+        };
+        let alpha = world
+            .push_marker(marker(0.0, 50_000.0, 0, 0, true))
+            .unwrap();
+        let beta = world
+            .push_marker(marker(-30_000.0, 0.0, 0x20, 0, true))
+            .unwrap();
+        let temporary = world
+            .push_marker(marker(0.0, -1000.0, 0x1, 0, true))
+            .unwrap();
+        let theirs = world.push_marker(marker(10.0, 10.0, 0, 1, true)).unwrap();
+        world.push_marker(marker(20.0, 20.0, 0, 0, false)).unwrap();
+        let me = Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let north = Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        };
+        let (points, held) = radar_nav_in(&world, 0, me, north, Some(alpha));
+        let listed: Vec<_> = points.iter().flatten().collect();
+        assert_eq!(listed.len(), 2, "alpha and beta only: {listed:?}");
+        assert_eq!((listed[0].east, listed[0].north), (0.0, 50_000.0));
+        assert!(!listed[0].reached);
+        // World `-X` is the pilot's right facing `+Z` (`radar_frame`).
+        assert_eq!((listed[1].east, listed[1].north), (30_000.0, 0.0));
+        assert!(listed[1].reached);
+        assert_eq!(held, Some(*listed[0]));
+        let (_, held) = radar_nav_in(&world, 0, me, north, Some(beta));
+        assert!(held.is_some_and(|nav| nav.reached));
+        // The target draw takes the held marker without the loop's tests.
+        let (_, held) = radar_nav_in(&world, 0, me, north, Some(temporary));
+        assert!(held.is_some());
+        let (_, held) = radar_nav_in(&world, 0, me, north, Some(theirs));
+        assert!(held.is_some());
+        let actor = TargetHandle::new(TargetFamily::Actor, 0);
+        assert_eq!(radar_nav_in(&world, 0, me, north, Some(actor)).1, None);
+        assert_eq!(radar_nav_in(&world, 0, me, north, None).1, None);
     }
 
     /// **A static is named by its own record, and never `MECH`.** The owner

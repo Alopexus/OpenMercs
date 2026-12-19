@@ -1809,6 +1809,53 @@ a sprite from `descriptor+0x78` (−1, none, on every shipped descriptor)
 while the element blinks, and the rim `descriptor+0x7C(rect, colour 12)`
 and the range readout after; see above for both.
 
+**The nav points on the radar** (read 19 December 2026, `0x1004FD8C` to
+`0x10050676`). The overlay's order is: `0x100504B4`, the **marker loop**;
+then, unless the mode is 4, the icon and `0x1004FF5A`'s actor and static
+loops; then `0x10050131`, the **target draw**, in every mode. The sprite
+table at `descriptor+0x70` (`0x1009E310`, `0x1009E368`, `0x1009E3C0`, the
+same 21 entries on all three) is seven rows of three, a row's entry chosen
+by relation or by *reached*: `145 145 145`, `97 94 100`, `118 115 121`,
+`127 124 130`, `133 109 133`, `103 106 103`, `139 136 142`.
+
+- **The marker loop** walks the marker table (`0x10246080`, stride
+  `0x54`) to its live count `[0x100B18C4]` and takes a marker whose group
+  `+0xC` is the local player's (`[0x10090698]`), whose `+0` is set (in
+  use), and whose flag word `+0x24` has **bit 0 clear** — an actor's
+  temporary marker is skipped. Its position is its node's (`+4`, through
+  `0x1005A74F`) when it has one, else `+0x18`..`+0x20`; projected through
+  `0x1004CA17` and **drawn only inside the boundary** (`[descriptor+0x80]`),
+  in table `+0x30` — entry 12, **`RTGTNP` (133)** — or `+0x34`, entry 13,
+  **`RRTGTNP` (109)**, when `0x100500F1` says reached. `0x100500F1(marker,
+  [0x10090698])` is `+0x24 & 0x20` and then `(1 << group) | +0x26`, which
+  is never zero, so it is *reached* alone. Every nav point of the player's
+  group is drawn, the held one too; one past the rim is not drawn.
+- **The target draw**, for a held marker (the targeting record's kind
+  `0x100`, position `+0xC8`..`+0xD0`), takes row 5: inside the boundary
+  entry 15, **`RNP` (103)**, or 16, **`RRNP` (106)**, once reached, drawn
+  over the loop's blip; **past it, row 6's first entry, `RTGTOFF` (139)**,
+  the friendly's off-rim mark (the marker arm sets no relation), clamped
+  onto the boundary through `[descriptor+0x84]` at `0x100503B4`. It tests
+  neither the marker's group nor its bit 0.
+- **On the map** (mode 4) the marker loop and the target draw run as in the
+  radar modes, through the map descriptor's rectangle; the icon and the
+  actor and static loops are skipped there in this function. Whether the
+  map's own three functions (`0x10050CB6`, `0x10050D4F`, `0x1005100A`) draw
+  contacts is not read.
+
+So the names say *target* for the shape every nav point wears and plain for
+the held one's; the table, not the name, is what is drawn. **Built 19
+December 2026**: `mercs_app::hud::radar_nav_in` lists the loop's markers and
+the held one (`HudState::radar_nav_points`, `radar_nav_target`), and
+`hud_original::radar` draws them in that order, in the radar modes and the
+map, under the Classic HUD. The Enhanced HUD's map, which is this drawing,
+keeps its own nav marks and does not draw these. Not reproduced: a marker
+with a node is placed where its marker record says, the only position this
+project keeps. The radar's actor target is drawn in row 3's shapes here
+(`RTGTGT*`) and not over a row 1 blip; the original's target draw takes row
+2 (`RTGTGP*`) for an actor or static with `0x1400` and without `0x800`, and
+row 3 otherwise — not changed by this entry.
+
 **The map's frame** (`0x1004F7DF`) is the mode step and the radar
 element's draw alone; whether the two-dimensional pass draws the other
 elements over the map is not read.

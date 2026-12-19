@@ -154,6 +154,8 @@ const RGPE: u16 = 94;
 const RGPF: u16 = 97;
 const RGPN: u16 = 100;
 const RNP: u16 = 103;
+const RRNP: u16 = 106;
+const RRTGTNP: u16 = 109;
 const RTGTGTE: u16 = 124;
 const RTGTGTF: u16 = 127;
 const RTGTGTN: u16 = 130;
@@ -2258,9 +2260,6 @@ fn radar(pen: &mut Pen<'_>, art: &HudArt, space: Space, state: &HudState) {
         );
         pen.line(centre, to, 1);
     }
-    if let Some(shape) = art.shape(RUSERGP) {
-        pen.blit(shape, centre.0, centre.1);
-    }
     // **A blip is inside when it is inside the rim** (`0x1004BC7A`, the
     // `[descriptor+0x80]` the blip draw `0x1004FE80` gates on):
     // `dx² + (dy/aspect)² ≤ radius²`, and one outside is not drawn at all
@@ -2269,17 +2268,18 @@ fn radar(pen: &mut Pen<'_>, art: &HudArt, space: Space, state: &HudState) {
     // rectangle, which is the boundary its descriptor binds.
     let circular = state.radar_mode != 4 && radius > 0 && rim_y > 0;
     let (half_w, half_h) = (rect.width / 2, rect.height / 2);
-    for contact in state.contacts.iter().flatten() {
-        let dx = (contact.east * per_unit) as i32;
-        let dy = -(contact.north * per_unit) as i32;
+    // Whether a point in the radar's frame is inside, and where it is drawn:
+    // at its place, or clamped onto the boundary along its bearing.
+    let place = |east: f32, north: f32| {
+        let dx = (east * per_unit) as i32;
+        let dy = -(north * per_unit) as i32;
         let inside = if circular {
             let up = dy as f32 / aspect;
             (dx * dx) as f32 + up * up <= (radius * radius) as f32
         } else {
             dx.abs() < half_w && dy.abs() < half_h
         };
-        let id = blip_shape(contact, inside);
-        let (x, y) = if inside {
+        let at = if inside {
             (centre.0 + dx, centre.1 + dy)
         } else if circular {
             // Onto the ellipse, along the bearing.
@@ -2298,9 +2298,36 @@ fn radar(pen: &mut Pen<'_>, art: &HudArt, space: Space, state: &HudState) {
                 centre.1 + (dy as f32 * scale) as i32,
             )
         };
-        if let Some(id) = id
+        (inside, at)
+    };
+    // **The nav points first** (`0x100504B4`, which the overlay
+    // `0x1004FD8C` calls before its mode test, so the map draws them too):
+    // each inside the boundary in its shape, none past it. The client leaves
+    // both lists empty under the Enhanced HUD, whose map this drawing also
+    // is (see `HudState::radar_nav_points`).
+    for nav in state.radar_nav_points.iter().flatten() {
+        let (inside, (x, y)) = place(nav.east, nav.north);
+        if inside && let Some(shape) = art.shape(radar_nav_shape(nav.reached)) {
+            pen.blit(shape, x, y);
+        }
+    }
+    if let Some(shape) = art.shape(RUSERGP) {
+        pen.blit(shape, centre.0, centre.1);
+    }
+    for contact in state.contacts.iter().flatten() {
+        let (inside, (x, y)) = place(contact.east, contact.north);
+        if let Some(id) = blip_shape(contact, inside)
             && let Some(shape) = art.shape(id)
         {
+            pen.blit(shape, x, y);
+        }
+    }
+    // **The held nav point last** (`0x10050131`, the target draw's marker
+    // arm): over its blip inside the boundary, and clamped onto the
+    // boundary past it.
+    if let Some(nav) = state.radar_nav_target {
+        let (inside, (x, y)) = place(nav.east, nav.north);
+        if let Some(shape) = art.shape(held_nav_shape(nav.reached, inside)) {
             pen.blit(shape, x, y);
         }
     }
@@ -2416,8 +2443,10 @@ fn blip_shape(contact: &Contact, inside: bool) -> Option<u16> {
         });
     }
     Some(match (contact.kind, contact.is_target, contact.relation) {
-        (TargetKind::NavPoint, true, _) => RTGTNP,
-        (TargetKind::NavPoint, false, _) => RNP,
+        // No contact is a nav point: the radar draws those from its own
+        // lists, and these two arms answer as that drawing does.
+        (TargetKind::NavPoint, true, _) => held_nav_shape(false, true),
+        (TargetKind::NavPoint, false, _) => radar_nav_shape(false),
         (_, true, Relation::Friendly) => RTGTGTF,
         (_, true, Relation::Enemy) => RTGTGTE,
         (_, true, Relation::Neutral) => RTGTGTN,
@@ -2425,6 +2454,28 @@ fn blip_shape(contact: &Contact, inside: bool) -> Option<u16> {
         (_, false, Relation::Enemy) => RGPE,
         (_, false, Relation::Neutral) => RGPN,
     })
+}
+
+/// **A nav point's radar blip** (`0x100504B4`): the descriptor table's
+/// entry 12, `RTGTNP`, or entry 13, `RRTGTNP`, once the marker is reached
+/// (`0x100500F1`). The loop reads them at `+0x30` and `+0x34` of the table,
+/// the same on all three descriptors (`0x1009E310`, `0x1009E368`,
+/// `0x1009E3C0`). Their names say *target*; the loop draws them for every
+/// nav point.
+fn radar_nav_shape(reached: bool) -> u16 {
+    if reached { RRTGTNP } else { RTGTNP }
+}
+
+/// **The held nav point's mark** (`0x10050131`, the marker arm): row 5 of
+/// the table, entry 15, `RNP`, or entry 16, `RRNP`, once reached, inside
+/// the boundary; past it, row 6's first entry, `RTGTOFF` (18), the
+/// friendly's off-rim mark, whatever the marker.
+fn held_nav_shape(reached: bool, inside: bool) -> u16 {
+    match (inside, reached) {
+        (false, _) => RTGTOFF,
+        (true, false) => RNP,
+        (true, true) => RRNP,
+    }
 }
 
 /// A rectangle from 16.16 fractions of the frame, `x0 y0 x1 y1`.
@@ -4232,6 +4283,101 @@ mod tests {
         assert!(differing > 0, "the range readout follows the range");
     }
 
+    /// **The radar's nav points** (`0x100504B4`, then the target draw's
+    /// marker arm in `0x10050131`), from the descriptor's table at
+    /// `0x1009E310`: every nav point inside the rim in entry 12, `RTGTNP`,
+    /// or entry 13, `RRTGTNP`, once reached, and none past the rim; the held
+    /// one drawn over it in entry 15, `RNP`, or 16, `RRNP`, and past the rim
+    /// in entry 18, `RTGTOFF`, clamped onto it. The map draws them too: the
+    /// marker loop runs before the overlay's mode test.
+    #[test]
+    fn the_radar_draws_the_nav_points_and_the_held_one_in_their_shapes() {
+        use crate::hud::RadarNav;
+        let art = art();
+        let colours = colours();
+        let reference = HudArtRef {
+            art: &art,
+            colours: &colours,
+            scale: None,
+        };
+        let space = Space::new(960, 600);
+        let rect = radar_rect(space, 1).expect("mode 1 has a pane");
+        let radius = rect.width / 2 - 1;
+        let aspect = pixel_aspect(space);
+        let per_unit = rect.width as f32 / 200_000.0;
+        let centre = (rect.x + rect.width / 2, rect.y + rect.height / 2);
+        let shape_colour = |id: u16| colours[usize::from(id) % 16 + 1];
+        let pixel = |frame: &Framebuffer, (x, y): (i32, i32)| {
+            let p = frame.colour[(y as u32 * frame.width + x as u32) as usize];
+            [p[0], p[1], p[2]]
+        };
+        let frame_with = |mode: u8, nav: Option<RadarNav>, held: Option<RadarNav>| {
+            let mut frame = Framebuffer::new(960, 600);
+            frame.clear([0, 0, 0, 255]);
+            let mut state = HudState {
+                radar_pane_rendered: true,
+                radar_mode: mode,
+                radar_range: radar_range(mode),
+                ..HudState::default()
+            };
+            state.radar_nav_points[0] = nav;
+            state.radar_nav_target = held;
+            draw(&mut frame, &state, &reference);
+            frame
+        };
+        let ahead = |north: f32, reached: bool| RadarNav {
+            east: 0.0,
+            north,
+            reached,
+        };
+
+        // Half way to the rim, straight ahead.
+        let near = 0.5 * radius as f32 / per_unit;
+        let at = (centre.0, centre.1 - (near * per_unit) as i32);
+        let free = frame_with(1, Some(ahead(near, false)), None);
+        assert_eq!(pixel(&free, at), shape_colour(RTGTNP), "a nav point");
+        let reached = frame_with(1, Some(ahead(near, true)), None);
+        assert_eq!(pixel(&reached, at), shape_colour(RRTGTNP), "reached");
+        let held = frame_with(1, Some(ahead(near, false)), Some(ahead(near, false)));
+        assert_eq!(pixel(&held, at), shape_colour(RNP), "the held one");
+        let held_reached = frame_with(1, Some(ahead(near, true)), Some(ahead(near, true)));
+        assert_eq!(
+            pixel(&held_reached, at),
+            shape_colour(RRNP),
+            "held, reached"
+        );
+
+        // Twice the rim's reach: the nav point is not drawn at all, and the
+        // held one is marked on the rim along its bearing.
+        let far = 2.0 * radius as f32 / per_unit;
+        let blank = frame_with(1, None, None);
+        let past = frame_with(1, Some(ahead(far, false)), None);
+        assert_eq!(past.colour, blank.colour, "a nav point past the rim");
+        let held_past = frame_with(1, Some(ahead(far, false)), Some(ahead(far, false)));
+        let dy = -(far * per_unit) as i32;
+        let up = dy as f32 / aspect;
+        let on_rim = (
+            centre.0,
+            centre.1 + (dy as f32 * (radius as f32 / up.abs())) as i32,
+        );
+        assert_eq!(
+            pixel(&held_past, on_rim),
+            shape_colour(RTGTOFF),
+            "the held one past the rim"
+        );
+
+        // The map marks them as well, at its own range.
+        let map = radar_rect(space, 4).expect("the map has a pane");
+        let map_per_unit = map.width as f32 / radar_range(4);
+        let near = 0.25 * map.height as f32 / map_per_unit;
+        let at = (
+            map.x + map.width / 2,
+            map.y + map.height / 2 - (near * map_per_unit) as i32,
+        );
+        let on_map = frame_with(4, Some(ahead(near, false)), None);
+        assert_eq!(pixel(&on_map, at), shape_colour(RTGTNP), "on the map");
+    }
+
     #[test]
     fn a_dead_mech_draws_nothing() {
         let art = art();
@@ -4498,6 +4644,8 @@ mod tests {
         contact.is_target = false;
         assert_eq!(blip_shape(&contact, false), None);
         contact.kind = TargetKind::NavPoint;
+        assert_eq!(blip_shape(&contact, true), Some(RTGTNP));
+        contact.is_target = true;
         assert_eq!(blip_shape(&contact, true), Some(RNP));
     }
 }
