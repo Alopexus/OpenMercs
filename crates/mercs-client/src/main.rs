@@ -5593,6 +5593,19 @@ impl Client {
                         .ai
                         .iter()
                         .filter(|actor| actor.mech.spec.actor_class == 1)
+                        // Not a scripted nuke's invisible anchor (`DUMBFUCK`,
+                        // "Boom"): nothing is drawn there, so nothing kicks
+                        // dust, smokes or vents. med1scn1's two stand where
+                        // the medical trucks turn; a truck carries them on
+                        // its roof and lets them fall, which read as a Mech
+                        // landing, a ring and a plume of dust on the road.
+                        .filter(|actor| {
+                            !runtime
+                                .nuke_markers
+                                .get(actor.actor_index)
+                                .copied()
+                                .unwrap_or(false)
+                        })
                         .map(|actor| (mech_gait::Walker::Actor(actor.actor_index), &actor.mech)),
                 )
                 .filter(|(_, mech)| !mech.destroyed)

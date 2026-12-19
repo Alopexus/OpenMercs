@@ -46,6 +46,7 @@ const DRAWING_ONLY: AssembleOptions = AssembleOptions {
     settle_structures: mercs_app::world_repairs::Footings::Authored,
     buz1_mesa: mercs_app::buz1_mesa::Mesa::Authored,
     buz1_overlaps: mercs_app::buz1_mesa::Overlaps::Authored,
+    coincident: mercs_app::coincident_faces::Coincident::Authored,
     turned_boxes: mercs_app::turned_boxes::TurnedBoxes::World,
     sheet_floats: mercs_app::sheet_floats::SheetFloats::Authored,
     slender_boxes: mercs_app::slender_boxes::SlenderBoxes::Boxed,

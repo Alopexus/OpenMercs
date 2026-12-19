@@ -267,6 +267,9 @@ pub struct MissionWorld {
     /// What lowering `buz1scn1`'s mesa and drawing its top as one surface
     /// did ([`crate::buz1_mesa`], W12).
     pub buz1_mesa: crate::buz1_mesa::Applied,
+    /// What drawing a model laid over another copy of itself as one
+    /// surface did ([`crate::coincident_faces`]).
+    pub coincident: crate::coincident_faces::Applied,
     pub resources: Vec<WorldResource>,
     /// The bounding sphere of each placed instance, keyed by the resource that
     /// placed it and the placement's **authored** instance key.
@@ -1348,7 +1351,10 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
     // was read. Resolving each resource from the compiled default instead draws
     // every include at its own authored coordinates, which stacked `rec1scn1`'s
     // four Mech hangars at the world origin. See `scene::resolve_closure`.
-    for resource in &scene::resolve_closure(closure) {
+    // What the resources before have laid, for `coincident_faces` to cut a
+    // later copy of a model by.
+    let mut laid = crate::coincident_faces::Laid::default();
+    for (inclusion, resource) in scene::resolve_closure(closure).iter().enumerate() {
         let name = &resource.name;
         let Some(resolved) = resource.resolution.as_ref() else {
             continue;
@@ -1536,6 +1542,36 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
                 options.buz1_mesa,
                 options.buz1_overlaps,
                 &mut world.buz1_mesa,
+            );
+        }
+        // **A sheet a resource included again lays over its own earlier
+        // copy drawn as one surface** (`coincident_faces`; `med1scn1`'s
+        // streets), in the drawn faces alone: a terrain sheet (kind 5) that
+        // stands on its own, moved by no task, cut by what the resource's
+        // earlier inclusions laid.
+        if options.coincident == crate::coincident_faces::Coincident::OneSurface && !backdrop {
+            let eligible: Vec<bool> = assembled
+                .instances
+                .iter()
+                .map(|instance| {
+                    moved.get(instance.placement).is_some_and(Option::is_none)
+                        && resolved.placements.get(instance.placement).is_some_and(|p| {
+                            p.record.authored_node_kind == 5
+                                && !matches!(
+                                    p.space,
+                                    mercs_formats::bwd_scene::PlacementSpace::ParentInstance { .. }
+                                )
+                        })
+                })
+                .collect();
+            crate::coincident_faces::clip(
+                &mut assembled,
+                &eligible,
+                name,
+                inclusion,
+                |id| poly_of(id).map(str::to_owned),
+                &mut laid,
+                &mut world.coincident,
             );
         }
         let task_slots: Vec<Option<usize>> = if backdrop {

@@ -14,6 +14,7 @@
 pub mod buz1_mesa;
 pub mod class2_faces;
 pub mod clock;
+pub mod coincident_faces;
 pub mod controller;
 pub mod corner_marks;
 pub mod effects;

@@ -58,6 +58,12 @@
 //!   draws one surface where two of its sheets coincide, in both presets (a
 //!   correction: the original's tie does not shimmer); `authored` draws
 //!   both, as authored (the control). Drawing only.
+//! - `MERCS_WORLD_COINCIDENT`: unset, a model a
+//!   resource lays over another copy of itself in one plane draws one
+//!   surface where the two coincide, in both presets (a correction: the
+//!   original's tie does not shimmer; `med1scn1`'s streets,
+//!   `mercs_app::coincident_faces`); `authored` draws both, as authored (the
+//!   control). Drawing only.
 //!
 //! **A recording made before `RULE` version 16** replays with the hull's
 //! volumes where the archive puts them (`decode_ruleset`), and draws it as
@@ -285,6 +291,7 @@ pub fn report(world: &MissionWorld, options: AssembleOptions) -> Vec<String> {
             )
         });
     }
+    lines.extend(world.coincident.report());
     lines
 }
 
@@ -421,6 +428,7 @@ mod tests {
                 settle_structures: Footings::Authored,
                 buz1_mesa: Mesa::Authored,
                 buz1_overlaps: Overlaps::Authored,
+                coincident: mercs_app::coincident_faces::Coincident::Authored,
                 ..off
             },
             AssembleOptions::AUTHORED

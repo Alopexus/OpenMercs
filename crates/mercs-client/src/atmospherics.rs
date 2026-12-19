@@ -108,7 +108,7 @@ pub const WASH_REACH: f32 = 1_500.0;
 const WASH_EVERY: i32 = 9;
 const WASH_WIDTH: (f32, f32) = (260.0, 4.0);
 /// A Mech this far over the ground is in the air: the wading's measure.
-const AIRBORNE: f32 = 150.0;
+pub const AIRBORNE: f32 = 150.0;
 /// The ring blown out on lifting off and on coming down: across, by tons.
 const LIFT_RING: (f32, f32) = (700.0, 9.0);
 const LAND_RING: (f32, f32) = (600.0, 8.0);

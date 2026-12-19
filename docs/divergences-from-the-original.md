@@ -8,6 +8,39 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## med1scn1's streets draw one surface where two copies cross, both presets; a nuke marker throws no dust, Enhanced, 2026-12-20 — built, unflown
+
+No `RULE`, no ADR: drawing only, a correction in the manner of `buz1scn1`'s top (W12). A tester's report on
+`MASDCAM1` (`med1scn1`): a dust plume each time a medical truck passes the crossroads by the clinic, and
+pavement beside the clinic that overlaps and flickers.
+
+**The flicker.** `med1scn1` includes `MED1ARE8`, which lays one road sheet, `TL1IVARD` (a strip of
+`ASPHALT0` with a bend), four times round the clinic, each inclusion under its own transform. Where two copies
+cross, their faces lie in one plane at height 0 with the same image under two texel mappings: the four
+crossings by the clinic (422 to 1,054 m2 each) and the eastern copies' long legs (51,000 m2 along 1.7 km, and
+903 m2 at their bend). Both original builds compare depth `LESSEQUAL` over a 16-bit range, so the copies tie
+and one shows, steadily; this project's finer buffer settles the tie pixel by pixel, and the pavement shimmers
+as the eye moves, in Classic and Enhanced alike (Enhanced draws the archive's faces there). **Here**, in both
+presets, where a scene includes a resource again and the later inclusion lays a terrain sheet (a kind-5
+placement, moved by no task) over the same sheet an earlier inclusion laid, in one plane with one surface,
+the later copy's face is cut down to what the earlier copies leave uncovered (`mercs_app::coincident_faces`):
+the first copy laid shows (which one the original's tie shows is not read). The support and the colliders
+keep every triangle they had; nothing the simulation reads moves. The corpus census
+(`scene_census::every_scene_s_coincident_faces`) finds the cause in `med1scn1` alone. Left as authored, and
+still shimmering: copies one inclusion lays itself (`bet1scn1` to `bet5scn1`'s city blocks, `TL1CBLOK`,
+whose kerb and road faces overlap their neighbours' by 0.9 to 19.5 m2 at fifteen places a scene: the
+Enhanced city's kerbs, props and roof tiers are read off those faces), and different models in one plane
+(the census lists them: 39 scenes hold some, `med1scn1` 276 m2 of them, none a sheet of a resource included again; not examined further). **To put the original's behaviour back**: `MERCS_WORLD_COINCIDENT=authored`.
+
+**The dust.** The scene's two invisible nuke anchors (`DUMBFUCK`, "Boom") stand on the paved crossing
+north-east of the clinic where every truck turns north. The simulation, in both presets, stands them on a
+passing truck's roof (3 m) and lets them fall when it has gone. Enhanced's atmospherics read every class-1
+actor as a Mech, so each fall was a Mech landing: a ring and a plume of dust from nothing anybody sees. The
+original draws no such dust. **Here** the atmospherics leave the nuke markers out
+(`MissionRuntime::nuke_markers`), in every scene that places them (`lut1`, `med1`, `sig2`, `spa3`, `wol1`);
+a Mech's dust is as before. Classic has no atmospherics. **To put it back**: none; the plume was this
+project's own fault.
+
 ## Free play offers its named scenarios, marks them done, and plays all 23, both presets, 2026-12-20 — built, unflown
 
 [ADR 0297](decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md), both rulesets, no `RULE`. The
@@ -5198,6 +5231,7 @@ the GPU plan.
 | `MERCS_WORLD_CLASS2=flat` | the world's class 2 faces (bet4's and wol1's rotor craft, mcc1's and mcc2's lattice towers) in class 2's flat colour, as before V12 (drawing only; under Enhanced the towers' lattice is steel whatever this says, `MERCS_WORLD_LATTICE`) |
 | `MERCS_WORLD_LATTICE=keyed` | mcc1's and mcc2's lattice towers (standing, stump and thrown parts) as V12's keyed panels under Enhanced, not the steel V13 builds; Classic's always (drawing only) |
 | `MERCS_BUZ1_OVERLAPS=authored` | both faces drawn where two of `buz1scn1`'s top sheets coincide, as authored: they fight in this project's depth buffer (drawing only) |
+| `MERCS_WORLD_COINCIDENT=authored` | both faces drawn where a resource included again lays a terrain sheet over its own earlier copy (`med1scn1`'s streets), as authored: they fight in this project's depth buffer (drawing only) |
 | `MERCS_PATH_REPAIRS=before` | the path tasks as before `RULE` 38: spa2's carrier unposed (not a number) for its last climb, the fly-on measured in the authored frame (spa2's JumpShip flies off its harpoons), spa2's cages carrying their Mechs up |
 | `MERCS_SPLASH_SPHERE=origin` | a splash reaching by the farthest corner of its effect's model from the model's origin, this project's before `RULE` 40 (893 for a missile's impact), not the model's stored sphere (564), both builds' |
 | `MERCS_LANDING_CREDIT=player` | every Mech's landing, and a death it causes, credited to the player, as both builds credit it, not to the last unit that damaged the Mech (a lever only; no career stores it) |

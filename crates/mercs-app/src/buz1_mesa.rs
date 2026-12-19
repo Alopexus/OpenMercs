@@ -753,10 +753,10 @@ fn close_seams(
 /// in the scene's frame: `SCENE_BASIS` negates `z`, which turns the
 /// authored winding over, so the top's upward faces (normal `y` -1 as
 /// authored, the research's dump) read +1 here.
-const UP: f64 = 1.0;
+pub(crate) const UP: f64 = 1.0;
 
 /// Twice the signed area of a polygon in `(x, z)`.
-fn area2(points: &[[f64; 2]]) -> f64 {
+pub(crate) fn area2(points: &[[f64; 2]]) -> f64 {
     let n = points.len();
     (0..n)
         .map(|i| {
@@ -809,7 +809,7 @@ fn subtract(polygon: &[[f64; 2]], cut: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
 }
 
 /// The overlap of two convex counter-clockwise polygons' area, twice.
-fn overlap2(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
+pub(crate) fn overlap2(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
     let mut rest = a.to_vec();
     for i in 0..b.len() {
         if rest.len() < 3 {
@@ -879,7 +879,7 @@ fn top_faces(assembled: &AssembledScene, instance: usize) -> Vec<TopFace> {
 
 /// The least overlap two faces must share to be cut, square units: a shared
 /// edge or a rounding sliver is not an overlap.
-const LEAST_OVERLAP: f64 = 100.0;
+pub(crate) const LEAST_OVERLAP: f64 = 100.0;
 
 /// **A flat run of corners less what `cutters` cover**, in `(x, z)`: each
 /// triangle of its fan (as it is drawn) cut on its own, so each piece's
@@ -887,7 +887,7 @@ const LEAST_OVERLAP: f64 = 100.0;
 /// triangle keeps its own vertex; every new corner is pushed onto
 /// `vertices` at height `y`. Returns the pieces as triangles in the run's
 /// own winding, and twice the area kept.
-fn cut_fan(
+pub(crate) fn cut_fan(
     vertices: &mut Vec<MeshVertex>,
     live: &[u32],
     y: f32,
@@ -977,7 +977,7 @@ fn cut_fan(
 
 /// `original`'s pieces as faces of their own, each a triangle drawn as the
 /// face was.
-fn face_pieces(original: MeshFace, pieces: &[[u32; 3]]) -> Vec<MeshFace> {
+pub(crate) fn face_pieces(original: MeshFace, pieces: &[[u32; 3]]) -> Vec<MeshFace> {
     pieces
         .iter()
         .map(|triangle| {

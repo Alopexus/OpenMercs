@@ -4,6 +4,7 @@
 //! rules alone. The client keeps the load log's report of what they did.
 
 use mercs_app::buz1_mesa::{Mesa, Overlaps};
+use mercs_app::coincident_faces::Coincident;
 use mercs_app::tower_crowns::Crowns;
 use mercs_app::world_repairs::{AssembleOptions, Footings};
 use mercs_campaign::ruleset::{EffectCards, HullAlignment, Preset, StructureFooting, WreckParts};
@@ -21,6 +22,25 @@ pub const ROAD_LEVER: &str = "MERCS_WORLD_ROAD";
 
 /// The lever over what `buz1scn1`'s top draws where two sheets coincide.
 pub const BUZ1_OVERLAPS_LEVER: &str = "MERCS_BUZ1_OVERLAPS";
+
+/// The lever over what a model laid over another copy of itself draws
+/// where the two coincide (`mercs_app::coincident_faces`).
+pub const COINCIDENT_LEVER: &str = "MERCS_WORLD_COINCIDENT";
+
+/// What `MERCS_WORLD_COINCIDENT` draws: both faces for `authored` (or
+/// `both`, `off`, `0`), one surface otherwise.
+#[must_use]
+pub fn lever_coincident(value: Option<&str>) -> Coincident {
+    if value.is_some_and(|v| {
+        ["authored", "both", "off", "0"]
+            .iter()
+            .any(|w| v.trim().eq_ignore_ascii_case(w))
+    }) {
+        Coincident::Authored
+    } else {
+        Coincident::OneSurface
+    }
+}
 
 /// What `MERCS_BUZ1_OVERLAPS` draws: both faces for `authored` (or `both`,
 /// `off`, `0`), one surface otherwise.
@@ -101,6 +121,7 @@ pub fn options(rules: &FlightRules) -> AssembleOptions {
         // Likewise (`campaign::BUZ1_MESA_LEVER`).
         buz1_mesa: rules.buz1_mesa,
         buz1_overlaps: lever_overlaps(crate::levers::var(BUZ1_OVERLAPS_LEVER).as_deref()),
+        coincident: lever_coincident(crate::levers::var(COINCIDENT_LEVER).as_deref()),
         // How a standing turned box is measured (`RULE` 102, ADR 0203): its
         // own frame's in both columns, the world box for a recording before
         // 102; the lever is laid over the rules already
@@ -183,6 +204,7 @@ pub fn options_from(
         settle_structures: Footings::Doubtful,
         buz1_mesa: Mesa::Mended,
         buz1_overlaps: Overlaps::OneSurface,
+        coincident: Coincident::OneSurface,
         // Set by [`options`] from the rules (`RULE` 102, ADR 0203); both
         // builds' world box without them.
         turned_boxes: mercs_app::turned_boxes::TurnedBoxes::World,

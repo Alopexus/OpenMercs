@@ -126,6 +126,13 @@ pub struct AssembleOptions {
     /// both presets (a correction: the original's tie does not shimmer);
     /// [`crate::buz1_mesa::Overlaps::Authored`] draws both. Drawing only.
     pub buz1_overlaps: crate::buz1_mesa::Overlaps,
+    /// **What a terrain sheet a resource included again lays over its own
+    /// earlier copy draws where the two coincide**
+    /// ([`crate::coincident_faces`]; `med1scn1`'s streets): one
+    /// surface by default, in both presets (a correction: the original's
+    /// tie does not shimmer); [`crate::coincident_faces::Coincident::Authored`]
+    /// draws both. Drawing only.
+    pub coincident: crate::coincident_faces::Coincident,
     /// **How a standing box collider turned off the world's axes is
     /// measured** ([`crate::turned_boxes`], ADR 0203): both builds' world box
     /// of its turned vertices by default (the soak, the harnesses and every
@@ -204,6 +211,7 @@ impl Default for AssembleOptions {
             settle_structures: Footings::Doubtful,
             buz1_mesa: crate::buz1_mesa::Mesa::Mended,
             buz1_overlaps: crate::buz1_mesa::Overlaps::OneSurface,
+            coincident: crate::coincident_faces::Coincident::OneSurface,
             turned_boxes: crate::turned_boxes::TurnedBoxes::World,
             sheet_floats: crate::sheet_floats::SheetFloats::Authored,
             slender_boxes: crate::slender_boxes::SlenderBoxes::Boxed,
@@ -230,6 +238,7 @@ impl AssembleOptions {
         settle_structures: Footings::Authored,
         buz1_mesa: crate::buz1_mesa::Mesa::Authored,
         buz1_overlaps: crate::buz1_mesa::Overlaps::Authored,
+        coincident: crate::coincident_faces::Coincident::Authored,
         turned_boxes: crate::turned_boxes::TurnedBoxes::World,
         sheet_floats: crate::sheet_floats::SheetFloats::Authored,
         slender_boxes: crate::slender_boxes::SlenderBoxes::Boxed,
