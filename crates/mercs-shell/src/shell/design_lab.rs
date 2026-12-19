@@ -92,14 +92,17 @@ impl Shell {
     /// in, with its edits on record from the first.
     pub fn lab_replay(&mut self, edit: mercs_campaign::coop::LabEdit) -> Result<(), String> {
         let before = self.lab_edits.len();
-        // A stored edit is done again under the rule it was made under
-        // (`WorkingCopy::first_sink_deciding`); the player's own are not.
+        // A stored edit is done again under the rules it was made under
+        // (`WorkingCopy::first_sink_deciding`, `kind_cleared_by_hand`); the
+        // player's own are not.
         if let Some(working) = &mut self.lab_working {
             working.set_first_sink_deciding(true);
+            working.set_kind_cleared_by_hand(true);
         }
         let _ = self.mutate_lab(edit);
         if let Some(working) = &mut self.lab_working {
             working.set_first_sink_deciding(false);
+            working.set_kind_cleared_by_hand(false);
         }
         if self.lab_edits.len() == before + 1 {
             Ok(())

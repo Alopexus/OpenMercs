@@ -98,6 +98,21 @@ pub enum EditRefusal {
         required: usize,
         free: usize,
     },
+    /// A part a design's lab has no room for (tester feedback item 62):
+    /// the slots it takes, `required`, against the slots free outside the
+    /// head besides the reserved ones, `free`; `ferro` and `endo` are the
+    /// reserved slots of each kind, which make way but go nowhere else.
+    ReservedSpace {
+        required: usize,
+        free: usize,
+        ferro: usize,
+        endo: usize,
+    },
+    /// A reserved slot taken out by hand in a design's lab (item 62): its
+    /// switch removes the kind.
+    ReservedBySwitch {
+        structure: bool,
+    },
     /// A career's lab changes the armour by the ferro-fibrous kit, not a
     /// switch (ADR 0286).
     NeedsArmourKit,
@@ -138,6 +153,23 @@ impl EditRefusal {
                     "ferro-fibrous armour"
                 }
             ),
+            Self::ReservedSpace {
+                required,
+                free,
+                ferro,
+                endo,
+            } => {
+                let kinds = [(ferro, "ferro-fibrous armour"), (endo, "endo steel")]
+                    .into_iter()
+                    .filter(|(count, _)| *count > 0)
+                    .map(|(count, name)| format!("{name}'s {count}"))
+                    .collect::<Vec<_>>()
+                    .join(" and ");
+                format!(
+                    "Need {required} slot{}. The Mech has {free} free besides {kinds}.",
+                    if required == 1 { "" } else { "s" }
+                )
+            }
             _ => self.message().to_owned(),
         }
     }
@@ -173,6 +205,15 @@ impl EditRefusal {
             Self::RefitSpace {
                 structure: false, ..
             } => "Not enough free slots for ferro-fibrous armour.",
+            Self::ReservedSpace { .. } => {
+                "Not enough free slots besides the ferro-fibrous and endo steel ones."
+            }
+            Self::ReservedBySwitch { structure: true } => {
+                "Endo steel's slots move aside for parts. To remove them, set STRUCTURE to standard."
+            }
+            Self::ReservedBySwitch { structure: false } => {
+                "Ferro-fibrous armour's slots move aside for parts. To remove them, set ARMOUR to standard."
+            }
             Self::NeedsArmourKit => {
                 "Fit the Ferro-fibrous armour kit to change this Mech's armour, or remove it to change back."
             }
@@ -212,6 +253,10 @@ pub struct WorkingCopy {
     /// The original's placement rule, for doing a stored design's edits
     /// again. See [`Self::first_sink_deciding`].
     first_sink_decides: bool,
+    /// A reserved slot taken out by hand clears its kind, as before tester
+    /// feedback item 62, for doing a stored design's edits again. See
+    /// [`Self::kind_cleared_by_hand`].
+    clears_kind_by_hand: bool,
 }
 
 impl WorkingCopy {
@@ -235,6 +280,7 @@ impl WorkingCopy {
             distribution: None,
             design: false,
             first_sink_decides: false,
+            clears_kind_by_hand: false,
         }
     }
 
@@ -263,6 +309,25 @@ impl WorkingCopy {
     /// [`Self::first_sink_deciding`] for the length of a replay.
     pub fn set_first_sink_deciding(&mut self, on: bool) {
         self.first_sink_decides = on;
+    }
+
+    /// **A design's reserved slot taken out by hand clears its kind, for a
+    /// stored design's edits done again** (tester feedback item 62). A
+    /// design saved before its ferro-fibrous and endo steel slots made way
+    /// may have taken one out by hand, which cleared every slot of the kind
+    /// and put the kit in the lab's stock, as a career's lab does. Today a
+    /// design's lab refuses that edit, so no stored design made since holds
+    /// one, and a stored design is always replayed under this; a player's
+    /// own edits never are.
+    #[must_use]
+    pub fn kind_cleared_by_hand(mut self) -> Self {
+        self.clears_kind_by_hand = true;
+        self
+    }
+
+    /// [`Self::kind_cleared_by_hand`] for the length of a replay.
+    pub fn set_kind_cleared_by_hand(&mut self, on: bool) {
+        self.clears_kind_by_hand = on;
     }
 
     /// **The heat sinks' kind set by the lab's switch** (ADR 0285): a
@@ -572,6 +637,13 @@ impl WorkingCopy {
         if (7300..8000).contains(&code) {
             return Err(EditRefusal::FixedCritical);
         }
+        // A design's ferro-fibrous and endo steel slots come out only by
+        // its switch (item 62); a career's lab clears the kit's.
+        if self.design && !self.clears_kind_by_hand && switch_reserved(code) {
+            return Err(EditRefusal::ReservedBySwitch {
+                structure: i32::from(code) / 50 == ALTERNATE_STRUCTURE_FAMILY / 50,
+            });
+        }
         if matches!(code / 10, 900 | 950) {
             return self.remove_distributed(code / 10 * 10);
         }
@@ -700,7 +772,7 @@ impl WorkingCopy {
         inventory_index: usize,
         section: usize,
     ) -> Result<(), EditRefusal> {
-        self.edit(|draft| draft.place_inner(inventory_index, section))
+        self.edit(|draft| draft.making_way(|draft| draft.place_inner(inventory_index, section)))
     }
 
     fn place_inner(&mut self, inventory_index: usize, section: usize) -> Result<(), EditRefusal> {
@@ -1311,7 +1383,7 @@ mod tests {
 
     /// **A design's armour and structure switches do what a career's kits
     /// do, in one edit** (ADR 0286): fourteen criticals on the Inner
-    /// Sphere base, each where the most room is; the structure's mass
+    /// Sphere base, by the reserved slots' order (item 62); the structure's mass
     /// halved, the armour's points per ton raised and its allowance with
     /// them; thrown back, the Mech it was. No kit comes into the lab's
     /// stock either way, and a career's lab refuses both and names the kit.
@@ -1349,8 +1421,8 @@ mod tests {
         assert_eq!(tons(&draft).structure, 125, "a twentieth of 25 t");
         assert_eq!(
             per_section(&draft, 9000),
-            [2, 1, 0, 2, 2, 3, 2, 2],
-            "14 criticals, each to the section with the most room"
+            [0, 3, 8, 3, 0, 0, 0, 0],
+            "14 criticals: the centre torso, then the side torsos, the fuller last (item 62)"
         );
         assert_eq!(draft.inventory.len(), 1, "no kit in the stock");
         assert_eq!(
@@ -1431,6 +1503,174 @@ mod tests {
         draft.set_endo_steel(false).unwrap();
         assert_eq!(per_section(&draft, 9000), [0; 8]);
         assert_eq!(draft.mech.config.pieces[7].critical_slots[..7], [0; 7]);
+    }
+
+    /// A Commando-keyed Mech whose eight sections have `free` empty slots
+    /// each (the head and the legs six slots, the rest twelve), the others
+    /// holding a fixed component; no weapons or ammunition.
+    fn with_room(free: [usize; 8]) -> Mech {
+        let mut mech = mech("cmd", 3025);
+        for (section, (piece, free)) in mech.config.pieces.iter_mut().zip(free).enumerate() {
+            let count = if matches!(section, 0 | 6 | 7) { 6 } else { 12 };
+            piece.critical_slot_count = count as i16;
+            piece.critical_slots = [0; 12];
+            piece.critical_slots[..count - free].fill(7400);
+        }
+        let config = &mut mech.config;
+        config.weapons.clear();
+        config.weapon_count = 0;
+        config.ammunition.clear();
+        config.ammunition_count = 0;
+        mech
+    }
+
+    /// The lab's weapon of `slots` criticals that fits one section.
+    fn weapon_of(slots: i32) -> Item {
+        let index = catalog::SHELL_WEAPONS
+            .iter()
+            .enumerate()
+            .position(|(i, w)| w.critical_slots == slots && !matches!(i, 30 | 32 | 34 | 65))
+            .unwrap();
+        Item {
+            class: ItemClass::Weapon,
+            catalog_index: index as i32,
+            value: 0,
+            installed: None,
+            damaged: false,
+        }
+    }
+
+    /// The criticals of `section` that hold a weapon.
+    fn weapon_cells(draft: &WorkingCopy, section: usize) -> usize {
+        draft.mech.config.pieces[section]
+            .active_critical_slots()
+            .iter()
+            .filter(|c| (1..7000).contains(*c))
+            .count()
+    }
+
+    /// **A design's ferro-fibrous and endo steel slots are a reservation
+    /// that makes way** (tester feedback item 62): placed centre torso, the
+    /// side torsos, the legs, then the arms, never the head; a part fitted
+    /// into a section they fill moves as many as it needs to the next free
+    /// slot by the same order, and a section with no reservation left
+    /// refuses as before.
+    #[test]
+    fn a_part_fitted_where_reserved_slots_sit_moves_them() {
+        let roomy = with_room([1, 3, 2, 3, 2, 2, 2, 2]);
+        let parts = [weapon_of(1), weapon_of(2)];
+        let mut draft = WorkingCopy::new(&roomy, &parts, Mode::Mercenary).for_a_design();
+        draft.set_ferro_fibrous(true).unwrap();
+        assert_eq!(
+            per_section(&draft, 9500),
+            [0, 3, 2, 3, 1, 1, 2, 2],
+            "centre, side torsos, legs, arms; the left of equals first"
+        );
+        draft.place_critical(0, 2).unwrap();
+        assert_eq!(weapon_cells(&draft, 2), 1);
+        assert_eq!(per_section(&draft, 9500), [0, 3, 1, 3, 2, 1, 2, 2]);
+        draft.place_critical(0, 2).unwrap();
+        assert_eq!(per_section(&draft, 9500), [0, 3, 0, 3, 2, 2, 2, 2]);
+        assert_eq!(
+            draft.place_critical(0, 2),
+            Err(EditRefusal::NoSpace),
+            "nothing reserved left there"
+        );
+        // A weapon of two slots in the right torso moves two.
+        let mut draft = WorkingCopy::new(&roomy, &parts, Mode::Mercenary).for_a_design();
+        draft.set_ferro_fibrous(true).unwrap();
+        draft.place_critical(1, 3).unwrap();
+        assert_eq!(weapon_cells(&draft, 3), 2);
+        assert_eq!(per_section(&draft, 9500), [0, 3, 2, 1, 2, 2, 2, 2]);
+        // Taken off again, it leaves the reservation where it is.
+        let slot = draft.mech.config.pieces[3]
+            .active_critical_slots()
+            .iter()
+            .position(|c| (1..7000).contains(c))
+            .unwrap();
+        draft.remove_critical(3, slot).unwrap();
+        assert_eq!(per_section(&draft, 9500), [0, 3, 2, 1, 2, 2, 2, 2]);
+        assert_eq!(weapon_cells(&draft, 3), 0);
+    }
+
+    /// **The edit is refused only at the whole Mech's limit, with the
+    /// numbers** (item 62), and changes nothing.
+    #[test]
+    fn a_part_beyond_the_whole_mechs_room_is_refused_with_the_numbers() {
+        let roomy = with_room([1, 3, 2, 3, 2, 2, 2, 2]);
+        let mut draft = WorkingCopy::new(&roomy, &[weapon_of(3)], Mode::Mercenary).for_a_design();
+        draft.set_ferro_fibrous(true).unwrap();
+        let before = draft.clone();
+        let refusal = draft.place_critical(0, 3).unwrap_err();
+        assert_eq!(
+            refusal.detail(),
+            "Need 3 slots. The Mech has 2 free besides ferro-fibrous armour's 14."
+        );
+        assert_eq!(draft, before);
+    }
+
+    /// **A Commando with both switches thrown takes an XL engine** (item
+    /// 62): the side torsos' reserved slots make way for the engine's.
+    #[test]
+    fn an_xl_engine_fits_after_both_switches() {
+        let roomy = with_room([1, 6, 2, 6, 8, 8, 2, 2]);
+        let mut draft = WorkingCopy::new(&roomy, &[], Mode::Mercenary).for_a_design();
+        draft.set_endo_steel(true).unwrap();
+        draft.set_ferro_fibrous(true).unwrap();
+        draft.set_alternate_engine(true).unwrap();
+        assert!(has_alternate_engine(&draft.mech.config));
+        for side in [1, 3] {
+            let engine = draft.mech.config.pieces[side]
+                .active_critical_slots()
+                .iter()
+                .filter(|c| **c == 7850)
+                .count();
+            assert_eq!(engine, 3);
+        }
+        let reserved = |draft: &WorkingCopy| {
+            per_section(draft, 9000)
+                .iter()
+                .zip(per_section(draft, 9500))
+                .map(|(a, b)| a + b)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(reserved(&draft), [0, 3, 2, 3, 8, 8, 2, 2]);
+        assert_eq!(draft.set_alternate_engine(false), Ok(()), "and comes out");
+        assert_eq!(
+            reserved(&draft),
+            [0, 3, 2, 3, 8, 8, 2, 2],
+            "nothing moves back"
+        );
+    }
+
+    /// **A reserved slot cannot be removed by hand in a design's lab**
+    /// (item 62): the switch removes the kind, and the refusal names it.
+    /// A career's lab removes the kit as before.
+    #[test]
+    fn a_reserved_slot_is_not_removed_by_hand() {
+        let roomy = with_room([1, 3, 2, 3, 2, 2, 2, 2]);
+        let mut draft = WorkingCopy::new(&roomy, &[], Mode::Mercenary).for_a_design();
+        draft.set_endo_steel(true).unwrap();
+        let before = draft.clone();
+        let slot = draft.mech.config.pieces[2]
+            .active_critical_slots()
+            .iter()
+            .position(|c| *c == 9000)
+            .unwrap();
+        let refusal = draft.remove_critical(2, slot).unwrap_err();
+        assert!(refusal.message().contains("STRUCTURE"), "{refusal:?}");
+        assert_eq!(draft, before);
+
+        let mut career = WorkingCopy::new(&before.mech, &[], Mode::Mercenary);
+        career.remove_critical(2, slot).unwrap();
+        assert_eq!(per_section(&career, 9000), [0; 8]);
+        assert_eq!(career.inventory.len(), 1, "the kit back");
+
+        // A stored design's edits done again: the removal as it was made.
+        let mut replay = before.clone().kind_cleared_by_hand();
+        replay.remove_critical(2, slot).unwrap();
+        assert_eq!(replay.mech.config, career.mech.config);
+        assert_eq!(replay.inventory, career.inventory);
     }
 
     fn sink(catalog_index: i32) -> Item {

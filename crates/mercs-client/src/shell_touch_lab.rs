@@ -519,11 +519,21 @@ fn lab_loadout(
                     );
                     continue;
                 }
-                painter.rect_filled(cell, 0.0, egui::Color32::from_black_alpha(140));
+                // A design's reserved slot (item 62) reads as its kind,
+                // dimmed, and says it moves aside for a part.
+                painter.rect_filled(
+                    cell,
+                    0.0,
+                    egui::Color32::from_black_alpha(if critical.reserved { 70 } else { 140 }),
+                );
                 painter.rect_filled(
                     egui::Rect::from_min_size(cell.min, egui::vec2(4.0, 48.0)),
                     0.0,
-                    kit::colour(stock_tint(critical.category)),
+                    kit::colour(if critical.reserved {
+                        palette::TEXT_MUTED
+                    } else {
+                        stock_tint(critical.category)
+                    }),
                 );
                 line_mid(
                     &painter,
@@ -533,13 +543,21 @@ fn lab_loadout(
                     kit::size::BUTTON,
                     Face::Condensed,
                     0.0,
-                    palette::TEXT_TITLE,
+                    if critical.reserved {
+                        palette::TEXT_MUTED
+                    } else {
+                        palette::TEXT_TITLE
+                    },
                     false,
                 );
                 // The slot's number; why one cannot come out is under the
                 // slots, as a cell's line cannot hold it.
                 let (words, ink) = (
-                    format!("slot {:02}", critical.slot + 1),
+                    if critical.reserved {
+                        format!("slot {:02} · moves", critical.slot + 1)
+                    } else {
+                        format!("slot {:02}", critical.slot + 1)
+                    },
                     palette::TEXT_MUTED,
                 );
                 line_mid(
@@ -818,7 +836,10 @@ fn lab_stock(
             // The second line: the item's figures, or why it does not fit
             // (decision 2: the drop's hover, as text).
             let (second, ink) = match refused {
-                Some(why) => (why.to_owned(), palette::MONEY_NEG),
+                Some(why) => (
+                    item.place_detail.clone().unwrap_or_else(|| why.to_owned()),
+                    palette::MONEY_NEG,
+                ),
                 None if !item.detail.is_empty() => (item.detail.clone(), palette::TEXT_MUTED),
                 None => (
                     format!(

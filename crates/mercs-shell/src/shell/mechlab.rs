@@ -16,6 +16,11 @@ pub struct CriticalLine {
     pub active: bool,
     pub changed: bool,
     pub remove_refusal: Option<&'static str>,
+    /// **A slot a design's lab reserves** for ferro-fibrous armour or endo
+    /// steel (tester feedback item 62): it reads as its kind, makes way for
+    /// a part fitted into it, and comes out only by its switch. A career's
+    /// lab has none: there the kit's slots are fixed where assigned.
+    pub reserved: bool,
 }
 
 /// The wear a section shows when only its equipment was hit: enough to
@@ -56,6 +61,10 @@ pub struct LabInventoryLine {
     pub destinations: Vec<(usize, usize)>,
     pub slots: i32,
     pub place_refusal: Option<&'static str>,
+    /// Why it cannot go in the selected section, with its figures where the
+    /// refusal has some (a design's reserved slots, item 62: "Need 3
+    /// slots. The Mech has 2 free besides ...").
+    pub place_detail: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -404,9 +413,13 @@ impl Shell {
                         .into(),
                     };
                     let mut destinations = Vec::new();
+                    let mut place_detail = None;
                     let section_refusals = std::array::from_fn(|section| {
                         let mut preview = draft.clone();
                         let result = preview.place_critical(index, section);
+                        if section == view.selected_section {
+                            place_detail = result.err().map(lab::EditRefusal::detail);
+                        }
                         if section == view.selected_section && result.is_ok() {
                             for (section, (after, before)) in preview
                                 .mech
@@ -422,7 +435,9 @@ impl Shell {
                                     .zip(before.active_critical_slots())
                                     .enumerate()
                                 {
-                                    if a != 0 && a != b {
+                                    // A reserved slot that made way is not
+                                    // where the part goes.
+                                    if a != 0 && a != b && !lab::switch_reserved(a) {
                                         destinations.push((section, slot));
                                     }
                                 }
@@ -466,6 +481,7 @@ impl Shell {
                         destinations,
                         slots: lab::slot_cost(item),
                         place_refusal: section_refusals[view.selected_section],
+                        place_detail,
                     }
                 })
                 .collect();
@@ -515,6 +531,7 @@ impl Shell {
                 item.draggable = false;
                 item.section_refusals = [Some(reason); 8];
                 item.place_refusal = Some(reason);
+                item.place_detail = Some(reason.into());
                 item.destinations.clear();
             }
         }
@@ -596,6 +613,8 @@ impl Shell {
         // A destroyed fixed component holds its slot (item 55): its line
         // carries the component, lost, so no count reads the slot free.
         let held = lab::held_for_repair(working);
+        // A design's ferro-fibrous and endo steel slots make way (item 62).
+        let reserves = self.design_lab.is_some();
         view.sections = config
             .pieces
             .iter()
@@ -662,6 +681,12 @@ impl Shell {
                                         reference.as_ref().unwrap()
                                     )
                                 )
+                            } else if reserves && lab::switch_reserved(code) {
+                                if i32::from(code) / 50 == lab::ALTERNATE_STRUCTURE_FAMILY / 50 {
+                                    "Endo steel".into()
+                                } else {
+                                    "Ferro-fibrous armour".into()
+                                }
                             } else {
                                 critical_label(code, config)
                             },
@@ -670,6 +695,9 @@ impl Shell {
                             active: slot < piece.active_critical_slots().len(),
                             changed: before.is_none_or(|p| p.critical_slots[slot] != code),
                             remove_refusal: None,
+                            reserved: reserves
+                                && held[slot].is_none()
+                                && lab::switch_reserved(code),
                         })
                         .collect(),
                     armour_max: lab::armour_ceiling(config.tonnage, index).unwrap_or(0),

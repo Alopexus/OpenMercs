@@ -169,6 +169,17 @@ pub fn has_endo_steel(config: &MekConfig) -> bool {
     carries_family(config, ALTERNATE_STRUCTURE_FAMILY)
 }
 
+/// **A slot a design's lab reserves** (tester feedback item 62): a critical
+/// of ferro-fibrous armour or endo steel, the families [`tonnage`] tests.
+/// In a design's working copy these make way for what the player fits
+/// ([`WorkingCopy::set_ferro_fibrous`]); in a career's lab they are the
+/// kit's, where the player assigned them.
+#[must_use]
+pub fn switch_reserved(code: u16) -> bool {
+    let family = i32::from(code) / 50;
+    family == ALTERNATE_ARMOUR_FAMILY / 50 || family == ALTERNATE_STRUCTURE_FAMILY / 50
+}
+
 /// **A fixed component**: shoulder to life support, 7300 to 7999, the
 /// criticals the lab never removes (`0x1001AA50`).
 #[must_use]

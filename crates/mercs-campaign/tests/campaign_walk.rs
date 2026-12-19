@@ -373,23 +373,38 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
     assert!(distributions[0] >= 20 && distributions[1] >= 100);
 }
 
-/// **A design's armour and structure switches leave what a career's kit
-/// leaves** (ADR 0286), on every shipped Mech: thrown off, no critical of
-/// the kind is left and the term's mass is the standard one; thrown on, the
-/// kit's 7 or 14 criticals sit in slots that were empty, nothing else moved,
-/// and a career's lab that fits the kit and assigns the same sections makes
-/// the same configuration; thrown back, the Mech it was. Refused only where
-/// the eight sections hold fewer empty slots than the kit asks for, and
-/// then nothing changes.
+/// **A design's armour and structure switches reserve the kit's slots**
+/// (ADR 0286, tester feedback item 62), on every shipped Mech: thrown off,
+/// no critical of the kind is left and the term's mass is the standard one;
+/// thrown on, the kit's 7 or 14 criticals sit in slots that were empty,
+/// never the head, nothing else moved, by the reserved slots' order (no
+/// rank takes one while a rank before it has a free slot, and a rank's two
+/// sections fill evenly), and a career's lab that fits the kit and assigns
+/// the same sections makes the same configuration; thrown back, the Mech it
+/// was. Refused only where the sections but the head hold fewer empty slots
+/// than the kit asks for, and then nothing changes. Then both switches
+/// thrown, the XL engine: its slots made by the reserved ones moving.
 #[test]
 #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
-fn shipped_mechs_switch_armour_and_structure_as_a_careers_kit_does() {
+fn shipped_mechs_switch_armour_and_structure_into_reserved_slots() {
     use mercs_campaign::career::{Item, ItemClass, Mech};
     use mercs_campaign::lab::{self, EditRefusal, WorkingCopy};
     let archive = Archive::open();
     let mut shipped = [0; 2];
     let mut switched = [[0; 2]; 2];
     let mut refused = [[0; 2]; 2];
+    // Both switches on, then the XL engine by base: taken, refused for the
+    // whole Mech's room, refused for the side torsos' own.
+    let mut xl = [[0; 3]; 2];
+    // The reserved slots' order: centre torso, side torsos, legs, arms.
+    let ranks: [&[usize]; 4] = [&[2], &[1, 3], &[6, 7], &[4, 5]];
+    let empty = |draft: &WorkingCopy, section: usize| {
+        draft.mech.config.pieces[section]
+            .active_critical_slots()
+            .iter()
+            .filter(|c| **c == 0)
+            .count()
+    };
     for name in archive.mek.keys() {
         let Some(config) = archive.mek(name) else {
             continue;
@@ -463,23 +478,38 @@ fn shipped_mechs_switch_armour_and_structure_as_a_careers_kit_does() {
                 );
             }
             let standard = draft.clone();
-            let free: usize = draft
-                .mech
-                .config
-                .pieces
-                .iter()
-                .map(|p| {
-                    p.active_critical_slots()
-                        .iter()
-                        .filter(|c| **c == 0)
-                        .count()
-                })
-                .sum();
+            // Never the head.
+            let free: usize = (1..8).map(|s| empty(&draft, s)).sum();
             match set(&mut draft, true) {
                 Ok(()) => {
                     assert!(free >= required, "{name}");
                     let placed = codes(&draft);
                     assert_eq!(placed.iter().sum::<usize>(), required, "{name}");
+                    assert_eq!(placed[0], 0, "{name}: never the head");
+                    for (rank, sections) in ranks.iter().enumerate() {
+                        if sections.iter().any(|&s| placed[s] > 0) {
+                            for before in &ranks[..rank] {
+                                for &s in *before {
+                                    assert_eq!(
+                                        empty(&draft, s),
+                                        0,
+                                        "{name}: {s} before {sections:?}"
+                                    );
+                                }
+                            }
+                        }
+                        if let [a, b] = **sections {
+                            let (fa, fb) = (empty(&draft, a), empty(&draft, b));
+                            match (placed[a] > 0, placed[b] > 0) {
+                                (true, true) => {
+                                    assert!(fa.abs_diff(fb) <= 1, "{name}: {sections:?} evenly")
+                                }
+                                (true, false) => assert!(fa + 1 >= fb, "{name}: {a} had more room"),
+                                (false, true) => assert!(fb + 1 > fa, "{name}: {b} had more room"),
+                                (false, false) => {}
+                            }
+                        }
+                    }
                     for (after, before) in draft
                         .mech
                         .config
@@ -545,12 +575,60 @@ fn shipped_mechs_switch_armour_and_structure_as_a_careers_kit_does() {
                 }
             }
         }
+        // Both kinds reserved, then the XL engine where the Mech has none.
+        let mut draft = WorkingCopy::new(&owned, &[], Mode::Mercenary).for_a_design();
+        if lab::has_alternate_engine(&draft.mech.config) {
+            continue;
+        }
+        if !lab::has_ferro_fibrous(&draft.mech.config) && draft.set_ferro_fibrous(true).is_err()
+            || !lab::has_endo_steel(&draft.mech.config) && draft.set_endo_steel(true).is_err()
+        {
+            continue;
+        }
+        let reserved = |draft: &WorkingCopy| {
+            draft
+                .mech
+                .config
+                .pieces
+                .iter()
+                .flat_map(|p| p.active_critical_slots())
+                .filter(|c| lab::switch_reserved(**c))
+                .count()
+        };
+        let before = (reserved(&draft), draft.clone());
+        match draft.set_alternate_engine(true) {
+            Ok(()) => {
+                assert_eq!(
+                    reserved(&draft),
+                    before.0,
+                    "{name}: every reserved slot kept"
+                );
+                xl[base][0] += 1;
+            }
+            Err(why) => {
+                assert_eq!(draft, before.1, "{name}: nothing changed");
+                match why {
+                    EditRefusal::ReservedSpace { .. } => xl[base][1] += 1,
+                    EditRefusal::EngineSpace { .. } => xl[base][2] += 1,
+                    _ => panic!("{name}: {why:?}"),
+                }
+            }
+        }
+        if name.starts_with("cmd") {
+            println!(
+                "{name}: XL after both switches {}",
+                lab::has_alternate_engine(&draft.mech.config)
+            );
+        }
     }
     println!(
-        "design switch census: shipped with ferro/endo {shipped:?}, switched Clan/IS [ferro, endo] {switched:?}, refused for room {refused:?}"
+        "design switch census: shipped with ferro/endo {shipped:?}, switched Clan/IS [ferro, endo] {switched:?}, refused for room {refused:?}, XL after both Clan/IS [taken, refused for the Mech, refused for the side torsos] {xl:?}"
     );
-    // 2026-12-19: [[91, 91], [111, 109]] switched, [[2, 2], [8, 10]] refused.
-    assert!(switched[0][0] >= 90 && switched[0][1] >= 90);
+    // 2026-12-19, ADR 0286 (the head counted, the most room first):
+    // shipped [73, 63], switched [[91, 91], [111, 109]], refused [[2, 2],
+    // [8, 10]]. Item 62 (never the head): switched [[89, 91], [111, 109]],
+    // refused [[4, 2], [8, 10]].
+    assert!(switched[0][0] >= 88 && switched[0][1] >= 90);
     assert!(switched[1][0] >= 110 && switched[1][1] >= 105);
 }
 

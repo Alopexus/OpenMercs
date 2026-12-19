@@ -769,12 +769,27 @@ not ordinary one-section placement.
 - **A design's switches (OpenMercs, ADR 0286; the original has no design
   lab).** A design's working copy holds no kits, so its Whole Mech panel
   switches the armour and the structure in one edit each: on, the kit's 7 or
-  14 criticals are put one at a time in the first zero slot of the location
-  with the most zero slots (the first of equals), the same count test as
-  `0x10012FBA` refusing it first; off, the family is cleared as the removal
+  14 criticals are reserved slots (tester feedback item 62), put one at a time
+  in the first free slot of the centre torso, then the side torsos, the legs,
+  the arms, never the head (within a rank the location with more free slots,
+  the left of equals), refused when the locations but the head hold fewer
+  free slots than the kit asks for; off, the family is cleared as the removal
   outside assignment clears it, and no kit comes back. Ferro-fibrous then sets
   the points allowance from the mass, and standard from the points, as the
   wrapper and the removal do. A career's lab refuses both edits.
+- **A design's reserved slots make way (OpenMercs, item 62).** In a design's
+  working copy every critical of the two families, a switch's or the stock
+  configuration's, makes way. A placement or the XL engine is tried as it
+  stands; only when that is refused for room is it tried again with the
+  reserved slots lifted, and each then returns to its slot if still free,
+  else to a free slot of its own location, else to the next free slot by the
+  order above. Too few, and the edit is refused with the numbers ("Need 3
+  slots. The Mech has 2 free besides ferro-fibrous armour's 14.") and nothing
+  changes. Removing a part leaves them where they are. Taking one out by
+  hand is refused and names the switch; a stored design's edits are done
+  again with the removal clearing the family and putting the kit in the
+  lab's stock, as before (`WorkingCopy::kind_cleared_by_hand`), which no
+  design made since can hold. A career's lab is unchanged.
 - `0x100160DA` opens dedicated controls for action 0 (engine) and action 9
   (armour allocation). Those rows are not ordinary critical equipment. The
   engine-type writer was still owed at this read and is recovered below;

@@ -6888,6 +6888,47 @@ pub fn selftest_screens(bytes: &[u8]) {
             pad_off();
             touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
         }
+        // **Reserved slots make way** (tester feedback item 62): the
+        // section with the most of them and no free slot, before and after
+        // a weapon is fitted into it; then the XL engine.
+        let view = design.mechlab_view(&archive);
+        let full = view
+            .sections
+            .iter()
+            .filter(|s| s.index != 0)
+            .filter(|s| !s.criticals.iter().any(|c| c.active && c.code == 0))
+            .max_by_key(|s| s.criticals.iter().filter(|c| c.reserved).count())
+            .map(|s| s.index);
+        if let Some(section) = full {
+            design.select_lab_section(section);
+            let view = design.mechlab_view(&archive);
+            shoot("mechlab-design-reserved", &mut design);
+            if let Some(item) = view.inventory.iter().find(|i| {
+                i.section_refusals[section].is_none()
+                    && i.category != mercs_shell::shell::LabCategory::Equipment
+            }) {
+                design.lab_place(item.index, section);
+            }
+            eprintln!(
+                "selftest-shell: reserved slots in section {section}, fitted {:?}",
+                design.notice
+            );
+            shoot("mechlab-design-reserved-fitted", &mut design);
+        }
+        if !design.mechlab_view(&archive).alternate_engine {
+            design.lab_engine_type(true);
+        }
+        eprintln!(
+            "selftest-shell: XL after both switches {}, {:?}",
+            design.mechlab_view(&archive).alternate_engine,
+            design.notice
+        );
+        shoot("mechlab-design-xl", &mut design);
+        if touch_frame {
+            touch_mode.set(Some((screens::TOUCH_LAB_STEP, 3)));
+            shoot("mechlab-design-xl-engine", &mut design);
+            touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
+        }
     }
     // A later authored contract supplies the advanced kits. Capture the store
     // action and modal through the same shell methods a player uses; restore

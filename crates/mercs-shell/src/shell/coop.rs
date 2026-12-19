@@ -1343,6 +1343,27 @@ mod tests {
         let view = lab.mechlab_view(&NoSource);
         assert!(view.ferro_fibrous && view.endo_steel);
         assert_eq!(view.remaining - remaining, 175 + 100);
+        // Their slots are reserved (item 62): shown as their kind, never in
+        // the head, and taken out only by the switch.
+        let reserved: Vec<_> = view
+            .sections
+            .iter()
+            .flat_map(|s| s.criticals.iter().map(move |c| (s.index, c)))
+            .filter(|(_, c)| c.reserved)
+            .collect();
+        assert!(!reserved.is_empty());
+        for (section, line) in &reserved {
+            assert_ne!(*section, 0, "never the head");
+            assert!(
+                line.label.contains("Endo") || line.label.contains("Ferro"),
+                "{line:?}"
+            );
+            assert!(
+                line.remove_refusal
+                    .is_some_and(|why| why.contains("STRUCTURE") || why.contains("ARMOUR")),
+                "{line:?}"
+            );
+        }
         let _ = lab.lab_endo_steel(true);
         assert_eq!(lab.lab_edits().len(), 5, "the same kind again is refused");
         let _ = lab.lab_endo_steel(false);

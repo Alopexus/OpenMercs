@@ -162,10 +162,12 @@ impl Draft {
         };
         // A design's lab, its heat sinks' kind set by the lab's switch. A
         // copy here is made by doing stored edits again, and a design saved
-        // before ADR 0285 may have changed its kind the original's way.
+        // before ADR 0285 may have changed its kind the original's way, or
+        // before item 62 taken a ferro-fibrous or endo steel slot out by hand.
         let working = lab::WorkingCopy::new(&stock, &parts, Mode::Mercenary)
             .for_a_design()
-            .first_sink_deciding();
+            .first_sink_deciding()
+            .kind_cleared_by_hand();
         Ok(Self {
             stock,
             working,
@@ -769,11 +771,11 @@ mod tests {
             assert_eq!(listed.len(), 115, "{code}: the whole catalogue");
             // Nothing is refused for its technology: what does not fit has
             // no room, or is the Mech's other kind of sink, or is CASE a
-            // Clan chassis already holds.
+            // Clan chassis already holds. The Timber Wolf's ferro-fibrous
+            // and endo steel slots make way (item 62), so its stripped
+            // arms take either AC/20, which its stock slots once refused.
             let expected: &[&str] = if technology == 0 {
                 &[
-                    "LB-X AC/20 (Insufficient critical slots for this item.)",
-                    "AC/20 (Insufficient critical slots for this item.)",
                     "Single heat sink (This Mech is set to double heat sinks. Switch it to singles in Whole Mech first.)",
                     "CASE (Clan chassis already contain CASE.)",
                 ]
@@ -1058,6 +1060,90 @@ mod tests {
         let (_, back) = Draft::load(&archive, &path).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(back.preview(), plain.preview());
+    }
+
+    /// **A design made before a design's ferro-fibrous and endo steel slots
+    /// made way still loads** (tester feedback item 62): a version 2 copy
+    /// of a shipped Mech that carries one of the kinds, whose first edit
+    /// took one of its slots out by hand (which cleared the kind and put a
+    /// kit in the lab's stock) and whose armour then came down to the
+    /// tonnage, is read back the same Mech, saved again the same file and
+    /// judged by the server. The lab refuses that removal today; a stored
+    /// design's edits are done again under the rule they were made under.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn an_older_design_that_removed_a_reserved_slot_by_hand_still_loads() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let path = std::env::temp_dir().join(format!("omd-older-{}.omd", std::process::id()));
+        let variants: Vec<String> = archive.configurations().map(str::to_owned).collect();
+        let (mut loaded, mut skipped) = (0, 0);
+        for variant in &variants {
+            let Ok(mut draft) = Draft::new(&archive, variant) else {
+                continue;
+            };
+            let Some((section, slot, code)) = draft
+                .preview()
+                .mech
+                .config
+                .pieces
+                .iter()
+                .enumerate()
+                .find_map(|(section, piece)| {
+                    let slot = piece
+                        .active_critical_slots()
+                        .iter()
+                        .position(|c| matches!(c / 10, 900 | 950))?;
+                    Some((section, slot, piece.critical_slots[slot]))
+                })
+            else {
+                continue;
+            };
+            draft
+                .edit(LabEdit::Remove { section, slot })
+                .unwrap_or_else(|why| panic!("{variant}: {why}"));
+            let config = &draft.preview().mech.config;
+            assert!(
+                if code / 10 == 900 {
+                    !lab::has_endo_steel(config)
+                } else {
+                    !lab::has_ferro_fibrous(config)
+                },
+                "{variant}: the kind cleared"
+            );
+            assert_eq!(
+                draft.preview().inventory.len(),
+                catalogue().len() + 1,
+                "{variant}: a kit in the lab's stock"
+            );
+            while draft.validate().is_err() {
+                if draft.edit(LabEdit::ArmourAllowance { delta: -1 }).is_err() {
+                    break;
+                }
+            }
+            if draft.validate().is_err() {
+                skipped += 1;
+                continue;
+            }
+            draft.save(&path, "Older", true).unwrap();
+            let bytes = fs::read(&path).unwrap();
+            assert!(bytes.starts_with(MAGIC_CATALOGUE), "{variant}: version 2");
+            let (_, back) =
+                Draft::load(&archive, &path).unwrap_or_else(|why| panic!("{variant}: {why}"));
+            assert_eq!(back.preview(), draft.preview(), "{variant}");
+            back.save(&path, "Older", true).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), bytes, "{variant}: the same file");
+            let (_, judged) =
+                judge(&archive, &bytes).unwrap_or_else(|why| panic!("{variant}: {why}"));
+            assert_eq!(judged.config, draft.preview().mech.config);
+            loaded += 1;
+        }
+        let _ = fs::remove_file(&path);
+        println!(
+            "older designs with a reserved slot removed by hand: {loaded} loaded, {skipped} over their tonnage"
+        );
+        assert!(loaded >= 50, "{loaded}");
     }
 
     #[test]

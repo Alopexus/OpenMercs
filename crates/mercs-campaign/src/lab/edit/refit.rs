@@ -25,6 +25,72 @@ fn refit_criticals(technology_base: i32) -> usize {
     if technology_base == 0 { 7 } else { 14 }
 }
 
+/// **Where a design's reserved slots go** (tester feedback item 62, the
+/// owner's order): the centre torso, then the two side torsos, then the
+/// legs, then the arms; never the head. Within a rank the section with more
+/// free slots takes the next, the left of equals first, so a rank's two
+/// sections fill evenly.
+const RESERVED_RANKS: [&[usize]; 4] = [&[2], &[1, 3], &[6, 7], &[4, 5]];
+
+type Held = [[Option<u16>; 12]; 8];
+
+/// A section's first free slot: empty, and not held for a repair.
+fn first_free(config: &MekConfig, held: &Held, section: usize) -> Option<usize> {
+    config
+        .pieces
+        .get(section)?
+        .active_critical_slots()
+        .iter()
+        .zip(&held[section])
+        .position(|(code, held)| *code == 0 && held.is_none())
+}
+
+/// A section's free slots.
+fn free_in(config: &MekConfig, held: &Held, section: usize) -> usize {
+    config.pieces.get(section).map_or(0, |piece| {
+        piece
+            .active_critical_slots()
+            .iter()
+            .zip(&held[section])
+            .filter(|(code, held)| **code == 0 && held.is_none())
+            .count()
+    })
+}
+
+/// The free slots a reserved slot can take: every section's but the head's.
+fn free_for_reserved(config: &MekConfig, held: &Held) -> usize {
+    (1..8).map(|section| free_in(config, held, section)).sum()
+}
+
+/// The next slot a reserved slot takes, by [`RESERVED_RANKS`].
+fn next_reserved_slot(config: &MekConfig, held: &Held) -> Option<(usize, usize)> {
+    RESERVED_RANKS.iter().find_map(|rank| {
+        let section = rank
+            .iter()
+            .copied()
+            .filter(|&section| free_in(config, held, section) > 0)
+            .max_by_key(|&section| (free_in(config, held, section), std::cmp::Reverse(section)))?;
+        Some((section, first_free(config, held, section)?))
+    })
+}
+
+/// The reserved slots of each kind: ferro-fibrous armour's, endo steel's.
+fn reserved_counts(config: &MekConfig) -> (usize, usize) {
+    let cells = config
+        .pieces
+        .iter()
+        .take(8)
+        .flat_map(|p| p.active_critical_slots())
+        .filter(|code| switch_reserved(**code));
+    cells.fold((0, 0), |(ferro, endo), code| {
+        if i32::from(*code) / 50 == ALTERNATE_STRUCTURE_FAMILY / 50 {
+            (ferro, endo + 1)
+        } else {
+            (ferro + 1, endo)
+        }
+    })
+}
+
 impl WorkingCopy {
     pub(super) fn refresh_cooling(&mut self) {
         let config = &mut self.mech.config;
@@ -82,68 +148,47 @@ impl WorkingCopy {
         Ok(())
     }
 
-    /// **A design's armour or structure switch** (ADR 0286): what the
-    /// campaign's kit and its distribution leave, in one edit. `code` is the
-    /// kit's critical, 9500 ferro-fibrous armour or 9000 endo steel.
+    /// **A design's armour or structure switch** (ADR 0286): the kind in
+    /// one edit. `code` is the kit's critical, 9500 ferro-fibrous armour or
+    /// 9000 endo steel.
     ///
-    /// On: the kit's criticals, as many as a career's kit asks for (seven on
-    /// the Clan base, fourteen on the Inner Sphere's), each put in the first
-    /// empty slot of the section with the most empty slots, the first of
-    /// equals, as the career's player assigns them one section at a time
-    /// ([`Self::assign_refit`]). Refused, with the counts, when the eight
-    /// sections hold fewer empty slots than that ([`Self::start_distributed`]'s
-    /// test). Off: every one of them cleared, as removing one does in a
-    /// career ([`Self::remove_distributed`]), and no kit comes back: this lab
-    /// holds none. The armour's points stay and its allowance follows, as in
-    /// a career.
+    /// On: as many criticals as a career's kit asks for (seven on the Clan
+    /// base, fourteen on the Inner Sphere's), reserved slots that make way
+    /// for what the player fits later ([`Self::making_way`], tester
+    /// feedback item 62), each put in the next free slot by
+    /// [`RESERVED_RANKS`]: the centre torso, the side torsos, the legs, the
+    /// arms, never the head. Refused, with the counts, when the sections
+    /// but the head hold fewer free slots than that. Off: every one of them
+    /// cleared, as removing one does in a career
+    /// ([`Self::remove_distributed`]), and no kit comes back: this lab holds
+    /// none. The armour's points stay and its allowance follows, as in a
+    /// career.
     pub(super) fn switch_distributed(&mut self, code: u16, on: bool) -> Result<(), EditRefusal> {
         let family = i32::from(code) / 50;
         if carries_family(&self.mech.config, i32::from(code)) == on {
             return Err(EditRefusal::AlreadyInstalled);
         }
         let held = held_for_repair(&self.baseline);
-        let pieces = &mut self.mech.config.pieces;
         if on {
             let required = refit_criticals(self.mech.technology_base);
-            let mut free: Vec<usize> = pieces
-                .iter()
-                .zip(&held)
-                .map(|(p, held)| {
-                    p.active_critical_slots()
-                        .iter()
-                        .zip(held)
-                        .filter(|(c, held)| **c == 0 && held.is_none())
-                        .count()
-                })
-                .collect();
-            let total = free.iter().sum::<usize>();
-            if total < required {
+            let free = free_for_reserved(&self.mech.config, &held);
+            if free < required {
                 return Err(EditRefusal::RefitSpace {
                     structure: code == 9000,
                     required,
-                    free: total,
+                    free,
                 });
             }
             for _ in 0..required {
-                let section = (0..free.len())
-                    .max_by_key(|&s| (free[s], std::cmp::Reverse(s)))
-                    .expect("eight sections");
-                let piece = &mut pieces[section];
-                let active = piece.active_critical_slots().len();
-                if let Some((slot, _)) = piece.critical_slots[..active]
-                    .iter_mut()
-                    .zip(&held[section])
-                    .find(|(c, held)| **c == 0 && held.is_none())
-                {
-                    *slot = code;
-                }
-                free[section] -= 1;
+                let (section, slot) =
+                    next_reserved_slot(&self.mech.config, &held).expect("counted free");
+                self.mech.config.pieces[section].critical_slots[slot] = code;
             }
             if code == 9500 {
                 self.armour_point_allowance = self.allowance_from_mass();
             }
         } else {
-            for piece in pieces.iter_mut() {
+            for piece in &mut self.mech.config.pieces {
                 let active = piece.active_critical_slots().len();
                 for slot in &mut piece.critical_slots[..active] {
                     if i32::from(*slot) / 50 == family {
@@ -157,6 +202,102 @@ impl WorkingCopy {
                 self.armour_point_allowance = self.armour_points();
             }
         }
+        Ok(())
+    }
+
+    /// **A design's edit that needs slots its reserved ones hold** (tester
+    /// feedback item 62): `action`, a placement or the XL engine, is tried
+    /// as it stands first, and only if it is refused for room, in a
+    /// design's lab with reserved slots, is it tried again with them lifted.
+    /// Each then goes back where it was if that slot is still free, or to a
+    /// free slot of its own section, or to the next free slot by
+    /// [`RESERVED_RANKS`]. With too few, the edit is refused with the
+    /// numbers and nothing changes. A career's lab, and every edit that
+    /// fits as it stands, is untouched, so a stored design's edits do the
+    /// same again. Removing a part leaves the reserved slots where they are.
+    pub(super) fn making_way(
+        &mut self,
+        action: impl Fn(&mut Self) -> Result<(), EditRefusal>,
+    ) -> Result<(), EditRefusal> {
+        let mut plain = self.clone();
+        let refusal = match action(&mut plain) {
+            Ok(()) => {
+                *self = plain;
+                return Ok(());
+            }
+            Err(why) => why,
+        };
+        if !self.design
+            || !matches!(
+                refusal,
+                EditRefusal::NoSpace | EditRefusal::EngineSpace { .. }
+            )
+        {
+            return Err(refusal);
+        }
+        let held = held_for_repair(&self.baseline);
+        let mut lifted = self.clone();
+        let mut reserved = Vec::new();
+        for (section, piece) in lifted.mech.config.pieces.iter_mut().enumerate().take(8) {
+            let active = piece.active_critical_slots().len();
+            for (slot, code) in piece.critical_slots[..active].iter_mut().enumerate() {
+                if switch_reserved(*code) {
+                    reserved.push((section, slot, *code));
+                    *code = 0;
+                }
+            }
+        }
+        if reserved.is_empty() {
+            return Err(refusal);
+        }
+        action(&mut lifted)?;
+        // The slots the edit took that were free or reserved before.
+        let required = lifted
+            .mech
+            .config
+            .pieces
+            .iter()
+            .zip(&self.mech.config.pieces)
+            .take(8)
+            .flat_map(|(after, before)| {
+                after
+                    .active_critical_slots()
+                    .iter()
+                    .zip(before.active_critical_slots())
+            })
+            .filter(|&(&after, &before)| after != 0 && (before == 0 || switch_reserved(before)))
+            .count();
+        let (ferro, endo) = reserved_counts(&self.mech.config);
+        let refused = EditRefusal::ReservedSpace {
+            required,
+            free: free_for_reserved(&self.mech.config, &held),
+            ferro,
+            endo,
+        };
+        let config = &mut lifted.mech.config;
+        let mut displaced = Vec::new();
+        for (section, slot, code) in reserved {
+            let cell = &mut config.pieces[section].critical_slots[slot];
+            if *cell == 0 {
+                *cell = code;
+            } else {
+                displaced.push((section, code));
+            }
+        }
+        // As many as their section still has room for stay in it: the part
+        // took the slots the edit would have taken had they been free.
+        let mut moving = Vec::new();
+        for (section, code) in displaced {
+            match first_free(config, &held, section) {
+                Some(slot) => config.pieces[section].critical_slots[slot] = code,
+                None => moving.push(code),
+            }
+        }
+        for code in moving {
+            let (section, slot) = next_reserved_slot(config, &held).ok_or(refused)?;
+            config.pieces[section].critical_slots[slot] = code;
+        }
+        *self = lifted;
         Ok(())
     }
 
@@ -282,64 +423,68 @@ impl WorkingCopy {
     }
 
     /// Reserve only usable empty slots. A conversion does not move equipment
-    /// or change cooling, inventory, or the order of the weapon records.
+    /// or change cooling, inventory, or the order of the weapon records. In
+    /// a design's lab the reserved slots make way ([`Self::making_way`]).
     pub fn set_alternate_engine(&mut self, alternate: bool) -> Result<(), EditRefusal> {
-        self.edit(|draft| {
-            if draft.mech.config.pieces.len() < 4 {
-                return Err(EditRefusal::NoSuchSection);
-            }
-            if has_alternate_engine(&draft.mech.config) == alternate {
-                return Err(EditRefusal::AlreadyInstalled);
-            }
-            let sides = [1, 3];
-            let held = held_for_repair(&draft.baseline);
-            let pieces = &mut draft.mech.config.pieces;
-            if alternate {
-                let required = if draft.mech.technology_base == 1 {
-                    3
-                } else {
-                    2
-                };
-                let free = sides.map(|side| {
-                    pieces[side]
-                        .active_critical_slots()
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, &code)| {
-                            let original = draft.baseline.config.pieces[side].critical_slots[index];
-                            (code == 0
-                                && !(7251..=7699).contains(&original)
-                                && held[side][index].is_none())
-                            .then_some(index)
-                        })
-                        .collect::<Vec<_>>()
-                });
-                let [left, right] = free.each_ref().map(Vec::len);
-                if left < required || right < required {
-                    return Err(EditRefusal::EngineSpace {
-                        required,
-                        left,
-                        right,
-                    });
-                }
-                for (side, indices) in sides.into_iter().zip(free) {
-                    for index in indices.into_iter().take(required) {
-                        pieces[side].critical_slots[index] = 7850;
-                    }
-                }
+        self.edit(|draft| draft.making_way(|draft| draft.alternate_engine(alternate)))
+    }
+
+    fn alternate_engine(&mut self, alternate: bool) -> Result<(), EditRefusal> {
+        let draft = self;
+        if draft.mech.config.pieces.len() < 4 {
+            return Err(EditRefusal::NoSuchSection);
+        }
+        if has_alternate_engine(&draft.mech.config) == alternate {
+            return Err(EditRefusal::AlreadyInstalled);
+        }
+        let sides = [1, 3];
+        let held = held_for_repair(&draft.baseline);
+        let pieces = &mut draft.mech.config.pieces;
+        if alternate {
+            let required = if draft.mech.technology_base == 1 {
+                3
             } else {
-                for side in sides {
-                    let piece = &mut pieces[side];
-                    let active = piece.active_critical_slots().len();
-                    for code in &mut piece.critical_slots[..active] {
-                        if *code == 7850 {
-                            *code = 0;
-                        }
+                2
+            };
+            let free = sides.map(|side| {
+                pieces[side]
+                    .active_critical_slots()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, &code)| {
+                        let original = draft.baseline.config.pieces[side].critical_slots[index];
+                        (code == 0
+                            && !(7251..=7699).contains(&original)
+                            && held[side][index].is_none())
+                        .then_some(index)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let [left, right] = free.each_ref().map(Vec::len);
+            if left < required || right < required {
+                return Err(EditRefusal::EngineSpace {
+                    required,
+                    left,
+                    right,
+                });
+            }
+            for (side, indices) in sides.into_iter().zip(free) {
+                for index in indices.into_iter().take(required) {
+                    pieces[side].critical_slots[index] = 7850;
+                }
+            }
+        } else {
+            for side in sides {
+                let piece = &mut pieces[side];
+                let active = piece.active_critical_slots().len();
+                for code in &mut piece.critical_slots[..active] {
+                    if *code == 7850 {
+                        *code = 0;
                     }
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 

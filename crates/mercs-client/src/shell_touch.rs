@@ -6223,6 +6223,7 @@ mod tests {
                         active: slot < 12,
                         changed: index == 2 && slot == 0,
                         remove_refusal: None,
+                        reserved: false,
                     })
                     .collect(),
                 armour_max: 16,
@@ -6244,6 +6245,7 @@ mod tests {
             destinations: Vec::new(),
             slots: 1,
             place_refusal: refusal,
+            place_detail: refusal.map(str::to_owned),
         };
         MechLabView {
             mechs: vec![MechLine {

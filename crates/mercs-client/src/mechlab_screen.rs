@@ -90,10 +90,19 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
     };
     let active: Vec<_> = section.criticals.iter().filter(|c| c.active).collect();
     let free = active.iter().filter(|c| c.code == 0).count();
+    // A design's ferro-fibrous and endo steel slots make way (item 62).
+    let reserved = active.iter().filter(|c| c.reserved).count();
     ui.horizontal(|ui| {
         section_label(ui, "Critical slots");
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            muted(ui, &format!("{free} / {} free", active.len()));
+            if reserved > 0 {
+                muted(
+                    ui,
+                    &format!("{free} / {} free · {reserved} reserved", active.len()),
+                );
+            } else {
+                muted(ui, &format!("{free} / {} free", active.len()));
+            }
         });
     });
     if let Some(refit) = view.distribution {
@@ -116,6 +125,9 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
         }
     } else {
         muted(ui, "Drop to fit · highlighted slots fill first");
+        if reserved > 0 {
+            muted(ui, "Reserved slots move aside for what you fit");
+        }
     }
     ui.add_space(4.0);
     let width = (ui.available_width() - 6.0) / 2.0;
@@ -130,13 +142,24 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                 });
                 let tint = if target {
                     category_colour(dragged.unwrap().category)
+                } else if critical.reserved {
+                    palette::TEXT_MUTED
                 } else {
                     category_colour(critical.category)
+                };
+                // A reserved slot reads as its kind, dimmed, and says it moves.
+                // A cell is narrow: "Ferro-fibrous · moves" keeps the mark.
+                let title = if critical.reserved {
+                    format!("{} · moves", critical.label.trim_end_matches(" armour"))
+                } else {
+                    critical.label.clone()
                 };
                 let frame = egui::Frame::new()
                     .inner_margin(6)
                     .fill(if target {
                         colour(tint).gamma_multiply(0.18)
+                    } else if critical.reserved {
+                        colour(palette::ROW).gamma_multiply(0.5)
                     } else {
                         colour(palette::ROW)
                     })
@@ -158,7 +181,7 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                                         palette::TEXT_MUTED,
                                         &format!("{:02}", critical.slot + 1),
                                     );
-                                    equipment_label(ui, &critical.label, tint);
+                                    equipment_label(ui, &title, tint);
                                 });
                             };
                             if critical.code != 0 && critical.remove_refusal.is_none() {
@@ -194,7 +217,7 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                         frame.response.rect,
                     )
                 });
-                if critical.code == 0 {
+                if critical.code == 0 || critical.reserved {
                     drop_into_section(&frame.response, shell, view, section.index);
                 }
                 if i % 2 == 1 {
@@ -1208,7 +1231,7 @@ pub(super) fn draw(
                                     } else {
                                         ui.scope(contents).response
                                     };
-                                    let hint = item.place_refusal.unwrap_or(
+                                    let hint = item.place_detail.as_deref().unwrap_or(
                                         "Drag onto a section or empty critical to fit.",
                                     );
                                     // A drag source takes the focus and Enter does
@@ -1220,7 +1243,7 @@ pub(super) fn draw(
                                         let mut text = format!(
                                             "{}\n{}",
                                             item.label,
-                                            item.place_refusal.unwrap_or(
+                                            item.place_detail.as_deref().unwrap_or(
                                                 "FIT puts it in the selected section.",
                                             )
                                         );
