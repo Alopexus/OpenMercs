@@ -8,6 +8,20 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A contract offers the salvage its evaluation promises, 2026-12-19 — built, unflown
+
+[ADR 0294](decisions/0294-a-contract-offers-the-salvage-its-evaluation-promises.md), both rulesets, no `RULE`.
+The owner's decision of 19 December: "SIG1, MCC1, TRA1 and TRAW should offer the salvage that their contracts
+promise in enhanced and in classic."
+
+**In the original** the debrief's salvage button is decided by a table compiled into the shell, read with the
+scene the mission flies. Four contracts' own ComStar evaluation declares salvage rights while that table refuses
+their first mission's scene: `SIG1CAM1` ("Excellent"), `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` ("Poor"). Won, they
+offered no salvage. **Here** a won mission whose definition's evaluation declares salvage rights offers the
+button and its pile, in the career mode, read from the audited terms table; the table is untouched, every other
+contract settles as before, and the declared word ("Poor", "Excellent") changes nothing, as in the original.
+**To put the original's behaviour back**: remove `promised_by_its_evaluation` from `salvage::contract_allowed`.
+
 ## gra5scn1 ends once its building is identified and its Mechs destroyed, Enhanced, 2026-12-19 — built, unflown
 
 [ADR 0293](decisions/0293-gra5s-protect-is-closed-once-its-work-is-done.md), `RULE` version 144, Enhanced's

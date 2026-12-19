@@ -1230,7 +1230,11 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
                     && succeed
                     && others > 0
                     && !lose_lance_mate,
-                kill_for_salvage: succeed && mercs_campaign::salvage::allowed(&contract.scenario),
+                kill_for_salvage: succeed
+                    && mercs_campaign::salvage::contract_allowed(
+                        &contract,
+                        shell.career.as_ref().unwrap().mode,
+                    ),
             }
         } else {
             Script::default()

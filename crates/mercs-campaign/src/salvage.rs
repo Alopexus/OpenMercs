@@ -57,9 +57,32 @@ pub fn awards_kodiak(scene: &str) -> bool {
 /// contract launches, in the career mode only. The constructor skips the
 /// table and offers nothing when `shell_mode` (`+0x23BB`) is not 1, so the
 /// linear mode's definitions, which fly the story scenes, offer none.
+///
+/// **A decided departure sits above the table, in both rulesets** (ADR
+/// 0294, the owner's decision of 2026-12-19): a contract whose own
+/// evaluation promises salvage ([`promised_by_its_evaluation`]) offers it
+/// where the table refuses its scene. The table itself is the original's.
 #[must_use]
 pub fn contract_allowed(contract: &Contract, mode: Mode) -> bool {
-    mode == Mode::MercenaryCommander && allowed(&contract.scenario)
+    mode == Mode::MercenaryCommander
+        && (allowed(&contract.scenario) || promised_by_its_evaluation(contract))
+}
+
+/// **ADR 0294: the contract's own evaluation promises salvage.** Its
+/// *ComStar contract evaluation* declares `Salvage Rights:` and the
+/// declaration is the audited one ([`crate::terms::promises_salvage`]).
+/// The evaluation sits on a contract's first definition, so its later
+/// missions keep the table's answer. A generated contract's evaluation is
+/// the generator's, and its gate stays the table's.
+#[must_use]
+pub fn promised_by_its_evaluation(contract: &Contract) -> bool {
+    contract.generated.is_none()
+        && crate::terms::promises_salvage(
+            &contract.definition,
+            crate::terms::declared(&contract.body_text)
+                .salvage_rights
+                .as_deref(),
+        )
 }
 
 /// The Kodiak award for a contract, by its scene, in the career mode only:

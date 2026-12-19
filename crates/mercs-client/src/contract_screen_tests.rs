@@ -534,3 +534,96 @@ fn jandex_settles_as_before_and_a_save_before_launch_reads_the_same() {
         );
     }
 }
+
+/// **The contracts whose evaluation promises salvage settle with it from a
+/// save taken before the mission** (ADR 0294, both presets). `SIG1CAM1`,
+/// `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` declare salvage rights where the
+/// original's table refuses the scene they fly. A company deployed on each,
+/// saved at the Bridge before launch and loaded into a fresh shell, wins
+/// with a wreck on the field: the debrief offers recovery, says so, and the
+/// wreck is on the pile, in Classic as in Enhanced.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn a_promised_salvage_settles_from_a_save_before_the_mission() {
+    use mercs_campaign::ruleset::Preset;
+    let archive = archive();
+    let mut wrong = Vec::new();
+    for definition in ["sig1cam1", "mcc1cam1", "tra1cam1", "trawcam1"] {
+        for preset in [Preset::Classic, Preset::Enhanced] {
+            let tag = format!("promised-{definition}-{preset:?}");
+            let mut shell = company_as(
+                &archive,
+                &[definition],
+                &tag,
+                mercs_campaign::career::Mode::MercenaryCommander,
+                preset,
+            );
+            deploy(&mut shell, &archive, 0);
+            seat(&mut shell);
+            shell.notice = None;
+            shell.set_slot_name("Before_Promise");
+            assert!(
+                matches!(shell.save_here(), Effect::Saved(_)),
+                "{:?}",
+                shell.notice
+            );
+            let mut loaded = Shell::new(SaveStore::new(store_of(&tag)));
+            loaded.open_saves();
+            let slot = SaveStore::new(store_of(&tag))
+                .slots()
+                .iter()
+                .position(|s| s.slot == "Before_Promise")
+                .expect("the save before launch");
+            loaded.select_slot(slot);
+            assert!(
+                matches!(loaded.load_selected(), Effect::Loaded(_)),
+                "{:?}",
+                loaded.notice
+            );
+            loaded.screen = Screen::Bridge;
+            loaded.notice = None;
+            assert!(
+                loaded
+                    .contract
+                    .as_ref()
+                    .is_some_and(|c| c.definition.eq_ignore_ascii_case(definition)),
+                "{definition}: the loaded contract"
+            );
+            loaded.accept_offer(&archive);
+            let Effect::Launch(_) = loaded.launch() else {
+                panic!("{definition}: the launch was refused: {:?}", loaded.notice);
+            };
+            let mut returned = result(true);
+            returned.launched_under = loaded.ruleset;
+            returned.handoff.kills_first = 1;
+            returned.recovery = vec![mercs_campaign::salvage::Recovery {
+                chassis: "tbr00".into(),
+                label: String::new(),
+                sections: [[10, 0, 5]; 8],
+                rolls: [99; 96],
+                gift: false,
+            }];
+            loaded.mission_returned(returned);
+            while loaded.cinematic().is_some() {
+                loaded.finish_cinematic();
+            }
+            let View::Debrief(debrief) = loaded.view(&archive) else {
+                panic!("{definition}: not the debrief: {:?}", loaded.screen);
+            };
+            let record = debrief.record.expect("the debrief's record");
+            let pile = loaded.career.as_ref().unwrap().pending_salvage.len();
+            let texts = drawn(&mut loaded, &archive, false, &[]);
+            let line = texts.iter().any(|t| {
+                t == "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
+            });
+            println!(
+                "{definition} {preset:?}: won {} salvage {} pile {pile} line {line}",
+                record.success, record.salvage_allowed
+            );
+            if !(record.success && record.salvage_allowed && pile == 1 && line) {
+                wrong.push(format!("{definition} {preset:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "settled without salvage: {wrong:?}");
+}

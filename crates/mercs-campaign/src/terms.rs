@@ -12,7 +12,9 @@
 //! contracts the difference is the story (the Jandex contract, `MASBCAM1`,
 //! promises 5,000,000 C-Bills and pays nothing). So the shell shows the
 //! declaration before the mission and the settlement after it, and this
-//! module never touches the settlement.
+//! module never touches the pay. One declaration does reach the debrief, by
+//! the owner's decision: a salvage promise the original's table refuses is
+//! kept ([`promises_salvage`], ADR 0294).
 //!
 //! **Each value is the field's own text**, whitespace runs closed up, and
 //! never a figure read out of it. A field is read only where its label is
@@ -403,9 +405,51 @@ pub fn maximum_is_whole_contract(definition: &str, maximum: &str) -> bool {
             .any(|row| row.0.eq_ignore_ascii_case(definition) && row.1 == Some(maximum))
 }
 
+/// Whether `definition`'s evaluation, which declares `salvage_rights`,
+/// **promises salvage** as [`AUDITED`] records it: the definition is a row
+/// that declares `Salvage Rights:`, and the text is the audited one.
+/// Another edition's or an add-on's evaluation under the same name is its
+/// own, and promises nothing here. What the rights say ("Excellent",
+/// "Poor") is not weighed: the original reads the word for nothing (ADR
+/// 0294).
+#[must_use]
+pub fn promises_salvage(definition: &str, salvage_rights: Option<&str>) -> bool {
+    salvage_rights.is_some()
+        && AUDITED
+            .iter()
+            .any(|row| row.0.eq_ignore_ascii_case(definition) && row.3 == salvage_rights)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The salvage promise is the audited declaration: 13 evaluations make
+    /// one, each by its own text and name.
+    #[test]
+    fn promises_salvage_is_the_audited_declaration() {
+        assert!(promises_salvage("sig1cam1", Some("Excellent")));
+        assert!(promises_salvage("TRAWCAM1", Some("Poor")));
+        // Another text under the name, or none, promises nothing.
+        assert!(!promises_salvage("sig1cam1", Some("Poor")));
+        assert!(!promises_salvage("sig1cam1", None));
+        // A definition whose evaluation has no salvage line, and one with no
+        // evaluation at all.
+        assert!(!promises_salvage("masbcam1", None));
+        assert!(!promises_salvage("sig2cam1", Some("Excellent")));
+        let promising: Vec<&str> = AUDITED
+            .iter()
+            .filter(|row| promises_salvage(row.0, row.3))
+            .map(|row| row.0)
+            .collect();
+        assert_eq!(
+            promising,
+            [
+                "bet1cam1", "betvcam1", "gra1cam1", "iva1cam1", "lut1cam1", "mcc1cam1", "out1cam1",
+                "sig1cam1", "sol1cam1", "spa1cam1", "tra1cam1", "trawcam1", "wol1cam1",
+            ]
+        );
+    }
 
     #[test]
     fn a_whole_contract_maximum_is_named_by_its_definition_and_its_own_text() {

@@ -402,11 +402,39 @@ definitions* in [contract progression](campaign-contract-progression.md).
 - Whether `0x1001D1D3` after the screen re-applies the settlement.
 - The positive listing under "Salvaged Mechs:" and "Salvaged weapons:".
 - `0x10048DF5` on the commit.
-- Contracts whose evaluation declares salvage rights the table refuses
-  for their scenes: `SIG1CAM1` ("Excellent"; `sig` is not in the table),
-  `MCC1CAM1` ("Poor"; `mcc` allows missions 3, 4, 6 and 7 only),
-  `TRA1CAM1` and `TRAWCAM1` ("Poor"; `tra` allows mission 4 only). The
-  original's own text and table disagree there; the shell keeps the table.
+
+## A contract's promised salvage (OpenMercs departure, both presets, 2026-12-19)
+
+The original's own text and table disagree on four contracts: their
+*ComStar contract evaluation* declares salvage rights while the table
+refuses the scene they fly. `SIG1CAM1` ("Excellent"; `sig` is not in the
+table), `MCC1CAM1` ("Poor"; `mcc` allows missions 3, 4, 6 and 7 only),
+`TRA1CAM1` and `TRAWCAM1` (both "Poor", both flying `TRA1SCN1`; `tra`
+allows mission 4 only). Won with a wreck on the field, each offered no
+salvage.
+
+**By the owner's decision of 19 December, in Classic and in Enhanced**
+([ADR 0294](../decisions/0294-a-contract-offers-the-salvage-its-evaluation-promises.md)),
+a won mission whose definition's evaluation declares salvage rights offers
+the button and its pile, whatever the table answers for its scene. The
+table is unchanged (`salvage::allowed`); the departure sits above it in
+`salvage::contract_allowed` and reads the audited terms table
+(`terms::promises_salvage`): the definition must be a row that declares
+`Salvage Rights:` and the contract's own evaluation must say the same.
+The career mode only, as the gate; never a generated contract. The
+evaluation is on a contract's first definition, so its later missions
+keep the table's answer.
+
+Today the departure opens exactly these four definitions
+(`mercs-shell`'s `salvage_gate` test `the_promise_opens_exactly_four_definitions`
+loads every definition of the archive and names any fifth).
+
+**The declared word changes nothing.** No module of the original holds
+"Excellent" or "Good"; "Salvage Rights" and "Poor" occur once, in the
+random contract's evaluation template, which is printed and never
+compared. The gate reads the scene; the pile, the yield and the storable
+chance read the wrecks alone. So "Poor" and "Excellent" recover alike,
+here as there.
 
 ## Related specifications
 

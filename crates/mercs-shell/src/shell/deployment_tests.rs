@@ -420,6 +420,98 @@ fn the_salvage_gate_reads_the_scene_in_the_career_mode() {
     assert_eq!(kodiak("novice32", Mode::Mercenary), 0);
 }
 
+/// **A contract whose own evaluation promises salvage offers it where the
+/// original's table refuses its scene** (ADR 0294, the owner's decision of
+/// 2026-12-19, both presets). `SIG1CAM1` declares "Salvage Rights:
+/// Excellent" and flies `SIG1SCN1`, a prefix the table does not name. The
+/// promise is the audited one only: the same name with another evaluation,
+/// or none, is the table's. The career mode only, as the gate is; a
+/// mission the table refuses whose definition declares nothing
+/// (`BETWCAM1`) is unchanged.
+#[test]
+fn a_contract_whose_evaluation_promises_salvage_offers_it() {
+    const SIG1: &str = "COMSTAR CONTRACT EVALUATION\\n\\tMaximum Pay:\\t3,000,000 C-Bills plus bounty and bonus.\\n\\tMinimum Pay:\\t\\tBounty\\n\\tSalvage Rights:\\t\\tExcellent\\n";
+    let settle = |definition: &str, scenario: &str, body: &str, mode: Mode, ruleset: Ruleset| {
+        let mut s = fixture();
+        s.ruleset = ruleset;
+        depart(&mut s);
+        s.finish_takeoff();
+        let contract = s.contract.as_mut().unwrap();
+        contract.campaign_type_selector = 2;
+        contract.definition = definition.into();
+        contract.scenario = scenario.into();
+        contract.body_text = body.into();
+        assert!(matches!(s.launch(), Effect::Launch(_)));
+        s.career.as_mut().unwrap().mode = mode;
+        // The contract page's flag, read as the page draws it.
+        let screen = s.screen;
+        s.screen = Screen::Contracts;
+        let View::Contracts(page) = s.view(&NoSource) else {
+            panic!("not the contract page");
+        };
+        let page_salvage = page.detail.expect("the contract's page").salvage_allowed;
+        s.screen = screen;
+        let returned = MissionReturn {
+            launched_under: ruleset,
+            pilots: Vec::new(),
+            result: MissionResult {
+                tag: *b"MRES",
+                outcome_code: mercs_sim::result::OUTCOME_SUCCESS,
+                unknown_08: -1,
+                unknown_0c: -1,
+                objectives: vec![],
+            },
+            handoff: CareerHandoff {
+                status: 1,
+                kills_first: 1,
+                kills_second: 0,
+            },
+            damage: vec![],
+            recovery: vec![salvage::Recovery {
+                chassis: "tbr00".into(),
+                label: String::new(),
+                sections: [[10, 0, 5]; 8],
+                rolls: [99; 96],
+                gift: false,
+            }],
+        };
+        assert!(matches!(s.mission_returned(returned), Effect::Saved(_)));
+        let pile = s.career.as_ref().unwrap().pending_salvage.len();
+        (
+            page_salvage,
+            s.debrief.as_ref().unwrap().salvage_allowed,
+            pile,
+        )
+    };
+    let career = Mode::MercenaryCommander;
+    for (preset, ruleset) in [
+        ("Classic", Ruleset::CLASSIC),
+        ("Enhanced", Ruleset::ENHANCED),
+    ] {
+        assert_eq!(
+            settle("sig1cam1", "sig1scn1", SIG1, career, ruleset),
+            (true, true, 1),
+            "{preset}"
+        );
+        // Another evaluation under the name, or none: the table's answer.
+        let other = SIG1.replace("Excellent", "Good");
+        assert_eq!(
+            settle("sig1cam1", "sig1scn1", &other, career, ruleset),
+            (false, false, 0)
+        );
+        assert_eq!(
+            settle("sig1cam1", "sig1scn1", "", career, ruleset),
+            (false, false, 0)
+        );
+        // The linear mode offers none.
+        assert!(!settle("sig1cam1", "sig1scn1", SIG1, Mode::Mercenary, ruleset).1);
+        assert_eq!(
+            settle("betwcam1", "bet2scn1", "", career, ruleset),
+            (false, false, 0)
+        );
+    }
+}
+
 #[test]
 fn ending_and_linear_reset_do_not_open_commander_markets() {
     let mut s = fixture();

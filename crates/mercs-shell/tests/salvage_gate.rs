@@ -10,7 +10,9 @@
 //! MERCS_PRJ=".../MW2.PRJ" cargo test -p mercs-shell --test salvage_gate -- --ignored --nocapture --test-threads=1
 //! ```
 
+use mercs_campaign::career::Mode;
 use mercs_campaign::progression::{self, ResourceSource};
+use mercs_campaign::ruleset::Preset;
 use mercs_campaign::{authored, salvage};
 use mercs_shell::shell::MissionReturn;
 use mercs_shell::{Archive, Effect, Screen, Shell, View};
@@ -46,10 +48,11 @@ fn won() -> MissionResult {
     }
 }
 
-/// A company deployed on its first story contract, ready to fly any
-/// definition put in its place.
-fn deployed(source: &Archive) -> Shell {
+/// A company of `preset` deployed on its first story contract, ready to fly
+/// any definition put in its place.
+fn deployed(source: &Archive, preset: Preset) -> Shell {
     let mut shell = Shell::new(scratch_store("bet"));
+    shell.form.preset = preset;
     shell.form.unit_name = "Gate".into();
     shell.form.player_name = "Pilot".into();
     assert!(matches!(shell.found_company(source), Effect::Saved(_)));
@@ -77,13 +80,31 @@ fn deployed(source: &Archive) -> Shell {
 /// offers: the debrief's salvage button, and the wrecks the salvage screen
 /// opens on.
 fn won_with_a_wreck(source: &Archive, definition: &str) -> (bool, usize) {
-    let mut shell = deployed(source);
+    won_with_a_wreck_under(source, definition, Preset::Enhanced).1
+}
+
+/// [`won_with_a_wreck`] under `preset`, with the contract page's salvage
+/// flag read before launch: `(page, (button, wrecks))`.
+fn won_with_a_wreck_under(
+    source: &Archive,
+    definition: &str,
+    preset: Preset,
+) -> (bool, (bool, usize)) {
+    let mut shell = deployed(source, preset);
     shell.contract = Some(progression::load_definition(definition, source).unwrap());
+    let launched_under = shell.ruleset;
+    let screen = shell.screen;
+    shell.screen = Screen::Contracts;
+    let View::Contracts(page) = shell.view(source) else {
+        panic!("{definition}: not the contract page");
+    };
+    let page = page.detail.expect("the contract's page").salvage_allowed;
+    shell.screen = screen;
     let Effect::Launch(_) = shell.launch() else {
         panic!("{definition}: no launch: {:?}", shell.take_notice());
     };
     let effect = shell.mission_returned(MissionReturn {
-        launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
+        launched_under,
         pilots: Vec::new(),
         recovery: vec![salvage::Recovery {
             chassis: "tbr00".into(),
@@ -107,7 +128,7 @@ fn won_with_a_wreck(source: &Archive, definition: &str) -> (bool, usize) {
     assert_eq!(shell.screen, Screen::Debrief);
     let button = shell.debrief.as_ref().unwrap().salvage_allowed;
     if !shell.has_salvage() {
-        return (button, 0);
+        return (page, (button, 0));
     }
     assert_eq!(
         shell.open_salvage(source),
@@ -118,7 +139,7 @@ fn won_with_a_wreck(source: &Archive, definition: &str) -> (bool, usize) {
     let View::Salvage(view) = shell.view(source) else {
         panic!("{definition}: not the salvage screen");
     };
-    (button, view.wrecks.len())
+    (page, (button, view.wrecks.len()))
 }
 
 /// **Each mission of the Draconis Combine counter-insurgency contract**,
@@ -243,4 +264,92 @@ fn the_definitions_whose_scene_the_gate_reads_otherwise() {
     ];
     let pinned: Vec<String> = pinned.iter().map(|row| format!("{row}:1")).collect();
     assert_eq!(changed, pinned);
+}
+
+/// The four contracts whose own evaluation declares salvage rights while the
+/// original's table refuses the scene their first mission flies, as the
+/// archive holds them: (definition, scene, declared rights).
+const PROMISED_AND_REFUSED: [(&str, &str, &str); 4] = [
+    ("mcc1cam1", "mcc1scn1", "Poor"),
+    ("sig1cam1", "sig1scn1", "Excellent"),
+    ("tra1cam1", "tra1scn1", "Poor"),
+    ("trawcam1", "tra1scn1", "Poor"),
+];
+
+/// **The four contracts whose evaluation promises salvage offer it**, won
+/// with a wreck on the field, in Classic and in Enhanced (ADR 0294, the
+/// owner's decision of 2026-12-19): the contract page's flag, the debrief's
+/// button and one wreck on the salvage screen, where the original's table
+/// alone refuses their scenes.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_contracts_whose_evaluation_promises_salvage_offer_it_in_both_presets() {
+    let source = archive();
+    let mut wrong = Vec::new();
+    for (definition, scene, rights) in PROMISED_AND_REFUSED {
+        let d = source.definition(definition).expect(definition);
+        let header = d.header.as_ref().expect(definition);
+        assert!(header.scenario.eq_ignore_ascii_case(scene), "{definition}");
+        let declared = mercs_campaign::terms::declared(&authored::decode(&d.body));
+        assert_eq!(declared.salvage_rights.as_deref(), Some(rights));
+        assert!(!salvage::allowed(scene), "{definition}: the table refuses");
+        for preset in [Preset::Classic, Preset::Enhanced] {
+            let (page, (button, wrecks)) = won_with_a_wreck_under(&source, definition, preset);
+            println!(
+                "{definition} scene {scene} declared {rights} {preset:?}: page {page} button {button} wrecks {wrecks}"
+            );
+            if !(page && button && wrecks == 1) {
+                wrong.push(format!("{definition} {preset:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "offer no salvage: {wrong:?}");
+}
+
+/// **Exactly four definitions are opened by their evaluation's promise**:
+/// every definition of the archive, loaded as a contract, whose gate in the
+/// career mode answers otherwise than the original's table for its scene.
+/// A fifth would be named here.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_promise_opens_exactly_four_definitions() {
+    let source = archive();
+    let group = mercs_formats::prj_directory::parse_group(source.bytes(), "BWD").unwrap();
+    let mut opened = Vec::new();
+    let mut loaded = 0;
+    for symbol in &group.symbols {
+        let name = symbol.name.to_ascii_lowercase();
+        if progression::is_random(&name) {
+            continue;
+        }
+        let Ok(contract) = progression::load_definition(&name, &source) else {
+            continue;
+        };
+        loaded += 1;
+        let gate = salvage::contract_allowed(&contract, Mode::MercenaryCommander);
+        let table = salvage::allowed(&contract.scenario);
+        if gate != table {
+            println!(
+                "{name:<9} scene {:<9} table {table} gate {gate} declared {:?}",
+                contract.scenario,
+                mercs_campaign::terms::declared(&contract.body_text).salvage_rights
+            );
+            opened.push(format!("{name}:{gate}"));
+        }
+        // The other mode offers none, promise or not.
+        assert!(
+            !salvage::contract_allowed(&contract, Mode::Mercenary),
+            "{name}"
+        );
+    }
+    println!(
+        "{loaded} definitions loaded; {} opened: {opened:?}",
+        opened.len()
+    );
+    assert!(loaded > 100, "the archive's definitions load");
+    let pinned: Vec<String> = PROMISED_AND_REFUSED
+        .iter()
+        .map(|row| format!("{}:true", row.0))
+        .collect();
+    assert_eq!(opened, pinned);
 }
