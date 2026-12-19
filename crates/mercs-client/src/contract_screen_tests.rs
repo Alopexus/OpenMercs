@@ -662,7 +662,8 @@ fn a_promised_salvage_settles_from_a_save_before_the_mission() {
                             context.data_mut(|d| d.insert_temp(next, Some(offset)));
                         }
                     };
-                    texts = drawn_prepared(&mut loaded, &archive, touch, &[], still.as_deref(), &to);
+                    texts =
+                        drawn_prepared(&mut loaded, &archive, touch, &[], still.as_deref(), &to);
                     if texts.iter().any(|t| t.starts_with("Salvage:")) {
                         break;
                     }
