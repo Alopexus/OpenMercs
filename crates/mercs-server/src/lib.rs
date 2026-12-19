@@ -201,8 +201,8 @@ fn local_map(
 /// them in his start's formation but in a group of his own (the ninth to
 /// sixteenth, `mwm::own_groups`, which the assembly applies; ADR 0133), on a
 /// team map the squads filled in turn. Seat `p` flies `mechs[p % mechs.len()]`, an
-/// archive configuration (`tbr00std`) whose chassis the archive's spawns
-/// fly.
+/// archive configuration (`tbr00std`) the archive's spawns fly, on
+/// [`chosen_chassis`].
 pub fn map_seats(
     archive: &[u8],
     map: &mercs_assets::mwm::MercNetMap,
@@ -218,10 +218,7 @@ pub fn map_seats(
     }
     let spawnable = mercs_assets::mission_runtime::spawnable_mechs(archive);
     let chassis_of = |configuration: &str| {
-        spawnable
-            .iter()
-            .find(|m| m.configuration.eq_ignore_ascii_case(configuration))
-            .map(|m| (m.chassis.clone(), m.configuration.clone()))
+        chosen_chassis(&spawnable, configuration)
             .ok_or_else(|| format!("{configuration}: no Mech the archive's spawns fly"))
     };
     let mut groups: Vec<u8> = (0..pilots)
@@ -241,6 +238,39 @@ pub fn map_seats(
             })
         })
         .collect()
+}
+
+/// **The chassis a configuration chosen by code flies** (`--mech`, so a
+/// joiner's slot and an AI bot's): the chassis table's for its three-letter
+/// key, as a campaign's launch takes it (`mercs_session::launch::chassis_of`),
+/// and the spawns' pairing only where the table has no row, the first by
+/// chassis name. The spawns fly some configurations on another chassis too
+/// (a scripted "Crippled Atlas" carries a Centurion's loadout), and the
+/// first of those by name seated a Centurion's pilot in an Atlas. A scene's
+/// own seats are not chosen here: they fly what the scene spawns. With the
+/// configuration as the spawns name it; `None` where no spawn flies it.
+#[must_use]
+pub fn chosen_chassis(
+    spawnable: &[mercs_assets::mission_runtime::SpawnableMech],
+    configuration: &str,
+) -> Option<(String, String)> {
+    let paired = spawnable
+        .iter()
+        .find(|m| m.configuration.eq_ignore_ascii_case(configuration))?;
+    let chassis = configuration
+        .get(..3)
+        .and_then(mercs_campaign::catalog::chassis_by_key)
+        .map_or_else(
+            || paired.chassis.clone(),
+            |row| {
+                row.stem
+                    .chars()
+                    .take(8)
+                    .collect::<String>()
+                    .to_ascii_lowercase()
+            },
+        );
+    Some((chassis, paired.configuration.clone()))
 }
 
 /// **The last `bots` of `seats` named for the AI bots they seat** (ADR
