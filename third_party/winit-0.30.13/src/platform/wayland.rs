@@ -129,3 +129,18 @@ impl MonitorHandleExtWayland for MonitorHandle {
         self.inner.native_identifier()
     }
 }
+
+/// OpenMercs: tell the compositor's liveness check that the event loop's
+/// thread will not turn for a while, up to `lease`. Until then, or until
+/// [`busy_done`], a second thread answers `xdg_wm_base.ping` in its place, so
+/// a long load on that thread is not shown as "not responding". Calling it
+/// again moves the end. Does nothing when the event loop is not on Wayland.
+pub fn busy_for(lease: std::time::Duration) {
+    crate::platform_impl::wayland::alive::busy_for(lease);
+}
+
+/// OpenMercs: the event loop turns again. Returns how many pings were
+/// answered in its place since [`busy_for`].
+pub fn busy_done() -> u32 {
+    crate::platform_impl::wayland::alive::busy_done()
+}

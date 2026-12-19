@@ -1,6 +1,14 @@
 //! The shell's last frame stays visible while the flight is assembled.
 //! Only the game thread owns the mission. On Windows the outgoing presenter
 //! can keep the activity light moving while that thread loads assets.
+//!
+//! **The desktop is told the game is loading** ([`busy`], [`Loading`]). The
+//! window's thread assembles the mission and then fills the device, tens of
+//! seconds in which it reads nothing from the desktop. A Wayland desktop
+//! asks a window's program whether it is alive and offers to end it when no
+//! answer comes in about five seconds; a first flight on Ubuntu raised that
+//! question again and again. Each stage of a load now takes a lease in which
+//! the windowing library answers from a thread of its own.
 use crate::ui;
 use egui::{Align2, Color32, Rect, pos2, vec2};
 use mercs_render::raster::Framebuffer;
@@ -204,7 +212,58 @@ mod presenter {
 
 #[cfg(target_os = "windows")]
 pub(crate) use presenter::finish;
+/// How long one stage of a load may run before the desktop may ask again
+/// whether the game is alive: 180 s, or `MERCS_LOADING_LEASE` in seconds (0
+/// for no lease at all, the behaviour before). A load that stops for good is
+/// still found out, this much later.
+#[cfg(target_os = "linux")]
+fn lease() -> std::time::Duration {
+    static LEASE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    std::time::Duration::from_secs(*LEASE.get_or_init(|| {
+        std::env::var("MERCS_LOADING_LEASE")
+            .ok()
+            .and_then(|seconds| seconds.trim().parse().ok())
+            .unwrap_or(180)
+    }))
+}
+
+/// A load begins or moves on: the window's thread will read nothing from the
+/// desktop for a while. Linux alone so far; elsewhere it does nothing.
+pub(crate) fn busy() {
+    #[cfg(target_os = "linux")]
+    winit::platform::wayland::busy_for(lease());
+}
+
+/// The load is over, or given up: the window's thread answers for itself.
+pub(crate) fn loaded() {
+    #[cfg(target_os = "linux")]
+    {
+        let answered = winit::platform::wayland::busy_done();
+        if answered > 0 {
+            println!(
+                "loading: the desktop asked {answered} time(s) whether the game was alive during the load; answered off the window's thread"
+            );
+        }
+    }
+}
+
+/// The part of a load inside the flight's start, where the device is
+/// filled: a lease taken, and given back however the start ends.
+pub(crate) struct Loading;
+impl Loading {
+    pub(crate) fn begin() -> Self {
+        busy();
+        Self
+    }
+}
+impl Drop for Loading {
+    fn drop(&mut self) {
+        loaded();
+    }
+}
+
 pub(crate) fn stage(next: Stage) {
+    busy();
     crate::vr_frames::loading_stage(next);
     #[cfg(target_os = "windows")]
     presenter::stage(next);
@@ -219,6 +278,9 @@ impl Transition {
         device: &mut Option<crate::hardware::Hardware>,
         layer: &mut Framebuffer,
     ) -> Self {
+        // The sound host opens and the traced textures stop before the
+        // mission is built, on this thread too.
+        busy();
         #[cfg(target_os = "windows")]
         if let Some(device) = device.take() {
             presenter::start(device, std::mem::replace(layer, Framebuffer::new(1, 1)));
@@ -231,6 +293,8 @@ impl Transition {
 impl Drop for Transition {
     fn drop(&mut self) {
         finish();
+        // A launch that was refused never reached the flight's start.
+        loaded();
     }
 }
 
