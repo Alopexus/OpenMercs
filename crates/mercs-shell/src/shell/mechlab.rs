@@ -1381,12 +1381,15 @@ mod tests {
                     }
                 }
             }
+            // A kit's reserved slots come off by their row's RETURN KIT,
+            // not by hand (ADR 0295): they are no part held on the Mech.
             assert!(
-                refused
-                    .iter()
-                    .all(|&(code, why)| (7300..8000).contains(&code)
-                        && why == "This structural critical cannot be removed."),
-                "only the structure stays: {refused:?}"
+                refused.iter().all(|&(code, why)| {
+                    ((7300..8000).contains(&code)
+                        && why == "This structural critical cannot be removed.")
+                        || (matches!(code / 50, 180 | 190) && why.contains("RETURN KIT"))
+                }),
+                "only the structure and a kit's reserved slots stay: {refused:?}"
             );
             let _ = shell.discard_mechlab();
         };

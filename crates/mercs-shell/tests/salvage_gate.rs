@@ -25,8 +25,14 @@ fn archive() -> Archive {
 }
 
 fn scratch_store(name: &str) -> mercs_shell::saves::SaveStore {
-    let root =
-        std::env::temp_dir().join(format!("mercs-salvage-gate-{name}-{}", std::process::id()));
+    // A folder of its own for each company: these tests run side by side,
+    // and each clears its folder before it founds one.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "mercs-salvage-gate-{name}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&root);
     mercs_shell::saves::SaveStore::new(root)
 }
