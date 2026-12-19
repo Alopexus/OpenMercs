@@ -427,6 +427,19 @@ fn settings_right(ui: &mut Ui, w: &mut ServerWindow) {
         w.form.set_flag("regeneration", !on);
     }
     ui.add_space(6.0);
+    // **Clan Mechs and technology** (ADR 0296): allowed unless the host
+    // turns it off, which writes `no-clan`.
+    let barred = w.form.flag("no-clan");
+    if toggle(ui, "Clan Mechs and technology allowed", !barred) {
+        w.form.set_flag("no-clan", !barred);
+    }
+    if barred {
+        note(
+            ui,
+            "Off: a Clan Mech, or a Clan weapon or ammunition on any Mech, is refused at the join. The Mechs offered and the AI bots must be Inner Sphere.",
+        );
+    }
+    ui.add_space(6.0);
     option_field(ui, w, "End the match after (seconds)", "end-after");
 
     group(ui, "The Mechs offered");
@@ -449,7 +462,18 @@ fn settings_right(ui: &mut Ui, w: &mut ServerWindow) {
             let chosen = offered
                 .iter()
                 .any(|m| m.eq_ignore_ascii_case(configuration));
-            if chip(ui, &format!("{label} \u{00b7} {configuration}"), chosen) {
+            // Barred, a Clan chassis says so (ADR 0296).
+            let clan = barred
+                && configuration
+                    .get(..3)
+                    .and_then(mercs_campaign::catalog::chassis_by_key)
+                    .is_some_and(|c| c.technology_base == mercs_server::design::CLAN_TECHNOLOGY);
+            let text = if clan {
+                format!("{label} \u{00b7} {configuration} \u{00b7} CLAN")
+            } else {
+                format!("{label} \u{00b7} {configuration}")
+            };
+            if chip(ui, &text, chosen) {
                 w.form.toggle_mech(configuration);
             }
         }

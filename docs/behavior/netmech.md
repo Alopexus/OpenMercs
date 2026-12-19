@@ -268,6 +268,18 @@ simulation's command-line parser `0x10016200`):
   (the default) refuses any design: "This server flies stock configurations
   only." Its LAN reply says which (`ServerInfo::custom_designs`); the master's
   listing does not.
+- **Here, a server may bar Clan Mechs and technology** (ADR 0296,
+  2026-12-20; the owner: "to keep games fair"). Allowed by default, as every
+  server before. Started with `--no-clan`, a server refuses at the join
+  (`RefuseReason::Design`, a sentence beginning "This server bars Clan Mechs
+  and technology") a stock Mech whose chassis's technology base is the
+  Clan's (the chassis table's `+0x20`, 0) or that mounts a Clan weapon or
+  ammunition (the weapons table's `+0x3C`, 0), and a design whose derived
+  Mech does either; it will not start with such a Mech in a pilot slot or
+  an AI bot's seat. The logo rule above is not brought back: the switch
+  bars the Clan's side for everyone. Its LAN reply carries it in a byte
+  after the custom designs' one (`ServerInfo::no_clan`; a reply without it
+  reads as allowed); the master's listing does not.
 - **Thirty-nine squad logos**: six Clans and thirty-three Inner Sphere
   houses and mercenary units (`0x10030CB0` to `0x10030FC8`).
 - **Death**: with regeneration, Spacebar brings the warrior back. Without

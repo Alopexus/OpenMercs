@@ -21,7 +21,7 @@ use crate::host::{self, HostConfig, HostHandle, HostReport};
 
 /// **The dedicated server's usage line**: every option it takes
 /// ([`known_options`] reads them from it).
-pub const USAGE: &str = "mercs-server [--prj <MW2.PRJ>] [--scene bet1scn1 | --map FRE2] [--mech cat00std[,tbr00std...]] [--pilots 1|max] [--ai-bots 0 (AI bots seated after the pilots on a free-for-all map, each named Bot 1, Bot 2...; --pilots max then leaves them their starts)] [--relief-warm 2500 (metres, 0: off)] [--warm-threads 2] [--rules enhanced|classic|custom] [--rules-from <career save or ruleset>] [--bot-react pilot|off (RULE 136: off keeps a bot on its target when a pilot hits it, as before; a Custom match)] [--packages <folder>[;<folder>...] (remade terrain sheets the match collides with; else MERCS_SERVER_PACKAGES; none named: the archive's)] [--name OpenMercs] [--bind 0.0.0.0 (every IPv4 address of this machine; 127.0.0.1: this machine alone; :: for IPv6)] [--port 47100] [--discovery-port 47199 (0: off)] [--link <conditioner>] [--seconds 0 (until stopped)] [--snapshot-hz 30] [--watchers 7] [--cert <file> | --fresh-cert] [--rejoin-grace 60] [--rewind-ms 200 (0: off)] [--regeneration] [--team] [--custom-designs] [--end-after <seconds>] [--password <text>] [--bans <file> | --no-bans] [--config <file>] [--log <file>] [--plain] [--master on|<url> (list it on the master server; on: MERCS_MASTER_URL, else https://master.openmercs.com)] [--stun <host:port>[,...]|off (the router's checks: with --master before it lists, or alone once; stun.cloudflare.com:3478,stun.l.google.com:19302)] [--portmap on|off|never|<router address> (ask the router to forward the game's UDP port by PCP, NAT-PMP or UPnP-IGD, removed at the stop; by default with --master, never for a loopback bind)] [--motion-in-full] [--kill <id>@<seconds>[:head],...] [--weaken <id>@<seconds>,...] [--fell <squad>@<seconds>,...] [--strike <id>@<seconds>:<section 0-7>[:<past the armour>],...] (console: end, quit, status, kick <name|slot|key>, ban <name|slot|key>, unban <name|key>, bans)";
+pub const USAGE: &str = "mercs-server [--prj <MW2.PRJ>] [--scene bet1scn1 | --map FRE2] [--mech cat00std[,tbr00std...]] [--pilots 1|max] [--ai-bots 0 (AI bots seated after the pilots on a free-for-all map, each named Bot 1, Bot 2...; --pilots max then leaves them their starts)] [--relief-warm 2500 (metres, 0: off)] [--warm-threads 2] [--rules enhanced|classic|custom] [--rules-from <career save or ruleset>] [--bot-react pilot|off (RULE 136: off keeps a bot on its target when a pilot hits it, as before; a Custom match)] [--packages <folder>[;<folder>...] (remade terrain sheets the match collides with; else MERCS_SERVER_PACKAGES; none named: the archive's)] [--name OpenMercs] [--bind 0.0.0.0 (every IPv4 address of this machine; 127.0.0.1: this machine alone; :: for IPv6)] [--port 47100] [--discovery-port 47199 (0: off)] [--link <conditioner>] [--seconds 0 (until stopped)] [--snapshot-hz 30] [--watchers 7] [--cert <file> | --fresh-cert] [--rejoin-grace 60] [--rewind-ms 200 (0: off)] [--regeneration] [--team] [--custom-designs] [--no-clan] [--end-after <seconds>] [--password <text>] [--bans <file> | --no-bans] [--config <file>] [--log <file>] [--plain] [--master on|<url> (list it on the master server; on: MERCS_MASTER_URL, else https://master.openmercs.com)] [--stun <host:port>[,...]|off (the router's checks: with --master before it lists, or alone once; stun.cloudflare.com:3478,stun.l.google.com:19302)] [--portmap on|off|never|<router address> (ask the router to forward the game's UDP port by PCP, NAT-PMP or UPnP-IGD, removed at the stop; by default with --master, never for a loopback bind)] [--motion-in-full] [--kill <id>@<seconds>[:head],...] [--weaken <id>@<seconds>,...] [--fell <squad>@<seconds>,...] [--strike <id>@<seconds>:<section 0-7>[:<past the armour>],...] (console: end, quit, status, kick <name|slot|key>, ban <name|slot|key>, unban <name|key>, bans)";
 
 /// Every option [`USAGE`] names: all the command line and a config file
 /// may give (an argument it does not name stops the server, ADR 0143).
@@ -412,6 +412,46 @@ pub fn start(args: &Args) -> Result<Started, String> {
         )?);
         crate::say!(
             "mercs-server: a joiner may fly his own Mechlab design, judged under the lab's rules"
+        );
+    }
+    // **Clan Mechs and technology barred** (ADR 0296): only with
+    // `--no-clan`; without it every Mech is seated as before.
+    if args.has("no-clan") {
+        let archive = match &config.custom_designs {
+            Some(custom) => custom.archive.clone(),
+            None => std::sync::Arc::new(
+                mercs_shell::Archive::open(bytes.clone()).map_err(|e| format!("{e:?}"))?,
+            ),
+        };
+        // Its own Mechs obey it too: no pilot slot and no AI bot's seat
+        // flies a Mech a joiner would be refused.
+        let pilot_slots = config
+            .slot_mechs
+            .iter()
+            .enumerate()
+            .map(|(p, code)| (format!("pilot slot {p}"), code.clone()));
+        let bot_seats = config
+            .seats
+            .iter()
+            .enumerate()
+            .skip(pilots)
+            .map(|(s, seat)| {
+                (
+                    format!("{} (seat {s})", seat.label),
+                    seat.configuration.clone(),
+                )
+            });
+        for (seat, code) in pilot_slots.chain(bot_seats) {
+            if let Some(why) = crate::design::stock_clan_refusal(&*archive, &code) {
+                return Err(format!(
+                    "--no-clan: {seat} flies {}. {why} Offer Inner Sphere Mechs alone (--mech).",
+                    code.trim().to_uppercase()
+                ));
+            }
+        }
+        config.no_clan = Some(archive);
+        crate::say!(
+            "mercs-server: Clan Mechs and technology are barred: a Clan chassis, weapon or ammunition is refused at the join"
         );
     }
     config.run_for = (seconds > 0.0).then(|| Duration::from_secs_f64(seconds));
@@ -828,6 +868,7 @@ mod tests {
             "regeneration",
             "team",
             "custom-designs",
+            "no-clan",
             "no-bans",
             "motion-in-full",
             "plain",
@@ -835,7 +876,7 @@ mod tests {
         ] {
             assert_eq!(takes(o), Some(false), "--{o} is a flag: {known:?}");
         }
-        assert_eq!(known.len(), 43, "{known:?}");
+        assert_eq!(known.len(), 44, "{known:?}");
         // ADR 0251: `--packages` names folders split on `;`.
         let args = options(["--packages".to_owned(), "first; second;".to_owned()]).unwrap();
         assert_eq!(

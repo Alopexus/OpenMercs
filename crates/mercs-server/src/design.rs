@@ -505,6 +505,103 @@ pub fn judge(source: &impl ResourceSource, bytes: &[u8]) -> Result<(String, Mech
     }
 }
 
+/// **The words a refusal for Clan technology begins with** (a server
+/// started with `mercs-server --no-clan`, ADR 0296). A client tells such a
+/// refusal by them from the lab's own.
+pub const NO_CLAN: &str = "This server bars Clan Mechs and technology";
+
+/// The technology base the chassis table and the weapons table mark the
+/// Clan's with (`+0x20` of a chassis row, `+0x3C` of a weapon row; the
+/// Inner Sphere's is 1, the aerospace rows' 2).
+pub const CLAN_TECHNOLOGY: i32 = 0;
+
+/// Whether the weapons table marks row `index` the Clan's.
+fn clan_row(index: usize) -> bool {
+    catalog::SHELL_WEAPONS
+        .get(index)
+        .is_some_and(|row| row.technology_base == CLAN_TECHNOLOGY)
+}
+
+/// The Clan rows among `weapon_classes` (a configuration's weapons) and
+/// `weapon_codes` (its ammunition's weapons, `weapon_code / 100` the row),
+/// each once, in the table's order.
+fn clan_rows(
+    weapon_classes: impl Iterator<Item = u32>,
+    weapon_codes: impl Iterator<Item = u32>,
+) -> Vec<usize> {
+    let mut parts: Vec<usize> = weapon_classes
+        .map(|class| class as usize)
+        .chain(weapon_codes.map(|code| (code / 100) as usize))
+        .filter(|&index| clan_row(index))
+        .collect();
+    parts.sort_unstable();
+    parts.dedup();
+    parts
+}
+
+/// **The Clan rows of the weapons table that `mech` mounts**: its weapons'
+/// classes and its ammunition's weapons, each once, in the table's order.
+/// The equipment the lab fits by hand (heat sinks, CASE, jump jets, MASC)
+/// has no technology in the data and is never among them.
+#[must_use]
+pub fn clan_parts(mech: &Mech) -> Vec<usize> {
+    clan_rows(
+        mech.config.weapons.iter().map(|w| w.weapon_class),
+        mech.config.ammunition.iter().map(|a| a.weapon_code),
+    )
+}
+
+/// **The refusal's sentence**: a chassis whose technology base is the
+/// Clan's, else the Clan parts it mounts (`parts`), else none. The Mech is
+/// named by its configuration's code (`TBR00STD`): the configurations' own
+/// display names are often a variant's ("Primary Config"), and the client
+/// names the chassis beside the sentence.
+fn clan_sentence(technology_base: i32, parts: &[usize], code: &str) -> Option<String> {
+    let code = code.trim().to_uppercase();
+    if technology_base == CLAN_TECHNOLOGY {
+        return Some(format!("{NO_CLAN}, and {code} is a Clan Mech."));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = parts
+        .iter()
+        .map(|&index| format!("Clan {}", mercs_shell::shell::weapon_name(index as u32)))
+        .collect();
+    Some(format!(
+        "{NO_CLAN}, and {code} mounts {}.",
+        names.join(", ")
+    ))
+}
+
+/// **Why a server that bars Clan technology refuses `mech`** (`mercs-server
+/// --no-clan`, ADR 0296), or `None` for a Mech it seats: a chassis whose
+/// own technology base is the Clan's, or any Clan weapon or ammunition it
+/// mounts, each in one plain sentence beginning [`NO_CLAN`]. A design the
+/// server derived and a stock Mech are judged alike.
+#[must_use]
+pub fn clan_refusal(mech: &Mech) -> Option<String> {
+    clan_sentence(mech.technology_base, &clan_parts(mech), &mech.designation)
+}
+
+/// **[`clan_refusal`] for a stock configuration** by its code
+/// (`tbr00std`): its chassis's technology base from the chassis table, its
+/// weapons and ammunition from `source`'s configuration (an add-on's
+/// variant included). A code the chassis table does not know is not
+/// refused here: the seat it asks for is the server's to give.
+#[must_use]
+pub fn stock_clan_refusal(source: &impl ResourceSource, code: &str) -> Option<String> {
+    let code = code.trim().to_ascii_lowercase();
+    let row = catalog::chassis_by_key(code.get(..3)?)?;
+    let parts = source.mek(&code).map_or_else(Vec::new, |config| {
+        clan_rows(
+            config.weapons.iter().map(|w| w.weapon_class),
+            config.ammunition.iter().map(|a| a.weapon_code),
+        )
+    });
+    clan_sentence(row.technology_base, &parts, &code)
+}
+
 /// **A design's bytes made without the lab** (a test's lever, the hostile
 /// client): `variant`'s stock, then `edits` as they are given, the file
 /// written as [`Draft::to_bytes`] writes it, nothing checked, so a server's
@@ -1299,5 +1396,152 @@ mod tests {
         bytes[0] ^= 1;
         assert!(Draft::decode(&archive, &bytes).is_err());
         fs::remove_file(file).unwrap();
+    }
+
+    /// **The sentences a server barring Clan technology says** (ADR 0296),
+    /// from the tables alone: a Clan chassis by its technology base, an
+    /// Inner Sphere one by the Clan rows it mounts (a weapon and a ton of
+    /// another's ammunition), an aerospace row's base (2) not the Clan's.
+    #[test]
+    fn a_clan_chassis_or_a_clan_part_is_said_in_one_sentence() {
+        assert_eq!(
+            clan_sentence(0, &[], "tbr00std").as_deref(),
+            Some("This server bars Clan Mechs and technology, and TBR00STD is a Clan Mech.")
+        );
+        assert_eq!(clan_sentence(1, &[], "ori00std"), None);
+        assert_eq!(clan_sentence(2, &[], "aro00std"), None);
+        let llas = catalog::SHELL_WEAPONS
+            .iter()
+            .position(|w| w.name == "acllas")
+            .unwrap();
+        let lrm = catalog::SHELL_WEAPONS
+            .iter()
+            .position(|w| w.name == "aclrm10")
+            .unwrap();
+        let is_lrm = catalog::SHELL_WEAPONS
+            .iter()
+            .position(|w| w.name == "ailrm10")
+            .unwrap();
+        // The Inner Sphere's own rows are no Clan parts.
+        let rows = clan_rows(
+            [is_lrm as u32, llas as u32].into_iter(),
+            [lrm as u32 * 100 + 3, is_lrm as u32 * 100].into_iter(),
+        );
+        assert_eq!(rows, [lrm, llas]);
+        assert_eq!(
+            clan_sentence(1, &[llas], "ori00std").as_deref(),
+            Some(
+                "This server bars Clan Mechs and technology, and ORI00STD mounts Clan ER large laser."
+            )
+        );
+        assert!(
+            clan_sentence(1, &rows, "ori00std")
+                .unwrap()
+                .ends_with("mounts Clan LRM 10, Clan ER large laser.")
+        );
+    }
+
+    /// **The census the Clan switch decides by** (ADR 0296): every row of
+    /// the weapons table and the chassis table by its technology base, and
+    /// every configuration the archive ships (with the active add-ons'
+    /// variants) by its chassis's base and the Clan rows it mounts. Printed
+    /// for the decision record; asserted where the switch depends on it.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn the_census_of_clan_chassis_and_parts_over_every_shipped_mech() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let by_base = |bases: &mut dyn Iterator<Item = i32>| {
+            let mut counts = std::collections::BTreeMap::new();
+            for base in bases {
+                *counts.entry(base).or_insert(0) += 1;
+            }
+            counts
+        };
+        let weapons = by_base(&mut catalog::SHELL_WEAPONS.iter().map(|w| w.technology_base));
+        let chassis = by_base(&mut catalog::CHASSIS.iter().map(|c| c.technology_base));
+        eprintln!("census: weapons table by technology base {weapons:?}");
+        eprintln!("census: chassis table by technology base {chassis:?}");
+        let mut ammunition_rows = catalog::SHELL_WEAPONS
+            .iter()
+            .filter(|w| w.ammunition_per_ton > 0)
+            .map(|w| w.technology_base);
+        let ammunition = by_base(&mut ammunition_rows);
+        eprintln!("census: rows with ammunition by technology base {ammunition:?}");
+        let (mut codes, mut unknown) = (std::collections::BTreeMap::new(), Vec::new());
+        let (mut is_with_clan, mut clan_with_is) = (Vec::new(), Vec::new());
+        for code in archive.configurations() {
+            let Some(row) = code.get(..3).and_then(catalog::chassis_by_key) else {
+                unknown.push(code.to_owned());
+                continue;
+            };
+            *codes.entry(row.technology_base).or_insert(0) += 1;
+            let config = archive.mek(code).unwrap();
+            let clan = clan_rows(
+                config.weapons.iter().map(|w| w.weapon_class),
+                config.ammunition.iter().map(|a| a.weapon_code),
+            );
+            let all = config.weapons.len() + config.ammunition.len();
+            let refused = stock_clan_refusal(&archive, code);
+            match row.technology_base {
+                CLAN_TECHNOLOGY => {
+                    assert!(
+                        refused
+                            .as_deref()
+                            .is_some_and(|s| s.ends_with("is a Clan Mech.")),
+                        "{code}: {refused:?}"
+                    );
+                    if clan.len() < all && all > 0 {
+                        let rows: Vec<usize> = config
+                            .weapons
+                            .iter()
+                            .map(|w| w.weapon_class as usize)
+                            .filter(|&i| !clan_row(i))
+                            .collect();
+                        if !rows.is_empty() {
+                            clan_with_is.push(format!("{code} {rows:?}"));
+                        }
+                    }
+                }
+                _ => {
+                    if clan.is_empty() {
+                        assert_eq!(refused, None, "{code}");
+                    } else {
+                        is_with_clan.push(format!("{code} {clan:?}"));
+                        assert!(refused.is_some(), "{code}");
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "census: {} configurations, by their chassis's technology base {codes:?}; no chassis row {unknown:?}",
+            codes.values().sum::<i32>() + unknown.len() as i32
+        );
+        eprintln!(
+            "census: Inner Sphere configurations mounting a Clan row: {} {is_with_clan:?}",
+            is_with_clan.len()
+        );
+        eprintln!(
+            "census: Clan configurations mounting an Inner Sphere weapon: {} {clan_with_is:?}",
+            clan_with_is.len()
+        );
+        eprintln!(
+            "census: tbr00std {:?}; urb50std {:?}; ori00std {:?}",
+            stock_clan_refusal(&archive, "tbr00std"),
+            stock_clan_refusal(&archive, "urb50std"),
+            stock_clan_refusal(&archive, "ori00std")
+        );
+        assert!(stock_clan_refusal(&archive, "tbr00std").is_some());
+        // The one stock Inner Sphere configuration with a Clan part (a
+        // mission's UrbanMech with a Clan ER small laser) is refused by it.
+        assert_eq!(
+            stock_clan_refusal(&archive, "urb50std").as_deref(),
+            Some(
+                "This server bars Clan Mechs and technology, and URB50STD mounts Clan ER small laser."
+            )
+        );
+        assert_eq!(stock_clan_refusal(&archive, "ori00std"), None);
+        assert_eq!(stock_clan_refusal(&archive, "cat00std"), None);
     }
 }

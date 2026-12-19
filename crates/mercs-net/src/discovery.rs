@@ -107,6 +107,12 @@ pub struct ServerInfo {
     /// without it reads as stock only. A game row reads STOCK ONLY or
     /// CUSTOM ALLOWED from it.
     pub custom_designs: bool,
+    /// **Whether the game bars Clan Mechs and technology** (`mercs-server
+    /// --no-clan`, ADR 0296): a byte after [`Self::custom_designs`]', which
+    /// a reader before it ignores, and a reply without it reads as allowed,
+    /// as every server before it allowed them. A game row says NO CLAN
+    /// beside its rules, and the Mech selector shows the Clan's unavailable.
+    pub no_clan: bool,
 }
 
 impl ServerInfo {
@@ -192,6 +198,7 @@ pub fn encode_reply(nonce: u32, info: &ServerInfo) -> Vec<u8> {
         }
     }
     w.write_u8(u8::from(info.custom_designs));
+    w.write_u8(u8::from(info.no_clan));
     w.finish()
 }
 
@@ -215,6 +222,7 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
         game_families: r.read_u8()?,
         game_ips: Vec::new(),
         custom_designs: false,
+        no_clan: false,
     };
     let count = usize::from(r.read_u8()?);
     if count > MAX_GAME_IPS {
@@ -231,6 +239,8 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
     }
     // A reply from before the flag ends here: stock only.
     info.custom_designs = r.read_u8().is_ok_and(|flag| flag == 1);
+    // And one from before the Clan switch here: allowed (ADR 0296).
+    info.no_clan = r.read_u8().is_ok_and(|flag| flag == 1);
     Ok((nonce, info))
 }
 
@@ -860,6 +870,7 @@ mod tests {
             game_families: PLAYS_IPV4,
             game_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
             custom_designs: false,
+            no_clan: false,
         }
     }
 
@@ -918,8 +929,9 @@ mod tests {
         assert_eq!(back.name.len(), MAX_NAME);
         assert_eq!(back.game_ips, vec![v6; MAX_GAME_IPS]);
         assert_eq!(back.game_families, PLAYS_IPV4 | PLAYS_IPV6);
-        // The design flag's byte is optional; the address before it is not.
-        assert!(decode_reply(&r[..r.len() - 2]).is_err());
+        // The design flag's and the Clan flag's bytes are optional; the
+        // address before them is not.
+        assert!(decode_reply(&r[..r.len() - 3]).is_err());
         assert!(decode_reply(&encode_query(1)).is_err());
     }
 
@@ -934,7 +946,9 @@ mod tests {
         };
         let bytes = encode_reply(4, &custom);
         assert_eq!(decode_reply(&bytes).unwrap(), (4, custom.clone()));
-        let (_, older) = decode_reply(&bytes[..bytes.len() - 1]).unwrap();
+        // A reply from before the flag ends at the addresses (the Clan
+        // switch's byte after it is newer still).
+        let (_, older) = decode_reply(&bytes[..bytes.len() - 2]).unwrap();
         assert!(
             !older.custom_designs,
             "a reply without the byte: stock only"
@@ -947,6 +961,32 @@ mod tests {
                 .1
                 .custom_designs
         );
+    }
+
+    /// **A game says whether it bars Clan Mechs and technology** (ADR
+    /// 0296): the flag crosses in a byte after the custom designs' one, and
+    /// a reply from before it (ending at that byte, or at the addresses)
+    /// reads as allowed, as every server before allowed them; the custom
+    /// designs' flag reads as it did.
+    #[test]
+    fn a_reply_says_whether_the_game_bars_clan_technology() {
+        let barred = ServerInfo {
+            custom_designs: true,
+            no_clan: true,
+            ..info("Kurita Front", 6)
+        };
+        let bytes = encode_reply(4, &barred);
+        assert_eq!(decode_reply(&bytes).unwrap(), (4, barred.clone()));
+        let (_, older) = decode_reply(&bytes[..bytes.len() - 1]).unwrap();
+        assert!(!older.no_clan, "a reply without the byte: allowed");
+        assert!(
+            older.custom_designs,
+            "and its custom designs' byte as before"
+        );
+        let (_, oldest) = decode_reply(&bytes[..bytes.len() - 2]).unwrap();
+        assert!(!oldest.no_clan && !oldest.custom_designs);
+        let allowed = info("Grey Wolves Den", 3);
+        assert!(!decode_reply(&encode_reply(5, &allowed)).unwrap().1.no_clan);
     }
 
     /// **Where a game bound to every address plays, per reply**: the

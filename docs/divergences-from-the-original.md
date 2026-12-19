@@ -1,12 +1,27 @@
 # How this game plays differently from the original
 
 Status: **the register of every change that alters play**, maintained by hand.
-Last updated 2026-12-19.
+Last updated 2026-12-20.
 
 This project's rule is that the original's behaviour is what runs, and that
 anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
+
+## A server may bar Clan Mechs and technology, 2026-12-20 — built, unflown
+
+[ADR 0296](decisions/0296-a-server-may-bar-clan-mechs-and-technology.md). Protocol 30 and no new `RULE`: a
+join and a server's option, not the simulation. The owner, 19 December: "An additional toggle setting for
+multiplayer servers might be one for enabling/disabling clan mechs and tech to keep games fair as well."
+
+**In the original** MercNet kept the two sides apart by the squad's logo: a Clan logo flew only Clan Mechs, an
+Inner Sphere or mercenary logo only Inner Sphere Mechs ([netmech](behavior/netmech.md), *Players and Mechs*).
+**Here** every server seats either side, as before; a host who starts it with `mercs-server --no-clan` (the
+server window's CLAN MECHS AND TECHNOLOGY switch, off) refuses at the join a Mech whose chassis is the Clan's,
+or any Mech or design that mounts a Clan weapon or ammunition, each in one sentence that says why; it will not
+start with a Clan Mech in a pilot slot or an AI bot's seat. The LAN list says NO CLAN beside the game's rules,
+and the Mech selector shows the Clan's Mechs unavailable. **To put the earlier behaviour back**: start the
+server without `--no-clan` (the default).
 
 ## Sigurd's first Commander mission plays its scene's own briefing clip, both presets, 2026-12-19 — built, unflown
 

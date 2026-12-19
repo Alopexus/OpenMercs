@@ -1457,6 +1457,34 @@ pub(super) fn open(
         b.screen = ViewMode::Picker(picker);
     });
 }
+/// **The open selector for a server that bars Clan Mechs and technology**
+/// (ADR 0296): every Mech the server would refuse, a Clan chassis or one
+/// that mounts a Clan weapon or ammunition (a saved design by its own
+/// parts), is shown unavailable with the server's own sentence, and cannot
+/// be chosen; nothing is hidden, so a player sees why.
+pub(super) fn bar_clan(archive: &Archive) {
+    BAY.with_borrow_mut(|b| {
+        let ViewMode::Picker(picker) = &mut b.screen else {
+            return;
+        };
+        for row in &mut picker.rows {
+            let d = &row.design;
+            if d.error.is_some() || d.row().is_none() {
+                continue;
+            }
+            let why = match &d.draft {
+                Some(draft) => loadout::clan_refusal(&draft.mech()),
+                None => loadout::stock_clan_refusal(archive, &d.code),
+            };
+            if let Some(why) = why {
+                let mut barred = d.clone();
+                barred.error = Some(why);
+                *row = ResultRow::new(barred, archive);
+            }
+        }
+    });
+}
+
 pub(super) fn take(slot: usize) -> Option<String> {
     BAY.with_borrow_mut(|b| {
         if b.pending.as_ref()?.0 != slot {
@@ -2160,6 +2188,65 @@ mod tests {
     /// edit asks first and leaves the player's shell untouched and parked;
     /// APPLY gives the shell back with the copy in the one slot, and the
     /// launch carries the copy's fire modes.
+    /// **On a server that bars Clan technology the selector shows the
+    /// Clan's Mechs unavailable, not hidden** (ADR 0296): the Timber Wolf
+    /// and the one stock Inner Sphere Mech with a Clan part (URB50STD's Clan
+    /// ER small laser) stay in the list, each with the server's sentence
+    /// and no way to choose it; the Inner Sphere Mechs are as before. On
+    /// any other server nothing is marked.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_server_barring_clan_technology_shows_the_clans_mechs_unavailable() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let codes = ["cat00std", "tbr00std", "urb50std", "jen00std"];
+        let marks = || {
+            BAY.with_borrow(|b| {
+                let ViewMode::Picker(picker) = &b.screen else {
+                    panic!("the selector is open");
+                };
+                codes
+                    .iter()
+                    .map(|code| {
+                        let row = picker
+                            .rows
+                            .iter()
+                            .find(|r| r.design.code == *code && r.design.draft.is_none())
+                            .unwrap_or_else(|| panic!("{code} is listed"));
+                        assert_eq!(
+                            row.design.error.is_some(),
+                            row.design.origin() == Origin::Unavailable
+                        );
+                        row.design.error.clone()
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        open(
+            NETWORK,
+            "cat00std",
+            codes.iter().map(|c| (*c).to_owned()),
+            &archive,
+        );
+        assert_eq!(marks(), [None, None, None, None], "allowed: nothing marked");
+        bar_clan(&archive);
+        let barred = marks();
+        println!("barred: {barred:?}");
+        assert_eq!(
+            barred,
+            [
+                None,
+                Some("This server bars Clan Mechs and technology, and TBR00STD is a Clan Mech.".to_owned()),
+                Some(
+                    "This server bars Clan Mechs and technology, and URB50STD mounts Clan ER small laser."
+                        .to_owned()
+                ),
+                None,
+            ]
+        );
+        BAY.with_borrow_mut(|b| b.screen = ViewMode::Roster);
+    }
+
     #[test]
     #[ignore = "needs MERCS_PRJ"]
     fn picker_draft_cancel_and_isolated_apply() {

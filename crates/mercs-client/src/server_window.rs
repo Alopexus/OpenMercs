@@ -1653,4 +1653,66 @@ mod tests {
         assert_eq!(w.log.len(), LOG_LINES);
         assert_eq!(w.pushed, (LOG_LINES + 8) as u64);
     }
+
+    /// **CLAN MECHS AND TECHNOLOGY is a config line, off by default** (ADR
+    /// 0296): a form nobody touched allows them and writes nothing; barred,
+    /// the file says `no-clan`, which the headless server reads back.
+    #[test]
+    fn the_clan_switch_is_a_config_line_and_allowed_by_default() {
+        let mut form = Form::from_args(Args::default());
+        assert!(!form.flag("no-clan"));
+        assert!(!form.config_text().unwrap().contains("no-clan"));
+        form.set_flag("no-clan", true);
+        let text = form.config_text().unwrap();
+        let back = Args::parse_config(&text, &launch::known_options()).unwrap();
+        assert!(back.has("no-clan"), "{text}");
+        assert!(Form::from_args(back).args().has("no-clan"));
+    }
+
+    /// **The server window's switch, as stills** (ADR 0296): the settings
+    /// page with Clan Mechs allowed and barred, a Timber Wolf among the
+    /// Mechs offered. Written to `MERCS_RENDER_OUT`; the archive's Mechs
+    /// from `MERCS_PRJ`.
+    #[test]
+    #[ignore = "stills: MERCS_RENDER_OUT and MERCS_PRJ"]
+    fn the_clan_switch_as_stills() {
+        let (Ok(out), Ok(prj)) = (
+            std::env::var("MERCS_RENDER_OUT"),
+            std::env::var("MERCS_PRJ"),
+        ) else {
+            panic!("MERCS_RENDER_OUT and MERCS_PRJ");
+        };
+        let catalogue = Catalogue::read(&prj);
+        for (name, barred) in [("allowed", false), ("barred", true)] {
+            let mut form = Form::from_args(Args::default());
+            form.set_place(Place::Map("FRE2".to_owned()));
+            form.toggle_mech("cat00std");
+            form.toggle_mech("tbr00std");
+            form.set_flag("no-clan", barred);
+            let mut w = ServerWindow::new(form);
+            w.catalogue = catalogue.clone();
+            let mut host = ui::UiHost::new();
+            host.set_reference_height(REFERENCE_HEIGHT);
+            let size = (1280, 800);
+            let mut paint = None;
+            for _ in 0..3 {
+                let (painted, _) = host.run(size, |context| {
+                    crate::campaign::draw_server_window(context, &mut w);
+                });
+                paint = Some(painted);
+            }
+            let mut frame = Framebuffer::new(size.0, size.1);
+            for texel in &mut frame.colour {
+                *texel = mercs_shell::theme::palette::FIELD_BLACK.array();
+            }
+            paint.expect("a frame").paint(&mut frame);
+            let path = Path::new(&out).join(format!("server-window-clan-{name}.png"));
+            std::fs::write(
+                &path,
+                mercs_render::png::encode_rgba(frame.width, frame.height, &frame.colour),
+            )
+            .unwrap();
+            println!("wrote {}", path.display());
+        }
+    }
 }

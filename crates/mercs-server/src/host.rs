@@ -228,6 +228,15 @@ pub struct HostConfig {
     /// configurations only, as before, and a hello that carries a design is
     /// refused ([`RefuseReason::Design`]).
     pub custom_designs: Option<CustomDesigns>,
+    /// **Clan Mechs and technology barred** (`mercs-server --no-clan`, ADR
+    /// 0296): the archive a stock Mech's weapons are read from. `None`, the
+    /// default: allowed, as every server before. Barred, a hello is refused
+    /// ([`RefuseReason::Design`], in a sentence beginning
+    /// [`crate::design::NO_CLAN`]) when the stock Mech it asks for has a
+    /// Clan chassis or mounts a Clan weapon or ammunition, or when the
+    /// design it carries does; the listing says so. The slots and the AI
+    /// bots are the host's own Mechs, which `launch` keeps clear of it.
+    pub no_clan: Option<Arc<mercs_shell::Archive>>,
 }
 
 /// **What a server that seats designs judges them by** (protocol 30): its
@@ -343,6 +352,7 @@ impl HostConfig {
             bans: BanList::new(),
             coop: None,
             custom_designs: None,
+            no_clan: None,
         }
     }
 }
@@ -504,7 +514,9 @@ pub struct HostReport {
     /// design's name, its base configuration, and the Mech record the server
     /// derived and told every client.
     pub seated_designs: Vec<(usize, String, String, Vec<u8>)>,
-    /// **Each hello's design refused** (protocol 30): the lab's words.
+    /// **Each hello's design refused** (protocol 30): the lab's words; and
+    /// each Mech or design a server barring Clan technology refused (ADR
+    /// 0296), in its sentence.
     pub refused_designs: Vec<String>,
 }
 
@@ -847,6 +859,7 @@ pub fn start(config: HostConfig, session: Session) -> io::Result<HostHandle> {
                 game_port: local_addr.port(),
                 fingerprint,
                 custom_designs: config.custom_designs.is_some(),
+                no_clan: config.no_clan.is_some(),
                 ..ServerInfo::default()
             }
             // Where the game plays: a reply names it (ADR 0141, the
@@ -2139,6 +2152,25 @@ impl Host {
                         }
                     }
                 };
+                // **Clan Mechs and technology barred** (ADR 0296): a design
+                // by the Mech the server derived from it, a stock Mech by the
+                // configuration asked for; refused before a place is found,
+                // with the sentence that says why.
+                let clan = self
+                    .config
+                    .no_clan
+                    .as_ref()
+                    .and_then(|archive| match &design {
+                        Some((_, mech)) => crate::design::clan_refusal(mech),
+                        None => crate::design::stock_clan_refusal(&**archive, &hello.mech),
+                    });
+                if let Some(why) = clan {
+                    if self.config.log {
+                        crate::say!("server: {name} is refused: {why}");
+                    }
+                    self.report.refused_designs.push(why.clone());
+                    return self.refuse(conn, RefuseReason::Design, why);
+                }
                 // A design asks for the seat its base flies.
                 let asked_for = design
                     .as_ref()

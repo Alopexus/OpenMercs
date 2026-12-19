@@ -50,6 +50,36 @@ fn refused_design(page: &Page) -> Option<String> {
     })
 }
 
+/// Whether the game picked bars Clan Mechs and technology, as its LAN
+/// reply says (ADR 0296); a game the master lists says nothing of it, and
+/// its join answers.
+fn bars_clan(page: &Page) -> bool {
+    match &page.selected {
+        Some(Pick::Lan(at)) => page
+            .servers
+            .iter()
+            .any(|s| s.game_addr == *at && s.info.no_clan),
+        Some(Pick::Saved(saved)) => page.live_lan(saved).is_some_and(|lan| lan.info.no_clan),
+        _ => false,
+    }
+}
+
+/// **The Mech selector for the multiplayer slot**, the page's Mechs in its
+/// list; on a game that bars Clan Mechs and technology (its LAN reply, or
+/// `refused`: its refusal just said so) the Clan's are shown unavailable
+/// (ADR 0296).
+pub(crate) fn open_selector(page: &Page, code: &str, source: &Archive, refused: bool) {
+    design_bay::open(
+        design_bay::NETWORK,
+        code,
+        page.mechs.iter().map(|m| m.configuration.clone()),
+        source,
+    );
+    if refused || bars_clan(page) {
+        design_bay::bar_clan(source);
+    }
+}
+
 /// One part of a co-op lobby held (ADR 0222 §11): the page is the lobby's,
 /// in the title's own pane.
 pub(super) fn coop_lobby(ui: &mut Ui, part: Part) {
@@ -143,6 +173,13 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
     let (phase, kind) = match (state, &joining) {
         (_, Some(_)) => ("CONNECTING", Tag::Amber),
         (State::SeatOther, _) => ("JOINING \u{00b7} WAITING FOR YOU", Tag::Amber),
+        (State::DesignRefused, _)
+            if refused
+                .as_deref()
+                .is_some_and(|why| why.starts_with(mercs_server::design::NO_CLAN)) =>
+        {
+            ("NO CLAN TECHNOLOGY", Tag::Red)
+        }
         (State::DesignRefused, _) => ("DESIGN REFUSED", Tag::Red),
         (State::SeatAsked, _) => ("SEAT ACCEPTED", Tag::Green),
         (State::Failed, _) => ("JOIN FAILED", Tag::Red),
@@ -182,6 +219,10 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
             State::DesignRefused => {
                 let why = refused.clone().unwrap_or_default();
                 let stock_only = why == STOCK_ONLY;
+                // **Clan technology barred** (ADR 0296): a stock Mech or a
+                // design, refused in the server's sentence.
+                let clan = why.starts_with(mercs_server::design::NO_CLAN);
+                let custom = design_bay::custom_seat();
                 let design = archive.map_or_else(
                     || "This design".to_owned(),
                     |a| design_bay::design(design_bay::NETWORK, &code).label(a),
@@ -190,12 +231,30 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                     || code.to_uppercase(),
                     |a| design_bay::stock_label(&code, a),
                 );
+                // Its base flies only where the base itself is not barred.
+                let fly_base = !clan
+                    || (custom
+                        && archive.is_some_and(|a| {
+                            mercs_server::design::stock_clan_refusal(a, &code).is_none()
+                        }));
                 let server = page.target().map_or_else(String::new, |t| t.said());
+                let mut buttons = Vec::new();
+                if fly_base {
+                    buttons.push((
+                        format!("FLY ITS BASE \u{00b7} {}", base.to_uppercase()),
+                        "FLY ITS BASE",
+                        true,
+                    ));
+                }
+                buttons.push(("CHOOSE ANOTHER MECH".to_owned(), "ANOTHER MECH", !fly_base));
+                buttons.push(("BACK TO THE GAMES".to_owned(), "BACK", false));
                 let panel = Seat {
                     heading: format!(
                         "SEAT \u{00b7} {} \u{00b7} {}",
                         server.to_uppercase(),
-                        if stock_only {
+                        if clan {
+                            "NO CLAN TECHNOLOGY"
+                        } else if stock_only {
                             "STOCK DESIGNS ONLY"
                         } else {
                             "DESIGN REFUSED"
@@ -204,11 +263,17 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                     edge: tone::red(0.6),
                     asked: (
                         design.clone(),
-                        "a custom design, sent with the join".to_owned(),
+                        if custom || !clan {
+                            "a custom design, sent with the join".to_owned()
+                        } else {
+                            "the stock Mech asked for".to_owned()
+                        },
                     ),
                     got: (
                         "NOT ACCEPTED".to_owned(),
-                        if stock_only {
+                        if clan {
+                            "this server bars Clan Mechs and technology".to_owned()
+                        } else if stock_only {
                             "this server flies stock designs".to_owned()
                         } else {
                             "against the Mechlab's rules".to_owned()
@@ -216,7 +281,11 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                     ),
                     got_ink: tone::RED_INK,
                     got_edge: tone::red(0.6),
-                    message: if stock_only {
+                    message: if clan {
+                        format!(
+                            "{why} Nothing was changed for you: choose an Inner Sphere Mech that mounts no Clan weapon."
+                        )
+                    } else if stock_only {
                         format!(
                             "{design} is a custom design, and this server seats only stock configurations. Nothing was changed for you: choose what to fly."
                         )
@@ -225,18 +294,16 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                             "The server judged {design} under the Mechlab's rules and refused it: {why} Nothing was changed for you: choose what to fly."
                         )
                     },
-                    buttons: vec![
-                        (
-                            format!("FLY ITS BASE \u{00b7} {}", base.to_uppercase()),
-                            "FLY ITS BASE",
-                            true,
-                        ),
-                        ("CHOOSE ANOTHER MECH".to_owned(), "ANOTHER MECH", false),
-                        ("BACK TO THE GAMES".to_owned(), "BACK", false),
-                    ],
-                    foot: "The join carried the design; the server judged it and answered.",
+                    buttons,
+                    foot: if clan {
+                        "The server judged the Mech the join asked for and answered."
+                    } else {
+                        "The join carried the design; the server judged it and answered."
+                    },
                 };
-                match seat_panel(ui, b, side, id, &panel) {
+                // Without FLY ITS BASE the panel's first button is the
+                // second action.
+                match seat_panel(ui, b, side, id, &panel).map(|i| i + usize::from(!fly_base)) {
                     Some(0) => {
                         design_bay::forget(design_bay::NETWORK);
                         page.dismiss_refusal();
@@ -245,12 +312,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                     Some(1) => {
                         page.dismiss_refusal();
                         if let Some(source) = archive {
-                            design_bay::open(
-                                design_bay::NETWORK,
-                                &code,
-                                page.mechs.iter().map(|m| m.configuration.clone()),
-                                source,
-                            );
+                            open_selector(page, &code, source, clan);
                         }
                     }
                     Some(_) => page.dismiss_refusal(),
@@ -341,12 +403,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
                     Some(1) if other => {
                         page.decline_seat();
                         if let Some(source) = archive {
-                            design_bay::open(
-                                design_bay::NETWORK,
-                                &code,
-                                page.mechs.iter().map(|m| m.configuration.clone()),
-                                source,
-                            );
+                            open_selector(page, &code, source, false);
                         }
                     }
                     Some(_) => {
@@ -477,12 +534,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
         && !picking
         && let Some(source) = archive
     {
-        design_bay::open(
-            design_bay::NETWORK,
-            &code,
-            page.mechs.iter().map(|m| m.configuration.clone()),
-            source,
-        );
+        open_selector(page, &code, source, false);
     }
     if ia_page::arrow(ui, b, next, id.with("next"), true).clicked() {
         by_step = 1;
@@ -1095,6 +1147,17 @@ enum Press {
     Star,
 }
 
+/// **A game's rules as its row says them**: the preset, then NO CLAN
+/// where the game bars Clan Mechs and technology (ADR 0296; its LAN
+/// reply's flag), beside them.
+fn rules_said(info: &mercs_net::discovery::ServerInfo) -> String {
+    if info.no_clan {
+        format!("{} \u{00b7} NO CLAN", info.rules)
+    } else {
+        info.rules.clone()
+    }
+}
+
 /// **The LAN's games** (ADR 0141): name, pilots of slots and ping; map,
 /// rules and the address it is joined at; a game on another protocol or
 /// build says it will refuse this one.
@@ -1116,7 +1179,7 @@ fn lan_list(ui: &mut Ui, b: B, page: &mut Page) {
         let detail = format!(
             "{} \u{00b7} {} \u{00b7} {}",
             info.map,
-            info.rules,
+            rules_said(info),
             server.join_addresses()[0]
         );
         let warning = if info.protocol != mercs_net::msg::PROTOCOL_VERSION {
@@ -1537,7 +1600,7 @@ fn kept_list(ui: &mut Ui, b: B, page: &mut Page) {
                 format!(
                     "{} \u{00b7} {} \u{00b7} on this network at {}",
                     info.map,
-                    info.rules,
+                    rules_said(info),
                     lan.join_addresses()[0]
                 ),
             )
@@ -2055,6 +2118,23 @@ fn failed(ui: &mut Ui, b: B, rect: egui::Rect, page: &mut Page, id: egui::Id) {
 mod tests {
     use super::*;
     use crate::pad_bindings::MenuNav;
+
+    /// **A game that bars Clan Mechs and technology says so beside its
+    /// rules** (ADR 0296), and one that allows them (every server before,
+    /// whose reply has no such byte) reads as it did.
+    #[test]
+    fn a_game_that_bars_clan_technology_says_so_beside_its_rules() {
+        let allowed = mercs_net::discovery::ServerInfo {
+            rules: "Enhanced".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(rules_said(&allowed), "Enhanced");
+        let barred = mercs_net::discovery::ServerInfo {
+            no_clan: true,
+            ..allowed
+        };
+        assert_eq!(rules_said(&barred), "Enhanced \u{00b7} NO CLAN");
+    }
 
     /// The page drawn as the title draws it, a board across the screen;
     /// the focused control's rectangle after, in points.

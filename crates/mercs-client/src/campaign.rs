@@ -8612,6 +8612,40 @@ pub fn selftest_net_shell(bytes: &[u8]) {
     });
     shoot("found-custom-allowed", &mut shell);
     screens::design_bay::review_network(&archive, None);
+    // **A game that bars Clan Mechs and technology** (ADR 0296): its row
+    // says NO CLAN beside its rules, and the Mech selector opened for it
+    // shows the Clan's unavailable; then the game allows them again.
+    for barred in [true, false] {
+        responder.set_info(ServerInfo {
+            no_clan: barred,
+            ..responder.info()
+        });
+        crate::net_shell::with(|page| page.servers.clear());
+        let asked = std::time::Instant::now();
+        while crate::net_shell::with(|page| {
+            page.tick();
+            !page.servers.iter().any(|s| s.info.no_clan == barred)
+        }) && asked.elapsed() < std::time::Duration::from_secs(5)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        crate::net_shell::with(|page| {
+            if let Some(first) = page.servers.first().map(|s| s.game_addr) {
+                page.select(crate::net_shell::Pick::Lan(first));
+            }
+        });
+        if barred {
+            shoot("found-no-clan", &mut shell);
+            crate::net_shell::with(|page| {
+                let code = page
+                    .asked_mech()
+                    .map_or_else(String::new, |m| m.configuration.clone());
+                screens::net_page::open_selector(page, &code, &archive, false);
+            });
+            shoot("picker-no-clan", &mut shell);
+            screens::design_bay::back();
+        }
+    }
     // A direct connect: an address typed gives the picked game way.
     crate::net_shell::with(|page| {
         page.address = "192.168.7.32".to_owned();
@@ -8771,6 +8805,42 @@ fn selftest_net_join(
                 &mercs_net::msg::Refusal {
                     reason: mercs_net::msg::RefuseReason::Design,
                     detail: why.to_owned(),
+                },
+                true,
+            )));
+        });
+        shoot(name, shell);
+        crate::net_shell::with(|page| page.dismiss_refusal());
+    }
+    // **Clan technology barred** (ADR 0296): a stock Timber Wolf, and an
+    // Inner Sphere design with a Clan part, each refused in the server's
+    // sentence.
+    let no_clan = mercs_server::design::NO_CLAN;
+    for (name, mech, design, why) in [
+        (
+            "join-clan-refused",
+            "tbr00std",
+            false,
+            format!("{no_clan}, and TBR00STD is a Clan Mech."),
+        ),
+        (
+            "join-clan-part-refused",
+            "cat00std",
+            true,
+            format!("{no_clan}, and CAT00STD mounts Clan ER large laser."),
+        ),
+    ] {
+        crate::net_shell::with(|page| {
+            if let Some(at) = page.mechs.iter().position(|m| m.configuration == mech) {
+                page.mech = at;
+            }
+        });
+        screens::design_bay::review_network(archive, design.then_some(mech));
+        crate::net_shell::with(|page| {
+            page.returned(Some(crate::net_play::refusal_notice(
+                &mercs_net::msg::Refusal {
+                    reason: mercs_net::msg::RefuseReason::Design,
+                    detail: why,
                 },
                 true,
             )));
