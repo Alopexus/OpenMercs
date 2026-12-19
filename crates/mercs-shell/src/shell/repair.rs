@@ -406,8 +406,14 @@ impl Shell {
         let mut notice = match done.repaired {
             0 if done.refused.is_empty() => "Nothing to repair.".to_owned(),
             0 => "Nothing was repaired.".to_owned(),
-            1 => format!("Repaired 1 Mech: {} C-bills.", done.charge),
-            n => format!("Repaired {n} Mechs: {} C-bills.", done.charge),
+            1 => format!(
+                "Repaired 1 Mech: {} C-bills.",
+                mercs_campaign::debrief::grouped(done.charge)
+            ),
+            n => format!(
+                "Repaired {n} Mechs: {} C-bills.",
+                mercs_campaign::debrief::grouped(done.charge)
+            ),
         };
         for (name, why) in done.short.iter().chain(&done.refused) {
             notice.push_str(&format!(" {name}: {why}"));

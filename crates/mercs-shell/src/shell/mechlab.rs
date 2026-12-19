@@ -1056,7 +1056,10 @@ impl Shell {
                 self.lab_working = None;
                 self.screen = Screen::Bridge;
                 if career.mode == Mode::MercenaryCommander {
-                    self.notice = Some(format!("Customisation accepted: {cost} C-bills."));
+                    self.notice = Some(format!(
+                        "Customisation accepted: {} C-bills.",
+                        mercs_campaign::debrief::grouped(cost)
+                    ));
                 }
                 Effect::None
             }

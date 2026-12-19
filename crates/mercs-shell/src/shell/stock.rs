@@ -2,6 +2,7 @@
 use super::mechlab_equipment::{technology, tons, weapon_category, weapon_label};
 use super::*;
 use mercs_campaign::career::{Item, ItemClass, Offered};
+use mercs_campaign::debrief::grouped;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StockFilter {
@@ -166,7 +167,11 @@ pub(super) fn item_label(item: &Item) -> String {
 pub(super) fn stock_refusal(why: lab::Refusal) -> String {
     match why {
         lab::Refusal::Unaffordable { price, balance } => {
-            format!("Insufficient funds: need {price}, have {balance}.")
+            format!(
+                "Insufficient funds: need {}, have {}.",
+                grouped(price),
+                grouped(balance)
+            )
         }
         lab::Refusal::OverCapacity { used, cost } => {
             format!("Storage full: {used} + {cost} exceeds 200 slots.")
@@ -556,13 +561,16 @@ impl Shell {
             StockAction::Sell => "Sold",
             StockAction::Repair => "Repaired",
         };
+        // The sign said, the digits grouped in threes as the screen's own
+        // figures are.
+        let total = format!("{}{}", if total < 0 { "" } else { "+" }, grouped(total));
         self.notice = Some(if wanted == 1 {
-            format!("Transaction complete: {total:+} C-bills.{last}")
+            format!("Transaction complete: {total} C-bills.{last}")
         } else if done == wanted {
-            format!("{verb} {done}, {total:+} C-bills.{last}")
+            format!("{verb} {done}, {total} C-bills.{last}")
         } else {
             let why = stopped.map_or_else(String::new, |why| format!(" {}", stock_refusal(why)));
-            format!("{verb} {done} of {wanted}, {total:+} C-bills.{last}{why}")
+            format!("{verb} {done} of {wanted}, {total} C-bills.{last}{why}")
         });
         Effect::None
     }
@@ -975,6 +983,8 @@ mod tests {
         let notice = s.notice.clone().unwrap();
         assert!(notice.contains("Bought 5"), "{notice}");
         assert!(!notice.contains(" of 5"), "{notice}");
+        // Its figure is grouped in threes, as every other on the screen.
+        assert_eq!(notice, "Bought 5, -45,000 C-bills.");
     }
     /// One FIVE leaves the career, the market and the selection exactly as
     /// five ONEs do, a damaged duplicate sold first included.
@@ -1048,6 +1058,10 @@ mod tests {
         let notice = s.notice.clone().unwrap();
         assert!(notice.contains("Bought 2 of 5"), "{notice}");
         assert!(notice.contains("Insufficient funds"), "{notice}");
+        assert!(
+            notice.ends_with("-18,000 C-bills. Insufficient funds: need 9,000, have 2,000."),
+            "{notice}"
+        );
         // And with nothing affordable it buys none, as BUY ONE refuses.
         let quote = press_five(&mut s, StockAction::Buy);
         assert!(quote.refusal.is_some() && quote.many == 0);
