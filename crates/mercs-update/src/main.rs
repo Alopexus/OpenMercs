@@ -263,6 +263,13 @@ fn verify(dir: &Path, m: &Manifest) -> Result<()> {
         "installed content identity",
     )
 }
+/// What a player reads when the system has no curl to fetch an update with.
+const NO_CURL: &str = "updates are fetched with curl, which is not installed (the package is curl on Debian, Ubuntu, Fedora and Arch)";
+/// Whether the program updates are fetched with is there. Windows carries its
+/// own; elsewhere a system may have none.
+fn fetcher(curl: &Path) -> Result<()> {
+    require(cfg!(windows) || curl.is_file(), NO_CURL)
+}
 fn network(file: &Path, url: &str, max: u64) -> Result<()> {
     let local = channel() == "local" && url.starts_with("http://127.0.0.1:");
     require(local || url.starts_with("https://"), "HTTPS required")?;
@@ -271,6 +278,8 @@ fn network(file: &Path, url: &str, max: u64) -> Result<()> {
     } else {
         PathBuf::from("/usr/bin/curl")
     };
+    // A fresh Ubuntu desktop carries no curl. Say so, not "No such file".
+    fetcher(&curl)?;
     let mut cmd = Command::new(curl);
     cmd.args([
         "-q",
@@ -1054,6 +1063,15 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_missing_curl_is_named_off_windows() {
+        let missing = fetcher(Path::new("no-such-folder/curl"));
+        if cfg!(windows) {
+            assert!(missing.is_ok());
+        } else {
+            assert_eq!(missing.unwrap_err().to_string(), NO_CURL);
+        }
+    }
     #[test]
     fn github_stable_discovery_rejects_drafts_and_prereleases() {
         let release = serde_json::json!({
