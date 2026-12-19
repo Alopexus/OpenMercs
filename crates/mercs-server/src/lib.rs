@@ -21,7 +21,9 @@
 //!   the full-screen one; [`screen`]: the full-screen console.
 //! - [`launch`]: how a server starts (its options, the config file, the
 //!   log, the match's assembly, the host's start, the end's lines), for the
-//!   headless binary and the client's server window alike (ADR 0159).
+//!   headless binary and the client's server window alike (ADR 0159);
+//!   [`addresses`]: the address it binds by default and this machine's
+//!   addresses a friend joins at (ADR 0291).
 //! - [`listing`]: the server on the master's list (`--master`, ADR 0157),
 //!   on a thread of its own; [`nat`]: through the host's router (ADR
 //!   0160); [`mapping`]: the game port mapped on it (ADR 0162).
@@ -30,6 +32,7 @@
 //!
 //! The binaries: `mercs-server` (the dedicated server) and `mercs-bot`.
 
+pub mod addresses;
 mod arena;
 pub mod bans;
 pub mod bot;

@@ -623,6 +623,7 @@ pub struct HostHandle {
     /// The master's listing, as its thread last set it (ADR 0157).
     listing: Arc<Mutex<ListingNow>>,
     local_addr: SocketAddr,
+    join_at: Vec<SocketAddr>,
     fingerprint: [u8; 32],
     admin: mpsc::Sender<(Admin, mpsc::Sender<Vec<String>>)>,
     /// The game port beside quinn (ADR 0160).
@@ -649,6 +650,14 @@ impl HostHandle {
     #[must_use]
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// **This machine's addresses a friend joins at** (ADR 0291,
+    /// `crate::addresses::join_at`), found once at the start: the address
+    /// bound when it is one, this machine's adapters' when it is every one.
+    #[must_use]
+    pub fn join_at(&self) -> &[SocketAddr] {
+        &self.join_at
     }
 
     /// The certificate's SHA-256, which clients pin.
@@ -801,6 +810,9 @@ pub fn start(config: HostConfig, session: Session) -> io::Result<HostHandle> {
     let server = Server::bind(config.bind, &cert, config.transport)?;
     let side = server.side();
     let local_addr = server.local_addr();
+    // Where friends join (ADR 0291): found once, here; for a game bound to
+    // one address (every test's loopback) nothing is opened to find it.
+    let join_at = crate::addresses::join_at(local_addr);
     let fingerprint = server.fingerprint();
     let stop = Arc::new(AtomicBool::new(false));
     let end = Arc::new(AtomicBool::new(false));
@@ -851,6 +863,7 @@ pub fn start(config: HostConfig, session: Session) -> io::Result<HostHandle> {
         let listing = listing.clone();
         let finished_session = finished_session.clone();
         let objectives = objectives.clone();
+        let join_at = join_at.clone();
         std::thread::Builder::new()
             .name("mercs-server match".into())
             .spawn(move || {
@@ -863,6 +876,7 @@ pub fn start(config: HostConfig, session: Session) -> io::Result<HostHandle> {
                 host.published = published;
                 host.listing = listing;
                 host.finished_session = finished_session;
+                host.join_at = join_at;
                 host.run(&end, objectives.as_ref())
             })?
     };
@@ -876,6 +890,7 @@ pub fn start(config: HostConfig, session: Session) -> io::Result<HostHandle> {
         published,
         listing,
         local_addr,
+        join_at,
         fingerprint,
         admin,
         side,
@@ -1009,6 +1024,8 @@ struct Host {
     connections: u64,
     /// The master's listing, which its own thread sets (ADR 0157).
     listing: Arc<Mutex<ListingNow>>,
+    /// This machine's addresses a friend joins at ([`HostHandle::join_at`]).
+    join_at: Vec<SocketAddr>,
 }
 
 /// Whom a console command names.
@@ -1090,6 +1107,7 @@ impl Host {
             started: Instant::now(),
             connections: 0,
             listing: Arc::default(),
+            join_at: Vec::new(),
         }
     }
 
@@ -1942,6 +1960,7 @@ impl Host {
             password: self.config.password.is_some(),
             address: Some(self.server.local_addr()),
             discovery_port: self.config.discovery.as_ref().map(|d| d.port),
+            join_at: self.join_at.clone(),
             protocol: PROTOCOL_VERSION,
             build: self.config.terms.build.clone(),
             pilot_slots: self.pilot_slots,

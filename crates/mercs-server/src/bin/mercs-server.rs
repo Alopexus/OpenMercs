@@ -6,7 +6,7 @@
 //!              [--mech cat00std[,tbr00std...]] [--pilots 1|max]
 //!              [--rules enhanced|classic|custom] [--rules-from <file>]
 //!              [--name OpenMercs]
-//!              [--bind 127.0.0.1] [--port 47100] [--discovery-port 47199]
+//!              [--bind 0.0.0.0] [--port 47100] [--discovery-port 47199]
 //!              [--link latency=75ms,jitter=10ms,loss=2%] [--seconds 0]
 //!              [--snapshot-hz 30] [--watchers 7] [--cert <file> | --fresh-cert]
 //!              [--rejoin-grace 60] [--rewind-ms 200]
@@ -60,10 +60,12 @@
 //! for `--rejoin-grace` seconds (60; 0: none). **A remote pilot's direct-fire
 //! shots meet the others as his client drew them** (lag compensation, ADR
 //! 0135), rewound at most `--rewind-ms` (200; 0: none). Each kill and change of score is printed (`server: kill:`,
-//! `server: scores:`), and the final scores at the match's end. **It binds the loopback unless told otherwise**: a server
-//! for the LAN is given `--bind 0.0.0.0` on a machine whose firewall allows
-//! it (the owner's PC answers a new listener with a prompt nobody is at the
-//! desk for, and Windows then blocks it).
+//! `server: scores:`), and the final scores at the match's end. **It binds every IPv4 address unless told otherwise**
+//! (ADR 0291; before, the loopback, and testers' servers took nobody): it
+//! says this machine's addresses a friend joins at, and Windows asks once
+//! to let it through the firewall. `--bind 127.0.0.1` keeps it to this
+//! machine. Tests name the loopback: the owner's PC answers a new listener
+//! with a prompt nobody is at the desk for, and Windows then blocks it.
 //!
 //! **For strangers** (ADR 0143): a client is held to the transport's
 //! limits (`mercs_net::limits`: connections from an address, a join flood,

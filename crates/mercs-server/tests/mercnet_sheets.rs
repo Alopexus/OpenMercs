@@ -218,6 +218,8 @@ fn serve(folder: Option<&str>) -> launch::Started {
         "BAS1",
         "--pilots",
         "4",
+        "--bind",
+        "127.0.0.1",
         "--port",
         "0",
         "--discovery-port",

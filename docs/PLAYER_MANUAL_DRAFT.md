@@ -437,7 +437,7 @@ Games on your network answer within a few seconds. You must share the host's bui
 
 ### 9.2 Hosting a net game
 
-The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on the computer it runs on only (`--bind 127.0.0.1`): to let other computers join, give `--bind` the address of the network adapter they reach. Its window has a settings page, a running page and an end report. Both programs read the same options; run `mercs-server --help` for the list.
+The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on every network the computer is on (`--bind 0.0.0.0`), so players on your network or the internet can join with no setting changed. It says the addresses to give your friends: the dedicated server prints them as it starts and under `status`, and its window shows them on the running page. The first time it starts, Windows asks whether to let it through the firewall: allow it, on private networks at least, or nobody else can join. To keep a server to this computer alone, give `--bind 127.0.0.1`; to one network adapter, its address. Its window has a settings page, a running page and an end report. Both programs read the same options; run `mercs-server --help` for the list.
 
 ### 9.3 Co-op
 

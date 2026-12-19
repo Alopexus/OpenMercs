@@ -21,7 +21,7 @@ use crate::host::{self, HostConfig, HostHandle, HostReport};
 
 /// **The dedicated server's usage line**: every option it takes
 /// ([`known_options`] reads them from it).
-pub const USAGE: &str = "mercs-server [--prj <MW2.PRJ>] [--scene bet1scn1 | --map FRE2] [--mech cat00std[,tbr00std...]] [--pilots 1|max] [--ai-bots 0 (AI bots seated after the pilots on a free-for-all map, each named Bot 1, Bot 2...; --pilots max then leaves them their starts)] [--relief-warm 2500 (metres, 0: off)] [--warm-threads 2] [--rules enhanced|classic|custom] [--rules-from <career save or ruleset>] [--bot-react pilot|off (RULE 136: off keeps a bot on its target when a pilot hits it, as before; a Custom match)] [--packages <folder>[;<folder>...] (remade terrain sheets the match collides with; else MERCS_SERVER_PACKAGES; none named: the archive's)] [--name OpenMercs] [--bind 127.0.0.1] [--port 47100] [--discovery-port 47199 (0: off)] [--link <conditioner>] [--seconds 0 (until stopped)] [--snapshot-hz 30] [--watchers 7] [--cert <file> | --fresh-cert] [--rejoin-grace 60] [--rewind-ms 200 (0: off)] [--regeneration] [--team] [--custom-designs] [--end-after <seconds>] [--password <text>] [--bans <file> | --no-bans] [--config <file>] [--log <file>] [--plain] [--master on|<url> (list it on the master server; on: MERCS_MASTER_URL, else https://master.openmercs.com)] [--stun <host:port>[,...]|off (the router's checks: with --master before it lists, or alone once; stun.cloudflare.com:3478,stun.l.google.com:19302)] [--portmap on|off|never|<router address> (ask the router to forward the game's UDP port by PCP, NAT-PMP or UPnP-IGD, removed at the stop; by default with --master, never for a loopback bind)] [--motion-in-full] [--kill <id>@<seconds>[:head],...] [--weaken <id>@<seconds>,...] [--fell <squad>@<seconds>,...] [--strike <id>@<seconds>:<section 0-7>[:<past the armour>],...] (console: end, quit, status, kick <name|slot|key>, ban <name|slot|key>, unban <name|key>, bans)";
+pub const USAGE: &str = "mercs-server [--prj <MW2.PRJ>] [--scene bet1scn1 | --map FRE2] [--mech cat00std[,tbr00std...]] [--pilots 1|max] [--ai-bots 0 (AI bots seated after the pilots on a free-for-all map, each named Bot 1, Bot 2...; --pilots max then leaves them their starts)] [--relief-warm 2500 (metres, 0: off)] [--warm-threads 2] [--rules enhanced|classic|custom] [--rules-from <career save or ruleset>] [--bot-react pilot|off (RULE 136: off keeps a bot on its target when a pilot hits it, as before; a Custom match)] [--packages <folder>[;<folder>...] (remade terrain sheets the match collides with; else MERCS_SERVER_PACKAGES; none named: the archive's)] [--name OpenMercs] [--bind 0.0.0.0 (every IPv4 address of this machine; 127.0.0.1: this machine alone; :: for IPv6)] [--port 47100] [--discovery-port 47199 (0: off)] [--link <conditioner>] [--seconds 0 (until stopped)] [--snapshot-hz 30] [--watchers 7] [--cert <file> | --fresh-cert] [--rejoin-grace 60] [--rewind-ms 200 (0: off)] [--regeneration] [--team] [--custom-designs] [--end-after <seconds>] [--password <text>] [--bans <file> | --no-bans] [--config <file>] [--log <file>] [--plain] [--master on|<url> (list it on the master server; on: MERCS_MASTER_URL, else https://master.openmercs.com)] [--stun <host:port>[,...]|off (the router's checks: with --master before it lists, or alone once; stun.cloudflare.com:3478,stun.l.google.com:19302)] [--portmap on|off|never|<router address> (ask the router to forward the game's UDP port by PCP, NAT-PMP or UPnP-IGD, removed at the stop; by default with --master, never for a loopback bind)] [--motion-in-full] [--kill <id>@<seconds>[:head],...] [--weaken <id>@<seconds>,...] [--fell <squad>@<seconds>,...] [--strike <id>@<seconds>:<section 0-7>[:<past the armour>],...] (console: end, quit, status, kick <name|slot|key>, ban <name|slot|key>, unban <name|key>, bans)";
 
 /// Every option [`USAGE`] names: all the command line and a config file
 /// may give (an argument it does not name stops the server, ADR 0143).
@@ -73,6 +73,18 @@ pub fn begin(args: &Args) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// **The address the game listens at**: `--bind`'s, else every IPv4
+/// address of this machine ([`crate::addresses::DEFAULT_BIND`], ADR 0291).
+/// Read only: nothing is bound here.
+pub fn bind_ip(args: &Args) -> Result<IpAddr, String> {
+    args.get("bind")
+        .map_or(Ok(crate::addresses::DEFAULT_BIND), |words| {
+            words
+                .parse()
+                .map_err(|_| "--bind: an IP address".to_owned())
+        })
 }
 
 /// **A started server**: its host, and with `--master` its listing on the
@@ -133,11 +145,7 @@ pub fn start(args: &Args) -> Result<Started, String> {
             ruleset.rules.preset()
         );
     }
-    let bind_ip: IpAddr = args
-        .get("bind")
-        .unwrap_or("127.0.0.1")
-        .parse()
-        .map_err(|_| "--bind: an IP address".to_owned())?;
+    let bind_ip = bind_ip(args)?;
     let port: u16 = args.num("port", GAME_PORT)?;
     let discovery_port: u16 = args.num("discovery-port", DISCOVERY_PORT)?;
     let seconds: f64 = args.num("seconds", 0.0)?;
@@ -492,6 +500,12 @@ pub fn start(args: &Args) -> Result<Started, String> {
         },
         hex(&handle.fingerprint())
     );
+    // Where friends join (ADR 0291): this machine's addresses, found once
+    // by the host.
+    crate::say!(
+        "mercs-server: {}",
+        crate::addresses::join_line(handle.local_addr(), handle.join_at())
+    );
     crate::say!("mercs-server: build {}", host::BUILD);
     // On the master's list with `--master` (ADR 0157), until `listing`
     // is dropped.
@@ -833,6 +847,34 @@ mod tests {
                 .iter()
                 .any(|o| o.name.contains(' ') || o.name.starts_with('-'))
         );
+    }
+
+    /// **A server given no `--bind` listens on every IPv4 address**
+    /// (ADR 0291): testers started servers that nobody could join. Only
+    /// the address it would bind is read; nothing is bound.
+    #[test]
+    fn a_server_given_no_bind_would_listen_on_every_interface() {
+        let bind = |words: &[&str]| bind_ip(&options(words.iter().map(|&w| w.to_owned())).unwrap());
+        assert_eq!(bind(&[]), Ok(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+        assert_eq!(
+            bind(&["--scene", "bet1scn1", "--port", "0"]),
+            Ok(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+        );
+        // `--bind` still chooses: the loopback for a host who asks for it.
+        assert_eq!(
+            bind(&["--bind", "127.0.0.1"]),
+            Ok(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        );
+        assert_eq!(
+            bind(&["--bind", "::"]),
+            Ok(IpAddr::V6(Ipv6Addr::UNSPECIFIED))
+        );
+        assert_eq!(
+            bind(&["--bind", "my-pc"]),
+            Err("--bind: an IP address".to_owned())
+        );
+        // The usage says the default.
+        assert!(USAGE.contains(" [--bind 0.0.0.0 ("), "{USAGE}");
     }
 
     /// **The owner's line** (round three's flight, on the R2): the

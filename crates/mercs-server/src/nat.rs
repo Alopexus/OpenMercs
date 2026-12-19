@@ -388,7 +388,7 @@ impl Reach {
                 "STUN did not answer, so whether players on the internet can reach this game is not known; a router that blocks UDP out would also keep them out.".to_owned(),
             ),
             Verdict::Loopback(ip) => Some(format!(
-                "This game is bound to {ip}, so only this machine can join it; to take players from the LAN or the internet, start it with --bind 0.0.0.0."
+                "This game is bound to {ip}, so only this machine can join it; to take players from the LAN or the internet, start it without --bind (every address, the default) or with --bind 0.0.0.0."
             )),
             _ => None,
         }

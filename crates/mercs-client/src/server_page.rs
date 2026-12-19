@@ -215,7 +215,7 @@ fn settings_left(ui: &mut Ui, w: &mut ServerWindow) {
     option_field(ui, w, "Bind address", "bind");
     note(
         ui,
-        "127.0.0.1 is this machine alone; 0.0.0.0 every network it is on (the firewall may ask).",
+        "Empty: every network, so friends can join (the firewall asks once). 127.0.0.1: this machine alone.",
     );
     ui.add_space(8.0);
     option_field(ui, w, "Port", "port");
@@ -520,8 +520,14 @@ fn running(ui: &mut Ui, w: &mut ServerWindow) {
             status::clock(s.match_seconds),
             s.pilots(),
             s.pilot_slots,
-            s.address
-                .map_or_else(String::new, |a| format!(" \u{00b7} LISTENING ON {a}"))
+            // Where friends join (ADR 0291): this machine's first address
+            // on every interface, else the address bound.
+            s.join_at
+                .first()
+                .filter(|_| s.address.is_some_and(|a| a.ip().is_unspecified()))
+                .map(|at| format!(" \u{00b7} JOIN AT {at}"))
+                .or_else(|| s.address.map(|a| format!(" \u{00b7} LISTENING ON {a}")))
+                .unwrap_or_default()
         ),
     );
     let body_height = (ui.available_height() - FOOTER - 24.0).max(160.0);
@@ -849,6 +855,18 @@ fn status_pane(ui: &mut Ui, w: &mut ServerWindow, s: &ServerStatus) {
         ),
         Ink::Plain,
     );
+    // Where friends join (ADR 0291), as the console's `status` says it.
+    if let Some(join) = s.join_line() {
+        pane_line(
+            ui,
+            &join,
+            if s.address.is_some_and(|a| a.ip().is_loopback()) {
+                Ink::Notice
+            } else {
+                Ink::Plain
+            },
+        );
+    }
     pane_line(
         ui,
         &format!("protocol {}  build {}", s.protocol, s.build),

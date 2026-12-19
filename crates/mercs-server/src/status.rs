@@ -38,6 +38,11 @@ pub struct ServerStatus {
     /// Where the game listens, and the LAN discovery's port (none: off).
     pub address: Option<SocketAddr>,
     pub discovery_port: Option<u16>,
+    /// **This machine's addresses a friend joins at** (ADR 0291,
+    /// `crate::addresses::join_at`): the address bound when it is one, this
+    /// machine's adapters' when it is every one; empty before the host's
+    /// first status.
+    pub join_at: Vec<SocketAddr>,
     /// The wire's protocol and the server's build.
     pub protocol: u16,
     pub build: String,
@@ -197,6 +202,14 @@ impl ServerStatus {
         self.people.iter().map(|p| p.name.clone()).collect()
     }
 
+    /// **Where friends join, in a line** (ADR 0291), once the host has said
+    /// where it listens.
+    #[must_use]
+    pub fn join_line(&self) -> Option<String> {
+        self.address
+            .map(|address| crate::addresses::join_line(address, &self.join_at))
+    }
+
     /// **The console's `status`** (ADR 0143): the match, its time, the
     /// seats, then a line per connection and per kept slot.
     #[must_use]
@@ -230,6 +243,7 @@ impl ServerStatus {
                 if self.password { ", a password" } else { "" }
             ),
         ];
+        lines.extend(self.join_line());
         for p in self
             .people
             .iter()
@@ -444,6 +458,47 @@ mod tests {
             "master: registering: no connection"
         );
         assert_eq!(Listing::Off.line(true), "master off");
+    }
+
+    /// **Where friends join** (ADR 0291): this machine's addresses when the
+    /// server listens on every one, the loopback's own words when it was
+    /// asked for, nothing before the host's first status.
+    #[test]
+    fn the_status_says_where_friends_join() {
+        let at = |address: &str, join_at: &[&str]| ServerStatus {
+            name: "Joins".to_owned(),
+            map: "FRE2".to_owned(),
+            address: Some(address.parse().unwrap()),
+            join_at: join_at.iter().map(|a| a.parse().unwrap()).collect(),
+            ..ServerStatus::default()
+        };
+        let every = at("0.0.0.0:47100", &["192.168.7.32:47100", "25.4.5.6:47100"]);
+        assert_eq!(
+            every.join_line().as_deref(),
+            Some("join at 192.168.7.32:47100 or 25.4.5.6:47100")
+        );
+        assert_eq!(
+            every.lines()[2],
+            "join at 192.168.7.32:47100 or 25.4.5.6:47100",
+            "the console's status says it under the seats"
+        );
+        assert_eq!(
+            at("0.0.0.0:47100", &[]).join_line().as_deref(),
+            Some("bound to every address, but none of this machine's was found to give a friend")
+        );
+        assert_eq!(
+            at("127.0.0.1:47100", &["127.0.0.1:47100"])
+                .join_line()
+                .as_deref(),
+            Some("join at 127.0.0.1:47100: this machine alone (bound to the loopback)")
+        );
+        assert_eq!(
+            at("192.168.7.32:47100", &["192.168.7.32:47100"])
+                .join_line()
+                .as_deref(),
+            Some("join at 192.168.7.32:47100")
+        );
+        assert_eq!(ServerStatus::default().join_line(), None);
     }
 
     #[test]

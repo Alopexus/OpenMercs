@@ -844,6 +844,26 @@ fn draw_pane(buf: &mut Buffer, status: &ServerStatus, x: u16, top: u16, width: u
         ),
         Ink::Plain,
     );
+    // Where friends join (ADR 0291), once the host has found it: this
+    // machine's addresses on every interface, a line each; the loopback's
+    // words when it was asked for.
+    if let Some(address) = status.address
+        && !status.join_at.is_empty()
+    {
+        if address.ip().is_loopback() {
+            line(
+                buf,
+                &mut y,
+                "this machine alone (the loopback)",
+                Ink::Notice,
+            );
+        } else if status.join_at != [address] {
+            for (i, at) in status.join_at.iter().take(3).enumerate() {
+                let lead = if i == 0 { "join at" } else { "     or" };
+                line(buf, &mut y, &format!("{lead} {at}"), Ink::Plain);
+            }
+        }
+    }
     let build: String = status.build.chars().take(16).collect();
     line(
         buf,
@@ -1399,6 +1419,29 @@ mod tests {
             buf.row(39)
                 .starts_with("status · kick <who> · ban <who> · unban <who> · bans · end · quit")
         );
+    }
+
+    /// **Where friends join** (ADR 0291) under the address: a line an
+    /// address on every interface, the loopback's words when bound there.
+    #[test]
+    fn the_pane_says_where_friends_join() {
+        let v = view(120, 40, 3);
+        let mut s = status(3);
+        s.address = Some("0.0.0.0:47100".parse().unwrap());
+        s.join_at = ["192.168.7.32:47100", "25.4.5.6:47100"]
+            .map(|a| a.parse().unwrap())
+            .to_vec();
+        let buf = draw(&v, &s);
+        show("every interface", &buf);
+        let row = |text: &str| (0..40).find(|&y| buf.row(y).contains(text));
+        let address = row("0.0.0.0:47100  discovery 47199").expect("the address");
+        assert_eq!(row("join at 192.168.7.32:47100"), Some(address + 1));
+        assert_eq!(row("     or 25.4.5.6:47100"), Some(address + 2));
+        s.address = Some("127.0.0.1:47100".parse().unwrap());
+        s.join_at = vec!["127.0.0.1:47100".parse().unwrap()];
+        let buf = draw(&v, &s);
+        assert!(buf.text().contains("this machine alone (the loopback)"));
+        assert!(!buf.text().contains("join at"));
     }
 
     #[test]

@@ -352,7 +352,8 @@ pub(crate) fn default_words(option: &str, place: &Place) -> String {
     match option {
         "name" => "OpenMercs".to_owned(),
         "password" => "none".to_owned(),
-        "bind" => "127.0.0.1 (this machine alone)".to_owned(),
+        // ADR 0291: every address, so friends can join.
+        "bind" => format!("{} (every address)", mercs_server::addresses::DEFAULT_BIND),
         "port" => mercs_net::discovery::GAME_PORT.to_string(),
         "discovery-port" => format!("{} (0: off)", mercs_net::discovery::DISCOVERY_PORT),
         "pilots" => match place {
@@ -1473,6 +1474,21 @@ mod tests {
         // An empty field is the server's default: not written at all.
         *form.text("password") = String::new();
         assert!(!form.config_text().unwrap().contains("password"));
+    }
+
+    /// **An empty bind field listens on every interface** (ADR 0291): its
+    /// hint says the server's default, and the options it gives start a
+    /// server there (read only: nothing is bound).
+    #[test]
+    fn an_empty_bind_field_says_and_gives_every_interface() {
+        let words = default_words("bind", &Place::Map("FRE2".to_owned()));
+        assert!(words.starts_with("0.0.0.0 "), "{words}");
+        let form = Form::from_args(Args::default());
+        assert!(!form.config_text().unwrap().contains("\nbind"));
+        assert_eq!(
+            launch::bind_ip(&form.args()),
+            Ok(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+        );
     }
 
     /// **List on the internet** writes `master on`, or `master <url>` with
