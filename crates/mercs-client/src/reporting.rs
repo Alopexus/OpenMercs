@@ -105,7 +105,27 @@ struct Started {
 
 static STARTED: Mutex<Option<Started>> = Mutex::new(None);
 /// What the Options page's REPORT A PROBLEM last made, or why not.
+#[cfg(not(test))]
 static MENU_NOTICE: Mutex<Option<String>> = Mutex::new(None);
+// A test's line is its own thread's: every test is its own client, and one
+// that opens the Options page takes the line down under another's eyes.
+#[cfg(test)]
+thread_local! {
+    static MENU_NOTICE: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The line under REPORT A PROBLEM, read or changed.
+fn menu_line<R>(with: impl FnOnce(&mut Option<String>) -> R) -> Option<R> {
+    #[cfg(not(test))]
+    {
+        MENU_NOTICE.lock().ok().map(|mut line| with(&mut line))
+    }
+    #[cfg(test)]
+    {
+        Some(MENU_NOTICE.with_borrow_mut(with))
+    }
+}
 
 /// **Before anything else of a start**: the watcher's own run, and
 /// `--report`. `Some(code)` to leave with.
@@ -705,9 +725,7 @@ pub fn report_from_menu() {
                 // folder opens and the page says which file to attach.
                 if let Some(relay) = relay::relay() {
                     relay::open(&made.zip, relay);
-                    if let Ok(mut shown) = MENU_NOTICE.lock() {
-                        *shown = None;
-                    }
+                    menu_line(|line| *line = None);
                     return;
                 }
                 // A test's click opens no window on the desk.
@@ -724,22 +742,18 @@ pub fn report_from_menu() {
             Err(error) => format!("No report made: {error}"),
         },
     };
-    if let Ok(mut shown) = MENU_NOTICE.lock() {
-        *shown = Some(notice);
-    }
+    menu_line(|line| *line = Some(notice));
 }
 
 /// The line REPORT A PROBLEM left, for the Options page's footer.
 #[must_use]
 pub fn menu_notice() -> Option<String> {
-    MENU_NOTICE.lock().ok().and_then(|notice| notice.clone())
+    menu_line(|line| line.clone()).flatten()
 }
 
 /// The line taken down, as the Options page opens again.
 pub fn clear_menu_notice() {
-    if let Ok(mut notice) = MENU_NOTICE.lock() {
-        *notice = None;
-    }
+    menu_line(|line| *line = None);
 }
 
 #[cfg(test)]
