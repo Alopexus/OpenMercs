@@ -1,10 +1,12 @@
 # A contract's terms: declared before the mission, settled after it
 
 Written 2026-12-17 for tester feedback item 25. The Jandex contract (`MASBCAM1`, mission
-`dou1scn1`) is a trap: it promises 5,000,000 C-Bills, pays nothing and offers no salvage. The shell
+`dou1scn1`) is a trap: it promises 5,000,000 C-Bills and pays nothing. The shell
 gave the trap away before launch, because beside the contract's own text it printed two lines of
 its own: a pay read from the definition's `contract_award_a` (0) and a salvage line from the
-debrief's compiled gate (`salvage::allowed`, "none"). The original's screens show the contract's
+debrief's compiled gate (`salvage::allowed`, "none" while the gate was read with the definition's
+name; it reads the scene, whose `dou` row allows salvage, since 2026-12-19:
+[campaign salvage](campaign-salvage.md)). The original's screens show the contract's
 text. Now the screens before a mission show what the contract **declares**, and the debrief
 settles what it always did.
 
@@ -36,8 +38,8 @@ reaches:
 | --- | --- |
 | **Declared pay, settled nothing** (`award_a` 0): the evaluation's maximum is the contract's | `MASBCAM1` (Jandex, 5,000,000), `SIG1CAM1` (3,000,000), `IVA1CAM1`, `LUT1CAM1`, `MCC1CAM1`, `OUT1CAM1`, `TRA1CAM1`, `TRAWCAM1`, `WOL1CAM1` |
 | The evaluation's maximum is the whole contract's, the award one mission's | `BET1CAM1`/`BETVCAM1` (1,500,000 against 250,000), `GRA1CAM1`, `SOL1CAM1`, `SPA1CAM1` |
-| **Declared salvage rights, gate says no** | `SIG1CAM1` (Excellent), `BETVCAM1` (Excellent; the career's BET1), `MCC1CAM1`, `TRA1CAM1`, `TRAWCAM1` (Poor) |
-| No salvage rights declared, gate says yes | none of the 29 evaluations; `BET1CAM1`, `GRA1CAM1`, `IVA1CAM1`, `LUT1CAM1`, `OUT1CAM1`, `SOL1CAM1`, `SPA1CAM1` and `WOL1CAM1` declare rights and the gate agrees |
+| **Declared salvage rights, gate says no** | `SIG1CAM1` (Excellent), `MCC1CAM1`, `TRA1CAM1`, `TRAWCAM1` (Poor). `BETVCAM1` (Excellent) was here while the gate read the definition's name; it flies `BET1SCN1` and the gate allows it |
+| No salvage rights declared, gate says yes | the Mercenary contracts whose scenes the table allows: `MAS1CAM1`, `MAS2CAM1`, `MAS4CAM1`, `MAS5CAM1`, `MASBCAM1`, `MASCCAM1`, `MASDCAM1`, `MASECAM1`, `MASGCAM1` (their evaluations have no salvage line). `BET1CAM1`, `BETVCAM1`, `GRA1CAM1`, `IVA1CAM1`, `LUT1CAM1`, `OUT1CAM1`, `SOL1CAM1`, `SPA1CAM1` and `WOL1CAM1` declare rights and the gate agrees |
 | A briefing's mission pay is another figure than the award | `BET3`, `BET5`, `GRA3`, `IVA3`, `SPA3` (and their alias contracts); `GRA1BRF1` writes "500,00" |
 | A briefing says "None." or "Bounty." and the award pays | `GRA5CAM1` (5,000,000), `SIG3CAM1`, `SIG4CAM1` (3,000,000), `MCC5CAM1` (250,000) |
 | The declared minimum is not the failure award | `MASDCAM1` (declares 100,000, `award_b` 100), `SOL1CAM1` (200,000 against 0) |

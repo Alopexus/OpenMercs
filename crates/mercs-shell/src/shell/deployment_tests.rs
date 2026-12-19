@@ -359,6 +359,67 @@ fn the_launch_ruleset_moves_no_pay_or_score() {
     assert_ne!(enhanced.balance, paid_from, "the result is paid at all");
 }
 
+/// **The salvage gate reads the scene a contract launches**, career
+/// `+0x166`, not the definition's name: `BETVCAM1` flies `BET1SCN1`, whose
+/// row allows salvage, and `MAS1CAM1` flies `BIG1SCN1`, a prefix allowed
+/// on every mission. The gate runs in the career mode only (`+0x23BB` 1),
+/// so the linear mode's `NOVICE5`, which flies the same scene, offers
+/// none.
+#[test]
+fn the_salvage_gate_reads_the_scene_in_the_career_mode() {
+    let settle = |definition: &str, scenario: &str, mode: Mode| {
+        let mut s = fixture();
+        depart(&mut s);
+        s.finish_takeoff();
+        let contract = s.contract.as_mut().unwrap();
+        contract.campaign_type_selector = 2;
+        contract.definition = definition.into();
+        contract.scenario = scenario.into();
+        assert!(matches!(s.launch(), Effect::Launch(_)));
+        // The mode is read when the result settles.
+        s.career.as_mut().unwrap().mode = mode;
+        let wreck = |chassis: &str| salvage::Recovery {
+            chassis: chassis.into(),
+            label: String::new(),
+            sections: [[10, 0, 5]; 8],
+            rolls: [99; 96],
+            gift: false,
+        };
+        let returned = MissionReturn {
+            launched_under: Ruleset::ENHANCED,
+            pilots: Vec::new(),
+            result: MissionResult {
+                tag: *b"MRES",
+                outcome_code: mercs_sim::result::OUTCOME_SUCCESS,
+                unknown_08: -1,
+                unknown_0c: -1,
+                objectives: vec![],
+            },
+            handoff: CareerHandoff {
+                status: 1,
+                kills_first: 1,
+                kills_second: 0,
+            },
+            damage: vec![],
+            recovery: vec![wreck("tbr00")],
+        };
+        assert!(matches!(s.mission_returned(returned), Effect::Saved(_)));
+        let pile = s.career.as_ref().unwrap().pending_salvage.len();
+        (s.debrief.as_ref().unwrap().salvage_allowed, pile)
+    };
+    let career = Mode::MercenaryCommander;
+    assert_eq!(settle("betvcam1", "bet1scn1", career), (true, 1));
+    assert_eq!(settle("betwcam1", "bet2scn1", career), (false, 0));
+    assert_eq!(settle("mas1cam1", "big1scn1", career), (true, 1));
+    assert_eq!(settle("bet1cam1", "bet1scn1", career), (true, 1));
+    assert_eq!(settle("novice5", "bet1scn1", Mode::Mercenary), (false, 0));
+    // The Kodiak keys on the scene too, and only in the career mode.
+    let kodiak = |definition: &str, mode: Mode| settle(definition, "out3scn1", mode).1;
+    assert_eq!(kodiak("out3cam1", career), 2);
+    assert_eq!(kodiak("novice32", career), 2);
+    assert_eq!(kodiak("novice32", Mode::Mercenary), 0);
+}
+
 #[test]
 fn ending_and_linear_reset_do_not_open_commander_markets() {
     let mut s = fixture();

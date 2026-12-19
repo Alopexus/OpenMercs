@@ -106,7 +106,8 @@ fn every_definition_with_its_declared_and_settled_terms() {
         let mission_pay = source
             .briefing_orders(&briefing)
             .and_then(|orders| mercs_campaign::terms::mission_pay(&orders));
-        let gate = salvage::allowed(&name);
+        // The gate reads the scene the definition launches.
+        let gate = salvage::allowed(&header.scenario);
         let reached = format!(
             "{}{}{}{}",
             if camp.contains(&name) { "C" } else { "-" },

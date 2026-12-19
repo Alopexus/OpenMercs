@@ -526,6 +526,14 @@ impl Shell {
             .map_or_else(String::new, |p| p.name.clone())
     }
 
+    /// The career's mode, which the salvage gate reads (`+0x23BB`); the
+    /// career mode where no career is open.
+    fn mode(&self) -> Mode {
+        self.career
+            .as_ref()
+            .map_or(Mode::MercenaryCommander, |c| c.mode)
+    }
+
     /// The company's name, which authored text writes as `\m`.
     fn company_name(&self) -> String {
         self.career
@@ -1126,12 +1134,15 @@ impl Shell {
             .iter()
             .map(|id| name_of(&crew_before, *id))
             .collect();
-        career.pending_salvage = if success && salvage::allowed(&contract.definition) {
+        // The gate reads the scene the contract launches, in the career
+        // mode only (`salvage::contract_allowed`).
+        let salvage_allowed = success && salvage::contract_allowed(contract, career.mode);
+        career.pending_salvage = if salvage_allowed {
             returned.recovery
         } else {
             Vec::new()
         };
-        if success && salvage::awards_kodiak(&contract.definition) {
+        if success && salvage::contract_awards_kodiak(contract, career.mode) {
             career.pending_salvage.push(salvage::Recovery {
                 chassis: "KDK00".into(),
                 label: String::new(),
@@ -1156,7 +1167,7 @@ impl Shell {
                     elapsed_seconds: o.elapsed_seconds,
                 })
                 .collect(),
-            salvage_allowed: success && salvage::allowed(&contract.definition),
+            salvage_allowed,
             table: mercs_campaign::debrief::table(
                 &returned.result,
                 returned.handoff,
@@ -2168,7 +2179,15 @@ impl Shell {
             let selected = self.selection.offer.min(offers.len().saturating_sub(1));
             let detail = offers.get(selected).map(|line| {
                 progression::load_offer(&contract.offers[selected], source)
-                    .map(|c| contract_detail(&c, &self.player_name(), &self.company_name(), source))
+                    .map(|c| {
+                        contract_detail(
+                            &c,
+                            &self.player_name(),
+                            &self.company_name(),
+                            self.mode(),
+                            source,
+                        )
+                    })
                     .unwrap_or_else(|_| ContractDetail {
                         definition: line.definition.clone(),
                         ..ContractDetail::default()
@@ -2191,6 +2210,7 @@ impl Shell {
                     contract,
                     &self.player_name(),
                     &self.company_name(),
+                    self.mode(),
                     source,
                 )),
                 mission_pending: contract.mission_pending,
@@ -2264,7 +2284,13 @@ impl Shell {
             orders_page,
             journal,
             video: contract.presentation_names[0].clone(),
-            detail: contract_detail(contract, &self.player_name(), &self.company_name(), source),
+            detail: contract_detail(
+                contract,
+                &self.player_name(),
+                &self.company_name(),
+                self.mode(),
+                source,
+            ),
             lance,
             can_launch: refusal.is_none() && !contract.mission_pending,
             refusal,
@@ -2684,7 +2710,7 @@ impl Terms {
 pub(crate) fn terms_of(contract: &Contract, source: &impl ResourceSource) -> Terms {
     if contract.generated.is_some() {
         return Terms {
-            generated: Some((contract.award_a, salvage::allowed(&contract.definition))),
+            generated: Some((contract.award_a, salvage::allowed(&contract.scenario))),
             ..Terms::default()
         };
     }
@@ -2733,6 +2759,7 @@ fn contract_detail(
     contract: &Contract,
     player: &str,
     company: &str,
+    mode: Mode,
     source: &impl ResourceSource,
 ) -> ContractDetail {
     // Proofread for display (item 18): the contract keeps its text as read.
@@ -2750,7 +2777,7 @@ fn contract_detail(
         expense_period_multiplier: contract.expense_period_multiplier,
         news: authored_text(&news_text, player),
         body: authored_text(&body_text, player),
-        salvage_allowed: salvage::allowed(&contract.definition),
+        salvage_allowed: salvage::contract_allowed(contract, mode),
         terms: terms_of(contract, source),
         mechs_for_sale: contract.offered.mechs.len(),
         people_offered: contract.offered.crew.len() + contract.offered.support.len(),

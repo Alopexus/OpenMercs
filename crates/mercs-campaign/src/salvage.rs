@@ -8,15 +8,22 @@
 mod recovery;
 pub use recovery::*;
 
-/// Whether the debrief for this definition may offer the salvage button.
+use crate::career::{Contract, Mode};
+
+/// Whether the debrief for this name may offer the salvage button.
 ///
 /// The table as compiled, case-insensitively on the prefix; a prefix the
 /// table does not name is not allowed, which is the routine's default. The
 /// digit is the fourth character, `0` when it is not a digit, which is how
 /// `atoi` reads it.
+///
+/// The name the original reads is career `+0x166`, which the campaign
+/// loader fills with the definition header's **scene** (`ran%dscn1` for a
+/// random contract), not the definition's own name; [`contract_allowed`]
+/// asks with it.
 #[must_use]
-pub fn allowed(definition: &str) -> bool {
-    let lower = definition.to_ascii_lowercase();
+pub fn allowed(scene: &str) -> bool {
+    let lower = scene.to_ascii_lowercase();
     let prefix: String = lower.chars().take(3).collect();
     let mission = lower
         .chars()
@@ -37,12 +44,29 @@ pub fn allowed(definition: &str) -> bool {
     }
 }
 
-/// The contract that adds a Kodiak to the pile outright, `out` mission 3;
-/// the loader's award and the gate's override for it.
+/// The scene that adds a Kodiak to the pile outright, `out` mission 3;
+/// the loader's award and the gate's override for it. The loader reads the
+/// same career `+0x166` as the gate.
 #[must_use]
-pub fn awards_kodiak(definition: &str) -> bool {
-    let lower = definition.to_ascii_lowercase();
+pub fn awards_kodiak(scene: &str) -> bool {
+    let lower = scene.to_ascii_lowercase();
     lower.starts_with("out") && lower.chars().nth(3) == Some('3')
+}
+
+/// **The debrief's gate for a contract**: the table read with the scene the
+/// contract launches, in the career mode only. The constructor skips the
+/// table and offers nothing when `shell_mode` (`+0x23BB`) is not 1, so the
+/// linear mode's definitions, which fly the story scenes, offer none.
+#[must_use]
+pub fn contract_allowed(contract: &Contract, mode: Mode) -> bool {
+    mode == Mode::MercenaryCommander && allowed(&contract.scenario)
+}
+
+/// The Kodiak award for a contract, by its scene, in the career mode only:
+/// the button that opens the pile is never offered in the other.
+#[must_use]
+pub fn contract_awards_kodiak(contract: &Contract, mode: Mode) -> bool {
+    mode == Mode::MercenaryCommander && awards_kodiak(&contract.scenario)
 }
 
 #[cfg(test)]
@@ -60,6 +84,17 @@ mod tests {
         assert!(allowed("spa9cam1") && allowed("sol1cam1") && allowed("out3cam1"));
         assert!(!allowed("ran1cam1") && !allowed("buz1cam1") && !allowed("wou2cam1"));
         assert!(!allowed("CAMP") && !allowed("novice9") && !allowed("xyz"));
+    }
+
+    /// The table read with scene names, as the debrief reads it: the
+    /// Mercenary contracts' prefixes are scenes' (`big1scn1`), and a
+    /// second run's definition (`betvcam1`) flies a numbered scene.
+    #[test]
+    fn the_table_reads_scene_names() {
+        assert!(allowed("bet1scn1") && !allowed("bet2scn1") && allowed("bet5scn1"));
+        assert!(allowed("big1scn1") && allowed("dow2scn1") && allowed("myb1scn1"));
+        assert!(!allowed("sig1scn1") && !allowed("ran3scn1") && !allowed("mcc1scn1"));
+        assert!(awards_kodiak("out3scn1") && !awards_kodiak("out2scn1"));
     }
 
     #[test]

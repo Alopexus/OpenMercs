@@ -314,9 +314,10 @@ fn result(success: bool) -> MissionReturn {
 }
 
 /// **Item 25: what Jandex settles is unchanged, and a save taken before
-/// launch shows the same screens.** `MASBCAM1`'s award fields are 0 and 0
-/// and the salvage gate answers no for it, so flown to either outcome it
-/// pays no compensation and offers no salvage, and the debrief says so. The
+/// launch shows the same screens.** `MASBCAM1`'s award fields are 0 and 0,
+/// so flown to either outcome it pays no compensation. The salvage gate
+/// reads its scene, `DOU1SCN1`, whose row allows every mission: won, the
+/// debrief offers recovery; lost, none; and the debrief says so. The
 /// contract page and the dropship read the same, desktop and touch, after
 /// the company is saved at the Bridge before launch and the save is loaded
 /// into a fresh shell.
@@ -387,7 +388,7 @@ fn jandex_settles_as_before_and_a_save_before_launch_reads_the_same() {
         assert_eq!(record.success, success);
         assert_eq!(record.settlement.compensation, 0, "the award fields");
         assert_eq!(record.settlement.gross_payment, 0, "no objectives flown");
-        assert!(!record.salvage_allowed, "the gate");
+        assert_eq!(record.salvage_allowed, success, "the gate, by the scene");
         assert!(loaded.career.as_ref().unwrap().pending_salvage.is_empty());
         assert_eq!(
             record.settlement.balance_before, balance,
@@ -399,10 +400,12 @@ fn jandex_settles_as_before_and_a_save_before_launch_reads_the_same() {
             "only the running costs move the balance"
         );
         let texts = drawn(&mut loaded, &archive, false, &[]);
-        assert!(
-            texts.iter().any(|t| t == "Salvage: none on this contract."),
-            "{texts:?}"
-        );
+        let salvage_line = if success {
+            "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
+        } else {
+            "Salvage: none on this contract."
+        };
+        assert!(texts.iter().any(|t| t == salvage_line), "{texts:?}");
         println!(
             "JANDEX {}: compensation {}, expenses {}, balance {} -> {}",
             if success { "won" } else { "lost" },

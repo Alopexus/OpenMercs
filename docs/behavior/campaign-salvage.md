@@ -131,10 +131,25 @@ The debrief constructor `0x1001EDE1` decides whether the debrief shows a
 salvage button. It sets three globals: `0x100C99D0`, the record count read
 from the file (zero when the file is absent); `0x100C994C`, "no
 opportunity", initially `1` and cleared when the count is positive; and
-`0x100CAEB4`, whether the button is offered. Then, in career mode only, it
-takes the current definition's name from career `+0x166`, splits it into
-its three-letter prefix and the digit that follows, and consults a table
-compiled into the routine:
+`0x100CAEB4`, whether the button is offered. Then, in career mode only
+(`shell_mode` at `+0x23BB` equal to 1; any other mode skips the table and
+clears the button at `0x1001FEA0`), it takes the name at career `+0x166`,
+splits it into its three-letter prefix and the digit that follows (`atoi`
+of the fourth character), and consults a table compiled into the routine.
+
+**The name at `+0x166` is the contract's scene, not its definition.** The
+campaign loader's `CPGN` case (`0x1006C297`) copies it from the header's
+scene field (byte `0x14` of the chunk), or writes `ran%dscn1` for a random
+contract (`0x1006C27C`). The table's Mercenary-contract prefixes (`big`,
+`dou`, `med`, ...) name scenes only: no definition carries them. A
+definition that flies another's scene is gated by the scene: `BETVCAM1`
+to `BETZCAM1`, the counter-insurgency contract's second run (reached from
+the training contract), fly `BET1SCN1` to `BET5SCN1` and take the `bet`
+row's answers for missions 1 to 5. Keyed on the definition's name they
+read digit 0 and were refused. The census of every definition whose name
+and scene answer differently (39, each allowed by its scene) is
+`mercs-shell`'s `salvage_gate` test; the Kodiak award (below) reads the
+same field.
 
 | Prefix | Salvage allowed |
 | --- | --- |
@@ -331,7 +346,7 @@ record's fifth word, the larger taken, and the condition is `0` at level
 
 A candidate that is not storable is still on the pile for stripping.
 
-**The Kodiak.** When the current definition's prefix is `out` and its
+**The Kodiak.** When the scene at `+0x166` has the prefix `out` and its
 digit is 3, the loader appends one more candidate built from `KDK00STD`,
 named `KDK00MER.MEK`, storable, unjudged, with its tables rebuilt from the
 stock configuration. The debrief gate's override for the same contract is
@@ -387,9 +402,11 @@ definitions* in [contract progression](campaign-contract-progression.md).
 - Whether `0x1001D1D3` after the screen re-applies the settlement.
 - The positive listing under "Salvaged Mechs:" and "Salvaged weapons:".
 - `0x10048DF5` on the commit.
-- Whether the shipped table is complete for the archive's prefixes: the
-  campaign walk reaches 110 definitions, and a census of their prefixes
-  against the table is owed.
+- Contracts whose evaluation declares salvage rights the table refuses
+  for their scenes: `SIG1CAM1` ("Excellent"; `sig` is not in the table),
+  `MCC1CAM1` ("Poor"; `mcc` allows missions 3, 4, 6 and 7 only),
+  `TRA1CAM1` and `TRAWCAM1` ("Poor"; `tra` allows mission 4 only). The
+  original's own text and table disagree there; the shell keeps the table.
 
 ## Related specifications
 
