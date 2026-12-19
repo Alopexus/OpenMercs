@@ -70,6 +70,10 @@ pub(super) struct Pane<'a> {
     /// boards, item 31): the title gives it no glass, heading, strap or
     /// footer, and calls it once, as [`Part::Body`], with the whole screen.
     pub board: bool,
+    /// **The page fits itself to the body's height** (the saves, whose
+    /// list scrolls in its own area and keeps what is under it in view):
+    /// the title gives the body its whole height and does not scroll it.
+    pub fits: bool,
     /// Draw one part of the page into the pane.
     pub draw: &'a mut dyn FnMut(&mut egui::Ui, Part),
 }
@@ -694,11 +698,19 @@ fn draw_pane(
 
     let footer = m.footer;
     let body = (inner.bottom() - page.cursor().top() - footer).max(BUTTON_HEIGHT);
-    egui::ScrollArea::vertical()
-        .id_salt(("title-pane-body", pane.marked as u8, pane.wide))
-        .max_height(body)
-        .auto_shrink([false, true])
-        .show(&mut page, |ui| (pane.draw)(ui, Part::Body));
+    if pane.fits {
+        page.allocate_ui_with_layout(
+            egui::vec2(inner.width(), body),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| (pane.draw)(ui, Part::Body),
+        );
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt(("title-pane-body", pane.marked as u8, pane.wide))
+            .max_height(body)
+            .auto_shrink([false, true])
+            .show(&mut page, |ui| (pane.draw)(ui, Part::Body));
+    }
     page.add_space(14.0);
     rule(&mut page);
     page.add_space(18.0);
@@ -792,11 +804,15 @@ fn draw_touch_pane(
             .max_rect(body)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    egui::ScrollArea::vertical()
-        .id_salt(("title-pane-body", pane.marked as u8, pane.wide))
-        .max_height(body.height())
-        .auto_shrink([false, true])
-        .show(&mut body_ui, |ui| (pane.draw)(ui, Part::Body));
+    if pane.fits {
+        (pane.draw)(&mut body_ui, Part::Body);
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt(("title-pane-body", pane.marked as u8, pane.wide))
+            .max_height(body.height())
+            .auto_shrink([false, true])
+            .show(&mut body_ui, |ui| (pane.draw)(ui, Part::Body));
+    }
     page.painter().rect_filled(
         egui::Rect::from_min_size(at(1.0, DIVIDER), egui::vec2(outer.width() - 2.0, 1.0)),
         0.0,
@@ -1216,6 +1232,7 @@ mod tests {
                         strap: "",
                         wide: false,
                         board: false,
+                        fits: false,
                         take_focus,
                         draw: &mut draw_page,
                     });

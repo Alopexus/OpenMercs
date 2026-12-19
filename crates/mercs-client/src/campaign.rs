@@ -15471,12 +15471,8 @@ mod screens {
                     }
                 });
                 egui::CentralPanel::default().show(context, |ui| {
-                    career_page(ui, |ui| {
-                        menu_pages::saves(ui, shell, &slots, Part::Body, &None, effect);
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui| {
-                            menu_pages::saves(ui, shell, &slots, Part::Footer, &None, effect);
-                        });
+                    career_page_fitted(ui, |ui| {
+                        menu_pages::saves_page(ui, shell, &slots, effect);
                     });
                 });
             }
@@ -16218,6 +16214,7 @@ mod screens {
                 strap,
                 wide,
                 board: ia_open || net_board,
+                fits: !ia_open && !net_open && matches!(view, View::SaveLoad(_)),
                 take_focus: matches!(view, View::NewCareer(_)),
                 draw: &mut page,
             });
@@ -16367,6 +16364,36 @@ mod screens {
                     ui.add_space(12.0);
                 });
             });
+    }
+
+    /// [`career_page`] for a page that fits itself to the height it is
+    /// given (the saves, whose list scrolls in its own area and keeps its
+    /// buttons under it): the panel no taller than the screen, and no
+    /// scroll around it.
+    fn career_page_fitted(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+        // The touch frame's page is short: a narrower margin and space.
+        let (margin, space): (i8, f32) = if crate::ui::touch::kit::fitted(ui.ctx()) {
+            (12, 6.0)
+        } else {
+            (28, 12.0)
+        };
+        let width = ui.available_width().min(960.0);
+        ui.vertical_centered(|ui| {
+            ui.set_max_width(width);
+            ui.add_space(space);
+            let height = (ui.available_height() - space - 2.0 * f32::from(margin)).max(0.0);
+            egui::Frame::new()
+                .fill(colour(palette::PANEL_GLASS))
+                .stroke(egui::Stroke::new(1.0, colour(palette::STROKE_GLASS)))
+                .inner_margin(egui::Margin::same(margin))
+                .show(ui, |ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), height),
+                        Layout::top_down(Align::Min),
+                        add,
+                    );
+                });
+        });
     }
 
     fn bottom_bar(
@@ -16818,6 +16845,11 @@ mod career_tests {
 #[cfg(test)]
 mod contract_screen_tests {
     include!("contract_screen_tests.rs");
+}
+
+#[cfg(test)]
+mod save_screen_tests {
+    include!("save_screen_tests.rs");
 }
 
 /// Actual screen functions + actual live model + shared native compositor.

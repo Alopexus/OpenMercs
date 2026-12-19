@@ -295,6 +295,13 @@ fn touch_segments<T: Copy + PartialEq>(ui: &mut Ui, choices: &[(T, &str)], value
 
 /// The saved careers to load or delete, and, with a career open, a slot to
 /// save it in.
+///
+/// **The list scrolls in its own area, with a bar beside it** (the owner,
+/// 2026-12-19: with many saves the list ran off the screen and its buttons
+/// with it). The body is the list and, with a career open, the slot's name
+/// under it, fitted to the height its host gives it ([`saves_page`], the
+/// title's pane): the list takes what the name leaves. SAVE HERE, DELETE
+/// and LOAD are the footer's, a row its host keeps under the body.
 pub(super) fn saves(
     ui: &mut Ui,
     shell: &mut Shell,
@@ -304,56 +311,330 @@ pub(super) fn saves(
     effect: &mut Option<Effect>,
 ) {
     match part {
-        Part::Body => {
-            section(ui, "Saved careers");
-            if view.slots.is_empty() {
-                note(ui, "No saves yet.");
-            }
-            for (index, slot) in view.slots.iter().enumerate() {
-                let detail = format!(
-                    "{:?} · {} · {} Mechs · {} crew · {}{}",
-                    slot.mode,
-                    money(slot.balance),
-                    slot.mechs,
-                    slot.crew,
-                    slot.definition.as_deref().unwrap_or("no contract"),
-                    slot.campaign_year
-                        .map_or(String::new(), |y| format!(" · {y}"))
-                );
-                let title = format!("{} · {}", slot.slot, slot.unit_name);
-                if slot_row(ui, index == view.selected, &title, &detail) {
-                    shell.select_slot(index);
-                }
-                ui.add_space(6.0);
-            }
-            if view.can_save {
-                ui.add_space(20.0);
-                section(ui, "Save this career");
-                let mut entry = view.slot_name_entry.clone();
-                let hint = view.current_slot.clone().unwrap_or_default();
-                if field(ui, "Slot name", &mut entry, &hint).changed() {
-                    shell.set_slot_name(&entry);
-                }
-                ui.add_space(12.0);
-                if action(ui, "SAVE HERE", Kind::Secondary) {
-                    act(shell.save_here(), effect);
-                }
-            }
-        }
+        Part::Body => saves_body(ui, shell, view, view.can_save, true),
         Part::Footer => {
-            notice_text(ui, notice);
-            if !view.slots.is_empty() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Right to left: LOAD at the right, then DELETE and SAVE HERE,
+            // and a notice in what is left, cut short rather than pushing
+            // a button off the row.
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !view.slots.is_empty() {
                     if action(ui, "LOAD", Kind::Primary) {
                         act(shell.load_selected(), effect);
                     }
                     if action(ui, "DELETE", Kind::Danger) {
                         act(shell.delete_selected(), effect);
                     }
-                });
-            }
+                }
+                if view.can_save && action(ui, "SAVE HERE", Kind::Secondary) {
+                    act(shell.save_here(), effect);
+                }
+                if let Some(text) = notice {
+                    ui.add_space(16.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(text)
+                                .font(ui::font_id(&type_ramp::BODY))
+                                .color(colour(palette::AMBER_BRIGHT)),
+                        )
+                        .truncate(),
+                    );
+                }
+            });
         }
     }
+}
+
+/// The saves' heading (with `heading`) and list and, with `name`, the
+/// slot's name under the list. The list takes the height the name leaves
+/// ([`save_list`]).
+fn saves_body(
+    ui: &mut Ui,
+    shell: &mut Shell,
+    view: &mercs_shell::shell::SaveLoadView,
+    name: bool,
+    heading: bool,
+) {
+    if heading {
+        section(ui, "Saved careers");
+    }
+    if view.slots.is_empty() {
+        note(ui, "No saves yet.");
+    }
+    // The slot's name under the list, as tall as it was drawn last.
+    let touch = ui::touch::kit::fitted(ui.ctx());
+    let under_id = egui::Id::new(("saves-under", touch));
+    let under = if name {
+        ui.ctx()
+            .data(|d| d.get_temp::<f32>(under_id))
+            .unwrap_or(if touch { 86.0 } else { 96.0 })
+    } else {
+        0.0
+    };
+    let room = ui.available_height();
+    let height = if room.is_finite() {
+        (room - under).max(SAVE_ROW_STRIDE * 1.5)
+    } else {
+        f32::INFINITY
+    };
+    if !view.slots.is_empty() {
+        save_list(ui, shell, view, height);
+    }
+    if name {
+        let top = ui.min_rect().bottom();
+        ui.add_space(SAVE_NAME_GAP);
+        slot_name(ui, shell, view);
+        let drawn = ui.min_rect().bottom() - top;
+        ui.ctx().data_mut(|d| d.insert_temp(under_id, drawn));
+    }
+}
+
+/// The name to save the career's slot under.
+fn slot_name(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::SaveLoadView) {
+    let mut entry = view.slot_name_entry.clone();
+    let hint = view.current_slot.clone().unwrap_or_default();
+    if field(ui, "Slot name", &mut entry, &hint).changed() {
+        shell.set_slot_name(&entry);
+    }
+}
+
+/// A save's row and the space under it.
+const SAVE_ROW_STRIDE: f32 = 62.0 + 6.0;
+/// The space between the list and the slot's name under it.
+const SAVE_NAME_GAP: f32 = 14.0;
+/// The space between the body and the footer's row on the career's page.
+const SAVE_FOOTER_GAP: f32 = 12.0;
+/// The saves list's scroll bar: its width, and its gap from the rows.
+const SAVE_BAR: f32 = 10.0;
+const SAVE_BAR_GAP: f32 = 8.0;
+/// The career's footer row on the touch frame, with the slot's name in it:
+/// its height (the name's label over its box), and the name's width.
+const SAVE_NAME_ROW: f32 = 76.0;
+const SAVE_NAME_WIDTH: f32 = 300.0;
+
+/// **The saves on the career's own page** (from the Bridge's SAVE): the
+/// body in the height given, less the footer's row, and the row under it,
+/// where it stays however many saves there are.
+pub(super) fn saves_page(
+    ui: &mut Ui,
+    shell: &mut Shell,
+    view: &mercs_shell::shell::SaveLoadView,
+    effect: &mut Option<Effect>,
+) {
+    // On the touch frame the page is too short for the name under the
+    // list: it goes in the footer's row, at the buttons' left, and the
+    // list goes without its heading.
+    let touch = ui::touch::kit::fitted(ui.ctx());
+    let name_in_row = touch && view.can_save;
+    let footer = if name_in_row {
+        SAVE_NAME_ROW
+    } else if touch {
+        ui::touch::kit::Kind::Primary.height()
+    } else {
+        BUTTON_HEIGHT
+    };
+    let width = ui.available_width();
+    let room = (ui.available_height() - footer - SAVE_FOOTER_GAP).max(0.0);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, room),
+        Layout::top_down(Align::Min),
+        |ui| saves_body(ui, shell, view, view.can_save && !name_in_row, !touch),
+    );
+    ui.add_space(SAVE_FOOTER_GAP);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, footer),
+        Layout::left_to_right(Align::Max),
+        |ui| {
+            if name_in_row {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(SAVE_NAME_WIDTH, footer),
+                    Layout::top_down(Align::Min),
+                    |ui| slot_name(ui, shell, view),
+                );
+            }
+            saves(ui, shell, view, Part::Footer, &None, effect);
+        },
+    );
+}
+
+/// **The saves list**, at most `height` high, in a scroll area of its own
+/// with a bar beside it once it overflows: the wheel and a finger scroll it
+/// as any list, the bar is dragged or pressed, and a pad's right stick
+/// scrolls it ([`ui::pad_scroll`]). A row a pad or the keyboard moves the
+/// focus to is centred, so the row after it is always partly in view: a
+/// pad's step reaches only what is on screen (`UiHost::pad_target`), and
+/// the walk goes on down the list. The selected row is brought into view
+/// when the page opens and whenever the selection changes.
+///
+/// The list sets its own offset, from the last pass's rows, before it is
+/// drawn: a pad's step moves the focus between passes (which the toolkit
+/// does not count as gaining it), and a scroll asked for during a pass
+/// came too late for the step after it on the touch frame.
+fn save_list(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::SaveLoadView, height: f32) {
+    let id = egui::Id::new("saves-list");
+    let row_id = |index: usize| id.with(("row", index));
+    // The last pass's list: its view, its rows' height, the pass it was
+    // drawn in, the selection then and its offset.
+    let last = ui
+        .ctx()
+        .data(|d| d.get_temp::<SaveListPass>(id.with("last")));
+    let pass = ui.ctx().cumulative_pass_nr();
+    let overflows = last.is_some_and(|l| l.content > l.shown.height() + 0.5);
+    // The control the focus was on in the last pass.
+    let had = ui
+        .ctx()
+        .data(|d| d.get_temp::<Option<egui::Id>>(id.with("focus")))
+        .flatten();
+    let focused = ui.ctx().memory(egui::Memory::focused);
+    let bar = if overflows {
+        SAVE_BAR + SAVE_BAR_GAP
+    } else {
+        0.0
+    };
+    let width = ui.available_width() - bar;
+    let mut offset = None;
+    if let Some(l) = last
+        && overflows
+    {
+        let count = view.slots.len().max(1);
+        let stride = l.content / count as f32;
+        // This pass's view: the height the list is given, unless its rows
+        // are shorter (the slot's name under it was measured last pass).
+        let view_height = height.min(l.content);
+        let most = (l.content - view_height).max(0.0);
+        // A row the focus has moved to, centred.
+        let moved = (focused != had)
+            .then(|| (0..view.slots.len()).find(|&i| focused == Some(row_id(i))))
+            .flatten();
+        if let Some(index) = moved {
+            let centre = (index as f32 + 0.5) * stride - view_height * 0.5;
+            offset = Some(centre.clamp(0.0, most));
+        }
+        // The selection, into view on a new visit or a new selection.
+        if offset.is_none() && (l.pass + 1 < pass || l.selected != view.selected) {
+            let top = view.selected as f32 * stride;
+            let fits = (top + stride - view_height).max(0.0)..=top;
+            if !fits.contains(&l.offset) {
+                offset = Some(l.offset.clamp(*fits.start(), *fits.end()).clamp(0.0, most));
+            }
+        }
+        // The bar's track, in this pass's place for the list: a press or a
+        // drag on it puts the list's view there.
+        let at = ui.available_rect_before_wrap().min;
+        let shown = egui::Rect::from_min_size(at, egui::vec2(width, view_height));
+        let track = bar_track(shown);
+        let response = ui.interact(track, id.with("bar"), ui::POINTER_ONLY);
+        if (response.dragged() || response.is_pointer_button_down_on())
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let thumb = thumb_height(track, view_height, l.content);
+            let travel = (track.height() - thumb).max(1.0);
+            let share = ((at.y - track.top() - thumb * 0.5) / travel).clamp(0.0, 1.0);
+            offset = Some(share * most);
+        }
+    }
+    let mut area = egui::ScrollArea::vertical()
+        .id_salt("saves-list")
+        .max_height(height)
+        .max_width(width)
+        .auto_shrink([false, true])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    if let Some(offset) = offset {
+        area = area.vertical_scroll_offset(offset);
+    }
+    let shown = area.show(ui, |ui| {
+        ui.set_max_width(width);
+        ui::pad_scroll(ui);
+        for (index, slot) in view.slots.iter().enumerate() {
+            let detail = format!(
+                "{:?} · {} · {} Mechs · {} crew · {}{}",
+                slot.mode,
+                money(slot.balance),
+                slot.mechs,
+                slot.crew,
+                slot.definition.as_deref().unwrap_or("no contract"),
+                slot.campaign_year
+                    .map_or(String::new(), |y| format!(" · {y}"))
+            );
+            let title = format!("{} · {}", slot.slot, slot.unit_name);
+            let selected = index == view.selected;
+            let row = slot_row_with(ui, Some(row_id(index)), selected, &title, &detail);
+            if row.clicked() {
+                shell.select_slot(index);
+            }
+            ui.add_space(6.0);
+        }
+    });
+    let content = shown.content_size.y;
+    let focused = ui.ctx().memory(egui::Memory::focused);
+    let drawn = SaveListPass {
+        shown: shown.inner_rect,
+        content,
+        pass,
+        selected: view.selected,
+        offset: shown.state.offset.y,
+    };
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(id.with("focus"), focused);
+        d.insert_temp(id.with("last"), drawn);
+    });
+    if content > shown.inner_rect.height() + 0.5 {
+        let track = bar_track(shown.inner_rect);
+        let thumb = thumb_height(track, shown.inner_rect.height(), content);
+        let share = shown.state.offset.y / (content - shown.inner_rect.height());
+        let top = track.top() + share.clamp(0.0, 1.0) * (track.height() - thumb);
+        let held = ui
+            .ctx()
+            .read_response(id.with("bar"))
+            .is_some_and(|r| r.hovered() || r.dragged());
+        let painter = ui.painter();
+        painter.rect_filled(track, 0.0, egui::Color32::from_black_alpha(96));
+        painter.rect_stroke(
+            track,
+            0.0,
+            egui::Stroke::new(1.0, colour(palette::STROKE_CONTROL)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                egui::pos2(track.left(), top),
+                egui::vec2(track.width(), thumb),
+            ),
+            0.0,
+            colour(if held {
+                palette::AMBER_BRIGHT
+            } else {
+                palette::AMBER_DIM
+            }),
+        );
+    }
+}
+
+/// What a pass of the saves list leaves for the next ([`save_list`]).
+#[derive(Clone, Copy)]
+struct SaveListPass {
+    /// The list's view.
+    shown: egui::Rect,
+    /// The rows' whole height.
+    content: f32,
+    /// The pass it was drawn in.
+    pass: u64,
+    /// The selected row then.
+    selected: usize,
+    /// How far down the rows the view was.
+    offset: f32,
+}
+
+/// The saves list's scroll bar, beside the list's view `shown`.
+fn bar_track(shown: egui::Rect) -> egui::Rect {
+    egui::Rect::from_min_max(
+        egui::pos2(shown.right() + SAVE_BAR_GAP, shown.top()),
+        egui::pos2(shown.right() + SAVE_BAR_GAP + SAVE_BAR, shown.bottom()),
+    )
+}
+
+/// The bar's thumb: the share of the list in view, at least 32 high.
+fn thumb_height(track: egui::Rect, shown: f32, content: f32) -> f32 {
+    (track.height() * shown / content.max(1.0)).clamp(32.0_f32.min(track.height()), track.height())
 }
 
 // --------------------------------------------------------------- the options
@@ -2287,8 +2568,26 @@ const DASH_HINT: &str = "Displays out of view? Press End in flight for the Quiet
 /// A saved career in the list: its name over its details, the selected one
 /// held lit; answers whether it was pressed.
 pub(super) fn slot_row(ui: &mut Ui, selected: bool, title: &str, detail: &str) -> bool {
+    slot_row_with(ui, None, selected, title, detail).clicked()
+}
+
+/// [`slot_row`], answering the row's response; with `id`, the row is that
+/// control, so a list can find it before it is drawn.
+fn slot_row_with(
+    ui: &mut Ui,
+    id: Option<egui::Id>,
+    selected: bool,
+    title: &str,
+    detail: &str,
+) -> egui::Response {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 62.0), egui::Sense::click());
+    let (rect, response) = match id {
+        Some(id) => {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 62.0), egui::Sense::hover());
+            (rect, ui.interact(rect, id, egui::Sense::click()))
+        }
+        None => ui.allocate_exact_size(egui::vec2(width, 62.0), egui::Sense::click()),
+    };
     let response = ui::follow_focus(response).on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, title)
@@ -2328,7 +2627,7 @@ pub(super) fn slot_row(ui: &mut Ui, selected: bool, title: &str, detail: &str) -
         line,
         colour(palette::TEXT_MUTED),
     );
-    response.clicked()
+    response
 }
 
 /// A section's name, in the strap's letter-spaced capitals.
