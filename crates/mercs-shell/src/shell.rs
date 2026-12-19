@@ -63,6 +63,8 @@ mod hangar_loadout;
 mod mechlab;
 mod mechlab_equipment;
 #[cfg(test)]
+mod named_scenario_tests;
+#[cfg(test)]
 mod proofread_tests;
 mod recovery;
 #[cfg(test)]
@@ -1130,6 +1132,9 @@ impl Shell {
             .filter_map(|p| p.identity.map(|id| (id, p.name.clone())))
             .collect();
         career.deployment.result = Some(success);
+        // The debrief marks a named scenario done before it tests the
+        // outcome (ADR 0297).
+        mercs_campaign::named_scenarios::mark(career, contract);
         // The flown result settles: a generated mission's month is charged
         // here, once, and an authored contract reaches its listed start.
         calendar::settle(career);

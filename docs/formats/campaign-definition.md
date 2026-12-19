@@ -184,6 +184,14 @@ but cannot be launched until it is. After the walk, a `RAN` definition
 also asks for a stub named `RND` plus its own tail, which would override
 the scenario and the body text; **no `RND*` resource exists**, so the stub
 loader finds nothing and the definition stands as read.
+**Corrected 2026-12-20**: no `RND*` resource exists in the archive, but the
+stub is not fetched from the archive. A second fetch, `0x10007E88`, reads
+`<name>.BWD` from the current folder, and it alone is called for names beginning
+`RND` and, from the loader's tail, for `RAN` names rewritten to `RND`. The
+install tree's root holds one such file, `rnd0cam1.bwd` (908 bytes: scene
+`ran0scn1.bwd`, faction `FREERASS`), which a `RAN0` contract would find; free
+play's `RAN1cam1` would ask for `rnd1cam1.bwd`, which is not there. This
+project does not read the loose file.
 
 The archive holds 33 random definitions, `RAN0CAM1` through `RANVCAM1`,
 each with its own successor lists back into the story.
@@ -218,6 +226,17 @@ definition name by replacing its `SCN` with `cam`, so `mcc1SCN1` offers
 each under a fresh seed; the draw of `rand() % 9` beside them is computed
 and never used, so the random slot of free play is always the first
 random definition.
+
+**Corrected 2026-12-20.** The builder (`0x1000A530`) writes the three random
+contracts over the named ones: after copying the named names into slots 0 and
+up it sets its counter back to zero (`0x1000A676`) and fills slots 0, 1 and 2
+with `RAN1cam1` (`0x1000A766`). The original never offers a named scenario.
+Thirteen of the 23 entries (10 to 22, `big1SCN1` to `mou1scn1`) make names no
+definition of the archive or the install tree has; each of those scenes is
+flown by one `MAS*` contract. The debrief marks an entry done
+(`0x1001EDE1`, see [mission result](../behavior/campaign-mission-result.md)).
+This project offers the named entries, the thirteen as their `MAS*` contracts,
+by the owner's decision ([ADR 0297](../decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md)).
 
 ## Legacy hazards
 

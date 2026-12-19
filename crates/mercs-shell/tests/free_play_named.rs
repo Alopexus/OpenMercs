@@ -5,14 +5,19 @@
 //! definition that flies the same scene. Then each entry is put on a
 //! free-play board as the builder draws it (the other 22 marked done), and
 //! taken through the shell's own steps: the offer line, the departure
-//! review, the departure, the briefing, the launch and a settled result.
+//! review, the departure, the briefing, the launch and a settled result,
+//! and its contract is followed to its end. Since ADR 0297 the thirteen
+//! entries the archive lacks are offered as the contracts that fly their
+//! scenes (`named_scenarios::STAND_INS`, held to the archive here) and an
+//! entry is marked done as the original's debrief marks it.
 //! The tables are `docs/behavior/free-play-named-scenarios.md`.
 //!
 //! ```text
 //! MERCS_PRJ=".../MW2.PRJ" cargo test -p mercs-shell --test free_play_named -- --ignored --nocapture --test-threads=1
 //! ```
 
-use mercs_campaign::career::Mode;
+use mercs_campaign::career::{Mode, NAMED_SCENARIOS, Offer};
+use mercs_campaign::named_scenarios::{self, MARK_EXCEPTIONS, STAND_INS};
 use mercs_campaign::progression::{self, NAMED_SCENARIOS_TABLE, ResourceSource};
 use mercs_shell::saves::SaveStore;
 use mercs_shell::shell::{MissionReturn, View};
@@ -110,14 +115,9 @@ fn definitions(source: &Archive) -> Vec<Def> {
 /// `1scn1`, then looked up without regard to case
 /// (`docs/behavior/campaign-mission-result.md`, the scenario-specific
 /// branch). The lookup runs only in the Commander's mode on a definition
-/// whose selector is 2, 3 or 4; whether it runs before the outcome test is
-/// not recorded.
+/// whose selector is 2, 3 or 4, before the outcome is tested.
 fn marked_by_debrief(scene: &str) -> Option<usize> {
-    let stem = scene.get(..3)?;
-    let normalised = format!("{stem}1scn1");
-    NAMED_SCENARIOS_TABLE
-        .iter()
-        .position(|s| s.eq_ignore_ascii_case(&normalised))
+    named_scenarios::debrief_entry(scene)
 }
 
 fn result(success: bool) -> MissionReturn {
@@ -143,8 +143,10 @@ fn result(success: bool) -> MissionReturn {
 
 /// A Commander company past the story, in free play, its board drawn by the
 /// builder with every named scenario but `index` already done.
-fn free_play_board(source: &Archive, index: usize) -> Shell {
-    let root = std::env::temp_dir().join(format!("mercs-free-play-{index}-{}", std::process::id()));
+/// A new Commander company, its player seated in its first Mech, on the
+/// story's first board.
+fn founded(source: &Archive, tag: &str) -> Shell {
+    let root = std::env::temp_dir().join(format!("mercs-free-play-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut shell = Shell::new(SaveStore::new(root));
     shell.new_career();
@@ -155,18 +157,31 @@ fn free_play_board(source: &Archive, index: usize) -> Shell {
     while shell.cinematic().is_some() {
         shell.finish_cinematic();
     }
-    let career = shell.career.as_mut().unwrap();
-    career.free_play_unlocked = true;
-    career.named_scenario_completion = [true; mercs_campaign::career::NAMED_SCENARIOS];
-    career.named_scenario_completion[index] = false;
+    let career = shell.career.as_ref().unwrap();
     let player = career.player().unwrap().identity.unwrap();
     let mech = career.hangar.first().and_then(|m| m.identity).unwrap();
     shell.assign(player, mech);
+    shell
+}
+
+/// Draw the board again, as the builder does.
+fn redraw(shell: &mut Shell, source: &Archive) {
     let mut board = shell.contract.clone().unwrap();
     board.board_open = true;
     board.chosen_offer = None;
     board.offers = progression::offers(shell.career.as_ref().unwrap(), &board, source);
     shell.contract = Some(board);
+}
+
+/// A Commander company past the story, in free play, its board drawn by the
+/// builder with every named scenario but `index` already done.
+fn free_play_board(source: &Archive, index: usize) -> Shell {
+    let mut shell = founded(source, &index.to_string());
+    let career = shell.career.as_mut().unwrap();
+    career.free_play_unlocked = true;
+    career.named_scenario_completion = [true; NAMED_SCENARIOS];
+    career.named_scenario_completion[index] = false;
+    redraw(&mut shell, source);
     shell
 }
 
@@ -179,9 +194,72 @@ struct Walk {
     briefing: String,
     launch: String,
     settled: String,
+    /// The contract's later missions, each won, until it ends on a board or
+    /// the story's end: the definitions flown and the state it ends in.
+    chain: String,
 }
 
-fn walk(source: &Archive, index: usize) -> Walk {
+/// The entries a career has not marked done.
+fn open_entries(shell: &Shell) -> Vec<usize> {
+    shell
+        .career
+        .as_ref()
+        .unwrap()
+        .named_scenario_completion
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| !**d)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Finish every movie, and the salvage screen if a mission left one (the
+/// recovery accepted as drafted, the rest left).
+fn settle_screens(shell: &mut Shell, source: &Archive) -> Effect {
+    let movies = |shell: &mut Shell| {
+        while shell.cinematic().is_some() {
+            shell.finish_cinematic();
+        }
+    };
+    movies(shell);
+    let mut effect = shell.continue_from_debrief(source);
+    movies(shell);
+    if shell.screen == Screen::Salvage || shell.has_salvage() {
+        if shell.screen != Screen::Salvage {
+            shell.open_salvage(source);
+        }
+        shell.accept_salvage_leaving_the_rest();
+        movies(shell);
+        effect = shell.continue_from_debrief(source);
+        movies(shell);
+    }
+    effect
+}
+
+/// Fly the loaded contract's next mission, won: the definition and its
+/// scene, or why it could not be flown.
+fn fly_next(shell: &mut Shell, source: &Archive) -> Result<String, String> {
+    shell.accept_offer(source);
+    if shell.screen != Screen::Briefing {
+        return Err(format!(
+            "not the briefing: {:?} {:?}",
+            shell.screen, shell.notice
+        ));
+    }
+    let flown = format!(
+        "{} ({})",
+        shell.contract.as_ref().unwrap().definition,
+        shell.contract.as_ref().unwrap().scenario
+    );
+    let Effect::Launch(_) = shell.launch() else {
+        return Err(format!("{flown}: refused: {:?}", shell.take_notice()));
+    };
+    shell.mission_returned(result(true));
+    settle_screens(shell, source);
+    Ok(flown)
+}
+
+fn walk(source: &Archive, index: usize, offered: &str) -> Walk {
     let mut shell = free_play_board(source, index);
     let name = definition_name(NAMED_SCENARIOS_TABLE[index]);
     let mut w = Walk::default();
@@ -191,7 +269,7 @@ fn walk(source: &Archive, index: usize) -> Walk {
     };
     let line = &board.offers[0];
     assert!(
-        line.definition.eq_ignore_ascii_case(&name),
+        line.definition.eq_ignore_ascii_case(offered),
         "{name}: {line:?}"
     );
     w.offered = format!(
@@ -251,18 +329,8 @@ fn walk(source: &Archive, index: usize) -> Walk {
         source.has_scene(&launch.scene)
     );
     shell.mission_returned(result(true));
-    while shell.cinematic().is_some() {
-        shell.finish_cinematic();
-    }
     let balance = shell.career.as_ref().unwrap().balance;
-    let effect = shell.continue_from_debrief(source);
-    while shell.cinematic().is_some() {
-        shell.finish_cinematic();
-    }
-    if shell.has_salvage() {
-        shell.continue_from_debrief(source);
-    }
-    let career = shell.career.as_ref().unwrap();
+    let effect = settle_screens(&mut shell, source);
     let contract = shell.contract.as_ref().unwrap();
     w.settled = format!(
         "{} screen {:?} balance {balance} next {} board {} offers {:?} flags {:?}",
@@ -279,13 +347,36 @@ fn walk(source: &Archive, index: usize) -> Walk {
             .iter()
             .map(|o| o.definition.as_str())
             .collect::<Vec<_>>(),
-        career
-            .named_scenario_completion
+        open_entries(&shell)
+    );
+    let mut flown = Vec::new();
+    while !shell.contract.as_ref().unwrap().board_open
+        && shell.screen != Screen::StoryComplete
+        && shell.screen != Screen::Ending
+        && flown.len() < 20
+    {
+        match fly_next(&mut shell, source) {
+            Ok(definition) => flown.push(definition),
+            Err(e) => {
+                flown.push(e);
+                break;
+            }
+        }
+    }
+    let story_complete = shell.screen == Screen::StoryComplete;
+    if story_complete {
+        shell.finish_story(true, source);
+    }
+    let contract = shell.contract.as_ref().unwrap();
+    w.chain = format!(
+        "{flown:?} story complete {story_complete} board {} offers {:?} flags {:?}",
+        contract.board_open,
+        contract
+            .offers
             .iter()
-            .enumerate()
-            .filter(|(_, d)| !**d)
-            .map(|(i, _)| i)
-            .collect::<Vec<_>>()
+            .map(|o| o.definition.as_str())
+            .collect::<Vec<_>>(),
+        open_entries(&shell)
     );
     w
 }
@@ -368,41 +459,77 @@ fn the_named_scenario_table_and_each_entry_walked() {
     // does not hold: nothing the original flies marks that entry done.
     assert_eq!(marked_by_debrief("dow2scn1"), None);
 
+    // Each of the thirteen is offered as the one-mission story contract that
+    // flies its scene (ADR 0297).
+    let offered_for = |index: usize| -> String {
+        STAND_INS.iter().find(|row| row.entry == index).map_or_else(
+            || definition_name(NAMED_SCENARIOS_TABLE[index]),
+            |row| row.offers.to_owned(),
+        )
+    };
     for (index, scene) in NAMED_SCENARIOS_TABLE.iter().enumerate() {
-        let w = walk(&source, index);
-        println!("== {index} {scene}");
+        let offered = offered_for(index);
+        let w = walk(&source, index, &offered);
+        println!("== {index} {scene} offered as {offered}");
         println!("   offered   {}", w.offered);
         println!("   departure {}", w.departure);
         println!("   departed  {}", w.departed);
         println!("   briefing  {}", w.briefing);
         println!("   launch    {}", w.launch);
         println!("   settled   {}", w.settled);
-        let name = definition_name(scene).to_ascii_lowercase();
-        if undefined.contains(&name) {
-            // Ours offers it as launchable and refuses it at the departure.
-            assert!(w.offered.ends_with("launchable true"), "{}", w.offered);
+        println!("   chain     {}", w.chain);
+        let scene = scene.to_ascii_lowercase();
+        // Every entry flies its own scene, briefed, and settles.
+        assert!(w.offered.ends_with("launchable true"), "{}", w.offered);
+        assert!(w.departure.contains("can depart true"), "{}", w.departure);
+        assert!(
+            w.departed
+                .eq_ignore_ascii_case(&format!("contract {offered}")),
+            "{}",
+            w.departed
+        );
+        assert!(
+            w.briefing
+                .to_ascii_lowercase()
+                .starts_with(&format!("scene {scene} ")),
+            "{}",
+            w.briefing
+        );
+        assert!(w.briefing.ends_with("can launch true"), "{}", w.briefing);
+        assert!(
+            w.launch
+                .to_ascii_lowercase()
+                .starts_with(&format!("scene {scene} in archive true")),
+            "{}",
+            w.launch
+        );
+        assert!(w.settled.starts_with("saved"), "{}", w.settled);
+        if undefined.contains(&definition_name(&scene).to_ascii_lowercase()) {
+            // One mission, its entry marked, and the board it ends on holds
+            // only the random contracts.
             assert!(
-                w.departed.contains(&format!("{name} is not on file")),
+                w.settled.ends_with(
+                    "board true offers [\"RAN1cam1\", \"RAN1cam1\", \"RAN1cam1\"] flags []"
+                ),
                 "{}",
-                w.departed
+                w.settled
             );
         } else {
+            // A story contract's first mission goes on to its next; the
+            // entry is marked by the mission that ends the contract.
             assert!(
-                w.launch.to_ascii_lowercase().starts_with(&format!(
-                    "scene {} in archive true",
-                    scene.to_ascii_lowercase()
-                )),
-                "{}",
-                w.launch
-            );
-            assert!(w.settled.starts_with("saved"), "{}", w.settled);
-            // Nothing of ours marks the entry done after its mission.
-            assert!(
-                w.settled.ends_with(&format!("flags [{index}]")),
+                w.settled
+                    .ends_with(&format!("board false offers [] flags [{index}]")),
                 "{}",
                 w.settled
             );
         }
+        assert!(
+            w.chain
+                .ends_with("board true offers [\"RAN1cam1\", \"RAN1cam1\", \"RAN1cam1\"] flags []"),
+            "{}",
+            w.chain
+        );
     }
 
     // With every entry done the board is the three random contracts alone.
@@ -413,4 +540,189 @@ fn the_named_scenario_table_and_each_entry_walked() {
     let names: Vec<&str> = offers.iter().map(|o| o.definition.as_str()).collect();
     println!("every entry done: {names:?}");
     assert_eq!(names, ["RAN1cam1"; 3]);
+}
+
+/// Take offer `index` from the board and fly its contract to its end, each
+/// mission won: the definitions flown, or why one could not be.
+fn take_and_fly(shell: &mut Shell, source: &Archive, index: usize) -> Result<Vec<String>, String> {
+    shell.select_offer(index);
+    shell.accept_offer(source);
+    if shell.screen != Screen::Departure {
+        return Err(format!("not the departure: {:?}", shell.take_notice()));
+    }
+    if !matches!(shell.depart(source), Effect::Saved(_)) {
+        return Err(format!("refused: {:?}", shell.take_notice()));
+    }
+    shell.finish_takeoff();
+    while shell.cinematic().is_some() {
+        shell.finish_cinematic();
+    }
+    let mut flown = Vec::new();
+    while flown.is_empty()
+        || (!shell.contract.as_ref().unwrap().board_open
+            && shell.screen != Screen::StoryComplete
+            && shell.screen != Screen::Ending)
+    {
+        if flown.len() > 20 {
+            return Err(format!("{flown:?}: no end"));
+        }
+        flown.push(fly_next(shell, source)?);
+    }
+    if shell.screen == Screen::StoryComplete {
+        shell.finish_story(true, source);
+    }
+    Ok(flown)
+}
+
+/// The 13-row table of `named_scenarios::STAND_INS` held to the Titanium
+/// archive: each row's built name is absent from the archive and the install
+/// tree, its contract exists, names the entry's scene, is the only story
+/// contract that flies it, and has selector 2; the rows are exactly the
+/// entries the archive lacks. Entry 14's exception names that scene's one
+/// contract.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_stand_in_is_held_to_the_archive() {
+    let source = archive();
+    let install = prj().parent().unwrap().to_path_buf();
+    let all = definitions(&source);
+    let lacking: Vec<usize> = NAMED_SCENARIOS_TABLE
+        .iter()
+        .enumerate()
+        .filter(|(_, scene)| {
+            source
+                .definition(&definition_name(scene))
+                .and_then(|d| d.header)
+                .is_none()
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        lacking,
+        STAND_INS.iter().map(|row| row.entry).collect::<Vec<_>>(),
+        "a row for each entry the archive lacks, and no other"
+    );
+    let story = |scene: &str| -> Vec<String> {
+        all.iter()
+            .filter(|d| d.scene.eq_ignore_ascii_case(scene))
+            .filter(|d| !d.name.starts_with("novice") && !["camp", "demo"].contains(&&*d.name))
+            .map(|d| d.name.clone())
+            .collect()
+    };
+    for row in &STAND_INS {
+        assert!(NAMED_SCENARIOS_TABLE[row.entry].eq_ignore_ascii_case(row.scene));
+        assert_eq!(row.builds, definition_name(row.scene).to_ascii_lowercase());
+        assert!(
+            source
+                .definition(row.builds)
+                .and_then(|d| d.header)
+                .is_none()
+        );
+        assert!(loose(&install, row.builds).is_empty(), "{row:?}");
+        let definition = source
+            .definition(row.offers)
+            .unwrap_or_else(|| panic!("{row:?}: not in the archive"));
+        let header = definition.header.unwrap();
+        assert!(
+            header.scenario.eq_ignore_ascii_case(row.scene),
+            "{row:?}: {header:?}"
+        );
+        assert_eq!(header.campaign_type_selector, 2, "{row:?}");
+        assert_eq!(story(row.scene), [row.offers], "{row:?}");
+        assert_eq!(
+            named_scenarios::offered_name(row.entry, &source),
+            row.offers
+        );
+        assert_eq!(
+            named_scenarios::marked_entry(&header.scenario),
+            Some(row.entry)
+        );
+        let contract = progression::load_definition(row.offers, &source).unwrap();
+        println!(
+            "{:>2} {} builds {} (absent) offers {} selector {} faction {:?} pays {}",
+            row.entry,
+            row.scene,
+            row.builds,
+            row.offers,
+            header.campaign_type_selector,
+            contract.presentation_names[4],
+            contract.award_a
+        );
+    }
+    for row in MARK_EXCEPTIONS {
+        assert_eq!(story(row.scene), [row.flown_by], "{row:?}");
+        assert_eq!(named_scenarios::debrief_entry(row.scene), None);
+    }
+}
+
+/// A company that flew two `MAS*` contracts in the story starts free play
+/// with their entries marked, and each named scenario flown leaves the board
+/// until the board is the three random contracts.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_career_plays_free_play_until_the_board_is_random_contracts() {
+    let source = archive();
+    let mut shell = founded(&source, "career");
+    // In the story, two `MAS*` contracts taken from boards.
+    for definition in ["MAS1CAM1", "MAS6CAM1"] {
+        let mut board = shell.contract.clone().unwrap();
+        board.board_open = true;
+        board.chosen_offer = None;
+        board.offers = vec![Offer {
+            generated: None,
+            generation_error: None,
+            definition: definition.into(),
+            faction: String::new(),
+            random: false,
+            launchable: true,
+        }];
+        shell.contract = Some(board);
+        let flown = take_and_fly(&mut shell, &source, 0).unwrap();
+        println!("story: {flown:?} open {:?}", open_entries(&shell));
+    }
+    assert!(!shell.career.as_ref().unwrap().free_play_unlocked);
+    let open = open_entries(&shell);
+    assert!(!open.contains(&10) && !open.contains(&12), "{open:?}");
+    assert_eq!(open.len(), NAMED_SCENARIOS - 2);
+    // The story's own contracts mark the first ten at their ends (the walk
+    // shows each); the story's end opens free play.
+    let career = shell.career.as_mut().unwrap();
+    for entry in 0..10 {
+        career.named_scenario_completion[entry] = true;
+    }
+    career.free_play_unlocked = true;
+    redraw(&mut shell, &source);
+    let mut boards = Vec::new();
+    loop {
+        let offers: Vec<String> = shell
+            .contract
+            .as_ref()
+            .unwrap()
+            .offers
+            .iter()
+            .map(|o| o.definition.to_ascii_lowercase())
+            .collect();
+        let open = open_entries(&shell);
+        println!("board {offers:?} open {open:?}");
+        let expected: Vec<String> = open
+            .iter()
+            .take(3)
+            .map(|entry| named_scenarios::offered_name(*entry, &source).to_ascii_lowercase())
+            .chain(std::iter::repeat_n("ran1cam1".to_owned(), 3))
+            .collect();
+        assert_eq!(offers, expected);
+        boards.push(offers.clone());
+        if open.is_empty() {
+            break;
+        }
+        assert!(boards.len() <= 12, "{boards:?}");
+        let flown = take_and_fly(&mut shell, &source, 0).unwrap();
+        println!("  flew {flown:?}");
+        assert_eq!(flown.len(), 1);
+        let after = open_entries(&shell);
+        assert_eq!(after, open[1..], "entry {} left the board", open[0]);
+    }
+    assert_eq!(boards[0][..3], ["mas8cam1", "masbcam1", "masgcam1"]);
+    assert_eq!(boards.len(), 12);
+    assert_eq!(boards.last().unwrap(), &["ran1cam1"; 3]);
 }

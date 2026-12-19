@@ -656,6 +656,23 @@ set would do that on ordinary missions.
 Confidence: `confirmed` for the constants, the comparison strictness, and the
 gate set.
 
+**Corrected 2026-12-20** (a read of the branch at `0x1001F61D` to `0x1001F666`).
+The four gates above are not one gate. The branch is entered on the first two
+(the career's Commander flag, a selector of 3, 2 or 4). The scene with
+characters 3 to 7 made `1scn1` is looked up first, and a hit sets the entry's
+flag (`0x1001F700`) on any outcome. If that name equals `lut1scn1`,
+`free_play_unlocked` is set (`0x1001F72A`), on any outcome. Only then comes the
+test of outcome 2 (`0x1001F734`), and it gates only the second award, the
+expenses and the cleanup. So a lost last mission marks its entry, and a lost
+`lut` mission unlocks free play. **The death exit**: a Commander's death leaves
+the constructor before this branch, so it marks and unlocks nothing; an
+ejection leaves on the first entry while its film plays, and that the debrief
+is entered again afterwards and then marks is inferred. This project marks
+entries by this rule (ADR 0297, `mercs_campaign::named_scenarios::mark`), its
+Commander's death ending the session before any debrief; the unlock and the
+second award are not built (free play opens at the story's end's
+continued-play choice).
+
 ## Rejected interpretations
 
 - **The shell hosts the simulation or shares a career structure with it in

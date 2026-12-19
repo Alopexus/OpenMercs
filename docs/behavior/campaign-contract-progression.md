@@ -175,6 +175,16 @@ source entirely: it offers up to three entries drawn from the 23-entry
 named-scenario table whose corresponding completion flag at `+0x23D3` is still
 zero. Successor lists are not consulted in that mode.
 
+**Corrected 2026-12-20.** Those named offers do not survive the builder. It
+copies up to three unmarked names (made `cam` names) into slots 0 and up of the
+success and failure lists, then sets its counter back to zero (`0x1000A676`),
+and its random loop writes `RAN1cam1` into slots 0, 1 and 2 of both lists,
+setting each slot's random flag; the count becomes 3 (`0x1000A766`). **The
+original's free-play board is always three random contracts.** This project
+offers the named entries beside them, a departure the owner kept on 20 December
+2026 ([ADR 0297](../decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md),
+[free play's named scenarios](free-play-named-scenarios.md)).
+
 Confidence: `confirmed`.
 
 ## What the read of 2026-09-11 settled
@@ -264,6 +274,10 @@ table whose completion flag is clear, each scene name turned into a
 definition name by replacing `SCN` with `cam`, and then three random
 contracts, every one named `RAN1cam1` under its own `rand()` seed; the
 `rand() % 9` computed beside them is never used.
+**Corrected 2026-12-20**: the named entries are written over by the random
+loop, which starts again at slot 0, so the original's free-play board is the
+three random contracts alone (the paragraph on the builder above). The entries
+are marked by the debrief (`0x1001EDE1`), and the offers of ours are ADR 0297's.
 
 **The selector's four cases, after settlement in career mode.** Case 0
 loads the first success successor whatever the outcome. Case 1 loads the

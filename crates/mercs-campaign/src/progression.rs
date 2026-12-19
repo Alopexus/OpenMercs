@@ -408,18 +408,21 @@ pub fn load_definition(
 /// under free play, up to three named scenarios not yet completed and then
 /// three random contracts; otherwise the successor list the last mission's
 /// outcome selects. Random offers each carry their own generated snapshot.
+///
+/// **The named offers are a departure** (ADR 0297): the original's builder
+/// writes its random contracts over them, so its free-play board is the
+/// three random contracts alone. Each entry is offered as
+/// [`named_scenarios::offered_name`](crate::named_scenarios::offered_name)
+/// gives it.
 pub fn offers(career: &Career, contract: &Contract, source: &impl ResourceSource) -> Vec<Offer> {
     let mut names: Vec<String> = Vec::new();
     if career.free_play_unlocked {
-        for (index, scene) in NAMED_SCENARIOS_TABLE.iter().enumerate() {
+        for index in 0..NAMED_SCENARIOS_TABLE.len() {
             if names.len() >= 3 {
                 break;
             }
             if !career.named_scenario_completion[index] {
-                let mut name = scene.as_bytes()[..4].to_vec();
-                name.extend_from_slice(b"cam");
-                name.extend_from_slice(&scene.as_bytes()[7..]);
-                names.push(String::from_utf8_lossy(&name).into_owned());
+                names.push(crate::named_scenarios::offered_name(index, source));
             }
         }
         // The builder writes `RAN1cam1` three times, its `rand() % 9` unused.

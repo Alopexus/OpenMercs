@@ -8,6 +8,24 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## Free play offers its named scenarios, marks them done, and plays all 23, both presets, 2026-12-20 — built, unflown
+
+[ADR 0297](decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md), both rulesets, no `RULE`. The
+owner's decision of 20 December: "Keep named scenarios as a departure and make them work: mark them complete as the
+original's debrief does, and offer the 13 as the MAS* contracts that fly their scenes."
+
+**In the original** a free-play board is always three random contracts: its builder copies up to three unfinished
+named scenarios into the offer slots and then writes its random contracts over them. Its debrief marks a named
+scenario done when a Commander's contract ends on one of its scenes, won or lost. Thirteen of the 23 named
+scenarios name definitions no file of the original holds. **Here** a free-play board offers up to three unfinished
+named scenarios beside the three random contracts (an older departure, now decided); a contract's end marks its
+entry as the original's debrief does, so a company starts free play with the named scenarios it flew in the story
+done; the thirteen are offered as the one-mission story contracts that fly their scenes (`MAS1CAM1` for
+`big1scn1`, and so on), from an audited table, with those contracts' own text, pay and salvage; and `dow2scn1`,
+which the original's rule cannot reach, is marked when `MASGCAM1` is flown. A career saved before this has none
+marked. **To put the original's behaviour back**: empty `named_scenarios::MARK_EXCEPTIONS` (entry 14) and
+`named_scenarios::STAND_INS` (the thirteen); the board's named offers are older than this entry and have no switch.
+
 ## A Clan is named Unknown until the campaign names the Clans, both presets, 2026-12-20 — built, unflown
 
 No `RULE`, no ADR: a label, not the simulation. The owner's decision of 19 December, after a tester of

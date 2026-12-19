@@ -100,6 +100,13 @@ logs: `out/fmv-followup-callers.log`, `out/fmv-followup-routes.log`,
   net-worth ending. The existing free-play board can launch unfinished named
   contracts and three independent generated random offers; see
   [random contracts](campaign-random-contracts.md).
+  **Corrected 2026-12-20**: the original's free-play board offers no named
+  contract (its random contracts are written over them; see
+  [free play's named scenarios](free-play-named-scenarios.md)). The named
+  offers are this project's, a departure kept by
+  [ADR 0297](../decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md),
+  which also makes all 23 launchable and marks them done as the original's
+  debrief does.
 
 ## Integration contract
 

@@ -3,6 +3,11 @@
 Written 2026-12-20. The tables are printed by `crates/mercs-shell/tests/free_play_named.rs` from the
 Titanium `MW2.PRJ` and the install tree beside it.
 
+**Built 2026-12-20, later the same day** ([ADR 0297](../decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md)):
+entries are marked as the original's debrief marks them, the thirteen undefined entries are offered as the `MAS*`
+contracts that fly their scenes, and entry 14 is marked by its scene. A read of the original's shell made after
+this note was written corrects it where marked below with the date; the earlier account is kept.
+
 ## What free play is
 
 Free play is the Commander's company after the story. The C03A choice after `LUT4CAM1` (the
@@ -14,6 +19,14 @@ successor list. It offers up to three entries of the 23-entry named-scenario tab
 `0x100AB918` whose completion flag is clear, in table order, each scene name made a definition
 name by replacing `SCN` with `cam`, then three random contracts named `RAN1cam1`
 ([progression](campaign-contract-progression.md), [format](../formats/campaign-definition.md)).
+
+**Corrected 2026-12-20.** The original's board never shows those entries. The builder copies up to three unmarked
+names into offer slots 0 and up of the success and failure lists, then sets its counter back to zero
+(`0x1000A676`), and its random loop writes `RAN1cam1` into slots 0, 1 and 2 of both lists, setting each slot's
+random flag; the count becomes 3 (`0x1000A766`). Every named name is written over: **the original's free-play
+board is always three random contracts.** Ours offers the named entries ahead of the random contracts, a departure
+the owner kept on 20 December (ADR 0297). The debrief's unlock on a `lut` scene comes before its outcome test, not
+after it, so any outcome but a Commander's death unlocks (see *What the original does*).
 
 ## The table of 23
 
@@ -77,6 +90,17 @@ those ten are mostly completed during the story, not in free play.
 `dow2scn1` reads `dow1scn1` to the debrief's rule, which is not in the table. Nothing the original
 flies marks entry 14, so once offered it stays on the free-play board for good.
 
+**Corrected 2026-12-20.** Since the original's board writes its random contracts over the named ones (above), the
+undefined names never reach a board in the original, and entry 14 is never offered there either. The marking is as
+recorded, and the read settles its order: in the debrief constructor `0x1001EDE1` (the branch at `0x1001F61D` to
+`0x1001F666`) the gates are the career's Commander flag and a selector of 3, 2 or 4; the scene with characters 3 to
+7 overwritten by `1scn1` is compared without regard to case and a hit sets the flag (`0x1001F700`); if that name
+equals `lut1scn1`, `free_play_unlocked` is set (`0x1001F72A`). **Only after both comes the test of outcome 2**
+(`0x1001F734`), and it gates only the award, the expenses and the cleanup. So a lost last mission marks its entry
+as a won one does. A Commander's death leaves the constructor before the branch and marks nothing. An ejection
+leaves on the first entry while its film plays; that the debrief is entered again afterwards and then marks is
+inferred.
+
 **Not recorded.** What the original does with an offer whose definition is not in the archive:
 what the archive fetch `0x10007EB6` returns for a missing name, what the offer reader does with
 that (a blank card, a skipped offer, a crash), and what the definition loader `0x1006B879` does
@@ -86,6 +110,13 @@ successors) in place and fly the wrong mission, or fault. Nor is the order of th
 branch's gates recorded: whether the table lookup, and so the flag, comes before the outcome
 test (a failed last mission marks the entry) or after it (only a won one does). Both questions
 are a read of those three routines.
+
+**Corrected 2026-12-20** (both questions read). A missing definition, had one been offered: the fetch
+`0x10007EB6` reads the archive only and returns nothing on a miss; the offer reader `0x1006B2E3` shows the card
+with a "no contract on file" text and leaves the faction as it was; the loader `0x1006B879` opens a modal box
+warning of a crash ("Shell crash imminent!") and returns 0 without clearing its lists, and no caller tests the
+return, so the previous contract's header would be flown (inferred). There is no table mapping the thirteen to
+other names and no fallback. The mark comes before the outcome test, as above.
 
 ## What ours does
 
@@ -106,7 +137,26 @@ with every entry done but one, the board drawn by the builder, then the shell's 
 So the thirteen are a dead end at the departure in ours, and unreachable before it. With every
 entry done the board is the three random contracts alone.
 
+**Since ADR 0297 (2026-12-20)** the table above is the state before it. Now the settlement marks an entry as the
+original's debrief does (`mercs_campaign::named_scenarios::mark`), and the board offers each of the thirteen as the
+contract that flies its scene. The walk, with every entry done but one:
+
+| Step | The ten defined entries | The thirteen undefined entries |
+| --- | --- | --- |
+| Offer line | the definition's faction, pay, year and scene; launchable | the `MAS*` contract's faction, pay, year and scene; launchable |
+| Departure review | the declared terms; can depart | the `MAS*` contract's declared terms; can depart |
+| Departure | saved, the contract loaded | saved, the `MAS*` contract loaded |
+| Briefing | the scene's orders and clip; can launch | the `MAS*` contract's orders and clip; can launch |
+| Launch | the table's scene, which the archive holds | the table's scene, which the archive holds |
+| Settled | saved; the chain's next definition loads; the flag stays clear | saved; the entry marked; the board opens on the three random contracts |
+| The contract's end | its last mission (selector 2, 3 or 4) marks the entry; the board opens on the three random contracts (`lut1` passes the story's end and its continued-play choice first) | (one mission) |
+
 ## The correction proposed (not built)
+
+**Built 2026-12-20** as ADR 0297, the owner's decision: "Keep named scenarios as a departure and make them work:
+mark them complete as the original's debrief does, and offer the 13 as the MAS* contracts that fly their scenes."
+Point 3 took its first choice as a proposed default, his to reverse: entry 14 is marked when `dow2scn1` is flown
+(by `MASGCAM1`). The proposal as written:
 
 The original's behaviour for the thirteen names is not recorded, and it is likely a dead end of
 its own: no definition of those names exists anywhere in the original's files. The correction is
@@ -132,13 +182,26 @@ therefore the owner's to decide. What would be built:
   says no `RND*` resource exists, from a census of the archive alone. It is the stub `RAN0CAM1`
   would ask for, not free play's `RAN1cam1`; whether the original's fetch reads loose files is
   unread.
+  **Corrected 2026-12-20.** It is read: loose files are read only by a second fetch `0x10007E88`
+  (`<name>.BWD` from the current folder), called for names beginning `RND` and, from the loader's tail, for `RAN`
+  names rewritten to `RND`. So `rnd0cam1.bwd` belongs to a `RAN0` contract, not to free play's `RAN1cam1`. Ours
+  does not read it (not changed).
 - The debrief branch that sets `free_play_unlocked` on a won `lut` mission also pays
   `contract_award_a` a second time; it is not built (the 2026-09-23 contract pay handover).
+  **Corrected 2026-12-20.** The unlock is not gated on a won mission: it is set before the outcome test, on any
+  outcome but a Commander's death. Only the second award (with the expenses and the cleanup) waits for outcome 2.
+  Ours reaches free play by the story's end instead: `LUT4CAM1` (selector 4) plays `MEND` on either outcome and its
+  continued-play choice sets `free_play_unlocked` (`Shell::finish_story`), as the original's C03A does. Neither
+  the debrief's unlock nor its second award is built.
 
 ## Tests
 
 `free_play_named::the_named_scenario_table_and_each_entry_walked` (archive-backed, `#[ignore]`):
 the table above, the ten defined and the thirteen not, each of the thirteen flown by one `MAS*`
-contract with selector 2, entry 14 marked by nothing, and each entry's walk through the shell as
-the step table gives it. When the correction is built, its assertions on the thirteen and on the
-flags are the ones that change.
+contract with selector 2, entry 14 marked by nothing under the original's rule, and each entry's
+walk through the shell as the step table since ADR 0297 gives it, its contract followed to its
+end and its entry marked.
+`free_play_named::every_stand_in_is_held_to_the_archive` holds the 13-row table to the archive, and
+`free_play_named::a_career_plays_free_play_until_the_board_is_random_contracts` takes a company that
+flew two `MAS*` contracts in the story through free play until all 23 are marked. The archive-free
+tests are `mercs-shell`'s `named_scenario_tests` and `mercs-campaign`'s `named_scenarios`.

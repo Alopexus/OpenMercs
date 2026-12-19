@@ -53,6 +53,7 @@ pub mod ending;
 pub mod instant_action;
 pub mod lab;
 pub mod livery;
+pub mod named_scenarios;
 pub mod personnel;
 pub mod progression;
 pub mod records;
