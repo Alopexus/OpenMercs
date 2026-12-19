@@ -59,23 +59,30 @@ pub fn awards_kodiak(scene: &str) -> bool {
 /// linear mode's definitions, which fly the story scenes, offer none.
 ///
 /// **A decided departure sits above the table, in both rulesets** (ADR
-/// 0294, the owner's decision of 2026-12-19): a contract whose own
-/// evaluation promises salvage ([`promised_by_its_evaluation`]) offers it
-/// where the table refuses its scene. The table itself is the original's.
+/// 0294, the owner's decisions of 2026-12-19): a contract whose own
+/// evaluation promises salvage the table keeps on none of its missions
+/// ([`a_promise_the_table_keeps_nowhere`]) offers it on the mission that
+/// carries the evaluation. The table itself is the original's.
 #[must_use]
 pub fn contract_allowed(contract: &Contract, mode: Mode) -> bool {
     mode == Mode::MercenaryCommander
-        && (allowed(&contract.scenario) || promised_by_its_evaluation(contract))
+        && (allowed(&contract.scenario) || a_promise_the_table_keeps_nowhere(contract))
 }
 
-/// **ADR 0294: the contract's own evaluation promises salvage.** Its
-/// *ComStar contract evaluation* declares `Salvage Rights:` and the
-/// declaration is the audited one ([`crate::terms::promises_salvage`]).
-/// The evaluation sits on a contract's first definition, so its later
-/// missions keep the table's answer. A generated contract's evaluation is
-/// the generator's, and its gate stays the table's.
+/// **ADR 0294: the contract's own evaluation promises salvage, and the
+/// original's table keeps that promise on none of the contract's
+/// missions.** Its *ComStar contract evaluation* declares `Salvage Rights:`
+/// and the declaration is the audited one
+/// ([`crate::terms::promises_salvage`]); the audited record of where the
+/// table keeps each promise ([`crate::terms::AUDITED_SALVAGE_KEPT`]) has
+/// none for it. Where the table keeps a promise on a later mission (the MCC
+/// contract's on `MCC3`, the TRA contract's on `TRA4`) the first mission
+/// keeps the table's answer. The evaluation sits on a contract's first
+/// definition, so its later missions keep the table's answer too. A
+/// generated contract's evaluation is the generator's, and its gate stays
+/// the table's.
 #[must_use]
-pub fn promised_by_its_evaluation(contract: &Contract) -> bool {
+pub fn a_promise_the_table_keeps_nowhere(contract: &Contract) -> bool {
     contract.generated.is_none()
         && crate::terms::promises_salvage(
             &contract.definition,
@@ -83,6 +90,127 @@ pub fn promised_by_its_evaluation(contract: &Contract) -> bool {
                 .salvage_rights
                 .as_deref(),
         )
+        && crate::terms::promise_kept_on_no_mission(&contract.definition)
+}
+
+/// **Why a won mission offers no salvage**, where its contract's
+/// evaluation declares salvage rights and the original's table refuses the
+/// scene (the owner's decision of 2026-12-19, both rulesets). Every refusal
+/// of those contracts fits its briefing ([`AUDITED_WITHHELD`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withheld {
+    /// The unit leaves the field: an evacuation, a retreat to the DropShip.
+    Withdrew,
+    /// A raid behind the lines, then away before the enemy gathers.
+    Raid,
+    /// A covert operation: a secret base, an ambush from hiding, an
+    /// assassination.
+    Covert,
+    /// A training exercise.
+    Training,
+    /// An escape: prisoners breaking out and running for a DropShip.
+    Escape,
+}
+
+/// **The debrief's line for each reason**, in place of "Salvage: none on
+/// this contract." One line each, so a change of wording is one line here.
+pub const WITHHELD_LINES: [(Withheld, &str); 5] = [
+    (
+        Withheld::Withdrew,
+        "Salvage: none. The unit withdrew from the field.",
+    ),
+    (
+        Withheld::Raid,
+        "Salvage: none. A raid behind the lines leaves no time to recover anything.",
+    ),
+    (
+        Withheld::Covert,
+        "Salvage: none. A covert operation leaves nothing behind.",
+    ),
+    (
+        Withheld::Training,
+        "Salvage: none. Nothing is recovered from a training exercise.",
+    ),
+    (
+        Withheld::Escape,
+        "Salvage: none. The unit escaped and could not stop to recover anything.",
+    ),
+];
+
+impl Withheld {
+    /// The debrief's line ([`WITHHELD_LINES`]).
+    #[must_use]
+    pub fn line(self) -> &'static str {
+        WITHHELD_LINES
+            .iter()
+            .find(|row| row.0 == self)
+            .map_or("Salvage: none on this contract.", |row| row.1)
+    }
+}
+
+/// **The audited reasons, by scene**, 2026-12-19: every scene a mission of
+/// a contract whose evaluation declares salvage rights flies where the
+/// gate refuses salvage, each checked against its briefing. Keyed on the
+/// scene, as the gate is, so a second run or a failure branch that flies
+/// the same scene (`TRAXCAM1`, `MCC5CAM1`'s successors, `SIG5CAM1` on
+/// `SIG2SCN1`, `IVA5CAM1` on `IVA3SCN1`) carries the same reason.
+/// `SIG1SCN1` would be a raid, but its contract's promise opens it
+/// ([`a_promise_the_table_keeps_nowhere`]). `mercs-shell`'s `salvage_gate`
+/// test holds this table to the archive both ways.
+pub const AUDITED_WITHHELD: [(&str, Withheld); 15] = [
+    // The governor's evacuation of Washkatin.
+    ("bet2scn1", Withheld::Withdrew),
+    // "We must leave Gravenhague."
+    ("gra4scn1", Withheld::Withdrew),
+    // "Destroy the landing field and then escape as quickly as possible."
+    ("iva2scn1", Withheld::Raid),
+    // "It is time for you to flee before you are captured."
+    ("iva3scn1", Withheld::Withdrew),
+    ("iva4scn1", Withheld::Raid),
+    // "Sneak across the valley and find the Smoke Jaguar Commander."
+    ("lut3scn1", Withheld::Covert),
+    // "We must keep the base's location secure."
+    ("mcc1scn1", Withheld::Covert),
+    // "You'll start out hidden in a cave."
+    ("mcc2scn1", Withheld::Covert),
+    // "Avoid all enemies if possible."
+    ("mcc5scn1", Withheld::Covert),
+    // "Find the DropShip so we can get to your 'Mech and get off-planet."
+    ("sig2scn1", Withheld::Escape),
+    // "This run for the landing zone."
+    ("sig3scn1", Withheld::Escape),
+    ("sig4scn1", Withheld::Escape),
+    // "Training Mission", "target practice", "Your training is nearly
+    // complete."
+    ("tra1scn1", Withheld::Training),
+    ("tra2scn1", Withheld::Training),
+    ("tra3scn1", Withheld::Training),
+];
+
+/// The audited reason for `scene` ([`AUDITED_WITHHELD`]), case-insensitively.
+#[must_use]
+pub fn withheld(scene: &str) -> Option<Withheld> {
+    AUDITED_WITHHELD
+        .iter()
+        .find(|row| row.0.eq_ignore_ascii_case(scene))
+        .map(|row| row.1)
+}
+
+/// **The reason a contract's won mission offers no salvage**, for the
+/// debrief: the career mode, an authored contract, the gate refuses
+/// ([`contract_allowed`]) and the scene has an audited reason. `None`
+/// wherever salvage is offered, in the other mode, which offers none at
+/// all, and for a generated contract. The caller asks only for a won
+/// mission; a lost one offers no salvage and says no reason.
+#[must_use]
+pub fn contract_withheld(contract: &Contract, mode: Mode) -> Option<Withheld> {
+    if mode != Mode::MercenaryCommander
+        || contract.generated.is_some()
+        || contract_allowed(contract, mode)
+    {
+        return None;
+    }
+    withheld(&contract.scenario)
 }
 
 /// The Kodiak award for a contract, by its scene, in the career mode only:

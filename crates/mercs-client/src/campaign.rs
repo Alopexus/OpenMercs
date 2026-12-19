@@ -13430,6 +13430,8 @@ mod screens {
                     ui,
                     if record.salvage_allowed {
                         "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
+                    } else if let Some(withheld) = record.salvage_withheld {
+                        withheld.line()
                     } else {
                         "Salvage: none on this contract."
                     },

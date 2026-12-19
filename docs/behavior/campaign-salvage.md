@@ -436,29 +436,34 @@ definitions* in [contract progression](campaign-contract-progression.md).
 
 ## A contract's promised salvage (OpenMercs departure, both presets, 2026-12-19)
 
-The original's own text and table disagree on four contracts: their
-*ComStar contract evaluation* declares salvage rights while the table
-refuses the scene they fly. `SIG1CAM1` ("Excellent"; `sig` is not in the
-table), `MCC1CAM1` ("Poor"; `mcc` allows missions 3, 4, 6 and 7 only),
-`TRA1CAM1` and `TRAWCAM1` (both "Poor", both flying `TRA1SCN1`; `tra`
-allows mission 4 only). Won with a wreck on the field, each offered no
-salvage.
+Thirteen contracts' *ComStar contract evaluation* declares salvage rights
+(`terms::AUDITED`). On four the table refuses the scene the first mission
+flies: `SIG1CAM1` ("Excellent"), `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1`
+("Poor"; the last two both fly `TRA1SCN1`). Read mission by mission, the
+table is deliberate: it refuses salvage where the unit leaves the field,
+raids and runs, works covertly, trains or escapes, and it keeps the TRA
+contract's promise on `TRA4` and the MCC contract's on `MCC3`, 4, 6 and 7.
+Only Sigurd's promise is kept on no mission: `sig` is not in the table.
 
-**By the owner's decision of 19 December, in Classic and in Enhanced**
-([ADR 0294](../decisions/0294-a-contract-offers-the-salvage-its-evaluation-promises.md)),
-a won mission whose definition's evaluation declares salvage rights offers
-the button and its pile, whatever the table answers for its scene. The
-table is unchanged (`salvage::allowed`); the departure sits above it in
-`salvage::contract_allowed` and reads the audited terms table
-(`terms::promises_salvage`): the definition must be a row that declares
-`Salvage Rights:` and the contract's own evaluation must say the same.
-The career mode only, as the gate; never a generated contract. The
-evaluation is on a contract's first definition, so its later missions
-keep the table's answer.
+**By the owner's decisions of 19 December, in Classic and in Enhanced**
+([ADR 0294](../decisions/0294-a-salvage-promise-the-table-keeps-nowhere.md)),
+the first mission of a contract whose evaluation promises salvage and whose
+missions the table allows **none** of offers the button and its pile. That
+is `SIG1CAM1` alone. `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` keep the table's
+answer. The table is unchanged (`salvage::allowed`); the departure sits
+above it in `salvage::contract_allowed`, as
+`salvage::a_promise_the_table_keeps_nowhere`, and reads two audited tables:
+the evaluation must be the audited one (`terms::promises_salvage`), and the
+record of where the table keeps each promise
+(`terms::AUDITED_SALVAGE_KEPT`: each contract's missions, every definition
+its success and failure successors reach until the contract ends, and how
+many the table allows) must say none. No definition is named in the code.
+The career mode only, as the gate; never a generated contract.
 
-Today the departure opens exactly these four definitions
-(`mercs-shell`'s `salvage_gate` test `the_promise_opens_exactly_four_definitions`
-loads every definition of the archive and names any fifth).
+`mercs-shell`'s `salvage_gate` test `where_the_table_keeps_each_salvage_promise`
+derives `AUDITED_SALVAGE_KEPT` from the archive, and
+`the_promise_opens_exactly_one_definition` loads every definition and names
+any definition other than `SIG1CAM1` the departure opens.
 
 **The declared word changes nothing.** No module of the original holds
 "Excellent" or "Good"; "Salvage Rights" and "Poor" occur once, in the
@@ -466,6 +471,37 @@ random contract's evaluation template, which is printed and never
 compared. The gate reads the scene; the pile, the yield and the storable
 chance read the wrecks alone. So "Poor" and "Excellent" recover alike,
 here as there.
+
+## The debrief says why there is no salvage (OpenMercs, both presets, 2026-12-19)
+
+Where a won mission of a contract that declares salvage rights offers none,
+the debrief's salvage line says why, in place of "Salvage: none on this
+contract.", on the desktop and on touch, in Classic and in Enhanced. The
+reason comes from an audited table keyed by the scene
+(`salvage::AUDITED_WITHHELD`), never from prose at run time, so a second
+run or a failure branch flying the same scene carries it too
+(`TRAXCAM1` on `TRA2SCN1`, `SIG5CAM1` on `SIG2SCN1`, `IVA5CAM1` on
+`IVA3SCN1`). The lines are one table, `salvage::WITHHELD_LINES`:
+
+| Reason | Scenes | The debrief's line |
+| --- | --- | --- |
+| The unit withdrew | `BET2` (the governor's evacuation), `GRA4` (leaving Gravenhague), `IVA3` (fleeing to the DropShip; `IVA5CAM1` flies it too) | Salvage: none. The unit withdrew from the field. |
+| A raid behind the lines | `IVA2`, `IVA4` (destroy the landing field, "then escape as quickly as possible") | Salvage: none. A raid behind the lines leaves no time to recover anything. |
+| A covert operation | `LUT3` (the Jaguar commander's assassination), `MCC1` and `MCC5` (the secret base), `MCC2` (the ambush from the cave) | Salvage: none. A covert operation leaves nothing behind. |
+| A training exercise | `TRA1` to `TRA3` | Salvage: none. Nothing is recovered from a training exercise. |
+| An escape | `SIG2` (the breakout), `SIG3` and `SIG4` (the run for the DropShip) | Salvage: none. The unit escaped and could not stop to recover anything. |
+
+`SIG1` would be a raid ("destroy the airfield and proceed to Nav Beta where
+you can escape"), but its promise opens it. A lost mission keeps "Salvage:
+none on this contract."; so does the other career mode, which offers no
+salvage at all, a generated contract, and a refused mission of a contract
+that declares nothing (`MAS3CAM1`, `MAS6CAM1` and the like).
+`mercs-shell`'s `salvage_gate` test
+`every_refused_mission_of_a_promising_contract_says_why` holds the table to
+the archive: every mission of those contracts the gate refuses has a
+reason, the table names exactly the scenes they fly, and no mission the
+gate allows has one. The debrief record carries the reason
+(`DebriefRecord::salvage_withheld`); it is not saved, so no save changes.
 
 ## Related specifications
 

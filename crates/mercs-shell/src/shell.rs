@@ -338,6 +338,11 @@ pub struct DebriefRecord {
     /// The salvage gate's verdict for this contract and outcome; the screen
     /// behind it is milestone 4's.
     pub salvage_allowed: bool,
+    /// Why a won mission of a contract that declares salvage rights offers
+    /// none, from the audited table (`salvage::contract_withheld`); `None`
+    /// wherever salvage is offered, for a lost mission and in the other
+    /// mode. The debrief shows its line in place of the plain one.
+    pub salvage_withheld: Option<salvage::Withheld>,
     /// The objectives table the debrief's text carries where it says `\q`
     /// (`0x1001BB15`).
     pub table: mercs_campaign::debrief::Table,
@@ -1150,6 +1155,13 @@ impl Shell {
         // The gate reads the scene the contract launches, in the career
         // mode only (`salvage::contract_allowed`).
         let salvage_allowed = success && salvage::contract_allowed(contract, career.mode);
+        // Why there is none, where the contract declares salvage rights and
+        // the mission was won (both presets).
+        let salvage_withheld = if success {
+            salvage::contract_withheld(contract, career.mode)
+        } else {
+            None
+        };
         career.pending_salvage = if salvage_allowed {
             returned.recovery
         } else {
@@ -1181,6 +1193,7 @@ impl Shell {
                 })
                 .collect(),
             salvage_allowed,
+            salvage_withheld,
             table: mercs_campaign::debrief::table(
                 &returned.result,
                 returned.handoff,

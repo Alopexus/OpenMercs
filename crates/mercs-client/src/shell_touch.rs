@@ -1817,6 +1817,8 @@ pub(super) fn debrief(
                 palette::TEXT_MUTED,
                 if record.salvage_allowed {
                     "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
+                } else if let Some(withheld) = record.salvage_withheld {
+                    withheld.line()
                 } else {
                     "Salvage: none on this contract."
                 },
@@ -5519,6 +5521,7 @@ mod tests {
             mechs_lost: Vec::new(),
             crew_lost: Vec::new(),
             salvage_allowed: true,
+            salvage_withheld: None,
             table: mercs_campaign::debrief::Table {
                 career: true,
                 rows: vec![
@@ -5595,6 +5598,46 @@ mod tests {
         let (long, time) = (find("Destroy the depot at Kessler"), find("07:40"));
         assert!(long.right() <= time.left(), "{long:?} runs under {time:?}");
         assert!(long.height() > 30.0, "{long:?} wraps to two lines");
+    }
+
+    /// **The debrief says why there is no salvage** on touch, in one line in
+    /// place of "Salvage: none on this contract.", where the record carries
+    /// a reason; without one the line is the plain one.
+    #[test]
+    fn a_debrief_says_why_there_is_no_salvage() {
+        use mercs_campaign::salvage::Withheld;
+        for (withheld, line) in [
+            (
+                Some(Withheld::Training),
+                "Salvage: none. Nothing is recovered from a training exercise.",
+            ),
+            (None, "Salvage: none on this contract."),
+        ] {
+            let mut record = record();
+            record.salvage_allowed = false;
+            record.salvage_withheld = withheld;
+            let view = mercs_shell::shell::DebriefView {
+                record: Some(record),
+                balance: 1_257_500,
+                text: None,
+                news_open: false,
+            };
+            let (phone, density) = kit::DISPLAYS[0];
+            let mut host = kit::test_host(720.0, density);
+            let mut drawn = Vec::new();
+            for _ in 0..2 {
+                host.run(phone, |context| {
+                    let _ = debrief(context, &view, Some(1_257_500), &None);
+                    drawn = texts(context);
+                });
+            }
+            let salvage: Vec<&str> = drawn
+                .iter()
+                .map(|(text, ..)| text.as_str())
+                .filter(|text| text.starts_with("Salvage:"))
+                .collect();
+            assert_eq!(salvage, [line]);
+        }
     }
 
     /// **The pages that ask once**: the safe one left and the pad's start,

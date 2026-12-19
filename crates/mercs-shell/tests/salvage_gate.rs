@@ -268,25 +268,29 @@ fn the_definitions_whose_scene_the_gate_reads_otherwise() {
 
 /// The four contracts whose own evaluation declares salvage rights while the
 /// original's table refuses the scene their first mission flies, as the
-/// archive holds them: (definition, scene, declared rights).
-const PROMISED_AND_REFUSED: [(&str, &str, &str); 4] = [
-    ("mcc1cam1", "mcc1scn1", "Poor"),
-    ("sig1cam1", "sig1scn1", "Excellent"),
-    ("tra1cam1", "tra1scn1", "Poor"),
-    ("trawcam1", "tra1scn1", "Poor"),
+/// archive holds them: (definition, scene, declared rights, offered). Only
+/// `SIG1CAM1` offers it: the table keeps no `sig` mission, while it keeps
+/// the MCC contract's promise on `MCC3`, 4, 6 and 7 and the TRA contract's
+/// on `TRA4` (ADR 0294, the owner's decisions of 2026-12-19).
+const PROMISED_AND_REFUSED: [(&str, &str, &str, bool); 4] = [
+    ("mcc1cam1", "mcc1scn1", "Poor", false),
+    ("sig1cam1", "sig1scn1", "Excellent", true),
+    ("tra1cam1", "tra1scn1", "Poor", false),
+    ("trawcam1", "tra1scn1", "Poor", false),
 ];
 
-/// **The four contracts whose evaluation promises salvage offer it**, won
-/// with a wreck on the field, in Classic and in Enhanced (ADR 0294, the
-/// owner's decision of 2026-12-19): the contract page's flag, the debrief's
-/// button and one wreck on the salvage screen, where the original's table
-/// alone refuses their scenes.
+/// **Of the four contracts whose evaluation promises salvage the table
+/// refuses on their first mission, only Sigurd's offers it**, won with a
+/// wreck on the field, in Classic and in Enhanced: the contract page's flag,
+/// the debrief's button and one wreck on the salvage screen for `SIG1CAM1`;
+/// none of them for `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1`, the table's
+/// answer.
 #[test]
 #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
-fn the_contracts_whose_evaluation_promises_salvage_offer_it_in_both_presets() {
+fn a_promise_the_table_keeps_nowhere_offers_salvage_in_both_presets() {
     let source = archive();
     let mut wrong = Vec::new();
-    for (definition, scene, rights) in PROMISED_AND_REFUSED {
+    for (definition, scene, rights, offered) in PROMISED_AND_REFUSED {
         let d = source.definition(definition).expect(definition);
         let header = d.header.as_ref().expect(definition);
         assert!(header.scenario.eq_ignore_ascii_case(scene), "{definition}");
@@ -298,21 +302,21 @@ fn the_contracts_whose_evaluation_promises_salvage_offer_it_in_both_presets() {
             println!(
                 "{definition} scene {scene} declared {rights} {preset:?}: page {page} button {button} wrecks {wrecks}"
             );
-            if !(page && button && wrecks == 1) {
+            if (page, button, wrecks) != (offered, offered, usize::from(offered)) {
                 wrong.push(format!("{definition} {preset:?}"));
             }
         }
     }
-    assert!(wrong.is_empty(), "offer no salvage: {wrong:?}");
+    assert!(wrong.is_empty(), "settle against the rule: {wrong:?}");
 }
 
-/// **Exactly four definitions are opened by their evaluation's promise**:
-/// every definition of the archive, loaded as a contract, whose gate in the
+/// **Exactly one definition is opened by its evaluation's promise**: every
+/// definition of the archive, loaded as a contract, whose gate in the
 /// career mode answers otherwise than the original's table for its scene.
-/// A fifth would be named here.
+/// A second would be named here.
 #[test]
 #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
-fn the_promise_opens_exactly_four_definitions() {
+fn the_promise_opens_exactly_one_definition() {
     let source = archive();
     let group = mercs_formats::prj_directory::parse_group(source.bytes(), "BWD").unwrap();
     let mut opened = Vec::new();
@@ -349,7 +353,143 @@ fn the_promise_opens_exactly_four_definitions() {
     assert!(loaded > 100, "the archive's definitions load");
     let pinned: Vec<String> = PROMISED_AND_REFUSED
         .iter()
+        .filter(|row| row.3)
         .map(|row| format!("{}:true", row.0))
         .collect();
+    assert_eq!(pinned, ["sig1cam1:true"]);
     assert_eq!(opened, pinned);
+}
+
+/// A contract's missions: every definition its success and failure
+/// successors reach from its first, in the order met. A definition whose
+/// selector is 0, 1 or 3 goes on to its successors; any other (2, the
+/// contract's end and the board; 4) ends the contract, and so does
+/// `DEATH`.
+fn contract_missions(source: &Archive, first: &str) -> Vec<String> {
+    let mut missions: Vec<String> = Vec::new();
+    let mut next = vec![first.to_ascii_lowercase()];
+    while let Some(name) = next.pop() {
+        if missions.contains(&name) {
+            continue;
+        }
+        let Some(definition) = source.definition(&name) else {
+            continue;
+        };
+        let Some(header) = &definition.header else {
+            continue;
+        };
+        if matches!(header.campaign_type_selector, 0 | 1 | 3) {
+            for successor in definition
+                .failure_successors
+                .iter()
+                .chain(&definition.success_successors)
+                .rev()
+            {
+                next.push(successor.to_ascii_lowercase());
+            }
+        }
+        missions.push(name);
+    }
+    missions
+}
+
+/// **Where the original's table keeps each salvage promise**: every
+/// evaluation that declares salvage rights, its contract's missions and how
+/// many of them the table allows, is `terms::AUDITED_SALVAGE_KEPT`. The
+/// promise ADR 0294 keeps is the one the table keeps on no mission.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn where_the_table_keeps_each_salvage_promise() {
+    let source = archive();
+    let mut found = Vec::new();
+    for row in mercs_campaign::terms::AUDITED {
+        if !mercs_campaign::terms::promises_salvage(row.0, row.3) {
+            continue;
+        }
+        let missions = contract_missions(&source, row.0);
+        let allowed: Vec<&String> = missions
+            .iter()
+            .filter(|name| {
+                let header = source.definition(name).unwrap().header.unwrap();
+                salvage::allowed(&header.scenario)
+            })
+            .collect();
+        println!(
+            "{:<9} {:<9} {} missions, the table allows {}: {} (allowed {allowed:?})",
+            row.0,
+            row.3.unwrap_or_default(),
+            missions.len(),
+            allowed.len(),
+            missions.join(" ")
+        );
+        found.push((row.0, missions.len(), allowed.len()));
+    }
+    assert_eq!(found, mercs_campaign::terms::AUDITED_SALVAGE_KEPT.to_vec());
+}
+
+/// **Every refused mission of a contract that declares salvage rights has
+/// its reason, and nothing else does.** For each such contract's missions
+/// (`contract_missions`), loaded as contracts in the career mode: the gate
+/// refuses exactly where `salvage::contract_withheld` gives a reason, and
+/// the reasons table names exactly the scenes those refused missions fly.
+/// Over every definition of the archive: none the gate allows has a reason,
+/// and the other mode has none. The definitions outside those contracts
+/// that fly a scene with a reason (second runs and failure branches) are
+/// listed.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_refused_mission_of_a_promising_contract_says_why() {
+    let source = archive();
+    let mut wrong = Vec::new();
+    let mut refused = std::collections::BTreeSet::new();
+    let mut members = std::collections::BTreeSet::new();
+    for row in mercs_campaign::terms::AUDITED_SALVAGE_KEPT {
+        for name in contract_missions(&source, row.0) {
+            let contract = progression::load_definition(&name, &source).expect(&name);
+            let gate = salvage::contract_allowed(&contract, Mode::MercenaryCommander);
+            let reason = salvage::contract_withheld(&contract, Mode::MercenaryCommander);
+            println!(
+                "{:<9} {name:<9} scene {:<9} gate {gate} reason {reason:?}",
+                row.0, contract.scenario
+            );
+            if gate == reason.is_some() {
+                wrong.push(name.clone());
+            }
+            if !gate {
+                refused.insert(contract.scenario.to_ascii_lowercase());
+            }
+            members.insert(name);
+        }
+    }
+    assert!(wrong.is_empty(), "gate and reason disagree: {wrong:?}");
+    let table: std::collections::BTreeSet<String> = salvage::AUDITED_WITHHELD
+        .iter()
+        .map(|row| row.0.to_owned())
+        .collect();
+    assert_eq!(table, refused, "the reasons table names the refused scenes");
+    let group = mercs_formats::prj_directory::parse_group(source.bytes(), "BWD").unwrap();
+    let mut outside = Vec::new();
+    for symbol in &group.symbols {
+        let name = symbol.name.to_ascii_lowercase();
+        let Ok(contract) = progression::load_definition(&name, &source) else {
+            continue;
+        };
+        let reason = salvage::contract_withheld(&contract, Mode::MercenaryCommander);
+        if salvage::contract_allowed(&contract, Mode::MercenaryCommander) {
+            assert_eq!(reason, None, "{name}: offered, and a reason");
+        }
+        assert_eq!(
+            salvage::contract_withheld(&contract, Mode::Mercenary),
+            None,
+            "{name}: the other mode"
+        );
+        if reason.is_some() && !members.contains(&name) {
+            outside.push(format!("{name}:{}", contract.scenario.to_ascii_lowercase()));
+        }
+    }
+    println!(
+        "{} refused scenes; outside the contracts, by scene: {}",
+        refused.len(),
+        outside.join(" ")
+    );
 }

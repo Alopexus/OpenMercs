@@ -420,14 +420,17 @@ fn the_salvage_gate_reads_the_scene_in_the_career_mode() {
     assert_eq!(kodiak("novice32", Mode::Mercenary), 0);
 }
 
-/// **A contract whose own evaluation promises salvage offers it where the
-/// original's table refuses its scene** (ADR 0294, the owner's decision of
-/// 2026-12-19, both presets). `SIG1CAM1` declares "Salvage Rights:
-/// Excellent" and flies `SIG1SCN1`, a prefix the table does not name. The
-/// promise is the audited one only: the same name with another evaluation,
-/// or none, is the table's. The career mode only, as the gate is; a
-/// mission the table refuses whose definition declares nothing
-/// (`BETWCAM1`) is unchanged.
+/// **A contract whose own evaluation promises salvage the original's table
+/// keeps on none of its missions offers it** (ADR 0294, the owner's
+/// decisions of 2026-12-19, both presets). `SIG1CAM1` declares "Salvage
+/// Rights: Excellent" and flies `SIG1SCN1`; the table names no `sig`
+/// mission. The promise is the audited one only: the same name with another
+/// evaluation, or none, is the table's. The career mode only, as the gate
+/// is; a mission the table refuses whose definition declares nothing
+/// (`BETWCAM1`) is unchanged. `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` declare
+/// rights too, and the table keeps them on later missions of their
+/// contracts (`MCC3`, `TRA4`), so their first missions keep the table's
+/// answer.
 #[test]
 fn a_contract_whose_evaluation_promises_salvage_offers_it() {
     const SIG1: &str = "COMSTAR CONTRACT EVALUATION\\n\\tMaximum Pay:\\t3,000,000 C-Bills plus bounty and bonus.\\n\\tMinimum Pay:\\t\\tBounty\\n\\tSalvage Rights:\\t\\tExcellent\\n";
@@ -509,7 +512,132 @@ fn a_contract_whose_evaluation_promises_salvage_offers_it() {
             settle("betwcam1", "bet2scn1", "", career, ruleset),
             (false, false, 0)
         );
+        // The table keeps these contracts' promises on later missions.
+        let poor = SIG1.replace("Excellent", "Poor");
+        for (definition, scenario) in [
+            ("mcc1cam1", "mcc1scn1"),
+            ("tra1cam1", "tra1scn1"),
+            ("trawcam1", "tra1scn1"),
+        ] {
+            assert_eq!(
+                settle(definition, scenario, &poor, career, ruleset),
+                (false, false, 0),
+                "{definition} {preset}"
+            );
+        }
     }
+}
+
+/// **A won mission of a contract that declares salvage rights, refused by
+/// the table, says why on its debrief** (the owner's decision of
+/// 2026-12-19, both presets). The reason is the audited one for the scene
+/// the contract flies (`salvage::AUDITED_WITHHELD`), so a second run or a
+/// failure branch on the same scene carries it too. None where salvage is
+/// offered (`TRA4`, Sigurd's first mission), for a lost mission, in the
+/// other mode, or where the table refuses a contract that declares nothing
+/// (`MAS3CAM1` on `REC1SCN1`).
+#[test]
+fn a_won_mission_the_table_refuses_says_why() {
+    use salvage::Withheld;
+    const POOR: &str = "COMSTAR CONTRACT EVALUATION\\n\\tSalvage Rights:\\t\\tPoor\\n";
+    const SIG1: &str = "COMSTAR CONTRACT EVALUATION\\n\\tSalvage Rights:\\t\\tExcellent\\n";
+    let settle = |definition: &str,
+                  scenario: &str,
+                  body: &str,
+                  success: bool,
+                  mode: Mode,
+                  ruleset: Ruleset| {
+        let mut s = fixture();
+        s.ruleset = ruleset;
+        depart(&mut s);
+        s.finish_takeoff();
+        let contract = s.contract.as_mut().unwrap();
+        contract.campaign_type_selector = 2;
+        contract.definition = definition.into();
+        contract.scenario = scenario.into();
+        contract.body_text = body.into();
+        assert!(matches!(s.launch(), Effect::Launch(_)));
+        s.career.as_mut().unwrap().mode = mode;
+        let returned = MissionReturn {
+            launched_under: ruleset,
+            pilots: Vec::new(),
+            result: MissionResult {
+                tag: *b"MRES",
+                outcome_code: if success {
+                    mercs_sim::result::OUTCOME_SUCCESS
+                } else {
+                    0
+                },
+                unknown_08: -1,
+                unknown_0c: -1,
+                objectives: vec![],
+            },
+            handoff: CareerHandoff {
+                status: 1,
+                kills_first: 1,
+                kills_second: 0,
+            },
+            damage: vec![],
+            recovery: vec![],
+        };
+        assert!(matches!(s.mission_returned(returned), Effect::Saved(_)));
+        let record = s.debrief.as_ref().unwrap();
+        (record.salvage_allowed, record.salvage_withheld)
+    };
+    let career = Mode::MercenaryCommander;
+    for ruleset in [Ruleset::CLASSIC, Ruleset::ENHANCED] {
+        let won = |definition: &str, scenario: &str, body: &str| {
+            settle(definition, scenario, body, true, career, ruleset)
+        };
+        assert_eq!(
+            won("tra1cam1", "tra1scn1", POOR),
+            (false, Some(Withheld::Training))
+        );
+        assert_eq!(
+            won("trawcam1", "tra1scn1", POOR),
+            (false, Some(Withheld::Training))
+        );
+        assert_eq!(
+            won("mcc1cam1", "mcc1scn1", POOR),
+            (false, Some(Withheld::Covert))
+        );
+        // Later missions and other branches, by their scene.
+        assert_eq!(
+            won("traxcam1", "tra2scn1", ""),
+            (false, Some(Withheld::Training))
+        );
+        assert_eq!(
+            won("sig5cam1", "sig2scn1", ""),
+            (false, Some(Withheld::Escape))
+        );
+        assert_eq!(
+            won("iva5cam1", "iva3scn1", ""),
+            (false, Some(Withheld::Withdrew))
+        );
+        assert_eq!(
+            won("iva4cam1", "iva4scn1", ""),
+            (false, Some(Withheld::Raid))
+        );
+        // Offered: no reason.
+        assert_eq!(won("tra4cam1", "tra4scn1", ""), (true, None));
+        assert_eq!(won("sig1cam1", "sig1scn1", SIG1), (true, None));
+        // Refused for a contract that declares nothing: no reason.
+        assert_eq!(won("mas3cam1", "rec1scn1", ""), (false, None));
+        // Lost, or the other mode: no reason.
+        assert_eq!(
+            settle("tra1cam1", "tra1scn1", POOR, false, career, ruleset),
+            (false, None)
+        );
+        assert_eq!(
+            settle("tra1cam1", "tra1scn1", POOR, true, Mode::Mercenary, ruleset),
+            (false, None)
+        );
+    }
+    // The line each reason shows, from the one table.
+    assert_eq!(
+        Withheld::Training.line(),
+        "Salvage: none. Nothing is recovered from a training exercise."
+    );
 }
 
 #[test]

@@ -22,19 +22,25 @@ reaches `spa1scn1`, `out2scn1` and `wol2scn1`, the other scenes with two fighter
 the original. **To put the original's behaviour back**: `MERCS_CRAFT_SPACING=off`. The distance:
 `MERCS_CRAFT_SPACING_DISTANCE` (metres).
 
-## A contract offers the salvage its evaluation promises, 2026-12-19 — built, unflown
+## Sigurd's first mission offers the salvage its contract promises, and a debrief says why there is none, 2026-12-19 — built, unflown
 
-[ADR 0294](decisions/0294-a-contract-offers-the-salvage-its-evaluation-promises.md), both rulesets, no `RULE`.
-The owner's decision of 19 December: "SIG1, MCC1, TRA1 and TRAW should offer the salvage that their contracts
-promise in enhanced and in classic."
+[ADR 0294](decisions/0294-a-salvage-promise-the-table-keeps-nowhere.md), both rulesets, no `RULE`. The owner's
+decisions of 19 December: first that the four contracts below should offer the salvage they promise, then,
+after their briefings were read: "Yes, follow the original's table and undo TRA1, TRAW and MCC1. The debrief line
+in classic as well as enhanced."
 
 **In the original** the debrief's salvage button is decided by a table compiled into the shell, read with the
 scene the mission flies. Four contracts' own ComStar evaluation declares salvage rights while that table refuses
-their first mission's scene: `SIG1CAM1` ("Excellent"), `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` ("Poor"). Won, they
-offered no salvage. **Here** a won mission whose definition's evaluation declares salvage rights offers the
-button and its pile, in the career mode, read from the audited terms table; the table is untouched, every other
-contract settles as before, and the declared word ("Poor", "Excellent") changes nothing, as in the original.
-**To put the original's behaviour back**: remove `promised_by_its_evaluation` from `salvage::contract_allowed`.
+their first mission's scene: `SIG1CAM1` ("Excellent"), `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` ("Poor"). The table
+keeps the MCC promise on later missions (3, 4, 6 and 7) and the TRA promise on `TRA4`, and Sigurd's on none. A won
+mission the table refuses says only that there is no salvage. **Here** the first mission of a contract whose
+evaluation promises salvage and whose missions the table allows none of offers the button and its pile, in the
+career mode: `SIG1CAM1` alone, read from audited tables; `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` keep the table's
+answer. Where a won mission of a contract that declares salvage rights offers none, the debrief's line says why
+(the unit withdrew, a raid behind the lines, a covert operation, a training exercise, an escape), from an audited
+table of scene and reason, desktop and touch. The declared word ("Poor", "Excellent") changes nothing, as in the
+original. **To put the original's behaviour back**: remove `a_promise_the_table_keeps_nowhere` from
+`salvage::contract_allowed`, and set the debrief record's `salvage_withheld` to `None`.
 
 ## gra5scn1 ends once its building is identified and its Mechs destroyed, both presets, 2026-12-19 — built, unflown
 

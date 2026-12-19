@@ -107,6 +107,19 @@ fn drawn_still(
     flags: &[(&str, bool)],
     still: Option<&std::path::Path>,
 ) -> Vec<String> {
+    drawn_prepared(shell, archive, touch, flags, still, &|_| {})
+}
+
+/// [`drawn_still`], with `prepare` run on the context before each pass
+/// draws (to scroll a region, say).
+fn drawn_prepared(
+    shell: &mut Shell,
+    archive: &Archive,
+    touch: bool,
+    flags: &[(&str, bool)],
+    still: Option<&std::path::Path>,
+    prepare: &dyn Fn(&egui::Context),
+) -> Vec<String> {
     fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
         match shape {
             egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
@@ -128,6 +141,7 @@ fn drawn_still(
             for (key, value) in flags {
                 context.data_mut(|d| d.insert_temp(egui::Id::new(*key), *value));
             }
+            prepare(context);
             screens::draw(context, shell, archive, &mut None, &mut None);
             // What this pass laid down, read before it ends.
             out.clear();
@@ -535,22 +549,37 @@ fn jandex_settles_as_before_and_a_save_before_launch_reads_the_same() {
     }
 }
 
-/// **The contracts whose evaluation promises salvage settle with it from a
-/// save taken before the mission** (ADR 0294, both presets). `SIG1CAM1`,
-/// `MCC1CAM1`, `TRA1CAM1` and `TRAWCAM1` declare salvage rights where the
-/// original's table refuses the scene they fly. A company deployed on each,
-/// saved at the Bridge before launch and loaded into a fresh shell, wins
-/// with a wreck on the field: the debrief offers recovery, says so, and the
-/// wreck is on the pile, in Classic as in Enhanced.
+/// **The contracts whose evaluation promises salvage settle by the
+/// original's table, from a save taken before the mission, and the debrief
+/// says why there is none** (ADR 0294, the owner's decisions of 2026-12-19,
+/// both presets, desktop and touch). `SIG1CAM1`, `MCC1CAM1`, `TRA1CAM1` and
+/// `TRAWCAM1` declare salvage rights where the table refuses the scene they
+/// fly. A company deployed on each, saved at the Bridge before launch and
+/// loaded into a fresh shell, wins with a wreck on the field: Sigurd's
+/// debrief offers recovery and the wreck is on the pile, as the table keeps
+/// its promise on no mission; the other three offer none and say why in one
+/// line. Lost, `TRA1CAM1` says only that there is none. With
+/// `MERCS_SALVAGE_STILLS` set to a folder, each debrief is painted there.
 #[test]
 #[ignore = "needs original MW2.PRJ"]
 fn a_promised_salvage_settles_from_a_save_before_the_mission() {
     use mercs_campaign::ruleset::Preset;
+    use mercs_campaign::salvage::Withheld;
+    const ALLOWED: &str =
+        "Salvage: this contract allows recovery. Continue to review any candidate wrecks.";
+    const NONE: &str = "Salvage: none on this contract.";
+    let stills = std::env::var_os("MERCS_SALVAGE_STILLS").map(std::path::PathBuf::from);
     let archive = archive();
     let mut wrong = Vec::new();
-    for definition in ["sig1cam1", "mcc1cam1", "tra1cam1", "trawcam1"] {
+    for (definition, success, line, pile_wanted) in [
+        ("sig1cam1", true, ALLOWED, 1),
+        ("mcc1cam1", true, Withheld::Covert.line(), 0),
+        ("tra1cam1", true, Withheld::Training.line(), 0),
+        ("trawcam1", true, Withheld::Training.line(), 0),
+        ("tra1cam1", false, NONE, 0),
+    ] {
         for preset in [Preset::Classic, Preset::Enhanced] {
-            let tag = format!("promised-{definition}-{preset:?}");
+            let tag = format!("promised-{definition}-{success}-{preset:?}");
             let mut shell = company_as(
                 &archive,
                 &[definition],
@@ -593,7 +622,7 @@ fn a_promised_salvage_settles_from_a_save_before_the_mission() {
             let Effect::Launch(_) = loaded.launch() else {
                 panic!("{definition}: the launch was refused: {:?}", loaded.notice);
             };
-            let mut returned = result(true);
+            let mut returned = result(success);
             returned.launched_under = loaded.ruleset;
             returned.handoff.kills_first = 1;
             returned.recovery = vec![mercs_campaign::salvage::Recovery {
@@ -612,18 +641,47 @@ fn a_promised_salvage_settles_from_a_save_before_the_mission() {
             };
             let record = debrief.record.expect("the debrief's record");
             let pile = loaded.career.as_ref().unwrap().pending_salvage.len();
-            let texts = drawn(&mut loaded, &archive, false, &[]);
-            let line = texts.iter().any(|t| {
-                t == "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
-            });
-            println!(
-                "{definition} {preset:?}: won {} salvage {} pile {pile} line {line}",
-                record.success, record.salvage_allowed
-            );
-            if !(record.success && record.salvage_allowed && pile == 1 && line) {
-                wrong.push(format!("{definition} {preset:?}"));
+            for touch in [false, true] {
+                let still = stills.as_ref().map(|folder| {
+                    folder.join(format!(
+                        "{definition}-{}-{preset:?}-{}.png",
+                        if success { "won" } else { "lost" },
+                        if touch { "touch" } else { "desktop" }
+                    ))
+                });
+                // Touch reads the report in a region that scrolls, the
+                // salvage line at its foot: scroll down until it shows.
+                let mut texts = Vec::new();
+                for step in 0..if touch { 80 } else { 1 } {
+                    let to = |context: &egui::Context| {
+                        if touch {
+                            let next =
+                                egui::Id::new("touch-scroll-next").with(("touch-debrief", false));
+                            #[allow(clippy::cast_precision_loss)]
+                            let offset = step as f32 * 60.0;
+                            context.data_mut(|d| d.insert_temp(next, Some(offset)));
+                        }
+                    };
+                    texts = drawn_prepared(&mut loaded, &archive, touch, &[], still.as_deref(), &to);
+                    if texts.iter().any(|t| t.starts_with("Salvage:")) {
+                        break;
+                    }
+                }
+                let salvage_lines: Vec<&String> =
+                    texts.iter().filter(|t| t.starts_with("Salvage:")).collect();
+                println!(
+                    "{definition} {preset:?} touch {touch}: won {} salvage {} pile {pile} lines {salvage_lines:?}",
+                    record.success, record.salvage_allowed
+                );
+                if !(record.success == success
+                    && record.salvage_allowed == (pile_wanted == 1)
+                    && pile == pile_wanted
+                    && salvage_lines == [line])
+                {
+                    wrong.push(format!("{definition} {success} {preset:?} touch {touch}"));
+                }
             }
         }
     }
-    assert!(wrong.is_empty(), "settled without salvage: {wrong:?}");
+    assert!(wrong.is_empty(), "settled against the rule: {wrong:?}");
 }

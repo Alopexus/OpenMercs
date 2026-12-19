@@ -38,7 +38,7 @@ reaches:
 | --- | --- |
 | **Declared pay, settled nothing** (`award_a` 0): the evaluation's maximum is the contract's | `MASBCAM1` (Jandex, 5,000,000), `SIG1CAM1` (3,000,000), `IVA1CAM1`, `LUT1CAM1`, `MCC1CAM1`, `OUT1CAM1`, `TRA1CAM1`, `TRAWCAM1`, `WOL1CAM1` |
 | The evaluation's maximum is the whole contract's, the award one mission's | `BET1CAM1`/`BETVCAM1` (1,500,000 against 250,000), `GRA1CAM1`, `SOL1CAM1`, `SPA1CAM1` |
-| **Declared salvage rights, the original's table says no** | `SIG1CAM1` (Excellent), `MCC1CAM1`, `TRA1CAM1`, `TRAWCAM1` (Poor). Since 2026-12-19 they offer the salvage they promise, in both presets, by the owner's decision ([ADR 0294](../decisions/0294-a-contract-offers-the-salvage-its-evaluation-promises.md)). `BETVCAM1` (Excellent) was here while the gate read the definition's name; it flies `BET1SCN1` and the table allows it |
+| **Declared salvage rights, the original's table says no** | `SIG1CAM1` (Excellent), `MCC1CAM1`, `TRA1CAM1`, `TRAWCAM1` (Poor). The table keeps the MCC promise on `MCC3`, 4, 6 and 7 and the TRA promise on `TRA4`, and Sigurd's on no mission, so since 2026-12-19 `SIG1CAM1` alone offers the salvage it promises, in both presets, by the owner's decision ([ADR 0294](../decisions/0294-a-salvage-promise-the-table-keeps-nowhere.md)); the other three offer none and their debrief says why. `BETVCAM1` (Excellent) was here while the gate read the definition's name; it flies `BET1SCN1` and the table allows it |
 | No salvage rights declared, gate says yes | the Mercenary contracts whose scenes the table allows: `MAS1CAM1`, `MAS2CAM1`, `MAS4CAM1`, `MAS5CAM1`, `MASBCAM1`, `MASCCAM1`, `MASDCAM1`, `MASECAM1`, `MASGCAM1` (their evaluations have no salvage line). `BET1CAM1`, `BETVCAM1`, `GRA1CAM1`, `IVA1CAM1`, `LUT1CAM1`, `OUT1CAM1`, `SOL1CAM1`, `SPA1CAM1` and `WOL1CAM1` declare rights and the gate agrees |
 | A briefing's mission pay is another figure than the award | `BET3`, `BET5`, `GRA3`, `IVA3`, `SPA3` (and their alias contracts); `GRA1BRF1` writes "500,00", shown as "500,000" since 2026-12-19 (below) |
 | A briefing says "None." or "Bounty." and the award pays | `GRA5CAM1` (5,000,000), `SIG3CAM1`, `SIG4CAM1` (3,000,000), `MCC5CAM1` (250,000) |
@@ -109,8 +109,10 @@ GRA1BRF1's mission pay is shown "500,000 plus bounty and bonus." through the rev
 
 After the mission nothing changes: the debrief, the settlement, the salvage gate and the calendar
 pay and recover exactly as before, and the debrief says "Salvage: none on this contract." where the
-gate says so. The one exception is a salvage promise the original's table refuses, which the gate
-keeps since 2026-12-19 ([campaign salvage](campaign-salvage.md), ADR 0294). Jandex flown to either outcome pays no compensation and offers no salvage
+gate says so. Two changes since 2026-12-19 ([campaign salvage](campaign-salvage.md), ADR 0294): a
+salvage promise the original's table keeps on none of its contract's missions (Sigurd's) is kept on
+the contract's first mission, and where a won mission of a contract that declares salvage rights
+offers none, the debrief's line says why, from an audited table of scene and reason. Jandex flown to either outcome pays no compensation and offers no salvage
 (`contract_screen_tests::jandex_settles_as_before_and_a_save_before_launch_reads_the_same`).
 
 ## Decisions taken here

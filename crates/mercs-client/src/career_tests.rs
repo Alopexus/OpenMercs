@@ -1295,6 +1295,21 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
         };
         let record = debrief.record.unwrap();
         assert!(record.settlement.applied);
+        // The salvage line's reason: a won mission the gate refuses, of a
+        // contract that declares salvage rights, by its scene.
+        assert_eq!(
+            record.salvage_withheld,
+            if succeed {
+                mercs_campaign::salvage::contract_withheld(
+                    &contract,
+                    shell.career.as_ref().unwrap().mode,
+                )
+            } else {
+                None
+            },
+            "{}: the salvage line's reason",
+            contract.definition
+        );
         assert_eq!(
             record.settlement.compensation,
             if succeed { contract.award_a } else { contract.award_b },

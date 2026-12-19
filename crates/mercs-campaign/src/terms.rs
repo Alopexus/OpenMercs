@@ -13,8 +13,9 @@
 //! promises 5,000,000 C-Bills and pays nothing). So the shell shows the
 //! declaration before the mission and the settlement after it, and this
 //! module never touches the pay. One declaration does reach the debrief, by
-//! the owner's decision: a salvage promise the original's table refuses is
-//! kept ([`promises_salvage`], ADR 0294).
+//! the owner's decision: a salvage promise the original's table keeps on
+//! none of its contract's missions is kept on the first
+//! ([`promises_salvage`], [`AUDITED_SALVAGE_KEPT`], ADR 0294).
 //!
 //! **Each value is the field's own text**, whitespace runs closed up, and
 //! never a figure read out of it. A field is read only where its label is
@@ -411,7 +412,8 @@ pub fn maximum_is_whole_contract(definition: &str, maximum: &str) -> bool {
 /// Another edition's or an add-on's evaluation under the same name is its
 /// own, and promises nothing here. What the rights say ("Excellent",
 /// "Poor") is not weighed: the original reads the word for nothing (ADR
-/// 0294).
+/// 0294). Whether the gate keeps the promise is
+/// [`promise_kept_on_no_mission`]'s question too.
 #[must_use]
 pub fn promises_salvage(definition: &str, salvage_rights: Option<&str>) -> bool {
     salvage_rights.is_some()
@@ -420,9 +422,77 @@ pub fn promises_salvage(definition: &str, salvage_rights: Option<&str>) -> bool 
             .any(|row| row.0.eq_ignore_ascii_case(definition) && row.3 == salvage_rights)
 }
 
+/// One audited salvage promise: a definition of [`AUDITED`] that declares
+/// `Salvage Rights:`, the missions of its contract and how many of them the
+/// original's table (`crate::salvage::allowed`, read with each mission's
+/// scene) offers salvage on.
+pub type SalvageKept = (&'static str, usize, usize);
+
+/// **Where the original's table keeps each salvage promise**, audited on
+/// 2026-12-19 (ADR 0294): the 13 evaluations that declare salvage rights,
+/// each with its contract's missions (every definition its success and
+/// failure successors reach until the contract ends) and how many of them
+/// the table allows. The TRA contract's promise is kept on `TRA4`, the MCC
+/// contract's on `MCC3`, 4, 6 and 7; Sigurd's (`SIG1CAM1`) on none.
+/// `mercs-shell`'s `terms_table` test derives this table from the archive.
+pub const AUDITED_SALVAGE_KEPT: [SalvageKept; 13] = [
+    ("bet1cam1", 5, 4),
+    ("betvcam1", 5, 4),
+    ("gra1cam1", 5, 4),
+    ("iva1cam1", 5, 1),
+    ("lut1cam1", 6, 5),
+    ("mcc1cam1", 7, 4),
+    ("out1cam1", 4, 4),
+    ("sig1cam1", 5, 0),
+    ("sol1cam1", 6, 6),
+    ("spa1cam1", 3, 3),
+    ("tra1cam1", 4, 1),
+    ("trawcam1", 4, 1),
+    ("wol1cam1", 5, 5),
+];
+
+/// Whether the original's table keeps `definition`'s salvage promise on
+/// **none** of its contract's missions ([`AUDITED_SALVAGE_KEPT`]). A
+/// definition the table does not hold is not such a promise.
+#[must_use]
+pub fn promise_kept_on_no_mission(definition: &str) -> bool {
+    AUDITED_SALVAGE_KEPT
+        .iter()
+        .any(|row| row.0.eq_ignore_ascii_case(definition) && row.2 == 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The table keeps one promise on no mission, Sigurd's; every row is a
+    /// promise [`promises_salvage`] reads.
+    #[test]
+    fn the_table_keeps_one_promise_on_no_mission() {
+        let nowhere: Vec<&str> = AUDITED_SALVAGE_KEPT
+            .iter()
+            .filter(|row| promise_kept_on_no_mission(row.0))
+            .map(|row| row.0)
+            .collect();
+        assert_eq!(nowhere, ["sig1cam1"]);
+        assert!(promise_kept_on_no_mission("SIG1CAM1"));
+        assert!(!promise_kept_on_no_mission("mcc1cam1"));
+        assert!(!promise_kept_on_no_mission("tra1cam1"));
+        assert!(!promise_kept_on_no_mission("trawcam1"));
+        assert!(!promise_kept_on_no_mission("sig2cam1"));
+        for row in AUDITED_SALVAGE_KEPT {
+            let audited = AUDITED.iter().find(|a| a.0 == row.0).expect("audited");
+            assert!(promises_salvage(row.0, audited.3), "{}", row.0);
+            assert!(row.2 <= row.1, "{}", row.0);
+        }
+        assert_eq!(
+            AUDITED
+                .iter()
+                .filter(|row| promises_salvage(row.0, row.3))
+                .count(),
+            AUDITED_SALVAGE_KEPT.len()
+        );
+    }
 
     /// The salvage promise is the audited declaration: 13 evaluations make
     /// one, each by its own text and name.
