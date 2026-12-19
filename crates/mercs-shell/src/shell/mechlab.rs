@@ -184,10 +184,20 @@ pub struct MechLabView {
     pub double_heat_sinks: bool,
     /// **This lab sets the heat sinks' kind by a switch** (a design's
     /// working copy, ADR 0285; a career's lab fits a kit): the Whole Mech
-    /// panel offers it, [`Shell::lab_heat_sinks`].
+    /// panel offers it, [`Shell::lab_heat_sinks`], and the armour's and the
+    /// structure's beside it (ADR 0286).
     pub sink_switch: bool,
     /// Why the switch cannot be thrown just now.
     pub sink_refusal: Option<&'static str>,
+    /// The armour is ferro-fibrous (a slot of family 9500), else standard.
+    pub ferro_fibrous: bool,
+    /// The internal structure is endo steel (family 9000), else standard.
+    pub endo_steel: bool,
+    /// Why the armour's switch cannot be thrown just now
+    /// ([`Shell::lab_ferro_fibrous`]), the slots it lacks named.
+    pub armour_refusal: Option<String>,
+    /// Why the structure's cannot ([`Shell::lab_endo_steel`]).
+    pub structure_refusal: Option<String>,
     pub distribution: Option<lab::DistributedRefit>,
     pub assignment_refusal: Option<&'static str>,
     pub refit_offers: Vec<LabRefitOffer>,
@@ -240,6 +250,10 @@ impl Default for MechLabView {
             engine_refusal: None,
             sink_switch: false,
             sink_refusal: None,
+            ferro_fibrous: false,
+            endo_steel: false,
+            armour_refusal: None,
+            structure_refusal: None,
             double_heat_sinks: false,
             distribution: None,
             assignment_refusal: None,
@@ -287,6 +301,18 @@ impl Shell {
                 .set_heat_sink_kind(!view.double_heat_sinks)
                 .err()
                 .map(lab::EditRefusal::message);
+            view.ferro_fibrous = lab::has_ferro_fibrous(&draft.mech.config);
+            view.endo_steel = lab::has_endo_steel(&draft.mech.config);
+            view.armour_refusal = draft
+                .clone()
+                .set_ferro_fibrous(!view.ferro_fibrous)
+                .err()
+                .map(lab::EditRefusal::detail);
+            view.structure_refusal = draft
+                .clone()
+                .set_endo_steel(!view.endo_steel)
+                .err()
+                .map(lab::EditRefusal::detail);
             view.engine_refusal = draft
                 .clone()
                 .set_alternate_engine(!view.alternate_engine)
@@ -471,6 +497,8 @@ impl Shell {
             view.movement_refusals = [Some(reason); 2];
             view.engine_refusal = Some(reason.into());
             view.sink_refusal = Some(reason);
+            view.armour_refusal = Some(reason.into());
+            view.structure_refusal = Some(reason.into());
             view.assignment_refusal = Some(reason);
             for section in &mut view.sections {
                 section.armour_refusals = [Some(reason); 4];
@@ -784,6 +812,19 @@ impl Shell {
     /// career's lab refuses it and names the kit.
     pub fn lab_heat_sinks(&mut self, double: bool) -> Effect {
         self.mutate_lab(LabEdit::HeatSinks { double })
+    }
+
+    /// **The armour set by the switch of a design's lab** (ADR 0286):
+    /// ferro-fibrous (`true`) or standard, its criticals placed or cleared
+    /// in one edit. A career's lab refuses it and names the kit.
+    pub fn lab_ferro_fibrous(&mut self, on: bool) -> Effect {
+        self.mutate_lab(LabEdit::FerroFibrous { on })
+    }
+
+    /// **The internal structure set by the switch of a design's lab** (ADR
+    /// 0286): endo steel (`true`) or standard.
+    pub fn lab_endo_steel(&mut self, on: bool) -> Effect {
+        self.mutate_lab(LabEdit::EndoSteel { on })
     }
 
     /// **A fitted weapon put in a weapon group** (tester feedback item

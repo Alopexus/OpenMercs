@@ -39,6 +39,9 @@ pub fn to_wire(edit: LabEdit) -> WireEdit {
         LabEdit::WeaponGroups { weapon, set } => w(9, i(weapon), i32::from(set), 0),
         // A design's heat sinks set to double or single (ADR 0285).
         LabEdit::HeatSinks { double } => w(10, i32::from(double), 0, 0),
+        // A design's armour and structure switches (ADR 0286).
+        LabEdit::FerroFibrous { on } => w(11, i32::from(on), 0, 0),
+        LabEdit::EndoSteel { on } => w(12, i32::from(on), 0, 0),
     }
 }
 
@@ -47,6 +50,12 @@ pub fn to_wire(edit: LabEdit) -> WireEdit {
 #[must_use]
 pub fn from_wire(edit: WireEdit) -> Option<LabEdit> {
     let index = |n: i32| usize::try_from(n).ok();
+    // A switch's word: 1 on, 0 off, anything else no edit.
+    let switch = |n: i32| match n {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
     Some(match edit.kind {
         0 => LabEdit::ArmourAllowance { delta: edit.a },
         1 => LabEdit::Armour {
@@ -99,6 +108,12 @@ pub fn from_wire(edit: WireEdit) -> Option<LabEdit> {
                 1 => true,
                 _ => return None,
             },
+        },
+        11 => LabEdit::FerroFibrous {
+            on: switch(edit.a)?,
+        },
+        12 => LabEdit::EndoSteel {
+            on: switch(edit.a)?,
         },
         _ => return None,
     })
@@ -159,6 +174,10 @@ mod tests {
             LabEdit::WeaponGroups { weapon: 0, set: 0 },
             LabEdit::HeatSinks { double: true },
             LabEdit::HeatSinks { double: false },
+            LabEdit::FerroFibrous { on: true },
+            LabEdit::FerroFibrous { on: false },
+            LabEdit::EndoSteel { on: true },
+            LabEdit::EndoSteel { on: false },
         ];
         for edit in edits {
             assert_eq!(from_wire(to_wire(edit)), Some(edit));
@@ -169,8 +188,21 @@ mod tests {
     fn a_malformed_edit_is_refused_and_spoils_the_refit() {
         let bad = [
             WireEdit {
-                kind: 11,
+                kind: 13,
                 a: 0,
+                b: 0,
+                c: 0,
+            },
+            // An armour or a structure that is neither (ADR 0286).
+            WireEdit {
+                kind: 11,
+                a: 2,
+                b: 0,
+                c: 0,
+            },
+            WireEdit {
+                kind: 12,
+                a: -1,
                 b: 0,
                 c: 0,
             },

@@ -6792,6 +6792,46 @@ pub fn selftest_screens(bytes: &[u8]) {
         shoot("mechlab-weapon-groups", &mut shell);
     }
     shell.discard_mechlab();
+    // **A design's switches** (ADR 0285, 0286): a working copy of the
+    // career's first Mech, its Whole Mech panel (the touch lab's ENGINE
+    // step) before and after the heat sinks, the armour and the structure
+    // are switched; on the touch frame once more with the pad on the last
+    // switch, the rows scrolled to it.
+    if let Some(mech) = shell
+        .career
+        .as_ref()
+        .and_then(|c| c.hangar.first())
+        .cloned()
+    {
+        let mut design = Shell::design_lab(
+            SaveStore::new(root.join("design-lab")),
+            mech,
+            mercs_server::design::catalogue(),
+            "YOU",
+            "Self-test",
+        );
+        if touch_frame {
+            touch_mode.set(Some((screens::TOUCH_LAB_STEP, 3)));
+        }
+        shoot("mechlab-design-switches", &mut design);
+        let view = design.mechlab_view(&archive);
+        design.lab_heat_sinks(!view.double_heat_sinks);
+        design.lab_ferro_fibrous(!view.ferro_fibrous);
+        design.lab_endo_steel(!view.endo_steel);
+        eprintln!(
+            "selftest-shell: design switches {} edits, refusals {:?}",
+            design.lab_edits().len(),
+            design.notice
+        );
+        shoot("mechlab-design-switched", &mut design);
+        if touch_frame {
+            focus.set(Some(egui::Id::new(("touch-lab-engine", 5usize))));
+            ring.set(true);
+            shoot("mechlab-design-switched-pad", &mut design);
+            pad_off();
+            touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
+        }
+    }
     // A later authored contract supplies the advanced kits. Capture the store
     // action and modal through the same shell methods a player uses; restore
     // this self-test's career before continuing the other screen captures.
@@ -15683,6 +15723,8 @@ mod screens {
             Some(Act::LabMovement(movement)) => shell.lab_movement(movement),
             Some(Act::LabEngine(alternate)) => shell.lab_engine_type(alternate),
             Some(Act::LabHeatSinks(double)) => shell.lab_heat_sinks(double),
+            Some(Act::LabFerroFibrous(on)) => shell.lab_ferro_fibrous(on),
+            Some(Act::LabEndoSteel(on)) => shell.lab_endo_steel(on),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),

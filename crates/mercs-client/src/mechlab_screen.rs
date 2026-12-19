@@ -1413,6 +1413,57 @@ pub(super) fn draw(
                         shell.lab_heat_sinks(!view.double_heat_sinks);
                     }
                 });
+                // The armour and the structure are a design's switches
+                // too (ADR 0286); a career's lab fits a kit for each.
+                if view.sink_switch {
+                    for (title, kind, label, refusal, armour) in [
+                        (
+                            "ARMOUR",
+                            if view.ferro_fibrous {
+                                "FERRO-FIBROUS"
+                            } else {
+                                "STANDARD"
+                            },
+                            if view.ferro_fibrous {
+                                "SWITCH TO STANDARD"
+                            } else {
+                                "SWITCH TO FERRO-FIBROUS"
+                            },
+                            view.armour_refusal.as_deref(),
+                            true,
+                        ),
+                        (
+                            "STRUCTURE",
+                            if view.endo_steel {
+                                "ENDO STEEL"
+                            } else {
+                                "STANDARD"
+                            },
+                            if view.endo_steel {
+                                "SWITCH TO STANDARD"
+                            } else {
+                                "SWITCH TO ENDO STEEL"
+                            },
+                            view.structure_refusal.as_deref(),
+                            false,
+                        ),
+                    ] {
+                        ui.horizontal(|ui| {
+                            muted(ui, title);
+                            data(ui, kind);
+                            if step(ui, label, refusal) {
+                                if armour {
+                                    shell.lab_ferro_fibrous(!view.ferro_fibrous);
+                                } else {
+                                    shell.lab_endo_steel(!view.endo_steel);
+                                }
+                            }
+                        });
+                        if let Some(reason) = refusal {
+                            muted(ui, reason);
+                        }
+                    }
+                }
                 muted(
                     ui,
                     &format!(

@@ -373,6 +373,187 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
     assert!(distributions[0] >= 20 && distributions[1] >= 100);
 }
 
+/// **A design's armour and structure switches leave what a career's kit
+/// leaves** (ADR 0286), on every shipped Mech: thrown off, no critical of
+/// the kind is left and the term's mass is the standard one; thrown on, the
+/// kit's 7 or 14 criticals sit in slots that were empty, nothing else moved,
+/// and a career's lab that fits the kit and assigns the same sections makes
+/// the same configuration; thrown back, the Mech it was. Refused only where
+/// the eight sections hold fewer empty slots than the kit asks for, and
+/// then nothing changes.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn shipped_mechs_switch_armour_and_structure_as_a_careers_kit_does() {
+    use mercs_campaign::career::{Item, ItemClass, Mech};
+    use mercs_campaign::lab::{self, EditRefusal, WorkingCopy};
+    let archive = Archive::open();
+    let mut shipped = [0; 2];
+    let mut switched = [[0; 2]; 2];
+    let mut refused = [[0; 2]; 2];
+    for name in archive.mek.keys() {
+        let Some(config) = archive.mek(name) else {
+            continue;
+        };
+        let Some(chassis) = mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())])
+        else {
+            continue;
+        };
+        if chassis.tonnage < 20 || config.tonnage <= 0 || config.pieces.len() != 8 {
+            continue;
+        }
+        let owned = Mech {
+            repair_levels: None,
+            repair_config: None,
+            group_fire: Default::default(),
+            weapon_sets: Default::default(),
+            identity: None,
+            chassis_key: chassis.key.into(),
+            designation: name.clone(),
+            era_year: 3050,
+            technology_base: chassis.technology_base,
+            assigned_crew: None,
+            pending_change: false,
+            lab_committed: false,
+            config: config.clone(),
+        };
+        let base = usize::from(chassis.technology_base != 0);
+        let required = if chassis.technology_base == 0 { 7 } else { 14 };
+        for (kind, (code, action)) in [(9500u16, 7), (9000u16, 8)].into_iter().enumerate() {
+            let set = |draft: &mut WorkingCopy, on| {
+                if code == 9500 {
+                    draft.set_ferro_fibrous(on)
+                } else {
+                    draft.set_endo_steel(on)
+                }
+            };
+            let has = |draft: &WorkingCopy| {
+                if code == 9500 {
+                    lab::has_ferro_fibrous(&draft.mech.config)
+                } else {
+                    lab::has_endo_steel(&draft.mech.config)
+                }
+            };
+            let codes = |draft: &WorkingCopy| -> Vec<usize> {
+                draft
+                    .mech
+                    .config
+                    .pieces
+                    .iter()
+                    .map(|p| {
+                        p.active_critical_slots()
+                            .iter()
+                            .filter(|c| **c / 50 == code / 50)
+                            .count()
+                    })
+                    .collect()
+            };
+            let mut draft = WorkingCopy::new(&owned, &[], Mode::Mercenary).for_a_design();
+            if has(&draft) {
+                shipped[kind] += 1;
+                set(&mut draft, false).unwrap();
+                assert!(!has(&draft), "{name}: thrown off");
+                assert_eq!(codes(&draft).iter().sum::<usize>(), 0);
+            }
+            let tons = lab::tonnage(&draft.mech.config, owned.technology_base);
+            if code == 9000 {
+                assert_eq!(
+                    tons.structure,
+                    config.tonnage * 10,
+                    "{name}: standard structure"
+                );
+            }
+            let standard = draft.clone();
+            let free: usize = draft
+                .mech
+                .config
+                .pieces
+                .iter()
+                .map(|p| {
+                    p.active_critical_slots()
+                        .iter()
+                        .filter(|c| **c == 0)
+                        .count()
+                })
+                .sum();
+            match set(&mut draft, true) {
+                Ok(()) => {
+                    assert!(free >= required, "{name}");
+                    let placed = codes(&draft);
+                    assert_eq!(placed.iter().sum::<usize>(), required, "{name}");
+                    for (after, before) in draft
+                        .mech
+                        .config
+                        .pieces
+                        .iter()
+                        .zip(&standard.mech.config.pieces)
+                    {
+                        for (a, b) in after.critical_slots.iter().zip(&before.critical_slots) {
+                            assert!(a == b || (*b == 0 && *a == code), "{name}: {b} became {a}");
+                        }
+                    }
+                    let after = lab::tonnage(&draft.mech.config, owned.technology_base);
+                    if code == 9000 {
+                        assert_eq!(after.structure, config.tonnage * 5, "{name}: a twentieth");
+                    } else {
+                        assert!(after.armour <= tons.armour, "{name}: lighter armour");
+                    }
+                    // A career's lab: the kit fitted and the same sections
+                    // assigned, one critical at a time.
+                    let kit = Item {
+                        class: ItemClass::Equipment,
+                        catalog_index: action,
+                        value: 10_000,
+                        installed: None,
+                        damaged: false,
+                    };
+                    let mut career = WorkingCopy::new(&standard.mech, &[kit], Mode::Mercenary);
+                    career.place_critical(0, 0).unwrap();
+                    for (section, count) in placed.iter().enumerate() {
+                        for _ in 0..*count {
+                            career.assign_refit(section).unwrap();
+                        }
+                    }
+                    assert!(career.distribution.is_none(), "{name}");
+                    assert_eq!(
+                        career.mech.config, draft.mech.config,
+                        "{name}: as the kit leaves it"
+                    );
+                    assert_eq!(
+                        career.armour_points_allowed(),
+                        draft.armour_points_allowed()
+                    );
+                    set(&mut draft, false).unwrap();
+                    assert_eq!(
+                        draft.mech.config, standard.mech.config,
+                        "{name}: thrown back"
+                    );
+                    switched[base][kind] += 1;
+                }
+                Err(why) => {
+                    assert_eq!(
+                        why,
+                        EditRefusal::RefitSpace {
+                            structure: code == 9000,
+                            required,
+                            free,
+                        },
+                        "{name}"
+                    );
+                    assert!(free < required);
+                    assert_eq!(draft, standard, "{name}: nothing changed");
+                    refused[base][kind] += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "design switch census: shipped with ferro/endo {shipped:?}, switched Clan/IS [ferro, endo] {switched:?}, refused for room {refused:?}"
+    );
+    // 2026-12-19: [[91, 91], [111, 109]] switched, [[2, 2], [8, 10]] refused.
+    assert!(switched[0][0] >= 90 && switched[0][1] >= 90);
+    assert!(switched[1][0] >= 110 && switched[1][1] >= 105);
+}
+
 #[test]
 #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
 fn shipped_weapon_edits_keep_slots_records_stock_and_mass_together() {

@@ -392,6 +392,16 @@ pub enum LabEdit {
         weapon: usize,
         set: u8,
     },
+    /// The armour set by a design's lab (ADR 0286): ferro-fibrous, or
+    /// standard. A career's lab refuses it: there a kit changes it.
+    FerroFibrous {
+        on: bool,
+    },
+    /// The internal structure set by a design's lab (ADR 0286): endo
+    /// steel, or standard. A career's lab refuses it.
+    EndoSteel {
+        on: bool,
+    },
 }
 
 impl LabEdit {
@@ -418,6 +428,8 @@ impl LabEdit {
             Self::GroupFire { group, group_fire } => working.set_group_fire(group, group_fire),
             Self::WeaponGroups { weapon, set } => working.set_weapon_groups(weapon, set),
             Self::HeatSinks { double } => working.set_heat_sink_kind(double),
+            Self::FerroFibrous { on } => working.set_ferro_fibrous(on),
+            Self::EndoSteel { on } => working.set_endo_steel(on),
         }
     }
 }

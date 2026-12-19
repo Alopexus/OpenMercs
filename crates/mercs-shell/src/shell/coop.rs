@@ -1329,9 +1329,38 @@ mod tests {
         assert_eq!(lab.mechlab_view(&NoSource).double_heat_sinks, !double);
         let _ = lab.lab_heat_sinks(!double);
         assert_eq!(lab.lab_edits().len(), 3, "the same kind again is refused");
+        // The armour and the structure are this lab's switches too (ADR
+        // 0286), each an edit, the tonnage moving as a career's kits move
+        // it: 35 t's structure halved, 178 points at 17.92 a ton.
+        let view = lab.mechlab_view(&NoSource);
+        assert!(!view.ferro_fibrous && !view.endo_steel);
+        assert_eq!(view.armour_refusal, None);
+        assert_eq!(view.structure_refusal, None);
+        let remaining = view.remaining;
+        let _ = lab.lab_endo_steel(true);
+        let _ = lab.lab_ferro_fibrous(true);
+        assert_eq!(lab.lab_edits().len(), 5);
+        let view = lab.mechlab_view(&NoSource);
+        assert!(view.ferro_fibrous && view.endo_steel);
+        assert_eq!(view.remaining - remaining, 175 + 100);
+        let _ = lab.lab_endo_steel(true);
+        assert_eq!(lab.lab_edits().len(), 5, "the same kind again is refused");
+        let _ = lab.lab_endo_steel(false);
+        assert!(!lab.mechlab_view(&NoSource).endo_steel);
+        assert_eq!(lab.lab_edits().len(), 6);
         source.screen = Screen::MechLab;
         let view = source.mechlab_view(&NoSource);
         assert!(!view.sink_switch, "a career's lab fits a kit");
+        let _ = source.lab_endo_steel(true);
+        assert!(source.lab_edits().is_empty());
+        assert!(
+            source
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.contains("Endo steel kit")),
+            "{:?}",
+            source.notice
+        );
         // ACCEPT is the frame's APPLY: asked once, nothing committed.
         let _ = lab.accept_mechlab();
         assert_eq!(lab.take_design_ask(), Some(DesignAsk::Apply));

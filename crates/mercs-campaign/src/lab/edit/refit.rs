@@ -19,6 +19,12 @@ impl DistributedRefit {
     }
 }
 
+/// The criticals a ferro-fibrous or endo steel kit asks for: seven on the
+/// Clan technology base (0), fourteen on the Inner Sphere's.
+fn refit_criticals(technology_base: i32) -> usize {
+    if technology_base == 0 { 7 } else { 14 }
+}
+
 impl WorkingCopy {
     pub(super) fn refresh_cooling(&mut self) {
         let config = &mut self.mech.config;
@@ -76,12 +82,80 @@ impl WorkingCopy {
         Ok(())
     }
 
-    pub(super) fn start_distributed(&mut self, action: i32) -> Result<(), EditRefusal> {
-        let total = if self.mech.technology_base == 0 {
-            7
+    /// **A design's armour or structure switch** (ADR 0286): what the
+    /// campaign's kit and its distribution leave, in one edit. `code` is the
+    /// kit's critical, 9500 ferro-fibrous armour or 9000 endo steel.
+    ///
+    /// On: the kit's criticals, as many as a career's kit asks for (seven on
+    /// the Clan base, fourteen on the Inner Sphere's), each put in the first
+    /// empty slot of the section with the most empty slots, the first of
+    /// equals, as the career's player assigns them one section at a time
+    /// ([`Self::assign_refit`]). Refused, with the counts, when the eight
+    /// sections hold fewer empty slots than that ([`Self::start_distributed`]'s
+    /// test). Off: every one of them cleared, as removing one does in a
+    /// career ([`Self::remove_distributed`]), and no kit comes back: this lab
+    /// holds none. The armour's points stay and its allowance follows, as in
+    /// a career.
+    pub(super) fn switch_distributed(&mut self, code: u16, on: bool) -> Result<(), EditRefusal> {
+        let family = i32::from(code) / 50;
+        if carries_family(&self.mech.config, i32::from(code)) == on {
+            return Err(EditRefusal::AlreadyInstalled);
+        }
+        let pieces = &mut self.mech.config.pieces;
+        if on {
+            let required = refit_criticals(self.mech.technology_base);
+            let mut free: Vec<usize> = pieces
+                .iter()
+                .take(8)
+                .map(|p| {
+                    p.active_critical_slots()
+                        .iter()
+                        .filter(|c| **c == 0)
+                        .count()
+                })
+                .collect();
+            let total = free.iter().sum::<usize>();
+            if total < required {
+                return Err(EditRefusal::RefitSpace {
+                    structure: code == 9000,
+                    required,
+                    free: total,
+                });
+            }
+            for _ in 0..required {
+                let section = (0..free.len())
+                    .max_by_key(|&s| (free[s], std::cmp::Reverse(s)))
+                    .expect("eight sections");
+                let piece = &mut pieces[section];
+                let active = piece.active_critical_slots().len();
+                if let Some(slot) = piece.critical_slots[..active].iter_mut().find(|c| **c == 0) {
+                    *slot = code;
+                }
+                free[section] -= 1;
+            }
+            if code == 9500 {
+                self.armour_point_allowance = self.allowance_from_mass();
+            }
         } else {
-            14
-        };
+            for piece in pieces.iter_mut() {
+                let active = piece.active_critical_slots().len();
+                for slot in &mut piece.critical_slots[..active] {
+                    if i32::from(*slot) / 50 == family {
+                        *slot = 0;
+                    }
+                }
+            }
+            if code == 9500 {
+                self.armour_allowance =
+                    tonnage(&self.mech.config, self.mech.technology_base).armour;
+                self.armour_point_allowance = self.armour_points();
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn start_distributed(&mut self, action: i32) -> Result<(), EditRefusal> {
+        let total = refit_criticals(self.mech.technology_base);
         let free = self
             .mech
             .config

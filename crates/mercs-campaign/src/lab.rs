@@ -142,6 +142,30 @@ pub fn has_double_heat_sinks(config: &MekConfig) -> bool {
     config.trailer_unknown.get(1).copied().unwrap_or(0) != 0
 }
 
+/// Whether any of the eight sections holds a critical of `family`.
+fn carries_family(config: &MekConfig, family: i32) -> bool {
+    config
+        .pieces
+        .iter()
+        .take(8)
+        .flat_map(|p| p.active_critical_slots())
+        .any(|code| i32::from(*code) / 50 == family / 50)
+}
+
+/// Whether the armour is ferro-fibrous: a critical of
+/// [`ALTERNATE_ARMOUR_FAMILY`], the test [`tonnage`] makes.
+#[must_use]
+pub fn has_ferro_fibrous(config: &MekConfig) -> bool {
+    carries_family(config, ALTERNATE_ARMOUR_FAMILY)
+}
+
+/// Whether the internal structure is endo steel: a critical of
+/// [`ALTERNATE_STRUCTURE_FAMILY`], the test [`tonnage`] makes.
+#[must_use]
+pub fn has_endo_steel(config: &MekConfig) -> bool {
+    carries_family(config, ALTERNATE_STRUCTURE_FAMILY)
+}
+
 /// How many critical slots one heat sink occupies, `0x10046AFB`: one when
 /// the sinks are single, two when they are double on the Clan technology
 /// base, three when they are double on the Inner Sphere base.

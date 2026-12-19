@@ -766,6 +766,15 @@ not ordinary one-section placement.
   quotient by ten, reset the type flag and return one inventory record (index
   8 for endo steel, 7 for ferro-fibrous). The outer manual-removal capacity
   gate still runs first.
+- **A design's switches (OpenMercs, ADR 0286; the original has no design
+  lab).** A design's working copy holds no kits, so its Whole Mech panel
+  switches the armour and the structure in one edit each: on, the kit's 7 or
+  14 criticals are put one at a time in the first zero slot of the location
+  with the most zero slots (the first of equals), the same count test as
+  `0x10012FBA` refusing it first; off, the family is cleared as the removal
+  outside assignment clears it, and no kit comes back. Ferro-fibrous then sets
+  the points allowance from the mass, and standard from the points, as the
+  wrapper and the removal do. A career's lab refuses both edits.
 - `0x100160DA` opens dedicated controls for action 0 (engine) and action 9
   (armour allocation). Those rows are not ordinary critical equipment. The
   engine-type writer was still owed at this read and is recovered below;

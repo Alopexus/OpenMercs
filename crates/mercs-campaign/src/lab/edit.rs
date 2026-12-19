@@ -90,6 +90,19 @@ pub enum EditRefusal {
     SetToSingles,
     /// A single heat sink for a design whose sinks are set to double.
     SetToDoubles,
+    /// Too few empty slots for a design's armour or structure switch
+    /// (ADR 0286): the kit's criticals, `required`, against the eight
+    /// sections' empty slots, `free`.
+    RefitSpace {
+        structure: bool,
+        required: usize,
+        free: usize,
+    },
+    /// A career's lab changes the armour by the ferro-fibrous kit, not a
+    /// switch (ADR 0286).
+    NeedsArmourKit,
+    /// A career's lab changes the structure by the endo steel kit.
+    NeedsStructureKit,
     IntrinsicCase,
     AlreadyInstalled,
     MovementLimit,
@@ -105,17 +118,27 @@ pub enum EditRefusal {
 impl EditRefusal {
     #[must_use]
     pub fn detail(self) -> String {
-        if let Self::EngineSpace {
-            required,
-            left,
-            right,
-        } = self
-        {
-            format!(
+        match self {
+            Self::EngineSpace {
+                required,
+                left,
+                right,
+            } => format!(
                 "Cannot fit XL. Need {required} free slots per torso. Left {left} free, right {right} free."
-            )
-        } else {
-            self.message().to_owned()
+            ),
+            Self::RefitSpace {
+                structure,
+                required,
+                free,
+            } => format!(
+                "Cannot fit {}. Need {required} free slots. {free} free.",
+                if structure {
+                    "endo steel"
+                } else {
+                    "ferro-fibrous armour"
+                }
+            ),
+            _ => self.message().to_owned(),
         }
     }
 
@@ -143,6 +166,18 @@ impl EditRefusal {
             }
             Self::SetToDoubles => {
                 "This Mech is set to double heat sinks. Switch it to singles in Whole Mech first."
+            }
+            Self::RefitSpace {
+                structure: true, ..
+            } => "Not enough free slots for endo steel.",
+            Self::RefitSpace {
+                structure: false, ..
+            } => "Not enough free slots for ferro-fibrous armour.",
+            Self::NeedsArmourKit => {
+                "Fit the Ferro-fibrous armour kit to change this Mech's armour, or remove it to change back."
+            }
+            Self::NeedsStructureKit => {
+                "Fit the Endo steel kit to change this Mech's structure, or remove it to change back."
             }
             Self::IntrinsicCase => "Clan chassis already contain CASE.",
             Self::AlreadyInstalled => "This equipment is already installed.",
@@ -245,6 +280,32 @@ impl WorkingCopy {
                 });
             }
             draft.convert_heat_sinks(double)
+        })
+    }
+
+    /// **The armour set by a design's switch** (ADR 0286): ferro-fibrous
+    /// (`true`) or standard. A design's working copy only, where it does
+    /// what the career's kit and its distribution do, in one edit
+    /// ([`Self::switch_distributed`]). A career's lab refuses and names the
+    /// kit.
+    pub fn set_ferro_fibrous(&mut self, on: bool) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            if !draft.design {
+                return Err(EditRefusal::NeedsArmourKit);
+            }
+            draft.switch_distributed(9500, on)
+        })
+    }
+
+    /// **The internal structure set by a design's switch** (ADR 0286): endo
+    /// steel (`true`) or standard, as [`Self::set_ferro_fibrous`] does the
+    /// armour.
+    pub fn set_endo_steel(&mut self, on: bool) -> Result<(), EditRefusal> {
+        self.edit(|draft| {
+            if !draft.design {
+                return Err(EditRefusal::NeedsStructureKit);
+            }
+            draft.switch_distributed(9000, on)
         })
     }
 
@@ -1090,6 +1151,146 @@ mod tests {
         );
         assert_eq!(strict, replayed);
         assert_eq!(strict, old.mech.config);
+    }
+
+    /// The slots of one critical code in each of the eight sections.
+    fn per_section(draft: &WorkingCopy, code: u16) -> Vec<usize> {
+        draft
+            .mech
+            .config
+            .pieces
+            .iter()
+            .map(|p| {
+                p.active_critical_slots()
+                    .iter()
+                    .filter(|c| **c == code)
+                    .count()
+            })
+            .collect()
+    }
+
+    /// **A design's armour and structure switches do what a career's kits
+    /// do, in one edit** (ADR 0286): fourteen criticals on the Inner
+    /// Sphere base, each where the most room is; the structure's mass
+    /// halved, the armour's points per ton raised and its allowance with
+    /// them; thrown back, the Mech it was. No kit comes into the lab's
+    /// stock either way, and a career's lab refuses both and names the kit.
+    #[test]
+    fn a_designs_lab_switches_armour_and_structure_as_the_kits_do() {
+        let mut baseline = mech("cmd", 3025);
+        for piece in &mut baseline.config.pieces {
+            piece.critical_slot_count = 12;
+        }
+        let parts = [sink(1)];
+        for mode in [Mode::Mercenary, Mode::MercenaryCommander] {
+            let mut career = WorkingCopy::new(&baseline, &parts, mode);
+            let before = career.clone();
+            assert_eq!(
+                career.set_endo_steel(true),
+                Err(EditRefusal::NeedsStructureKit)
+            );
+            assert_eq!(
+                career.set_ferro_fibrous(true),
+                Err(EditRefusal::NeedsArmourKit)
+            );
+            assert_eq!(career, before);
+        }
+        assert!(
+            EditRefusal::NeedsStructureKit
+                .message()
+                .contains("Endo steel kit")
+        );
+
+        let mut draft = WorkingCopy::new(&baseline, &parts, Mode::Mercenary).for_a_design();
+        let tons = |draft: &WorkingCopy| tonnage(&draft.mech.config, draft.mech.technology_base);
+        assert_eq!(tons(&draft).structure, 250);
+        draft.set_endo_steel(true).unwrap();
+        assert!(draft.mech.pending_change);
+        assert_eq!(tons(&draft).structure, 125, "a twentieth of 25 t");
+        assert_eq!(
+            per_section(&draft, 9000),
+            [2, 1, 0, 2, 2, 3, 2, 2],
+            "14 criticals, each to the section with the most room"
+        );
+        assert_eq!(draft.inventory.len(), 1, "no kit in the stock");
+        assert_eq!(
+            draft.set_endo_steel(true),
+            Err(EditRefusal::AlreadyInstalled)
+        );
+
+        let points = draft.armour_points();
+        let standard = tons(&draft).armour;
+        draft.set_ferro_fibrous(true).unwrap();
+        assert_eq!(draft.armour_points(), points, "the points stay");
+        assert!(tons(&draft).armour < standard, "at 17.92 points a ton");
+        assert_eq!(
+            draft.armour_points_allowed(),
+            (f64::from(draft.armour_allowance) * 17.92 / 100.0) as i32
+        );
+        assert_eq!(per_section(&draft, 9500).iter().sum::<usize>(), 14);
+
+        draft.set_ferro_fibrous(false).unwrap();
+        assert_eq!(tons(&draft).armour, standard);
+        assert_eq!(draft.armour_allowance, standard);
+        assert_eq!(draft.armour_points_allowed(), points);
+        draft.set_endo_steel(false).unwrap();
+        assert_eq!(draft.mech.config, baseline.config, "thrown back, as it was");
+        assert_eq!(draft.inventory.len(), 1);
+    }
+
+    /// **A switch the Mech has no room for is refused with the counts**
+    /// and changes nothing (ADR 0286), as the XL engine is: seven criticals
+    /// on the Clan base, fourteen on the Inner Sphere's, against every
+    /// empty slot of the eight sections. A switch waits for a refit in
+    /// progress, and a Mech that ships with the structure switches it off.
+    #[test]
+    fn a_switch_without_room_is_refused_with_the_counts() {
+        let mut baseline = mech("cmd", 3025);
+        baseline.config.pieces[7].critical_slot_count = 12;
+        let mut draft = WorkingCopy::new(&baseline, &[], Mode::Mercenary).for_a_design();
+        let before = draft.clone();
+        let refusal = EditRefusal::RefitSpace {
+            structure: true,
+            required: 14,
+            free: 12,
+        };
+        assert_eq!(draft.set_endo_steel(true), Err(refusal));
+        assert_eq!(draft, before);
+        assert_eq!(
+            refusal.detail(),
+            "Cannot fit endo steel. Need 14 free slots. 12 free."
+        );
+        assert_eq!(
+            draft.set_ferro_fibrous(true),
+            Err(EditRefusal::RefitSpace {
+                structure: false,
+                required: 14,
+                free: 12,
+            })
+        );
+
+        baseline.technology_base = 0;
+        let mut clan = WorkingCopy::new(&baseline, &[], Mode::Mercenary).for_a_design();
+        clan.set_endo_steel(true).unwrap();
+        assert_eq!(per_section(&clan, 9000), [0, 0, 0, 0, 0, 0, 0, 7]);
+
+        clan.distribution = Some(DistributedRefit {
+            code: 9500,
+            remaining: 7,
+            total: 7,
+        });
+        assert_eq!(
+            clan.set_endo_steel(false),
+            Err(EditRefusal::IncompleteRefit)
+        );
+        clan.distribution = None;
+
+        let mut shipped = baseline.clone();
+        shipped.config.pieces[7].critical_slots[..7].fill(9000);
+        let mut draft = WorkingCopy::new(&shipped, &[], Mode::Mercenary).for_a_design();
+        draft.set_endo_steel(false).unwrap();
+        assert_eq!(per_section(&draft, 9000), [0; 8]);
+        assert_eq!(draft.mech.config.pieces[7].critical_slots[..7], [0; 7]);
     }
 
     fn sink(catalog_index: i32) -> Item {

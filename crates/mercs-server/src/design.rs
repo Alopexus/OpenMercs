@@ -41,6 +41,13 @@ const MAGIC_SHARED: &[u8; 8] = b"OMDES03\n";
 /// reader knows the set edits too. Written only where a design has the
 /// switch's edit, so every other design is written as before.
 const MAGIC_SINKS: &[u8; 8] = b"OMDES04\n";
+/// **Version 5** (ADR 0286): a design whose armour or structure was set by
+/// the lab's switches. Its edits hold those edits (wire kinds 11 and 12),
+/// which a reader of versions 1 to 4 does not know, so the file says so
+/// before them. The layout is version 4's, lab byte and all. Written only
+/// where a design has one of the switches' edits, so every other design is
+/// written as before.
+const MAGIC_SWITCHES: &[u8; 8] = b"OMDES05\n";
 const MAX_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug)]
@@ -304,12 +311,25 @@ impl Draft {
             return Err("Choose a non-empty name of at most 96 bytes.".into());
         }
         let shared = !self.working.mech.shared_weapon_sets().is_empty();
-        let sinks = self
-            .changes
-            .iter()
-            .any(|edit| matches!(edit, LabEdit::HeatSinks { .. }));
-        let mut data = if sinks || shared {
-            let mut data = if sinks { MAGIC_SINKS } else { MAGIC_SHARED }.to_vec();
+        let has = |kind: fn(&LabEdit) -> bool| self.changes.iter().any(kind);
+        let sinks = has(|edit| matches!(edit, LabEdit::HeatSinks { .. }));
+        let switches = has(|edit| {
+            matches!(
+                edit,
+                LabEdit::FerroFibrous { .. } | LabEdit::EndoSteel { .. }
+            )
+        });
+        // The lowest version that holds the design. Version 5's own fields,
+        // when it has any, follow its lab byte.
+        let mut data = if switches || sinks || shared {
+            let mut data = if switches {
+                MAGIC_SWITCHES
+            } else if sinks {
+                MAGIC_SINKS
+            } else {
+                MAGIC_SHARED
+            }
+            .to_vec();
             data.push(u8::from(self.catalogue));
             data
         } else if self.catalogue {
@@ -399,7 +419,8 @@ impl Draft {
             return Err(INVALID.into());
         }
         let (mut input, catalogue) = if let Some(rest) = body
-            .strip_prefix(MAGIC_SINKS)
+            .strip_prefix(MAGIC_SWITCHES)
+            .or_else(|| body.strip_prefix(MAGIC_SINKS))
             .or_else(|| body.strip_prefix(MAGIC_SHARED))
         {
             match rest.split_first() {
@@ -806,6 +827,85 @@ mod tests {
         let (_, back) = Draft::load(&archive, &path).unwrap();
         fs::remove_file(&path).unwrap();
         assert_eq!(back.preview().mech.config, new.preview().mech.config);
+    }
+
+    /// **A design whose armour or structure was set by the lab's switches
+    /// is version 5** (ADR 0286): a Timber Wolf's armour and structure
+    /// switched is written as version 5 in the catalogue's lab, read back
+    /// the same Mech, saved again the same file, done again the same, and
+    /// judged by the server the Mech it is. The same file under version 4's
+    /// header is refused. A design with the heat-sink switch alone is still
+    /// version 4, and one with neither is still version 2.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_design_with_switched_armour_or_structure_is_version_5_and_older_ones_still_load() {
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let path = std::env::temp_dir().join(format!("omd-v5-{}.omd", std::process::id()));
+        let mut new = Draft::new(&archive, "tbr00std").unwrap();
+        let config = &new.preview().mech.config;
+        let (ferro, endo) = (lab::has_ferro_fibrous(config), lab::has_endo_steel(config));
+        println!("tbr00std ships ferro-fibrous {ferro}, endo steel {endo}");
+        let tons = |draft: &Draft| {
+            let mech = &draft.preview().mech;
+            lab::tonnage(&mech.config, mech.technology_base)
+        };
+        let structure = tons(&new).structure;
+        new.edit(LabEdit::EndoSteel { on: !endo }).unwrap();
+        new.edit(LabEdit::FerroFibrous { on: !ferro }).unwrap();
+        let config = &new.preview().mech.config;
+        assert_eq!(lab::has_endo_steel(config), !endo);
+        assert_eq!(lab::has_ferro_fibrous(config), !ferro);
+        assert_eq!(
+            tons(&new).structure,
+            if endo { structure * 2 } else { structure / 2 }
+        );
+        if new.validate().is_err() {
+            // Back to standard may leave the copy over its tonnage: take
+            // armour off until it is not, as a designer would.
+            while new.validate().is_err() {
+                new.edit(LabEdit::ArmourAllowance { delta: -1 }).unwrap();
+            }
+        }
+        new.save(&path, "Switched", true).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(MAGIC_SWITCHES), "written as version 5");
+        assert_eq!(bytes[MAGIC_SWITCHES.len()], 1, "in the catalogue's lab");
+        let (title, restored) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(title, "Switched");
+        assert_eq!(restored.preview(), new.preview());
+        restored.save(&path, "Switched", true).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            bytes,
+            "saved again, the same file"
+        );
+        let replayed = Draft::replay(&archive, &new, new.edits()).unwrap();
+        assert_eq!(replayed.preview(), new.preview());
+        let (_, judged) = judge(&archive, &bytes).unwrap();
+        assert_eq!(judged.config, new.preview().mech.config);
+
+        // Version 4's header on a version 5 design: refused.
+        let mut older = bytes[..bytes.len() - 32].to_vec();
+        older[..8].copy_from_slice(MAGIC_SINKS);
+        older.extend(sha256(&older));
+        assert!(Draft::decode(&archive, &older).is_err());
+
+        // The heat-sink switch alone, and no switch: as before.
+        let mut sinks = Draft::new(&archive, "tbr00std").unwrap();
+        sinks.edit(LabEdit::HeatSinks { double: false }).unwrap();
+        sinks.save(&path, "Sinks", true).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(MAGIC_SINKS));
+        let (_, back) = Draft::load(&archive, &path).unwrap();
+        assert_eq!(back.preview(), sinks.preview());
+        let mut plain = Draft::new(&archive, "tbr00std").unwrap();
+        plain.edit(LabEdit::ArmourAllowance { delta: -1 }).unwrap();
+        plain.save(&path, "Plain", true).unwrap();
+        assert!(fs::read(&path).unwrap().starts_with(MAGIC_CATALOGUE));
+        let (_, back) = Draft::load(&archive, &path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert_eq!(back.preview(), plain.preview());
     }
 
     #[test]

@@ -124,6 +124,12 @@ pub(super) enum Act {
     /// A design's MechLab: TO DOUBLES (true) or TO SINGLES
     /// (`lab_heat_sinks`).
     LabHeatSinks(bool),
+    /// A design's MechLab: TO FERRO (true) or TO STANDARD
+    /// (`lab_ferro_fibrous`).
+    LabFerroFibrous(bool),
+    /// A design's MechLab: TO ENDO STEEL (true) or TO STANDARD
+    /// (`lab_endo_steel`).
+    LabEndoSteel(bool),
     /// MechLab: ARMOUR SPACE's step (`lab_armour_allowance`).
     LabAllowance(i32),
     /// MechLab: ASSIGN ONE HERE in a refit (`lab_assign_refit`).
@@ -6442,6 +6448,118 @@ mod tests {
             egui::Id::new(("touch-lab-mech", 0usize)),
             &[((400.0, 161.0 + 56.0 + 28.0), Act::LabChoose(1))],
         );
+    }
+
+    /// **A design's ENGINE step** (ADR 0285, 0286): its six rows scroll
+    /// above the bottom bar, three to the phone's frame. The pad's Down
+    /// walks WALK, the engine, ARMOUR SPACE and on to the three switches,
+    /// each in the scroll's view and above the bar when it is reached; a
+    /// tap on the structure's, scrolled to, answers it; a refused switch
+    /// says why in its row, is still a stop and answers nothing. A
+    /// career's has its three.
+    #[test]
+    fn a_designs_engine_step_reaches_its_switches_above_the_bar() {
+        let on_engine = |view: &MechLabView| {
+            let view = view.clone();
+            move |context: &egui::Context| {
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(LAB_STEP), 3usize);
+                    d.insert_temp(egui::Id::new(LAB_COSTS), false);
+                });
+                mechlab(context, &view, None, None, &None)
+            }
+        };
+        let row = |i: usize| egui::Id::new(("touch-lab-engine", i));
+        let mut view = lab_fixture();
+        view.sink_switch = true;
+        check(
+            "lab engine, a design's",
+            &mut on_engine(&view),
+            row(0),
+            &[((844.0, 252.0), Act::LabEngine(true))],
+        );
+        let (phone, density) = kit::DISPLAYS[0];
+        let walk = |view: &MechLabView| {
+            let mut page = on_engine(view);
+            let mut host = kit::test_host(720.0, density);
+            pass(&mut host, phone, Vec::new(), &mut page);
+            pass(&mut host, phone, Vec::new(), &mut page);
+            let bar = Frame::of(host.context())
+                .bottom_rect(0.0, kit::BOTTOM_BAR_TOP, 0.0, 0.0)
+                .top();
+            let mut reached = Vec::new();
+            for _ in 0..8 {
+                host.push_pad_step(MenuNav::Down);
+                for _ in 0..3 {
+                    pass(&mut host, phone, Vec::new(), &mut page);
+                }
+                let Some(at) = host.context().memory(egui::Memory::focused) else {
+                    continue;
+                };
+                // Past the last row the pad goes on to the bar.
+                if !(0..6).any(|i| at == row(i) || at == row(i).with("explained")) {
+                    break;
+                }
+                let seen = host
+                    .context()
+                    .data(|d| {
+                        d.get_temp::<egui::Rect>(
+                            egui::Id::new(SCROLL_CUE)
+                                .with("touch-lab-engine")
+                                .with("view"),
+                        )
+                    })
+                    .expect("the rows' view");
+                assert!(seen.bottom() <= bar, "{seen:?} under the bar at {bar}");
+                let rect = host.context().read_response(at).unwrap().interact_rect;
+                assert!(seen.contains_rect(rect), "{at:?} {rect:?} out of {seen:?}");
+                if reached.last() != Some(&at) {
+                    reached.push(at);
+                }
+            }
+            (host, page, reached)
+        };
+        let (mut host, mut page, reached) = walk(&view);
+        assert_eq!(reached, (0..6).map(row).collect::<Vec<_>>());
+        let at = host.context().read_response(row(5)).unwrap().interact_rect;
+        let mut got = Vec::new();
+        for events in tap(at.center()) {
+            got.extend(pass(&mut host, phone, events, &mut page).0);
+        }
+        assert_eq!(got, [Act::LabEndoSteel(true)]);
+
+        // Refused: the reason in the row, the switch dark but a stop the
+        // pad lands on and leaves (ADR 0034), a tap on it nothing.
+        let why = "Cannot fit ferro-fibrous armour. Need 14 free slots. 9 free.";
+        view.armour_refusal = Some(why.to_owned());
+        let (mut host, mut page, reached) = walk(&view);
+        assert_eq!(
+            reached,
+            [
+                row(0),
+                row(1),
+                row(2),
+                row(3),
+                row(4).with("explained"),
+                row(5)
+            ]
+        );
+        let at = host.context().read_response(row(4)).unwrap().interact_rect;
+        let mut got = Vec::new();
+        for events in tap(at.center()) {
+            got.extend(pass(&mut host, phone, events, &mut page).0);
+        }
+        assert!(got.is_empty(), "a refused switch answers nothing: {got:?}");
+        let mut drawn = Vec::new();
+        host.run(phone, |context| {
+            let _ = page(context);
+            drawn = texts(context);
+        });
+        assert!(drawn.iter().any(|(text, ..)| text == why), "the reason");
+
+        let career = lab_fixture();
+        let (_, _, reached) = walk(&career);
+        assert_eq!(reached, [0, 1, 2].map(row), "a career's three rows");
     }
 
     /// **The MechLab's GROUPS step** (tester feedback item 23): on every

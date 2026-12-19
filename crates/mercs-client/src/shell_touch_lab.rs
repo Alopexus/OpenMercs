@@ -1038,22 +1038,32 @@ fn lab_armour(
 
 /// **The lab's ENGINE** (decision 8: rows of steppers in the same frame):
 /// WALK, the engine's type, ARMOUR SPACE; the heat sinks' kind as a word,
-/// and in a design's lab a fourth row that switches it (ADR 0285).
-/// Answers the pad's start.
+/// and in a design's lab three more rows that switch the heat sinks (ADR
+/// 0285), the armour and the structure (ADR 0286). The rows scroll above
+/// the bottom bar, three to the 440 frame, each switch a pad stop that
+/// brings the next row into view. Answers the pad's start.
 fn lab_engine(
     ui: &mut Ui,
     frame: &Frame,
     view: &MechLabView,
     act: &mut Option<Act>,
 ) -> Option<egui::Id> {
-    let painter = ui.painter().clone();
+    /// The control at a row's right.
+    enum Control {
+        Walk,
+        Engine,
+        Allowance,
+        /// A design's switch: its words and what a press asks.
+        Switch(&'static str, Act),
+    }
     let right = frame.at(936.0, 0.0).x;
     let mut start = None;
-    let mut rows: Vec<(&str, String, Option<&str>)> = vec![
+    let mut rows: Vec<(&str, String, Option<&str>, Control)> = vec![
         (
             "WALK",
             format!("engine {}", view.engine_rating),
             view.movement_refusals.iter().flatten().next().copied(),
+            Control::Walk,
         ),
         (
             "ENGINE",
@@ -1063,6 +1073,7 @@ fn lab_engine(
                 "standard engine fitted".to_owned()
             },
             view.engine_refusal.as_deref(),
+            Control::Engine,
         ),
         (
             "ARMOUR SPACE",
@@ -1077,6 +1088,7 @@ fn lab_engine(
                 }
             ),
             view.allowance_refusals.iter().flatten().next().copied(),
+            Control::Allowance,
         ),
     ];
     if view.sink_switch {
@@ -1088,131 +1100,178 @@ fn lab_engine(
                 "single heat sinks".to_owned()
             },
             view.sink_refusal,
-        ));
-    }
-    for (i, (label, sub, why)) in rows.into_iter().enumerate() {
-        let row = frame.rect(kit::MARGIN, 160.0 + 64.0 * i as f32, 912.0, kit::ROW_TWO);
-        painter.rect_filled(
-            egui::Rect::from_min_size(
-                egui::pos2(row.left(), row.bottom() - 1.0),
-                egui::vec2(row.width(), 1.0),
+            Control::Switch(
+                if view.double_heat_sinks {
+                    "TO SINGLES"
+                } else {
+                    "TO DOUBLES"
+                },
+                Act::LabHeatSinks(!view.double_heat_sinks),
             ),
-            0.0,
-            egui::Color32::from_white_alpha(31),
-        );
-        line_mid(
-            &painter,
-            row.left(),
-            row.center().y - 9.0,
-            label,
-            kit::size::BUTTON,
-            Face::Condensed,
-            0.04,
-            palette::TEXT_TITLE,
-            false,
-        );
-        // The row's figures, or why a step is refused (decision 2).
-        let clip = painter.with_clip_rect(egui::Rect::from_min_max(
-            row.min,
-            egui::pos2(right - kit::STEPPER_WIDTH - 16.0, row.bottom()),
         ));
-        line_mid(
-            &clip,
-            row.left(),
-            row.center().y + 11.0,
-            why.unwrap_or(&sub),
-            kit::size::DATA,
-            Face::Mono,
-            0.0,
-            if why.is_some() {
-                palette::MONEY_NEG
+        rows.push((
+            "ARMOUR",
+            if view.ferro_fibrous {
+                "ferro-fibrous armour".to_owned()
             } else {
-                palette::TEXT_MUTED
+                "standard armour".to_owned()
             },
-            false,
-        );
-        let cy = row.center().y;
-        let id = egui::Id::new(("touch-lab-engine", i));
-        match i {
-            0 => {
-                if let Some(by) = stepper_stop(
-                    ui,
-                    id,
-                    right,
-                    cy,
-                    &view.movement.to_string(),
-                    palette::AMBER,
-                    view.movement_refusals[0].is_none(),
-                    view.movement_refusals[1].is_none(),
-                    (kit::STEPPER_VALUE, kit::GAP),
-                ) {
-                    *act = Some(Act::LabMovement(view.movement + i32::from(by)));
-                }
-            }
-            1 => {
-                if kit::button(
-                    ui,
-                    id,
-                    egui::Rect::from_min_size(
-                        egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
-                        egui::vec2(kit::STEPPER_WIDTH, 48.0),
-                    ),
-                    if view.alternate_engine {
-                        "FIT STANDARD"
-                    } else {
-                        "FIT XL"
-                    },
-                    Kind::Glass,
-                    view.engine_refusal.is_none(),
-                )
-                .clicked()
-                {
-                    *act = Some(Act::LabEngine(!view.alternate_engine));
-                }
-            }
-            3 => {
-                if kit::button(
-                    ui,
-                    id,
-                    egui::Rect::from_min_size(
-                        egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
-                        egui::vec2(kit::STEPPER_WIDTH, 48.0),
-                    ),
-                    if view.double_heat_sinks {
-                        "TO SINGLES"
-                    } else {
-                        "TO DOUBLES"
-                    },
-                    Kind::Glass,
-                    view.sink_refusal.is_none(),
-                )
-                .clicked()
-                {
-                    *act = Some(Act::LabHeatSinks(!view.double_heat_sinks));
-                }
-            }
-            _ => {
-                if let Some(by) = stepper_stop(
-                    ui,
-                    id,
-                    right,
-                    cy,
-                    &format!("{:.1} t", f64::from(view.armour_allowance) / 100.0),
-                    palette::AMBER,
-                    view.allowance_refusals[0].is_none(),
-                    view.allowance_refusals[1].is_none(),
-                    (kit::STEPPER_VALUE, kit::GAP),
-                ) {
-                    *act = Some(Act::LabAllowance(i32::from(by)));
-                }
-            }
-        }
-        if start.is_none() {
-            start = Some(id);
-        }
+            view.armour_refusal.as_deref(),
+            Control::Switch(
+                if view.ferro_fibrous {
+                    "TO STANDARD"
+                } else {
+                    "TO FERRO"
+                },
+                Act::LabFerroFibrous(!view.ferro_fibrous),
+            ),
+        ));
+        rows.push((
+            "STRUCTURE",
+            if view.endo_steel {
+                "endo steel structure".to_owned()
+            } else {
+                "standard structure".to_owned()
+            },
+            view.structure_refusal.as_deref(),
+            Control::Switch(
+                if view.endo_steel {
+                    "TO STANDARD"
+                } else {
+                    "TO ENDO STEEL"
+                },
+                Act::LabEndoSteel(!view.endo_steel),
+            ),
+        ));
     }
+    let area = frame.rect(
+        kit::MARGIN,
+        160.0,
+        912.0,
+        whole_rows(192.0 + frame.extra(), ENGINE_PITCH),
+    );
+    scroll_region(ui, area, "touch-lab-engine", |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (i, (label, sub, why, control)) in rows.into_iter().enumerate() {
+            let (slot, _) =
+                ui.allocate_exact_size(egui::vec2(904.0, ENGINE_PITCH), egui::Sense::hover());
+            let row = egui::Rect::from_min_size(slot.min, egui::vec2(912.0, kit::ROW_TWO));
+            let painter = ui.painter().clone();
+            painter.rect_filled(
+                egui::Rect::from_min_size(
+                    egui::pos2(row.left(), row.bottom() - 1.0),
+                    egui::vec2(row.width(), 1.0),
+                ),
+                0.0,
+                egui::Color32::from_white_alpha(31),
+            );
+            line_mid(
+                &painter,
+                row.left(),
+                row.center().y - 9.0,
+                label,
+                kit::size::BUTTON,
+                Face::Condensed,
+                0.04,
+                palette::TEXT_TITLE,
+                false,
+            );
+            // The row's figures, or why a step is refused (decision 2).
+            let clip = painter.with_clip_rect(
+                egui::Rect::from_min_max(
+                    row.min,
+                    egui::pos2(right - kit::STEPPER_WIDTH - 16.0, row.bottom()),
+                )
+                .intersect(ui.clip_rect()),
+            );
+            line_mid(
+                &clip,
+                row.left(),
+                row.center().y + 11.0,
+                why.unwrap_or(&sub),
+                kit::size::DATA,
+                Face::Mono,
+                0.0,
+                if why.is_some() {
+                    palette::MONEY_NEG
+                } else {
+                    palette::TEXT_MUTED
+                },
+                false,
+            );
+            let cy = row.center().y;
+            let id = egui::Id::new(("touch-lab-engine", i));
+            let button = egui::Rect::from_min_size(
+                egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
+                egui::vec2(kit::STEPPER_WIDTH, 48.0),
+            );
+            match control {
+                Control::Walk => {
+                    if let Some(by) = stepper_stop(
+                        ui,
+                        id,
+                        right,
+                        cy,
+                        &view.movement.to_string(),
+                        palette::AMBER,
+                        view.movement_refusals[0].is_none(),
+                        view.movement_refusals[1].is_none(),
+                        (kit::STEPPER_VALUE, kit::GAP),
+                    ) {
+                        *act = Some(Act::LabMovement(view.movement + i32::from(by)));
+                    }
+                }
+                Control::Engine | Control::Switch(..) => {
+                    let (words, asks) = match control {
+                        Control::Switch(words, asks) => (words, asks),
+                        _ if view.alternate_engine => ("FIT STANDARD", Act::LabEngine(false)),
+                        _ => ("FIT XL", Act::LabEngine(true)),
+                    };
+                    seen_in_scroll(ui.ctx(), id, button);
+                    let pressed = kit::button(ui, id, button, words, Kind::Glass, why.is_none());
+                    if pressed.clicked() {
+                        *act = Some(asks);
+                    }
+                    // A refused one is still a stop (as ADR 0034's), so
+                    // the pad's walk through the scroll never ends at it.
+                    // Its reason is the row's second line: no tooltip,
+                    // which would be a stop of its own under it.
+                    if why.is_some() {
+                        let stop = id.with("explained");
+                        let _ = crate::ui::follow_focus(ui.interact(
+                            pressed.rect,
+                            stop,
+                            egui::Sense::focusable_noninteractive(),
+                        ));
+                        seen_in_scroll(ui.ctx(), stop, button);
+                    }
+                }
+                Control::Allowance => {
+                    if let Some(by) = stepper_stop(
+                        ui,
+                        id,
+                        right,
+                        cy,
+                        &format!("{:.1} t", f64::from(view.armour_allowance) / 100.0),
+                        palette::AMBER,
+                        view.allowance_refusals[0].is_none(),
+                        view.allowance_refusals[1].is_none(),
+                        (kit::STEPPER_VALUE, kit::GAP),
+                    ) {
+                        *act = Some(Act::LabAllowance(i32::from(by)));
+                    }
+                }
+            }
+            if start.is_none() {
+                start = Some(id);
+            }
+        }
+    });
     start
 }
+
+/// The ENGINE step's rows: the kit's two-line row and a gap of 8.
+const ENGINE_PITCH: f32 = 64.0;
 
 /// The GROUPS step's cells: five to a row, 72 by the kit's 48, 8 apart.
 const GROUP_CELL: f32 = 72.0;
