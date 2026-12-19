@@ -3,7 +3,7 @@ use super::*;
 use mercs_formats::mek::{MekAmmunition, MekWeapon};
 
 mod refit;
-pub use refit::DistributedRefit;
+pub use refit::{DistributedRefit, finish_partial_refits};
 
 /// 0x100139A2 passes the full critical code to 0x10061C29, which expects a
 /// catalog index. Preserve that namespace mismatch: almost all installed
@@ -113,6 +113,11 @@ pub enum EditRefusal {
     ReservedBySwitch {
         structure: bool,
     },
+    /// A reserved slot taken out by hand in a career's lab (ADR 0295): the
+    /// ARMOUR or STRUCTURE row's RETURN KIT removes the kind.
+    ReservedByKit {
+        structure: bool,
+    },
     /// A career's lab changes the armour by the ferro-fibrous kit, not a
     /// switch (ADR 0286).
     NeedsArmourKit,
@@ -214,12 +219,16 @@ impl EditRefusal {
             Self::ReservedBySwitch { structure: false } => {
                 "Ferro-fibrous armour's slots move aside for parts. To remove them, set ARMOUR to standard."
             }
+            Self::ReservedByKit { structure: true } => {
+                "Endo steel's slots move aside for parts. To remove them, RETURN KIT on the STRUCTURE row."
+            }
+            Self::ReservedByKit { structure: false } => {
+                "Ferro-fibrous armour's slots move aside for parts. To remove them, RETURN KIT on the ARMOUR row."
+            }
             Self::NeedsArmourKit => {
-                "Fit the Ferro-fibrous armour kit to change this Mech's armour, or remove it to change back."
+                "Fit the Ferro-fibrous armour kit to change this Mech's armour."
             }
-            Self::NeedsStructureKit => {
-                "Fit the Endo steel kit to change this Mech's structure, or remove it to change back."
-            }
+            Self::NeedsStructureKit => "Fit the Endo steel kit to change this Mech's structure.",
             Self::IntrinsicCase => "Clan chassis already contain CASE.",
             Self::AlreadyInstalled => "This equipment is already installed.",
             Self::MovementLimit => "The engine rating must remain within 10 to 400.",
@@ -257,6 +266,10 @@ pub struct WorkingCopy {
     /// feedback item 62, for doing a stored design's edits again. See
     /// [`Self::kind_cleared_by_hand`].
     clears_kind_by_hand: bool,
+    /// A career's kit starts the original's assignment by hand, as before
+    /// ADR 0295, for doing a crew member's recorded edits again. See
+    /// [`Self::refits_assigned_by_hand`].
+    assigns_refits_by_hand: bool,
 }
 
 impl WorkingCopy {
@@ -281,6 +294,7 @@ impl WorkingCopy {
             design: false,
             first_sink_decides: false,
             clears_kind_by_hand: false,
+            assigns_refits_by_hand: false,
         }
     }
 
@@ -330,6 +344,27 @@ impl WorkingCopy {
         self.clears_kind_by_hand = on;
     }
 
+    /// **A career's kit assigned by hand, for edits recorded before ADR
+    /// 0295 done again.** Before it, fitting a ferro-fibrous or endo steel
+    /// kit in a career opened the original's assignment, and each critical
+    /// was then put in a section of the player's choice
+    /// ([`Self::assign_refit`]). A crew member's refit recorded so holds
+    /// those assignments; one recorded since holds none, since a career's
+    /// kit now reserves its slots in the one edit and the assignment is
+    /// refused. So a refit is done again under this exactly when it holds
+    /// an assignment ([`crate::coop::judge_refit`]); a player's own edits
+    /// never are.
+    #[must_use]
+    pub fn refits_assigned_by_hand(mut self) -> Self {
+        self.assigns_refits_by_hand = true;
+        self
+    }
+
+    /// [`Self::refits_assigned_by_hand`] for the length of a replay.
+    pub fn set_refits_assigned_by_hand(&mut self, on: bool) {
+        self.assigns_refits_by_hand = on;
+    }
+
     /// **The heat sinks' kind set by the lab's switch** (ADR 0285): a
     /// design's working copy only, where it stands in for the two kits and
     /// does what they do. Every fitted sink comes off and goes back to the
@@ -349,29 +384,40 @@ impl WorkingCopy {
     }
 
     /// **The armour set by a design's switch** (ADR 0286): ferro-fibrous
-    /// (`true`) or standard. A design's working copy only, where it does
-    /// what the career's kit and its distribution do, in one edit
-    /// ([`Self::switch_distributed`]). A career's lab refuses and names the
-    /// kit.
+    /// (`true`) or standard. A design's working copy, where it does what
+    /// the career's kit does, in one edit ([`Self::switch_distributed`]).
+    ///
+    /// **In a career's lab the kit changes it** (ADR 0295): to
+    /// ferro-fibrous is refused and names the kit; to standard is the
+    /// ARMOUR row's RETURN KIT, which clears every slot of the kind and
+    /// hands the kit back to the stock, as taking one slot out did before
+    /// ([`Self::remove_distributed`]).
     pub fn set_ferro_fibrous(&mut self, on: bool) -> Result<(), EditRefusal> {
-        self.edit(|draft| {
-            if !draft.design {
-                return Err(EditRefusal::NeedsArmourKit);
-            }
-            draft.switch_distributed(9500, on)
-        })
+        self.edit(|draft| draft.set_kind(9500, on))
     }
 
     /// **The internal structure set by a design's switch** (ADR 0286): endo
     /// steel (`true`) or standard, as [`Self::set_ferro_fibrous`] does the
-    /// armour.
+    /// armour; in a career's lab, the STRUCTURE row's RETURN KIT.
     pub fn set_endo_steel(&mut self, on: bool) -> Result<(), EditRefusal> {
-        self.edit(|draft| {
-            if !draft.design {
-                return Err(EditRefusal::NeedsStructureKit);
-            }
-            draft.switch_distributed(9000, on)
-        })
+        self.edit(|draft| draft.set_kind(9000, on))
+    }
+
+    fn set_kind(&mut self, code: u16, on: bool) -> Result<(), EditRefusal> {
+        if self.design {
+            return self.switch_distributed(code, on);
+        }
+        if carries_family(&self.mech.config, i32::from(code)) == on {
+            return Err(EditRefusal::AlreadyInstalled);
+        }
+        if on {
+            return Err(if code == 9000 {
+                EditRefusal::NeedsStructureKit
+            } else {
+                EditRefusal::NeedsArmourKit
+            });
+        }
+        self.remove_distributed(code)
     }
 
     fn transaction(
@@ -637,11 +683,14 @@ impl WorkingCopy {
         if (7300..8000).contains(&code) {
             return Err(EditRefusal::FixedCritical);
         }
-        // A design's ferro-fibrous and endo steel slots come out only by
-        // its switch (item 62); a career's lab clears the kit's.
-        if self.design && !self.clears_kind_by_hand && switch_reserved(code) {
-            return Err(EditRefusal::ReservedBySwitch {
-                structure: i32::from(code) / 50 == ALTERNATE_STRUCTURE_FAMILY / 50,
+        // Ferro-fibrous and endo steel slots come out only by a design's
+        // switch (item 62) or a career's RETURN KIT (ADR 0295).
+        if !self.clears_kind_by_hand && switch_reserved(code) {
+            let structure = i32::from(code) / 50 == ALTERNATE_STRUCTURE_FAMILY / 50;
+            return Err(if self.design {
+                EditRefusal::ReservedBySwitch { structure }
+            } else {
+                EditRefusal::ReservedByKit { structure }
             });
         }
         if matches!(code / 10, 900 | 950) {
@@ -791,7 +840,13 @@ impl WorkingCopy {
             match item.catalog_index {
                 3 => return self.convert_heat_sinks(true),
                 4 => return self.convert_heat_sinks(false),
-                7 | 8 => return self.start_distributed(item.catalog_index),
+                // A career's kit reserves its slots in the one edit (ADR
+                // 0295); a design's stored edits, and a career's recorded
+                // before it, assign them by hand as the original does.
+                7 | 8 if self.design || self.assigns_refits_by_hand => {
+                    return self.start_distributed(item.catalog_index);
+                }
+                7 | 8 => return self.fit_kit(item.catalog_index),
                 _ => {}
             }
         }
@@ -1045,7 +1100,10 @@ pub fn restore_fixed_components(mech: &mut Mech, stock: &MekConfig) -> Option<(u
     if missing.is_empty() {
         return Some((0, Vec::new()));
     }
-    let mut copy = WorkingCopy::new(mech, &[], Mode::Mercenary);
+    // A slot of ferro-fibrous armour or endo steel in a component's place
+    // clears its kind and returns the kit, as this mend always did (ADR
+    // 0295 refuses that by hand in a career's lab).
+    let mut copy = WorkingCopy::new(mech, &[], Mode::Mercenary).kind_cleared_by_hand();
     let mut removed = Vec::new();
     let mut restored = Vec::new();
     for &(section, slot, code) in &missing {
@@ -1140,10 +1198,31 @@ mod tests {
             installed: None,
             damaged: false,
         };
-        let mut draft = WorkingCopy::new(&lost, &[kit], Mode::MercenaryCommander);
+        // Assigned by hand, as edits recorded before ADR 0295 are done.
+        let mut draft =
+            WorkingCopy::new(&lost, std::slice::from_ref(&kit), Mode::MercenaryCommander)
+                .refits_assigned_by_hand();
         draft.place_critical(0, 5).unwrap();
         draft.assign_refit(0).unwrap();
         assert_eq!(draft.assign_refit(0), Err(EditRefusal::NoSpace));
+        // Reserved (ADR 0295): never a held slot, nor the head.
+        let mut lost = lost;
+        lost.config.pieces[2].critical_slots[..3].fill(0);
+        lost.config.pieces[2].critical_slot_count = 3;
+        let mut reference = lost.repair_config.clone().unwrap();
+        reference.pieces[2] = lost.config.pieces[2].clone();
+        reference.pieces[2].critical_slots[0] = 7700;
+        lost.repair_config = Some(reference);
+        let mut draft = WorkingCopy::new(&lost, &[kit], Mode::MercenaryCommander);
+        draft.place_critical(0, 5).unwrap();
+        let ferro = |section: usize| {
+            draft.mech.config.pieces[section].critical_slots[..3]
+                .iter()
+                .map(|c| *c == 9500)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ferro(2), [false, true, true], "the held slot kept");
+        assert!(!draft.mech.config.pieces[0].critical_slots.contains(&9500));
     }
 
     #[test]
@@ -1661,7 +1740,14 @@ mod tests {
         assert!(refusal.message().contains("STRUCTURE"), "{refusal:?}");
         assert_eq!(draft, before);
 
+        // A career's lab refuses it too, and names its row (ADR 0295);
+        // edits recorded before that are done again as they were made.
         let mut career = WorkingCopy::new(&before.mech, &[], Mode::Mercenary);
+        assert_eq!(
+            career.remove_critical(2, slot),
+            Err(EditRefusal::ReservedByKit { structure: true })
+        );
+        let mut career = career.kind_cleared_by_hand();
         career.remove_critical(2, slot).unwrap();
         assert_eq!(per_section(&career, 9000), [0; 8]);
         assert_eq!(career.inventory.len(), 1, "the kit back");
@@ -1671,6 +1757,123 @@ mod tests {
         replay.remove_critical(2, slot).unwrap();
         assert_eq!(replay.mech.config, career.mech.config);
         assert_eq!(replay.inventory, career.inventory);
+    }
+
+    /// **A career's ferro-fibrous or endo steel kit reserves its slots
+    /// when it is fitted** (ADR 0295): no assignment by hand, the slots
+    /// placed by the design's order (centre torso, side torsos, legs,
+    /// arms), the kit taken from the stock as the last assignment took it.
+    /// With both kits fitted, the XL engine fits: the reserved slots make
+    /// way in a career's lab as in a design's.
+    #[test]
+    fn a_careers_kits_reserve_their_slots_and_an_xl_engine_fits() {
+        let roomy = with_room([1, 6, 2, 6, 8, 8, 2, 2]);
+        let mut draft = WorkingCopy::new(&roomy, &[sink(8), sink(7)], Mode::MercenaryCommander);
+        draft.place_critical(0, 0).unwrap();
+        assert_eq!(draft.distribution, None, "nothing to assign by hand");
+        assert_eq!(per_section(&draft, 9000), [0, 6, 2, 6, 0, 0, 0, 0]);
+        assert_eq!(draft.inventory, [sink(7)], "the endo steel kit used");
+        assert_eq!(tonnage(&draft.mech.config, 1).structure, 125, "a twentieth");
+        draft.place_critical(0, 0).unwrap();
+        assert_eq!(per_section(&draft, 9500), [0, 0, 0, 0, 5, 5, 2, 2]);
+        assert!(draft.inventory.is_empty(), "the ferro-fibrous kit used");
+        assert!(draft.mech.pending_change);
+        draft.set_alternate_engine(true).unwrap();
+        assert!(has_alternate_engine(&draft.mech.config));
+        let reserved: usize = per_section(&draft, 9000)
+            .iter()
+            .chain(&per_section(&draft, 9500))
+            .sum();
+        assert_eq!(reserved, 28, "every reserved slot kept");
+        assert_eq!(
+            per_section(&draft, 9000)[0] + per_section(&draft, 9500)[0],
+            0
+        );
+        // A second kit of a kind the Mech has is refused.
+        let mut again = WorkingCopy::new(&draft.mech, &[sink(8)], Mode::MercenaryCommander);
+        assert_eq!(
+            again.place_critical(0, 0),
+            Err(EditRefusal::AlreadyInstalled)
+        );
+    }
+
+    /// **A part fits where a career's reserved slots sit** (ADR 0295): they
+    /// make way, and the refusal at the whole Mech's limit names the
+    /// numbers, as in a design's lab.
+    #[test]
+    fn a_weapon_fits_where_a_careers_reserved_slots_sit() {
+        let roomy = with_room([1, 3, 2, 3, 2, 2, 2, 2]);
+        let mut draft = WorkingCopy::new(
+            &roomy,
+            &[sink(7), weapon_of(1), weapon_of(3)],
+            Mode::MercenaryCommander,
+        );
+        draft.place_critical(0, 0).unwrap();
+        assert_eq!(per_section(&draft, 9500), [0, 3, 2, 3, 1, 1, 2, 2]);
+        draft.place_critical(0, 2).unwrap();
+        assert_eq!(weapon_cells(&draft, 2), 1);
+        assert_eq!(per_section(&draft, 9500), [0, 3, 1, 3, 2, 1, 2, 2]);
+        let before = draft.clone();
+        let refusal = draft.place_critical(0, 3).unwrap_err();
+        assert_eq!(
+            refusal.detail(),
+            "Need 3 slots. The Mech has 1 free besides ferro-fibrous armour's 14."
+        );
+        assert_eq!(draft, before);
+    }
+
+    /// **A career's reserved slot is not taken out by hand; its row hands
+    /// the kit back** (ADR 0295): the refusal names the control, and the
+    /// armour's or the structure's edit to standard clears every slot of
+    /// the kind and returns the kit to the stock, as removing one did. The
+    /// edit to the kind itself stays the kit's.
+    #[test]
+    fn a_careers_kit_comes_back_by_its_row_and_not_a_slot() {
+        let roomy = with_room([1, 3, 2, 3, 2, 2, 2, 2]);
+        let mut draft = WorkingCopy::new(&roomy, &[sink(8)], Mode::MercenaryCommander);
+        draft.place_critical(0, 0).unwrap();
+        let fitted = draft.clone();
+        let slot = draft.mech.config.pieces[2]
+            .active_critical_slots()
+            .iter()
+            .position(|c| *c == 9000)
+            .unwrap();
+        let refusal = draft.remove_critical(2, slot).unwrap_err();
+        assert!(refusal.message().contains("RETURN KIT"), "{refusal:?}");
+        assert_eq!(draft, fitted);
+        assert_eq!(
+            draft.set_endo_steel(true),
+            Err(EditRefusal::AlreadyInstalled)
+        );
+        draft.set_endo_steel(false).unwrap();
+        assert_eq!(per_section(&draft, 9000), [0; 8]);
+        assert_eq!(draft.inventory, [sink(8)], "the kit back");
+        assert_eq!(
+            draft.set_endo_steel(true),
+            Err(EditRefusal::NeedsStructureKit)
+        );
+        assert_eq!(
+            draft.set_ferro_fibrous(false),
+            Err(EditRefusal::AlreadyInstalled)
+        );
+    }
+
+    /// **A kit assigned by hand is not helped by reserved slots** (edits
+    /// recorded before ADR 0295 done again): with too few empty slots
+    /// beside another kind's reserved ones, the kit is refused for room as
+    /// the original refuses it, and no assignment opens that could not be
+    /// finished.
+    #[test]
+    fn a_kit_assigned_by_hand_is_refused_where_only_reserved_slots_are_free() {
+        let roomy = with_room([1, 3, 2, 3, 2, 2, 2, 2]);
+        let mut fitted = WorkingCopy::new(&roomy, &[sink(8)], Mode::MercenaryCommander);
+        fitted.place_critical(0, 0).unwrap();
+        let mut by_hand = WorkingCopy::new(&fitted.mech, &[sink(7)], Mode::MercenaryCommander)
+            .refits_assigned_by_hand();
+        let before = by_hand.clone();
+        assert_eq!(by_hand.place_critical(0, 0), Err(EditRefusal::NoSpace));
+        assert_eq!(by_hand, before);
+        assert!(by_hand.distribution.is_none());
     }
 
     fn sink(catalog_index: i32) -> Item {

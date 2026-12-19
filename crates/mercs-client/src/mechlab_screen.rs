@@ -90,7 +90,8 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
     };
     let active: Vec<_> = section.criticals.iter().filter(|c| c.active).collect();
     let free = active.iter().filter(|c| c.code == 0).count();
-    // A design's ferro-fibrous and endo steel slots make way (item 62).
+    // Ferro-fibrous and endo steel slots make way (item 62 in a design's
+    // lab, ADR 0295 in a career's).
     let reserved = active.iter().filter(|c| c.reserved).count();
     ui.horizontal(|ui| {
         section_label(ui, "Critical slots");
@@ -123,11 +124,21 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
         if let Some(reason) = view.assignment_refusal {
             muted(ui, reason);
         }
+    } else if reserved > 0 {
+        // Two lines, for the column to end above the bar at 720 lines: how
+        // reserved slots behave, and the one control that removes them
+        // (their own reason, in place of a footnote a kind).
+        muted(ui, "Drop to fit · reserved slots move aside for parts");
+        muted(
+            ui,
+            if view.sink_switch {
+                "Reserved: set ARMOUR or STRUCTURE to standard to remove"
+            } else {
+                "Reserved: RETURN KIT under Whole Mech removes them"
+            },
+        );
     } else {
         muted(ui, "Drop to fit · highlighted slots fill first");
-        if reserved > 0 {
-            muted(ui, "Reserved slots move aside for what you fit");
-        }
     }
     ui.add_space(4.0);
     let width = (ui.available_width() - 6.0) / 2.0;
@@ -229,7 +240,7 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
     // lab says it: a dark "−" and a part that will not drag are never left
     // to a hover.
     let mut refused: Vec<(&str, Vec<&str>)> = Vec::new();
-    for critical in active.iter().filter(|c| c.code != 0) {
+    for critical in active.iter().filter(|c| c.code != 0 && !c.reserved) {
         if let Some(why) = critical.remove_refusal {
             match refused.iter_mut().find(|(w, _)| *w == why) {
                 Some((_, names)) => {
@@ -1401,212 +1412,273 @@ pub(super) fn draw(
         );
     }
     region(context, "lab-right", 1328.0, 560.0, |ui| {
-        lab_panel(
-            ui,
-            view.sections
-                .get(view.selected_section)
-                .map_or("Selected section", |s| s.name),
-            |ui| {
-                if let Some(section) = view.sections.get(view.selected_section) {
-                    for (side, title, value, base) in [
-                        (ArmourSide::Front, "FRONT", section.front, 0),
-                        (ArmourSide::Rear, "REAR", section.rear, 2),
-                    ] {
-                        ui.horizontal(|ui| {
-                            muted(ui, title);
-                            if step(ui, "−", section.armour_refusals[base]) {
-                                shell.lab_armour(section.index, side, -1);
+        // **The column scrolls above the bar** (ADR 0295): a section of
+        // reserved slots, both kinds' rows, a career's funds and a notice
+        // are taller than the room at 1280 by 720 (1080 points). Every row
+        // is a control or beside one, so the pad's walk scrolls it.
+        let room =
+            (context.screen_rect().bottom() - theme::frame::BOTTOM_BAR - ui.min_rect().top() - 8.0)
+                .max(120.0);
+        let scroll = egui::ScrollArea::vertical()
+            .id_salt("lab-right-scroll")
+            .max_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                lab_panel(
+                    ui,
+                    view.sections
+                        .get(view.selected_section)
+                        .map_or("Selected section", |s| s.name),
+                    |ui| {
+                        if let Some(section) = view.sections.get(view.selected_section) {
+                            for (side, title, value, base) in [
+                                (ArmourSide::Front, "FRONT", section.front, 0),
+                                (ArmourSide::Rear, "REAR", section.rear, 2),
+                            ] {
+                                ui.horizontal(|ui| {
+                                    muted(ui, title);
+                                    if step(ui, "−", section.armour_refusals[base]) {
+                                        shell.lab_armour(section.index, side, -1);
+                                    }
+                                    data(ui, &format!("{value:>3}"));
+                                    if step(ui, "+", section.armour_refusals[base + 1]) {
+                                        shell.lab_armour(section.index, side, 1);
+                                    }
+                                });
                             }
-                            data(ui, &format!("{value:>3}"));
-                            if step(ui, "+", section.armour_refusals[base + 1]) {
-                                shell.lab_armour(section.index, side, 1);
+                            ui.add_space(8.0);
+                            critical_grid(ui, shell, view);
+                        }
+                    },
+                );
+                ui.add_space(8.0);
+                if view.distribution.is_none() {
+                    lab_panel(ui, "Whole Mech", |ui| {
+                        ui.horizontal(|ui| {
+                            muted(ui, "WALK");
+                            if step(ui, "−", view.movement_refusals[0]) {
+                                shell.lab_movement(view.movement - 1);
+                            }
+                            data(
+                                ui,
+                                &format!("{} · engine {}", view.movement, view.engine_rating),
+                            );
+                            if step(ui, "+", view.movement_refusals[1]) {
+                                shell.lab_movement(view.movement + 1);
+                            }
+                            if step(
+                                ui,
+                                if view.alternate_engine {
+                                    "FIT STANDARD"
+                                } else {
+                                    "FIT XL"
+                                },
+                                view.engine_refusal.as_deref(),
+                            ) {
+                                shell.lab_engine_type(!view.alternate_engine);
                             }
                         });
-                    }
-                    ui.add_space(8.0);
-                    critical_grid(ui, shell, view);
-                }
-            },
-        );
-        ui.add_space(8.0);
-        if view.distribution.is_none() {
-            lab_panel(ui, "Whole Mech", |ui| {
-                ui.horizontal(|ui| {
-                    muted(ui, "WALK");
-                    if step(ui, "−", view.movement_refusals[0]) {
-                        shell.lab_movement(view.movement - 1);
-                    }
-                    data(
-                        ui,
-                        &format!("{} · engine {}", view.movement, view.engine_rating),
-                    );
-                    if step(ui, "+", view.movement_refusals[1]) {
-                        shell.lab_movement(view.movement + 1);
-                    }
-                    if step(
-                        ui,
-                        if view.alternate_engine {
-                            "FIT STANDARD"
-                        } else {
-                            "FIT XL"
-                        },
-                        view.engine_refusal.as_deref(),
-                    ) {
-                        shell.lab_engine_type(!view.alternate_engine);
-                    }
-                });
-                if let Some(reason)=view.engine_refusal.as_deref() {
-                    muted(ui,reason);
-                }
-                ui.horizontal(|ui| {
-                    muted(ui, "ARMOUR SPACE");
-                    if step(ui, "−", view.allowance_refusals[0]) {
-                        shell.lab_armour_allowance(-1);
-                    }
-                    data(
-                        ui,
-                        &format!("{:.1} T", view.armour_allowance as f32 / 100.0),
-                    );
-                    if step(ui, "+", view.allowance_refusals[1]) {
-                        shell.lab_armour_allowance(1);
-                    }
-                    muted(
-                        ui,
-                        if view.double_heat_sinks {
-                            "DOUBLE SINKS"
-                        } else {
-                            "SINGLE SINKS"
-                        },
-                    );
-                    // A design's lab sets the kind here (ADR 0285); a
-                    // career's lab fits a kit from its inventory.
-                    if view.sink_switch
-                        && step(
-                            ui,
-                            if view.double_heat_sinks {
-                                "SWITCH TO SINGLES"
-                            } else {
-                                "SWITCH TO DOUBLES"
-                            },
-                            view.sink_refusal,
-                        )
-                    {
-                        shell.lab_heat_sinks(!view.double_heat_sinks);
-                    }
-                });
-                // The armour and the structure are a design's switches
-                // too (ADR 0286); a career's lab fits a kit for each.
-                if view.sink_switch {
-                    for (title, kind, label, refusal, armour) in [
-                        (
-                            "ARMOUR",
-                            if view.ferro_fibrous {
-                                "FERRO-FIBROUS"
-                            } else {
-                                "STANDARD"
-                            },
-                            if view.ferro_fibrous {
-                                "SWITCH TO STANDARD"
-                            } else {
-                                "SWITCH TO FERRO-FIBROUS"
-                            },
-                            view.armour_refusal.as_deref(),
-                            true,
-                        ),
-                        (
-                            "STRUCTURE",
-                            if view.endo_steel {
-                                "ENDO STEEL"
-                            } else {
-                                "STANDARD"
-                            },
-                            if view.endo_steel {
-                                "SWITCH TO STANDARD"
-                            } else {
-                                "SWITCH TO ENDO STEEL"
-                            },
-                            view.structure_refusal.as_deref(),
-                            false,
-                        ),
-                    ] {
+                        if let Some(reason)=view.engine_refusal.as_deref() {
+                            muted(ui,reason);
+                        }
                         ui.horizontal(|ui| {
-                            muted(ui, title);
-                            data(ui, kind);
-                            if step(ui, label, refusal) {
-                                if armour {
-                                    shell.lab_ferro_fibrous(!view.ferro_fibrous);
+                            muted(ui, "ARMOUR SPACE");
+                            if step(ui, "−", view.allowance_refusals[0]) {
+                                shell.lab_armour_allowance(-1);
+                            }
+                            data(
+                                ui,
+                                &format!("{:.1} T", view.armour_allowance as f32 / 100.0),
+                            );
+                            if step(ui, "+", view.allowance_refusals[1]) {
+                                shell.lab_armour_allowance(1);
+                            }
+                            muted(
+                                ui,
+                                if view.double_heat_sinks {
+                                    "DOUBLE SINKS"
                                 } else {
-                                    shell.lab_endo_steel(!view.endo_steel);
+                                    "SINGLE SINKS"
+                                },
+                            );
+                            // A design's lab sets the kind here (ADR 0285); a
+                            // career's lab fits a kit from its inventory.
+                            if view.sink_switch
+                                && step(
+                                    ui,
+                                    if view.double_heat_sinks {
+                                        "SWITCH TO SINGLES"
+                                    } else {
+                                        "SWITCH TO DOUBLES"
+                                    },
+                                    view.sink_refusal,
+                                )
+                            {
+                                shell.lab_heat_sinks(!view.double_heat_sinks);
+                            }
+                        });
+                        // The armour and the structure are a design's switches
+                        // too (ADR 0286); a career's lab fits a kit for each.
+                        if view.sink_switch {
+                            for (title, kind, label, refusal, armour) in [
+                                (
+                                    "ARMOUR",
+                                    if view.ferro_fibrous {
+                                        "FERRO-FIBROUS"
+                                    } else {
+                                        "STANDARD"
+                                    },
+                                    if view.ferro_fibrous {
+                                        "SWITCH TO STANDARD"
+                                    } else {
+                                        "SWITCH TO FERRO-FIBROUS"
+                                    },
+                                    view.armour_refusal.as_deref(),
+                                    true,
+                                ),
+                                (
+                                    "STRUCTURE",
+                                    if view.endo_steel {
+                                        "ENDO STEEL"
+                                    } else {
+                                        "STANDARD"
+                                    },
+                                    if view.endo_steel {
+                                        "SWITCH TO STANDARD"
+                                    } else {
+                                        "SWITCH TO ENDO STEEL"
+                                    },
+                                    view.structure_refusal.as_deref(),
+                                    false,
+                                ),
+                            ] {
+                                ui.horizontal(|ui| {
+                                    muted(ui, title);
+                                    data(ui, kind);
+                                    if step(ui, label, refusal) {
+                                        if armour {
+                                            shell.lab_ferro_fibrous(!view.ferro_fibrous);
+                                        } else {
+                                            shell.lab_endo_steel(!view.endo_steel);
+                                        }
+                                    }
+                                });
+                                if let Some(reason) = refusal {
+                                    muted(ui, reason);
                                 }
                             }
-                        });
-                        if let Some(reason) = refusal {
-                            muted(ui, reason);
+                        } else {
+                            // A career's lab: its kit fits the kind, and the kind's
+                            // row hands it back (ADR 0295), since its reserved
+                            // slots are not taken out one at a time.
+                            for (title, kind, fitted, refusal, armour) in [
+                                (
+                                    "ARMOUR",
+                                    "FERRO-FIBROUS",
+                                    view.ferro_fibrous,
+                                    view.armour_refusal.as_deref(),
+                                    true,
+                                ),
+                                (
+                                    "STRUCTURE",
+                                    "ENDO STEEL",
+                                    view.endo_steel,
+                                    view.structure_refusal.as_deref(),
+                                    false,
+                                ),
+                            ] {
+                                if !fitted {
+                                    continue;
+                                }
+                                ui.horizontal(|ui| {
+                                    muted(ui, title);
+                                    data(ui, kind);
+                                    if step(ui, "RETURN KIT", refusal) {
+                                        if armour {
+                                            shell.lab_ferro_fibrous(false);
+                                        } else {
+                                            shell.lab_endo_steel(false);
+                                        }
+                                    }
+                                    if let Some(reason) = refusal {
+                                        muted(ui, reason);
+                                    }
+                                });
+                            }
                         }
-                    }
-                }
-                muted(
-                    ui,
-                    &format!(
-                        "{} / {} points allocated",
-                        view.armour_points, view.armour_points_allowed
-                    ),
-                );
-                let cost_id = egui::Id::new("lab-cost-details");
-                let mut open = context
-                    .data(|d| d.get_temp::<bool>(cost_id))
-                    .unwrap_or(false);
-                if ui.small_button("COST DETAILS").clicked() {
-                    open = true;
-                }
-                egui::Window::new("Fitting costs")
-                    .open(&mut open)
-                    .collapsible(false)
-                    .resizable(false)
-                    .default_width(440.0)
-                    .show(context, |ui| {
-                        body(ui, view.cost_note);
+                        muted(
+                            ui,
+                            &format!(
+                                "{} / {} points allocated",
+                                view.armour_points, view.armour_points_allowed
+                            ),
+                        );
+                        let cost_id = egui::Id::new("lab-cost-details");
+                        let mut open = context
+                            .data(|d| d.get_temp::<bool>(cost_id))
+                            .unwrap_or(false);
+                        if ui.small_button("COST DETAILS").clicked() {
+                            open = true;
+                        }
+                        egui::Window::new("Fitting costs")
+                            .open(&mut open)
+                            .collapsible(false)
+                            .resizable(false)
+                            .default_width(440.0)
+                            .show(context, |ui| {
+                                body(ui, view.cost_note);
+                            });
+                        context.data_mut(|d| d.insert_temp(cost_id, open));
+                        // **The weapon groups** (tester feedback item 23), in a
+                        // window of their own as the costs are: the column has no
+                        // room for a row a weapon.
+                        // Open only while the lab goes on drawing it: left for
+                        // the list, the Bridge or another Mech, it is closed.
+                        let groups_id = egui::Id::new(WEAPON_GROUPS_OPEN);
+                        let pass = context.cumulative_pass_nr();
+                        let mut groups = context
+                            .data(|d| d.get_temp::<(bool, u64)>(groups_id))
+                            .is_some_and(|(open, drawn)| open && drawn + 1 >= pass);
+                        ui.horizontal(|ui| {
+                            if step(ui, "WEAPON GROUPS", None) {
+                                groups = !groups;
+                            }
+                            muted(ui, &groups_summary(view));
+                        });
+                        egui::Window::new("Weapon groups")
+                            .open(&mut groups)
+                            .collapsible(false)
+                            .resizable(false)
+                            .default_width(GROUPS_WINDOW_WIDTH)
+                            .default_pos(egui::pos2(
+                                (context.screen_rect().width() - GROUPS_WINDOW_WIDTH) * 0.5,
+                                220.0,
+                            ))
+                            .show(context, |ui| {
+                                ui.set_width(GROUPS_WINDOW_WIDTH);
+                                weapon_groups(ui, shell, view);
+                            });
+                        context.data_mut(|d| d.insert_temp(groups_id, (groups, pass)));
                     });
-                context.data_mut(|d| d.insert_temp(cost_id, open));
-                // **The weapon groups** (tester feedback item 23), in a
-                // window of their own as the costs are: the column has no
-                // room for a row a weapon.
-                // Open only while the lab goes on drawing it: left for
-                // the list, the Bridge or another Mech, it is closed.
-                let groups_id = egui::Id::new(WEAPON_GROUPS_OPEN);
-                let pass = context.cumulative_pass_nr();
-                let mut groups = context
-                    .data(|d| d.get_temp::<(bool, u64)>(groups_id))
-                    .is_some_and(|(open, drawn)| open && drawn + 1 >= pass);
-                ui.horizontal(|ui| {
-                    if step(ui, "WEAPON GROUPS", None) {
-                        groups = !groups;
-                    }
-                    muted(ui, &groups_summary(view));
-                });
-                egui::Window::new("Weapon groups")
-                    .open(&mut groups)
-                    .collapsible(false)
-                    .resizable(false)
-                    .default_width(GROUPS_WINDOW_WIDTH)
-                    .default_pos(egui::pos2(
-                        (context.screen_rect().width() - GROUPS_WINDOW_WIDTH) * 0.5,
-                        220.0,
-                    ))
-                    .show(context, |ui| {
-                        ui.set_width(GROUPS_WINDOW_WIDTH);
-                        weapon_groups(ui, shell, view);
-                    });
-                context.data_mut(|d| d.insert_temp(groups_id, (groups, pass)));
+                }
+                ui.add_space(8.0);
+                if view.shows_balance {
+                    bay_detail::cash_summary(
+                        ui,
+                        "WORK",
+                        view.balance,
+                        view.charge,
+                        view.balance_after,
+                    );
+                }
+                if let Some(reason) = view.accept_refusal {
+                    label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, reason);
+                }
             });
-        }
-        ui.add_space(8.0);
-        if view.shows_balance {
-            bay_detail::cash_summary(ui, "WORK", view.balance, view.charge, view.balance_after);
-        }
-        if let Some(reason) = view.accept_refusal {
-            label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, reason);
-        }
+        #[cfg(test)]
+        context.data_mut(|d| d.insert_temp(egui::Id::new("lab-right-column"), scroll.inner_rect));
+        #[cfg(not(test))]
+        let _ = scroll;
     });
 }
 
@@ -2029,6 +2101,218 @@ mod tests {
         assert_eq!(funds_now, funds, "the column did not move");
         println!(
             "the funds end at {funds:.0}, the window's rows at {lowest:.0}, the bar at {bar:.0}"
+        );
+    }
+
+    /// **A career's lab with both kits fitted, and a design's with both
+    /// switches thrown** (ADR 0295, item 62): the right column ends above
+    /// the bottom bar at 1280 by 720 (the shell lays out 1920 by 1080
+    /// points there) with a section of reserved slots selected and a
+    /// refusal's notice in the bar; and in the career's lab a part dropped
+    /// on a reserved slot fits there, the reserved slots making way.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_right_column_ends_above_the_bar_and_a_reserved_slot_takes_a_drop() {
+        use mercs_campaign::career::{Item, ItemClass, Mode};
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let archive = Archive::open(bytes).unwrap();
+        let store = |name: &str| {
+            mercs_shell::saves::SaveStore::new(
+                std::env::temp_dir().join(format!("mercs-lab-0295-{name}-{}", std::process::id())),
+            )
+        };
+        let mut career = Shell::new(store("career"));
+        career.new_career();
+        career.form.unit_name = "Reserved test".into();
+        career.form.player_name = "Kell".into();
+        career.form.mode = Mode::MercenaryCommander;
+        career.found_company(&archive);
+        career.finish_cinematic();
+        let one_slot = mercs_campaign::catalog::SHELL_WEAPONS
+            .iter()
+            .position(|w| w.critical_slots == 1 && w.technology_base == 1)
+            .unwrap() as i32;
+        for (class, catalog_index) in [
+            (ItemClass::Equipment, 8),
+            (ItemClass::Equipment, 7),
+            (ItemClass::Weapon, one_slot),
+        ] {
+            career.career.as_mut().unwrap().inventory.push(Item {
+                class,
+                catalog_index,
+                value: 10_000,
+                installed: None,
+                damaged: false,
+            });
+        }
+        career.select_tab(mercs_shell::Tab::MechLab);
+        career.choose_lab_mech(career.selection.mech);
+        for kit in ["Endo steel", "Ferro-fibrous armour"] {
+            let view = career.mechlab_view(&archive);
+            let index = view
+                .inventory
+                .iter()
+                .find(|i| i.label == kit)
+                .unwrap()
+                .index;
+            career.lab_place(index, 0);
+        }
+        let view = career.mechlab_view(&archive);
+        assert!(view.ferro_fibrous && view.endo_steel, "{:?}", career.notice);
+        assert!(view.distribution.is_none());
+        let mech = career.career.as_ref().unwrap().hangar[career.selection.mech].clone();
+        let mut design = Shell::design_lab(store("design"), mech, Vec::new(), "YOU", "stock");
+        design.lab_endo_steel(true);
+        design.lab_ferro_fibrous(true);
+        let view = design.mechlab_view(&archive);
+        assert!(view.ferro_fibrous && view.endo_steel, "{:?}", design.notice);
+
+        let bar = 1080.0 - theme::frame::BOTTOM_BAR;
+        for (name, shell) in [("career", &mut career), ("design", &mut design)] {
+            let view = shell.mechlab_view(&archive);
+            let (section, slot) = view
+                .sections
+                .iter()
+                .find_map(|s| {
+                    let reserved = s.criticals.iter().filter(|c| c.reserved).count();
+                    (reserved >= 4).then(|| {
+                        (
+                            s.index,
+                            s.criticals.iter().find(|c| c.reserved).unwrap().slot,
+                        )
+                    })
+                })
+                .expect("a section of reserved slots");
+            shell.select_lab_section(section);
+            // A reserved slot taken out by hand: refused, and the bar's notice.
+            let edits = shell.lab_edits().len();
+            shell.lab_remove(section, slot);
+            assert_eq!(shell.lab_edits().len(), edits, "{name}: refused");
+            let context = egui::Context::default();
+            crate::ui::install_theme(&context);
+            let mut notice = None;
+            let mut effect = None;
+            let mut frame = |shell: &mut Shell, events: Vec<egui::Event>| {
+                let mut texts = Vec::new();
+                let _ = context.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1920.0, 1080.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |context| {
+                        super::super::draw(context, shell, &archive, &mut notice, &mut effect);
+                        texts = drawn(context);
+                    },
+                );
+                texts
+            };
+            for _ in 0..2 {
+                frame(shell, Vec::new());
+            }
+            let texts = frame(shell, Vec::new());
+            let column = context
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("lab-right-column")))
+                .unwrap();
+            let seen = |texts: &[(String, egui::Rect)], words: &str| {
+                texts
+                    .iter()
+                    .any(|(said, rect)| said == words && column.contains_rect(*rect))
+            };
+            println!(
+                "{name}: the right column's view {:.0} to {:.0}, the bar at {bar:.0}",
+                column.top(),
+                column.bottom()
+            );
+            assert!(
+                column.bottom() <= bar,
+                "{name}: the right column ends at {}, the bar at {bar}",
+                column.bottom()
+            );
+            assert!(seen(&texts, "FRONT"), "{name}: the section's head in view");
+            // Scrolled to its foot: the rest of the column, still above the bar.
+            let wheel = vec![
+                egui::Event::PointerMoved(column.center()),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -2000.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            frame(shell, wheel);
+            let mut texts = Vec::new();
+            for _ in 0..3 {
+                texts = frame(shell, Vec::new());
+            }
+            assert!(notice.is_some(), "{name}: the notice in the bar");
+            let mut words = vec!["COST DETAILS", "WEAPON GROUPS"];
+            if name == "career" {
+                words.push("RETURN KIT");
+            }
+            for words in words {
+                assert!(seen(&texts, words), "{name}: {words} in view above the bar");
+            }
+        }
+
+        // A drop on a reserved slot (desktop): the part fits there and the
+        // reserved slots move aside, every one kept.
+        let shell = &mut career;
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let view = shell.mechlab_view(&archive);
+        let stock = view.inventory.iter().find(|i| i.slots == 1).unwrap();
+        let label = stock.label.clone();
+        context.data_mut(|d| d.insert_temp(egui::Id::new("lab-stock-search"), label.clone()));
+        for _ in 0..3 {
+            input_frame(&context, shell, &archive, vec![]);
+        }
+        let before = shell.mechlab_view(&archive);
+        let stock = before.inventory.iter().find(|i| i.label == label).unwrap();
+        let section = before.selected_section;
+        let slot = before.sections[section]
+            .criticals
+            .iter()
+            .find(|c| c.reserved)
+            .unwrap()
+            .slot;
+        let reserved = |view: &MechLabView| {
+            view.sections
+                .iter()
+                .flat_map(|s| &s.criticals)
+                .filter(|c| c.reserved)
+                .count()
+        };
+        let source = context
+            .read_response(egui::Id::new(("lab-stock-item", stock.index)))
+            .unwrap()
+            .rect
+            .center();
+        let target = context
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-slot-rect", section, slot))))
+            .unwrap()
+            .center();
+        drag_between(&context, shell, &archive, source, target);
+        let after = shell.mechlab_view(&archive);
+        assert_eq!(
+            after.inventory.len() + 1,
+            before.inventory.len(),
+            "{:?}",
+            shell.notice
+        );
+        assert!(
+            after.sections[section]
+                .criticals
+                .iter()
+                .any(|c| !c.reserved && c.code != 0 && c.changed && c.label == label),
+            "fitted where the reserved slots sat"
+        );
+        assert_eq!(
+            reserved(&after),
+            reserved(&before),
+            "every reserved slot kept"
         );
     }
 

@@ -1898,7 +1898,19 @@ impl Shell {
         self.recovery = recovery::RecoveryState::default();
         self.unknown_save_chunks = file.unknown;
         self.ruleset = file.ruleset;
-        self.career = Some(file.career);
+        let mut career = file.career;
+        // A ferro-fibrous or endo steel kit caught mid-assignment (ADR
+        // 0295): the reservation finished, or the kit handed back.
+        let mode = career.mode;
+        for mech in &mut career.hangar {
+            if lab::finish_partial_refits(mech, &mut career.inventory, mode) {
+                eprintln!(
+                    "career: {}'s ferro-fibrous or endo steel kit was mid-assignment; mended",
+                    mech.config.display_name
+                );
+            }
+        }
+        self.career = Some(career);
         self.fixed_components_due = true;
         self.contract = file.contract;
         if let Some(contract) = &mut self.contract {

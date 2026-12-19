@@ -91,6 +91,73 @@ fn reserved_counts(config: &MekConfig) -> (usize, usize) {
     })
 }
 
+/// **A kit caught mid-assignment in a saved career** (ADR 0295): a Mech
+/// holding fewer of a kind's criticals than its kit gives, as the original's
+/// live record does while the player assigns them one at a time (the kit
+/// still in the stock until the last). Every shipped Mech that carries a
+/// kind carries the kit's whole count, so no other Mech has one.
+///
+/// The reservation is finished, the missing criticals put in the next free
+/// slots by [`RESERVED_RANKS`] and the kit taken as the last assignment takes
+/// it (Commander mode, if the stock holds one): the Mech is the one the
+/// player was making and nothing he had is lost. With too little room the
+/// kind is cleared instead and the kit is in the stock, handed back if it
+/// was not there. Returns whether the Mech changed.
+pub fn finish_partial_refits(mech: &mut Mech, inventory: &mut Vec<Item>, mode: Mode) -> bool {
+    let total = refit_criticals(mech.technology_base);
+    let mut changed = false;
+    for (code, action) in [(9500u16, 7), (9000u16, 8)] {
+        let family = i32::from(code) / 50;
+        let count = mech
+            .config
+            .pieces
+            .iter()
+            .take(8)
+            .flat_map(|p| p.active_critical_slots())
+            .filter(|c| i32::from(**c) / 50 == family)
+            .count();
+        if count == 0 || count >= total {
+            continue;
+        }
+        let kit = inventory
+            .iter()
+            .position(|i| i.class == ItemClass::Equipment && i.catalog_index == action);
+        let held = held_for_repair(mech);
+        if free_for_reserved(&mech.config, &held) >= total - count {
+            for _ in count..total {
+                let (section, slot) =
+                    next_reserved_slot(&mech.config, &held).expect("counted free");
+                mech.config.pieces[section].critical_slots[slot] = code;
+            }
+            if mode == Mode::MercenaryCommander
+                && let Some(index) = kit
+            {
+                inventory.remove(index);
+            }
+        } else {
+            for piece in mech.config.pieces.iter_mut().take(8) {
+                let active = piece.active_critical_slots().len();
+                for slot in &mut piece.critical_slots[..active] {
+                    if i32::from(*slot) / 50 == family {
+                        *slot = 0;
+                    }
+                }
+            }
+            if kit.is_none() {
+                inventory.push(Item {
+                    class: ItemClass::Equipment,
+                    catalog_index: action,
+                    value: 10_000,
+                    installed: None,
+                    damaged: false,
+                });
+            }
+        }
+        changed = true;
+    }
+    changed
+}
+
 impl WorkingCopy {
     pub(super) fn refresh_cooling(&mut self) {
         let config = &mut self.mech.config;
@@ -168,25 +235,8 @@ impl WorkingCopy {
         if carries_family(&self.mech.config, i32::from(code)) == on {
             return Err(EditRefusal::AlreadyInstalled);
         }
-        let held = held_for_repair(&self.baseline);
         if on {
-            let required = refit_criticals(self.mech.technology_base);
-            let free = free_for_reserved(&self.mech.config, &held);
-            if free < required {
-                return Err(EditRefusal::RefitSpace {
-                    structure: code == 9000,
-                    required,
-                    free,
-                });
-            }
-            for _ in 0..required {
-                let (section, slot) =
-                    next_reserved_slot(&self.mech.config, &held).expect("counted free");
-                self.mech.config.pieces[section].critical_slots[slot] = code;
-            }
-            if code == 9500 {
-                self.armour_point_allowance = self.allowance_from_mass();
-            }
+            self.reserve(code)?;
         } else {
             for piece in &mut self.mech.config.pieces {
                 let active = piece.active_critical_slots().len();
@@ -205,16 +255,71 @@ impl WorkingCopy {
         Ok(())
     }
 
-    /// **A design's edit that needs slots its reserved ones hold** (tester
-    /// feedback item 62): `action`, a placement or the XL engine, is tried
-    /// as it stands first, and only if it is refused for room, in a
-    /// design's lab with reserved slots, is it tried again with them lifted.
+    /// The kit's 7 or 14 criticals put in the next free slots by
+    /// [`RESERVED_RANKS`], never the head, a slot held for a repair never;
+    /// refused with the counts when there are too few. Ferro-fibrous
+    /// armour's points allowance then follows its mass, as the original's
+    /// last assignment sets it.
+    fn reserve(&mut self, code: u16) -> Result<(), EditRefusal> {
+        let held = held_for_repair(&self.baseline);
+        let required = refit_criticals(self.mech.technology_base);
+        let free = free_for_reserved(&self.mech.config, &held);
+        if free < required {
+            return Err(EditRefusal::RefitSpace {
+                structure: code == 9000,
+                required,
+                free,
+            });
+        }
+        for _ in 0..required {
+            let (section, slot) =
+                next_reserved_slot(&self.mech.config, &held).expect("counted free");
+            self.mech.config.pieces[section].critical_slots[slot] = code;
+        }
+        if code == 9500 {
+            self.armour_point_allowance = self.allowance_from_mass();
+        }
+        Ok(())
+    }
+
+    /// **A career's ferro-fibrous or endo steel kit fitted** (ADR 0295, a
+    /// departure in both rulesets): its criticals are reserved slots in the
+    /// one edit, placed as a design's switch places them, and they make
+    /// way for what the player fits later ([`Self::making_way`]). The kit
+    /// leaves the stock in Commander mode, as the original's last
+    /// assignment takes it (`0x10018C56`). A kind the Mech already has is
+    /// refused. The original instead opens an assignment, each critical
+    /// placed by hand in a section of the player's choice
+    /// ([`Self::start_distributed`]), still done for edits recorded so.
+    pub(super) fn fit_kit(&mut self, action: i32) -> Result<(), EditRefusal> {
+        let code = if action == 8 { 9000 } else { 9500 };
+        if carries_family(&self.mech.config, i32::from(code)) {
+            return Err(EditRefusal::AlreadyInstalled);
+        }
+        self.reserve(code)?;
+        if self.mode == Mode::MercenaryCommander {
+            let index = self
+                .inventory
+                .iter()
+                .position(|i| i.class == ItemClass::Equipment && i.catalog_index == action)
+                .ok_or(EditRefusal::NoSuchItem)?;
+            self.inventory.remove(index);
+        }
+        Ok(())
+    }
+
+    /// **An edit that needs slots the reserved ones hold** (tester
+    /// feedback item 62, a design's lab; ADR 0295, a career's too):
+    /// `action`, a placement or the XL engine, is tried as it stands
+    /// first, and only if it is refused for room, with reserved slots, is
+    /// it tried again with them lifted.
     /// Each then goes back where it was if that slot is still free, or to a
     /// free slot of its own section, or to the next free slot by
     /// [`RESERVED_RANKS`]. With too few, the edit is refused with the
-    /// numbers and nothing changes. A career's lab, and every edit that
-    /// fits as it stands, is untouched, so a stored design's edits do the
-    /// same again. Removing a part leaves the reserved slots where they are.
+    /// numbers and nothing changes. Every edit that fits as it stands is
+    /// untouched, so a stored design's edits, and a career's recorded
+    /// before ADR 0295, do the same again. Removing a part leaves the
+    /// reserved slots where they are.
     pub(super) fn making_way(
         &mut self,
         action: impl Fn(&mut Self) -> Result<(), EditRefusal>,
@@ -227,12 +332,10 @@ impl WorkingCopy {
             }
             Err(why) => why,
         };
-        if !self.design
-            || !matches!(
-                refusal,
-                EditRefusal::NoSpace | EditRefusal::EngineSpace { .. }
-            )
-        {
+        if !matches!(
+            refusal,
+            EditRefusal::NoSpace | EditRefusal::EngineSpace { .. }
+        ) {
             return Err(refusal);
         }
         let held = held_for_repair(&self.baseline);
@@ -251,6 +354,12 @@ impl WorkingCopy {
             return Err(refusal);
         }
         action(&mut lifted)?;
+        // A kit's assignment by hand (edits recorded before ADR 0295) is
+        // refused for room as the original refuses it: the slots it would
+        // count are the reserved ones, which go back where they were.
+        if lifted.distribution.is_some() {
+            return Err(refusal);
+        }
         // The slots the edit took that were free or reserved before.
         let required = lifted
             .mech
@@ -576,10 +685,15 @@ mod tests {
         let mut full = packed(1, 3, 3);
         full.mech.config.pieces[1].critical_slots[0] = 9000;
         let before = full.clone();
-        assert_eq!(full.remove_critical(1, 0), Err(EditRefusal::Capacity));
+        // RETURN KIT (ADR 0295) is the removal now; a recorded removal by
+        // hand is done again as it was made. Both meet the gate.
+        assert_eq!(full.set_endo_steel(false), Err(EditRefusal::Capacity));
+        let mut by_hand = full.clone().kind_cleared_by_hand();
+        assert_eq!(by_hand.remove_critical(1, 0), Err(EditRefusal::Capacity));
         assert_eq!(
             full, before,
             "a zero-capacity kit still takes the manual removal gate's one-slot fallback"
         );
+        assert_eq!(by_hand, before.kind_cleared_by_hand());
     }
 }

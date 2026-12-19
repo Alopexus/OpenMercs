@@ -32,7 +32,7 @@ use crate::catalog::{self, CodeClass};
 mod edit;
 mod repair;
 pub use edit::{
-    ArmourSide, DistributedRefit, EditRefusal, WorkingCopy, armour_ceiling,
+    ArmourSide, DistributedRefit, EditRefusal, WorkingCopy, armour_ceiling, finish_partial_refits,
     restore_fixed_components,
 };
 pub use repair::{RepairNeed, RepairPlan, repair_commit, repair_levels, repair_plan};

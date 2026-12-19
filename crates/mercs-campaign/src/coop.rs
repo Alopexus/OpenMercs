@@ -393,12 +393,13 @@ pub enum LabEdit {
         set: u8,
     },
     /// The armour set by a design's lab (ADR 0286): ferro-fibrous, or
-    /// standard. A career's lab refuses it: there a kit changes it.
+    /// standard. In a career's lab the kit changes it, and standard is its
+    /// row's RETURN KIT (ADR 0295).
     FerroFibrous {
         on: bool,
     },
     /// The internal structure set by a design's lab (ADR 0286): endo
-    /// steel, or standard. A career's lab refuses it.
+    /// steel, or standard; in a career's, standard returns the kit.
     EndoSteel {
         on: bool,
     },
@@ -482,6 +483,16 @@ pub fn judge_refit(
         .ok_or(RefitRefusal::NoMech)?;
     let mode = career.mode;
     let mut working = lab::WorkingCopy::new(&career.hangar[index], &career.inventory, mode);
+    // A refit recorded before ADR 0295 is done again as it was made: a
+    // reserved slot taken out by hand clears its kind (a lab since refuses
+    // that edit, so no later refit holds one), and a kit is assigned by
+    // hand where the refit holds the assignments (no later refit does).
+    working.set_kind_cleared_by_hand(true);
+    working.set_refits_assigned_by_hand(
+        edits
+            .iter()
+            .any(|edit| matches!(edit, LabEdit::AssignRefit { .. })),
+    );
     for (at, edit) in edits.iter().enumerate() {
         edit.apply(&mut working)
             .map_err(|refusal| RefitRefusal::Edit { index: at, refusal })?;
@@ -880,6 +891,82 @@ mod tests {
             judge_refit(&mut career, &key(1), &STRIP),
             Err(RefitRefusal::NoMech)
         );
+    }
+
+    fn kit(catalog_index: i32) -> crate::career::Item {
+        crate::career::Item {
+            class: crate::career::ItemClass::Equipment,
+            catalog_index,
+            value: 10_000,
+            installed: None,
+            damaged: false,
+        }
+    }
+
+    /// Each section's count of `code` on Mech 101.
+    fn per_section(career: &Career, code: u16) -> Vec<usize> {
+        career
+            .hangar
+            .iter()
+            .find(|m| m.identity == Some(101))
+            .unwrap()
+            .config
+            .pieces
+            .iter()
+            .map(|p| {
+                p.active_critical_slots()
+                    .iter()
+                    .filter(|c| **c == code)
+                    .count()
+            })
+            .collect()
+    }
+
+    /// **A crew member's refit recorded before a career's kits reserved
+    /// their slots still replays as it was made** (ADR 0295): the kit
+    /// fitted and its criticals assigned one at a time, each to the first
+    /// empty slot of the section chosen, and later a slot taken out by
+    /// hand, which cleared the kind and gave the kit back.
+    #[test]
+    fn a_crew_refit_recorded_with_slots_assigned_by_hand_replays_as_made() {
+        let mut career = refitting();
+        set_allowance(&mut career, &key(1), Allowance::Unlimited).unwrap();
+        career.inventory.push(kit(8));
+        let mut edits = vec![LabEdit::Place {
+            inventory_index: 0,
+            section: 0,
+        }];
+        edits.extend([1, 1, 1, 1, 4, 4, 0].map(|section| LabEdit::AssignRefit { section }));
+        judge_refit(&mut career, &key(1), &edits).unwrap();
+        assert_eq!(per_section(&career, 9000), [1, 4, 0, 0, 2, 0, 0, 0]);
+        assert!(career.inventory.is_empty(), "the kit used");
+        let taken_out = [LabEdit::Remove {
+            section: 4,
+            slot: 0,
+        }];
+        judge_refit(&mut career, &key(1), &taken_out).unwrap();
+        assert_eq!(per_section(&career, 9000), [0; 8]);
+        assert_eq!(career.inventory, [kit(8)], "the kit back");
+    }
+
+    /// **A crew member's kit reserves its slots at the host** (ADR 0295):
+    /// the kit's one edit, by the reserved slots' order, and the STRUCTURE
+    /// row's edit to standard handing it back.
+    #[test]
+    fn a_crew_members_kit_reserves_its_slots_and_its_row_hands_it_back() {
+        let mut career = refitting();
+        set_allowance(&mut career, &key(1), Allowance::Unlimited).unwrap();
+        career.inventory.push(kit(8));
+        let fit = [LabEdit::Place {
+            inventory_index: 0,
+            section: 0,
+        }];
+        judge_refit(&mut career, &key(1), &fit).unwrap();
+        assert_eq!(per_section(&career, 9000), [0, 0, 7, 0, 0, 0, 0, 0]);
+        assert!(career.inventory.is_empty(), "the kit used");
+        judge_refit(&mut career, &key(1), &[LabEdit::EndoSteel { on: false }]).unwrap();
+        assert_eq!(per_section(&career, 9000), [0; 8]);
+        assert_eq!(career.inventory, [kit(8)], "the kit back");
     }
 
     #[test]

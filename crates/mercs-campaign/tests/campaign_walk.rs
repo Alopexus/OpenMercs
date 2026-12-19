@@ -101,6 +101,7 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
     let mut electronic_removals = 0;
     let mut distributions = [0; 2];
     let mut engine_refused = Vec::new();
+    let mut engines_by_making_way = 0;
     for name in archive.mek.keys() {
         let Some(config) = archive.mek(name) else {
             continue;
@@ -283,7 +284,35 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
                 );
                 engine.set_alternate_engine(false).unwrap();
                 assert!(!lab::has_alternate_engine(&engine.mech.config));
-                assert_eq!(engine.mech.config, standard.mech.config);
+                // A stock Mech's ferro-fibrous or endo steel slots made way
+                // for the engine where it had no room otherwise (ADR 0295)
+                // and stay where they went: every other slot is as it was.
+                let masked = |config: &MekConfig| {
+                    config
+                        .pieces
+                        .iter()
+                        .map(|p| {
+                            p.critical_slots
+                                .map(|c| if lab::switch_reserved(c) { 0 } else { c })
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let reserved = |config: &MekConfig| {
+                    config
+                        .pieces
+                        .iter()
+                        .flat_map(|p| p.active_critical_slots())
+                        .filter(|c| lab::switch_reserved(**c))
+                        .count()
+                };
+                assert_eq!(masked(&engine.mech.config), masked(&standard.mech.config));
+                assert_eq!(
+                    reserved(&engine.mech.config),
+                    reserved(&standard.mech.config)
+                );
+                if engine.mech.config != standard.mech.config {
+                    engines_by_making_way += 1;
+                }
                 assert_eq!(engine.inventory, standard.inventory);
                 engines += 1;
             }
@@ -294,7 +323,52 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
             }
         }
         for (action, code) in [(7, 9500u16), (8, 9000u16)] {
-            let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
+            // A career's kit today (ADR 0295): RETURN KIT where the Mech
+            // ships with the kind, then the kit's one edit reserves every
+            // critical and takes the kit.
+            let mut today = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
+            let had = today.mech.config.pieces.iter().any(|p| {
+                p.active_critical_slots()
+                    .iter()
+                    .any(|c| *c / 10 == code / 10)
+            });
+            if had {
+                if code == 9500 {
+                    today.set_ferro_fibrous(false).unwrap();
+                } else {
+                    today.set_endo_steel(false).unwrap();
+                }
+            }
+            let index = today
+                .inventory
+                .iter()
+                .position(|i| i.catalog_index == action)
+                .unwrap();
+            let kits = today.inventory.len();
+            if today.place_critical(index, 0).is_ok() {
+                assert!(today.distribution.is_none(), "{name}: nothing by hand");
+                assert_eq!(today.inventory.len(), kits - 1, "{name}: the kit used");
+                let placed = today
+                    .mech
+                    .config
+                    .pieces
+                    .iter()
+                    .map(|p| {
+                        p.active_critical_slots()
+                            .iter()
+                            .filter(|c| **c == code)
+                            .count()
+                    })
+                    .collect::<Vec<_>>();
+                let expected = if chassis.technology_base == 0 { 7 } else { 14 };
+                assert_eq!(placed.iter().sum::<usize>(), expected, "{name}");
+                assert_eq!(placed[0], 0, "{name}: never the head");
+            }
+            // Edits recorded before it are done again as they were made:
+            // the kit assigned by hand, a slot taken out by hand.
+            let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander)
+                .refits_assigned_by_hand()
+                .kind_cleared_by_hand();
             if let Some((section, slot)) =
                 draft
                     .mech
@@ -361,7 +435,7 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
         }
     }
     println!(
-        "refit mutation census: cooling {cooling} (single/double {sink_kinds:?}), sinks refitted {refitted_sinks}/{loose_sink_cases}, engines {engines}, electronic removals {electronic_removals}, distribution Clan/IS {distributions:?}, engine refusals {engine_refused:?}"
+        "refit mutation census: cooling {cooling} (single/double {sink_kinds:?}), sinks refitted {refitted_sinks}/{loose_sink_cases}, engines {engines} ({engines_by_making_way} by reserved slots making way), electronic removals {electronic_removals}, distribution Clan/IS {distributions:?}, engine refusals {engine_refused:?}"
     );
     assert!(cooling >= 200 && engines >= 190);
     assert!(sink_kinds[0] >= 60 && sink_kinds[1] >= 60);
@@ -527,8 +601,9 @@ fn shipped_mechs_switch_armour_and_structure_into_reserved_slots() {
                     } else {
                         assert!(after.armour <= tons.armour, "{name}: lighter armour");
                     }
-                    // A career's lab: the kit fitted and the same sections
-                    // assigned, one critical at a time.
+                    // A career's lab: the kit fitted reserves the same
+                    // slots in its one edit (ADR 0295), as the kit assigned
+                    // by hand to the same sections did before it.
                     let kit = Item {
                         class: ItemClass::Equipment,
                         catalog_index: action,
@@ -536,14 +611,22 @@ fn shipped_mechs_switch_armour_and_structure_into_reserved_slots() {
                         installed: None,
                         damaged: false,
                     };
-                    let mut career = WorkingCopy::new(&standard.mech, &[kit], Mode::Mercenary);
+                    let mut career = WorkingCopy::new(
+                        &standard.mech,
+                        std::slice::from_ref(&kit),
+                        Mode::Mercenary,
+                    );
                     career.place_critical(0, 0).unwrap();
+                    assert!(career.distribution.is_none(), "{name}");
+                    let mut by_hand = WorkingCopy::new(&standard.mech, &[kit], Mode::Mercenary)
+                        .refits_assigned_by_hand();
+                    by_hand.place_critical(0, 0).unwrap();
                     for (section, count) in placed.iter().enumerate() {
                         for _ in 0..*count {
-                            career.assign_refit(section).unwrap();
+                            by_hand.assign_refit(section).unwrap();
                         }
                     }
-                    assert!(career.distribution.is_none(), "{name}");
+                    assert_eq!(by_hand.mech.config, career.mech.config, "{name}: by hand");
                     assert_eq!(
                         career.mech.config, draft.mech.config,
                         "{name}: as the kit leaves it"

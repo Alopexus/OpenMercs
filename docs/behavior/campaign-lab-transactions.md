@@ -789,7 +789,20 @@ not ordinary one-section placement.
   hand is refused and names the switch; a stored design's edits are done
   again with the removal clearing the family and putting the kit in the
   lab's stock, as before (`WorkingCopy::kind_cleared_by_hand`), which no
-  design made since can hold. A career's lab is unchanged.
+  design made since can hold.
+- **A career's kit reserves its slots (OpenMercs, ADR 0295, both rulesets).**
+  The kit is bought, stocked and charged as above, and fitting it places its
+  7 or 14 criticals in one edit by the design's order (no assignment by
+  hand; the kit leaves the stock as the last assignment takes it, Commander
+  mode); they make way as a design's do. Taking one out by hand is refused;
+  RETURN KIT on the Whole Mech panel is the removal outside assignment above
+  (the family cleared, one kit returned, the capacity gate first). A
+  co-op refit recorded before this is done again with its assignments and
+  its removals by hand as made (`WorkingCopy::refits_assigned_by_hand`,
+  `kind_cleared_by_hand`). A saved Mech holding fewer of a kind's criticals
+  than its kit gives (the original's live record mid-assignment) loads with
+  the reservation finished and the kit taken, or, without room, the kind
+  cleared and the kit in the stock (`lab::finish_partial_refits`).
 - `0x100160DA` opens dedicated controls for action 0 (engine) and action 9
   (armour allocation). Those rows are not ordinary critical equipment. The
   engine-type writer was still owed at this read and is recovered below;

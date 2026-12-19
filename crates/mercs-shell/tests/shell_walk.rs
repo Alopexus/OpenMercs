@@ -174,27 +174,25 @@ fn refit_kits_purchase_assign_commit_and_reload_through_the_shell() {
         .iter()
         .position(|i| i.class == ItemClass::Equipment && i.catalog_index == 8)
         .unwrap();
+    // The kit reserves its fourteen slots in the one edit (ADR 0295):
+    // nothing to assign by hand; discarding the work keeps the kit.
     shell.lab_place(kit, 0);
+    let view = shell.mechlab_view(&source);
+    assert!(view.distribution.is_none(), "{:?}", shell.notice);
     assert_eq!(
-        shell.mechlab_view(&source).distribution.unwrap().remaining,
+        view.sections
+            .iter()
+            .flat_map(|s| &s.criticals)
+            .filter(|c| c.reserved && c.code == 9000)
+            .count(),
         14
     );
     assert!(!shell.can_save());
-    shell.accept_mechlab();
-    assert_eq!(shell.screen, Screen::MechLab);
-    assert_eq!(shell.career.as_ref().unwrap(), &purchased);
-    let free_section = shell
-        .mechlab_view(&source)
-        .sections
-        .iter()
-        .position(|s| s.criticals.iter().any(|c| c.active && c.code == 0))
-        .unwrap();
-    shell.lab_assign_refit(free_section);
     shell.discard_mechlab();
     assert_eq!(
         shell.career.as_ref().unwrap(),
         &purchased,
-        "discarding partial assignment keeps the purchased kit"
+        "discarding the fitted kit keeps the purchased kit"
     );
     shell.select_tab(Tab::MechLab);
     shell.lab_place(kit, 0);
@@ -203,15 +201,6 @@ fn refit_kits_purchase_assign_commit_and_reload_through_the_shell() {
     assert_eq!(shell.career.as_ref().unwrap(), &purchased);
     shell.select_tab(Tab::Hangar);
     assert_eq!(shell.screen, Screen::MechLab);
-    while shell.mechlab_view(&source).distribution.is_some() {
-        let view = shell.mechlab_view(&source);
-        let section = view
-            .sections
-            .iter()
-            .position(|s| s.criticals.iter().any(|c| c.active && c.code == 0))
-            .unwrap();
-        shell.lab_assign_refit(section);
-    }
     let view = shell.mechlab_view(&source);
     assert!(view.accept_refusal.is_none(), "{:?}", view.accept_refusal);
     assert!(view.consumed < lab::consumed_tonnage(&purchased.hangar[0].config, 1));
@@ -238,16 +227,20 @@ fn refit_kits_purchase_assign_commit_and_reload_through_the_shell() {
     shell.load_selected();
     assert_eq!(shell.career.as_ref().unwrap().hangar[0].config, committed);
     shell.select_tab(Tab::MechLab);
-    // The first-fit distribution filled a side torso. Never evict the
-    // kit to make the engine fit, even after saving and reopening the lab.
-    let reason = shell.mechlab_view(&source).engine_refusal.unwrap();
-    assert!(
-        reason.contains("Left") && reason.contains("right"),
-        "{reason}"
-    );
+    // The kit's reserved slots make way for the XL engine (ADR 0295),
+    // after saving and reopening the lab too, and keep every slot.
+    assert_eq!(shell.mechlab_view(&source).engine_refusal, None);
     shell.lab_engine_type(true);
-    assert_eq!(shell.notice.as_ref(), Some(&reason));
-    assert!(!shell.mechlab_view(&source).alternate_engine);
+    let view = shell.mechlab_view(&source);
+    assert!(view.alternate_engine, "{:?}", shell.notice);
+    assert_eq!(
+        view.sections
+            .iter()
+            .flat_map(|s| &s.criticals)
+            .filter(|c| c.reserved && c.code == 9000)
+            .count(),
+        14
+    );
     shell.discard_mechlab();
     assert_eq!(shell.career.as_ref().unwrap().hangar[0].config, committed);
     to_briefing(&mut shell, &source);
@@ -256,7 +249,7 @@ fn refit_kits_purchase_assign_commit_and_reload_through_the_shell() {
     };
     assert_eq!(launch.player.mech.config, committed);
     println!(
-        "shell refit walk: {name}, kit {} + fitting {cost}, 14 assigned, reload unchanged",
+        "shell refit walk: {name}, kit {} + fitting {cost}, 14 reserved, XL fits after reload",
         offer.value
     );
 }

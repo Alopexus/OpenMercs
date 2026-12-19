@@ -73,6 +73,19 @@ no double, and a market stocks three doubles for each one the archive lists. A d
 a version 4 file. **To put the original's behaviour back**: the ADR names the two functions and the market's
 constant.
 
+## A career's ferro-fibrous and endo steel slots are reserved and make way, 2026-12-19 — built, unflown
+
+[ADR 0295](decisions/0295-a-careers-ferro-and-endo-slots-make-way.md), both rulesets, no `RULE`. The owner's
+word of 19 December, that the design lab's reserved slots should reach a career.
+
+**In the original** fitting the ferro-fibrous or endo steel kit opens an assignment of its 7 or 14 criticals by
+hand, one at a time, and they stay where they were put, blocking an XL engine or a weapon; taking one out clears
+the kind and returns the kit. **Here** the kit is bought and fitted as before, and fitting it reserves the slots
+in one edit (centre torso, side torsos, legs, arms, never the head); they move aside for what the player fits,
+and an edit is refused only at the whole Mech's limit. RETURN KIT on the Whole Mech panel hands the kit back.
+Older saves and recorded co-op refits load and replay as they were made. **To put the original's behaviour
+back**: the ADR names the functions.
+
 ## A net game seats a joiner's own Mechlab design, 2026-12-17 — built, unflown
 
 Protocol 30 (no new `RULE`: a join and a server's option, not the simulation). The owner's decision of 17

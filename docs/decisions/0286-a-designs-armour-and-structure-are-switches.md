@@ -36,7 +36,7 @@ the kit; for ferro-fibrous the allowance's tonnage is then the armour's standard
    over its chassis's tonnage, which the panel shows, and APPLY and SAVE AS refuse it until armour or equipment
    comes off.
 6. **A career's lab refuses both edits and names the kit**, so a co-op crew member cannot send them past the
-   host.
+   host. (Since ADR 0295 a career accepts the edit to standard: its row's RETURN KIT, which hands the kit back.)
 
 ## On record
 
@@ -82,7 +82,9 @@ legs, then the arms."
 7. **Every edit that fits as the Mech stands does what it did**, so designs of versions 1 to 4 replay exactly
    as before (a stored design holds only edits its lab accepted). Version 5's switches now place by the new
    order; no version 5 file has left the machine it was made on. No new file version, wire kind or `RULE`.
-8. **A career's lab is unchanged**: there the kit and its slot-by-slot assignment are the original's.
+8. **A career's lab was unchanged** here: there the kit and its slot-by-slot assignment were the original's.
+   ADR 0295 (the same day) brings the reserved slots to a career, the kit still the way in and RETURN KIT the
+   way out.
 
 The census of the shipped Mechs, the head no longer counted: switched Clan/IS [ferro, endo] [[89, 91], [111,
 109]] (was [[91, 91], [111, 109]]), refused for room [[4, 2], [8, 10]] (was [[2, 2], [8, 10]]): two Clan Mechs

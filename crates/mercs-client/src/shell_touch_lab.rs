@@ -428,7 +428,20 @@ fn lab_loadout(
             ),
             palette::AMBER_BRIGHT,
         ),
-        None => (format!("{active} slots · {free} free"), palette::TEXT_MUTED),
+        // The reserved slots counted as the desktop counts them (item 62,
+        // ADR 0295): they read full but make way.
+        None => match section
+            .criticals
+            .iter()
+            .filter(|c| c.active && c.reserved)
+            .count()
+        {
+            0 => (format!("{active} slots · {free} free"), palette::TEXT_MUTED),
+            reserved => (
+                format!("{free} / {active} free · {reserved} reserved"),
+                palette::TEXT_MUTED,
+            ),
+        },
     };
     let clip = painter.with_clip_rect(frame.rect(560.0, 160.0, 200.0, 48.0));
     line_mid(
@@ -519,7 +532,7 @@ fn lab_loadout(
                     );
                     continue;
                 }
-                // A design's reserved slot (item 62) reads as its kind,
+                // A reserved slot (item 62, ADR 0295) reads as its kind,
                 // dimmed, and says it moves aside for a part.
                 painter.rect_filled(
                     cell,
@@ -1060,7 +1073,8 @@ fn lab_armour(
 /// **The lab's ENGINE** (decision 8: rows of steppers in the same frame):
 /// WALK, the engine's type, ARMOUR SPACE; the heat sinks' kind as a word,
 /// and in a design's lab three more rows that switch the heat sinks (ADR
-/// 0285), the armour and the structure (ADR 0286). The rows scroll above
+/// 0285), the armour and the structure (ADR 0286); in a career's a row
+/// that returns each kit fitted (ADR 0295). The rows scroll above
 /// the bottom bar, three to the 440 frame, each switch a pad stop that
 /// brings the next row into view. Answers the pad's start.
 fn lab_engine(
@@ -1164,6 +1178,25 @@ fn lab_engine(
                 Act::LabEndoSteel(!view.endo_steel),
             ),
         ));
+    } else {
+        // A career's lab: the kit fits the kind and its row hands it back
+        // (ADR 0295), a row only for a kind the Mech has.
+        if view.ferro_fibrous {
+            rows.push((
+                "ARMOUR",
+                "ferro-fibrous armour · its slots move aside".to_owned(),
+                view.armour_refusal.as_deref(),
+                Control::Switch("RETURN KIT", Act::LabFerroFibrous(false)),
+            ));
+        }
+        if view.endo_steel {
+            rows.push((
+                "STRUCTURE",
+                "endo steel structure · its slots move aside".to_owned(),
+                view.structure_refusal.as_deref(),
+                Control::Switch("RETURN KIT", Act::LabEndoSteel(false)),
+            ));
+        }
     }
     let area = frame.rect(
         kit::MARGIN,

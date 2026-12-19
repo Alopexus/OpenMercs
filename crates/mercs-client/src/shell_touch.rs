@@ -6603,9 +6603,79 @@ mod tests {
         });
         assert!(drawn.iter().any(|(text, ..)| text == why), "the reason");
 
-        let career = lab_fixture();
+        let mut career = lab_fixture();
         let (_, _, reached) = walk(&career);
         assert_eq!(reached, [0, 1, 2].map(row), "a career's three rows");
+
+        // A career with both kits fitted (ADR 0295): a RETURN KIT row a
+        // kind, each reached by the pad above the bar, a tap the kind's
+        // edit to standard.
+        career.ferro_fibrous = true;
+        career.endo_steel = true;
+        let (mut host, mut page, reached) = walk(&career);
+        assert_eq!(reached, (0..5).map(row).collect::<Vec<_>>());
+        for (i, asks) in [
+            (3, Act::LabFerroFibrous(false)),
+            (4, Act::LabEndoSteel(false)),
+        ] {
+            let at = host.context().read_response(row(i)).unwrap().interact_rect;
+            let mut got = Vec::new();
+            for events in tap(at.center()) {
+                got.extend(pass(&mut host, phone, events, &mut page).0);
+            }
+            assert_eq!(got, [asks]);
+        }
+        let mut drawn = Vec::new();
+        host.run(phone, |context| {
+            let _ = page(context);
+            drawn = texts(context);
+        });
+        assert_eq!(
+            drawn
+                .iter()
+                .filter(|(text, ..)| text == "RETURN KIT")
+                .count(),
+            2
+        );
+    }
+
+    /// **The touch lab's section head counts reserved slots** as the
+    /// desktop's does (item 62, ADR 0295): "0 / 12 free · 10 reserved",
+    /// not "12 slots · 0 free" for a section they fill.
+    #[test]
+    fn the_touch_section_head_counts_reserved_slots() {
+        let mut view = lab_fixture();
+        for critical in &mut view.sections[2].criticals[2..] {
+            critical.code = 9500;
+            critical.label = "Ferro-fibrous armour".into();
+            critical.category = LabCategory::Equipment;
+            critical.reserved = true;
+        }
+        view.selected_section = 2;
+        let page = |context: &egui::Context| {
+            context.data_mut(|d| {
+                d.insert_temp(egui::Id::new(LAB_STEP), 0usize);
+                d.insert_temp(egui::Id::new(LAB_COSTS), false);
+            });
+            mechlab(context, &view, None, None, &None)
+        };
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            host.run(phone, |context| {
+                let _ = page(context);
+                drawn = texts(context);
+            });
+        }
+        assert!(
+            drawn
+                .iter()
+                .any(|(text, ..)| text == "0 / 12 free · 10 reserved"),
+            "{:?}",
+            drawn.iter().map(|(t, ..)| t).collect::<Vec<_>>()
+        );
+        assert!(!drawn.iter().any(|(text, ..)| text == "12 slots · 0 free"));
     }
 
     /// **The MechLab's GROUPS step** (tester feedback item 23): on every

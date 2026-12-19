@@ -6950,38 +6950,73 @@ pub fn selftest_screens(bytes: &[u8]) {
         shell.select_tab(mercs_shell::Tab::MechLab);
         shell.choose_lab_mech(shell.selection.mech);
         shoot("mechlab-refit-kits", &mut shell);
-        let offer = shell
-            .mechlab_view(&archive)
-            .refit_offers
-            .iter()
-            .find(|o| o.label == "Endo steel")
-            .unwrap()
-            .index;
-        shell.buy_lab_refit(offer);
-        let kit = shell
-            .career
-            .as_ref()
-            .unwrap()
-            .inventory
-            .iter()
-            .position(|i| {
-                i.class == mercs_campaign::career::ItemClass::Equipment && i.catalog_index == 8
-            })
-            .unwrap();
-        shell.lab_place(kit, 1);
-        shell.select_lab_section(1);
-        shell.lab_assign_refit(1);
-        shoot("mechlab-assign-refit", &mut shell);
-        while shell.mechlab_view(&archive).distribution.is_some() {
-            let section = shell
+        // **A career's kits reserve their slots** (ADR 0295): each kit
+        // bought and fitted in its one edit, the section holding the most
+        // reserved slots shown; then the XL engine, the slots making way.
+        for (label, index) in [("Endo steel", 8), ("Ferro-fibrous armour", 7)] {
+            if shell.mechlab_view(&archive).pending {
+                // The kit is bought with no work open, as a player must:
+                // the first is kept, the copy reopened on it.
+                shell.accept_mechlab();
+                shell.select_tab(mercs_shell::Tab::MechLab);
+                shell.choose_lab_mech(shell.selection.mech);
+            }
+            if let Some(offer) = shell
                 .mechlab_view(&archive)
+                .refit_offers
+                .iter()
+                .find(|o| o.label == label)
+            {
+                shell.buy_lab_refit(offer.index);
+            }
+            let kit = shell
+                .career
+                .as_ref()
+                .unwrap()
+                .inventory
+                .iter()
+                .position(|i| {
+                    i.class == mercs_campaign::career::ItemClass::Equipment
+                        && i.catalog_index == index
+                });
+            if let Some(kit) = kit {
+                shell.lab_place(kit, 1);
+            }
+            let view = shell.mechlab_view(&archive);
+            if let Some(section) = view
                 .sections
                 .iter()
-                .position(|s| s.criticals.iter().any(|c| c.active && c.code == 0))
-                .unwrap();
-            shell.lab_assign_refit(section);
+                .max_by_key(|s| s.criticals.iter().filter(|c| c.reserved).count())
+            {
+                shell.select_lab_section(section.index);
+            }
+            eprintln!(
+                "selftest-shell: career {label} kit fitted, ferro {} endo {}, {:?}",
+                view.ferro_fibrous, view.endo_steel, shell.notice
+            );
+            shoot(
+                if index == 8 {
+                    "mechlab-career-endo"
+                } else {
+                    "mechlab-career-ferro"
+                },
+                &mut shell,
+            );
         }
-        shoot("mechlab-refit-ready", &mut shell);
+        if !shell.mechlab_view(&archive).alternate_engine {
+            shell.lab_engine_type(true);
+        }
+        let view = shell.mechlab_view(&archive);
+        eprintln!(
+            "selftest-shell: career XL with both kits {}, {:?}",
+            view.alternate_engine, shell.notice
+        );
+        shoot("mechlab-career-xl", &mut shell);
+        if touch_frame {
+            touch_mode.set(Some((screens::TOUCH_LAB_STEP, 3)));
+            shoot("mechlab-career-xl-engine", &mut shell);
+            touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
+        }
         shell.discard_mechlab();
         shell.career = saved_career;
         shell.contract = saved_contract;

@@ -16,10 +16,10 @@ pub struct CriticalLine {
     pub active: bool,
     pub changed: bool,
     pub remove_refusal: Option<&'static str>,
-    /// **A slot a design's lab reserves** for ferro-fibrous armour or endo
-    /// steel (tester feedback item 62): it reads as its kind, makes way for
-    /// a part fitted into it, and comes out only by its switch. A career's
-    /// lab has none: there the kit's slots are fixed where assigned.
+    /// **A reserved slot** of ferro-fibrous armour or endo steel (tester
+    /// feedback item 62 in a design's lab, ADR 0295 in a career's): it reads
+    /// as its kind, makes way for a part fitted into it, and comes out only
+    /// by its design's switch or its career's RETURN KIT.
     pub reserved: bool,
 }
 
@@ -613,8 +613,6 @@ impl Shell {
         // A destroyed fixed component holds its slot (item 55): its line
         // carries the component, lost, so no count reads the slot free.
         let held = lab::held_for_repair(working);
-        // A design's ferro-fibrous and endo steel slots make way (item 62).
-        let reserves = self.design_lab.is_some();
         view.sections = config
             .pieces
             .iter()
@@ -681,7 +679,7 @@ impl Shell {
                                         reference.as_ref().unwrap()
                                     )
                                 )
-                            } else if reserves && lab::switch_reserved(code) {
+                            } else if lab::switch_reserved(code) {
                                 if i32::from(code) / 50 == lab::ALTERNATE_STRUCTURE_FAMILY / 50 {
                                     "Endo steel".into()
                                 } else {
@@ -695,9 +693,7 @@ impl Shell {
                             active: slot < piece.active_critical_slots().len(),
                             changed: before.is_none_or(|p| p.critical_slots[slot] != code),
                             remove_refusal: None,
-                            reserved: reserves
-                                && held[slot].is_none()
-                                && lab::switch_reserved(code),
+                            reserved: held[slot].is_none() && lab::switch_reserved(code),
                         })
                         .collect(),
                     armour_max: lab::armour_ceiling(config.tonnage, index).unwrap_or(0),
@@ -1152,6 +1148,131 @@ mod tests {
         assert_eq!(shell.screen, Screen::MechLab);
         assert!(shell.mechlab_view(&NoSource).choosing);
         assert_eq!(shell.career, before);
+    }
+
+    /// Each section's count of `code` on the career's first Mech.
+    fn kind_per_section(shell: &Shell, code: u16) -> Vec<usize> {
+        shell.career.as_ref().unwrap().hangar[0]
+            .config
+            .pieces
+            .iter()
+            .map(|p| {
+                p.active_critical_slots()
+                    .iter()
+                    .filter(|c| **c == code)
+                    .count()
+            })
+            .collect()
+    }
+
+    /// A career saved by the build before ADR 0295, installed as a load.
+    fn loaded(bytes: &[u8]) -> Shell {
+        let mut shell = Shell::new(SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-0295-{}", std::process::id())),
+        ));
+        shell.install(mercs_campaign::save::decode(bytes).unwrap());
+        shell
+    }
+
+    /// **A career saved with endo steel placed by hand** (by the build
+    /// before ADR 0295: eleven criticals in the left torso and three in
+    /// the right, where that lab refused the XL engine, "Left 0 free")
+    /// loads with them where they were; in its lab they are reserved slots
+    /// that make way, so the XL engine fits.
+    #[test]
+    fn a_career_saved_with_slots_placed_by_hand_keeps_them_and_they_make_way() {
+        let mut shell = loaded(include_bytes!(
+            "../../tests/fixtures/endo-placed-by-hand.mercs"
+        ));
+        assert_eq!(kind_per_section(&shell, 9000), [0, 11, 0, 3, 0, 0, 0, 0]);
+        let saved = shell.career.clone();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(
+            view.sections[1]
+                .criticals
+                .iter()
+                .filter(|c| c.reserved)
+                .count()
+                == 11,
+            "shown as reserved slots"
+        );
+        assert_eq!(view.engine_refusal, None, "the XL engine fits");
+        shell.lab_engine_type(true);
+        let working = &shell.lab_working.as_ref().unwrap().mech;
+        assert!(
+            lab::has_alternate_engine(&working.config),
+            "{:?}",
+            shell.notice
+        );
+        let endo: usize = working
+            .config
+            .pieces
+            .iter()
+            .map(|p| {
+                p.active_critical_slots()
+                    .iter()
+                    .filter(|c| **c == 9000)
+                    .count()
+            })
+            .sum();
+        assert_eq!(endo, 14, "every slot kept");
+        shell.discard_mechlab();
+        assert_eq!(shell.career, saved, "the save itself untouched");
+    }
+
+    /// **A career saved with a kit caught mid-assignment** (five of
+    /// ferro-fibrous armour's fourteen criticals placed, the kit still in
+    /// the stock, as the original's live record holds one) loads with the
+    /// reservation finished by the order and the kit taken, as the last
+    /// assignment took it: nothing lost, and its lab opens sound.
+    #[test]
+    fn a_career_saved_mid_assignment_loads_with_the_reservation_finished() {
+        let file = mercs_campaign::save::decode(include_bytes!(
+            "../../tests/fixtures/ferro-mid-assignment.mercs"
+        ))
+        .unwrap();
+        let kits = |career: &mercs_campaign::career::Career| {
+            career
+                .inventory
+                .iter()
+                .filter(|i| {
+                    i.class == mercs_campaign::career::ItemClass::Equipment && i.catalog_index == 7
+                })
+                .count()
+        };
+        let partial: Vec<usize> = file.career.hangar[0]
+            .config
+            .pieces
+            .iter()
+            .map(|p| {
+                p.active_critical_slots()
+                    .iter()
+                    .filter(|c| **c == 9500)
+                    .count()
+            })
+            .collect();
+        assert_eq!(partial.iter().sum::<usize>(), 5);
+        assert_eq!(kits(&file.career), 1);
+        let mut shell = loaded(include_bytes!(
+            "../../tests/fixtures/ferro-mid-assignment.mercs"
+        ));
+        let finished = kind_per_section(&shell, 9500);
+        assert_eq!(finished.iter().sum::<usize>(), 14, "{finished:?}");
+        assert_eq!(finished[0], 0, "never the head");
+        for (now, then) in finished.iter().zip(&partial) {
+            assert!(
+                now >= then,
+                "the placed ones stay: {finished:?} from {partial:?}"
+            );
+        }
+        assert_eq!(kits(shell.career.as_ref().unwrap()), 0, "the kit taken");
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.distribution.is_none());
+        assert!(view.ferro_fibrous);
     }
 
     /// **A salvaged Clan Mech strips in a career, and its part fits an Inner
