@@ -227,7 +227,9 @@ pub fn coop_return(
 /// own-side wrecks (the commander's, each person's, the AI's) and enemy
 /// Mechs the commander killed; rolls from the mission's tick. On a scene
 /// the career's Mechs do not fly (`flies` false) single player recovers
-/// nothing, and co-op only a person's career Mech (mcc4, out3).
+/// nothing, and co-op only a person's career Mech (mcc4, out3). A wreck that
+/// was a company Mech carries its identity (ADR 0290), by the seat alone, as
+/// [`coop_return`] ties each Mech's damage.
 fn recovery(
     runtime: &MissionRuntime,
     report: &AssemblyReport,
@@ -237,7 +239,7 @@ fn recovery(
 ) -> Vec<Recovery> {
     let mut records = Vec::new();
     let mut seed = runtime.tick as u32;
-    let mut record = |key: String, label: String, mech: &MechState| {
+    let mut record = |key: String, label: String, mech: &MechState, company: Option<i32>| {
         let sections = recovery_sections(mech);
         let rolls = std::array::from_fn(|_| {
             seed = seed.wrapping_mul(214013).wrapping_add(2531011);
@@ -249,6 +251,8 @@ fn recovery(
             sections,
             rolls,
             gift: false,
+            company,
+            name: None,
         }
     };
     if flies && runtime.pilots[0].mech.destroyed {
@@ -256,6 +260,7 @@ fn recovery(
             launch.player.mech.chassis_key.clone(),
             launch.player.mech.config.display_name.clone(),
             &runtime.pilots[0].mech,
+            launch.player.mech.identity,
         ));
     }
     for &(p, place) in &seating.pilots {
@@ -267,6 +272,7 @@ fn recovery(
                 seat.mech.chassis_key.clone(),
                 seat.mech.config.display_name.clone(),
                 &pilot.mech,
+                seat.mech.identity,
             ));
         }
     }
@@ -321,7 +327,14 @@ fn recovery(
             .get(actor.actor_index)
             .cloned()
             .unwrap_or_else(|| chassis.clone());
-        records.push(record(row.key.into(), label, &actor.mech));
+        // An AI lance mate's seat, as the return reports its damage: not one
+        // a person sits in.
+        let company = usize::try_from(actor.formation_slot)
+            .ok()
+            .filter(|&slot| own && slot > 0 && seating.pilot_of(slot - 1).is_none())
+            .and_then(|slot| launch.lance.get(slot - 1))
+            .and_then(|seat| seat.mech.identity);
+        records.push(record(row.key.into(), label, &actor.mech, company));
     }
     records
 }

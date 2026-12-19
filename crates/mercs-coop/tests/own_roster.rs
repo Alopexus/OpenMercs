@@ -122,3 +122,33 @@ fn on_mcc4_the_guests_career_mechs_come_home_and_the_commanders_does_not() {
     let reported: Vec<i32> = back.returned.pilots.iter().map(|p| p.identity).collect();
     assert_eq!(reported, vec![100, 101, 102]);
 }
+
+/// **A person's career Mech destroyed on `mcc4scn1` comes home as a wreck
+/// that carries the Mech's identity** (ADR 0290), by the seat the person
+/// flew it in, so its given name follows it onto the pile. The commander
+/// flies the scene's own Mech there, so nothing of his is tied.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn on_mcc4_a_guests_destroyed_career_mech_is_a_wreck_tied_to_it() {
+    let bytes = archive();
+    let settings = settings(&bytes, "mcc4scn1");
+    let (mut assembled, seating) =
+        assemble_coop(&bytes, &settings, &[0, 1]).expect("co-op assembles");
+    let mech = &mut assembled.session.runtime.pilots[2].mech;
+    mech.sections[2].internal = 0.0;
+    mech.sections[2].front_armor = 0.0;
+    mech.sections_at_death = Some(mech.sections);
+    mech.destroyed = true;
+    let back = coop_return(
+        &assembled.session.runtime,
+        &std::collections::BTreeMap::new(),
+        &assembled.report,
+        &assembled.closure,
+        &settings.launch,
+        &seating,
+        Ruleset::ENHANCED,
+        false,
+    );
+    let tied: Vec<_> = back.returned.recovery.iter().map(|r| r.company).collect();
+    assert_eq!(tied, vec![Some(2)], "Kurt's Sentinel, by his seat");
+}

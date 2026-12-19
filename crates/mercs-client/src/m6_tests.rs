@@ -26,6 +26,8 @@ fn recovery_loads_real_records_and_the_stock_chassis_corpus() {
             sections: [[0; 3]; 8],
             rolls: [99; 96],
             gift: true,
+            company: None,
+            name: None,
         };
         let candidate = Candidate::from_record(&record, 0, &archive)
             .expect("a resolvable stock Mech must not disappear because of its ammo namespace");
@@ -52,6 +54,8 @@ fn recovery_loads_real_records_and_the_stock_chassis_corpus() {
             sections: std::array::from_fn(|s| std::array::from_fn(|v| word(83 + s * 40 + v * 4))),
             rolls: std::array::from_fn(|i| word(83 + 640 + i * 4) as u16),
             gift: false,
+            company: None,
+            name: None,
         };
         if let Some(candidate) = Candidate::from_record(&record, index, &archive) {
             println!(
@@ -241,6 +245,8 @@ fn pending_salvage_survives_a_quit_and_relaunch_from_the_autosave() {
         }),
         rolls: std::array::from_fn(|i| ((i * 37 + 11) % 100) as u16),
         gift: false,
+        company: None,
+        name: None,
     };
     let recovery = vec![wreck("Whole wreck", None), wreck("Stripped wreck", Some(2))];
     let resources = assembly::bwd_resources(archive.bytes());

@@ -102,6 +102,14 @@ pub const TAG_FIRE_MODES: [u8; 4] = *b"WGRP";
 /// format bump. A save without it is a career whose Mechs go by their
 /// designations, which is every save made before names.
 pub const TAG_MECH_NAMES: [u8; 4] = *b"MNAM";
+/// The names the player gave company Mechs whose wrecks wait on the salvage
+/// pile (ADR 0290), optional and independent as `MNAM` is: written only when
+/// a pending wreck has one, so a pile without one is byte for byte what it
+/// was, and kept verbatim by a build that predates it (an unknown chunk), so
+/// no format bump. Each record names its wreck by its place in the pile and
+/// the fingerprint of its `SALV` body, so a record a build that predates the
+/// chunk carried past its pile finds no wreck and is let go.
+pub const TAG_SALVAGE_NAMES: [u8; 4] = *b"SNAM";
 pub const TAG_HEAD: [u8; 4] = *b"HEAD";
 pub const TAG_RULESET: [u8; 4] = *b"RULE";
 pub const TAG_CAREER: [u8; 4] = *b"CARE";
@@ -1450,20 +1458,7 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
         push_chunk(&mut out, TAG_CONTRACT, &body.bytes);
     }
     for record in &career.pending_salvage {
-        let mut body = Body::default();
-        body.u16(1);
-        body.str(&record.chassis);
-        body.str(&record.label);
-        body.bool(record.gift);
-        for section in record.sections {
-            for value in section {
-                body.i32(value);
-            }
-        }
-        for value in record.rolls {
-            body.u16(value);
-        }
-        push_chunk(&mut out, TAG_SALVAGE, &body.bytes);
+        push_chunk(&mut out, TAG_SALVAGE, &salvage_body(record));
     }
     if let Some(crest) = &career.crest {
         let mut body = Body::default();
@@ -1624,10 +1619,49 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
         }
         push_chunk(&mut out, TAG_MECH_NAMES, &body.bytes);
     }
+    // Only pending wrecks of named company Mechs: a pile without one writes
+    // no chunk at all.
+    let wreck_names: Vec<_> = career
+        .pending_salvage
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| Some((index, record, record.name.as_deref()?)))
+        .collect();
+    if !wreck_names.is_empty() {
+        let mut body = Body::default();
+        body.u16(SALVAGE_NAMES_VERSION);
+        body.u16(wreck_names.len() as u16);
+        for (index, record, name) in wreck_names {
+            body.u16(index as u16);
+            body.u64(fingerprint(&salvage_body(record)));
+            body.str(name);
+        }
+        push_chunk(&mut out, TAG_SALVAGE_NAMES, &body.bytes);
+    }
     for chunk in &file.unknown {
         push_chunk(&mut out, chunk.tag, &chunk.body);
     }
     out
+}
+
+/// **A pending wreck's `SALV` body**: version 1, the chassis, the label, the
+/// gift flag, the sections and the rolls. Its fingerprint is what an `SNAM`
+/// record names the wreck by.
+fn salvage_body(record: &crate::salvage::Recovery) -> Vec<u8> {
+    let mut body = Body::default();
+    body.u16(1);
+    body.str(&record.chassis);
+    body.str(&record.label);
+    body.bool(record.gift);
+    for section in record.sections {
+        for value in section {
+            body.i32(value);
+        }
+    }
+    for value in record.rolls {
+        body.u16(value);
+    }
+    body.bytes
 }
 
 /// A Mech's fire modes as one byte, a bit a group, the first group the
@@ -1638,6 +1672,11 @@ fn fire_mode_bits(modes: [bool; crate::career::WEAPON_GROUPS]) -> u8 {
         .filter(|(_, group_fire)| *group_fire)
         .fold(0, |bits, (group, _)| bits | (1 << group))
 }
+
+/// The `SNAM` chunk's version: a count, then each named wreck's place in the
+/// pending pile, the fingerprint of its `SALV` body ([`salvage_body`]) and
+/// the name ([`crate::career::stored_mech_name`]), in the pile's order.
+const SALVAGE_NAMES_VERSION: u16 = 1;
 
 /// The `MNAM` chunk's version: a count, then each owned Mech's identity and
 /// its name ([`crate::career::stored_mech_name`]).
@@ -3428,6 +3467,10 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     let mut calendar = None;
     let mut fire_modes: Option<std::collections::BTreeMap<i32, _>> = None;
     let mut mech_names: Option<std::collections::BTreeMap<i32, String>> = None;
+    // Each pending wreck's `SALV` fingerprint, and the `SNAM` records naming
+    // wrecks by place and fingerprint.
+    let mut salvage_prints = Vec::new();
+    let mut wreck_names: Option<Vec<(usize, u64, String)>> = None;
     let mut pending_salvage = Vec::new();
     let mut deployment = None;
     let mut history = None;
@@ -3671,12 +3714,15 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                 if cursor.at != body.len() {
                     return Err(cursor.invalid("trailing bytes"));
                 }
+                salvage_prints.push(fingerprint(body));
                 pending_salvage.push(crate::salvage::Recovery {
                     chassis,
                     label,
                     sections,
                     rolls,
                     gift,
+                    company: None,
+                    name: None,
                 });
             }
             TAG_LIVERY => {
@@ -3909,6 +3955,36 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                 }
                 mech_names = Some(read);
             }
+            TAG_SALVAGE_NAMES => {
+                let mut cursor = Cursor {
+                    chunk: "SNAM",
+                    bytes: body,
+                    at: 0,
+                };
+                cursor.version(SALVAGE_NAMES_VERSION)?;
+                if wreck_names.is_some() {
+                    return Err(cursor.invalid("duplicate wreck name chunk"));
+                }
+                let count = cursor.u16("wreck name count")?;
+                let mut read: Vec<(usize, u64, String)> = Vec::new();
+                for _ in 0..count {
+                    let index = usize::from(cursor.u16("wreck name place")?);
+                    let print = cursor.u64("wreck name fingerprint")?;
+                    let name = cursor.str("wreck name")?;
+                    if !crate::career::stored_mech_name(&name) {
+                        return Err(cursor.invalid("wreck name"));
+                    }
+                    // In the pile's order, one record a wreck.
+                    if read.last().is_some_and(|(last, _, _)| *last >= index) {
+                        return Err(cursor.invalid("wreck name place"));
+                    }
+                    read.push((index, print, name));
+                }
+                if count == 0 || cursor.at != body.len() {
+                    return Err(cursor.invalid("wreck name chunk length"));
+                }
+                wreck_names = Some(read);
+            }
             TAG_CREST => {
                 let mut cursor = Cursor {
                     chunk: "CRST",
@@ -4027,6 +4103,15 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
             chunk: "COOP".into(),
             field: "co-op player's crew record",
         });
+    }
+    // Each named wreck's name, where the pile still holds the wreck it was
+    // written for. A record whose place holds another wreck, or none, is let
+    // go and not refused: a build that predates the chunk keeps it verbatim
+    // past the recovery it belonged to.
+    for (index, print, name) in wreck_names.unwrap_or_default() {
+        if salvage_prints.get(index) == Some(&print) {
+            pending_salvage[index].name = Some(name);
+        }
     }
     career.pending_salvage = pending_salvage;
     // **The counter is above every identity in use**, whatever the file says:
@@ -7720,6 +7805,8 @@ mod tests {
             sections: [[1; 3]; 8],
             rolls: [99; 96],
             gift: false,
+            company: None,
+            name: None,
         });
         let migrated = decode(&legacy(&f)).unwrap();
         assert_eq!(migrated.career.deployment.result, Some(true));
@@ -12680,6 +12767,8 @@ mod tests {
             sections: [[10, 0, 5]; 8],
             rolls: [55; 96],
             gift: false,
+            company: None,
+            name: None,
         });
         let bytes = encode(&file);
         let decoded = decode(&bytes).unwrap();
@@ -13309,6 +13398,131 @@ mod tests {
             &mut twice,
             TAG_MECH_NAMES,
             &names_body(1, &[(owned[1], "Two")]),
+        );
+        assert!(decode(&twice).is_err(), "one chunk");
+    }
+
+    /// The `SNAM` chunk's body: its version, then each record.
+    fn wreck_names_body(version: u16, records: &[(u16, u64, &str)]) -> Vec<u8> {
+        let mut body = Body::default();
+        body.u16(version);
+        body.u16(records.len() as u16);
+        for (index, print, name) in records {
+            body.u16(*index);
+            body.u64(*print);
+            body.str(name);
+        }
+        body.bytes
+    }
+
+    /// `bytes` with every `tag` chunk taken out.
+    fn without_chunk(bytes: &[u8], tag: [u8; 4]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+            if bytes[at..at + 4] != tag {
+                out.extend_from_slice(&bytes[at..at + 8 + len]);
+            }
+            at += 8 + len;
+        }
+        out
+    }
+
+    /// **A wreck's given name survives a save of the pending pile** (ADR
+    /// 0290), in its own optional chunk, `SNAM`: a pile with no name writes
+    /// no chunk and saves byte for byte as it did before, so an older pile
+    /// loads with none and recovers under the model's name; a record whose
+    /// wreck is not in the pile (one a build that predates the chunk carried
+    /// past its pile) is let go; a malformed or newer chunk is refused.
+    #[test]
+    fn a_pending_wrecks_given_name_survives_a_save_and_an_older_pile_has_none() {
+        let wreck = |roll: u16, name: Option<&str>| crate::salvage::Recovery {
+            chassis: "tbr00".into(),
+            label: "Wreck".into(),
+            sections: [[10, 0, 5]; 8],
+            rolls: [roll; 96],
+            gift: false,
+            company: None,
+            name: name.map(str::to_owned),
+        };
+        let mut file = fixture();
+        file.career.pending_salvage = vec![
+            wreck(55, None),
+            wreck(56, Some("Lucky Strike")),
+            wreck(57, Some("Second Wind")),
+        ];
+        let mut unnamed = file.clone();
+        for record in &mut unnamed.career.pending_salvage {
+            record.name = None;
+        }
+        let before = encode(&unnamed);
+        let bytes = encode(&file);
+        let loaded = decode(&bytes).unwrap();
+        assert_eq!(
+            loaded.career.pending_salvage, file.career.pending_salvage,
+            "each wreck keeps its own name"
+        );
+        assert_eq!(loaded, file);
+        assert_eq!(encode(&loaded), bytes, "written again as it was read");
+        let at = find_chunk(&bytes, TAG_SALVAGE_NAMES);
+        assert_eq!(u16::from_le_bytes([bytes[at + 8], bytes[at + 9]]), 1);
+        assert_eq!(
+            without_chunk(&bytes, TAG_SALVAGE_NAMES),
+            before,
+            "the rest is the pile's bytes as before"
+        );
+        // A pile with no name: no chunk, and it loads and writes back as it was.
+        assert!(find_chunk_opt(&before, TAG_SALVAGE_NAMES).is_none());
+        let old = decode(&before).unwrap();
+        assert!(old.career.pending_salvage.iter().all(|r| r.name.is_none()));
+        assert_eq!(encode(&old), before);
+        // A record whose wreck is not in the pile is let go, not refused.
+        let print = |i: usize| fingerprint(&salvage_body(&file.career.pending_salvage[i]));
+        for body in [
+            wreck_names_body(1, &[(1, print(0), "Wrong wreck")]),
+            wreck_names_body(1, &[(9, print(1), "No wreck")]),
+        ] {
+            let mut stale = before.clone();
+            push_chunk(&mut stale, TAG_SALVAGE_NAMES, &body);
+            let read = decode(&stale).unwrap();
+            assert!(read.career.pending_salvage.iter().all(|r| r.name.is_none()));
+        }
+        let mut kept = before.clone();
+        push_chunk(
+            &mut kept,
+            TAG_SALVAGE_NAMES,
+            &wreck_names_body(1, &[(0, print(0), "Kept")]),
+        );
+        assert_eq!(
+            decode(&kept).unwrap().career.pending_salvage[0]
+                .name
+                .as_deref(),
+            Some("Kept")
+        );
+        let long = "X".repeat(crate::career::MECH_NAME_LIMIT + 1);
+        let mut trailing = wreck_names_body(1, &[(0, print(0), "Kept")]);
+        trailing.push(0);
+        for body in [
+            wreck_names_body(1, &[]),
+            wreck_names_body(1, &[(1, print(1), "A"), (1, print(1), "B")]),
+            wreck_names_body(1, &[(2, print(2), "A"), (1, print(1), "B")]),
+            wreck_names_body(1, &[(0, print(0), "")]),
+            wreck_names_body(1, &[(0, print(0), " Padded")]),
+            wreck_names_body(1, &[(0, print(0), &long)]),
+            wreck_names_body(1, &[(0, print(0), "Tab\there")]),
+            wreck_names_body(2, &[(0, print(0), "Newer")]),
+            trailing,
+        ] {
+            let mut invalid = before.clone();
+            push_chunk(&mut invalid, TAG_SALVAGE_NAMES, &body);
+            assert!(decode(&invalid).is_err(), "{body:?}");
+        }
+        let mut twice = kept.clone();
+        push_chunk(
+            &mut twice,
+            TAG_SALVAGE_NAMES,
+            &wreck_names_body(1, &[(1, print(1), "Two")]),
         );
         assert!(decode(&twice).is_err(), "one chunk");
     }

@@ -309,6 +309,8 @@ fn settled_result_is_not_reapplied_after_reload_and_salvage_keeps_the_lock() {
             sections: [[1; 3]; 8],
             rolls: [99; 96],
             gift: false,
+            company: None,
+            name: None,
         });
     s.continue_from_debrief(&NoSource);
     assert!(s.deployed() && s.progression_pending());
@@ -384,6 +386,8 @@ fn the_salvage_gate_reads_the_scene_in_the_career_mode() {
             sections: [[10, 0, 5]; 8],
             rolls: [99; 96],
             gift: false,
+            company: None,
+            name: None,
         };
         let returned = MissionReturn {
             launched_under: Ruleset::ENHANCED,
@@ -476,6 +480,8 @@ fn a_contract_whose_evaluation_promises_salvage_offers_it() {
                 sections: [[10, 0, 5]; 8],
                 rolls: [99; 96],
                 gift: false,
+                company: None,
+                name: None,
             }],
         };
         assert!(matches!(s.mission_returned(returned), Effect::Saved(_)));

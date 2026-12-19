@@ -63,6 +63,8 @@ fn wreck(label: &str) -> Recovery {
         sections: [[10, 0, 5]; 8],
         rolls: [99; 96],
         gift: false,
+        company: None,
+        name: None,
     }
 }
 
@@ -390,4 +392,131 @@ fn salvage_after_a_mission_does_not_settle_or_advance_the_date_twice() {
         career.deployment.result.is_some(),
         "the debrief is still to continue"
     );
+}
+
+/// **A named Mech lost in a mission is salvaged back under its name** (ADR
+/// 0290): the settlement carries each name onto the wreck the flight tied
+/// to that Mech, the autosave keeps it with the pending pile, the pile calls
+/// the wreck by it with the model beside it, and the Mech stored from it
+/// takes it, through a reload. Two named Mechs of one model each keep their
+/// own; an enemy wreck of that model takes neither.
+#[test]
+fn a_named_mech_lost_in_a_mission_is_salvaged_back_under_its_name() {
+    let mut shell = fixture();
+    let career = shell.career.as_mut().unwrap();
+    let mut lost = Vec::new();
+    for name in ["Lucky Strike", "Second Wind"] {
+        let mut twin = career.hangar[0].clone();
+        twin.assigned_crew = None;
+        let id = career.allocate_identity();
+        twin.identity = Some(id);
+        career.hangar.push(twin);
+        career.rename_mech(id, name).unwrap();
+        lost.push(id);
+    }
+    shell.accept_offer(&super::tests::NoSource);
+    assert!(matches!(
+        shell.depart(&super::tests::NoSource),
+        Effect::Saved(_)
+    ));
+    shell.finish_takeoff();
+    let contract = shell.contract.as_mut().unwrap();
+    contract.campaign_type_selector = 2;
+    contract.definition = "betvcam1".into();
+    contract.scenario = "bet1scn1".into();
+    assert!(matches!(shell.launch(), Effect::Launch(_)));
+    let career = shell.career.as_mut().unwrap();
+    career.mode = Mode::MercenaryCommander;
+    // Both are destroyed in the mission (the settlement's cleanup takes a
+    // lost Mech out of the hangar; here they go before it).
+    career
+        .hangar
+        .retain(|m| !lost.contains(&m.identity.unwrap()));
+    let tied = |company: Option<i32>, roll: u16| Recovery {
+        rolls: [roll; 96],
+        company,
+        ..wreck("Wreck")
+    };
+    let returned = MissionReturn {
+        launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
+        pilots: Vec::new(),
+        result: MissionResult {
+            tag: *b"MRES",
+            outcome_code: mercs_sim::result::OUTCOME_SUCCESS,
+            unknown_08: -1,
+            unknown_0c: -1,
+            objectives: vec![],
+        },
+        handoff: CareerHandoff {
+            status: PILOT_ALIVE,
+            kills_first: 1,
+            kills_second: 0,
+        },
+        damage: vec![],
+        recovery: vec![
+            tied(Some(lost[0]), 99),
+            tied(None, 98),
+            tied(Some(lost[1]), 97),
+        ],
+    };
+    assert!(matches!(shell.mission_returned(returned), Effect::Saved(_)));
+    let pile = shell.career.as_ref().unwrap().pending_salvage.clone();
+    assert_eq!(
+        pile.iter().map(|r| r.name.as_deref()).collect::<Vec<_>>(),
+        [Some("Lucky Strike"), None, Some("Second Wind")]
+    );
+    // The autosave the return wrote, loaded into a fresh shell.
+    let mut shell = {
+        let saved = shell.store.load(AUTOSAVE).unwrap();
+        let mut loaded = Shell::new(shell.store.clone());
+        loaded.install(saved);
+        loaded
+    };
+    assert_eq!(shell.career.as_ref().unwrap().pending_salvage, pile);
+    shell.screen = Screen::Bridge;
+    let opened = open(&mut shell);
+    assert_eq!(
+        opened
+            .wrecks
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Lucky Strike \u{b7} Wreck",
+            "Wreck",
+            "Second Wind \u{b7} Wreck"
+        ]
+    );
+    assert!(
+        opened
+            .parts
+            .iter()
+            .any(|p| p.candidate == 0 && p.wreck == "Lucky Strike \u{b7} Wreck")
+    );
+    for _ in 0..3 {
+        shell.select_salvage(0);
+        assert_eq!(shell.store_salvage(), Effect::None, "{:?}", shell.notice);
+    }
+    assert!(matches!(shell.accept_salvage(), Effect::Saved(_)));
+    let names = |shell: &Shell| {
+        let career = shell.career.as_ref().unwrap();
+        career
+            .hangar
+            .iter()
+            .map(|m| career.given_name(m.identity).map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let stored = names(&shell);
+    assert_eq!(
+        stored[stored.len() - 3..],
+        [
+            Some("Lucky Strike".into()),
+            None,
+            Some("Second Wind".into())
+        ]
+    );
+    let saved = shell.store.load(AUTOSAVE).unwrap();
+    let mut loaded = Shell::new(shell.store.clone());
+    loaded.install(saved);
+    assert_eq!(names(&loaded), stored, "and through a reload");
 }

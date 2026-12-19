@@ -5681,6 +5681,12 @@ fn recovery_sections(mech: &mercs_sim::mech::MechState) -> [[i32; 3]; 8] {
 
 /// The original candidate gate: own-side wrecks, plus enemy Mechs killed by
 /// the player. No kill-total proxy and no vehicle/neutral salvage.
+///
+/// **A wreck that was a company Mech carries its identity** (ADR 0290), tied
+/// by the seat alone, as [`returned_from`] ties each Mech's damage: the
+/// player's own, and a lance mate's by its formation slot in the player's
+/// group where the career's lance flies the scene. The settlement gives it
+/// the Mech's name.
 fn mission_recovery(
     client: &crate::Client,
     flight: &Flight,
@@ -5688,7 +5694,10 @@ fn mission_recovery(
     let runtime = &client.runtime;
     let mut records = Vec::new();
     let mut seed = runtime.tick as u32;
-    let mut record = |key: String, label: String, mech: &mercs_sim::mech::MechState| {
+    let mut record = |key: String,
+                      label: String,
+                      mech: &mercs_sim::mech::MechState,
+                      company: Option<mercs_campaign::career::Identity>| {
         let sections = recovery_sections(mech);
         let rolls = std::array::from_fn(|_| {
             seed = seed.wrapping_mul(214013).wrapping_add(2531011);
@@ -5700,6 +5709,8 @@ fn mission_recovery(
             sections,
             rolls,
             gift: false,
+            company,
+            name: None,
         }
     };
     if runtime.pilots[0].mech.destroyed && flight.career_flies {
@@ -5707,6 +5718,7 @@ fn mission_recovery(
             flight.launch.player.mech.chassis_key.clone(),
             flight.launch.player.mech.config.display_name.clone(),
             &runtime.pilots[0].mech,
+            flight.launch.player.mech.identity,
         ));
     }
     for actor in &runtime.ai {
@@ -5759,7 +5771,13 @@ fn mission_recovery(
             .get(actor.actor_index)
             .cloned()
             .unwrap_or_else(|| chassis.clone());
-        records.push(record(row.key.into(), label, &actor.mech));
+        // A lance mate's seat, as the return reports its damage.
+        let company = usize::try_from(actor.formation_slot)
+            .ok()
+            .filter(|&slot| own && flight.career_flies && slot > 0)
+            .and_then(|slot| flight.launch.lance.get(slot - 1))
+            .and_then(|seat| seat.mech.identity);
+        records.push(record(row.key.into(), label, &actor.mech, company));
     }
     records
 }
@@ -9877,6 +9895,8 @@ fn prepare_m6_review(shell: &mut Shell, archive: &Archive) {
         sections,
         rolls: [99; 96],
         gift: true,
+        company: None,
+        name: None,
     }];
     let mut wreck = career.pending_salvage[0].clone();
     wreck.label = "Review centre-torso wreck".into();

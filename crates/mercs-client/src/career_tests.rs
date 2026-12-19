@@ -1454,3 +1454,133 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
     assert_eq!(resumed.career, shell.career);
     let _ = std::fs::remove_dir_all(store.root());
 }
+
+/// **A wreck the flight ties to a company Mech carries that Mech's
+/// identity** (ADR 0290), by the seat the launch put it in, as the return
+/// reports its damage: the player's, and each lance mate's by its formation
+/// slot, so two Mechs of one model are told apart. An enemy's carries none,
+/// and nor does an ally of a scene that authors its own player, whose slots
+/// are not the career's lance.
+#[test]
+#[ignore = "needs original MW2.PRJ and sibling MW2SHELL.DLL"]
+fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
+    use mercs_campaign::progression::ResourceSource;
+    let source = archive();
+    let path = std::env::var("MERCS_PRJ").unwrap();
+    let bytes = source.bytes().to_vec();
+    let slot = |identity: i32| mercs_campaign::career::LanceSlot {
+        mech: mercs_campaign::career::Mech {
+            identity: Some(identity),
+            chassis_key: "tbr".into(),
+            designation: "tbr00std".into(),
+            era_year: 3050,
+            technology_base: 0,
+            assigned_crew: None,
+            pending_change: false,
+            lab_committed: false,
+            config: source.mek("tbr00std").unwrap(),
+            repair_levels: None,
+            repair_config: None,
+            group_fire: Default::default(),
+            weapon_sets: Default::default(),
+        },
+        person: None,
+        person_name: "Test pilot".into(),
+        attributes: [0; 8],
+        livery: None,
+    };
+    let flown = |scene: &str| {
+        let launch = Launch {
+            generated: None,
+            crest: None,
+            scene: scene.into(),
+            player: slot(10),
+            lance: vec![slot(11), slot(12), slot(13)],
+            star_index: 0,
+            ruleset: mercs_campaign::ruleset::Ruleset::ENHANCED,
+        };
+        let sound = crate::audio::SoundHost::null(&bytes);
+        let Some(MissionBuild {
+            mut client,
+            closure,
+            ..
+        }) = build_mission(&bytes, &path, &[], None, Some(&launch), sound)
+        else {
+            panic!("{scene}: the mission should build");
+        };
+        let flight = Flight {
+            launch,
+            career_flies: career_lance_reaches(&closure),
+            abandoned: false,
+            over_since: None,
+        };
+        // The player's Mech, the first two of the player group's slots and
+        // an opposing Mech the player killed, all destroyed.
+        let runtime = &mut client.runtime;
+        let wreck = |mech: &mut mercs_sim::mech::MechState| {
+            mech.sections[2] = mercs_sim::damage::SectionDurability {
+                front_armor: 0.0,
+                rear_armor: 0.0,
+                internal: 0.0,
+            };
+            mech.sections_at_death = Some(mech.sections);
+            mech.destroyed = true;
+        };
+        if flight.career_flies {
+            wreck(&mut runtime.pilots[0].mech);
+        }
+        let mates = lance_actors(runtime);
+        let mut lost = Vec::new();
+        for &(index, seat) in mates.iter().take(2) {
+            wreck(&mut runtime.ai[index].mech);
+            lost.push(seat);
+        }
+        let (_, _, killed) = script_outcome(
+            &mut client,
+            Script {
+                kill_for_salvage: true,
+                ..Script::default()
+            },
+            &mut Account::default(),
+        );
+        let records = mission_recovery(&client, &flight);
+        (flight.career_flies, lost, killed, records)
+    };
+
+    let (flies, lost, killed, records) = flown("wou1scn1");
+    assert!(
+        flies && killed && lost.len() == 2,
+        "{flies} {killed} {lost:?}"
+    );
+    assert_eq!(records.len(), 4, "the player, two lance mates, the enemy");
+    assert_eq!(records[0].company, Some(10), "the player's comes first");
+    let mut tied: Vec<_> = records.iter().filter_map(|r| r.company).collect();
+    tied.sort_unstable();
+    let mut expected: Vec<i32> = lost.iter().map(|&seat| 11 + seat as i32).collect();
+    expected.push(10);
+    expected.sort_unstable();
+    assert_eq!(tied, expected, "each lance mate's by its own seat");
+    assert_eq!(
+        records.iter().filter(|r| r.company.is_none()).count(),
+        1,
+        "the enemy's carries none"
+    );
+    assert!(
+        records.iter().all(|r| r.name.is_none()),
+        "named at the settlement"
+    );
+
+    // The four scenes that author their own player: the player group's
+    // slots are the scene's allies.
+    let mut allies = 0;
+    for scene in ["mcc4scn1", "out3scn1", "sig2scn1", "sig4scn1"] {
+        let (flies, _, _, records) = flown(scene);
+        assert!(!flies, "{scene}");
+        allies += records.len();
+        assert!(
+            records.iter().all(|r| r.company.is_none()),
+            "{scene}: a scene's own allies are not the career's lance"
+        );
+    }
+    println!("own-roster scenes: {allies} wrecks, none tied");
+}

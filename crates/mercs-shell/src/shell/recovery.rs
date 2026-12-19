@@ -455,7 +455,7 @@ impl Shell {
                     sections.dedup();
                     SalvagePartLine {
                         candidate: index,
-                        wreck: session.working.mech_name(&candidate.mech),
+                        wreck: session.wreck_title(candidate),
                         code: p.code,
                         category: p.category,
                         label: stock::item_label(&p.item),
@@ -554,7 +554,7 @@ impl Shell {
                 .candidates
                 .iter()
                 .map(|c| SalvageWreckLine {
-                    name: session.working.mech_name(&c.mech),
+                    name: session.wreck_title(c),
                     tonnage: c.mech.config.tonnage,
                     storable: c.storable,
                     parts: c.parts.len(),

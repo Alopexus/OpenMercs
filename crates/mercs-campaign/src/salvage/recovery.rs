@@ -14,6 +14,30 @@ pub struct Recovery {
     pub sections: [[i32; 3]; 8],
     pub rolls: [u16; 96],
     pub gift: bool,
+    /// **The company Mech this wreck was**, by the identity its launch
+    /// carried (ADR 0290): set by the flight only where the wreck is that
+    /// Mech for certain (the player's own seat, a lance seat the return
+    /// reports the Mech's damage by), `None` for an enemy's, an ally's or a
+    /// gift. Read once, by [`name_company_wrecks`] at the settlement, which
+    /// takes it; never saved.
+    pub company: Option<crate::career::Identity>,
+    /// **The name the player gave that Mech** (ADR 0290), taken from the
+    /// career at the settlement and saved with the pile (`SNAM`). The pile
+    /// calls the wreck by it, and the Mech stored from it takes it.
+    pub name: Option<String>,
+}
+/// **Carry each company wreck's given name onto its record** (ADR 0290), at
+/// the settlement, while the career still holds the names of the Mechs the
+/// mission lost: a record the flight tied to a company Mech
+/// ([`Recovery::company`]) takes that Mech's name, if it had one, and lets
+/// the identity go. A record tied to none takes none; nothing is matched by
+/// chassis or by name.
+pub fn name_company_wrecks(career: &Career, records: &mut [Recovery]) {
+    for record in records {
+        if let Some(identity) = record.company.take() {
+            record.name = career.given_name(Some(identity)).map(str::to_owned);
+        }
+    }
 }
 pub fn candidate_allowed(
     dead: bool,
@@ -276,6 +300,9 @@ pub struct Candidate {
     pub mech: Mech,
     pub storable: bool,
     pub parts: Vec<RecoveredPart>,
+    /// The name the player gave the company Mech this wreck was
+    /// ([`Recovery::name`]), which the Mech stored from it takes.
+    pub name: Option<String>,
 }
 impl Candidate {
     pub fn from_record(
@@ -451,6 +478,7 @@ impl Candidate {
             mech,
             storable: can_store,
             parts,
+            name: record.name.clone(),
         })
     }
 }
@@ -613,6 +641,8 @@ impl SalvageSession {
             sections: [[0; 3]; 8],
             rolls: [99; 96],
             gift: true,
+            company: None,
+            name: None,
         };
         let mut candidate = Candidate::from_record(&record, 0, &source)
             .ok_or("This Mech cannot be added to the recovery pile.")?;
@@ -636,7 +666,7 @@ impl SalvageSession {
         if self.working.hangar.len() >= 12 {
             return Err("Cannot store any more Mechs.");
         }
-        let mut mech = self.candidates.remove(index).mech;
+        let Candidate { mut mech, name, .. } = self.candidates.remove(index);
         let serial = (0..)
             .find(|n| {
                 !self.working.hangar.iter().any(|m| {
@@ -647,10 +677,12 @@ impl SalvageSession {
         mech.designation = format!("{}{:02}MER.MEK", mech.chassis_key, serial);
         let identity = self.working.allocate_identity();
         // A company Mech taken back off the pile keeps its given name under
-        // its new identity (ADR 0290); a wreck has none.
+        // its new identity (ADR 0290), and so does the wreck of a named
+        // company Mech lost in the mission; any other wreck has none.
         if let Some(name) = mech
             .identity
             .and_then(|old| self.working.mech_names.remove(&old))
+            .or(name)
         {
             self.working.mech_names.insert(identity, name);
         }
@@ -660,6 +692,33 @@ impl SalvageSession {
         self.working.hangar.push(mech);
         Ok(())
     }
+    /// **What the pile calls `candidate`**: the name the player gave the
+    /// company Mech it is (one left on the pile this visit, or one lost in
+    /// the mission, ADR 0290), else its model's own.
+    #[must_use]
+    pub fn wreck_name(&self, candidate: &Candidate) -> String {
+        candidate
+            .name
+            .clone()
+            .unwrap_or_else(|| self.working.mech_name(&candidate.mech))
+    }
+
+    /// **`candidate`'s title on the pile's lists**: a given name with the
+    /// model's own beside it (`Lucky Strike · Merc Hunchback`), else the
+    /// model's own alone.
+    #[must_use]
+    pub fn wreck_title(&self, candidate: &Candidate) -> String {
+        let model = candidate.mech.model_name();
+        match candidate
+            .name
+            .as_deref()
+            .or_else(|| self.working.given_name(candidate.mech.identity))
+        {
+            Some(name) => format!("{name} \u{b7} {model}"),
+            None => model.to_owned(),
+        }
+    }
+
     /// What accepting now would keep and leave. See [`LeftBehind`].
     #[must_use]
     pub fn left_behind(&self) -> LeftBehind {
@@ -684,7 +743,7 @@ impl SalvageSession {
             ..LeftBehind::default()
         };
         for candidate in &self.candidates {
-            let name = self.working.mech_name(&candidate.mech);
+            let name = self.wreck_name(candidate);
             let takeable = candidate.parts.iter().filter(|p| movable(p.code)).count();
             if owned(&candidate.mech) {
                 left.company_mechs.push(name);
@@ -778,6 +837,8 @@ mod tests {
             sections: [[10, 0, 5]; 8],
             rolls: [99; 96],
             gift: false,
+            company: None,
+            name: None,
         }
     }
     /// **A head shot leaves the cockpit to repair, not free slots** (tester
@@ -1073,5 +1134,124 @@ mod tests {
         let wreck = session.working.hangar.last().unwrap();
         assert_eq!(session.working.given_name(wreck.identity), None);
         assert_eq!(career.mech_name(&career.hangar[0]), "Lucky Strike");
+    }
+
+    /// **A named Mech lost in a mission comes back from the pile under its
+    /// name** (ADR 0290, the owner's decision of 20 December 2026). Two
+    /// named Mechs of one model are lost with an enemy wreck of the same
+    /// model and an unnamed company Mech: the settlement carries each name
+    /// onto the record the flight tied to that Mech, by identity alone; the
+    /// pile calls each wreck by its own name with the model beside it; each
+    /// Mech stored takes its own; the enemy's and the unnamed one's take
+    /// none.
+    #[test]
+    fn a_named_mech_lost_in_a_mission_is_salvaged_back_under_its_name() {
+        let source = source();
+        let mut career = Career::new(crate::career::Mode::MercenaryCommander, "s", "u", "p", 0);
+        for _ in 0..4 {
+            let mut own = progression::mech_from_mek("tbr00std", source.0.clone(), 3050);
+            own.identity = Some(career.allocate_identity());
+            career.hangar.push(own);
+        }
+        let ids: Vec<_> = career.hangar.iter().map(|m| m.identity.unwrap()).collect();
+        career.rename_mech(ids[0], "Lucky Strike").unwrap();
+        career.rename_mech(ids[1], "Second Wind").unwrap();
+        career.rename_mech(ids[3], "Survivor").unwrap();
+        let wreck = |company: Option<i32>, roll: u16| Recovery {
+            company,
+            rolls: [roll; 96],
+            ..record()
+        };
+        // In the flight's order: the player's, the enemy's, the lance's.
+        let mut pile = vec![
+            wreck(Some(ids[0]), 99),
+            wreck(None, 98),
+            wreck(Some(ids[1]), 97),
+            wreck(Some(ids[2]), 96),
+        ];
+        name_company_wrecks(&career, &mut pile);
+        assert_eq!(
+            pile.iter().map(|r| r.name.as_deref()).collect::<Vec<_>>(),
+            [Some("Lucky Strike"), None, Some("Second Wind"), None]
+        );
+        assert!(
+            pile.iter().all(|r| r.company.is_none()),
+            "the identity is let go once read"
+        );
+        // The settlement's cleanup takes the lost Mechs out of the hangar.
+        career.hangar.retain(|m| m.identity == Some(ids[3]));
+        let mut session = SalvageSession::new(&career, &pile, &source);
+        let names: Vec<_> = session
+            .candidates
+            .iter()
+            .map(|c| session.wreck_name(c))
+            .collect();
+        assert_eq!(
+            names,
+            ["Lucky Strike", "Test wreck", "Second Wind", "Test wreck"]
+        );
+        assert_eq!(
+            session.wreck_title(&session.candidates[0]),
+            "Lucky Strike \u{b7} Test wreck"
+        );
+        assert_eq!(session.wreck_title(&session.candidates[1]), "Test wreck");
+        assert_eq!(
+            session
+                .left_behind()
+                .wrecks
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            names
+        );
+        for _ in 0..4 {
+            session.store(0).unwrap();
+        }
+        let stored: Vec<_> = session.working.hangar[1..]
+            .iter()
+            .map(|m| session.working.given_name(m.identity))
+            .collect();
+        assert_eq!(
+            stored,
+            [Some("Lucky Strike"), None, Some("Second Wind"), None]
+        );
+        assert_eq!(
+            session
+                .working
+                .given_name(session.working.hangar[0].identity),
+            Some("Survivor")
+        );
+        assert!(
+            session.working.hangar[1..]
+                .iter()
+                .all(|m| !ids.contains(&m.identity.unwrap())),
+            "a stored Mech's identity is new"
+        );
+        assert_eq!(session.left_behind().mechs_stored[0], "Lucky Strike");
+    }
+
+    /// **A named wreck stripped for parts or left behind takes its name with
+    /// it**: nothing the company keeps is called by it.
+    #[test]
+    fn a_named_wreck_left_on_the_pile_takes_its_name_with_it() {
+        let source = source();
+        let mut career = Career::new(crate::career::Mode::MercenaryCommander, "s", "u", "p", 0);
+        let mut own = progression::mech_from_mek("tbr00std", source.0.clone(), 3050);
+        own.identity = Some(career.allocate_identity());
+        career.hangar.push(own);
+        let pile = vec![Recovery {
+            name: Some("Lucky Strike".into()),
+            ..record()
+        }];
+        let mut session = SalvageSession::new(&career, &pile, &source);
+        assert_eq!(session.wreck_name(&session.candidates[0]), "Lucky Strike");
+        session.take(0, 2101).unwrap();
+        session.commit(&mut career).unwrap();
+        assert!(
+            career
+                .hangar
+                .iter()
+                .all(|m| career.given_name(m.identity).is_none())
+        );
     }
 }

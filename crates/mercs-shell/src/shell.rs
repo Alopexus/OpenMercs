@@ -1085,7 +1085,12 @@ impl Shell {
         self.settle_mission_return(returned)
     }
 
-    fn settle_mission_return(&mut self, returned: MissionReturn) -> Effect {
+    fn settle_mission_return(&mut self, mut returned: MissionReturn) -> Effect {
+        // Each wreck the flight tied to a company Mech takes the name the
+        // player gave it (ADR 0290), before anything here lets the Mech go.
+        if let Some(career) = &self.career {
+            salvage::name_company_wrecks(career, &mut returned.recovery);
+        }
         self.record_flight(&returned);
         let ejected_loss = if returned.handoff.status == PILOT_EJECTED {
             self.remove_ejected_mech()
@@ -1176,6 +1181,8 @@ impl Shell {
                 sections: [[0; 3]; 8],
                 rolls: [99; 96],
                 gift: true,
+                company: None,
+                name: None,
             });
         }
         let record = DebriefRecord {

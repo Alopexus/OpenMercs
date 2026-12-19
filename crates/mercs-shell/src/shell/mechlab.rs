@@ -1323,6 +1323,8 @@ mod tests {
                 sections,
                 rolls: std::array::from_fn(|i| ((i * 37 + 11) % 100) as u16),
                 gift: false,
+                company: None,
+                name: None,
             },
             0,
             &source,

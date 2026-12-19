@@ -112,6 +112,8 @@ fn won_with_a_wreck_under(
             sections: [[10, 0, 5]; 8],
             rolls: [99; 96],
             gift: false,
+            company: None,
+            name: None,
         }],
         result: won(),
         handoff: CareerHandoff {

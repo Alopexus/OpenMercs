@@ -631,6 +631,8 @@ fn a_promised_salvage_settles_from_a_save_before_the_mission() {
                 sections: [[10, 0, 5]; 8],
                 rolls: [99; 96],
                 gift: false,
+                company: None,
+                name: None,
             }];
             loaded.mission_returned(returned);
             while loaded.cinematic().is_some() {
