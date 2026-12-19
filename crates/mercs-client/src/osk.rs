@@ -1,9 +1,13 @@
 //! **The on-screen keyboard**: typing into the shell's text fields with a pad
 //! (ADR 0034), for a unit, a pilot and a save slot's names and the searches.
 //!
-//! Shown while a text field has focus and the pad was the last thing used.
+//! Opened by the pad's A on the text field it rests on, and shown while
+//! that field keeps the focus and the pad was the last thing used; until
+//! then the pad's steps move on from a field as from any control (the
+//! touch shell's rule, and the desktop's since the controller's traps).
 //! The D-pad or left stick moves over the keys, A types the one chosen, B
-//! deletes, and Menu, or the DONE key, moves on to the next control. What it
+//! deletes, B on an empty field puts the keys away, and Menu, or the DONE
+//! key, moves on to the next control. What it
 //! types goes to the focused field as the toolkit's own text and key events,
 //! so a field cannot tell it from a keyboard.
 //!
@@ -642,7 +646,7 @@ impl Keyboard {
                     if keys.is_some() {
                         "Point and press trigger to type"
                     } else {
-                        "A types   B deletes   Menu: done"
+                        "A types   B deletes, and closes an empty field   Menu: done"
                     },
                     small,
                     colour(palette::TEXT_MUTED),
@@ -700,6 +704,15 @@ pub fn offer_with(
     secret: bool,
     strip: Vec<String>,
 ) {
+    // Whether the field is empty, kept on every host: the pad's B on an
+    // empty field puts the keys away ([`field_empty`]).
+    let empty = text.is_empty();
+    context.data_mut(|d| {
+        d.get_temp_mut_or_default::<std::collections::HashMap<egui::Id, bool>>(egui::Id::new(
+            EMPTY,
+        ))
+        .insert(response.id, empty);
+    });
     if !kit::fitted(context) {
         return;
     }
@@ -722,6 +735,40 @@ pub fn offer_with(
     if response.clicked() {
         open(context, response.id);
     }
+}
+
+/// The fields' emptiness, by id, as each was last drawn ([`offer_with`]).
+const EMPTY: &str = "osk-empty";
+
+/// **Whether the field `id` was empty** when it was last drawn; `None` for
+/// a field that does not offer itself.
+#[must_use]
+pub fn field_empty(context: &egui::Context, id: egui::Id) -> Option<bool> {
+    context.data(|d| {
+        d.get_temp::<std::collections::HashMap<egui::Id, bool>>(egui::Id::new(EMPTY))
+            .and_then(|fields| fields.get(&id).copied())
+    })
+}
+
+/// The field the desktop's keys are open on.
+const DESK: &str = "osk-desk";
+
+/// **The desktop's keys are open on `id`** (the pad's A on a field it
+/// rests on), or, with `None`, put away. Until then the pad's steps move
+/// on from a field as from any control (the touch shell's rule, the owner,
+/// 2026-12-05: "Lets make it on A").
+pub fn set_desk(context: &egui::Context, id: Option<egui::Id>) {
+    context.data_mut(|d| d.insert_temp(egui::Id::new(DESK), id));
+}
+
+/// **Whether the desktop's keys are open** on the field that has the
+/// focus.
+#[must_use]
+pub fn desk_open(context: &egui::Context) -> bool {
+    let open = context
+        .data(|d| d.get_temp::<Option<egui::Id>>(egui::Id::new(DESK)))
+        .flatten();
+    open.is_some() && open == context.memory(egui::Memory::focused)
 }
 
 /// Open the keys on the field `id` (a tap on it, a still's lever).

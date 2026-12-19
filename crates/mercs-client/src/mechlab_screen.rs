@@ -565,6 +565,164 @@ const GROUP_ROWS_SHOWN: f32 = 10.0;
 /// The weapon groups' window, and whether it is open (a context key).
 const GROUPS_WINDOW_WIDTH: f32 = 560.0;
 const WEAPON_GROUPS_OPEN: &str = "lab-weapon-groups-open";
+/// The Fitting costs window, open, and the pass it was last drawn.
+const COST_DETAILS_OPEN: &str = "lab-cost-details";
+/// DISCARD & RETURN's question, up, and the pass it was last drawn; and
+/// the focus it owes its safe answer when it comes up.
+const DISCARD_ASK: &str = "lab-discard-ask";
+const DISCARD_FOCUS: &str = "lab-discard-focus";
+
+/// Whether the window or question under `key` was up in the last pass.
+fn up(context: &egui::Context, key: &str) -> bool {
+    let pass = context.cumulative_pass_nr();
+    context
+        .data(|d| d.get_temp::<(bool, u64)>(egui::Id::new(key)))
+        .is_some_and(|(open, drawn)| open && drawn + 1 >= pass)
+}
+
+/// **The pad's B in the desktop lab steps back before it leaves** (the
+/// controller's traps): DISCARD's question answered KEEP EDITING, else
+/// the Weapon groups window closed, else Fitting costs. Whether B was
+/// taken.
+pub(super) fn lab_back(context: &egui::Context) -> bool {
+    for key in [DISCARD_ASK, WEAPON_GROUPS_OPEN, COST_DETAILS_OPEN] {
+        if up(context, key) {
+            let pass = context.cumulative_pass_nr();
+            context.data_mut(|d| d.insert_temp(egui::Id::new(key), (false, pass)));
+            context.request_repaint();
+            return true;
+        }
+    }
+    false
+}
+
+/// **A ringed value's `−` and `+`** either side of what `show` draws (the
+/// controller's traps): each a press as before, and the pad's Left and
+/// Right on either a step down or up that repeats while held
+/// (`ui::pad_value`). The step asked, or none.
+fn value_steps(
+    ui: &mut Ui,
+    refusals: [Option<&str>; 2],
+    show: impl FnOnce(&mut Ui),
+) -> Option<i32> {
+    let minus = step_response(ui, "\u{2212}", refusals[0]);
+    show(ui);
+    let plus = step_response(ui, "+", refusals[1]);
+    let mut by = None;
+    if minus.clicked() {
+        by = Some(-1);
+    }
+    if plus.clicked() {
+        by = Some(1);
+    }
+    match ui::pad_value(ui.ctx(), minus.id, plus.id) {
+        Some(-1) if refusals[0].is_none() => by = Some(-1),
+        Some(1) if refusals[1].is_none() => by = Some(1),
+        _ => {}
+    }
+    by
+}
+
+/// **DISCARD & RETURN, asked first** in a career's lab with work pending
+/// (the controller's traps; Instant Action's CANCEL is the model): KEEP
+/// EDITING, the pad's focus when it comes up, and DISCARD AND RETURN. The
+/// pad is held to the two; B, Escape or a press outside is KEEP EDITING.
+fn discard_question(context: &egui::Context, shell: &mut Shell, view: &MechLabView) {
+    let id = egui::Id::new(DISCARD_ASK);
+    if !up(context, DISCARD_ASK) || !view.pending || view.choosing {
+        context.data_mut(|d| d.remove::<(bool, u64)>(id));
+        return;
+    }
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|d| d.insert_temp(id, (true, pass)));
+    let screen = context.screen_rect();
+    let mut answer = None;
+    egui::Area::new(egui::Id::new("lab-discard-question"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .constrain(false)
+        .show(context, |ui| {
+            ui.set_clip_rect(screen);
+            // The scrim takes every press outside the box.
+            if ui
+                .interact(screen, ui.id().with("scrim"), egui::Sense::click())
+                .clicked()
+            {
+                answer = Some(false);
+            }
+            ui.painter()
+                .rect_filled(screen, 0.0, Color32::from_black_alpha(153));
+            let width = 600.0_f32.min(screen.width() - 64.0);
+            let at = egui::pos2(screen.center().x - width * 0.5, screen.center().y - 120.0);
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                    at,
+                    egui::vec2(width, 400.0),
+                )),
+                |ui| {
+                    lab_panel(ui, "Discard the MechLab work?", |ui| {
+                        let name = view.focus.as_ref().map_or("The Mech", |m| m.display_name.as_str());
+                        body(
+                            ui,
+                            &format!(
+                                "{name} goes back to the configuration last accepted. Every edit made since is lost; nothing is charged."
+                            ),
+                        );
+                        ui.add_space(12.0);
+                        ui.horizontal(|ui| {
+                            let keep = ui::follow_focus(ui.add(
+                                egui::Button::new(
+                                    RichText::new("KEEP EDITING")
+                                        .font(ui::font_id(&type_ramp::BUTTON_SMALL))
+                                        .color(colour(palette::TEXT)),
+                                )
+                                .fill(colour(palette::ROW))
+                                .stroke(egui::Stroke::new(1.0, colour(palette::STROKE_CONTROL)))
+                                .min_size(egui::vec2(180.0, 40.0)),
+                            ));
+                            let discard = ui.add(
+                                egui::Button::new(
+                                    RichText::new("DISCARD AND RETURN")
+                                        .font(ui::font_id(&type_ramp::BUTTON_SMALL))
+                                        .color(colour(palette::TEXT_TITLE)),
+                                )
+                                .fill(colour(palette::DANGER))
+                                .stroke(egui::Stroke::new(1.0, colour(palette::DANGER)))
+                                .min_size(egui::vec2(220.0, 40.0)),
+                            );
+                            if context
+                                .data_mut(|d| d.remove_temp::<bool>(egui::Id::new(DISCARD_FOCUS)))
+                                .unwrap_or(false)
+                            {
+                                keep.request_focus();
+                            }
+                            ui::hold_pad(context, ui::PadHold::Stops(vec![keep.id, discard.id]));
+                            if keep.clicked() {
+                                answer = Some(false);
+                            }
+                            if discard.clicked() {
+                                answer = Some(true);
+                            }
+                        });
+                    });
+                },
+            );
+        });
+    if context.input(|i| i.key_pressed(egui::Key::Escape)) && answer.is_none() {
+        answer = Some(false);
+    }
+    match answer {
+        Some(true) => {
+            context.data_mut(|d| d.remove::<(bool, u64)>(id));
+            shell.discard_mechlab();
+        }
+        Some(false) => context.data_mut(|d| d.insert_temp(id, (false, pass))),
+        None => {}
+    }
+    if answer.is_some() {
+        context.request_repaint();
+    }
+}
 
 /// The groups in a line, beside the button that opens them: how many
 /// weapons each holds, and which are in group fire.
@@ -980,8 +1138,17 @@ pub(super) fn draw(
                 ) {
                     shell.accept_mechlab();
                 }
+                // With work pending it asks first (`discard_question`).
                 if glass(ui, "DISCARD & RETURN") {
-                    shell.discard_mechlab();
+                    if view.pending {
+                        let pass = context.cumulative_pass_nr();
+                        context.data_mut(|d| {
+                            d.insert_temp(egui::Id::new(DISCARD_ASK), (true, pass));
+                            d.insert_temp(egui::Id::new(DISCARD_FOCUS), true);
+                        });
+                    } else {
+                        shell.discard_mechlab();
+                    }
                 }
                 if let Some(reason) = view.accept_refusal {
                     muted(ui, reason);
@@ -1437,12 +1604,15 @@ pub(super) fn draw(
                             ] {
                                 ui.horizontal(|ui| {
                                     muted(ui, title);
-                                    if step(ui, "−", section.armour_refusals[base]) {
-                                        shell.lab_armour(section.index, side, -1);
-                                    }
-                                    data(ui, &format!("{value:>3}"));
-                                    if step(ui, "+", section.armour_refusals[base + 1]) {
-                                        shell.lab_armour(section.index, side, 1);
+                                    if let Some(by) = value_steps(
+                                        ui,
+                                        [
+                                            section.armour_refusals[base],
+                                            section.armour_refusals[base + 1],
+                                        ],
+                                        |ui| data(ui, &format!("{value:>3}")),
+                                    ) {
+                                        shell.lab_armour(section.index, side, by);
                                     }
                                 });
                             }
@@ -1456,15 +1626,13 @@ pub(super) fn draw(
                     lab_panel(ui, "Whole Mech", |ui| {
                         ui.horizontal(|ui| {
                             muted(ui, "WALK");
-                            if step(ui, "−", view.movement_refusals[0]) {
-                                shell.lab_movement(view.movement - 1);
-                            }
-                            data(
-                                ui,
-                                &format!("{} · engine {}", view.movement, view.engine_rating),
-                            );
-                            if step(ui, "+", view.movement_refusals[1]) {
-                                shell.lab_movement(view.movement + 1);
+                            if let Some(by) = value_steps(ui, view.movement_refusals, |ui| {
+                                data(
+                                    ui,
+                                    &format!("{} · engine {}", view.movement, view.engine_rating),
+                                );
+                            }) {
+                                shell.lab_movement(view.movement + by);
                             }
                             if step(
                                 ui,
@@ -1483,15 +1651,13 @@ pub(super) fn draw(
                         }
                         ui.horizontal(|ui| {
                             muted(ui, "ARMOUR SPACE");
-                            if step(ui, "−", view.allowance_refusals[0]) {
-                                shell.lab_armour_allowance(-1);
-                            }
-                            data(
-                                ui,
-                                &format!("{:.1} T", view.armour_allowance as f32 / 100.0),
-                            );
-                            if step(ui, "+", view.allowance_refusals[1]) {
-                                shell.lab_armour_allowance(1);
+                            if let Some(by) = value_steps(ui, view.allowance_refusals, |ui| {
+                                data(
+                                    ui,
+                                    &format!("{:.1} T", view.armour_allowance as f32 / 100.0),
+                                );
+                            }) {
+                                shell.lab_armour_allowance(by);
                             }
                             muted(
                                 ui,
@@ -1613,14 +1779,17 @@ pub(super) fn draw(
                                 view.armour_points, view.armour_points_allowed
                             ),
                         );
-                        let cost_id = egui::Id::new("lab-cost-details");
+                        let cost_id = egui::Id::new(COST_DETAILS_OPEN);
+                        let pass = context.cumulative_pass_nr();
+                        // Open until closed, as before; B closes it too
+                        // (`lab_back`), and while it is up it holds the pad.
                         let mut open = context
-                            .data(|d| d.get_temp::<bool>(cost_id))
-                            .unwrap_or(false);
+                            .data(|d| d.get_temp::<(bool, u64)>(cost_id))
+                            .is_some_and(|(open, _)| open);
                         if ui.small_button("COST DETAILS").clicked() {
                             open = true;
                         }
-                        egui::Window::new("Fitting costs")
+                        let shown = egui::Window::new("Fitting costs")
                             .open(&mut open)
                             .collapsible(false)
                             .resizable(false)
@@ -1628,7 +1797,10 @@ pub(super) fn draw(
                             .show(context, |ui| {
                                 body(ui, view.cost_note);
                             });
-                        context.data_mut(|d| d.insert_temp(cost_id, open));
+                        if let Some(shown) = shown {
+                            ui::hold_pad(context, ui::PadHold::Layer(shown.response.layer_id));
+                        }
+                        context.data_mut(|d| d.insert_temp(cost_id, (open, pass)));
                         // **The weapon groups** (tester feedback item 23), in a
                         // window of their own as the costs are: the column has no
                         // room for a row a weapon.
@@ -1645,7 +1817,7 @@ pub(super) fn draw(
                             }
                             muted(ui, &groups_summary(view));
                         });
-                        egui::Window::new("Weapon groups")
+                        let shown = egui::Window::new("Weapon groups")
                             .open(&mut groups)
                             .collapsible(false)
                             .resizable(false)
@@ -1658,6 +1830,11 @@ pub(super) fn draw(
                                 ui.set_width(GROUPS_WINDOW_WIDTH);
                                 weapon_groups(ui, shell, view);
                             });
+                        // The top window holds the pad: the groups' over
+                        // the costs' when both are up.
+                        if let Some(shown) = shown {
+                            ui::hold_pad(context, ui::PadHold::Layer(shown.response.layer_id));
+                        }
                         context.data_mut(|d| d.insert_temp(groups_id, (groups, pass)));
                     });
                 }
@@ -1680,6 +1857,7 @@ pub(super) fn draw(
         #[cfg(not(test))]
         let _ = scroll;
     });
+    discard_question(context, shell, view);
 }
 
 #[cfg(test)]

@@ -384,6 +384,17 @@ impl UiHost {
     pub fn push_pad_step(&mut self, step: crate::pad_bindings::MenuNav) {
         use crate::pad_bindings::MenuNav;
         let focused = self.context.memory(egui::Memory::focused);
+        // **Left and Right on a ringed value step it** ([`pad_value`]),
+        // the ring staying where it is.
+        if let (Some(id), MenuNav::Left | MenuNav::Right) = (focused, step)
+            && let Some(minus) = self.value_of(id)
+        {
+            let by: i8 = if step == MenuNav::Left { -1 } else { 1 };
+            self.context
+                .data_mut(|d| d.insert_temp(egui::Id::new(PAD_VALUE_STEP), (minus, by)));
+            self.pad_step = None;
+            return;
+        }
         let drags = focused
             .and_then(|id| self.context.read_response(id))
             .is_some_and(|r| r.sense.senses_drag());
@@ -414,7 +425,10 @@ impl UiHost {
         // on the first widget Tab finds. Only a touch page names one.
         if focused.is_none()
             && direction.is_some()
-            && let Some(start) = touch::kit::page_start_of(&self.context)
+            && let Some(start) = self
+                .held()
+                .and_then(|hold| self.first_held(&hold))
+                .or_else(|| touch::kit::page_start_of(&self.context))
         {
             self.context.memory_mut(|m| m.request_focus(start));
             self.pad_step = None;
@@ -487,9 +501,18 @@ impl UiHost {
     fn pad_target(&self, from: egui::Id, direction: egui::Vec2) -> Option<egui::Id> {
         let here = self.context.read_response(from)?.interact_rect;
         let screen = self.context.screen_rect();
+        // **A window or a question up holds the pad** ([`hold_pad`]): its
+        // own controls are the only stops, and a step from outside them
+        // goes to its first.
+        let hold = self.held();
+        if let Some(hold) = &hold
+            && !self.in_hold(hold, from)
+        {
+            return self.first_held(hold);
+        }
         self.context.viewport(|viewport| {
             let mut best: Option<((bool, f32), egui::Id)> = None;
-            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+            for (layer, widgets) in viewport.prev_pass.widgets.layers() {
                 for widget in widgets {
                     let rect = widget.interact_rect;
                     if widget.id == from
@@ -498,6 +521,7 @@ impl UiHost {
                         || !rect.is_positive()
                         || !screen.intersects(rect)
                         || surface(widget.sense, rect)
+                        || hold.as_ref().is_some_and(|h| !h.holds(*layer, widget.id))
                     {
                         continue;
                     }
@@ -512,6 +536,81 @@ impl UiHost {
             }
             best.map(|(_, id)| id)
         })
+    }
+
+    /// What the last pass held the pad to ([`hold_pad`]), if anything.
+    fn held(&self) -> Option<PadHold> {
+        let pass = self.context.cumulative_pass_nr();
+        self.context
+            .data(|d| d.get_temp::<(u64, PadHold)>(egui::Id::new(PAD_HOLD)))
+            .filter(|(drawn, _)| drawn + 1 >= pass)
+            .map(|(_, hold)| hold)
+    }
+
+    /// Whether `id` is one of the stops `hold` keeps the pad to.
+    fn in_hold(&self, hold: &PadHold, id: egui::Id) -> bool {
+        self.context.viewport(|viewport| {
+            viewport.prev_pass.widgets.layers().any(|(layer, widgets)| {
+                widgets.iter().any(|w| w.id == id && hold.holds(*layer, id))
+            })
+        })
+    }
+
+    /// The top-most, then left-most, stop of `hold`.
+    fn first_held(&self, hold: &PadHold) -> Option<egui::Id> {
+        let screen = self.context.screen_rect();
+        self.context.viewport(|viewport| {
+            let mut best: Option<(egui::Rect, egui::Id)> = None;
+            for (layer, widgets) in viewport.prev_pass.widgets.layers() {
+                for widget in widgets {
+                    let rect = widget.interact_rect;
+                    if !hold.holds(*layer, widget.id)
+                        || !widget.enabled
+                        || !widget.sense.is_focusable()
+                        || !rect.is_positive()
+                        || !screen.intersects(rect)
+                        || surface(widget.sense, rect)
+                    {
+                        continue;
+                    }
+                    let better = best.is_none_or(|(held, _)| {
+                        rect.top() < held.top() - 8.0
+                            || (rect.top() <= held.top() + 8.0 && rect.left() < held.left())
+                    });
+                    if better {
+                        best = Some((rect, widget.id));
+                    }
+                }
+            }
+            best.map(|(_, id)| id)
+        })
+    }
+
+    /// **The ringed value `id` belongs to** ([`pad_value`]), by its `−`'s
+    /// id: `id` is its `−` or `+`, or the stop that explains why one is
+    /// greyed (`explain_on_focus`).
+    fn value_of(&self, id: egui::Id) -> Option<egui::Id> {
+        let pass = self.context.cumulative_pass_nr();
+        let (drawn, pairs) = self
+            .context
+            .data(|d| d.get_temp::<(u64, Vec<(egui::Id, egui::Id)>)>(egui::Id::new(PAD_VALUES)))?;
+        if drawn + 1 < pass {
+            return None;
+        }
+        pairs.into_iter().find_map(|(minus, plus)| {
+            [minus, plus, minus.with("explained"), plus.with("explained")]
+                .contains(&id)
+                .then_some(minus)
+        })
+    }
+
+    /// **Whether the focus rests on a ringed value** ([`pad_value`]): A
+    /// held there repeats as a held direction does.
+    #[must_use]
+    pub fn focus_on_value(&self) -> bool {
+        self.context
+            .memory(egui::Memory::focused)
+            .is_some_and(|id| self.value_of(id).is_some())
     }
 
     /// Whether input has arrived since the last run, which is one of the
@@ -725,6 +824,9 @@ impl UiHost {
             .data_mut(|data| data.insert_temp(egui::Id::new(PAD_LOOK), look));
         let running = Instant::now();
         let output = self.context.run(input, screen);
+        // A value's step is the pass's that followed it, and no other's.
+        self.context
+            .data_mut(|d| d.remove::<(egui::Id, i8)>(egui::Id::new(PAD_VALUE_STEP)));
         let run_seconds = running.elapsed().as_secs_f64();
         if let Some(mut held) = held {
             held.append(&mut self.events);
@@ -1149,6 +1251,64 @@ pub fn follow_focus(response: egui::Response) -> egui::Response {
         response.scroll_to_me(None);
     }
     response
+}
+
+/// The ringed values of the last pass ([`pad_value`]) and the step the pad
+/// asked of one.
+const PAD_VALUES: &str = "pad-values";
+const PAD_VALUE_STEP: &str = "pad-value-step";
+/// What the pad is held to ([`hold_pad`]).
+const PAD_HOLD: &str = "pad-hold";
+
+/// **What a window or a question up holds the pad to**: the controls of
+/// one layer (an `egui::Window`'s), or the stops named.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PadHold {
+    Layer(egui::LayerId),
+    Stops(Vec<egui::Id>),
+}
+
+impl PadHold {
+    fn holds(&self, layer: egui::LayerId, id: egui::Id) -> bool {
+        match self {
+            Self::Layer(held) => *held == layer,
+            Self::Stops(stops) => stops.contains(&id),
+        }
+    }
+}
+
+/// **Hold the pad to a window or a question** for this pass (the
+/// controller's traps): while it is up its controls are the pad's only
+/// stops, so a step never lands on a control it covers, and a step from
+/// outside it goes to its first. The pointer and the keyboard are left as
+/// they were.
+pub fn hold_pad(context: &egui::Context, hold: PadHold) {
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|d| d.insert_temp(egui::Id::new(PAD_HOLD), (pass, hold)));
+}
+
+/// **A ringed value's `−` and `+`** (the controller's traps; the touch
+/// lab's steppers' rule): while the pad's focus rests on either, its Left
+/// and Right step the value rather than move on, and repeat while held, as
+/// A held on either does. Each is still pressed by A, a click or Enter.
+/// Registers the pair for this pass; answers the step the pad asked of it.
+pub fn pad_value(context: &egui::Context, minus: egui::Id, plus: egui::Id) -> Option<i8> {
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|d| {
+        let pairs = d
+            .get_temp_mut_or_default::<(u64, Vec<(egui::Id, egui::Id)>)>(egui::Id::new(PAD_VALUES));
+        if pairs.0 != pass {
+            *pairs = (pass, Vec::new());
+        }
+        pairs.1.push((minus, plus));
+        match d.get_temp::<(egui::Id, i8)>(egui::Id::new(PAD_VALUE_STEP)) {
+            Some((id, by)) if id == minus => {
+                d.remove::<(egui::Id, i8)>(egui::Id::new(PAD_VALUE_STEP));
+                Some(by)
+            }
+            _ => None,
+        }
+    })
 }
 
 /// **The focused control, ringed in amber**, for a player moving the focus

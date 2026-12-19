@@ -11256,6 +11256,115 @@ struct ShellApp<'a> {
     keyboard_shown: bool,
 }
 
+/// **The shell's menu steps this frame** from the pad's state now and
+/// before, `seconds` apart, and the flight devices' (`MenuRepeat`). A held
+/// repeats on a ringed value (`ui::pad_value`), as a held direction does.
+fn shell_menu_steps(
+    repeat: &mut crate::pad_bindings::MenuRepeat,
+    ui: &ui::UiHost,
+    now: &crate::pad::PadState,
+    before: &crate::pad::PadState,
+    seconds: f32,
+    devices: &crate::devices::nav::MenuInput,
+) -> Vec<crate::pad_bindings::MenuNav> {
+    repeat.repeat_accept(ui.focus_on_value());
+    repeat.steps_with(now, before, seconds, devices)
+}
+
+/// **One frame's pad steps through the shell** (`ShellApp::read_pad`'s
+/// tail, and a test's way in): the on-screen keyboard's, B's chain of
+/// backs, Menu's LAUNCH, and the rest as the focus's moves and presses.
+/// `page_open` is whether the Controls page is open. The effect a step
+/// produced.
+fn route_pad_steps(
+    ui: &mut ui::UiHost,
+    keyboard: &mut crate::osk::Keyboard,
+    shell: &mut Shell,
+    archive: &Archive,
+    page_open: bool,
+    steps: Vec<crate::pad_bindings::MenuNav>,
+) -> Option<Effect> {
+    use crate::pad_bindings::MenuNav;
+    let mut effect = None;
+    for step in steps {
+        // **A text field the pad rests on is a widget like any other**:
+        // its steps move on, and A opens the keys on it (the owner,
+        // 2026-12-05: "Lets make it on A"; on the desktop too since the
+        // controller's traps, where a walk up the Mechlab's inventory was
+        // caught in its search). With the keys open the steps type,
+        // until DONE or Menu; B deletes, and **on an empty field puts the
+        // keys away** (the keyboard's line says so). The touch keyboard's
+        // Menu presses the field's own last key (NEXT, DONE, SEND) in its
+        // next pass.
+        let touch = keyboard.board() && ui.fits_touch();
+        let field = ui.text_field().is_some();
+        let focused = ui.context().memory(egui::Memory::focused);
+        let desk = !touch && field && crate::osk::desk_open(ui.context());
+        if field && step == MenuNav::Accept && !ui.keyboard_open() && !desk {
+            if touch {
+                keyboard.press_accept();
+            } else {
+                crate::osk::set_desk(ui.context(), focused);
+            }
+            continue;
+        }
+        if desk || ui.keyboard_open() {
+            let empty = focused.and_then(|id| crate::osk::field_empty(ui.context(), id));
+            if step == MenuNav::Back && empty == Some(true) {
+                crate::osk::set_desk(ui.context(), None);
+                crate::osk::close(ui.context());
+                continue;
+            }
+            match keyboard.step(step) {
+                Some(crate::osk::Typed::Text(text)) => ui.push_text(&text),
+                Some(crate::osk::Typed::Delete) => ui.push_key(egui::Key::Backspace),
+                Some(crate::osk::Typed::Done) if touch => {
+                    keyboard.press_menu();
+                }
+                Some(crate::osk::Typed::Done) => {
+                    crate::osk::set_desk(ui.context(), None);
+                    ui.push_key(egui::Key::Tab);
+                }
+                None => {}
+            }
+            continue;
+        }
+        match step {
+            MenuNav::Back
+                if shell.screen == mercs_shell::Screen::Options && screens::close_detail() => {}
+            // **B steps back before it leaves** the Mechlab: its question,
+            // a window or a page of its own first.
+            MenuNav::Back if screens::lab_back(ui.context(), shell) => {}
+            crate::pad_bindings::MenuNav::Back if screens::design_bay::back() => {}
+            crate::pad_bindings::MenuNav::Back if crate::net_shell::with(|p| p.open) => {
+                crate::net_shell::with(|p| {
+                    if !p.decline_seat() {
+                        p.close();
+                    }
+                });
+            }
+            crate::pad_bindings::MenuNav::Back if page_open => {
+                crate::controls_page::with(crate::controls_page::Page::close);
+            }
+            crate::pad_bindings::MenuNav::Back if screens::touch_ask_back(ui.context()) => {}
+            crate::pad_bindings::MenuNav::Back => {
+                let _ = shell.back();
+            }
+            // **START on Instant Action's setup page is LAUNCH** (ADR
+            // 0274): the walk's last stop is a long way down.
+            crate::pad_bindings::MenuNav::Menu if shell.instant_action_open() => {
+                let produced = screens::design_bay::launch(shell, archive);
+                if !matches!(produced, Effect::None) {
+                    effect = Some(produced);
+                }
+            }
+            crate::pad_bindings::MenuNav::Menu => {}
+            step => ui.push_pad_step(step),
+        }
+    }
+    effect
+}
+
 impl<'a> ShellApp<'a> {
     fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
@@ -11572,9 +11681,14 @@ impl<'a> ShellApp<'a> {
             self.ui.add_pad_look(egui::vec2(x, y) * seconds);
             self.repaint_due = true;
         }
-        let mut steps = self
-            .pad_repeat
-            .steps_with(&now, &before, seconds, &device_input);
+        let mut steps = shell_menu_steps(
+            &mut self.pad_repeat,
+            &self.ui,
+            &now,
+            &before,
+            seconds,
+            &device_input,
+        );
         if let Some(opening) = &mut self.opening {
             use crate::pad_bindings::MenuNav;
             if steps
@@ -11610,70 +11724,19 @@ impl<'a> ShellApp<'a> {
             }
             return;
         }
-        for step in steps {
+        if !steps.is_empty() {
             self.pad_driving = true;
             self.repaint_due = true;
-            // **A focused text field takes the pad as a keyboard**: its
-            // steps type rather than move, until DONE moves on.
-            // The touch keyboard open is the same; its Menu presses the
-            // field's own last key (NEXT, DONE, SEND) in its next pass.
-            // On the touch shell a field the pad rests on with the keys
-            // down is a widget like any other: its steps move on, and A
-            // opens the keys on it (the owner, 2026-12-05: "Lets make it
-            // on A").
-            let touch = self.keyboard.board() && self.ui.fits_touch();
-            if touch
-                && !self.ui.keyboard_open()
-                && self.ui.text_field().is_some()
-                && step == crate::pad_bindings::MenuNav::Accept
-            {
-                self.keyboard.press_accept();
-                continue;
-            }
-            if (self.ui.text_field().is_some() && !touch) || self.ui.keyboard_open() {
-                match self.keyboard.step(step) {
-                    Some(crate::osk::Typed::Text(text)) => self.ui.push_text(&text),
-                    Some(crate::osk::Typed::Delete) => self.ui.push_key(egui::Key::Backspace),
-                    Some(crate::osk::Typed::Done) if touch => {
-                        self.keyboard.press_menu();
-                    }
-                    Some(crate::osk::Typed::Done) => self.ui.push_key(egui::Key::Tab),
-                    None => {}
-                }
-                continue;
-            }
-            match step {
-                crate::pad_bindings::MenuNav::Back
-                    if self.shell.screen == mercs_shell::Screen::Options
-                        && screens::close_detail() => {}
-                crate::pad_bindings::MenuNav::Back if screens::design_bay::back() => {}
-                crate::pad_bindings::MenuNav::Back if crate::net_shell::with(|p| p.open) => {
-                    crate::net_shell::with(|p| {
-                        if !p.decline_seat() {
-                            p.close();
-                        }
-                    });
-                }
-                crate::pad_bindings::MenuNav::Back if page_open => {
-                    crate::controls_page::with(crate::controls_page::Page::close);
-                }
-                crate::pad_bindings::MenuNav::Back
-                    if screens::touch_ask_back(self.ui.context()) => {}
-                crate::pad_bindings::MenuNav::Back => {
-                    let _ = self.shell.back();
-                }
-                // **START on Instant Action's setup page is LAUNCH** (ADR
-                // 0274): the walk's last stop is a long way down.
-                crate::pad_bindings::MenuNav::Menu if self.shell.instant_action_open() => {
-                    let produced = screens::design_bay::launch(self.shell, self.archive);
-                    if !matches!(produced, Effect::None) {
-                        self.effect = Some(produced);
-                    }
-                }
-                crate::pad_bindings::MenuNav::Menu => continue,
-                step => self.ui.push_pad_step(step),
-            }
-            self.repaint_due = true;
+        }
+        if let Some(produced) = route_pad_steps(
+            &mut self.ui,
+            &mut self.keyboard,
+            self.shell,
+            self.archive,
+            page_open,
+            steps,
+        ) {
+            self.effect = Some(produced);
         }
     }
 
@@ -11886,7 +11949,11 @@ impl<'a> ShellApp<'a> {
         let size = (self.layer.width, self.layer.height);
         if self.paint.is_none() || self.repaint_due || self.ui.has_input() || self.media.active() {
             let panel = self.vr.eye_frame().is_some();
-            let field = self.ui.text_field().filter(|_| self.pad_driving || panel);
+            // The desktop's keys: open by the pad's A on the field
+            // (`crate::osk::desk_open`); the headset's panel shows them on
+            // any focused field, for its pointer.
+            let desk = self.pad_driving && crate::osk::desk_open(self.ui.context());
+            let field = self.ui.text_field().filter(|_| desk || panel);
             self.keyboard_shown = field.is_some();
             let touch_keys = self.ui.fits_touch();
             let mut typed = Vec::new();
@@ -11981,7 +12048,8 @@ impl<'a> ShellApp<'a> {
             self.repaint_due = run.repaint_now
                 || typed_any
                 || self.keyboard_shown
-                    != ((self.pad_driving || panel) && self.ui.text_field().is_some());
+                    != (((self.pad_driving && crate::osk::desk_open(self.ui.context())) || panel)
+                        && self.ui.text_field().is_some());
             if screens::take_fox_request() && self.opening.is_none() {
                 self.opening = Some(crate::opening::Opening::fox());
                 self.repaint_due = true;
@@ -12714,6 +12782,7 @@ impl ApplicationHandler for ShellApp<'_> {
             | WindowEvent::Touch(_) => {
                 self.repaint_due |= self.pad_driving;
                 self.pad_driving = false;
+                crate::osk::set_desk(self.ui.context(), None);
             }
             _ => {}
         }
@@ -13051,6 +13120,15 @@ mod screens {
     /// `leave`, LEAVE MECH's page that asks once over it.
     pub(super) fn touch_salvage_review(context: &egui::Context, wrecks: bool, leave: bool) {
         shell_touch::salvage_review(context, wrecks, leave);
+    }
+
+    /// **The pad's B in the Mechlab steps back before it leaves** (the
+    /// controller's traps): its DISCARD question, a window (Weapon groups,
+    /// Fitting costs) or the touch lab's COST DETAILS or ADD EQUIPMENT
+    /// first. Whether B was taken.
+    pub(super) fn lab_back(context: &egui::Context, shell: &Shell) -> bool {
+        shell.screen == mercs_shell::Screen::MechLab
+            && (mechlab_screen::lab_back(context) || shell_touch::lab_back(context))
     }
 
     /// The pad's B on a touch page's own ask (LEAVE MECH's): answers
@@ -16159,7 +16237,7 @@ mod screens {
                 Effect::None
             }
             // The page's own, applied above.
-            Some(Act::LabStep(_) | Act::LabCosts(_)) => Effect::None,
+            Some(Act::LabStep(_) | Act::LabCosts(_) | Act::LabKeepEditing) => Effect::None,
             // Repair's, as the desktop page makes them (it discards what
             // each answers).
             Some(Act::RepairPick(index)) => {
@@ -17161,6 +17239,7 @@ mod save_screen_tests {
 mod store_screen_tests {
     include!("store_screen_tests.rs");
     include!("store_five_tests.rs");
+    include!("controller_traps_tests.rs");
 }
 
 /// Actual screen functions + actual live model + shared native compositor.

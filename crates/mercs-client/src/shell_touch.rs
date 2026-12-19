@@ -152,8 +152,11 @@ pub(super) enum Act {
     LabBuyKit(usize),
     /// MechLab: OWNED MECHS (`return_to_lab_list`).
     LabOwnedMechs,
-    /// MechLab: DISCARD & RETURN (`discard_mechlab`).
+    /// MechLab: DISCARD & RETURN (`discard_mechlab`), asked first with
+    /// work pending (the page's own question).
     LabDiscard,
+    /// MechLab: KEEP EDITING, the question's safe answer (the page's own).
+    LabKeepEditing,
     /// MechLab: ACCEPT, or SEND in a co-op lab (`accept_mechlab`).
     LabAccept,
     /// MechLab: BACK TO LOBBY in a co-op lab (`leave_coop_lab`).
@@ -6700,7 +6703,6 @@ mod tests {
                 ((310.0, 232.0), Act::LabSection(5)),
                 ((852.0, 184.0), Act::LabStep(1)),
                 ((716.0, 240.0), Act::LabRemove(2, 0)),
-                ((100.0, 396.0), Act::LabDiscard),
                 ((288.0, 396.0), Act::LabCosts(true)),
                 ((850.0, 396.0), Act::LabAccept),
             ],
@@ -6710,6 +6712,28 @@ mod tests {
             ids.contains(&egui::Id::new("touch-lab-lane")),
             "the Mech takes a finger"
         );
+        // DISCARD & RETURN (work pending) asks first (the controller's
+        // traps): its tap answers nothing, and the question is drawn.
+        {
+            let (phone, density) = kit::DISPLAYS[0];
+            let mut host = kit::test_host(720.0, density);
+            let mut page = at_step(0);
+            pass(&mut host, phone, Vec::new(), &mut page);
+            pass(&mut host, phone, Vec::new(), &mut page);
+            let mut got = Vec::new();
+            for events in tap(Frame::of(host.context()).at(100.0, 396.0)) {
+                got.extend(pass(&mut host, phone, events, &mut page).0);
+            }
+            assert!(got.is_empty(), "DISCARD & RETURN asks first: {got:?}");
+            let mut drawn = Vec::new();
+            host.run(phone, |context| {
+                let _ = page(context);
+                drawn = texts(context);
+            });
+            assert!(drawn.iter().any(|(text, ..)| text == "KEEP EDITING"));
+            host.context()
+                .data_mut(|d| d.insert_temp(egui::Id::new(LAB_DISCARD), false));
+        }
         // ADD EQUIPMENT: FIT into the left torso; the refused row says why.
         let pressables = check(
             "lab stock",

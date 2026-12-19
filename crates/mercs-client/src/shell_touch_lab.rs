@@ -23,6 +23,84 @@ pub(super) const LAB_STEP: &str = "touch-lab-step";
 /// COST DETAILS open (a context key): the work area is the costs' page.
 pub(super) const LAB_COSTS: &str = "touch-lab-costs";
 
+/// DISCARD & RETURN's question up (a context key), and the focus it owes
+/// KEEP EDITING when it comes up.
+const LAB_DISCARD: &str = "touch-lab-discard";
+const LAB_DISCARD_FOCUS: &str = "touch-lab-discard-focus";
+
+/// The pass the lab (not its Mechs' list) was last drawn in.
+const LAB_DRAWN: &str = "touch-lab-drawn";
+
+/// **The pad's B in the touch lab steps back before it leaves** (the
+/// controller's traps): DISCARD's question answered KEEP EDITING, COST
+/// DETAILS closed, ADD EQUIPMENT left for the slots. Whether B was taken;
+/// nothing unless the lab was drawn in the last pass.
+pub(super) fn lab_back(context: &egui::Context) -> bool {
+    let pass = context.cumulative_pass_nr();
+    let drawn = context
+        .data(|d| d.get_temp::<u64>(egui::Id::new(LAB_DRAWN)))
+        .is_some_and(|at| at + 1 >= pass);
+    if !drawn {
+        return false;
+    }
+    let flag = |key: &str| {
+        context
+            .data(|d| d.get_temp::<bool>(egui::Id::new(key)))
+            .unwrap_or(false)
+    };
+    let step = context
+        .data(|d| d.get_temp::<usize>(egui::Id::new(LAB_STEP)))
+        .unwrap_or(0);
+    let taken = if flag(LAB_DISCARD) {
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_DISCARD), false));
+        true
+    } else if flag(LAB_COSTS) {
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_COSTS), false));
+        true
+    } else if step == 1 {
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_STEP), 0usize));
+        true
+    } else {
+        false
+    };
+    if taken {
+        context.request_repaint();
+    }
+    taken
+}
+
+/// **DISCARD & RETURN, asked once** (the controller's traps; the desktop's
+/// question): KEEP EDITING (safe, the pad's start and focus) and DISCARD
+/// AND RETURN (danger).
+fn discard_question(
+    context: &egui::Context,
+    view: &MechLabView,
+    notice: &Option<String>,
+) -> Option<Act> {
+    let name = view
+        .focus
+        .as_ref()
+        .map_or("The Mech", |m| m.display_name.as_str());
+    let answer = ask_once(
+        context,
+        "Discard the MechLab work?",
+        &[
+            &format!("{name} goes back to the configuration last accepted."),
+            "Every edit made since is lost; nothing is charged.",
+        ],
+        ("KEEP EDITING", Act::LabKeepEditing),
+        ("DISCARD AND RETURN", Act::LabDiscard),
+        notice,
+    );
+    if context
+        .data_mut(|d| d.remove_temp::<bool>(egui::Id::new(LAB_DISCARD_FOCUS)))
+        .unwrap_or(false)
+    {
+        context.memory_mut(|m| m.request_focus(egui::Id::new("touch-ask-safe")));
+    }
+    answer
+}
+
 /// The desktop lab's own search words and category filter (its context
 /// keys): one search and one filter, whichever page sets them.
 const LAB_SEARCH: &str = "lab-stock-search";
@@ -1578,6 +1656,52 @@ fn design_lab(context: &egui::Context) -> Option<String> {
 /// FIT that can (ADD EQUIPMENT), HEAD's front stepper (ARMOUR), WALK
 /// (ENGINE), the first weapon's group (GROUPS); the Mech's lane is no stop.
 pub(super) fn mechlab(
+    context: &egui::Context,
+    view: &MechLabView,
+    archive: Option<&Archive>,
+    coop: Option<Option<i32>>,
+    notice: &Option<String>,
+) -> Option<Act> {
+    if !view.choosing {
+        let pass = context.cumulative_pass_nr();
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_DRAWN), pass));
+    }
+    // DISCARD & RETURN's question, while it is up and there is work to
+    // lose: the page that asks once, in the lab's place.
+    let asked = context
+        .data(|d| d.get_temp::<bool>(egui::Id::new(LAB_DISCARD)))
+        .unwrap_or(false);
+    if asked && view.pending && !view.choosing {
+        return match discard_question(context, view, notice) {
+            Some(Act::LabDiscard) => {
+                context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_DISCARD), false));
+                Some(Act::LabDiscard)
+            }
+            Some(_) => {
+                context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_DISCARD), false));
+                context.request_repaint();
+                None
+            }
+            None => None,
+        };
+    }
+    if asked {
+        context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_DISCARD), false));
+    }
+    let act = mechlab_page(context, view, archive, coop, notice);
+    if act == Some(Act::LabDiscard) && view.pending {
+        context.data_mut(|d| {
+            d.insert_temp(egui::Id::new(LAB_DISCARD), true);
+            d.insert_temp(egui::Id::new(LAB_DISCARD_FOCUS), true);
+        });
+        context.request_repaint();
+        return None;
+    }
+    act
+}
+
+/// The touch MechLab's own page, under DISCARD's question.
+fn mechlab_page(
     context: &egui::Context,
     view: &MechLabView,
     archive: Option<&Archive>,

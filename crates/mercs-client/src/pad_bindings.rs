@@ -1057,6 +1057,10 @@ pub use navigation::MenuNav;
 pub struct MenuRepeat {
     /// The direction held, how long it has been held, and when it next steps.
     held: Option<(MenuNav, f32, f32)>,
+    /// A held on a control that repeats, how long, and when it next
+    /// presses ([`Self::repeat_accept`]).
+    accept: Option<(f32, f32)>,
+    repeat_accept: bool,
 }
 
 const MENU_REPEAT_DELAY: f32 = 0.4;
@@ -1183,6 +1187,14 @@ fn direction(state: &PadState, stick: bool) -> Option<MenuNav> {
 }
 
 impl MenuRepeat {
+    /// **Whether A held repeats** this frame, as a held direction does:
+    /// on a ringed value's `−` or `+` (`ui::pad_value`; the controller's
+    /// traps), where one press is one point. Off, A presses once, as it
+    /// does everywhere else (BUY, a save's LOAD).
+    pub fn repeat_accept(&mut self, on: bool) {
+        self.repeat_accept = on;
+    }
+
     /// The pad's menu steps this frame alone (the tests'; the shell and the
     /// mission menu take the devices' with them, [`Self::steps_with`]).
     #[cfg(test)]
@@ -1248,6 +1260,22 @@ impl MenuRepeat {
             if (pad && now.pressed(before, button)) || device {
                 steps.push(step);
             }
+        }
+        // A held, where it repeats: the same pause and rate as a direction.
+        if pad && self.repeat_accept && now.held(PadButton::South) {
+            match self.accept {
+                Some((elapsed, mut next)) => {
+                    let elapsed = elapsed + seconds;
+                    while elapsed >= next {
+                        steps.push(MenuNav::Accept);
+                        next += MENU_REPEAT_EVERY;
+                    }
+                    self.accept = Some((elapsed, next));
+                }
+                None => self.accept = Some((0.0, MENU_REPEAT_DELAY)),
+            }
+        } else {
+            self.accept = None;
         }
         steps
     }
