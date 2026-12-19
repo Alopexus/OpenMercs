@@ -30,7 +30,9 @@ in presentation name 0:
 
 The shell now reads the scene's briefing first and presentation name 0 only where the scene has
 none (`shell::briefing_orders`; the co-op briefing summary uses the same rule). The movie is still
-presentation name 0, as in the original, so Sigurd's briefing plays `NODATA.SMK`. The census is
+presentation name 0, as in the original, so Sigurd's later briefings play `NODATA.SMK`; the first,
+`SIG1CAM1`, plays its scene's own `SIG1BRF1.SMK` by the owner's correction of 19 December
+([every contract's briefing](contract-briefing-fields.md)). The census is
 `every_briefing_reads_its_scenes_orders`: every definition with a scene briefing now shows that
 briefing's orders and journal.
 
@@ -48,7 +50,7 @@ briefing's orders and journal.
 | Departure review | the contract and its dates | the contract and its dates |
 | Briefing orders | `bet1brf1`, 1,108 characters, 4 objective lines | **was the contract's text (770 characters, 0 objectives)**; now `sig1brf1`, 1,002 characters, 2 objective lines (the airfield at Devil's Teeth, Nav Beta) |
 | Briefing journal | 1,250 characters | **was missing (no JOURNAL tab)**; now 1,145 characters |
-| Briefing movie (presentation 0) | `SMK\BET1BRF1.SMK` | `SMK\NODATA.SMK`, as the original plays |
+| Briefing movie (presentation 0) | `SMK\BET1BRF1.SMK` | names `NODATA`, which the original plays; **plays `SMK\SIG1BRF1.SMK`**, the scene's own clip, by the owner's correction of 19 December |
 | Debrief won | `BET1DBFS`, report 546, news 858 | `SIG1DBFS`, report 524, news 34 |
 | Debrief lost | `BET1DBFF`, report 311, news 1,725 | `SIG1DBFF`, report 362, news 34 |
 

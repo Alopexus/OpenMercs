@@ -467,12 +467,150 @@ fn masccam1_briefing_has_its_journal_and_the_originals_transmission() {
     assert!(files.is_empty(), "{files:?}");
 }
 
-/// The missions whose definition names `NODATA` as its briefing movie: the
-/// original plays its "NO DATA AVAILABLE" clip there, as this project does.
-const NO_DATA: [&str; 10] = [
-    "sig1cam1", "sig2cam1", "sig5cam1", "sig3cam1", "sig4cam1", "masbcam1", "masccam1", "masgcam1",
-    "masdcam1", "mas2cam1",
+/// **Sigurd's first Commander mission plays its scene's own clip.** The
+/// definition `SIG1CAM1` names `NODATA`, while the Mercenary mode's
+/// `NOVICE24`, which flies the same scene, plays `SIG1BRF1.SMK`, the only
+/// clip shipped for it (eight seconds, no sound). The owner took the
+/// Commander's `NODATA` for the developers' oversight; the briefing's
+/// transmission now plays `SIG1BRF1`, in both presets.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn sig1cam1_briefing_plays_its_scenes_own_clip() {
+    let source = archive();
+    let install = prj().parent().unwrap().to_path_buf();
+    let definition = progression::load_definition("sig1cam1", &source).expect("SIG1CAM1 loads");
+    assert!(
+        definition.presentation_names[0].eq_ignore_ascii_case("nodata"),
+        "the definition itself still names NODATA: {:?}",
+        definition.presentation_names[0]
+    );
+    let novice = progression::load_definition("novice24", &source).expect("NOVICE24 loads");
+    assert!(novice.scenario.eq_ignore_ascii_case(&definition.scenario));
+    assert!(novice.presentation_names[0].eq_ignore_ascii_case("sig1brf1"));
+    let mut shell = company(&source, "bet1cam1", "sig1-briefing");
+    let b = briefing(&mut shell, &source, &install, "sig1cam1").expect("SIG1CAM1 is defined");
+    assert!(
+        b.movie_name.eq_ignore_ascii_case("sig1brf1"),
+        "SIG1CAM1's briefing plays {:?}",
+        b.movie_name
+    );
+    assert_eq!(b.movie_file.as_deref(), Some("SMK\\SIG1BRF1.SMK"));
+    assert!(b.journal.is_some_and(|j| j > 0) && b.objectives > 0);
+}
+
+/// **Every correction of a briefing's clip is held to the archive**: its
+/// definition loads and names what the row expects, the clip is in the
+/// install tree's `SMK` folder, it is the clip of the definition's own scene
+/// (the scene's four characters and `BRF1`), and the definition the row
+/// cites flies that scene and plays it. The briefing's view plays it.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_briefing_clip_correction_is_held_to_the_archive() {
+    use mercs_shell::shell::{BRIEFING_CLIP_CORRECTIONS, briefing_clip};
+    let source = archive();
+    let install = prj().parent().unwrap().to_path_buf();
+    let mut shell = company(&source, "bet1cam1", "clip-audit");
+    for row in BRIEFING_CLIP_CORRECTIONS {
+        let contract = progression::load_definition(row.definition, &source)
+            .unwrap_or_else(|e| panic!("{}: {e:?}", row.definition));
+        assert!(
+            contract.presentation_names[0].eq_ignore_ascii_case(row.names),
+            "{} names {:?}, not {}",
+            row.definition,
+            contract.presentation_names[0],
+            row.names
+        );
+        assert_eq!(briefing_clip(&contract), row.plays);
+        assert_eq!(
+            format!("{}brf1", &contract.scenario[..4]).to_ascii_lowercase(),
+            row.plays,
+            "{}: the clip is the scene's own",
+            row.definition
+        );
+        let file = movie(&install, row.plays);
+        assert!(
+            file.is_some(),
+            "{}: no SMK\\{}.SMK",
+            row.definition,
+            row.plays
+        );
+        let other = progression::load_definition(row.played_by, &source).unwrap();
+        assert!(other.scenario.eq_ignore_ascii_case(&contract.scenario));
+        assert!(other.presentation_names[0].eq_ignore_ascii_case(row.plays));
+        let b = briefing(&mut shell, &source, &install, row.definition).unwrap();
+        assert_eq!(b.movie_file, file);
+        println!(
+            "{} names {:?}; plays {:?} ({}), as {} does",
+            row.definition,
+            contract.presentation_names[0],
+            b.movie_name,
+            b.movie_file.as_deref().unwrap_or("NO FILE"),
+            row.played_by
+        );
+    }
+}
+
+/// The missions whose definition names `NODATA` as its briefing movie and
+/// that play it: the original's "NO DATA AVAILABLE" clip, as the original
+/// does. `SIG1CAM1` names it too and plays its scene's own clip instead.
+const NO_DATA: [&str; 9] = [
+    "sig2cam1", "sig5cam1", "sig3cam1", "sig4cam1", "masbcam1", "masccam1", "masgcam1", "masdcam1",
+    "mas2cam1",
 ];
+
+/// The missions whose definition names `NODATA` and whose briefing plays a
+/// clip of the scene's own, with that clip.
+const CORRECTED: [(&str, &str); 1] = [("sig1cam1", "SMK\\SIG1BRF1.SMK")];
+
+/// Every clip of the install tree whose stem begins with `prefix` (a
+/// scene's first four characters), and every symbol of the archive that
+/// names `<prefix>brf` outside the briefings' text (`BWD`).
+fn clips_of_scene(bytes: &[u8], install: &Path, prefix: &str) -> Vec<String> {
+    let prefix = prefix.to_ascii_lowercase();
+    let mut found = Vec::new();
+    let directory = mercs_formats::prj_directory::parse_directory(bytes).unwrap();
+    for group in directory.groups.iter().filter(|g| g.tag != "BWD") {
+        if let Ok(index) = mercs_formats::prj_directory::parse_group(bytes, &group.tag) {
+            for symbol in &index.symbols {
+                if symbol
+                    .name
+                    .to_ascii_lowercase()
+                    .starts_with(&format!("{prefix}brf"))
+                {
+                    found.push(format!("{}:{}", group.tag, symbol.name));
+                }
+            }
+        }
+    }
+    let mut stack = vec![install.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("smk"))
+                && path.file_stem().is_some_and(|s| {
+                    s.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .starts_with(&prefix)
+                })
+            {
+                found.push(
+                    path.strip_prefix(install)
+                        .unwrap_or(&path)
+                        .display()
+                        .to_string(),
+                );
+            }
+        }
+    }
+    found
+}
 
 /// The missions whose definition names a briefing movie that is in neither
 /// the archive nor the install tree: the Mercenary mode's second and third
@@ -489,6 +627,7 @@ fn every_offerable_mission_shows_its_journal_and_its_transmission() {
     let contracts = offerable(&source);
     let (mut flown, mut no_data, mut no_file, mut faults) =
         (BTreeSet::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut corrected = Vec::new();
     for (contract, missions) in &contracts {
         println!(
             "contract {} flies {}",
@@ -525,8 +664,20 @@ fn every_offerable_mission_shows_its_journal_and_its_transmission() {
                     b.scene, b.orders_shown, b.objectives, b.journal
                 ));
             }
+            let named = progression::load_definition(name, &source)
+                .map(|c| c.presentation_names[0].clone())
+                .unwrap_or_default();
             if b.movie_name.eq_ignore_ascii_case("nodata") {
                 no_data.push(name.clone());
+                // No clip of the scene's own, anywhere: the original has
+                // nothing else to play here.
+                let found = clips_of_scene(source.bytes(), &install, &b.scene[..4]);
+                assert!(found.is_empty(), "{name}: the scene has {found:?}");
+            } else if named.eq_ignore_ascii_case("nodata") {
+                corrected.push((
+                    name.clone(),
+                    b.movie_file.clone().unwrap_or_else(|| "NO FILE".into()),
+                ));
             }
             if b.movie_file.is_none() {
                 // Nowhere in the install tree, and in the archive only as
@@ -542,11 +693,13 @@ fn every_offerable_mission_shows_its_journal_and_its_transmission() {
         }
     }
     println!(
-        "{} contracts a board can offer, {} missions; NODATA on {}: {}; no movie file on {}: {}",
+        "{} contracts a board can offer, {} missions; NODATA on {}: {}; NODATA named, the scene's clip played on {}: {:?}; no movie file on {}: {}",
         contracts.len(),
         flown.len(),
         no_data.len(),
         no_data.join(" "),
+        corrected.len(),
+        corrected,
         no_file.len(),
         no_file.join(" ")
     );
@@ -556,6 +709,11 @@ fn every_offerable_mission_shows_its_journal_and_its_transmission() {
         faults.join("\n")
     );
     assert_eq!(no_data, NO_DATA);
+    let corrected: Vec<(&str, &str)> = corrected
+        .iter()
+        .map(|(n, f)| (n.as_str(), f.as_str()))
+        .collect();
+    assert_eq!(corrected, CORRECTED);
     assert_eq!(no_file, NO_FILE);
     assert_eq!((contracts.len(), flown.len()), (36, 112));
 }

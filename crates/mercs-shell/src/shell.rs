@@ -40,6 +40,8 @@ use mercs_sim::result::{CareerHandoff, MissionResult, OutcomeClass};
 use std::path::PathBuf;
 
 mod bay_roster;
+mod briefing_clip;
+pub use briefing_clip::{BRIEFING_CLIP_CORRECTIONS, ClipCorrection, briefing_clip};
 mod calendar;
 pub use calendar::{CalendarLine, CalendarView};
 mod career_records;
@@ -2331,7 +2333,7 @@ impl Shell {
             journal_open: self.selection.journal && journal.is_some(),
             orders_page,
             journal,
-            video: contract.presentation_names[0].clone(),
+            video: briefing_clip(contract).to_owned(),
             detail: contract_detail(
                 contract,
                 &self.player_name(),

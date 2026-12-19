@@ -8,6 +8,21 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## Sigurd's first Commander mission plays its scene's own briefing clip, both presets, 2026-12-19 — built, unflown
+
+A presentation correction, no `RULE`, by the owner's decision of 19 December: "Yes play the mercenary mode's
+8-second briefing clip on the commander's first siguard mission as I suspect that the "NO DATA" for that in
+commander mode was an oversight by the developers."
+
+**In the original** the definition `SIG1CAM1` names `NODATA` as its briefing movie, so the Commander's first Sigurd
+briefing plays the stock "NO DATA AVAILABLE" clip, while the Mercenary mode's `NOVICE24`, which flies the same
+scene, plays `SIG1BRF1.SMK` (eight seconds of a mountain range, no sound), the one clip shipped for that scene.
+**Here** `SIG1CAM1`'s briefing plays `SIG1BRF1`, silent as in `NOVICE24`, on the desktop and on touch, in both
+presets, from an audited table held to the archive (`shell::BRIEFING_CLIP_CORRECTIONS`). The definition is read
+as written and a save is unchanged. The other nine missions that name `NODATA` keep it: none has a clip of its
+own scene ([every contract's briefing](behavior/contract-briefing-fields.md)). **To put the original's behaviour
+back**: empty `BRIEFING_CLIP_CORRECTIONS`.
+
 ## Craft of one flight keep their distance, Enhanced, 2026-12-19 — built, unflown
 
 [ADR 0288](decisions/0288-craft-of-one-flight-keep-their-distance.md), `RULE` version 145, Enhanced's column. A

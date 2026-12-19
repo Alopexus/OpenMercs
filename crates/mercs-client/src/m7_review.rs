@@ -175,6 +175,24 @@ pub fn selftest_m7_native(bytes: Vec<u8>) {
     let archive = Archive::open(bytes).unwrap();
     let mut shell = Shell::new(SaveStore::new(std::env::temp_dir().join("mercs-m7-native")));
     prepare_m7_review(&mut shell, &archive);
+    // **`MERCS_SELFTEST_BRIEFING=<definition>[,classic]`**: that definition's
+    // briefing alone, with the clip it plays, under Enhanced or Classic.
+    let only = std::env::var("MERCS_SELFTEST_BRIEFING").ok();
+    if let Some(spec) = &only {
+        let (definition, preset) = spec.split_once(',').unwrap_or((spec, "enhanced"));
+        shell.contract =
+            Some(mercs_campaign::progression::load_definition(definition, &archive).unwrap());
+        let career = shell.career.as_mut().unwrap();
+        career.deployment = Default::default();
+        career.deployment.depart(definition.into()).unwrap();
+        if preset.eq_ignore_ascii_case("classic") {
+            shell.ruleset = mercs_campaign::ruleset::Ruleset::CLASSIC;
+        }
+        println!(
+            "M7 {definition} under {preset}: the briefing plays {:?}",
+            mercs_shell::shell::briefing_clip(shell.contract.as_ref().unwrap())
+        );
+    }
     let mut event_loop = crate::new_event_loop().unwrap();
     let mut window = None;
     for name in [
@@ -183,13 +201,18 @@ pub fn selftest_m7_native(bytes: Vec<u8>) {
         "ending-video",
         "briefing-fallback",
     ] {
-        shell.screen = mercs_shell::Screen::Briefing;
-        shell.contract.as_mut().unwrap().presentation_names[0] = match name {
-            "letter-audio" => "mletter",
-            "briefing-fallback" => "iva5brf1",
-            _ => "bet1brf1",
+        if only.is_some() && name != "briefing-video" {
+            continue;
         }
-        .into();
+        shell.screen = mercs_shell::Screen::Briefing;
+        if only.is_none() {
+            shell.contract.as_mut().unwrap().presentation_names[0] = match name {
+                "letter-audio" => "mletter",
+                "briefing-fallback" => "iva5brf1",
+                _ => "bet1brf1",
+            }
+            .into();
+        }
         if name == "ending-video" {
             shell.screen = mercs_shell::Screen::Ending;
         }

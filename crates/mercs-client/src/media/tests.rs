@@ -288,6 +288,37 @@ fn event_movie_frames_render_across_the_whole_window() {
     }
 }
 
+/// **The briefing's player asks for the clip the briefing names**, with
+/// Sigurd's first Commander mission corrected: `SIG1CAM1` names `NODATA` and
+/// the player asks for its scene's own `SIG1BRF1`. Another mission that names
+/// `NODATA` still asks for it, and a `SIG1CAM1` of another edition that names
+/// something else is left alone.
+#[test]
+fn sig1cam1s_briefing_asks_for_its_scenes_own_clip() {
+    let mut shell = mercs_shell::Shell::new(mercs_shell::saves::SaveStore::new(PathBuf::from(
+        "unused-briefing-clip-test",
+    )));
+    shell.screen = mercs_shell::Screen::Briefing;
+    for (definition, named, wanted) in [
+        ("sig1cam1", "NODATA", "sig1brf1"),
+        ("SIG1CAM1", "nodata", "sig1brf1"),
+        ("sig2cam1", "NODATA", "NODATA"),
+        ("masccam1", "nodata", "nodata"),
+        ("sig1cam1", "sig1alt", "sig1alt"),
+        ("bet1cam1", "bet1brf1", "bet1brf1"),
+    ] {
+        let mut contract = test_contract();
+        contract.definition = definition.into();
+        contract.presentation_names[0] = named.into();
+        shell.contract = Some(contract);
+        assert_eq!(
+            requested(&shell).as_deref(),
+            Some(wanted),
+            "{definition} naming {named}"
+        );
+    }
+}
+
 #[test]
 fn takeoff_skip_failure_and_stale_completion_never_recommit_departure() {
     use mercs_campaign::{

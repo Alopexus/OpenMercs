@@ -57,7 +57,7 @@ pub fn requested(shell: &mercs_shell::Shell) -> Option<String> {
         mercs_shell::Screen::Briefing => shell
             .contract
             .as_ref()
-            .map(|c| c.presentation_names[0].clone()),
+            .map(|c| mercs_shell::shell::briefing_clip(c).to_owned()),
         mercs_shell::Screen::Ending => shell.career.as_ref().map(|c| {
             mercs_campaign::ending::resource(
                 c,
