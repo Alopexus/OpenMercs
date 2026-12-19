@@ -416,6 +416,7 @@ impl Candidate {
                 mech.config.jump = (mech.config.jump - 1).max(0);
             }
         }
+        let stock = mech.config.clone();
         for (s, piece) in mech.config.pieces.iter_mut().enumerate().take(8) {
             for c in 0..12 {
                 if original[s][c] > 0 && table[s][c] <= 0 {
@@ -424,6 +425,28 @@ impl Candidate {
             }
         }
         rebuild(&mut mech.config);
+        // **A destroyed section's fixed components are destroyed, to be
+        // repaired, not gone** (tester feedback item 55). The record's B
+        // twin keeps the stock criticals while A's destroyed sections are
+        // emptied (`0x100675E8`), and the repair screen restores from owned
+        // primary B (`0x1005EFD4` fetches it from `0x100CD10C` as its
+        // reference). Building the hangar Mech from A alone lost them for
+        // good: the lab counted their slots free and the bay could never
+        // put them back. The repair reference carries them, as a company
+        // Mech's does after a mission.
+        let mut reference = mech.config.clone();
+        let mut kept = false;
+        for (target, wanted) in reference.pieces.iter_mut().zip(&stock.pieces).take(8) {
+            for (cell, &code) in target.critical_slots.iter_mut().zip(&wanted.critical_slots) {
+                if *cell == 0 && lab::fixed_component(code) {
+                    *cell = code;
+                    kept = true;
+                }
+            }
+        }
+        if kept {
+            mech.repair_config = Some(reference);
+        }
         Some(Self {
             mech,
             storable: can_store,
@@ -748,6 +771,58 @@ mod tests {
             gift: false,
         }
     }
+    /// **A head shot leaves the cockpit to repair, not free slots** (tester
+    /// feedback item 55). The wreck's head is emptied, as the original's A
+    /// record is; its life support, sensors and cockpit stay in the repair
+    /// reference, as its B twin keeps them, and the bay puts them back. A
+    /// wreck with no section destroyed carries no reference.
+    #[test]
+    fn a_head_shot_wreck_keeps_its_fixed_components_to_repair() {
+        let fixed = [7900, 7700, 7750, 0, 7700, 7900];
+        let MechSource(mut config) = source();
+        config.pieces[0].critical_slots[..6].copy_from_slice(&fixed);
+        let source = MechSource(config);
+        let intact = Candidate::from_record(&record(), 0, &source).unwrap();
+        assert_eq!(intact.mech.config.pieces[0].critical_slots[..6], fixed);
+        assert_eq!(intact.mech.repair_config, None);
+
+        let mut shot = record();
+        shot.sections[0] = [0, 0, 0];
+        let candidate = Candidate::from_record(&shot, 0, &source).unwrap();
+        let mech = &candidate.mech;
+        assert_eq!(
+            mech.config.pieces[0].critical_slots[..6],
+            [0; 6],
+            "destroyed with the head"
+        );
+        let reference = mech.repair_config.as_ref().expect("kept to repair");
+        assert_eq!(reference.pieces[0].critical_slots[..6], fixed);
+        assert_eq!(reference.pieces[1..], mech.config.pieces[1..]);
+        assert_eq!(reference.weapons, mech.config.weapons);
+
+        let career = Career::new(
+            crate::career::Mode::MercenaryCommander,
+            "s",
+            "u",
+            "p",
+            10_000_000,
+        );
+        let mut target = reference.clone();
+        for (piece, levels) in target
+            .pieces
+            .iter_mut()
+            .zip(mech.repair_levels.expect("levels"))
+        {
+            [piece.armor, piece.rear_armor, piece.internal] = levels;
+        }
+        let mut head = [false; 8];
+        head[0] = true;
+        let plan = lab::repair_plan(&career, mech, &target, head);
+        assert_eq!(plan.refusal, None);
+        assert_eq!(plan.working.pieces[0].critical_slots[..6], fixed);
+        assert_eq!(plan.needs.len(), 5, "{:?}", plan.needs);
+    }
+
     #[test]
     fn yield_gaps_ammunition_and_whole_mech_gates_match_the_recovery() {
         for (condition, gaps) in [(0, vec![55]), (1, vec![30, 31, 65]), (2, vec![95])] {

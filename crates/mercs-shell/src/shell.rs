@@ -465,6 +465,9 @@ pub struct Shell {
     roster: roster::RosterState,
     recovery: recovery::RecoveryState,
     unknown_save_chunks: Vec<mercs_campaign::save::Chunk>,
+    /// A career just loaded, its Mechs' fixed components not yet checked
+    /// against the archive ([`Shell::mend_fixed_components`]).
+    fixed_components_due: bool,
     /// Whether the two debrief texts the authors left without a table get
     /// one (`MERCS_DEBRIEF_TABLE=authored` keeps them as authored; read
     /// once, at [`Shell::new`]). Presentation only: no save carries it.
@@ -508,6 +511,7 @@ impl Shell {
             roster: roster::RosterState::default(),
             recovery: recovery::RecoveryState::default(),
             unknown_save_chunks: Vec::new(),
+            fixed_components_due: false,
             debrief_table: mercs_campaign::debrief::DebriefTable::from_lever(
                 std::env::var("MERCS_DEBRIEF_TABLE").ok().as_deref(),
             ),
@@ -1882,6 +1886,7 @@ impl Shell {
         self.unknown_save_chunks = file.unknown;
         self.ruleset = file.ruleset;
         self.career = Some(file.career);
+        self.fixed_components_due = true;
         self.contract = file.contract;
         if let Some(contract) = &mut self.contract {
             for offer in &mut contract.offers {

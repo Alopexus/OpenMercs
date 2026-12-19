@@ -342,6 +342,7 @@ impl Shell {
                     .err()
                     .map(lab::EditRefusal::message);
             }
+            let held = lab::held_for_repair(&draft.mech);
             for section in &mut view.sections {
                 for (index, (side, delta)) in [
                     (lab::ArmourSide::Front, -1),
@@ -359,11 +360,15 @@ impl Shell {
                         .map(lab::EditRefusal::message);
                 }
                 for critical in &mut section.criticals {
-                    critical.remove_refusal = draft
-                        .clone()
-                        .remove_critical(section.index, critical.slot)
-                        .err()
-                        .map(lab::EditRefusal::message);
+                    critical.remove_refusal = if held[section.index][critical.slot].is_some() {
+                        Some(lab::EditRefusal::FixedCritical.message())
+                    } else {
+                        draft
+                            .clone()
+                            .remove_critical(section.index, critical.slot)
+                            .err()
+                            .map(lab::EditRefusal::message)
+                    };
                 }
             }
             view.inventory = draft
@@ -588,12 +593,16 @@ impl Shell {
         if self.design_lab.is_some() {
             view.cost_note = "Working copy: customisation is free. Tonnage limits still apply.";
         }
+        // A destroyed fixed component holds its slot (item 55): its line
+        // carries the component, lost, so no count reads the slot free.
+        let held = lab::held_for_repair(working);
         view.sections = config
             .pieces
             .iter()
             .take(8)
             .enumerate()
             .map(|(index, piece)| {
+                let held = held[index];
                 let before = baseline.config.pieces.get(index);
                 let authored = reference.as_ref().and_then(|m| m.pieces.get(index));
                 LabSection {
@@ -639,8 +648,10 @@ impl Shell {
                         .enumerate()
                         .map(|(slot, &code)| CriticalLine {
                             slot,
-                            code,
-                            label: if code == 0
+                            code: held[slot].unwrap_or(code),
+                            label: if let Some(lost) = held[slot] {
+                                format!("Lost {} (repair)", critical_label(lost, config))
+                            } else if code == 0
                                 && before.is_some_and(|p| p.critical_slots[slot] == 0)
                                 && authored.is_some_and(|p| p.critical_slots[slot] != 0)
                             {
@@ -899,6 +910,49 @@ impl Shell {
     }
 
     /// Choose a Mech from the lab's list and open it for refit.
+    /// **Mend a career saved before salvaged Mechs kept their fixed
+    /// components** (tester feedback item 55), once for each career loaded:
+    /// each hangar Mech is matched to its chassis's archive configuration
+    /// (its own name first, then the chassis's `00` to `09`, the first
+    /// whose fixed components agree with the ones it holds) and given back
+    /// the life support, sensors, cockpit and actuators it lost track of; a
+    /// part fitted into their slots returns to the inventory
+    /// ([`lab::restore_fixed_components`]). Returns the slots restored.
+    pub fn mend_fixed_components(&mut self, source: &impl ResourceSource) -> usize {
+        if !std::mem::take(&mut self.fixed_components_due) {
+            return 0;
+        }
+        let Some(career) = &mut self.career else {
+            return 0;
+        };
+        let mut restored = 0;
+        let mut returned = Vec::new();
+        for mech in &mut career.hangar {
+            let key = mech.chassis_key.clone();
+            let names = std::iter::once(mech.designation.clone())
+                .chain((0..10).map(move |n| format!("{key}{n:02}STD")));
+            for name in names {
+                let Some(stock) = source.mek(&name) else {
+                    continue;
+                };
+                if let Some((slots, parts)) = lab::restore_fixed_components(mech, &stock) {
+                    if slots > 0 {
+                        eprintln!(
+                            "career: {} had {slots} fixed slots restored from {name}, {} parts returned",
+                            mech.config.display_name,
+                            parts.len()
+                        );
+                    }
+                    restored += slots;
+                    returned.extend(parts);
+                    break;
+                }
+            }
+        }
+        career.inventory.extend(returned);
+        restored
+    }
+
     pub fn choose_lab_mech(&mut self, index: usize) -> Effect {
         let effect = self.select_mech(index);
         if self.screen == Screen::MechLab && self.selection.mech == index {
@@ -1697,5 +1751,182 @@ mod tests {
         assert_eq!(view.preview_cost, 1250);
         assert_eq!((view.charge, view.balance_after), (0, 0));
         assert!(!view.shows_balance);
+    }
+
+    /// A head of six slots: life support, sensors, cockpit, one open,
+    /// sensors, life support.
+    const FIXED_HEAD: [u16; 6] = [7900, 7700, 7750, 0, 7700, 7900];
+
+    /// A six-section-slot Mech whose legs hold their actuators and whose
+    /// head holds `head`, standing or destroyed.
+    fn mech_with_head(head: [u16; 6], internal: i32) -> Mech {
+        let mut mech = super::super::tests::mech("tbr00std");
+        mech.chassis_key = "tbr".into();
+        mech.config.pieces = (0..8)
+            .map(|_| mercs_formats::mek::MekPiece {
+                armor: 4,
+                rear_armor: -1,
+                internal: 4,
+                critical_slots: [0; 12],
+                critical_slot_count: 6,
+                location_metadata: 0,
+            })
+            .collect();
+        for leg in 6..8 {
+            mech.config.pieces[leg].critical_slots[..4].copy_from_slice(&[7500, 7550, 7600, 7650]);
+        }
+        let piece = &mut mech.config.pieces[0];
+        piece.critical_slots[..6].copy_from_slice(&head);
+        if internal <= 0 {
+            (piece.armor, piece.internal) = (0, 0);
+        }
+        for code in head.iter().filter(|c| (5600..5700).contains(*c)) {
+            mech.config.weapons.push(mercs_formats::mek::MekWeapon {
+                equipment_code: u32::from(*code),
+                weapon_class: 56,
+                instance: u32::from(code % 100),
+                mount_metadata: u32::MAX,
+            });
+        }
+        mech.config.weapon_count = mech.config.weapons.len() as u32;
+        mech
+    }
+
+    /// The lab's head as the client counts it: free slots and the lines.
+    fn lab_head(shell: &mut Shell, index: usize) -> (usize, Vec<(u16, String)>) {
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(index);
+        let view = shell.mechlab_view(&NoSource);
+        let head = &view.sections[0];
+        let active: Vec<_> = head.criticals.iter().filter(|c| c.active).collect();
+        (
+            active.iter().filter(|c| c.code == 0).count(),
+            active.iter().map(|c| (c.code, c.label.clone())).collect(),
+        )
+    }
+
+    /// **A destroyed head's components show lost and hold their slots**
+    /// (tester feedback item 55). A company Mech whose life support,
+    /// sensors and cockpit were destroyed keeps them in its repair
+    /// reference; the lab shows them lost, to repair, counts one free slot
+    /// as the chassis has, and puts a part there and nowhere else.
+    #[test]
+    fn a_destroyed_heads_components_show_lost_and_hold_their_slots() {
+        let mut mech = mech_with_head([0; 6], 0);
+        let reference = mech_with_head(FIXED_HEAD, 4).config;
+        mech.repair_levels = Some(lab::repair_levels(&reference));
+        mech.repair_config = Some(reference);
+        let mut shell = bay(20_000_000, 0);
+        let career = shell.career.as_mut().unwrap();
+        mech.identity = Some(career.allocate_identity());
+        career.hangar.push(mech);
+        career.inventory = vec![mercs_campaign::career::Item {
+            class: mercs_campaign::career::ItemClass::Weapon,
+            catalog_index: 56,
+            value: 1,
+            installed: None,
+            damaged: false,
+        }];
+        let (free, lines) = lab_head(&mut shell, 0);
+        assert_eq!(free, 1, "{lines:?}");
+        assert_eq!(
+            lines.iter().filter(|(_, l)| l.starts_with("Lost")).count(),
+            5,
+            "{lines:?}"
+        );
+        let view = shell.mechlab_view(&NoSource);
+        assert!(
+            view.sections[0]
+                .criticals
+                .iter()
+                .filter(|c| c.active && c.code != 0)
+                .all(|c| c.remove_refusal.is_some() && !c.changed)
+        );
+        shell.lab_place(0, 0);
+        let placed = shell.lab_working.as_ref().unwrap().mech.config.pieces[0].critical_slots;
+        assert_eq!(placed[..6].iter().filter(|c| **c != 0).count(), 1);
+        assert_ne!(placed[3], 0, "{placed:?}");
+    }
+
+    /// A source holding one chassis's stock configuration.
+    struct Stock(mercs_formats::mek::MekConfig);
+    impl ResourceSource for Stock {
+        fn mek(&self, name: &str) -> Option<mercs_formats::mek::MekConfig> {
+            name.eq_ignore_ascii_case("tbr00std")
+                .then(|| self.0.clone())
+        }
+        fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
+            None
+        }
+        fn person(&self, _: &str) -> Option<mercs_campaign::progression::AuthoredPerson> {
+            None
+        }
+    }
+
+    /// **A career saved before the fix loads mended** (tester feedback item
+    /// 55, a migration on load). One salvaged Mech still has its head shot
+    /// off, a laser fitted where its cockpit was; another had its head
+    /// repaired with nothing to put back and two lasers fitted, one in a
+    /// cockpit's slot and one in the head's open slot. On load each head's
+    /// fixed components come back: to repair with the destroyed head, in
+    /// place in the standing one. The laser in the cockpit's slot comes off
+    /// into the inventory, the one in the open slot stays, and nothing else
+    /// changes. A second look finds nothing to do.
+    #[test]
+    fn a_career_saved_before_the_fix_loads_with_its_heads_mended() {
+        use mercs_campaign::save::{SaveFile, decode, encode};
+        let mut shell = bay(20_000_000, 0);
+        let career = shell.career.as_mut().unwrap();
+        for mut mech in [
+            mech_with_head([5601, 0, 0, 0, 0, 0], 0),
+            mech_with_head([0, 0, 5602, 5603, 0, 0], 4),
+        ] {
+            mech.identity = Some(career.allocate_identity());
+            mech.repair_levels = Some(lab::repair_levels(&mech.config));
+            career.hangar.push(mech);
+        }
+        let file = SaveFile::new(career.clone(), shell.ruleset, shell.contract.clone());
+        let loaded = decode(&encode(&file)).expect("it loads");
+        let before = loaded.career.clone();
+        shell.install(loaded);
+        let stock = Stock(mech_with_head(FIXED_HEAD, 4).config);
+        assert_eq!(shell.mend_fixed_components(&stock), 10);
+        let career = shell.career.as_ref().unwrap();
+        let [shot, repaired] = &career.hangar[..] else {
+            panic!("two Mechs")
+        };
+        assert_eq!(shot.config.pieces[0].critical_slots[..6], [0; 6]);
+        let reference = shot.repair_config.as_ref().unwrap();
+        assert_eq!(reference.pieces[0].critical_slots[..6], FIXED_HEAD);
+        assert!(shot.config.weapons.is_empty() && reference.weapons.is_empty());
+        assert_eq!(
+            repaired.config.pieces[0].critical_slots[..6],
+            [7900, 7700, 7750, 5603, 7700, 7900]
+        );
+        assert_eq!(
+            repaired
+                .config
+                .weapons
+                .iter()
+                .map(|w| w.equipment_code)
+                .collect::<Vec<_>>(),
+            [5603]
+        );
+        let lasers = career
+            .inventory
+            .iter()
+            .filter(|i| {
+                i.class == mercs_campaign::career::ItemClass::Weapon && i.catalog_index == 56
+            })
+            .count();
+        assert_eq!(lasers, before.inventory.len() + 2);
+        for (now, then) in career.hangar.iter().zip(&before.hangar) {
+            assert_eq!(now.config.pieces[1..], then.config.pieces[1..]);
+            assert_eq!(now.repair_levels, then.repair_levels);
+        }
+        assert_eq!(career.balance, before.balance);
+        assert_eq!(lab_head(&mut shell, 0).0, 1);
+        assert_eq!(lab_head(&mut shell, 1).0, 0);
+        assert_eq!(shell.mend_fixed_components(&stock), 0, "once, on load");
     }
 }

@@ -101,16 +101,18 @@ impl WorkingCopy {
         if carries_family(&self.mech.config, i32::from(code)) == on {
             return Err(EditRefusal::AlreadyInstalled);
         }
+        let held = held_for_repair(&self.baseline);
         let pieces = &mut self.mech.config.pieces;
         if on {
             let required = refit_criticals(self.mech.technology_base);
             let mut free: Vec<usize> = pieces
                 .iter()
-                .take(8)
-                .map(|p| {
+                .zip(&held)
+                .map(|(p, held)| {
                     p.active_critical_slots()
                         .iter()
-                        .filter(|c| **c == 0)
+                        .zip(held)
+                        .filter(|(c, held)| **c == 0 && held.is_none())
                         .count()
                 })
                 .collect();
@@ -128,7 +130,11 @@ impl WorkingCopy {
                     .expect("eight sections");
                 let piece = &mut pieces[section];
                 let active = piece.active_critical_slots().len();
-                if let Some(slot) = piece.critical_slots[..active].iter_mut().find(|c| **c == 0) {
+                if let Some((slot, _)) = piece.critical_slots[..active]
+                    .iter_mut()
+                    .zip(&held[section])
+                    .find(|(c, held)| **c == 0 && held.is_none())
+                {
                     *slot = code;
                 }
                 free[section] -= 1;
@@ -156,14 +162,15 @@ impl WorkingCopy {
 
     pub(super) fn start_distributed(&mut self, action: i32) -> Result<(), EditRefusal> {
         let total = refit_criticals(self.mech.technology_base);
+        let held = held_for_repair(&self.baseline);
         let free = self
             .mech
             .config
             .pieces
             .iter()
-            .take(8)
-            .flat_map(|p| p.active_critical_slots())
-            .filter(|code| **code == 0)
+            .zip(&held)
+            .flat_map(|(p, held)| p.active_critical_slots().iter().zip(held))
+            .filter(|(code, held)| **code == 0 && held.is_none())
             .count();
         if free < total {
             return Err(EditRefusal::NoSpace);
@@ -181,6 +188,7 @@ impl WorkingCopy {
     pub fn assign_refit(&mut self, section: usize) -> Result<(), EditRefusal> {
         self.transaction(|draft| {
             let mut refit = draft.distribution.ok_or(EditRefusal::NotARefit)?;
+            let held = held_for_repair(&draft.baseline);
             let piece = draft
                 .mech
                 .config
@@ -189,9 +197,10 @@ impl WorkingCopy {
                 .filter(|_| section < 8)
                 .ok_or(EditRefusal::NoSuchSection)?;
             let active = piece.active_critical_slots().len();
-            let slot = piece.critical_slots[..active]
+            let (slot, _) = piece.critical_slots[..active]
                 .iter_mut()
-                .find(|c| **c == 0)
+                .zip(&held[section])
+                .find(|(c, held)| **c == 0 && held.is_none())
                 .ok_or(EditRefusal::NoSpace)?;
             *slot = refit.code;
             refit.remaining -= 1;
@@ -283,6 +292,7 @@ impl WorkingCopy {
                 return Err(EditRefusal::AlreadyInstalled);
             }
             let sides = [1, 3];
+            let held = held_for_repair(&draft.baseline);
             let pieces = &mut draft.mech.config.pieces;
             if alternate {
                 let required = if draft.mech.technology_base == 1 {
@@ -297,7 +307,10 @@ impl WorkingCopy {
                         .enumerate()
                         .filter_map(|(index, &code)| {
                             let original = draft.baseline.config.pieces[side].critical_slots[index];
-                            (code == 0 && !(7251..=7699).contains(&original)).then_some(index)
+                            (code == 0
+                                && !(7251..=7699).contains(&original)
+                                && held[side][index].is_none())
+                            .then_some(index)
                         })
                         .collect::<Vec<_>>()
                 });

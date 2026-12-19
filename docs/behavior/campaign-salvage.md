@@ -312,6 +312,37 @@ code once; both are copied to the B twin; and both records go through the
 recompute chain `0x1004AD22`. A storable flag per candidate is then set
 from `0x1006729D(index)`, below.
 
+**The B twin is the repair reference, and a stored wreck keeps it
+(tester feedback, 2026-12-19).** The repair screen takes its reference
+record from owned primary B: every write of the reference global
+`0x100DB774` (at `0x1005EB59`, `0x1005FEDC` and `0x1005FFAB`) stores what
+`0x10047500` finds in `0x100CD10C`, and `0x1005C922` and `0x1005FCA2`
+restore each cell where the working record differs from it. So in the original a head shot's
+cockpit, sensors and life support are cleared from A and still held by B:
+destroyed, and the bay repairs them at their price. This project built the
+hangar Mech from A alone, with no reference, so a salvaged Mech lost its
+destroyed sections' fixed components for good: the lab counted their slots
+free (a head of six showed six) and parts could be fitted there. A tester
+found it on his salvaged Mechs. `Candidate::from_record` now gives the
+Mech a repair reference holding every fixed component (shoulder to life
+support, 7300 to 7999) its destroyed sections lost; the weapons, bins and
+equipment a destroyed section held are not carried, as before.
+
+The lab holds such slots (`lab::held_for_repair`): a slot whose reference
+holds a fixed component the configuration has lost is shown *Lost ...
+(repair)*, is not counted free, and takes no part, refit critical or
+engine critical. That is a departure from the original's placement in both
+rulesets: `0x10015485` skips only actuator positions its baseline still
+holds, so its lab would fill a destroyed cockpit's slot. The same holds for
+a company Mech back from a mission with a section or a sensor destroyed.
+
+Careers saved before this are mended once when they load
+(`Shell::mend_fixed_components`): each hangar Mech is matched to its
+chassis's archive configuration, the fixed components it lost track of
+return to its reference (and to the configuration where the section
+stands), and a part fitted into their slots comes off whole into the
+inventory. The engine is left alone, since a refit moves it.
+
 ### Whether a candidate can be stored whole
 
 `0x1006729D(index)` decides whether the store button is offered for a

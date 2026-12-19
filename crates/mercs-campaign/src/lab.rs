@@ -31,7 +31,10 @@ use crate::catalog::{self, CodeClass};
 
 mod edit;
 mod repair;
-pub use edit::{ArmourSide, DistributedRefit, EditRefusal, WorkingCopy, armour_ceiling};
+pub use edit::{
+    ArmourSide, DistributedRefit, EditRefusal, WorkingCopy, armour_ceiling,
+    restore_fixed_components,
+};
 pub use repair::{RepairNeed, RepairPlan, repair_commit, repair_levels, repair_plan};
 
 pub const ARMOUR_POINT_VALUE: i32 = 625;
@@ -164,6 +167,46 @@ pub fn has_ferro_fibrous(config: &MekConfig) -> bool {
 #[must_use]
 pub fn has_endo_steel(config: &MekConfig) -> bool {
     carries_family(config, ALTERNATE_STRUCTURE_FAMILY)
+}
+
+/// **A fixed component**: shoulder to life support, 7300 to 7999, the
+/// criticals the lab never removes (`0x1001AA50`).
+#[must_use]
+pub fn fixed_component(code: u16) -> bool {
+    (7300..8000).contains(&code)
+}
+
+/// **The slots held for fixed components that were destroyed** (tester
+/// feedback item 55): empty in the Mech's configuration, the component in
+/// its repair reference. A destroyed cockpit is a cockpit to repair, not a
+/// free slot, so nothing is fitted there and the lab does not count it
+/// free. The original's placement (`0x10015485`) skips only actuator
+/// positions its baseline still holds; this holds the destroyed ones too,
+/// in both rulesets.
+#[must_use]
+pub fn held_for_repair(mech: &Mech) -> [[Option<u16>; 12]; 8] {
+    let mut held = [[None; 12]; 8];
+    let Some(reference) = &mech.repair_config else {
+        return held;
+    };
+    for ((row, live), wanted) in held
+        .iter_mut()
+        .zip(&mech.config.pieces)
+        .zip(&reference.pieces)
+    {
+        let active = live.active_critical_slots().len();
+        for ((cell, &live), &wanted) in row
+            .iter_mut()
+            .zip(&live.critical_slots)
+            .zip(&wanted.critical_slots)
+            .take(active)
+        {
+            if live == 0 && fixed_component(wanted) {
+                *cell = Some(wanted);
+            }
+        }
+    }
+    held
 }
 
 /// How many critical slots one heat sink occupies, `0x10046AFB`: one when

@@ -10572,6 +10572,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
         shell.prepare_random_offers(&archive);
         shell.prepare_calendar(&archive);
         shell.mend_archive_text(&archive);
+        shell.mend_fixed_components(&archive);
         let (effect, _transition) = {
             let mut front = ShellApp::new(&archive, &mut shell, window.take());
             front.opening = opening.take();
@@ -14269,6 +14270,8 @@ mod screens {
         shell.prepare_random_offers(archive);
         shell.prepare_calendar(archive);
         shell.mend_archive_text(archive);
+        // A career just loaded: its Mechs' fixed components (item 55).
+        shell.mend_fixed_components(archive);
         crate::addon_contract::prepare(shell, archive);
         let view = shell.view(archive);
         // The main menu's drawing says it is up (`main_menu`), for the

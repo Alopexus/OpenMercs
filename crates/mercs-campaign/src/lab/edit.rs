@@ -723,6 +723,7 @@ impl WorkingCopy {
                 _ => {}
             }
         }
+        let held = held_for_repair(&self.baseline);
         let config = &mut self.mech.config;
         let (base, slots) = match item.class {
             ItemClass::Weapon => {
@@ -879,13 +880,14 @@ impl WorkingCopy {
                 return Err(EditRefusal::NoSuchSection);
             };
             for slot in 0..piece.active_critical_slots().len() {
-                let protected = destination_index == 0
+                let protected = (destination_index == 0
                     && self
                         .baseline
                         .config
                         .pieces
                         .get(destination)
-                        .is_some_and(|p| (7251..=7699).contains(&p.critical_slots[slot]));
+                        .is_some_and(|p| (7251..=7699).contains(&p.critical_slots[slot])))
+                    || held.get(destination).is_some_and(|row| row[slot].is_some());
                 if remaining > 0 && piece.critical_slots[slot] == 0 && !protected {
                     piece.critical_slots[slot] = code;
                     remaining -= 1;
@@ -929,10 +931,148 @@ impl WorkingCopy {
     }
 }
 
+/// **A Mech saved without fixed components it should hold, mended**
+/// (tester feedback item 55, careers saved before the fix). A salvaged
+/// Mech whose section had been destroyed came into the hangar with that
+/// section's cockpit, sensors, life support or actuators gone from both its
+/// configuration and its repair reference, so the lab counted their slots
+/// free and let parts be fitted there.
+///
+/// `stock` is an archive configuration of the Mech's chassis. `None` when
+/// its fixed components disagree with the ones the Mech still holds (another
+/// variant; nothing is changed). Otherwise every slot where the stock holds
+/// a fixed component that neither the configuration nor the reference does
+/// gets it back: in the repair reference always, and in the configuration
+/// too where the section stands; a destroyed section's are repaired with it.
+/// A part fitted there comes off whole as the lab removes it and is
+/// returned with the slots restored. The engine is left alone, since a
+/// refit moves it. Returns the slots restored and the parts.
+#[must_use]
+pub fn restore_fixed_components(mech: &mut Mech, stock: &MekConfig) -> Option<(usize, Vec<Item>)> {
+    let mended = |code: u16| fixed_component(code) && code / 50 * 50 != 7850;
+    let reference = mech.repair_config.as_ref();
+    let mut missing = Vec::new();
+    for (section, live) in mech.config.pieces.iter().enumerate().take(8) {
+        let wanted = stock.pieces.get(section)?;
+        let kept = reference.and_then(|r| r.pieces.get(section));
+        for slot in 0..live.active_critical_slots().len() {
+            let held = [Some(live), kept]
+                .into_iter()
+                .flatten()
+                .map(|p| p.critical_slots[slot])
+                .find(|&c| mended(c));
+            let want = wanted.critical_slots[slot];
+            match held {
+                Some(code) if code / 50 != want / 50 => return None,
+                Some(_) => {}
+                None if mended(want) => missing.push((section, slot, want)),
+                None => {}
+            }
+        }
+    }
+    if missing.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let mut copy = WorkingCopy::new(mech, &[], Mode::Mercenary);
+    let mut removed = Vec::new();
+    let mut restored = Vec::new();
+    for &(section, slot, code) in &missing {
+        let fitted = copy.mech.config.pieces[section].critical_slots[slot];
+        if fitted != 0 {
+            // Never destroy what cannot be returned: the slot keeps it.
+            if copy.remove_inner(fitted).is_err() {
+                continue;
+            }
+            removed.push(fitted);
+        }
+        restored.push((section, slot, code));
+    }
+    let returned = std::mem::take(&mut copy.inventory);
+    mech.config = copy.mech.config;
+    let reference = mech
+        .repair_config
+        .get_or_insert_with(|| mech.config.clone());
+    for piece in &mut reference.pieces {
+        for cell in &mut piece.critical_slots {
+            if removed.contains(cell) {
+                *cell = 0;
+            }
+        }
+    }
+    reference
+        .weapons
+        .retain(|w| !removed.contains(&(w.equipment_code as u16)));
+    reference
+        .ammunition
+        .retain(|a| !removed.contains(&(a.ammunition_code as u16)));
+    reference.weapon_count = reference.weapons.len() as u32;
+    reference.ammunition_count = reference.ammunition.len() as u32;
+    for &(section, slot, code) in &restored {
+        reference.pieces[section].critical_slots[slot] = code;
+        let piece = &mut mech.config.pieces[section];
+        if piece.internal > 0 {
+            piece.critical_slots[slot] = code;
+        }
+    }
+    Some((restored.len(), returned))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::mech;
     use super::*;
+
+    /// A Commando whose head was destroyed: its life support, sensors and
+    /// cockpit gone from the configuration and kept in the repair
+    /// reference, and three empty six-slot sections for room.
+    fn head_kept_for_repair() -> Mech {
+        let mut lost = mech("cmd", 3025);
+        for piece in &mut lost.config.pieces[5..] {
+            piece.critical_slot_count = 6;
+        }
+        lost.config.pieces[0].critical_slots = [0; 12];
+        lost.config.pieces[0].critical_slot_count = 6;
+        let mut reference = lost.config.clone();
+        reference.pieces[0].critical_slots[..6].copy_from_slice(&[7900, 7700, 7750, 0, 7700, 7900]);
+        lost.repair_config = Some(reference);
+        lost
+    }
+
+    /// **A destroyed fixed component holds its slot** (tester feedback
+    /// item 55): the head takes a part in its one open slot and refuses
+    /// the next; ferro-fibrous armour's criticals do the same.
+    #[test]
+    fn slots_held_for_repair_take_no_part() {
+        let lost = head_kept_for_repair();
+        let laser = Item {
+            class: ItemClass::Weapon,
+            catalog_index: 56,
+            value: 1,
+            installed: None,
+            damaged: false,
+        };
+        let mut draft = WorkingCopy::new(&lost, &[laser.clone(), laser], Mode::MercenaryCommander);
+        draft.place_critical(0, 0).unwrap();
+        let head = draft.mech.config.pieces[0].critical_slots;
+        assert_eq!(
+            head[..6].iter().map(|c| *c != 0).collect::<Vec<_>>(),
+            [false, false, false, true, false, false],
+            "{head:?}"
+        );
+        assert_eq!(draft.place_critical(0, 0), Err(EditRefusal::NoSpace));
+
+        let kit = Item {
+            class: ItemClass::Equipment,
+            catalog_index: 7,
+            value: 1,
+            installed: None,
+            damaged: false,
+        };
+        let mut draft = WorkingCopy::new(&lost, &[kit], Mode::MercenaryCommander);
+        draft.place_critical(0, 5).unwrap();
+        draft.assign_refit(0).unwrap();
+        assert_eq!(draft.assign_refit(0), Err(EditRefusal::NoSpace));
+    }
 
     #[test]
     fn a_front_rear_transfer_sets_pending_but_costs_nothing() {
