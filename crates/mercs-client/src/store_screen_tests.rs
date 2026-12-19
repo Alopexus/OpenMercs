@@ -192,6 +192,24 @@ fn look(
     out
 }
 
+/// **Looks until the list has come to rest.** A wheel's scroll and a scroll
+/// to the selected row ease by the host's clock, not by passes: a count of
+/// passes that outlasts the easing on one machine ends before it on a
+/// faster one, and the row is then read while it still moves.
+fn settle(
+    host: &mut crate::ui::UiHost,
+    size: (u32, u32),
+    shell: &mut Shell,
+    archive: &Archive,
+) -> Look {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(450);
+    let mut seen = look(host, size, shell, archive);
+    while std::time::Instant::now() < until {
+        seen = look(host, size, shell, archive);
+    }
+    seen
+}
+
 thread_local! {
     /// The notice on screen, kept between looks.
     static SHOWN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -450,10 +468,7 @@ fn run_case(
             seen = look(host, size, shell, archive);
         }
         host.push_events(vec![egui::Event::PointerGone]);
-        for _ in 0..20 {
-            seen = look(host, size, shell, archive);
-        }
-        seen
+        settle(host, size, shell, archive)
     };
     match input {
         Input::Pointer => {
@@ -462,7 +477,9 @@ fn run_case(
                 failures.push(format!("{name}: the wheel never brought {words} into view"));
                 return (report, failures);
             };
-            seen = click(&mut host, size, &mut shell, archive, row.center());
+            click(&mut host, size, &mut shell, archive, row.center());
+            // A row picked part out of view is eased into it.
+            seen = settle(&mut host, size, &mut shell, archive);
         }
         Input::Keys | Input::Pad => {
             // The pad's steps down from its first stop. (The keyboard's Tab
@@ -582,10 +599,8 @@ fn run_case(
                 ));
                 return (report, failures);
             }
-            // The list's scroll after the focus eases over passes.
-            for _ in 0..30 {
-                seen = look(&mut host, size, &mut shell, archive);
-            }
+            // The list's scroll after the focus eases by the clock.
+            seen = settle(&mut host, size, &mut shell, archive);
         }
     }
     // Tab to the commit walks the rows after the pick, and the list follows
@@ -648,11 +663,12 @@ fn run_case(
                 look(&mut host, size, &mut shell, archive);
             }
         }
-        // A scroll to the selection eases over passes.
-        let passes = if case == Case::RepairFar { 60 } else { 1 };
-        for _ in 0..passes {
-            seen = look(&mut host, size, &mut shell, archive);
-        }
+        // A scroll to the selection eases by the clock.
+        seen = if case == Case::RepairFar {
+            settle(&mut host, size, &mut shell, archive)
+        } else {
+            look(&mut host, size, &mut shell, archive)
+        };
         let view = shell.store_view();
         let moved = shell.career.as_ref().unwrap().balance - balance;
         let now = selected_line(&view, owned);
