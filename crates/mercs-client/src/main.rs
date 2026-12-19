@@ -20157,7 +20157,13 @@ fn build_mission(
     if let Some(planet) = weather_planet {
         println!("generated sky and weather: {scene} uses {}", planet.scene);
     }
-    let parameters = environment::read_beside(std::path::Path::new(path));
+    let mut parameters = environment::read_beside(std::path::Path::new(path));
+    // **MAS4CAM1 at night, a trial** (`MERCS_MAS4_NIGHT`): rog1's record
+    // under a shipped night record's light, fog and sky, before anything
+    // reads it; drawing only. Unset, nothing changes.
+    if let Some(line) = environment::mas4_night_from_env(&mut parameters, &scene) {
+        println!("{line}");
+    }
     let background = environment::background_for(&parameters, sky_scene);
     let scene_light = (std::env::var("MERCS_SCENE_LIGHTS").as_deref() != Ok("legacy"))
         .then(|| environment::lighting_for(&parameters, sky_scene));

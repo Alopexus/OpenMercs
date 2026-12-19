@@ -402,6 +402,21 @@ and stays there for five hours of play. The twelve per-scene slots are
 therefore three lighting states four apart — 0, 4 and 8 — each with the two
 flash slots above it that the effect records' offsets of `1` and `2` reach.
 
+**Correction, 2026-12-20: noon is only the start's default.** Noon (43,200
+of an 86,400-second day) is the `.data` value of the start, `[0x10090158]`,
+read when the start phase `[0x10090140]` is −1. The planet's `INIT` handler
+writes that phase from the record's `start_phase` (`0x10071264`; a net
+match's time-of-day byte instead, `0x10071256`), and the clock's start
+(`0x1001F4F0`) then takes the threshold the phase indexes as the start
+(`0x1001F546`–`0x1001F552`), in the planet's own day length (`PLNT +0x14`):
+phase 0 starts at 05:00 (stage 0, slot 4), 1 at 07:00 (slot 0), 2 at 17:00
+(slot 4), 3 at 19:00 (stage 3, slot 8, the `..NI` palettes). The 8-bit build
+does the same (`0x100642D4`, `0x10015F3D`; stage table `0x1006EE08`). On the
+16-bit archive's 68 planets that is 39 starting by day, 19 at slot 4 and nine
+at night (`big1`, `dou1`, `gra2`, `gra5`, `mcc2`, `out1`, `out4`, `rog1`,
+`sol3`), with `spa1`'s 250 out of range. This project's `PaletteState` still
+starts every mission at noon; that is not changed by this note.
+
 ### The flash's base is a global of its own
 
 Read 2026-10-05 (N05), both builds. The spawner's request `0x1006B64F`

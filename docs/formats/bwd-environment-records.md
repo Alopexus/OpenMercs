@@ -251,9 +251,9 @@ simulation ticks of
 are integer divides and truncate, and the modulo stays in the same integer
 domain.
 
-`start` is an authored start offset. Which field supplies it was not tied down
-in the accepted trace; the `INIT` record's start-day field is the obvious
-candidate and is recorded as an open item rather than asserted.
+`start` is the threshold `INIT`'s `start_phase` indexes (read 2026-12-20,
+both builds; see the palette document's day clock): phase 3 starts the day
+at 19:00. Noon is only the start's default, for a phase of −1.
 
 The four thresholds are integer multiples 5, 7, 17 and 19 of the hour span, so
 they partition a day into four phases. They are the same four entries that
@@ -668,9 +668,9 @@ build one by analogy. The ground is one flat quad at world `Y = 0`; see
 - **The producer of the record that overrides the authored gravity.** It is
   written outside the simulation module. This is the highest-value item here,
   because it can silently invalidate an otherwise correct implementation.
-- Which authored field supplies `start` in the day-clock expression. The `INIT`
-  record's field at `+0x14` is the candidate; the accepted trace did not tie the
-  two together.
+- ~~Which authored field supplies `start` in the day-clock expression.~~
+  Resolved 2026-12-20: `start_phase` (`+0x10`), through the threshold it
+  indexes; `+0x14` goes elsewhere.
 - The meaning of the ten `PLNT` fields and four `LITE` parameters whose
   destinations are traced and whose readers were not decompiled. Their
   authored distributions are recorded above as the next discriminator. The
