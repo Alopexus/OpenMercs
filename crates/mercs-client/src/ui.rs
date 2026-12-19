@@ -416,9 +416,23 @@ impl UiHost {
                 .and_then(|band| self.first_in_band(band));
             if let Some(next) = page.or_else(|| self.pad_target(id, direction)) {
                 self.context.memory_mut(|m| m.request_focus(next));
+                self.follow_pad(id, next, direction);
             }
             self.pad_step = None;
             return;
+        }
+        // **The control A pressed** in a scroll area: a step that later
+        // leaves the area brings it back into view ([`Self::follow_pad`]).
+        if let (Some(id), MenuNav::Accept) = (focused, step) {
+            let views = self.views();
+            let pick = self
+                .last_place(id)
+                .and_then(|w| innermost(&views, &w).copied())
+                .map(|view| (id, view));
+            self.context.data_mut(|d| match pick {
+                Some(pick) => d.insert_temp(egui::Id::new(PAD_PICK), pick),
+                None => d.remove::<(egui::Id, View)>(egui::Id::new(PAD_PICK)),
+            });
         }
         // **A touch page's start** (touch-kit-a.md, *Start*): the first
         // step with nothing focused lands on the control the page names, not
@@ -498,9 +512,17 @@ impl UiHost {
     /// that shares it wins, however far along. With none on it, the one whose
     /// gap along the step plus three times its drift across it is least.
     /// `None` when nothing lies that way.
+    ///
+    /// **A list scrolled past its fold** (the controller's traps): from a
+    /// control in a scroll area, a step that finds nothing that way in the
+    /// area's view goes to the area's next control that way the area has
+    /// clipped away, which [`follow_focus`] then scrolls into view; only
+    /// from the area's last control does the step leave the area. An area
+    /// whose controls do not follow the focus keeps the old way, so the
+    /// focus never rests where it cannot be shown.
     fn pad_target(&self, from: egui::Id, direction: egui::Vec2) -> Option<egui::Id> {
-        let here = self.context.read_response(from)?.interact_rect;
-        let screen = self.context.screen_rect();
+        let start = self.last_place(from)?;
+        let here = start.interact_rect;
         // **A window or a question up holds the pad** ([`hold_pad`]): its
         // own controls are the only stops, and a step from outside them
         // goes to its first.
@@ -510,18 +532,62 @@ impl UiHost {
         {
             return self.first_held(hold);
         }
+        let best = self.visible_target(from, here, direction, hold.as_ref());
+        let views = self.views();
+        let followers = self.followers();
+        // The areas that show `from`: a control not yet shown (a page's
+        // start under the fold) steps the old way.
+        let shown = start.interact_rect;
+        let mut around: Vec<&View> = views
+            .iter()
+            .filter(|v| {
+                v.layer == start.layer_id
+                    && shown.is_positive()
+                    && shown.width().min(shown.height()) >= THINNEST_STOP
+                    && v.shows(shown)
+            })
+            .collect();
+        around.sort_by(|a, b| a.rect.area().total_cmp(&b.rect.area()));
+        for view in around {
+            if best.is_some_and(|(_, layer, at)| layer == view.layer && view.shows(at)) {
+                break;
+            }
+            let listens = followers
+                .iter()
+                .any(|(layer, at)| *layer == view.layer && view.shows(*at));
+            if !listens {
+                continue;
+            }
+            if let Some(next) = self.clipped_target(view, from, here, direction, hold.as_ref()) {
+                return Some(next);
+            }
+        }
+        best.map(|(id, _, _)| id)
+    }
+
+    /// [`Self::pad_target`]'s choice among the controls on screen, with
+    /// its layer and the part of it shown.
+    fn visible_target(
+        &self,
+        from: egui::Id,
+        here: egui::Rect,
+        direction: egui::Vec2,
+        hold: Option<&PadHold>,
+    ) -> Option<(egui::Id, egui::LayerId, egui::Rect)> {
+        let screen = self.context.screen_rect();
         self.context.viewport(|viewport| {
-            let mut best: Option<((bool, f32), egui::Id)> = None;
+            let mut best: Option<((bool, f32), egui::Id, egui::LayerId, egui::Rect)> = None;
             for (layer, widgets) in viewport.prev_pass.widgets.layers() {
                 for widget in widgets {
                     let rect = widget.interact_rect;
                     if widget.id == from
+                        || layer.order == egui::Order::Tooltip
                         || !widget.enabled
                         || !widget.sense.is_focusable()
                         || !rect.is_positive()
                         || !screen.intersects(rect)
                         || surface(widget.sense, rect)
-                        || hold.as_ref().is_some_and(|h| !h.holds(*layer, widget.id))
+                        || hold.is_some_and(|h| !h.holds(*layer, widget.id))
                     {
                         continue;
                     }
@@ -529,13 +595,161 @@ impl UiHost {
                         continue;
                     };
                     let key = (u8::from(score.0), score.1);
-                    if best.is_none_or(|(least, _)| key < (u8::from(least.0), least.1)) {
-                        best = Some((score, widget.id));
+                    if best.is_none_or(|(least, ..)| key < (u8::from(least.0), least.1)) {
+                        best = Some((score, widget.id, *layer, rect));
                     }
+                }
+            }
+            best.map(|(_, id, layer, rect)| (id, layer, rect))
+        })
+    }
+
+    /// **The next control a scroll area has clipped away** in `direction`
+    /// from `here`: among the area's controls that take the focus, are
+    /// enabled and are not surfaces, those its clip hides wholly on the
+    /// step's side, the nearest by [`step_score`] of its whole place.
+    fn clipped_target(
+        &self,
+        view: &View,
+        from: egui::Id,
+        here: egui::Rect,
+        direction: egui::Vec2,
+        hold: Option<&PadHold>,
+    ) -> Option<egui::Id> {
+        self.context.viewport(|viewport| {
+            let widgets = viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .filter(|(layer, _)| **layer == view.layer)
+                .flat_map(|(_, widgets)| widgets.iter());
+            let mut best: Option<((bool, f32), egui::Id)> = None;
+            for widget in widgets {
+                if widget.id == from
+                    || !widget.enabled
+                    || !widget.sense.is_focusable()
+                    || surface(widget.sense, widget.rect)
+                    || view.hides(widget.rect, widget.interact_rect) != Some(direction)
+                    || hold.is_some_and(|h| !h.holds(view.layer, widget.id))
+                {
+                    continue;
+                }
+                let Some(score) = step_score(here, widget.rect, direction) else {
+                    continue;
+                };
+                let key = (u8::from(score.0), score.1);
+                if best.is_none_or(|(least, _)| key < (u8::from(least.0), least.1)) {
+                    best = Some((score, widget.id));
                 }
             }
             best.map(|(_, id)| id)
         })
+    }
+
+    /// **The scroll areas of the last pass that have something to scroll**:
+    /// each lays a surface that drags without clicking over its view while
+    /// its content is larger than the view (egui's `ScrollArea`).
+    fn views(&self) -> Vec<View> {
+        self.context.viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(layer, widgets)| widgets.iter().map(move |w| (*layer, w)))
+                .filter(|(layer, w)| {
+                    layer.order != egui::Order::Tooltip
+                        && w.enabled
+                        && w.sense.senses_drag()
+                        && !w.sense.senses_click()
+                        && w.interact_rect.is_positive()
+                })
+                .map(|(layer, w)| View {
+                    id: w.id,
+                    layer,
+                    rect: w.interact_rect,
+                })
+                .collect()
+        })
+    }
+
+    /// Where the controls that follow the focus ([`follow_focus`]) stood
+    /// in the last pass, by layer.
+    fn followers(&self) -> Vec<(egui::LayerId, egui::Rect)> {
+        let pass = self.context.cumulative_pass_nr();
+        self.context
+            .data(|d| {
+                d.get_temp::<(u64, Vec<(egui::LayerId, egui::Rect)>)>(egui::Id::new(PAD_FOLLOWERS))
+            })
+            .filter(|(drawn, _)| drawn + 1 >= pass)
+            .map(|(_, at)| at)
+            .unwrap_or_default()
+    }
+
+    /// **The scroll that follows the pad's focus** (the controller's traps):
+    /// egui scrolls a list only for a focus it moved itself (a Tab), and the
+    /// pad moves it between passes, so the step asks [`follow_focus`] to
+    /// bring `next` into view. And a step out of a scroll area brings back
+    /// into view the control A last pressed in it, so a list walked to its
+    /// end on the way to the commit under it shows the pick again.
+    ///
+    /// **One control ahead**: egui lays a scroll area out before it applies
+    /// the pass's scroll, so a scroll shows two passes after it is asked
+    /// for. The step brings into view with `next` the control the same
+    /// step would reach from it in the same area, and the list stands
+    /// ready when the pad gets there.
+    fn follow_pad(&self, from: egui::Id, next: egui::Id, direction: egui::Vec2) {
+        let views = self.views();
+        let (Some(was), Some(now)) = (self.last_place(from), self.last_place(next)) else {
+            return;
+        };
+        let ahead = innermost(&views, &now).and_then(|view| {
+            let here = if now.interact_rect.is_positive() {
+                now.interact_rect
+            } else {
+                now.rect
+            };
+            let hold = self.held();
+            self.visible_target(next, here, direction, hold.as_ref())
+                .filter(|(_, layer, at)| *layer == view.layer && view.shows(*at))
+                .map(|(id, ..)| id)
+                .or_else(|| self.clipped_target(view, next, here, direction, hold.as_ref()))
+                .and_then(|id| self.last_place(id))
+                .map(|after| now.rect.union(after.rect))
+        });
+        let mut brings = vec![bring(&views, &now, ahead)];
+        let pick = self
+            .context
+            .data(|d| d.get_temp::<(egui::Id, View)>(egui::Id::new(PAD_PICK)));
+        if let Some((pick, view)) = pick
+            && view.holds(&was)
+            && !view.holds(&now)
+            && let Some(picked) = self.last_place(pick)
+            && view.holds(&picked)
+        {
+            brings.push(bring(&views, &picked, None));
+        }
+        let pass = self.context.cumulative_pass_nr();
+        let brings: Vec<Bring> = brings
+            .into_iter()
+            .flatten()
+            .map(|b| Bring { pass, ..b })
+            .collect();
+        self.context.data_mut(|d| {
+            if brings.is_empty() {
+                d.remove::<Vec<Bring>>(egui::Id::new(PAD_BRING));
+            } else {
+                d.insert_temp(egui::Id::new(PAD_BRING), brings);
+            }
+        });
+    }
+
+    /// **Where the last pass drew `id`**. Between passes egui's
+    /// `read_response` answers from the pass before that one (it swaps its
+    /// two tables at a pass's end and clears one only as the next begins),
+    /// which a list that scrolled between them has moved.
+    fn last_place(&self, id: egui::Id) -> Option<egui::WidgetRect> {
+        self.context
+            .viewport(|viewport| viewport.prev_pass.widgets.get(id).copied())
     }
 
     /// What the last pass held the pad to ([`hold_pad`]), if anything.
@@ -1246,11 +1460,224 @@ pub fn was_cut(ui: &egui::Ui, response: &egui::Response, text: &str, font: egui:
 /// down a list follows the focus past the fold: the toolkit moves the focus
 /// to a row its scroll area has clipped away, and scrolls only for a pointer.
 /// The row asks its own scroll area, the only one that will listen.
+///
+/// **And for the pad** (the controller's traps), whose step moves the focus
+/// between passes, where egui sees no gain: the step leaves a request
+/// ([`UiHost::follow_pad`]) that the control answers here when it is the
+/// one asked for, or that another control following the focus in the same
+/// scroll area answers for it, at the place the asked one now stands (a
+/// button that does not call this is scrolled to all the same).
 pub fn follow_focus(response: egui::Response) -> egui::Response {
+    note_follower(&response);
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
+    answer_bring(&response);
     response
+}
+
+/// What the pad's step asked to be brought into view ([`follow_focus`]).
+const PAD_BRING: &str = "pad-bring";
+/// Where this pass's controls that follow the focus stand.
+const PAD_FOLLOWERS: &str = "pad-followers";
+/// The control the pad's A last pressed in a scroll area, and the area.
+const PAD_PICK: &str = "pad-pick";
+/// Within this of a scroll area's view a control's clip is the area's: egui
+/// clips a scrolled axis three points outside the view.
+const CLIP_SLACK: f32 = 4.0;
+
+/// **A scroll area's view** as the last pass left it: the surface egui
+/// lays over it, which drags without clicking.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct View {
+    id: egui::Id,
+    layer: egui::LayerId,
+    rect: egui::Rect,
+}
+
+impl View {
+    /// Whether the area shows `at`'s middle.
+    fn shows(&self, at: egui::Rect) -> bool {
+        self.rect.expand(CLIP_SLACK).contains(at.center())
+    }
+
+    /// **Which side of the view the area's clip hides a control on**
+    /// (`rect` whole, `interact` what the clip left of it): a control
+    /// clipped away at one of the view's edges, all but a sliver thinner
+    /// than any stop (egui clips three points outside the view, so the row
+    /// after the fold shows two or three), and across from it within the
+    /// view. `None` for one that shows, or that another clip hid.
+    fn hides(&self, rect: egui::Rect, interact: egui::Rect) -> Option<egui::Vec2> {
+        let sliver =
+            !interact.is_positive() || interact.width().min(interact.height()) < THINNEST_STOP;
+        if !sliver || rect.width().min(rect.height()) < THINNEST_STOP {
+            return None;
+        }
+        let (view, near) = (self.rect, |a: f32, b: f32| (a - b).abs() <= CLIP_SLACK);
+        let along_x = rect.max.x > view.min.x && rect.min.x < view.max.x;
+        let along_y = rect.max.y > view.min.y && rect.min.y < view.max.y;
+        if along_x && near(interact.max.y, view.max.y) && rect.min.y >= view.max.y - CLIP_SLACK {
+            Some(egui::Vec2::DOWN)
+        } else if along_x
+            && near(interact.min.y, view.min.y)
+            && rect.max.y <= view.min.y + CLIP_SLACK
+        {
+            Some(egui::Vec2::UP)
+        } else if along_y
+            && near(interact.max.x, view.max.x)
+            && rect.min.x >= view.max.x - CLIP_SLACK
+        {
+            Some(egui::Vec2::RIGHT)
+        } else if along_y
+            && near(interact.min.x, view.min.x)
+            && rect.max.x <= view.min.x + CLIP_SLACK
+        {
+            Some(egui::Vec2::LEFT)
+        } else {
+            None
+        }
+    }
+
+    /// Whether `widget` stands in the area: shown in its view, or hidden
+    /// by its clip.
+    fn holds(&self, widget: &egui::WidgetRect) -> bool {
+        widget.layer_id == self.layer
+            && (self.hides(widget.rect, widget.interact_rect).is_some()
+                || (widget.interact_rect.is_positive() && self.shows(widget.interact_rect)))
+    }
+}
+
+/// The smallest of `views` that holds `widget`.
+fn innermost<'a>(views: &'a [View], widget: &egui::WidgetRect) -> Option<&'a View> {
+    views
+        .iter()
+        .filter(|v| v.holds(widget))
+        .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+}
+
+/// **A control the pad asked to be brought into view**: its place and
+/// layer as the last pass drew it, the view of its scroll area and the
+/// views inside that one, and the pass that asked.
+#[derive(Clone, Debug)]
+struct Bring {
+    id: egui::Id,
+    rect: egui::Rect,
+    /// What to bring into view, in the last pass's places: the control, or
+    /// it and the one a step on from it.
+    ahead: egui::Rect,
+    layer: egui::LayerId,
+    view: Option<egui::Rect>,
+    inner: Vec<(egui::Id, egui::Rect)>,
+    pass: u64,
+}
+
+/// The request to bring `response` into view, with `ahead` (its place
+/// joined to the next stop's) when given; `None` when it shows whole and
+/// stands in no scroll area.
+fn bring(views: &[View], widget: &egui::WidgetRect, ahead: Option<egui::Rect>) -> Option<Bring> {
+    let (rect, shown) = (widget.rect, widget.interact_rect);
+    let whole = shown.is_positive()
+        && shown.top() <= rect.top() + 0.5
+        && shown.bottom() >= rect.bottom() - 0.5
+        && shown.left() <= rect.left() + 0.5
+        && shown.right() >= rect.right() - 0.5;
+    let view = innermost(views, widget).copied();
+    if whole && view.is_none() {
+        return None;
+    }
+    let inner = view.map_or_else(Vec::new, |view| {
+        views
+            .iter()
+            .filter(|v| {
+                v.layer == view.layer && v.rect != view.rect && view.rect.contains_rect(v.rect)
+            })
+            .map(|v| (v.id, v.rect))
+            .collect()
+    });
+    Some(Bring {
+        id: widget.id,
+        rect,
+        ahead: ahead.unwrap_or(rect),
+        layer: widget.layer_id,
+        view: view.map(|v| v.rect),
+        inner,
+        pass: 0,
+    })
+}
+
+/// Notes where a control that follows the focus stands this pass.
+fn note_follower(response: &egui::Response) {
+    if !response.interact_rect.is_positive() {
+        return;
+    }
+    let pass = response.ctx.cumulative_pass_nr();
+    response.ctx.data_mut(|d| {
+        let followers = d.get_temp_mut_or_default::<(u64, Vec<(egui::LayerId, egui::Rect)>)>(
+            egui::Id::new(PAD_FOLLOWERS),
+        );
+        if followers.0 != pass {
+            *followers = (pass, Vec::new());
+        }
+        followers
+            .1
+            .push((response.layer_id, response.interact_rect));
+    });
+}
+
+/// **Answers the pad's requests to bring a control into view** that
+/// `response` can: its own, or, standing shown in the asked control's
+/// scroll area (and in none inside it), the asked control's, at its last
+/// place moved as far as `response` moved since the last pass.
+/// At once, not eased: the pad's next step reads where the list stands.
+fn answer_bring(response: &egui::Response) {
+    let context = &response.ctx;
+    let key = egui::Id::new(PAD_BRING);
+    let Some(mut brings) = context.data(|d| d.get_temp::<Vec<Bring>>(key)) else {
+        return;
+    };
+    let pass = context.cumulative_pass_nr();
+    let before = brings.len();
+    brings.retain(|asked| {
+        if asked.pass + 2 < pass {
+            return false;
+        }
+        let own = asked.id == response.id;
+        let at = response.interact_rect;
+        if !own {
+            let Some(view) = asked.view else {
+                return true;
+            };
+            if response.layer_id != asked.layer
+                || !at.is_positive()
+                || !view.expand(CLIP_SLACK).contains(at.center())
+                || asked
+                    .inner
+                    .iter()
+                    .any(|(id, inner)| *id != response.id && inner.contains(at.center()))
+            {
+                return true;
+            }
+        }
+        let was = context
+            .viewport(|v| v.prev_pass.widgets.get(response.id).map(|w| w.rect))
+            .or(own.then_some(asked.rect));
+        let Some(was) = was else {
+            return true;
+        };
+        let mut stand_in = response.clone();
+        stand_in.rect = asked.ahead.translate(response.rect.min - was.min);
+        stand_in.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+        false
+    });
+    if brings.len() != before {
+        context.data_mut(|d| {
+            if brings.is_empty() {
+                d.remove::<Vec<Bring>>(key);
+            } else {
+                d.insert_temp(key, brings);
+            }
+        });
+    }
 }
 
 /// The ringed values of the last pass ([`pad_value`]) and the step the pad
@@ -1790,6 +2217,102 @@ mod tests {
             resting[2..].iter().all(|id| *id == Some(launch)),
             "and it stays there: {resting:?}"
         );
+    }
+
+    /// A list of `rows` buttons in a scroll area 200 points high, each
+    /// following the focus when `follows`, with COMMIT under it; the rows'
+    /// ids, COMMIT's, and the focused control's place and shown part.
+    fn long_list(
+        host: &mut UiHost,
+        rows: usize,
+        follows: bool,
+    ) -> (Vec<egui::Id>, egui::Id, Option<(egui::Rect, egui::Rect)>) {
+        let mut out = (Vec::new(), egui::Id::NULL, None);
+        host.run((1280, 720), |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for row in 0..rows {
+                            let button = ui
+                                .add_sized([300.0, 40.0], egui::Button::new(format!("row {row}")));
+                            out.0.push(button.id);
+                            if follows {
+                                follow_focus(button);
+                            }
+                        }
+                    });
+                out.1 = ui.button("COMMIT").id;
+            });
+            out.2 = context
+                .memory(egui::Memory::focused)
+                .and_then(|id| context.read_response(id))
+                .map(|r| (r.rect, r.interact_rect));
+        });
+        out
+    }
+
+    /// **A pad walks a scroll area past its fold** (the controller's
+    /// traps): Down from the first of 30 rows, one pass a step, reaches
+    /// every row in order, each whole in view by the pass after its step,
+    /// and only the last row's step leaves for COMMIT. Before, the step
+    /// from the last row in view went to COMMIT.
+    #[test]
+    fn a_pad_step_walks_a_list_past_its_fold() {
+        use crate::pad_bindings::MenuNav;
+        let mut host = UiHost::new();
+        let (rows, commit, _) = long_list(&mut host, 30, true);
+        host.context.memory_mut(|m| m.request_focus(rows[0]));
+        long_list(&mut host, 30, true);
+        let mut reached = Vec::new();
+        for step in 0..32 {
+            host.push_pad_step(MenuNav::Down);
+            let (_, _, first) = long_list(&mut host, 30, true);
+            let (_, _, second) = long_list(&mut host, 30, true);
+            let focused = host.context.memory(egui::Memory::focused);
+            let whole = |seen: Option<(egui::Rect, egui::Rect)>| {
+                seen.is_some_and(|(rect, shown)| {
+                    shown.top() <= rect.top() + 0.5 && shown.bottom() >= rect.bottom() - 0.5
+                })
+            };
+            reached.push((step, focused, whole(first), whole(second)));
+            if focused == Some(commit) {
+                break;
+            }
+        }
+        let order: Vec<Option<egui::Id>> = reached.iter().map(|r| r.1).collect();
+        let mut want: Vec<Option<egui::Id>> = rows[1..].iter().copied().map(Some).collect();
+        want.push(Some(commit));
+        assert_eq!(order, want, "the walk's stops");
+        let late: Vec<_> = reached.iter().filter(|r| !r.3).collect();
+        assert!(
+            late.is_empty(),
+            "rows not whole in view two passes after their step: {late:?}"
+        );
+    }
+
+    /// **An area whose rows do not follow the focus keeps the old way**:
+    /// a step never rests where nothing would bring it into view, so from
+    /// the last row in view it goes on to COMMIT, as before.
+    #[test]
+    fn a_pad_step_keeps_to_the_view_where_nothing_follows_the_focus() {
+        use crate::pad_bindings::MenuNav;
+        let mut host = UiHost::new();
+        let (rows, commit, _) = long_list(&mut host, 30, false);
+        host.context.memory_mut(|m| m.request_focus(rows[0]));
+        long_list(&mut host, 30, false);
+        let mut order = Vec::new();
+        for _ in 0..8 {
+            host.push_pad_step(MenuNav::Down);
+            long_list(&mut host, 30, false);
+            order.push(host.context.memory(egui::Memory::focused));
+            if order.last() == Some(&Some(commit)) {
+                break;
+            }
+        }
+        assert_eq!(order.last(), Some(&Some(commit)), "{order:?}");
+        assert!(order.len() <= 6, "it left at the fold: {order:?}");
     }
 
     /// A greyed button's reason is reached by the focus, which the button

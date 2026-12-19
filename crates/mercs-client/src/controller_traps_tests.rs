@@ -809,3 +809,472 @@ fn controller_traps_a_designs_paint_walks_and_steps() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// One stop of a walk: the control, the row it stands on, its words.
+type Stop = (egui::Id, Option<String>, String);
+
+impl Rig<'_> {
+    /// **A look once the list has followed the focus**: looks until the
+    /// focused control stands whole inside its clip, top to bottom, or 600
+    /// ms have passed. A scroll after the focus eases by the host's clock,
+    /// not by passes (`settle`).
+    fn settled(&mut self) -> Look {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(600);
+        loop {
+            let seen = self.look();
+            let whole = self
+                .focus()
+                .and_then(|id| self.host.context().read_response(id))
+                .is_some_and(|r| {
+                    r.interact_rect.top() <= r.rect.top() + 0.5
+                        && r.interact_rect.bottom() >= r.rect.bottom() - 0.5
+                });
+            if whole || std::time::Instant::now() >= until {
+                return seen;
+            }
+        }
+    }
+
+    /// The pad's stop level with `rect` (a row's words): among the last
+    /// pass's enabled controls that take the focus and show, the one whose
+    /// height spans `rect`'s middle, nearest it across.
+    fn stop_level_with(&self, rect: egui::Rect) -> Option<egui::Id> {
+        let y = rect.center().y;
+        self.host.context().viewport(|viewport| {
+            let mut best: Option<(f32, egui::Id)> = None;
+            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                for w in widgets {
+                    let r = w.interact_rect;
+                    let drag_only = w.sense.senses_drag() && !w.sense.senses_click();
+                    if !w.enabled
+                        || !w.sense.is_focusable()
+                        || drag_only
+                        || !r.is_positive()
+                        || r.width().min(r.height()) < 8.0
+                        || !(r.top()..=r.bottom()).contains(&y)
+                    {
+                        continue;
+                    }
+                    let across = if r.x_range().contains(rect.center().x) {
+                        0.0
+                    } else {
+                        (r.left() - rect.center().x)
+                            .abs()
+                            .min((r.right() - rect.center().x).abs())
+                    };
+                    if best.is_none_or(|(least, _)| across <= least) {
+                        best = Some((across, w.id));
+                    }
+                }
+            }
+            best.map(|(_, id)| id)
+        })
+    }
+
+    /// The row of `rows` the stop `id` stands on: those words drawn whole
+    /// level with it (their middle within its height and 16 points), the
+    /// nearest across.
+    fn row_of(&self, seen: &Look, id: egui::Id, rows: &[String]) -> Option<String> {
+        let at = self.host.context().read_response(id)?.interact_rect;
+        if !at.is_positive() {
+            return None;
+        }
+        seen.texts
+            .iter()
+            .filter(|t| rows.contains(&t.text))
+            .filter(|t| t.clip.contains_rect(t.rect) && seen.screen.contains_rect(t.rect))
+            .filter(|t| at.expand(16.0).y_range().contains(t.rect.center().y))
+            .min_by(|a, b| {
+                let across = |t: &&Shown| {
+                    if at.x_range().contains(t.rect.center().x) {
+                        0.0
+                    } else {
+                        (t.rect.left() - at.right())
+                            .abs()
+                            .min((at.left() - t.rect.right()).abs())
+                    }
+                };
+                across(a).total_cmp(&across(b))
+            })
+            .map(|t| t.text.clone())
+    }
+
+    /// **The pad's walk down from `start`**: Down after Down, each stop
+    /// with the row of `rows` it stands on once the list has followed it,
+    /// until `done` says so, the walk stands still, or `limit` steps.
+    fn walk_down(
+        &mut self,
+        start: egui::Id,
+        rows: &[String],
+        limit: usize,
+        done: &dyn Fn(&Self, &[Stop]) -> bool,
+    ) -> Vec<Stop> {
+        self.put_focus(start);
+        let mut seen = self.settled();
+        let mut stops: Vec<Stop> = Vec::new();
+        let mut at = start;
+        loop {
+            let row = self.row_of(&seen, at, rows);
+            stops.push((at, row, seen.focus.clone().unwrap_or_default()));
+            if done(self, &stops) || stops.len() > limit {
+                return stops;
+            }
+            self.pad(&[MenuNav::Down]);
+            seen = self.settled();
+            match self.focus() {
+                Some(next) if next != at => at = next,
+                _ => return stops,
+            }
+        }
+    }
+}
+
+/// **A walk down a list reached every row in order**: the rows its stops
+/// stood on are `rows`, and the stop after the last row lies off the list.
+/// The report's line, or the failure's.
+fn judge_list(name: &str, stops: &[Stop], rows: &[String]) -> Result<String, String> {
+    let reached: Vec<&String> = stops.iter().filter_map(|s| s.1.as_ref()).collect();
+    let first_wrong = rows
+        .iter()
+        .zip(&reached)
+        .position(|(want, got)| want != *got)
+        .or((reached.len() != rows.len()).then_some(reached.len().min(rows.len())));
+    let left = stops
+        .iter()
+        .skip_while(|s| s.1.is_none())
+        .find(|s| s.1.is_none())
+        .map_or("nothing", |s| s.2.as_str());
+    let last: Vec<&str> = stops
+        .iter()
+        .rev()
+        .take(5)
+        .rev()
+        .map(|s| s.1.as_deref().unwrap_or(s.2.as_str()))
+        .collect();
+    match first_wrong {
+        None => Ok(format!(
+            "{name}: the walk reached all {} rows in order, then {left:?}",
+            rows.len()
+        )),
+        Some(at) => Err(format!(
+            "{name}: the walk reached {} of {} rows in order (first wrong at row {at}), then \
+             {left:?}; its last stops {last:?}",
+            at,
+            rows.len()
+        )),
+    }
+}
+
+/// The pad's stop on the first row of `rows` drawn whole, the leftmost
+/// such words (the desktop store's market and the Mechlab's inventory
+/// stand at the left).
+fn first_row_stop(rig: &mut Rig, rows: &[String]) -> Option<egui::Id> {
+    let seen = rig.look();
+    let first = rows.first()?;
+    let words = seen
+        .texts
+        .iter()
+        .filter(|t| t.text == *first)
+        .filter(|t| t.clip.contains_rect(t.rect) && seen.screen.contains_rect(t.rect))
+        .min_by(|a, b| a.rect.left().total_cmp(&b.rect.left()))?
+        .rect;
+    rig.stop_level_with(words)
+}
+
+/// **The list's walk, one place on one display**: the pad's walk down
+/// from the first row of `rows`, printed and judged.
+fn walk_list(rig: &mut Rig, place: &str, rows: &[String], failures: &mut Vec<String>) {
+    let name = format!("{} {place}", rig.name);
+    let Some(start) = first_row_stop(rig, rows) else {
+        failures.push(format!(
+            "{name}: no stop on the first row {:?}",
+            rows.first()
+        ));
+        return;
+    };
+    let stops = rig.walk_down(start, rows, rows.len() + 8, &|_, stops| {
+        // Off the list after a row on it.
+        stops.iter().any(|s| s.1.is_some()) && stops.last().is_some_and(|s| s.1.is_none())
+    });
+    match judge_list(&name, &stops, rows) {
+        Ok(line) => println!("controller-traps: {line}"),
+        Err(line) => {
+            println!("controller-traps: FAIL {line}");
+            failures.push(line);
+        }
+    }
+}
+
+/// **Trap five: a pad walks a long list past its fold.** Down from the
+/// first row of the store's market (59 rows in the review's career) and of
+/// the Mechlab's inventory (the touch frame's ADD EQUIPMENT), at 1280x720
+/// and on the touch frame: every row is reached in order, each shown as
+/// it is reached, and only the last row's step leaves the list. Before,
+/// the walk left at the fold for the commit under the list.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_pad_walks_a_long_list() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        // The store's market.
+        let mut rig = Rig::new(&archive, display, "long-list");
+        let rows: Vec<String> = rig.shell.store_view().offered.iter().map(title).collect();
+        walk_list(&mut rig, "store market", &rows, &mut failures);
+        // The Mechlab's inventory.
+        let mut rig = Rig::new(&archive, display, "long-list");
+        open_screen(&mut rig, "mechlab");
+        // A row the touch frame cannot fit shows its FIT dark, no stop
+        // (the desktop's says why at its stop).
+        let touch = rig.touch();
+        let rows: Vec<String> = rig
+            .view()
+            .inventory
+            .iter()
+            .filter(|i| !touch || i.place_refusal.is_none())
+            .map(|i| i.label.clone())
+            .collect();
+        if rows.len() < 5 {
+            failures.push(format!(
+                "{}: the inventory has {} rows, too few to pass a fold",
+                rig.name,
+                rows.len()
+            ));
+        }
+        walk_list(&mut rig, "lab inventory", &rows, &mut failures);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// **Trap five, the Mechlab's right column**: at 1280x720 the column
+/// scrolls above the bar (ADR 0295), COST DETAILS under its fold when the
+/// section's rows are many. With each of the Mech's eight sections chosen,
+/// the pad's walk down from the column's first stop reaches COST DETAILS,
+/// shown, before it leaves the column; which sections had it under the
+/// fold is printed. Before, the walk stopped on a greyed armour step's
+/// tooltip text, and could not pass the fold.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_pad_walks_the_lab_column_to_cost_details() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut folded = 0;
+    for section in 0..8 {
+        let mut rig = Rig::new(&archive, Display::Desktop(1280, 720), "column");
+        rig.lab();
+        rig.shell.select_lab_section(section);
+        let seen = rig.look();
+        let name = format!("{} section {section}", rig.name);
+        // The column stands right of 1328 points, above the bar.
+        let (left, bottom) = (1320.0, seen.screen.bottom() - theme::frame::BOTTOM_BAR);
+        let under_fold = !seen.texts.iter().any(|t| {
+            t.text == "COST DETAILS"
+                && t.clip.contains_rect(t.rect)
+                && seen.screen.contains_rect(t.rect)
+        });
+        folded += usize::from(under_fold);
+        let start = rig.host.context().viewport(|viewport| {
+            let mut best: Option<(egui::Rect, egui::Id)> = None;
+            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                for w in widgets {
+                    let r = w.interact_rect;
+                    let drag_only = w.sense.senses_drag() && !w.sense.senses_click();
+                    if !w.enabled
+                        || !w.sense.is_focusable()
+                        || drag_only
+                        || !r.is_positive()
+                        || r.width().min(r.height()) < 8.0
+                        || r.left() < left
+                        || r.top() >= bottom
+                    {
+                        continue;
+                    }
+                    if best.is_none_or(|(b, _)| {
+                        r.top() < b.top() - 8.0 || (r.top() <= b.top() + 8.0 && r.left() < b.left())
+                    }) {
+                        best = Some((r, w.id));
+                    }
+                }
+            }
+            best.map(|(_, id)| id)
+        });
+        let Some(start) = start else {
+            failures.push(format!("{name}: no stop in the right column"));
+            continue;
+        };
+        let in_column = |rig: &Rig, id: egui::Id| {
+            rig.host
+                .context()
+                .read_response(id)
+                .is_some_and(|r| r.rect.left() >= left)
+        };
+        let stops = rig.walk_down(start, &[], 80, &|rig, stops| {
+            stops
+                .last()
+                .is_some_and(|s| on(&Some(s.2.clone()), "COST DETAILS") || !in_column(rig, s.0))
+        });
+        let words: Vec<&str> = stops.iter().map(|s| s.2.as_str()).collect();
+        let reached = stops
+            .last()
+            .is_some_and(|s| on(&Some(s.2.clone()), "COST DETAILS"));
+        let line = format!(
+            "{name} column (COST DETAILS {} the fold at the start): {} stops, COST DETAILS {}: \
+             {words:?}",
+            if under_fold { "under" } else { "above" },
+            stops.len(),
+            if reached { "reached" } else { "never reached" }
+        );
+        println!(
+            "controller-traps: {}{line}",
+            if reached { "" } else { "FAIL " }
+        );
+        if !reached {
+            failures.push(line);
+        }
+    }
+    println!("controller-traps: COST DETAILS started under the fold in {folded} of 8 sections");
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// **Trap five on the shell's other lists**: Options, Personnel and the
+/// saved games, at 1280x720 and on the touch frame. On each, the scroll
+/// area that hides the most controls under its fold is walked down from
+/// its first stop shown: the walk reaches a control that started under the
+/// fold, its words shown when it does, before it leaves the area. A screen
+/// whose lists all fit is printed and passes; at least two screens must
+/// have had a fold to walk past.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_pad_walks_the_other_long_lists() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut crossed_on = Vec::new();
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        for screen in ["options", "personnel", "saves"] {
+            let mut rig = Rig::new(&archive, display, screen);
+            match screen {
+                "options" => {
+                    rig.shell.open_options();
+                }
+                "personnel" => {
+                    rig.shell.select_tab(mercs_shell::Tab::Personnel);
+                }
+                _ => {
+                    rig.shell.open_saves();
+                }
+            }
+            rig.look();
+            let name = rig.name.clone();
+            // The areas: egui's drag-only surface over a scroll area's view,
+            // with the controls its clip hides under the fold.
+            let (view, hidden, start) = rig.host.context().viewport(|viewport| {
+                let widgets: Vec<_> = viewport
+                    .prev_pass
+                    .widgets
+                    .layers()
+                    .filter(|(layer, _)| layer.order != egui::Order::Tooltip)
+                    .flat_map(|(layer, ws)| ws.iter().map(move |w| (*layer, *w)))
+                    .collect();
+                let stop = |w: &egui::WidgetRect| {
+                    w.enabled
+                        && w.sense.is_focusable()
+                        && (w.sense.senses_click() || !w.sense.senses_drag())
+                        && w.rect.width().min(w.rect.height()) >= 8.0
+                };
+                let mut best: Option<(egui::Rect, Vec<egui::Id>)> = None;
+                for (layer, area) in &widgets {
+                    let v = area.interact_rect;
+                    if !(area.enabled
+                        && area.sense.senses_drag()
+                        && !area.sense.senses_click()
+                        && v.is_positive())
+                    {
+                        continue;
+                    }
+                    let under: Vec<egui::Id> = widgets
+                        .iter()
+                        .filter(|(l, w)| {
+                            let shown = w.interact_rect;
+                            l == layer
+                                && stop(w)
+                                && (!shown.is_positive() || shown.height() < 8.0)
+                                && (shown.max.y - v.max.y).abs() <= 4.0
+                                && w.rect.min.y >= v.max.y - 4.0
+                                && w.rect.max.x > v.min.x
+                                && w.rect.min.x < v.max.x
+                        })
+                        .map(|(_, w)| w.id)
+                        .collect();
+                    if best.as_ref().is_none_or(|(_, b)| under.len() > b.len()) {
+                        best = Some((v, under));
+                    }
+                }
+                let (view, hidden) = best.unwrap_or((egui::Rect::NOTHING, Vec::new()));
+                let start = widgets
+                    .iter()
+                    .filter(|(_, w)| {
+                        stop(w)
+                            && w.interact_rect.is_positive()
+                            && w.interact_rect.height() >= 8.0
+                            && view.contains(w.interact_rect.center())
+                    })
+                    .min_by(|(_, a), (_, b)| {
+                        (a.interact_rect.top(), a.interact_rect.left())
+                            .partial_cmp(&(b.interact_rect.top(), b.interact_rect.left()))
+                            .unwrap()
+                    })
+                    .map(|(_, w)| w.id);
+                (view, hidden, start)
+            });
+            if hidden.is_empty() {
+                println!("controller-traps: {name}: no list passes its fold here");
+                continue;
+            }
+            let Some(start) = start else {
+                failures.push(format!("{name}: no stop shown in the list at {view:?}"));
+                continue;
+            };
+            let stops = rig.walk_down(start, &[], 120, &|rig, stops| {
+                stops.last().is_some_and(|s| {
+                    !rig.host
+                        .context()
+                        .read_response(s.0)
+                        .is_some_and(|r| view.expand(4.0).contains(r.interact_rect.center()))
+                })
+            });
+            let crossed: Vec<&Stop> = stops.iter().filter(|s| hidden.contains(&s.0)).collect();
+            let blank = crossed.iter().filter(|s| s.2.is_empty()).count();
+            let last: Vec<&str> = stops
+                .iter()
+                .rev()
+                .take(4)
+                .rev()
+                .map(|s| s.2.as_str())
+                .collect();
+            println!(
+                "controller-traps: {name}: {} under the fold at the start, the walk's {} stops \
+                 reached {} of them ({blank} not shown), then {last:?}",
+                hidden.len(),
+                stops.len(),
+                crossed.len()
+            );
+            if crossed.is_empty() || blank > 0 {
+                failures.push(format!(
+                    "{name}: the walk crossed the fold to {} of {} hidden stops, {blank} not shown: \
+                     {last:?}",
+                    crossed.len(),
+                    hidden.len()
+                ));
+            } else {
+                crossed_on.push(name);
+            }
+        }
+    }
+    println!("controller-traps: the walk crossed a fold on {crossed_on:?}");
+    if crossed_on.len() < 2 {
+        failures.push(format!(
+            "fewer than two lists with a fold were walked: {crossed_on:?}"
+        ));
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
