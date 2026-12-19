@@ -1642,6 +1642,7 @@ pub(super) fn mech_block(
                 identity: None,
                 designation: d.code.clone(),
                 display_name: name.clone(),
+                model: name.clone(),
                 chassis_key: chassis.key.into(),
                 tonnage: d.tons(),
                 era_year: 0,

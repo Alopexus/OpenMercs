@@ -95,6 +95,13 @@ pub const TAG_CALENDAR: [u8; 4] = *b"CLND";
 /// format bump. A Mech's groups themselves are in its `MECH` record's
 /// configuration, where they always were.
 pub const TAG_FIRE_MODES: [u8; 4] = *b"WGRP";
+/// The names the player gave owned Mechs (tester feedback item 41, ADR
+/// 0290), optional and independent as `LVRY` is: written only for an owned
+/// Mech with a name, so a career without one is byte for byte what it was,
+/// and kept verbatim by a build that predates it (an unknown chunk), so no
+/// format bump. A save without it is a career whose Mechs go by their
+/// designations, which is every save made before names.
+pub const TAG_MECH_NAMES: [u8; 4] = *b"MNAM";
 pub const TAG_HEAD: [u8; 4] = *b"HEAD";
 pub const TAG_RULESET: [u8; 4] = *b"RULE";
 pub const TAG_CAREER: [u8; 4] = *b"CARE";
@@ -1600,6 +1607,23 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
         }
         push_chunk(&mut out, TAG_FIRE_MODES, &body.bytes);
     }
+    // Only owned Mechs' names: a sold Mech's goes with it, and a career
+    // with no names writes no chunk at all.
+    let names: Vec<_> = career
+        .mech_names
+        .iter()
+        .filter(|(identity, _)| owned.contains(identity))
+        .collect();
+    if !names.is_empty() {
+        let mut body = Body::default();
+        body.u16(MECH_NAMES_VERSION);
+        body.u16(names.len() as u16);
+        for (identity, name) in names {
+            body.i32(*identity);
+            body.str(name);
+        }
+        push_chunk(&mut out, TAG_MECH_NAMES, &body.bytes);
+    }
     for chunk in &file.unknown {
         push_chunk(&mut out, chunk.tag, &chunk.body);
     }
@@ -1614,6 +1638,10 @@ fn fire_mode_bits(modes: [bool; crate::career::WEAPON_GROUPS]) -> u8 {
         .filter(|(_, group_fire)| *group_fire)
         .fold(0, |bits, (group, _)| bits | (1 << group))
 }
+
+/// The `MNAM` chunk's version: a count, then each owned Mech's identity and
+/// its name ([`crate::career::stored_mech_name`]).
+const MECH_NAMES_VERSION: u16 = 1;
 
 /// The `WGRP` chunk's version: 2 (tester feedback item 29) appends each
 /// record's weapon sets ([`write_weapon_sets`]). The writer takes version 1
@@ -3399,6 +3427,7 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     let mut coop: Option<crate::coop::CoopRoster> = None;
     let mut calendar = None;
     let mut fire_modes: Option<std::collections::BTreeMap<i32, _>> = None;
+    let mut mech_names: Option<std::collections::BTreeMap<i32, String>> = None;
     let mut pending_salvage = Vec::new();
     let mut deployment = None;
     let mut history = None;
@@ -3852,6 +3881,34 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                 }
                 fire_modes = Some(read);
             }
+            TAG_MECH_NAMES => {
+                let mut cursor = Cursor {
+                    chunk: "MNAM",
+                    bytes: body,
+                    at: 0,
+                };
+                cursor.version(MECH_NAMES_VERSION)?;
+                if mech_names.is_some() {
+                    return Err(cursor.invalid("duplicate Mech name chunk"));
+                }
+                let count = cursor.u16("Mech name count")?;
+                let mut read = std::collections::BTreeMap::new();
+                for _ in 0..count {
+                    let identity = cursor.i32("Mech name identity")?;
+                    let name = cursor.str("Mech name")?;
+                    // One name one byte sequence: what a rename stores.
+                    if !crate::career::stored_mech_name(&name) {
+                        return Err(cursor.invalid("Mech name"));
+                    }
+                    if read.insert(identity, name).is_some() {
+                        return Err(cursor.invalid("Mech name identity"));
+                    }
+                }
+                if count == 0 || cursor.at != body.len() {
+                    return Err(cursor.invalid("Mech name chunk length"));
+                }
+                mech_names = Some(read);
+            }
             TAG_CREST => {
                 let mut cursor = Cursor {
                     chunk: "CRST",
@@ -3949,6 +4006,14 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     }
     career.crest = crest;
     career.liveries = liveries.unwrap_or_default();
+    // Each owned Mech's given name. A record for a Mech no longer owned is
+    // let go and not refused, as `WGRP`'s: a build that predates the chunk
+    // keeps it verbatim through a sale it knows nothing of.
+    career.mech_names = mech_names
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(identity, _)| career.hangar.iter().any(|m| m.identity == Some(*identity)))
+        .collect();
     career.coop = coop.unwrap_or_default();
     career.calendar = calendar;
     // Each player is one of the career's crew records, never the commander's.
@@ -6555,6 +6620,7 @@ fn read_career(cursor: &mut Cursor<'_>) -> Result<Career, SaveError> {
         deployment: Default::default(),
         crest: None,
         liveries: Default::default(),
+        mech_names: Default::default(),
         coop: Default::default(),
         calendar: None,
         pending_salvage: Vec::new(),
@@ -13092,5 +13158,158 @@ mod tests {
         let (mp, ip) = encode_coop_mech(&plain, inventory);
         assert_eq!(u16::from_le_bytes([mp[0], mp[1]]), 3);
         assert_eq!(decode_coop_mech(&mp, &ip).unwrap().0, plain);
+    }
+
+    /// **A Mech's given name** (tester feedback item 41): the shell names an
+    /// owned Mech by it, with its model's own beside it; 24 characters at
+    /// most, the shell's glyphs only, an owned Mech's, and an empty one gives
+    /// the designation back.
+    #[test]
+    fn a_mech_takes_a_given_name_and_an_empty_one_restores_its_designation() {
+        use crate::career::{MECH_NAME_LIMIT, RenameRefusal};
+        let mut career = fixture().career;
+        let identity = career.hangar[0].identity.unwrap();
+        let model = career.hangar[0].config.display_name.clone();
+        assert_eq!(career.hangar[0].model_name(), model);
+        assert_eq!(career.mech_name(&career.hangar[0]), model);
+        assert_eq!(career.given_name(Some(identity)), None);
+        career.rename_mech(identity, "  Lucky Strike  ").unwrap();
+        assert_eq!(career.given_name(Some(identity)), Some("Lucky Strike"));
+        assert_eq!(career.mech_name(&career.hangar[0]), "Lucky Strike");
+        assert_eq!(
+            career.hangar[0].model_name(),
+            model,
+            "the model keeps its own"
+        );
+        assert_eq!(career.given_name(None), None, "an offered Mech has none");
+        let longest = "X".repeat(MECH_NAME_LIMIT);
+        career.rename_mech(identity, &longest).unwrap();
+        for (name, refusal) in [
+            ("X".repeat(MECH_NAME_LIMIT + 1), RenameRefusal::TooLong),
+            ("\u{c9}t\u{e9}".to_owned(), RenameRefusal::Glyph('\u{c9}')),
+            ("a\tb".to_owned(), RenameRefusal::Glyph('\t')),
+        ] {
+            assert_eq!(
+                career.rename_mech(identity, &name),
+                Err(refusal),
+                "{name:?}"
+            );
+        }
+        assert_eq!(
+            career.rename_mech(i32::MAX, "Nobody's"),
+            Err(RenameRefusal::NoSuchMech)
+        );
+        assert_eq!(
+            career.given_name(Some(identity)),
+            Some(longest.as_str()),
+            "a refusal changes nothing"
+        );
+        career.rename_mech(identity, "   ").unwrap();
+        assert_eq!(career.given_name(Some(identity)), None);
+        assert!(career.mech_names.is_empty());
+        assert_eq!(career.mech_name(&career.hangar[0]), model);
+        // A configuration with no name of its own goes by its designation.
+        let mut bare = career.hangar[1].clone();
+        bare.config.display_name = " ".into();
+        assert_eq!(bare.model_name(), bare.designation);
+    }
+
+    /// The `MNAM` chunk's body: its version, then each record.
+    fn names_body(version: u16, records: &[(i32, &str)]) -> Vec<u8> {
+        let mut body = Body::default();
+        body.u16(version);
+        body.u16(records.len() as u16);
+        for (identity, name) in records {
+            body.i32(*identity);
+            body.str(name);
+        }
+        body.bytes
+    }
+
+    /// **A given name survives a save** in its own optional chunk, `MNAM`:
+    /// a career with none writes no chunk and saves byte for byte as it did
+    /// before names, so an older save reads back with none and a save made
+    /// now is read again as written; a sold Mech's name is not written, a
+    /// stale record is let go, and a malformed or newer chunk is refused.
+    #[test]
+    fn a_mechs_given_name_survives_a_save_and_an_older_save_has_none() {
+        let mut file = fixture();
+        let before = encode(&file);
+        assert!(find_chunk_opt(&before, TAG_MECH_NAMES).is_none());
+        assert!(decode(&before).unwrap().career.mech_names.is_empty());
+        let owned: Vec<_> = file
+            .career
+            .hangar
+            .iter()
+            .filter_map(|m| m.identity)
+            .collect();
+        file.career.rename_mech(owned[1], "Lucky Strike").unwrap();
+        let bytes = encode(&file);
+        let at = find_chunk(&bytes, TAG_MECH_NAMES);
+        assert_eq!(u16::from_le_bytes([bytes[at + 8], bytes[at + 9]]), 1);
+        let loaded = decode(&bytes).unwrap();
+        assert_eq!(loaded, file);
+        assert_eq!(
+            loaded.career.mech_name(&loaded.career.hangar[1]),
+            "Lucky Strike"
+        );
+        assert_eq!(encode(&loaded), bytes, "written again as it was read");
+        assert_eq!(
+            fingerprint(&before),
+            FIXTURE_FINGERPRINT,
+            "a career without names is the bytes it was"
+        );
+        // A sold Mech's name goes with it.
+        let mut sold = file.clone();
+        sold.career.hangar.retain(|m| m.identity != Some(owned[1]));
+        let mut plain = fixture();
+        plain.career.hangar.retain(|m| m.identity != Some(owned[1]));
+        assert_eq!(encode(&sold), encode(&plain));
+        // Cleared: no chunk, and the bytes of a career before names.
+        file.career.rename_mech(owned[1], "").unwrap();
+        assert_eq!(encode(&file), before);
+        // A record for a Mech no longer owned is let go, not refused: a
+        // build that predates the chunk keeps it through a sale.
+        let mut stale = before.clone();
+        push_chunk(
+            &mut stale,
+            TAG_MECH_NAMES,
+            &names_body(1, &[(i32::MAX, "Gone")]),
+        );
+        assert!(decode(&stale).unwrap().career.mech_names.is_empty());
+        let mut kept = before.clone();
+        push_chunk(
+            &mut kept,
+            TAG_MECH_NAMES,
+            &names_body(1, &[(owned[0], "Kept")]),
+        );
+        assert_eq!(
+            decode(&kept).unwrap().career.given_name(Some(owned[0])),
+            Some("Kept")
+        );
+        let long = "X".repeat(crate::career::MECH_NAME_LIMIT + 1);
+        let mut trailing = names_body(1, &[(owned[0], "Kept")]);
+        trailing.push(0);
+        for body in [
+            names_body(1, &[]),
+            names_body(1, &[(owned[0], "A"), (owned[0], "B")]),
+            names_body(1, &[(owned[0], "")]),
+            names_body(1, &[(owned[0], " Padded")]),
+            names_body(1, &[(owned[0], &long)]),
+            names_body(1, &[(owned[0], "Tab\there")]),
+            names_body(2, &[(owned[0], "Newer")]),
+            trailing,
+        ] {
+            let mut invalid = before.clone();
+            push_chunk(&mut invalid, TAG_MECH_NAMES, &body);
+            assert!(decode(&invalid).is_err(), "{body:?}");
+        }
+        let mut twice = kept.clone();
+        push_chunk(
+            &mut twice,
+            TAG_MECH_NAMES,
+            &names_body(1, &[(owned[1], "Two")]),
+        );
+        assert!(decode(&twice).is_err(), "one chunk");
     }
 }

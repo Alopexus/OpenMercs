@@ -365,4 +365,93 @@ mod tests {
         c.body_text = "Fly on any date to any world.".into();
         assert!(founding(&c).place.is_none() && founding(&c).date.is_none());
     }
+
+    /// **A Mech's given name stays with it** (tester feedback item 41): set
+    /// in the Mech bay, it is what the bay, the bridge, the personnel screen
+    /// and the lance call the Mech, with the model's own beside it; it stays
+    /// through a refit's new configuration, a mission and the autosave's
+    /// reload; a refusal changes nothing, and an empty name gives the
+    /// designation back.
+    #[test]
+    fn a_renamed_mech_keeps_its_name_through_a_mission_and_a_reload() {
+        let mut s = prepared();
+        let mech = s.career.as_ref().unwrap().hangar[0].clone();
+        let id = mech.identity.unwrap();
+        let model = mech.model_name().to_owned();
+        let bay = |s: &mut Shell| {
+            s.screen = Screen::Hangar;
+            match s.view(&NoSource) {
+                View::Hangar(view) => view.owned[0].mech.clone(),
+                other => panic!("the hangar built {other:?}"),
+            }
+        };
+        let before = bay(&mut s);
+        assert_eq!(
+            (before.display_name.as_str(), before.model_beside()),
+            (model.as_str(), None)
+        );
+        assert_eq!(s.rename_mech(id, "  Lucky Strike "), Effect::None);
+        assert_eq!(s.mech_given_name(id), Some("Lucky Strike"));
+        let line = bay(&mut s);
+        assert_eq!(line.display_name, "Lucky Strike");
+        assert_eq!(line.model, model);
+        assert_eq!(line.model_beside(), Some(model.as_str()));
+        // The bridge, the personnel screen and the lance.
+        s.screen = Screen::Bridge;
+        let View::Bridge(bridge) = s.view(&NoSource) else {
+            panic!("the bridge")
+        };
+        assert_eq!(bridge.mechs[0].display_name, "Lucky Strike");
+        s.screen = Screen::Personnel;
+        let View::Personnel(personnel) = s.view(&NoSource) else {
+            panic!("personnel")
+        };
+        assert!(
+            personnel
+                .mechs
+                .iter()
+                .any(|(m, name, _)| *m == Some(id) && name == "Lucky Strike")
+        );
+        let career = s.career.as_ref().unwrap();
+        let lance = lance_line(career, career.player().unwrap(), 0);
+        assert_eq!(lance.mech.as_deref(), Some("Lucky Strike"));
+        assert_eq!(lance.model.as_deref(), Some(model.as_str()));
+        // A refusal is a notice and changes nothing.
+        assert!(s.take_notice().is_none());
+        for name in ["X".repeat(25), "Caf\u{e9}".to_owned()] {
+            s.rename_mech(id, &name);
+            assert!(s.take_notice().is_some(), "{name:?}");
+        }
+        s.rename_mech(-5, "Nobody's");
+        assert!(s.take_notice().is_some());
+        assert_eq!(s.mech_given_name(id), Some("Lucky Strike"));
+        // A refit's accept writes a new configuration; the name stays.
+        s.career.as_mut().unwrap().hangar[0].config.display_name = "Refit".into();
+        let refit = bay(&mut s);
+        assert_eq!(
+            (refit.display_name.as_str(), refit.model.as_str()),
+            ("Lucky Strike", "Refit")
+        );
+        s.career.as_mut().unwrap().hangar[0].config.display_name = model.clone();
+        // A mission, the autosave its return writes, and a reload.
+        fly(&mut s);
+        assert!(matches!(
+            s.mission_returned(returned(PILOT_ALIVE, true)),
+            Effect::Saved(_)
+        ));
+        assert_eq!(s.mech_given_name(id), Some("Lucky Strike"));
+        let saved = s.store.load(AUTOSAVE).unwrap();
+        let mut loaded = Shell::new(s.store.clone());
+        loaded.install(saved);
+        assert_eq!(loaded.mech_given_name(id), Some("Lucky Strike"));
+        assert_eq!(bay(&mut loaded).display_name, "Lucky Strike");
+        // Empty: the designation again, and nothing beside it.
+        assert_eq!(loaded.rename_mech(id, "   "), Effect::None);
+        assert_eq!(loaded.mech_given_name(id), None);
+        let back = bay(&mut loaded);
+        assert_eq!(
+            (back.display_name.as_str(), back.model_beside()),
+            (model.as_str(), None)
+        );
+    }
 }

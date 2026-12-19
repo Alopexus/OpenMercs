@@ -198,7 +198,7 @@ fn short_reason(left: &[&str], deployed: bool) -> String {
 /// What pressing REPAIR THIS MECH on the Mech at `index` would do now,
 /// without doing it.
 fn quote_whole(career: &Career, index: usize, source: &impl ResourceSource) -> BulkRepair {
-    let name = || career.hangar[index].config.display_name.clone();
+    let name = || career.mech_name(&career.hangar[index]);
     match plan_whole(career, index, source) {
         Whole::Nothing => BulkRepair::default(),
         Whole::Refused(reason) => BulkRepair {
@@ -227,7 +227,7 @@ fn quote_whole(career: &Career, index: usize, source: &impl ResourceSource) -> B
 fn bulk_repair(career: &mut Career, order: &[usize], source: &impl ResourceSource) -> BulkRepair {
     let mut done = BulkRepair::default();
     for &index in order {
-        let name = || career.hangar[index].config.display_name.clone();
+        let name = || career.mech_name(&career.hangar[index]);
         let (reference, selection, left) = match plan_whole(career, index, source) {
             Whole::Nothing => continue,
             Whole::Refused(reason) => {

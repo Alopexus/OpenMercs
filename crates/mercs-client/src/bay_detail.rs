@@ -895,6 +895,92 @@ pub(crate) mod tests {
         }
     }
 
+    /// **RENAME on the desktop** (tester feedback item 41, ADR 0290): under
+    /// the selected owned Mech's heading, its name field takes the words
+    /// typed and RENAME gives them to the shell; the bay then calls the Mech
+    /// by the name with its model beside it; the field emptied and Enter
+    /// give the designation back.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_bay_renames_its_selected_owned_mech() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut shell = Shell::new(SaveStore::new(
+            std::env::temp_dir().join("mercs-bay-rename"),
+        ));
+        shell.new_career();
+        shell.form.unit_name = "Rename test".into();
+        shell.form.player_name = "Kell".into();
+        shell.found_company(&archive);
+        shell.finish_cinematic();
+        shell.select_tab(mercs_shell::Tab::Hangar);
+        shell.select_mech(0);
+        let identity = shell.career.as_ref().unwrap().hangar[0].identity.unwrap();
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let frame = |shell: &mut Shell, events| {
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920., 1080.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |context| super::super::draw(context, shell, &archive, &mut None, &mut None),
+            );
+        };
+        let click = |shell: &mut Shell, name: &str| {
+            let pos = context
+                .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(name)))
+                .unwrap_or_else(|| panic!("no {name} drawn"))
+                .center();
+            frame(shell, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(
+                    shell,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for _ in 0..3 {
+            frame(&mut shell, vec![]);
+        }
+        let model = match shell.view(&archive) {
+            View::Hangar(view) => view.selected.unwrap().mech.model,
+            _ => panic!("expected hangar"),
+        };
+        click(&mut shell, "bay-mech-name");
+        frame(&mut shell, vec![egui::Event::Text("Lucky Strike".into())]);
+        click(&mut shell, "bay-rename");
+        frame(&mut shell, vec![]);
+        assert_eq!(shell.mech_given_name(identity), Some("Lucky Strike"));
+        let View::Hangar(view) = shell.view(&archive) else {
+            panic!("expected hangar");
+        };
+        let selected = view.selected.unwrap().mech;
+        assert_eq!(selected.display_name, "Lucky Strike");
+        assert_eq!(selected.model_beside(), Some(model.as_str()));
+        click(&mut shell, "bay-mech-name");
+        frame(&mut shell, vec![key(egui::Key::Backspace); 12]);
+        frame(&mut shell, vec![key(egui::Key::Enter)]);
+        frame(&mut shell, vec![]);
+        assert_eq!(shell.mech_given_name(identity), None);
+    }
+
     #[test]
     #[ignore = "needs original MW2.PRJ"]
     fn native_preview_keeps_clock_pause_drag_and_selected_model() {

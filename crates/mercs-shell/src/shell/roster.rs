@@ -142,6 +142,36 @@ impl Shell {
         Effect::None
     }
 
+    /// **Give an owned Mech a name** (tester feedback item 41, ADR 0290):
+    /// the Mech bay's RENAME. Like a livery it costs nothing and applies at
+    /// once, and the name stays with the Mech through a repair, a refit, a
+    /// lance, a mission and a save, because its identity does. An empty
+    /// name gives the designation back. A refusal is the next view's
+    /// notice and changes nothing.
+    pub fn rename_mech(&mut self, identity: Identity, name: &str) -> Effect {
+        use mercs_campaign::career::{MECH_NAME_LIMIT, RenameRefusal};
+        let Some(career) = &mut self.career else {
+            return self.refuse("No career is open.");
+        };
+        match career.rename_mech(identity, name) {
+            Ok(()) => Effect::None,
+            Err(RenameRefusal::NoSuchMech) => self.refuse("The company does not own that Mech."),
+            Err(RenameRefusal::TooLong) => self.refuse(format!(
+                "A Mech's name takes {MECH_NAME_LIMIT} characters at most."
+            )),
+            Err(RenameRefusal::Glyph(_)) => {
+                self.refuse("A Mech's name takes letters, figures, spaces and the keys' marks.")
+            }
+        }
+    }
+
+    /// The name the player gave an owned Mech, if any: what the Mech bay's
+    /// name field starts from.
+    #[must_use]
+    pub fn mech_given_name(&self, identity: Identity) -> Option<&str> {
+        self.career.as_ref()?.given_name(Some(identity))
+    }
+
     /// A Mech's livery as chosen (the defaults `None`), and as worn: its
     /// scheme's name and its number. `None` for a Mech the company does not own.
     pub fn livery(
@@ -180,7 +210,7 @@ impl Shell {
                     .hangar
                     .iter()
                     .find(|m| m.identity == Some(id))
-                    .map(|m| m.config.display_name.clone())
+                    .map(|m| career.mech_name(m))
             })
         };
         let salary_rate = career
@@ -301,7 +331,7 @@ impl Shell {
             mechs: career
                 .hangar
                 .iter()
-                .map(|m| (m.identity, m.config.display_name.clone(), m.assigned_crew))
+                .map(|m| (m.identity, career.mech_name(m), m.assigned_crew))
                 .collect(),
             selected_person: self
                 .selection

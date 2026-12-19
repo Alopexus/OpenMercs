@@ -129,6 +129,13 @@ pub struct Career {
     /// Each owned Mech's livery where the player chose one (ADR 0043), by
     /// identity. See [`crate::livery`].
     pub liveries: std::collections::BTreeMap<Identity, crate::livery::Livery>,
+    /// **The names the player gave owned Mechs** (tester feedback item 41,
+    /// ADR 0290), by identity, as [`Self::liveries`] keeps a livery: the
+    /// name stays with the Mech through a repair, a refit, a lance and a
+    /// mission because its identity does. OpenMercs's own: the original
+    /// names a Mech by its configuration only. Saved in the `MNAM` chunk
+    /// only when it holds one; set through [`Self::rename_mech`].
+    pub mech_names: std::collections::BTreeMap<Identity, String>,
     /// The co-operative campaign's players (ADR 0222), empty in single
     /// player; saved in the `COOP` chunk only when it holds one.
     pub coop: crate::coop::CoopRoster,
@@ -187,6 +194,7 @@ impl Career {
             deployment: Default::default(),
             crest: None,
             liveries: Default::default(),
+            mech_names: Default::default(),
             coop: Default::default(),
             calendar: None,
             pending_salvage: Vec::new(),
@@ -238,6 +246,77 @@ impl Career {
     pub fn player(&self) -> Option<&Person> {
         self.crew.iter().find(|person| person.is_player)
     }
+
+    /// **The name the player gave the Mech of `identity`**, if any. `None`
+    /// for an offered Mech, which has no identity.
+    #[must_use]
+    pub fn given_name(&self, identity: Option<Identity>) -> Option<&str> {
+        self.mech_names.get(&identity?).map(String::as_str)
+    }
+
+    /// **What the shell calls `mech`**: the name the player gave it, else
+    /// its model's own ([`Mech::model_name`]).
+    #[must_use]
+    pub fn mech_name(&self, mech: &Mech) -> String {
+        self.given_name(mech.identity)
+            .unwrap_or_else(|| mech.model_name())
+            .to_owned()
+    }
+
+    /// **Give the owned Mech of `identity` a name** (ADR 0290): trimmed, at
+    /// most [`MECH_NAME_LIMIT`] characters of the shell's glyphs
+    /// ([`mech_name_glyph`]). An empty name forgets the given one, and the
+    /// Mech is called by its designation again. A refusal changes nothing.
+    pub fn rename_mech(&mut self, identity: Identity, name: &str) -> Result<(), RenameRefusal> {
+        if !self.hangar.iter().any(|m| m.identity == Some(identity)) {
+            return Err(RenameRefusal::NoSuchMech);
+        }
+        let name = name.trim();
+        if let Some(glyph) = name.chars().find(|&c| !mech_name_glyph(c)) {
+            return Err(RenameRefusal::Glyph(glyph));
+        }
+        if name.chars().count() > MECH_NAME_LIMIT {
+            return Err(RenameRefusal::TooLong);
+        }
+        if name.is_empty() {
+            self.mech_names.remove(&identity);
+        } else {
+            self.mech_names.insert(identity, name.to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// The most characters a Mech's given name takes (ADR 0290).
+pub const MECH_NAME_LIMIT: usize = 24;
+
+/// **Whether a Mech's given name may hold `glyph`**: the printable ASCII the
+/// shell's faces and its on-screen keys carry, the space among them.
+#[must_use]
+pub fn mech_name_glyph(glyph: char) -> bool {
+    matches!(glyph, ' '..='~')
+}
+
+/// **Why a Mech's name was not taken** ([`Career::rename_mech`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameRefusal {
+    /// The company owns no Mech of that identity.
+    NoSuchMech,
+    /// Longer than [`MECH_NAME_LIMIT`] characters.
+    TooLong,
+    /// A character the shell cannot draw ([`mech_name_glyph`]).
+    Glyph(char),
+}
+
+/// **A Mech's name and its rules, for its own chunk of a save**: whether
+/// `name` is one [`Career::rename_mech`] could have stored, trimmed and
+/// non-empty.
+#[must_use]
+pub fn stored_mech_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= MECH_NAME_LIMIT
+        && name.chars().all(mech_name_glyph)
 }
 
 /// One owned or offered Mech: the original's live A record, with the
@@ -298,6 +377,19 @@ pub struct Mech {
 }
 
 impl Mech {
+    /// **The model's own name**: its configuration's (`DC Awesome`, what
+    /// the archive or a salvage gave it), else its designation. What the
+    /// shell shows beside a name the player gave it.
+    #[must_use]
+    pub fn model_name(&self) -> &str {
+        let name = self.config.display_name.trim();
+        if name.is_empty() {
+            &self.designation
+        } else {
+            &self.config.display_name
+        }
+    }
+
     /// **Weapon `index`'s groups**, a bit a group: its entry in
     /// [`Self::weapon_sets`], else its configuration's one group. `0` for
     /// no such weapon.

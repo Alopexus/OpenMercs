@@ -1115,7 +1115,7 @@ impl Shell {
         let names_before: Vec<(Identity, String)> = career
             .hangar
             .iter()
-            .filter_map(|m| m.identity.map(|id| (id, m.config.display_name.clone())))
+            .filter_map(|m| m.identity.map(|id| (id, career.mech_name(m))))
             .collect();
         let crew_before: Vec<(Identity, String)> = career
             .crew
@@ -1558,6 +1558,8 @@ impl Shell {
         };
         match lab::bay_sell(career, &mut contract.offered, identity, career_year) {
             Ok(_) => {
+                // A sold Mech's name goes with it (ADR 0290).
+                career.mech_names.remove(&identity);
                 let owned = self.career.as_ref().map_or(0, |c| c.hangar.len());
                 self.selection.mech = self.selection.mech.min(owned.saturating_sub(1));
                 self.check_replacement_mech();
@@ -2024,7 +2026,11 @@ impl Shell {
         MechLine {
             identity: mech.identity,
             designation: mech.designation.clone(),
-            display_name: mech.config.display_name.clone(),
+            display_name: self
+                .career
+                .as_ref()
+                .map_or_else(|| mech.model_name().to_owned(), |c| c.mech_name(mech)),
+            model: mech.model_name().to_owned(),
             chassis_key: mech.chassis_key.clone(),
             tonnage: mech.config.tonnage,
             era_year: mech.era_year,
@@ -2066,6 +2072,9 @@ impl Shell {
     fn offered_mech_line(&self, mech: &Mech, source: &impl ResourceSource) -> MechLine {
         MechLine {
             pilot: None,
+            // A Mech on the market goes by its model, whatever a company
+            // that sold it called it.
+            display_name: mech.model_name().to_owned(),
             ..self.mech_line(mech, source)
         }
     }
@@ -2853,7 +2862,10 @@ fn lance_line(career: &Career, person: &Person, slot: usize) -> LanceLine {
         slot,
         pilot: person.name.clone(),
         is_player: person.is_player,
-        mech: mech.map(|m| m.config.display_name.clone()),
+        mech: mech.map(|m| career.mech_name(m)),
+        model: mech
+            .filter(|m| career.given_name(m.identity).is_some())
+            .map(|m| m.model_name().to_owned()),
         tonnage: mech.map_or(0, |m| m.config.tonnage),
     }
 }
@@ -2944,7 +2956,13 @@ pub struct SectionLine {
 pub struct MechLine {
     pub identity: Option<Identity>,
     pub designation: String,
+    /// What the shell calls the Mech: the name the player gave it (ADR
+    /// 0290), else its model's own, [`Self::model`].
     pub display_name: String,
+    /// **The model's own name**, its configuration's (`DC Awesome`), else
+    /// its designation: shown beside [`Self::display_name`] where the two
+    /// differ ([`Self::model_beside`]).
+    pub model: String,
     pub chassis_key: String,
     pub tonnage: i32,
     pub era_year: i32,
@@ -2953,6 +2971,16 @@ pub struct MechLine {
     pub damaged: bool,
     pub pilot: Option<String>,
     pub sections: Vec<SectionLine>,
+}
+
+impl MechLine {
+    /// **The model's name, where the Mech goes by another** (ADR 0290):
+    /// what a screen shows beside or beneath a name the player gave it.
+    /// `None` where the two are one.
+    #[must_use]
+    pub fn model_beside(&self) -> Option<&str> {
+        (self.display_name != self.model).then_some(self.model.as_str())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3103,7 +3131,11 @@ pub struct LanceLine {
     pub slot: usize,
     pub pilot: String,
     pub is_player: bool,
+    /// The Mech as the shell calls it: its given name, else its model's.
     pub mech: Option<String>,
+    /// The model's own name where the Mech has a given one (ADR 0290), to
+    /// show beside it; `None` otherwise.
+    pub model: Option<String>,
     pub tonnage: i32,
 }
 

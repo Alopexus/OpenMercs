@@ -135,13 +135,14 @@ impl Shell {
                 continue;
             };
             if rules::fate(&career.hangar[index].config) == Fate::Lost {
-                let mech = career.hangar.remove(index);
+                let name = career.mech_name(&career.hangar[index]);
+                career.hangar.remove(index);
                 for person in &mut career.crew {
                     if person.assigned_mech == Some(seat.mech) {
                         person.assigned_mech = None;
                     }
                 }
-                lost.push((seat.mech, mech.config.display_name));
+                lost.push((seat.mech, name));
             } else if let Some(&(crew, mech)) = detached.iter().find(|(_, m)| *m == seat.mech) {
                 let _ = personnel::assign(career, crew, mech);
             }

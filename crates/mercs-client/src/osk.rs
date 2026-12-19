@@ -147,7 +147,7 @@ impl FieldKind {
 /// the pages' own (`store_screen`, `roster_screen`, `mechlab_screen`); the
 /// insignia path and the music folder are not here (board 5: gone on the
 /// phone, the platform's pickers instead).
-pub const FIELDS: [FieldKind; 13] = [
+pub const FIELDS: [FieldKind; 14] = [
     FieldKind::new(
         "Find Mech",
         "FIND MECH",
@@ -248,6 +248,15 @@ pub const FIELDS: [FieldKind; 13] = [
         None,
     ),
     FieldKind::new(
+        MECH_NAME,
+        "MECH NAME",
+        "Mech bay · up to 24 characters · empty gives the designation back",
+        Variant::Field,
+        Action::Done,
+        None,
+    )
+    .named(),
+    FieldKind::new(
         "Profile name",
         "PROFILE NAME",
         "Options · Flight devices · the bindings are saved under this name",
@@ -256,6 +265,9 @@ pub const FIELDS: [FieldKind; 13] = [
         None,
     ),
 ];
+
+/// The Mech bay's RENAME field (ADR 0290): a Mech's given name.
+pub const MECH_NAME: &str = "Mech name";
 
 /// The typing context of the field labelled `label`: board 5's, or for a
 /// field the board does not list, its label and DONE.
@@ -1605,10 +1617,10 @@ mod tests {
     }
 
     /// **A name's capital, and no other field's** (the owner, 2026-12-05):
-    /// Company name, Commander and Callsign open on SHIFT for one letter
-    /// when empty; a name emptied by DELETE takes it again; SHIFT pressed
-    /// off lets a small first letter stand; a field with text, and any
-    /// other field, opens with SHIFT off.
+    /// Company name, Commander, Callsign and a Mech's name (ADR 0290) open
+    /// on SHIFT for one letter when empty; a name emptied by DELETE takes it
+    /// again; SHIFT pressed off lets a small first letter stand; a field
+    /// with text, and any other field, opens with SHIFT off.
     #[test]
     fn a_name_starts_with_a_capital_and_nothing_else_does() {
         let names: Vec<_> = FIELDS
@@ -1616,7 +1628,7 @@ mod tests {
             .filter(|k| k.capital)
             .map(|k| k.label)
             .collect();
-        assert_eq!(names, ["Company name", "Commander", "Callsign"]);
+        assert_eq!(names, ["Company name", "Commander", "Callsign", MECH_NAME]);
         assert!(!kind_of("a field the board does not list").capital);
         let mut host = kit::test_host(1080.0, 3.0);
         let mut form = Form::default();

@@ -103,7 +103,7 @@ pub(crate) fn commander_page(lobby: &CoopLobby, shell: &Shell) -> CommanderPage 
                 .hangar
                 .iter()
                 .find(|m| m.identity == Some(r.mech))
-                .map(crate::lobby::mech_name)
+                .map(|m| crate::lobby::mech_name(career, m))
                 .unwrap_or_default(),
         })
         .collect();

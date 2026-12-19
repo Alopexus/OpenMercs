@@ -91,6 +91,9 @@ pub(super) enum Act {
     BuyMech(usize),
     /// Hangar: SELL, the Mech named by identity (`sell_mech`).
     SellMech(mercs_campaign::career::Identity),
+    /// Hangar: RENAME's commit, the Mech by identity, its words under
+    /// [`MECH_NAME_WORDS`] (`rename_mech`, ADR 0290).
+    RenameMech(mercs_campaign::career::Identity),
     /// Store: the CATEGORY chip's next filter (`filter_stock`, the query
     /// kept).
     StockFilter(mercs_shell::shell::StockFilter),
@@ -1303,8 +1306,12 @@ pub(super) fn briefing(
                             &touch_ramp().section,
                             palette::TEXT_MUTED,
                             &format!(
-                                "{} · {} t",
+                                "{}{} · {} t",
                                 lance.mech.as_deref().unwrap_or("no Mech"),
+                                lance
+                                    .model
+                                    .as_deref()
+                                    .map_or_else(String::new, |model| format!(" · {model}")),
                                 lance.tonnage
                             ),
                         );
@@ -3028,6 +3035,11 @@ fn loadout_lines(
 fn hangar_stats(ui: &mut Ui, entry: &HangarRow) {
     let mech = &entry.mech;
     let loadout = &entry.loadout;
+    // A Mech the player named: its model's own name first (ADR 0290); the
+    // row above has no room beside the name.
+    if let Some(model) = mech.model_beside() {
+        fact(ui, "MODEL", model, palette::TEXT);
+    }
     fact(ui, "TONNAGE", &format!("{} t", mech.tonnage), palette::TEXT);
     let (state, ink) = if mech.damaged {
         ("REPAIR NEEDED", palette::MONEY_NEG)
@@ -3436,23 +3448,39 @@ pub(super) fn hangar(
             panel.min + egui::vec2(12.0, 8.0),
             panel.max - egui::vec2(4.0, 1.0),
         );
-        scroll_region(ui, inside, ("touch-bay-detail", detail), |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            match entry {
-                None => para(
-                    ui,
-                    "Nothing is selected.",
-                    kit::size::BODY,
-                    Face::Body,
-                    palette::TEXT_MUTED,
-                ),
-                Some(entry) => match detail {
-                    1 => hangar_condition(ui, entry),
-                    2 => hangar_crew(ui, entry),
-                    _ => hangar_stats(ui, entry),
-                },
+        // RENAME's editor, while it is open on the selected owned Mech, in
+        // the detail's place (ADR 0290).
+        let renaming = entry
+            .filter(|e| e.list == BayList::Owned)
+            .and_then(|e| e.mech.identity)
+            .filter(|&identity| {
+                ui.ctx().data(|d| {
+                    d.get_temp::<mercs_campaign::career::Identity>(egui::Id::new(RENAMING))
+                }) == Some(identity)
+            });
+        if let (Some(identity), Some(entry)) = (renaming, entry) {
+            if let Some(commit) = hangar_rename(ui, inside, identity, &entry.mech) {
+                act = Some(commit);
             }
-        });
+        } else {
+            scroll_region(ui, inside, ("touch-bay-detail", detail), |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                match entry {
+                    None => para(
+                        ui,
+                        "Nothing is selected.",
+                        kit::size::BODY,
+                        Face::Body,
+                        palette::TEXT_MUTED,
+                    ),
+                    Some(entry) => match detail {
+                        1 => hangar_condition(ui, entry),
+                        2 => hangar_crew(ui, entry),
+                        _ => hangar_stats(ui, entry),
+                    },
+                }
+            });
+        }
         // The bar: VIEW IN MECHLAB (an owned Mech) or BUY's refusal at its
         // left, the readout, the one commit at its right.
         let bar = kit::bottom_bar(ui, *frame, None);
@@ -3469,6 +3497,20 @@ pub(super) fn hangar(
                 .clicked()
                 {
                     act = Some(Act::ViewInMechLab(entry.index));
+                }
+                // RENAME (ADR 0290): opens its editor in the detail's place.
+                if let Some(identity) = entry.mech.identity
+                    && kit::button(
+                        ui,
+                        egui::Id::new("touch-bay-rename"),
+                        bar.button(RENAME_X, RENAME_WIDTH),
+                        "RENAME",
+                        Kind::Glass,
+                        true,
+                    )
+                    .clicked()
+                {
+                    open_rename(ui.ctx(), identity, &entry.mech);
                 }
             }
             _ => {
@@ -3493,7 +3535,13 @@ pub(super) fn hangar(
         if !view.market_available
             && let Some(why) = closed
         {
-            let place = bar.button(216.0, 720.0);
+            // Beside RENAME where it is drawn.
+            let from = if entry.is_some_and(|e| e.list == BayList::Owned) {
+                RENAME_X + RENAME_WIDTH + kit::GAP
+            } else {
+                216.0
+            };
+            let place = bar.button(from, 936.0 - from);
             let galley = kit::text(
                 &painter,
                 why,
@@ -3558,6 +3606,120 @@ pub(super) fn hangar(
         notice_at(ui.ctx(), frame, notice, false);
     });
     act
+}
+
+/// The touch Hangar's RENAME in the bar: its left and width, beside VIEW IN
+/// MECHLAB (24 to 208).
+const RENAME_X: f32 = 216.0;
+const RENAME_WIDTH: f32 = 136.0;
+
+/// The Mech RENAME's editor is open on (a context key), by identity.
+pub(super) const RENAMING: &str = "touch-bay-renaming";
+
+/// The words in RENAME's field (a context key), for [`Act::RenameMech`].
+pub(super) const MECH_NAME_WORDS: &str = "touch-bay-mech-name";
+
+/// **Open RENAME's editor** on the Mech of `identity`, its field holding the
+/// name the player gave it (none where it goes by its model).
+fn open_rename(
+    context: &egui::Context,
+    identity: mercs_campaign::career::Identity,
+    mech: &mercs_shell::shell::MechLine,
+) {
+    let given = mech
+        .model_beside()
+        .map_or("", |_| mech.display_name.as_str());
+    context.data_mut(|d| {
+        d.insert_temp(egui::Id::new(RENAMING), identity);
+        d.insert_temp(egui::Id::new(MECH_NAME_WORDS), given.to_owned());
+    });
+}
+
+/// **RENAME's editor** (ADR 0290) in the detail panel's `inside`: the name
+/// field (the kit's, a tap opens the game's keys on it, as a career's own
+/// name), the rule under it, CANCEL and RENAME. Answers RENAME's commit, or
+/// Enter in the field's; the page that applies it closes the editor when
+/// the shell took the name.
+fn hangar_rename(
+    ui: &mut Ui,
+    inside: egui::Rect,
+    identity: mercs_campaign::career::Identity,
+    mech: &mercs_shell::shell::MechLine,
+) -> Option<Act> {
+    use mercs_campaign::career::MECH_NAME_LIMIT;
+    let words_id = egui::Id::new(MECH_NAME_WORDS);
+    let words = ui
+        .ctx()
+        .data(|d| d.get_temp::<String>(words_id))
+        .unwrap_or_else(|| {
+            mech.model_beside()
+                .map_or_else(String::new, |_| mech.display_name.clone())
+        });
+    let left = inside.left();
+    let width = inside.width() - 8.0;
+    let field = egui::Rect::from_min_size(
+        egui::pos2(left, inside.top() + 4.0),
+        egui::vec2(width, 48.0),
+    );
+    let (typed, entered) = coop_field(
+        ui,
+        field,
+        "touch-bay-mech-name-field",
+        crate::osk::MECH_NAME,
+        &words,
+        &mech.model,
+        false,
+        Vec::new(),
+    );
+    if let Some(typed) = typed {
+        let typed: String = typed.chars().take(MECH_NAME_LIMIT).collect();
+        ui.ctx().data_mut(|d| d.insert_temp(words_id, typed));
+    }
+    let painter = ui.painter().clone();
+    let note = kit::text(
+        &painter,
+        &format!("Up to {MECH_NAME_LIMIT} characters. Empty gives the designation back."),
+        kit::size::LABEL,
+        Face::Body,
+        0.0,
+        Some(width),
+    );
+    painter.galley(
+        egui::pos2(left, field.bottom() + 8.0),
+        note,
+        kit::colour(palette::TEXT_MUTED),
+    );
+    let top = field.bottom() + 40.0;
+    let cancel = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(120.0, 48.0));
+    let commit = egui::Rect::from_min_size(
+        egui::pos2(left + width - 136.0, top),
+        egui::vec2(136.0, 48.0),
+    );
+    if kit::button(
+        ui,
+        egui::Id::new("touch-bay-rename-cancel"),
+        cancel,
+        "CANCEL",
+        Kind::Glass,
+        true,
+    )
+    .clicked()
+    {
+        ui.ctx().data_mut(|d| {
+            d.remove::<mercs_campaign::career::Identity>(egui::Id::new(RENAMING));
+            d.remove::<String>(words_id);
+        });
+    }
+    let pressed = kit::button(
+        ui,
+        egui::Id::new("touch-bay-rename-commit"),
+        commit,
+        "RENAME",
+        Kind::Primary,
+        true,
+    )
+    .clicked();
+    (pressed || entered).then_some(Act::RenameMech(identity))
 }
 
 // ------------------------------------------------------------------ Store
@@ -5348,6 +5510,7 @@ mod tests {
                 pilot: "Kell".into(),
                 is_player: true,
                 mech: Some("Commando".into()),
+                model: None,
                 tonnage: 25,
             }],
             can_launch: true,
@@ -5450,6 +5613,7 @@ mod tests {
                 pilot: "Kell".into(),
                 is_player: true,
                 mech: None,
+                model: None,
                 tonnage: 0,
             }],
             can_depart: true,
@@ -5783,6 +5947,7 @@ mod tests {
                 identity: (list == BayList::Owned).then_some(100 + index as i32),
                 designation: format!("JR7-D{index}"),
                 display_name: format!("Jenner {index}"),
+                model: format!("Jenner {index}"),
                 chassis_key: "jenner".into(),
                 tonnage: 35,
                 era_year: 3025,
@@ -5927,6 +6092,81 @@ mod tests {
     /// it resumes 5 seconds after; a tab shows its detail, the speed's
     /// hover is page text, the sections' figures are text; on FOR SALE, BUY
     /// is dark (no stop) and its refusal is visible text.
+    /// **RENAME** (tester feedback item 41, ADR 0290): an owned Mech the
+    /// player named shows its model first in STATS; RENAME in
+    /// the bar opens its editor in the detail's place, on the name given,
+    /// and the editor's RENAME answers the shell's rename with the words
+    /// typed; CANCEL closes it and answers nothing.
+    #[test]
+    fn the_hangar_renames_an_owned_mech() {
+        let mut view = hangar_fixture(BayList::Owned);
+        view.owned[0].mech.display_name = "Lucky Strike".into();
+        view.selected = Some(view.owned[0].clone());
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let got = std::cell::RefCell::new(Vec::new());
+        let draw = |host: &mut crate::ui::UiHost, events: Vec<egui::Event>| {
+            host.push_events(events);
+            let mut drawn = Vec::new();
+            host.run(phone, |context| {
+                got.borrow_mut()
+                    .extend(hangar(context, &view, None, None, &None));
+                drawn = texts(context);
+            });
+            drawn
+        };
+        let said = |drawn: &[(String, f32, String, egui::Rect)], words: &str| {
+            drawn.iter().any(|(text, ..)| text.contains(words))
+        };
+        draw(&mut host, Vec::new());
+        let drawn = draw(&mut host, Vec::new());
+        assert!(said(&drawn, "BAY 1 · Lucky Strike"), "the row's name");
+        assert!(
+            said(&drawn, "MODEL") && said(&drawn, "Jenner 0"),
+            "its model in STATS"
+        );
+        assert!(!said(&drawn, "MECH NAME"), "no editor yet");
+        let at = |host: &crate::ui::UiHost, x, y| Frame::of(host.context()).at(x, y);
+        for events in tap(at(&host, RENAME_X + RENAME_WIDTH / 2.0, 396.0)) {
+            draw(&mut host, events);
+        }
+        let drawn = draw(&mut host, Vec::new());
+        assert!(said(&drawn, "MECH NAME"), "the editor's field");
+        assert!(said(&drawn, "CANCEL"));
+        assert_eq!(
+            host.context()
+                .data(|d| d.get_temp::<String>(egui::Id::new(MECH_NAME_WORDS))),
+            Some("Lucky Strike".to_owned()),
+            "the field starts from the name given"
+        );
+        assert!(
+            got.borrow().is_empty(),
+            "opening the editor asks the shell nothing"
+        );
+        host.context().data_mut(|d| {
+            d.insert_temp(egui::Id::new(MECH_NAME_WORDS), "Grey Ghost".to_owned());
+        });
+        for events in tap(at(&host, 856.0, 284.0)) {
+            draw(&mut host, events);
+        }
+        assert_eq!(*got.borrow(), [Act::RenameMech(100)]);
+        assert_eq!(
+            host.context()
+                .data(|d| d.get_temp::<String>(egui::Id::new(MECH_NAME_WORDS))),
+            Some("Grey Ghost".to_owned()),
+            "the words for the shell"
+        );
+        got.borrow_mut().clear();
+        for events in tap(at(&host, 632.0, 284.0)) {
+            draw(&mut host, events);
+        }
+        let drawn = draw(&mut host, Vec::new());
+        assert!(
+            got.borrow().is_empty() && !said(&drawn, "MECH NAME"),
+            "CANCEL closes it"
+        );
+    }
+
     #[test]
     fn hangar_is_the_boards() {
         let owned = hangar_fixture(BayList::Owned);
@@ -5945,8 +6185,8 @@ mod tests {
             ],
         );
         // OWNED, FOR SALE, two rows, three detail tabs, VIEW IN MECHLAB,
-        // SELL; the lane is none of them.
-        assert_eq!(pressables.len(), 9, "{pressables:?}");
+        // RENAME, SELL; the lane is none of them.
+        assert_eq!(pressables.len(), 10, "{pressables:?}");
         assert!(
             pressables
                 .iter()
@@ -6295,6 +6535,7 @@ mod tests {
                 identity: Some(100),
                 designation: "COM-7S".into(),
                 display_name: "Commando".into(),
+                model: "Commando".into(),
                 chassis_key: "commando".into(),
                 tonnage: 25,
                 era_year: 3025,
@@ -6308,6 +6549,7 @@ mod tests {
                 identity: Some(100),
                 designation: "COM-7S".into(),
                 display_name: "Commando".into(),
+                model: "Commando".into(),
                 chassis_key: "commando".into(),
                 tonnage: 25,
                 era_year: 3025,

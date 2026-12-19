@@ -963,7 +963,7 @@ fn roster_rows(career: &Career, members: &BTreeMap<ConnId, Member>) -> Vec<Roste
     let mech_line = |id: Option<Identity>| {
         let id = id?;
         let mech = career.hangar.iter().find(|m| m.identity == Some(id))?;
-        Some((id, mech_name(mech)))
+        Some((id, mech_name(career, mech)))
     };
     career
         .crew
@@ -989,14 +989,12 @@ fn roster_rows(career: &Career, members: &BTreeMap<ConnId, Member>) -> Vec<Roste
         .collect()
 }
 
-/// A Mech as the pages name it: its configuration's display name (the
-/// shell's own `MechLine::display_name`), else its designation.
-pub(crate) fn mech_name(mech: &mercs_campaign::career::Mech) -> String {
-    if mech.config.display_name.trim().is_empty() {
-        mech.designation.clone()
-    } else {
-        mech.config.display_name.clone()
-    }
+/// A Mech as the pages name it, as the shell's own `MechLine::display_name`
+/// does: the name the commander gave it (ADR 0290), else its configuration's
+/// display name, else its designation. The pages carry it as words, so the
+/// crew read the commander's names with nothing new on the wire.
+pub(crate) fn mech_name(career: &Career, mech: &mercs_campaign::career::Mech) -> String {
+    career.mech_name(mech)
 }
 
 /// The bay's Mechs, each with who crews it.
@@ -1007,7 +1005,7 @@ pub(crate) fn bay_rows(career: &Career) -> Vec<BayRow> {
         .filter_map(|m| {
             Some(BayRow {
                 mech: m.identity?,
-                designation: mech_name(m),
+                designation: mech_name(career, m),
                 crewed_by: m
                     .assigned_crew
                     .and_then(|c| career.crew.iter().find(|p| p.identity == Some(c)))
@@ -1016,4 +1014,56 @@ pub(crate) fn bay_rows(career: &Career) -> Vec<BayRow> {
             })
         })
         .collect()
+}
+
+/// **The crew read the commander's names for the bay's Mechs** (tester
+/// feedback item 41, ADR 0290): the lobby's roster and bay rows are words
+/// the host writes from its career, so a name the commander gave a Mech is
+/// what every player's page shows, with nothing new on the wire.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_pages_call_a_mech_by_the_name_its_commander_gave_it() {
+    let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+    let bytes = std::fs::read(path).expect("the archive reads");
+    let config = mercs_assets::mission_runtime::authored_config(&bytes, "cat00std")
+        .expect("the archive's Catapult");
+    let model = config.display_name.clone();
+    let mut career = Career::new(
+        mercs_campaign::career::Mode::MercenaryCommander,
+        "s",
+        "u",
+        "p",
+        0,
+    );
+    let identity = career.allocate_identity();
+    career.hangar.push(mercs_campaign::career::Mech {
+        repair_levels: None,
+        repair_config: None,
+        group_fire: Default::default(),
+        weapon_sets: Default::default(),
+        identity: Some(identity),
+        chassis_key: "cat".into(),
+        designation: "cat00std".into(),
+        era_year: 3050,
+        technology_base: 1,
+        assigned_crew: Some(0),
+        pending_change: false,
+        lab_committed: false,
+        config,
+    });
+    career.crew[0].assigned_mech = Some(identity);
+    let names = |career: &Career| {
+        let bay = bay_rows(career)[0].designation.clone();
+        let roster = roster_rows(career, &BTreeMap::new())[0]
+            .mech
+            .clone()
+            .map(|(_, m)| m);
+        (bay, roster)
+    };
+    assert_eq!(names(&career), (model.clone(), Some(model)));
+    career.rename_mech(identity, "Lucky Strike").unwrap();
+    assert_eq!(
+        names(&career),
+        ("Lucky Strike".to_owned(), Some("Lucky Strike".to_owned()))
+    );
 }

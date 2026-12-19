@@ -645,7 +645,16 @@ impl SalvageSession {
             })
             .unwrap();
         mech.designation = format!("{}{:02}MER.MEK", mech.chassis_key, serial);
-        mech.identity = Some(self.working.allocate_identity());
+        let identity = self.working.allocate_identity();
+        // A company Mech taken back off the pile keeps its given name under
+        // its new identity (ADR 0290); a wreck has none.
+        if let Some(name) = mech
+            .identity
+            .and_then(|old| self.working.mech_names.remove(&old))
+        {
+            self.working.mech_names.insert(identity, name);
+        }
+        mech.identity = Some(identity);
         mech.assigned_crew = None;
         mech.pending_change = false;
         self.working.hangar.push(mech);
@@ -669,13 +678,13 @@ impl SalvageSession {
                 .hangar
                 .iter()
                 .filter(|m| !owned(m))
-                .map(|m| m.config.display_name.clone())
+                .map(|m| self.working.mech_name(m))
                 .collect(),
             discarded: self.discard.len(),
             ..LeftBehind::default()
         };
         for candidate in &self.candidates {
-            let name = candidate.mech.config.display_name.clone();
+            let name = self.working.mech_name(&candidate.mech);
             let takeable = candidate.parts.iter().filter(|p| movable(p.code)).count();
             if owned(&candidate.mech) {
                 left.company_mechs.push(name);
@@ -1031,5 +1040,38 @@ mod tests {
         // The fixed criticals are never counted as recoverable.
         assert!(!movable(7001) && !movable(7905) && !movable(9001) && !movable(9503));
         assert!(movable(2101) && movable(8001) && movable(12101));
+    }
+
+    /// **A named Mech put on the pile and taken back keeps its name** (ADR
+    /// 0290): the pile calls it by the name, and the new identity a stored
+    /// Mech is given takes the name over. A wreck nobody named takes none.
+    #[test]
+    fn a_named_mech_left_and_stored_again_keeps_its_name() {
+        let source = source();
+        let mut career = Career::new(crate::career::Mode::MercenaryCommander, "s", "u", "p", 0);
+        for _ in 0..2 {
+            let mut own = progression::mech_from_mek("hch00std", source.0.clone(), 3050);
+            own.identity = Some(career.allocate_identity());
+            career.hangar.push(own);
+        }
+        let before = career.hangar[0].identity.unwrap();
+        career.rename_mech(before, "Lucky Strike").unwrap();
+        let mut session = SalvageSession::new(&career, &[record()], &source);
+        session.leave_mech(0).unwrap();
+        assert_eq!(session.left_behind().company_mechs, ["Lucky Strike"]);
+        // The wreck is the first candidate, the company's Mech the second.
+        session.store(1).unwrap();
+        let back = session.working.hangar.last().unwrap();
+        assert_ne!(
+            back.identity,
+            Some(before),
+            "a stored Mech's identity is new"
+        );
+        assert_eq!(session.working.mech_name(back), "Lucky Strike");
+        assert_eq!(session.working.mech_names.len(), 1, "one Mech, one name");
+        session.store(0).unwrap();
+        let wreck = session.working.hangar.last().unwrap();
+        assert_eq!(session.working.given_name(wreck.identity), None);
+        assert_eq!(career.mech_name(&career.hangar[0]), "Lucky Strike");
     }
 }

@@ -6084,6 +6084,8 @@ pub fn selftest_screens(bytes: &[u8]) {
     let touch_flag = std::cell::Cell::new(None::<(&'static str, bool)>);
     // A folder the insignia page's browser opens on, as its BROWSE would.
     let browse = std::cell::Cell::new(None::<std::path::PathBuf>);
+    // The touch Hangar's RENAME editor open on this Mech for a shot.
+    let renaming = std::cell::Cell::new(None::<mercs_campaign::career::Identity>);
     let mut shoot = |name: &str, shell: &mut Shell| {
         let mut effect = None;
         let mut paint = None;
@@ -6111,6 +6113,11 @@ pub fn selftest_screens(bytes: &[u8]) {
                 }
                 if let Some((key, value)) = touch_flag.get() {
                     context.data_mut(|d| d.insert_temp(egui::Id::new(key), value));
+                }
+                if let Some(identity) = renaming.get() {
+                    context.data_mut(|d| {
+                        d.insert_temp(egui::Id::new(screens::TOUCH_RENAMING), identity);
+                    });
                 }
                 // The title's animations at their ends, so the picture is the
                 // settled screen.
@@ -6613,6 +6620,23 @@ pub fn selftest_screens(bytes: &[u8]) {
     }
     shoot("briefing", &mut shell);
     pad_off();
+    // **A Mech the player named** (ADR 0290), in the deploying lance.
+    let named = shell
+        .career
+        .as_ref()
+        .and_then(|c| c.player())
+        .and_then(|p| p.assigned_mech);
+    if let Some(identity) = named {
+        shell.rename_mech(identity, "Lucky Strike");
+        if touch_frame {
+            touch_flag.set(Some((screens::TOUCH_BRIEFING_LANCE, true)));
+        }
+        shoot("briefing-renamed", &mut shell);
+        if touch_frame {
+            touch_flag.set(Some((screens::TOUCH_BRIEFING_LANCE, false)));
+        }
+        shell.rename_mech(identity, "");
+    }
     let launch = match shell.launch() {
         Effect::Launch(launch) => Some(launch),
         _ => None,
@@ -6761,6 +6785,23 @@ pub fn selftest_screens(bytes: &[u8]) {
     pad_on("touch-bay-mechlab");
     shoot("hangar-owned", &mut shell);
     pad_off();
+    // **RENAME** (ADR 0290): the selected owned Mech named, its model beside
+    // the name; on the touch frame RENAME's editor open on it as well.
+    let named = shell
+        .career
+        .as_ref()
+        .and_then(|c| c.hangar.first())
+        .and_then(|m| m.identity);
+    if let Some(identity) = named {
+        shell.rename_mech(identity, "Lucky Strike");
+        shoot("hangar-renamed", &mut shell);
+        if touch_frame {
+            renaming.set(Some(identity));
+            shoot("touch-hangar-rename", &mut shell);
+            renaming.set(None);
+        }
+        shell.rename_mech(identity, "");
+    }
     if touch_frame {
         for (value, name) in [(1usize, "CONDITION"), (2, "CREW")] {
             touch_mode.set(Some((screens::TOUCH_HANGAR_DETAIL, value)));
@@ -12876,6 +12917,10 @@ mod screens {
     /// 2 CREW), for the self-test's stills.
     pub(super) const TOUCH_HANGAR_DETAIL: &str = shell_touch::HANGAR_DETAIL;
 
+    /// The touch Hangar's RENAME editor's context key (the Mech's identity),
+    /// for the self-test's stills.
+    pub(super) const TOUCH_RENAMING: &str = shell_touch::RENAMING;
+
     /// The touch Briefing's right column's context key (true LANCE, with
     /// the contract's terms; false TRANSMISSION), for the self-test's stills.
     pub(super) const TOUCH_BRIEFING_LANCE: &str = shell_touch::LANCE_SHOWN;
@@ -13731,10 +13776,15 @@ mod screens {
                         entry.mech.designation, entry.mech.tonnage, entry.mech.era_year
                     ),
                 ),
+                // A Mech the player named shows its model beside its name.
                 BayList::Owned => muted(
                     ui,
                     &format!(
-                        "{} · {} t · {}",
+                        "{}{} · {} t · {}",
+                        entry
+                            .mech
+                            .model_beside()
+                            .map_or_else(String::new, |model| format!("{model} · ")),
                         entry.mech.designation,
                         entry.mech.tonnage,
                         entry.mech.pilot.as_deref().unwrap_or("no pilot")
@@ -13768,6 +13818,65 @@ mod screens {
                 );
             }
         })
+    }
+
+    /// **RENAME** (tester feedback item 41, ADR 0290): the selected owned
+    /// Mech's name field, the kind a career's own name is typed in (its
+    /// on-screen keys too), and the button. The words live in the context
+    /// by the Mech, from its given name; RENAME, or Enter in the field, gives
+    /// them to the shell, which keeps the name with the Mech, and an empty
+    /// field gives the designation back. The hint is that designation.
+    fn rename_mech(
+        ui: &mut Ui,
+        shell: &mut Shell,
+        identity: mercs_campaign::career::Identity,
+        mech: &mercs_shell::shell::MechLine,
+    ) {
+        use mercs_campaign::career::MECH_NAME_LIMIT;
+        let id = egui::Id::new(("mech-name", identity));
+        // The words typed, and the given name they were typed over: a name
+        // changed by other means starts the field again from it.
+        let given = shell.mech_given_name(identity).unwrap_or("").to_owned();
+        let mut text = ui
+            .ctx()
+            .data(|d| d.get_temp::<(String, String)>(id))
+            .filter(|(from, _)| *from == given)
+            .map_or_else(|| given.clone(), |(_, text)| text);
+        let response = menu_pages::field(ui, crate::osk::MECH_NAME, &mut text, &mech.model);
+        #[cfg(test)]
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("bay-mech-name"), response.rect));
+        if text.chars().count() > MECH_NAME_LIMIT {
+            text = text.chars().take(MECH_NAME_LIMIT).collect();
+        }
+        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(6.0);
+        let pressed = ui
+            .horizontal(|ui| {
+                let pressed = glass(ui, "RENAME");
+                #[cfg(test)]
+                {
+                    let button = ui.min_rect();
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::new("bay-rename"), button));
+                }
+                label(
+                    ui,
+                    &type_ramp::FOOTNOTE,
+                    palette::TEXT_MUTED,
+                    &format!(
+                        "Up to {MECH_NAME_LIMIT} characters. Empty gives the designation back."
+                    ),
+                );
+                pressed
+            })
+            .inner;
+        if pressed || entered {
+            shell.rename_mech(identity, &text);
+        }
+        // A name taken starts the field again from it on the next pass; a
+        // refused one keeps its words, to be mended under the notice.
+        ui.ctx().data_mut(|d| d.insert_temp(id, (given, text)));
     }
 
     /// The selected bay row's figures: what the sheet calls the Hangar's
@@ -14646,7 +14755,11 @@ mod screens {
                                     muted(
                                         ui,
                                         &format!(
-                                            "{} · {} t · {}",
+                                            "{}{} · {} t · {}",
+                                            mech.model_beside()
+                                                .map_or_else(String::new, |model| format!(
+                                                    "{model} · "
+                                                )),
                                             mech.designation,
                                             mech.tonnage,
                                             mech.pilot.as_deref().unwrap_or("no pilot")
@@ -15005,8 +15118,13 @@ mod screens {
                                     muted(
                                         ui,
                                         &format!(
-                                            "{} · {} t",
+                                            "{}{} · {} t",
                                             line.mech.as_deref().unwrap_or("no Mech"),
+                                            line.model
+                                                .as_deref()
+                                                .map_or_else(String::new, |model| format!(
+                                                    " · {model}"
+                                                )),
                                             line.tonnage
                                         ),
                                     );
@@ -15237,7 +15355,13 @@ mod screens {
                                         Some(entry) => muted(
                                             ui,
                                             &format!(
-                                                "{} · {}",
+                                                "{}{} · {}",
+                                                entry
+                                                    .mech
+                                                    .model_beside()
+                                                    .map_or_else(String::new, |model| format!(
+                                                        "{model} · "
+                                                    )),
                                                 entry.mech.designation,
                                                 match entry.list {
                                                     BayList::ForSale => "on the market",
@@ -15246,6 +15370,17 @@ mod screens {
                                             ),
                                         ),
                                         None => muted(ui, "Nothing is selected."),
+                                    }
+                                    // RENAME (ADR 0290): an owned Mech's name,
+                                    // typed here and kept with the Mech.
+                                    if let Some(entry) = hangar
+                                        .selected
+                                        .as_ref()
+                                        .filter(|entry| entry.list == BayList::Owned)
+                                        && let Some(identity) = entry.mech.identity
+                                    {
+                                        ui.add_space(8.0);
+                                        rename_mech(ui, shell, identity, &entry.mech);
                                     }
                                 });
                                 ui.add_space(theme::frame::GUTTER);
@@ -15813,6 +15948,25 @@ mod screens {
             Some(Act::ViewInMechLab(index)) => shell.view_in_mechlab(index),
             Some(Act::BuyMech(index)) => shell.buy_mech(index),
             Some(Act::SellMech(identity)) => shell.sell_mech(identity),
+            // RENAME's commit (ADR 0290): the editor closes once the shell
+            // holds the name typed; a refusal keeps it open, the words kept,
+            // under the shell's notice.
+            Some(Act::RenameMech(identity)) => {
+                let words = context
+                    .data(|d| d.get_temp::<String>(egui::Id::new(shell_touch::MECH_NAME_WORDS)))
+                    .unwrap_or_default();
+                let produced = shell.rename_mech(identity, &words);
+                let wanted = words.trim();
+                if shell.mech_given_name(identity).unwrap_or("") == wanted {
+                    context.data_mut(|d| {
+                        d.remove::<mercs_campaign::career::Identity>(egui::Id::new(
+                            shell_touch::RENAMING,
+                        ));
+                        d.remove::<String>(egui::Id::new(shell_touch::MECH_NAME_WORDS));
+                    });
+                }
+                produced
+            }
             // The Store's, as the desktop page makes them.
             Some(Act::StockFilter(filter)) => {
                 if let Some(store) = store {
@@ -16742,6 +16896,7 @@ mod screens {
                     identity: Some(7),
                     designation: "MAD-3R".into(),
                     display_name: "Marauder".into(),
+                    model: "Marauder".into(),
                     chassis_key: "MAD".into(),
                     tonnage: 75,
                     era_year: 3025,

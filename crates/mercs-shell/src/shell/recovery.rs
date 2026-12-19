@@ -455,7 +455,7 @@ impl Shell {
                     sections.dedup();
                     SalvagePartLine {
                         candidate: index,
-                        wreck: candidate.mech.config.display_name.clone(),
+                        wreck: session.working.mech_name(&candidate.mech),
                         code: p.code,
                         category: p.category,
                         label: stock::item_label(&p.item),
@@ -554,7 +554,7 @@ impl Shell {
                 .candidates
                 .iter()
                 .map(|c| SalvageWreckLine {
-                    name: c.mech.config.display_name.clone(),
+                    name: session.working.mech_name(&c.mech),
                     tonnage: c.mech.config.tonnage,
                     storable: c.storable,
                     parts: c.parts.len(),
@@ -574,7 +574,7 @@ impl Shell {
                 .hangar
                 .iter()
                 .enumerate()
-                .map(|(i, m)| (i, m.config.display_name.clone()))
+                .map(|(i, m)| (i, session.working.mech_name(m)))
                 .collect(),
             inventory: session
                 .working

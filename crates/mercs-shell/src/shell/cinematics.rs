@@ -169,8 +169,9 @@ impl Shell {
         let player = career.crew.iter_mut().find(|p| p.is_player)?;
         let id = player.assigned_mech.take()?;
         let index = career.hangar.iter().position(|m| m.identity == Some(id))?;
-        let mech = career.hangar.remove(index);
-        Some((id, mech.config.display_name))
+        let name = career.mech_name(&career.hangar[index]);
+        career.hangar.remove(index);
+        Some((id, name))
     }
 }
 
