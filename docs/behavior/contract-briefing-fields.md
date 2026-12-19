@@ -104,7 +104,8 @@ Thirteen of the free play's 23 named scenarios turn into definition names the ar
 replaces `SCN` with `cam`, and the shipped definitions for those scenes are the `MAS*` contracts.
 A free-play board offers three uncompleted entries in table order, and the first ten are
 defined. So a board reaches the undefined names only after ten named scenarios are completed. The
-census lists them and does not open them.
+census lists them and does not open them. They are followed up in
+[free play's named scenarios](free-play-named-scenarios.md).
 
 Tests: `contract_fields::masccam1_shows_what_the_archive_holds` (the table above),
 `masccam1_briefing_has_its_journal_and_the_originals_transmission`,
