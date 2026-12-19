@@ -681,6 +681,158 @@ mod tests {
         assert!(replayed.parts().is_empty());
     }
 
+    /// **The design lab offers both technologies and fits either on either**
+    /// (the owner, 19 December 2026: "do we currently list Clan equipment
+    /// as selectable options that can be mounted on the selected mech?
+    /// (Inner Sphere Mechs and Clan mechs?)"). On a Timber Wolf and on an
+    /// Orion of the same 75 tons, as the lab draws them: every part of the
+    /// catalogue is listed, each weapon and ton of ammunition marked Clan or
+    /// Inner Sphere by its own row; with the stock weapons and ammunition
+    /// stripped (each removal taken, none refused), every weapon fits
+    /// somewhere but the two the chassis has no room for, every ton of
+    /// ammunition fits, and a Clan and an Inner Sphere weapon, each with its
+    /// ammunition, are fitted for real. The equipment answers as the lab's
+    /// rules say, each refusal with its reason.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn the_design_lab_lists_clan_and_inner_sphere_parts_and_fits_them_on_either() {
+        use mercs_shell::shell::LabInventoryLine;
+        let archive =
+            mercs_shell::Archive::open(fs::read(std::env::var_os("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let parts = catalogue();
+        for (code, technology) in [("tbr00std", 0), ("ori00std", 1)] {
+            let draft = Draft::new(&archive, code).unwrap();
+            assert_eq!(draft.stock().technology_base, technology);
+            let mut lab = mercs_shell::Shell::design_lab(
+                mercs_shell::saves::SaveStore::new(
+                    std::env::temp_dir().join(format!("omd-tech-{}", std::process::id())),
+                ),
+                draft.stock().clone(),
+                draft.parts(),
+                "YOU",
+                code,
+            );
+            // Strip every weapon and ammunition bin.
+            loop {
+                let bench = lab.lab_bench().unwrap().config.clone();
+                let Some((section, slot)) =
+                    bench.pieces.iter().enumerate().take(8).find_map(|(s, p)| {
+                        p.active_critical_slots()
+                            .iter()
+                            .position(|&c| c != 0 && c != u16::MAX && !(7000..10000).contains(&c))
+                            .map(|slot| (s, slot))
+                    })
+                else {
+                    break;
+                };
+                let before = lab.lab_edits().len();
+                let _ = lab.lab_remove(section, slot);
+                assert_eq!(
+                    lab.lab_edits().len(),
+                    before + 1,
+                    "{code}: removing {} refused: {:?}",
+                    bench.pieces[section].critical_slots[slot],
+                    lab.notice
+                );
+            }
+            let view = lab.mechlab_view(&archive);
+            let listed: Vec<&LabInventoryLine> = view.inventory[..parts.len()].iter().collect();
+            let mut unfit = Vec::new();
+            for (line, part) in listed.iter().zip(&parts) {
+                if part.class != ItemClass::Equipment {
+                    let row = &catalog::SHELL_WEAPONS[part.catalog_index as usize];
+                    let mark = if row.technology_base == 0 {
+                        "Clan · "
+                    } else {
+                        "Inner Sphere · "
+                    };
+                    assert!(
+                        line.detail.starts_with(mark),
+                        "{code}: {} is marked {:?}",
+                        line.label,
+                        line.detail
+                    );
+                }
+                if line.section_refusals.iter().all(Option::is_some) {
+                    unfit.push(format!(
+                        "{} ({})",
+                        line.label,
+                        line.section_refusals.iter().flatten().next().unwrap()
+                    ));
+                }
+            }
+            eprintln!(
+                "design lab {code}: listed {}, nowhere to fit: {unfit:?}",
+                listed.len()
+            );
+            assert_eq!(listed.len(), 115, "{code}: the whole catalogue");
+            // Nothing is refused for its technology: what does not fit has
+            // no room, or is the Mech's other kind of sink, or is CASE a
+            // Clan chassis already holds.
+            let expected: &[&str] = if technology == 0 {
+                &[
+                    "LB-X AC/20 (Insufficient critical slots for this item.)",
+                    "AC/20 (Insufficient critical slots for this item.)",
+                    "Single heat sink (This Mech is set to double heat sinks. Switch it to singles in Whole Mech first.)",
+                    "CASE (Clan chassis already contain CASE.)",
+                ]
+            } else {
+                &[
+                    "Double heat sink (This Mech is set to single heat sinks. Switch it to doubles in Whole Mech first.)",
+                ]
+            };
+            assert_eq!(unfit, expected, "{code}");
+            // A Clan and an Inner Sphere weapon, each with its ammunition.
+            for name in ["aclrm10", "ailrm10"] {
+                let weapon = catalog::SHELL_WEAPONS
+                    .iter()
+                    .position(|w| w.name == name)
+                    .unwrap() as i32;
+                for class in [ItemClass::Weapon, ItemClass::Ammunition] {
+                    let at = parts
+                        .iter()
+                        .position(|p| p.class == class && p.catalog_index == weapon)
+                        .unwrap();
+                    let section = lab.mechlab_view(&archive).inventory[at]
+                        .section_refusals
+                        .iter()
+                        .position(Option::is_none)
+                        .unwrap_or_else(|| panic!("{code}: {name} {class:?} fits nowhere"));
+                    let before = lab.lab_edits().len();
+                    let _ = lab.lab_place(at, section);
+                    assert_eq!(
+                        lab.lab_edits().len(),
+                        before + 1,
+                        "{code}: {name} {class:?}"
+                    );
+                }
+            }
+            let fitted = &lab.lab_bench().unwrap().config;
+            assert_eq!(fitted.weapons.len(), 2, "{code}");
+            assert_eq!(fitted.ammunition.len(), 2, "{code}");
+            // The equipment, as the lab answers it here.
+            let view = lab.mechlab_view(&archive);
+            let equipment: Vec<String> = view.inventory[parts.len() - 5..parts.len()]
+                .iter()
+                .map(|line| {
+                    format!(
+                        "{}: {}",
+                        line.label,
+                        line.section_refusals
+                            .iter()
+                            .position(Option::is_none)
+                            .map_or_else(
+                                || line.section_refusals[0].unwrap_or("").to_owned(),
+                                |s| format!("fits section {s}")
+                            )
+                    )
+                })
+                .collect();
+            eprintln!("design lab {code}: equipment {equipment:?}");
+        }
+    }
+
     /// **A design with a shared group is version 3** (tester feedback item
     /// 29): a weapon in groups 1 and 3 and one in none, set by the lab's set
     /// edits, are written as version 3 (a reader of 1 or 2 refuses it by its

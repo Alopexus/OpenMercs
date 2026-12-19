@@ -1746,6 +1746,33 @@ paragraph: the last assertion of
 `zzz` and checks the difference from the Commando is exactly
 `VALUATION_FALLBACK_BASE` less the era-modified base.
 
+### Clan Mechs strip like any other (tester report, 19 December 2026)
+
+A tester could not take any part off his salvaged Clan Mechs in one run of
+the game while Inner Sphere Mechs edited normally; after a restart the same
+Mechs stripped. The original's removal tests no technology base: `0x1001AA50`
+refuses the structural families 7300 through 7900 and nothing else, and
+`0x100139A2` checks only the Commander's DropShip capacity before it clears
+the code. Ours matches, and was measured, not read:
+
+- Every chassis in the catalogue owned in a Commander career, stock and as a
+  worn, salvaged recovery with an arm lost, each fitted critical removed in
+  turn, clean and with an Inner Sphere part fitted and not accepted: only the
+  structural criticals were refused, on Clan and Inner Sphere Mechs alike.
+- In one run, the design lab (Instant Action's EDIT A COPY) on the Timber Wolf
+  left by APPLY, CANCEL, DISCARD AND RETURN, BACK and the pad's B, twice
+  over, and the career's lab after it: every removal by the "−" and by a drag
+  to the stock was taken.
+- Aboard the DropShip a Commander's lab is shut ("Customisation requires
+  Starport in Commander mode"), adding as well as removing, on every Mech;
+  each part's "−" says so.
+
+The report's state was not reproduced. What changed: BACK in a design's
+working copy is its CANCEL (it used to take the copy's scratch career to its
+own Starport, the player's shell still parked); the desktop lab writes each
+reason a part cannot come out under the slots, as the touch lab does; a part
+dragged to a stock list that a search or filter has emptied still comes off;
+and the client's log names each refused removal (`mechlab: removal refused`).
 
 ## Related specifications
 

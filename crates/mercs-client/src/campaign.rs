@@ -15744,7 +15744,9 @@ mod screens {
             }
             Some(Act::LabSection(section)) => shell.select_lab_section(section),
             Some(Act::LabPlace(item, section)) => shell.lab_place(item, section),
-            Some(Act::LabRemove(section, slot)) => shell.lab_remove(section, slot),
+            Some(Act::LabRemove(section, slot)) => {
+                mechlab_screen::remove_part(shell, section, slot)
+            }
             Some(Act::LabArmour(section, rear, by)) => shell.lab_armour(
                 section,
                 if rear {

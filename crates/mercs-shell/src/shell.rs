@@ -706,6 +706,13 @@ impl Shell {
             self.screen = Screen::Cinematic;
             return Effect::None;
         }
+        // A design's working copy: BACK (Escape, a pad's B, Android's Back)
+        // is its frame's CANCEL, which leaves or asks about the edits. Its
+        // scratch career has no Starport for the player to be left on.
+        if self.design_lab.is_some() {
+            self.ask_design_lab(design_lab::DesignAsk::Cancel);
+            return Effect::None;
+        }
         if self.lab_blocks_navigation() {
             return Effect::None;
         }

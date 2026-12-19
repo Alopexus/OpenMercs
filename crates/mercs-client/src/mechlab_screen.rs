@@ -176,7 +176,7 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                                 contents(ui);
                             }
                             if critical.code != 0 && step(ui, "−", critical.remove_refusal) {
-                                shell.lab_remove(section.index, critical.slot);
+                                remove_part(shell, section.index, critical.slot);
                             }
                         });
                     });
@@ -202,6 +202,64 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                 }
             }
         });
+    // Why a part here cannot come out, by the parts it names, as the touch
+    // lab says it: a dark "−" and a part that will not drag are never left
+    // to a hover.
+    let mut refused: Vec<(&str, Vec<&str>)> = Vec::new();
+    for critical in active.iter().filter(|c| c.code != 0) {
+        if let Some(why) = critical.remove_refusal {
+            match refused.iter_mut().find(|(w, _)| *w == why) {
+                Some((_, names)) => {
+                    if !names.contains(&critical.label.as_str()) {
+                        names.push(&critical.label);
+                    }
+                }
+                None => refused.push((why, vec![&critical.label])),
+            }
+        }
+    }
+    for (why, names) in refused {
+        label(
+            ui,
+            &type_ramp::FOOTNOTE,
+            palette::TEXT_MUTED,
+            &format!("{}: {why}", names.join(", ")),
+        );
+    }
+}
+
+/// **A fitted part taken off, and a line in the log when the lab refuses
+/// it** (tester feedback, 19 December 2026: Clan Mechs whose parts would
+/// not come off in one run of the game, and did after a restart). The line
+/// names the Mech, its technology, the slot and the lab's reason, so the
+/// next report of it says which rule spoke.
+pub(super) fn remove_part(shell: &mut Shell, section: usize, slot: usize) -> Effect {
+    let before = shell.lab_edits().len();
+    let effect = shell.lab_remove(section, slot);
+    if shell.lab_edits().len() == before {
+        let (mech, technology, code) = shell.lab_bench().map_or_else(
+            || (String::from("no Mech"), "", None),
+            |m| {
+                (
+                    m.designation.clone(),
+                    if m.technology_base == 0 {
+                        "Clan"
+                    } else {
+                        "Inner Sphere"
+                    },
+                    m.config
+                        .pieces
+                        .get(section)
+                        .and_then(|p| p.critical_slots.get(slot).copied()),
+                )
+            },
+        );
+        eprintln!(
+            "mechlab: removal refused: {mech} ({technology}), section {section} slot {slot}, code {code:?}: {}",
+            shell.notice.as_deref().unwrap_or("no reason given")
+        );
+    }
+    effect
 }
 
 fn lab_panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) -> egui::Response {
@@ -1210,7 +1268,7 @@ pub(super) fn draw(
                         );
                         if let Some(payload) = response.dnd_release_payload::<LabDrag>() {
                             if let LabDrag::Installed { section, slot } = *payload {
-                                shell.lab_remove(section, slot);
+                                remove_part(shell, section, slot);
                             }
                         }
                     }
@@ -2081,5 +2139,112 @@ mod tests {
             title_pixels > 100,
             "the selected-section heading must survive the software UI pass, got {title_pixels} pixels"
         );
+    }
+
+    /// **A refused removal says why on the desktop, and a part still goes
+    /// back to the stock whatever the list shows** (tester feedback, 19
+    /// December 2026: parts that "cant be removed"). The founding Mech's
+    /// arm: its actuators cannot come out, and the lab says so under the
+    /// slots in words, as the touch lab does, not only on a hover of a dark
+    /// "−". And a search left in the stock list that nothing matches (the
+    /// list's search and filter outlive a Mech and a lab for the whole run)
+    /// does not stop a weapon dragged to the list from coming off: a guard,
+    /// which held before the change too.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn refused_removals_say_why_and_a_filtered_stock_takes_a_part_back() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-lab-why-{}", std::process::id())),
+        ));
+        shell.new_career();
+        shell.form.unit_name = "Refusal test".into();
+        shell.form.player_name = "Kell".into();
+        shell.found_company(&archive);
+        shell.finish_cinematic();
+        shell.select_tab(mercs_shell::Tab::MechLab);
+        shell.choose_lab_mech(shell.selection.mech);
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let seen: std::cell::RefCell<Vec<(String, egui::Rect)>> = Default::default();
+        let frame = |shell: &mut Shell, events: Vec<egui::Event>| {
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |context| {
+                    super::super::draw(context, shell, &archive, &mut None, &mut None);
+                    *seen.borrow_mut() = drawn(context);
+                },
+            );
+        };
+        // The left arm: its actuators are refused, and the reason is drawn.
+        shell.select_lab_section(4);
+        for _ in 0..3 {
+            frame(&mut shell, Vec::new());
+        }
+        let view = shell.mechlab_view(&archive);
+        let fixed = lab_refusal_of(&view, 4).expect("an arm holds a fixed critical");
+        assert!(
+            seen.borrow().iter().any(|(text, _)| text.contains(fixed)),
+            "the reason {fixed:?} is drawn, not only hovered"
+        );
+        // A weapon, and a search that matches nothing in the stock.
+        let (section, slot) = view
+            .sections
+            .iter()
+            .find_map(|s| {
+                s.criticals
+                    .iter()
+                    .find(|c| c.active && c.code != 0 && c.code < 7000)
+                    .map(|c| (s.index, c.slot))
+            })
+            .expect("the founding Mech is armed");
+        shell.select_lab_section(section);
+        context.data_mut(|d| {
+            d.insert_temp(egui::Id::new("lab-stock-search"), "no such part".to_owned())
+        });
+        for _ in 0..3 {
+            frame(&mut shell, Vec::new());
+        }
+        let chips = seen
+            .borrow()
+            .iter()
+            .find(|(text, _)| text == "Equipment")
+            .map(|(_, rect)| *rect)
+            .expect("the stock list's filter");
+        let from = context
+            .read_response(egui::Id::new(("lab-installed", section, slot)))
+            .unwrap()
+            .rect
+            .center();
+        let before = shell.lab_edits().len();
+        drag_between(
+            &context,
+            &mut shell,
+            &archive,
+            from,
+            egui::pos2(chips.center().x, chips.bottom() + 40.0),
+        );
+        assert_eq!(
+            shell.lab_edits().len(),
+            before + 1,
+            "the weapon came off onto a list showing nothing"
+        );
+    }
+
+    /// The first reason a section's fitted part cannot come out.
+    fn lab_refusal_of(view: &MechLabView, section: usize) -> Option<&'static str> {
+        view.sections[section]
+            .criticals
+            .iter()
+            .filter(|c| c.active && c.code != 0)
+            .find_map(|c| c.remove_refusal)
     }
 }

@@ -1072,6 +1072,268 @@ mod tests {
         assert_eq!(shell.career, before);
     }
 
+    /// **A salvaged Clan Mech strips in a career, and its part fits an Inner
+    /// Sphere Mech** (the owner, 19 December 2026: "We should be able to
+    /// strip clan equipment from salvaged clan mechs and then add it to any
+    /// other mech that the player owns"). A Timber Wolf recovered from a
+    /// battle, worn and its left arm lost, owned beside the founding
+    /// company's Mech in a Commander career: every fitted part but the
+    /// structure comes off it, with an Inner Sphere part fitted and not
+    /// accepted as well; a Clan weapon goes to the inventory as
+    /// itself, named and marked Clan; it fits the Inner Sphere Mech, is
+    /// accepted there, and is saved and loaded with it. A save written
+    /// before this change (`MERCS_CLAN_SAVE`, optional) loads and its Clan
+    /// Mech strips the same way.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_salvaged_clan_mech_strips_and_its_part_fits_an_inner_sphere_mech() {
+        use mercs_campaign::career::{Item, ItemClass};
+        use mercs_campaign::salvage::{Candidate, Recovery};
+        let source =
+            crate::Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap())
+                .unwrap();
+        let store = crate::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-clan-strip-{}", std::process::id())),
+        );
+        let mut shell = Shell::new(store.clone());
+        shell.form.unit_name = "Clan strip".into();
+        shell.form.player_name = "Kell".into();
+        shell.form.mode = Mode::MercenaryCommander;
+        let _ = shell.found_company(&source);
+        shell.finish_cinematic();
+        let stock = source.mek("tbr00std").unwrap();
+        let mut sections = [[0; 3]; 8];
+        for (i, (s, p)) in sections.iter_mut().zip(&stock.pieces).enumerate() {
+            *s = if i == 4 {
+                [0, 0, 0]
+            } else {
+                [p.armor / 2, p.rear_armor / 2, p.internal.max(1)]
+            };
+        }
+        let recovered = Candidate::from_record(
+            &Recovery {
+                chassis: "tbr00std".into(),
+                label: String::new(),
+                sections,
+                rolls: std::array::from_fn(|i| ((i * 37 + 11) % 100) as u16),
+                gift: false,
+            },
+            0,
+            &source,
+        )
+        .unwrap()
+        .mech;
+        assert_eq!(recovered.technology_base, 0);
+        shell.career.as_mut().unwrap().balance += 100_000_000;
+        let offered = &mut shell.contract.as_mut().unwrap().offered.mechs;
+        offered.push(recovered);
+        let at = offered.len() - 1;
+        shell.screen = Screen::Hangar;
+        let _ = shell.buy_mech(at);
+        let hangar = &shell.career.as_ref().unwrap().hangar;
+        let (inner, clan) = (
+            hangar.iter().position(|m| m.technology_base == 1).unwrap(),
+            hangar.iter().position(|m| m.technology_base == 0).unwrap(),
+        );
+        let laser = mercs_campaign::catalog::SHELL_WEAPONS
+            .iter()
+            .position(|w| w.name == "aimlas")
+            .unwrap() as i32;
+        shell.career.as_mut().unwrap().inventory.push(Item {
+            class: ItemClass::Weapon,
+            catalog_index: laser,
+            value: 10_000,
+            installed: None,
+            damaged: false,
+        });
+        let strips = |shell: &mut Shell, index: usize, must_fit: bool| {
+            shell.screen = Screen::Bridge;
+            let _ = shell.select_tab(Tab::MechLab);
+            let _ = shell.choose_lab_mech(index);
+            // An Inner Sphere laser fitted first, and left pending.
+            let inventory = &shell.lab_working.as_ref().unwrap().inventory;
+            if let Some(at) = inventory
+                .iter()
+                .position(|i| i.class == ItemClass::Weapon && i.catalog_index == laser)
+            {
+                for section in 0..8 {
+                    let _ = shell.lab_place(at, section);
+                    if !shell.lab_edits.is_empty() {
+                        break;
+                    }
+                }
+                assert!(!must_fit || shell.lab_edits.len() == 1, "the laser fits");
+            }
+            let view = shell.mechlab_view(&source);
+            let mut refused = Vec::new();
+            for section in &view.sections {
+                for critical in section.criticals.iter().filter(|c| c.active && c.code != 0) {
+                    if let Some(why) = critical.remove_refusal {
+                        refused.push((critical.code, why));
+                    }
+                }
+            }
+            assert!(
+                refused
+                    .iter()
+                    .all(|&(code, why)| (7300..8000).contains(&code)
+                        && why == "This structural critical cannot be removed."),
+                "only the structure stays: {refused:?}"
+            );
+            let _ = shell.discard_mechlab();
+        };
+        strips(&mut shell, clan, true);
+        // A Clan weapon off (the first that survived), into the inventory
+        // as itself.
+        let _ = shell.select_tab(Tab::MechLab);
+        let _ = shell.choose_lab_mech(clan);
+        let (section, slot, clan_weapon) = shell
+            .mechlab_view(&source)
+            .sections
+            .iter()
+            .find_map(|s| {
+                s.criticals
+                    .iter()
+                    .find(|c| c.active && c.code != 0 && c.code < 7000)
+                    .map(|c| (s.index, c.slot, usize::from(c.code / 100)))
+            })
+            .expect("a weapon survived the salvage");
+        assert_eq!(
+            mercs_campaign::catalog::SHELL_WEAPONS[clan_weapon].technology_base,
+            0
+        );
+        let name = weapon_label(clan_weapon);
+        let _ = shell.lab_remove(section, slot);
+        let line = shell
+            .mechlab_view(&source)
+            .inventory
+            .last()
+            .cloned()
+            .unwrap();
+        assert_eq!(line.label, name);
+        assert!(line.detail.starts_with("Clan · "), "{}", line.detail);
+        let _ = shell.accept_mechlab();
+        let career = shell.career.as_ref().unwrap();
+        assert!(
+            career
+                .inventory
+                .iter()
+                .any(|i| i.class == ItemClass::Weapon && i.catalog_index == clan_weapon as i32),
+            "stored as the Clan weapon it was"
+        );
+        // Fitted to the Inner Sphere Mech and accepted.
+        let _ = shell.select_tab(Tab::MechLab);
+        let _ = shell.choose_lab_mech(inner);
+        let view = shell.mechlab_view(&source);
+        let stocked = view
+            .inventory
+            .iter()
+            .find(|l| l.label == name && l.detail.starts_with("Clan"))
+            .unwrap();
+        // Room first: the Inner Sphere Mech's own weapons off.
+        let mut freed = 0;
+        while stocked.section_refusals.iter().all(Option::is_some) || freed == 0 {
+            let bench = &shell.lab_working.as_ref().unwrap().mech.config;
+            let Some((s, c)) = bench.pieces.iter().enumerate().take(8).find_map(|(s, p)| {
+                p.active_critical_slots()
+                    .iter()
+                    .position(|&c| c != 0 && c < 7000)
+                    .map(|c| (s, c))
+            }) else {
+                break;
+            };
+            let _ = shell.lab_remove(s, c);
+            freed += 1;
+            let view = shell.mechlab_view(&source);
+            let line = view
+                .inventory
+                .iter()
+                .find(|l| l.label == name && l.detail.starts_with("Clan"))
+                .unwrap();
+            if let Some(section) = line.section_refusals.iter().position(Option::is_none) {
+                let _ = shell.lab_place(line.index, section);
+                break;
+            }
+        }
+        assert!(
+            shell
+                .lab_working
+                .as_ref()
+                .unwrap()
+                .mech
+                .config
+                .weapons
+                .iter()
+                .any(|w| w.weapon_class == clan_weapon as u32),
+            "the Clan weapon is fitted to the Inner Sphere Mech"
+        );
+        let _ = shell.accept_mechlab();
+        assert!(
+            shell
+                .notice
+                .as_deref()
+                .is_some_and(|n| n.starts_with("Customisation accepted")),
+            "{:?}",
+            shell.notice
+        );
+        let owned = &shell.career.as_ref().unwrap().hangar[inner];
+        assert!(
+            owned
+                .config
+                .weapons
+                .iter()
+                .any(|w| w.weapon_class == clan_weapon as u32)
+        );
+        // Saved and loaded with it.
+        shell.set_slot_name("Clan strip");
+        assert!(
+            matches!(shell.save_here(), Effect::Saved(_)),
+            "{:?}",
+            shell.notice
+        );
+        let file = store.load("Clan strip").unwrap();
+        assert!(
+            file.career.hangar[inner]
+                .config
+                .weapons
+                .iter()
+                .any(|w| w.weapon_class == clan_weapon as u32)
+        );
+        // A save from before this change, if one is named.
+        if let Some(path) = std::env::var_os("MERCS_CLAN_SAVE") {
+            let path = std::path::PathBuf::from(path);
+            let old = crate::saves::SaveStore::new(path.parent().unwrap().to_path_buf());
+            let slot = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let file = old.load(&slot).unwrap();
+            let mut loaded = Shell::new(store.clone());
+            loaded.install(file);
+            let hangar = &loaded.career.as_ref().unwrap().hangar;
+            let clans: Vec<usize> = (0..hangar.len())
+                .filter(|&i| hangar[i].technology_base == 0)
+                .collect();
+            assert!(!clans.is_empty(), "the old save holds a Clan Mech");
+            eprintln!("old save {slot}: Clan Mechs at {clans:?}");
+            // Aboard the DropShip a Commander's lab is shut, and says so on
+            // every part; at a Starport the Clan Mechs strip.
+            if loaded.career.as_ref().unwrap().deployment.is_deployed() {
+                loaded.screen = Screen::Bridge;
+                let _ = loaded.select_tab(Tab::MechLab);
+                let _ = loaded.choose_lab_mech(clans[0]);
+                let view = loaded.mechlab_view(&source);
+                assert!(view.sections.iter().all(|s| {
+                    s.criticals
+                        .iter()
+                        .filter(|c| c.active && c.code != 0)
+                        .all(|c| c.remove_refusal.is_some_and(|why| why.contains("Starport")))
+                }));
+                loaded.career.as_mut().unwrap().deployment.dock();
+            }
+            for index in clans {
+                strips(&mut loaded, index, false);
+            }
+        }
+    }
+
     /// A bay with one owned Mech carrying three weapons, the last with the
     /// default selector a weapon fitted in the lab holds; its lab open.
     fn armed_lab() -> Shell {

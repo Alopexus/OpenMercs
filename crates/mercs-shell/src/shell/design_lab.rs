@@ -117,3 +117,39 @@ impl Shell {
         self.lab_working.as_ref().map(|working| &working.mech)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{NoSource, bay};
+    use super::*;
+
+    /// **BACK in a design's working copy is its CANCEL** (Escape, a pad's B,
+    /// Android's Back): the frame is asked, which leaves at once or asks
+    /// about the edits first. It never takes the lab's scratch career to its
+    /// own Starport, which left the player on a career that is nobody's,
+    /// with the working copy still holding the player's own shell.
+    #[test]
+    fn back_in_a_working_copy_asks_its_cancel() {
+        let mut bay = bay(0, 1);
+        let mech = bay.contract.take().unwrap().offered.mechs.remove(0);
+        let store = SaveStore::new(std::env::temp_dir().join("mercs-design-lab-back"));
+        for edited in [false, true] {
+            let mut lab = Shell::design_lab(store.clone(), mech.clone(), Vec::new(), "YOU", "Base");
+            if edited {
+                let _ = lab.lab_group_fire(1, true);
+                assert_eq!(lab.lab_edits().len(), 1);
+            }
+            let _ = lab.back();
+            assert_eq!(
+                lab.screen,
+                Screen::MechLab,
+                "edited {edited}: still the lab"
+            );
+            assert_eq!(lab.take_design_ask(), Some(DesignAsk::Cancel));
+            assert_eq!(lab.lab_edits().len(), usize::from(edited), "the edits kept");
+            assert!(lab.lab_bench().is_some());
+            assert!(lab.notice.is_none(), "{:?}", lab.notice);
+            assert!(!lab.mechlab_view(&NoSource).choosing);
+        }
+    }
+}
