@@ -247,6 +247,64 @@ pub(crate) fn hud_label(label: &str, chassis: &str, side: Side) -> String {
     }
 }
 
+/// **The campaign names the Clans in `SIG1CAM1`**, the contract that
+/// begins on 1 September 3049: its first mission's debriefing is signed
+/// "Star Colonel Tyra Sleipness, Clan Wolf", and the next mission's
+/// briefing (`sig2`) names Clan Wolf throughout. No text of an earlier
+/// contract does: `MAS6CAM1`'s `dom1` (May 3049) expects "Unknown"
+/// resistance and its news blames "unidentified invaders", and the
+/// archive's own labels there, in `sig1` and in `med1` read `Unknown Mech`
+/// and `Unknown Drop-Ship`. The year and month of that contract's start.
+const CLANS_NAMED: (i32, u8) = (3049, 9);
+
+/// That contract's first mission, flown before its own debriefing names
+/// the Clans.
+const FIRST_CONTACT: &str = "sig1scn1";
+
+/// **Whether the campaign flies `scene` before its own text has named the
+/// Clans** (the owner's decision of 2026-12-19: a Clan craft named before
+/// then reads as unknown, both presets): a mission of a contract that
+/// begins before [`CLANS_NAMED`], or [`FIRST_CONTACT`]. A scene's contract
+/// is the one it opens (`mercs_campaign::calendar::scene_start`), else its
+/// family's first scene's (`iva3scn1` is `IVA1CAM1`'s, `sol4scn1`
+/// `SOL1CAM1`'s); a scene of no dated contract (the random contracts'
+/// `ran0scn1`) is after.
+#[must_use]
+pub(crate) fn before_the_clans(scene: &str) -> bool {
+    use mercs_campaign::calendar::scene_start;
+    if scene.eq_ignore_ascii_case(FIRST_CONTACT) {
+        return true;
+    }
+    scene_start(scene)
+        .or_else(|| {
+            let family = scene.get(..3)?;
+            scene_start(&format!("{family}1scn1"))
+        })
+        .is_some_and(|start| start < CLANS_NAMED)
+}
+
+/// **A label as the HUD and the target readout show it**: a label that
+/// names a Clan by its first words (`crate::factions::clan_prefix`) reads
+/// `Unknown` in their place while the campaign has not named the Clans
+/// (`Wolf Dropship`, `rev1scn1`'s DropShip in November 3048, reads
+/// `Unknown Dropship`, as the original labels `sig1`'s `Unknown
+/// Drop-Ship`); any other label, and every label once the Clans are named,
+/// as authored.
+#[must_use]
+pub(crate) fn shown_label(label: &str, clans_named: bool) -> String {
+    let Some(named) = crate::factions::clan_prefix(label).filter(|_| !clans_named) else {
+        return label.to_owned();
+    };
+    let words: Vec<&str> = label.split_whitespace().collect();
+    // In capitals only where the whole label is (`SJ Mad Cat` is not).
+    let shouted = !label.chars().any(char::is_lowercase);
+    let unknown = if shouted { "UNKNOWN" } else { "Unknown" };
+    std::iter::once(unknown)
+        .chain(words[named..].iter().copied())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Where `word` stands in `text` as whole words, case aside: its byte
 /// offset and length.
 fn word_in(text: &str, word: &str) -> Option<(usize, usize)> {
@@ -692,5 +750,172 @@ mod tests {
             scenes.len()
         );
         assert!(lines > 0);
+    }
+
+    /// **A Clan is unknown until the campaign names the Clans** (the
+    /// owner's decision of 2026-12-19, both presets): every mission of a
+    /// contract that begins before `SIG1CAM1`'s, and `sig1scn1` itself, is
+    /// before; `sig2scn1` on, and every scene of no dated contract, after.
+    /// Before, a label that names a Clan by its first words reads `Unknown`
+    /// in their place (`rev1scn1`'s `Wolf Dropship`) and a Clan's faction
+    /// `UNKNOWN`; after, both as they are; any other label never changes.
+    #[test]
+    fn a_clan_is_unknown_until_the_campaign_names_the_clans() {
+        for scene in [
+            "rev1scn1", "REV1SCN1", "dom1scn1", "sig1scn1", "med1scn1", "mou1scn1", "gra1scn1",
+            "gra3scn1", "sol4scn1", "iva3scn1", "tra3scn1", "bet1scn1", "big1scn1",
+        ] {
+            assert!(before_the_clans(scene), "{scene} is before");
+        }
+        for scene in [
+            "sig2scn1", "sig3scn1", "wol1scn1", "wol5scn1", "wou1scn1", "dow2scn1", "buz1scn1",
+            "out2scn1", "lut4scn1", "ran0scn1", "", "x",
+        ] {
+            assert!(!before_the_clans(scene), "{scene} is after");
+        }
+        let before = |label| shown_label(label, false);
+        assert_eq!(before("Wolf Dropship"), "Unknown Dropship");
+        assert_eq!(before("WOLF DROPSHIP"), "UNKNOWN DROPSHIP");
+        assert_eq!(before("Clan Dasher"), "Unknown Dasher");
+        assert_eq!(before("SJ Mad Cat"), "Unknown Mad Cat");
+        assert_eq!(before("Smoke Jaguar Aerotech"), "Unknown Aerotech");
+        assert_eq!(before("GB Kodiak"), "Unknown Kodiak");
+        for label in [
+            "Pirate Catapult",
+            "Unknown Mech",
+            "Unknown Drop-Ship",
+            "Wolf's Dragoons Atlas",
+            "FC Turret",
+            "",
+        ] {
+            assert_eq!(before(label), label);
+        }
+        for label in ["Wolf Dropship", "Clan Dasher", "SJ Mad Cat"] {
+            assert_eq!(shown_label(label, true), label);
+        }
+        use crate::factions::shown;
+        assert_eq!(shown(Some("CLAN WOLF"), false), Some("UNKNOWN"));
+        assert_eq!(shown(Some("CLAN SMOKE JAGUAR"), false), Some("UNKNOWN"));
+        assert_eq!(shown(Some("CLAN GHOST BEAR"), false), Some("UNKNOWN"));
+        assert_eq!(shown(Some("PIRATE"), false), Some("PIRATE"));
+        assert_eq!(shown(None, false), None);
+        assert_eq!(shown(Some("CLAN WOLF"), true), Some("CLAN WOLF"));
+    }
+
+    /// **`rev1scn1`'s DropShip, as a flight shows it** (`MAS5CAM1`, November
+    /// 3048; the archive labels it `Wolf Dropship` on a Kodiak's loadout and
+    /// paints its group as team 4, Smoke Jaguar): the mission built as a
+    /// flight is, its label and its HUD label read `Unknown Dropship`, and
+    /// the target page's card, the DropShip locked, reads `UNKNOWN DROPSHIP`
+    /// of faction `UNKNOWN`; a pirate's card still reads `PIRATE`.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn rev1s_dropship_reads_unknown_in_a_flight() {
+        let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+        let bytes = std::fs::read(&path).expect("MW2.PRJ");
+        let sound = crate::audio::SoundHost::null(&bytes);
+        let crate::MissionBuild { mut client, .. } =
+            crate::build_mission(&bytes, &path, &["rev1scn1".to_owned()], None, None, sound)
+                .expect("rev1scn1 builds");
+        assert!(!client.clans_named);
+        let dropship = client
+            .actor_chassis
+            .iter()
+            .position(|chassis| chassis.eq_ignore_ascii_case("dropa"))
+            .expect("rev1's DropShip");
+        let pirate = client
+            .actor_chassis
+            .iter()
+            .position(|chassis| chassis.eq_ignore_ascii_case("catapult"))
+            .expect("rev1's Pirate Catapult");
+        println!(
+            "rev1scn1: labels {:?}, HUD labels {:?}",
+            client.actor_labels, client.hud_labels
+        );
+        assert_eq!(client.actor_labels[dropship], "Unknown Dropship");
+        assert_eq!(client.hud_labels[dropship], "Unknown Dropship");
+        assert_eq!(client.actor_labels[pirate], "Pirate Catapult");
+        for (index, expected) in [
+            (dropship, ("UNKNOWN DROPSHIP", Some("UNKNOWN"))),
+            (pirate, ("CATAPULT", Some("PIRATE"))),
+        ] {
+            let handle = client.runtime.actor_handles[index];
+            client.runtime.pilots[0].lock = handle;
+            let cards = crate::hud_cards(&client);
+            let card = cards.target.expect("the locked actor's card");
+            println!(
+                "rev1scn1: actor {index} card {:?} faction {:?}",
+                card.name, card.faction
+            );
+            assert_eq!((card.name.as_str(), card.faction), expected);
+        }
+    }
+
+    /// **Every label and faction that names a Clan, by scene** (the
+    /// archive's 108 mission scenes): each placed actor whose label names a
+    /// Clan by its first words or whose faction is a Clan's, whether its
+    /// scene is flown before the campaign names the Clans, and what the
+    /// label and the faction then show. The archive's one Clan-named label
+    /// before then is `rev1scn1`'s `Wolf Dropship`; every other is after.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_clans_named_before_and_after_the_campaign_names_them() {
+        use crate::assembly;
+        use crate::factions;
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").expect("MERCS_PRJ")).expect("MW2.PRJ");
+        let resources = assembly::bwd_resources(&bytes);
+        let mut veiled_labels = Vec::new();
+        let mut veiled_factions: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        let mut kept = 0;
+        for scene in assembly::mission_scenes(&resources) {
+            let closure = assembly::closure_of(&resources, &scene);
+            if closure.is_empty() {
+                continue;
+            }
+            let named = !before_the_clans(&scene);
+            let groups = mercs_assets::groups::assemble(&closure, |_| None);
+            for member in &groups.members {
+                let team = groups
+                    .groups
+                    .get(usize::from(member.group_index))
+                    .and_then(|g| g.team_identity);
+                let label = member.label_a.as_str();
+                let faction = factions::faction(label, &member.label_b, team);
+                let clan_label = factions::clan_prefix(label).is_some();
+                let clan_faction = faction.is_some_and(factions::is_clan);
+                if !clan_label && !clan_faction {
+                    continue;
+                }
+                let shown = shown_label(label, named);
+                let shown_faction = factions::shown(faction, named);
+                println!(
+                    "clans: {scene} {} label {label:?} pilot {:?} team {team:?}: shows {shown:?}, faction {faction:?} shows {shown_faction:?}",
+                    if named { "after" } else { "BEFORE" },
+                    member.label_b
+                );
+                if clan_label && !named {
+                    veiled_labels.push(format!("{scene} {label}"));
+                } else if clan_label {
+                    kept += 1;
+                }
+                if clan_faction && !named {
+                    *veiled_factions.entry(scene.clone()).or_default() += 1;
+                }
+                // A pilot line before then names no Clan either.
+                if !named {
+                    assert!(
+                        factions::clan_prefix(&member.label_b).is_none(),
+                        "{scene}: pilot {:?}",
+                        member.label_b
+                    );
+                }
+            }
+        }
+        println!(
+            "clans: labels shown Unknown {veiled_labels:?}; {kept} Clan-named labels kept; factions shown UNKNOWN by scene {veiled_factions:?}"
+        );
+        assert_eq!(veiled_labels, ["rev1scn1 Wolf Dropship"]);
+        assert!(kept > 0);
     }
 }

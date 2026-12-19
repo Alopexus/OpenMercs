@@ -88,6 +88,55 @@ pub(crate) fn faction(label: &str, pilot: &str, team: Option<u32>) -> Option<&'s
         .or_else(|| TEAMS.get(usize::try_from(team?).ok()?).copied())
 }
 
+/// What a Clan's faction reads before the campaign has named the Clans.
+pub(crate) const UNKNOWN: &str = "UNKNOWN";
+
+/// **Whether a faction is one of the Clans'**: Clan Wolf, Clan Smoke
+/// Jaguar, Clan Ghost Bear.
+#[must_use]
+pub(crate) fn is_clan(faction: &str) -> bool {
+    TEAMS[3..=5].contains(&faction)
+}
+
+/// **A faction as the target page shows it**: a Clan's reads
+/// [`UNKNOWN`] while the campaign has not named the Clans
+/// (`crate::designations::before_the_clans`), as the original's own labels
+/// read `Unknown Mech` then; any other as it is.
+#[must_use]
+pub(crate) fn shown(faction: Option<&'static str>, clans_named: bool) -> Option<&'static str> {
+    match faction {
+        Some(clan) if !clans_named && is_clan(clan) => Some(UNKNOWN),
+        other => other,
+    }
+}
+
+/// **How many of a label's first words name a Clan**: a prefix of
+/// [`PREFIXES`] whose faction is a Clan's (`Wolf Dropship`, `SJ Mad Cat`,
+/// `Smoke Jaguar Naga`, `GB Kodiak`), or the word `Clan` (`Clan Dasher`).
+/// `None` for any other label (`Pirate Catapult`, `Unknown Mech`, and
+/// `Wolf's Dragoons`, whose first word is not `Wolf`).
+#[must_use]
+pub(crate) fn clan_prefix(label: &str) -> Option<usize> {
+    let words: Vec<&str> = label.split_whitespace().collect();
+    PREFIXES
+        .iter()
+        .find(|(prefix, _)| {
+            prefix.len() <= words.len()
+                && prefix
+                    .iter()
+                    .zip(&words)
+                    .all(|(p, w)| w.eq_ignore_ascii_case(p))
+        })
+        .filter(|(_, faction)| is_clan(faction))
+        .map(|(prefix, _)| prefix.len())
+        .or_else(|| {
+            words
+                .first()
+                .filter(|w| w.eq_ignore_ascii_case("CLAN"))
+                .map(|_| 1)
+        })
+}
+
 /// **A pilot's rank**, the first board's five (its pips one to five).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rank {

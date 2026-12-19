@@ -8,6 +8,25 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A Clan is named Unknown until the campaign names the Clans, both presets, 2026-12-20 — built, unflown
+
+No `RULE`, no ADR: a label, not the simulation. The owner's decision of 19 December, after a tester of
+`MAS5CAM1` saw its DropShip labelled a "Wolf" DropShip in 3048, before the campaign has said a word about the
+Clans.
+
+**In the original** the target readout names an actor by its spawn record's label, and `rev1scn1` (`MAS5CAM1`,
+1 November 3048, the Oberon raiders on New Caledonia) labels the raiders' DropShip `Wolf Dropship`, on a Kodiak's
+loadout. Its briefing and debriefing speak only of the Oberon Confederation Raiders. The campaign's own text first
+names the Clans in `SIG1CAM1` (1 September 3049): its first mission's debriefing is signed by a Star Colonel of
+Clan Wolf. Every other Clan unit placed before then is labelled `Unknown Mech` or `Unknown Drop-Ship` by the
+archive itself (`dom1`, `sig1`, `med1`). **Here**, in both presets, a label that names a Clan by its first words
+(`Wolf`, `Clan`, `SJ`, `Smoke Jaguar`, `GB`, `Ghost Bear`) reads `Unknown` in their place on any mission of a
+contract that begins before `SIG1CAM1`'s, and on `sig1scn1`: the archive holds one such label, so `rev1scn1`'s
+DropShip reads `Unknown Dropship`. The Enhanced target page's faction line, which falls back to a group's
+painted team, likewise reads `UNKNOWN` for a Clan there (on `rev1`, `dom1`, `sig1`, `med1`, `gra1`, `sol3` to
+`sol6` and `tra3` that fallback named a Clan). Every mission from `sig2scn1` on reads as authored. **To put the
+original's behaviour back**: `designations::before_the_clans` answering `false`.
+
 ## A server may bar Clan Mechs and technology, 2026-12-20 — built, unflown
 
 [ADR 0296](decisions/0296-a-server-may-bar-clan-mechs-and-technology.md). Protocol 30 and no new `RULE`: a

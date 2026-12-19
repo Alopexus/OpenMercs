@@ -183,6 +183,8 @@ mod rotor;
 mod rumble;
 mod runlog;
 mod scene;
+#[cfg(test)]
+mod scene_census;
 mod searchlight;
 // ADR 0159: the dedicated server in a window (`--server-window`).
 mod server_window;
@@ -2160,6 +2162,11 @@ struct Client {
     /// (`designations::hud_label`; round twenty-four). Classic's HUD keeps
     /// the authored labels.
     hud_labels: Vec<String>,
+    /// **Whether the campaign has named the Clans by this mission**
+    /// (`designations::before_the_clans`): before then a Clan's label in
+    /// `actor_labels` and `hud_labels` reads `Unknown`, and a Clan's
+    /// faction on the Enhanced target page `UNKNOWN`.
+    clans_named: bool,
     actor_pilots: Vec<String>,
     /// Each placed actor's `MEK` configuration, parallel to the same list,
     /// and the player's own: what the Enhanced HUD keys a designation on.
@@ -15720,7 +15727,10 @@ fn cards_for(client: &Client, pose_dolls: bool) -> enhanced_hud::Mechs<'_> {
             .map_or("", String::as_str);
         let pilot = client.actor_pilots.get(index).map_or("", String::as_str);
         Some(enhanced_hud::Card {
-            faction: factions::faction(name, pilot, client.team_of_actor(index)),
+            faction: factions::shown(
+                factions::faction(name, pilot, client.team_of_actor(index)),
+                client.clans_named,
+            ),
             rank: skill.map(factions::Rank::of_skill),
             posed: posed(chassis, Some(index)),
             ..card(chassis, configuration, name, mech)
@@ -21496,6 +21506,15 @@ fn build_mission(
             .filter(|s| s.mount.class.player_selectable && !s.destroyed)
             .map(|s| s.mount.group),
     );
+    // **A Clan named before the campaign names the Clans reads as
+    // unknown** (both presets): the labels every readout shows, and the
+    // factions the Enhanced target page writes.
+    let clans_named = !designations::before_the_clans(&scene);
+    let shown_labels: Vec<String> = report
+        .actor_labels
+        .iter()
+        .map(|label| designations::shown_label(label, clans_named))
+        .collect();
     let mut client = Client {
         remade,
         silhouettes,
@@ -21518,8 +21537,9 @@ fn build_mission(
         mech_gaits: mech_gait::Gaits::default(),
         throw_lists: throw_lists.clone(),
         actor_chassis: report.actor_chassis.clone(),
-        actor_labels: report.actor_labels.clone(),
-        hud_labels: hud_labels(&report),
+        actor_labels: shown_labels.clone(),
+        hud_labels: hud_labels(&report, &shown_labels),
+        clans_named,
         actor_pilots: report.actor_pilots.clone(),
         actor_configurations: report.actor_configurations.clone(),
         player_configuration: report.player_configuration.clone(),
@@ -21795,11 +21815,10 @@ fn build_mission(
 
 /// **The labels as the Enhanced HUD and the dash show them**
 /// (`designations::hud_label`, by the player's side), parallel to the
-/// report's authored labels.
-fn hud_labels(report: &assembly::AssemblyReport) -> Vec<String> {
+/// report's authored labels, as shown (`designations::shown_label`).
+fn hud_labels(report: &assembly::AssemblyReport, labels: &[String]) -> Vec<String> {
     let side = designations::side_of(&report.player_configuration);
-    report
-        .actor_labels
+    labels
         .iter()
         .enumerate()
         .map(|(index, label)| match report.actor_chassis.get(index) {
