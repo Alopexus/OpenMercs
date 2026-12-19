@@ -21,6 +21,10 @@
 //!   `MERCS_VR_BOX_REVIEW_RULES` (`eye,1.4,desktop,hud` by default),
 //!   `RR-eye-<rule>.png`.
 //!
+//! `MERCS_VR_BOX_REVIEW_NAV=<n>` holds and faces the player's `n`th nav
+//! point from each of those places instead, the torso level, so the frames
+//! show a nav point's mark in both views.
+//!
 //! **The instrument** is `boxes.json` beside the pictures: per range the
 //! eye's distance to the target, the target's extent, and per frame the
 //! box's centre and half-size (the original's, in that frame's pixels), its
@@ -171,6 +175,9 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
         .ok()
         .and_then(|b| b.trim().parse().ok())
         .unwrap_or(0.0);
+    let nav: Option<usize> = std::env::var("MERCS_VR_BOX_REVIEW_NAV")
+        .ok()
+        .and_then(|n| n.trim().parse().ok());
     let stand_in = std::env::var("MERCS_VR_BOX_REVIEW_LENS")
         .is_ok_and(|v| v.trim().eq_ignore_ascii_case("stand-in"));
     let tangents = if stand_in {
@@ -242,9 +249,21 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
             }
             let group = runtime.pilots[0].group;
             runtime.world.mark_discovered(handle, group);
+            // `MERCS_VR_BOX_REVIEW_NAV=<n>`: from that place, the player's
+            // `n`th nav point held and faced instead (the nav marks' look).
+            if let Some((nav, heading, _)) = nav.and_then(|n| crate::selftest_nav_point(runtime, n))
+            {
+                runtime.pilots[0].lock = Some(nav);
+                runtime.pilots[0].mech.heading_degrees = heading;
+            }
         };
         let middle = (span.0 + span.1) / 2.0;
         let tilt = |client: &mut Client| {
+            if nav.is_some() {
+                client.runtime.pilots[0].mech.torso_tilt_ramp.current = 0.0;
+                client.runtime.pilots[0].mech.torso_pan_ramp.current = 0.0;
+                return;
+            }
             let eye = client.placement(ViewMode::Cockpit).eye;
             let level = (target.x - eye.x).hypot(target.z - eye.z).max(1.0);
             let pitch = (target.y + middle - eye.y).atan2(level).to_degrees();

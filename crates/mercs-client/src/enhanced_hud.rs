@@ -41,6 +41,9 @@ const GLOW: Colour = [61, 226, 92, 31];
 pub const AMBER: Colour = [255, 176, 32, 255];
 pub const RED: Colour = [255, 59, 48, 255];
 pub const YELLOW: Colour = [245, 213, 32, 255];
+/// **A nav point reached**: its yellow at the share [`DIM`] takes of the
+/// green, so a done nav point steps back as a done objective does.
+const NAV_REACHED: Colour = [245, 213, 32, 97];
 /// The water's blue: the heat bar's cooling cue (item 11).
 pub const WATER: Colour = [72, 176, 255, 255];
 pub(crate) const FLASH: Colour = [230, 255, 233, 255];
@@ -2016,6 +2019,12 @@ fn target_box(pen: &mut Pen<'_, '_>, hud: &HudState, lock: Option<Lock>) {
         return;
     }
     let (tx, ty) = (x as f32, y as f32);
+    // **A nav point is no target to fight**: the game gives it no side, so
+    // as a box it read as an enemy's, in red.
+    if target.kind == TargetKind::NavPoint {
+        nav_box(pen, target, [tx, ty]);
+        return;
+    }
     let hh = (half as f32).clamp(22.0 * s, 60.0 * s);
     let hw = hh * 0.75;
     let colour = relation_colour(target.relation);
@@ -3453,7 +3462,13 @@ fn target_marker(pen: &mut Pen<'_, '_>, hud: &HudState) {
     };
     let middle = [pen.c.size.0 as f32 / 2.0, pen.c.size.1 as f32 / 2.0];
     let a = torso_bearing(hud, east, north);
-    let colour = relation_colour(target.relation);
+    // A nav point's in its own yellow, not as the enemy its missing side
+    // would make it.
+    let colour = if target.kind == TargetKind::NavPoint {
+        YELLOW
+    } else {
+        relation_colour(target.relation)
+    };
     pen.triangle(
         polar(middle, a, TARGET_RING * s),
         TARGET_CHEVRON * s,
@@ -3558,39 +3573,78 @@ fn nav_letter(mark: &mercs_render::hud::NavMark) -> String {
         .unwrap_or_default()
 }
 
-/// **A nav point's mark**: a diamond, green, hollow, dim once reached, its
-/// letter beside it; the target's corners when it is the target.
-fn nav_mark(pen: &mut Pen<'_, '_>, mark: &mercs_render::hud::NavMark, at: [f32; 2], size: f32) {
-    let s = pen.s;
-    let colour = if mark.reached { DIM } else { GREEN };
-    let corners = [
+/// A hollow diamond about `at`, `size` from its middle to each point.
+fn diamond(pen: &mut Pen<'_, '_>, at: [f32; 2], size: f32, width: f32, colour: Colour) {
+    let points = [
         [at[0], at[1] - size],
         [at[0] + size, at[1]],
         [at[0], at[1] + size],
         [at[0] - size, at[1]],
     ];
     for k in 0..4 {
-        pen.line(corners[k], corners[(k + 1) % 4], 2.0 * s, colour);
+        pen.line(points[k], points[(k + 1) % 4], width, colour);
     }
+}
+
+/// How far outside a nav point's diamond the selected one's second
+/// diamond stands, at the HUD's scale.
+const NAV_HELD_GAP: f32 = 4.0;
+
+/// **A nav point's mark** (the tester's ask, the owner's word of 19
+/// December): a diamond in the HUD's yellow, hollow, its letter beside it,
+/// dimmed once reached; the selected one doubled, a second diamond about
+/// the first, never a target's box, so a nav point and a hostile beside it
+/// cannot be taken for each other. The compass, the radar, the map and the
+/// target's place on the frame all draw it.
+fn nav_mark(pen: &mut Pen<'_, '_>, mark: &mercs_render::hud::NavMark, at: [f32; 2], size: f32) {
+    let s = pen.s;
+    let colour = if mark.reached { NAV_REACHED } else { YELLOW };
+    diamond(pen, at, size, 2.0 * s, colour);
+    let outer = if mark.is_target {
+        let outer = size + NAV_HELD_GAP * s;
+        diamond(pen, at, outer, 2.0 * s, colour);
+        outer
+    } else {
+        size
+    };
     let letter = nav_letter(mark);
     if !letter.is_empty() {
         let rise = pen.c.atlas.cap_height(16.0 * s) / 2.0;
         pen.text(
-            [at[0] + size + 4.0 * s, at[1] + rise],
+            [at[0] + outer + 4.0 * s, at[1] + rise],
             16.0 * s,
             &letter,
             colour,
             Align::Left,
         );
     }
-    if mark.is_target {
-        let (r, l) = (size + 5.0 * s, 4.0 * s);
-        for (a, b) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            let corner = [at[0] + a * r, at[1] + b * r];
-            pen.line([corner[0], corner[1] - b * l], corner, 2.0 * s, colour);
-            pen.line(corner, [corner[0] - a * l, corner[1]], 2.0 * s, colour);
-        }
-    }
+}
+
+/// **A held nav point where it stands on the frame**: its doubled yellow
+/// diamond and letter ([`nav_mark`]) in place of a target's box, its name
+/// over it in the same yellow and its range under it.
+fn nav_box(pen: &mut Pen<'_, '_>, target: &mercs_render::hud::TargetState, at: [f32; 2]) {
+    let s = pen.s;
+    let mark = mercs_render::hud::NavMark {
+        east: 0.0,
+        north: 0.0,
+        name: target.name,
+        reached: target.identified,
+        is_target: true,
+    };
+    let size = 14.0 * s;
+    nav_mark(pen, &mark, at, size);
+    let colour = if mark.reached { NAV_REACHED } else { YELLOW };
+    let reach = size + NAV_HELD_GAP * s;
+    let name = target_name(target);
+    pen.text_centred([at[0], at[1] - reach - 16.0 * s], 18.0 * s, &name, colour);
+    let metres = target.distance_units / mercs_sim::audio::UNITS_PER_METRE;
+    pen.text_centred(
+        [at[0], at[1] + reach + 30.0 * s],
+        18.0 * s,
+        &format!("{} M", metres.round() as i32),
+        GREEN,
+    );
 }
 
 /// **Where the commander's *Attack* target is marked** (ADR 0222 §8,
@@ -6621,19 +6675,15 @@ fn contact_mark(
                 colour,
             );
         }
+        // A nav point as [`nav_mark`] draws one: yellow, doubled when held.
         TargetKind::NavPoint => {
-            let corners = [
-                [at[0], at[1] - size],
-                [at[0] + size, at[1]],
-                [at[0], at[1] + size],
-                [at[0] - size, at[1]],
-            ];
-            for k in 0..4 {
-                pen.line(corners[k], corners[(k + 1) % 4], 2.0 * s, GREEN);
+            diamond(pen, at, size, 2.0 * s, YELLOW);
+            if contact.is_target {
+                diamond(pen, at, size + NAV_HELD_GAP * s, 2.0 * s, YELLOW);
             }
         }
     }
-    if contact.is_target {
+    if contact.is_target && contact.kind != TargetKind::NavPoint {
         let (r, l) = (size + 5.0 * s, 4.0 * s);
         for (a, b) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let corner = [at[0] + a * r, at[1] + b * r];
@@ -7564,6 +7614,128 @@ mod tests {
             hud
         };
         assert_eq!(list_of(&settle(open)).len(), list_of(&settle(plain)).len());
+    }
+
+    /// A nav point named `text`, `north` units ahead, selected or not.
+    fn nav_at(north: f32, text: &str, is_target: bool) -> mercs_render::hud::NavMark {
+        let mut name = [0u8; mercs_render::hud::TARGET_NAME];
+        name[..text.len()].copy_from_slice(text.as_bytes());
+        mercs_render::hud::NavMark {
+            east: 0.0,
+            north,
+            name,
+            reached: false,
+            is_target,
+        }
+    }
+
+    /// The segments among `instances` that run along an axis, as a box's
+    /// sides and corner marks do; a diamond's sides never do.
+    fn upright_segments(instances: &[crate::instrument::Instance]) -> usize {
+        instances
+            .iter()
+            .filter(|i| i.kind == crate::instrument::SEGMENT && i.colour != RIM)
+            .filter(|i| {
+                let (dx, dy) = ((i.p[2] - i.p[0]).abs(), (i.p[3] - i.p[1]).abs());
+                dx < 0.01 || dy < 0.01
+            })
+            .count()
+    }
+
+    fn inked(instances: &[crate::instrument::Instance], colour: Colour) -> usize {
+        instances.iter().filter(|i| i.colour == colour).count()
+    }
+
+    /// **A held nav point is a yellow diamond, not a red box** (the tester's
+    /// ask and the owner's word, 19 December): the game gives a nav point
+    /// no side, so it reached the target's box as an enemy and drew four red
+    /// corners, the same as a hostile Mech. On the frame and off it, a nav
+    /// point is marked in the HUD's yellow, in diamonds and no upright
+    /// stroke, with no red at all; an enemy Mech beside it keeps its red
+    /// corners and its red chevron.
+    #[test]
+    fn nav_marks_a_held_nav_point_is_a_yellow_diamond_not_a_red_box() {
+        use mercs_render::hud::TargetScreen;
+        let mut nav = catapult();
+        let mut target = target_at(780.0);
+        target.kind = TargetKind::NavPoint;
+        target.relation = Relation::Enemy;
+        target.sections = None;
+        // Not reached yet: for a nav point the identified bit is reached.
+        target.identified = false;
+        target.name[..9].copy_from_slice(b"Nav Alpha");
+        target.name[9] = 0;
+        nav.target = Some(target);
+        nav.contacts = [None; mercs_render::hud::CONTACTS];
+        nav.nav_points = [None; mercs_render::hud::NAV_POINTS];
+        nav.nav_points[0] = Some(nav_at(78_000.0, "Nav Alpha", true));
+        let on = instances(|pen| target_box(pen, &nav, None));
+        assert_eq!(inked(&on, RED), 0, "no red on a nav point's box");
+        assert!(inked(&on, YELLOW) > 0, "the nav point's box is yellow");
+        assert_eq!(upright_segments(&on), 0, "a diamond, not a box's corners");
+        let mut away = nav;
+        if let Some(t) = away.target.as_mut() {
+            t.screen = Some(TargetScreen::OffScreen { x: 1900, y: 300 });
+        }
+        let off = instances(|pen| target_marker(pen, &away));
+        assert_eq!(inked(&off, RED), 0, "no red chevron for a nav point");
+        assert!(inked(&off, YELLOW) > 0, "a yellow chevron toward it");
+        // The control: an enemy Mech keeps its red box and red chevron.
+        let mut enemy = catapult();
+        enemy.target = Some(target_at(780.0));
+        // Its contact, which the chevron takes its bearing from.
+        enemy.contacts[0] = Some(Contact {
+            east: 40_000.0,
+            north: 60_000.0,
+            relation: Relation::Enemy,
+            is_target: true,
+            kind: TargetKind::Actor,
+            facing_degrees: None,
+            id: 1,
+        });
+        let mech = instances(|pen| target_box(pen, &enemy, None));
+        assert!(inked(&mech, RED) > 0, "an enemy's box stays red");
+        assert!(
+            upright_segments(&mech) > 0,
+            "an enemy's box keeps its corners"
+        );
+        if let Some(t) = enemy.target.as_mut() {
+            t.screen = Some(TargetScreen::OffScreen { x: 1900, y: 300 });
+        }
+        let off = instances(|pen| target_marker(pen, &enemy));
+        assert!(inked(&off, RED) > 0, "an enemy's chevron stays red");
+    }
+
+    /// **A nav point's mark is a yellow diamond with its letter**, on the
+    /// compass, the radar and the map, selected or not; the selected one is
+    /// doubled, never bracketed by a box's corners, and dims once reached.
+    #[test]
+    fn nav_marks_are_yellow_diamonds_and_the_selected_one_is_doubled() {
+        let mark = |is_target: bool| {
+            let mark = nav_at(30_000.0, "Nav Bravo", is_target);
+            instances(move |pen| nav_mark(pen, &mark, [400.0, 300.0], 8.0))
+        };
+        let (plain, held) = (mark(false), mark(true));
+        assert!(inked(&plain, YELLOW) > 0, "a yellow diamond and letter");
+        assert_eq!(inked(&plain, GREEN), 0, "no green nav mark");
+        assert_eq!(upright_segments(&plain), 0, "a diamond");
+        let strokes = |i: &[crate::instrument::Instance]| {
+            i.iter()
+                .filter(|i| i.kind == crate::instrument::SEGMENT && i.colour == YELLOW)
+                .count()
+        };
+        assert_eq!(
+            strokes(&held),
+            2 * strokes(&plain),
+            "the selected one doubled"
+        );
+        assert_eq!(upright_segments(&held), 0, "no box's corners about it");
+        assert_eq!(inked(&held, RED), 0);
+        let mut reached = nav_at(30_000.0, "Nav Bravo", false);
+        reached.reached = true;
+        let dim = instances(move |pen| nav_mark(pen, &reached, [400.0, 300.0], 8.0));
+        assert_eq!(inked(&dim, YELLOW), 0, "a reached one dims");
+        assert!(inked(&dim, NAV_REACHED) > 0, "in the yellow's dim");
     }
 
     fn recycling(hud: &mut HudState, slot: u8, left: f32, spent: f32) {

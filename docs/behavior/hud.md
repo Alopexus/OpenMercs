@@ -1334,6 +1334,21 @@ corners. `0x10033783` runs a **lock-on animation** when the target
 changes — three rectangles spun 15° and 30° a tick and shrunk from the
 screen — whose draw `0x10033779` is an empty function in this build.
 
+**A nav point under the Enhanced HUD (19 December 2026).** The game gives a
+navigation marker no side (`mercs_app::hud`'s `relation_of(None)`, the
+original's own fall-through), so the Enhanced HUD's target box drew a held
+nav point with an enemy's four red corners and its name in red. On a
+tester's ask, with the owner's word, a nav point is marked there in the
+HUD's yellow instead: a diamond with its letter, doubled when it is the
+one held, its name over it in yellow and its range under it; off the
+frame a yellow chevron; on the compass, the dash radar and the cockpit's
+map the same diamond, doubled when held, dimmed once reached. A box's
+corners stay with the things one fights. Classic keeps the original's
+`TGTNP` (the green "NAV" sprite over its ringed mark) and `TGTOFFF`, as
+above. Neither HUD marks a nav point on the frame while it is not the one
+held; only the compass and the radar show the others. Presentation only
+(`enhanced_hud::nav_mark`, `nav_box`).
+
 **The corners close in, in both builds (read 2026-10-16, wave 5 B8).** The
 16-bit arm computes the half-size in floating point
 (`0x10033F67`–`0x10033F87`) and blits each corner shape at the point `±`

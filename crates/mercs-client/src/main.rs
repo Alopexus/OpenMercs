@@ -15491,6 +15491,34 @@ fn draw_original_hud(
     });
 }
 
+/// **The player's `n`th nav point** (0 the first), the markers in use that
+/// his group owns as the HUD lists them (`mercs_app::hud`'s `nav_points`):
+/// its handle, the heading that faces it from where he stands, and how far
+/// off it is in metres. A self-test's and a review's aim, nothing more.
+fn selftest_nav_point(
+    runtime: &mercs_sim::mission_runtime::MissionRuntime,
+    n: usize,
+) -> Option<(TargetHandle, f32, f32)> {
+    let group = u32::from(runtime.pilots[0].group);
+    let me = runtime.pilots[0].mech.position;
+    let (slot, at) = (0..runtime.world.markers.len())
+        .filter_map(|slot| {
+            let marker = runtime.world.markers.get(i32::try_from(slot).ok()?)?;
+            (marker.in_use && marker.owning_group == group).then_some((slot, marker.position))
+        })
+        .nth(n)?;
+    let handle = TargetHandle::new(
+        mercs_sim::ai::TargetFamily::NavigationMarker,
+        u8::try_from(slot).ok()?,
+    );
+    let (east, north) = (at.x - me.x, at.z - me.z);
+    Some((
+        handle,
+        east.atan2(north).to_degrees(),
+        east.hypot(north) / 100.0,
+    ))
+}
+
 /// The handle of the AI actor whose authored label is `label` (case and
 /// spaces aside), for the self-test's `MERCS_SELFTEST_LOCK_ACTOR`.
 fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle> {
@@ -23890,6 +23918,37 @@ fn main() {
                     why.pitch_error_degrees,
                     range
                 );
+            }
+            // `MERCS_SELFTEST_NAV_FACE=<n>`: at the first frame the player's
+            // legs turned to face his `n`th nav point (0 the first), so the
+            // written frames show it ahead from the seat; with
+            // `MERCS_SELFTEST_LOCK=nav` that nav point is the one held. The
+            // HUD's nav marks' review (a still with a nav point held, one
+            // with it only on the compass, one with a hostile held beside it).
+            if frame == 0
+                && !replaying
+                && let Some(n) = std::env::var("MERCS_SELFTEST_NAV_FACE")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+            {
+                let runtime = &mut client.sim.runtime;
+                match selftest_nav_point(runtime, n) {
+                    Some((handle, heading, metres)) => {
+                        runtime.pilots[0].mech.heading_degrees = heading;
+                        if std::env::var("MERCS_SELFTEST_LOCK").is_ok_and(|v| v == "nav") {
+                            runtime.pilots[0].lock = Some(handle);
+                        }
+                        println!(
+                            "selftest: facing nav point {n} ({handle:?}) at heading {heading:.1}, {metres:.0} m off"
+                        );
+                    }
+                    None => println!("selftest: no nav point {n} to face"),
+                }
+                // `MERCS_SELFTEST_MAP=1`: the radar's map (`F3`) open.
+                if std::env::var("MERCS_SELFTEST_MAP").is_ok_and(|v| v.trim() == "1") {
+                    client.radar_mode_before_map = client.radar_mode;
+                    client.radar_mode = 4;
+                }
             }
             if lock_target && client.sim.runtime.pilots[0].lock.is_none() {
                 // **The nearest hostile, not the one under the aim.** The
