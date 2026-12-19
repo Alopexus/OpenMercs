@@ -268,6 +268,70 @@ fn the_sound_is_wanted_while_letters_draw() {
     assert!(!writing(&context), "the last letter cooled stops it");
 }
 
+/// **The sound's request follows the page on screen**: the page writing in
+/// while the last pass drew it; nothing once a pass draws no such page (the
+/// screen left or another opened mid-write), once a press finishes it, once
+/// it is written, or when the page is held still (less flashing takes the
+/// same path).
+#[test]
+fn the_sound_follows_the_page_on_screen() {
+    let context = fresh();
+    assert_eq!(sounding(&context), None);
+    pass(&context, 4.0, Vec::new(), Some("orders"));
+    assert_eq!(
+        sounding(&context),
+        Some(visit().with("orders")),
+        "the letters drawing ask for it"
+    );
+    pass(&context, 4.05, Vec::new(), Some("journal"));
+    assert_eq!(sounding(&context), Some(visit().with("journal")));
+    // Left mid-write: the next pass draws another screen.
+    pass(&context, 4.1, Vec::new(), None);
+    assert!(writing(&context), "the record still holds the page");
+    assert_eq!(sounding(&context), None, "but nothing is asked for");
+    // A new visit asks again; a press ends it.
+    pass(&context, 4.2, Vec::new(), Some("orders"));
+    assert!(sounding(&context).is_some());
+    let key = egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::default(),
+    };
+    pass(&context, 4.21, vec![key], Some("orders"));
+    assert_eq!(sounding(&context), None, "a press ends it");
+    // Written to the end.
+    let context = fresh();
+    pass(&context, 1.0, Vec::new(), Some("orders"));
+    let letters = text().chars().count() + "ORDERS".len();
+    pass(
+        &context,
+        1.0 + seconds_for(letters) + 0.01,
+        Vec::new(),
+        Some("orders"),
+    );
+    assert_eq!(sounding(&context), None, "the written text ends it");
+    // Held still: never asked for.
+    let context = fresh();
+    for time in [0.0, 0.01] {
+        let _ = context.run(
+            egui::RawInput {
+                time: Some(time),
+                ..egui::RawInput::default()
+            },
+            |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    super::page(ui, true, visit(), visit().with("orders"), "orders", |ui| {
+                        ui.label(text());
+                    });
+                });
+            },
+        );
+        assert_eq!(sounding(&context), None, "a still page is silent");
+    }
+}
+
 /// **Once a visit**: the other tab writes in on its first showing, the
 /// first is finished on coming back, and a new visit writes it again.
 #[test]

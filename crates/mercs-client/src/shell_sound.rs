@@ -139,6 +139,10 @@ struct Voices {
     playing: Vec<Voice>,
     bed: Option<Bed>,
     opening: Option<mercs_audio::music::MusicQueue>,
+    /// **The text-draw sound** ([`TEXT_DRAW_ITEM`]), looping while a page's
+    /// letters write themselves in: a second loop beside the room's bed,
+    /// with its own ramp, which the bed never sees.
+    text_draw: Option<Bed>,
 }
 
 impl Voices {
@@ -157,6 +161,13 @@ impl Voices {
             opening.render(out, channels, rate);
         }
         self.render_bed(out, channels, rate);
+        render_loop(
+            &mut self.text_draw,
+            out,
+            channels,
+            rate,
+            TEXT_DRAW_FADE_SECONDS,
+        );
         for voice in &mut self.playing {
             let step = f64::from(voice.clip.rate) / f64::from(rate);
             let frames = voice.clip.frames();
@@ -200,47 +211,61 @@ impl Voices {
     /// project inventing a crossfade the original never had, so the seam is
     /// left where the authors put it.
     fn render_bed(&mut self, out: &mut [f32], channels: usize, rate: u32) {
-        let Some(bed) = &mut self.bed else {
-            return;
-        };
-        let step = f64::from(bed.clip.rate) / f64::from(rate);
-        let length = bed.clip.frames();
-        if length < 2 {
-            self.bed = None;
-            return;
+        render_loop(&mut self.bed, out, channels, rate, FADE_SECONDS);
+    }
+}
+
+/// **A looping voice**, the room's bed or the text-draw sound: mixed into
+/// `out`, wrapped at its end, moved toward its target gain over
+/// `fade_seconds`, and dropped once it has faded away after being asked to
+/// leave.
+fn render_loop(
+    held: &mut Option<Bed>,
+    out: &mut [f32],
+    channels: usize,
+    rate: u32,
+    fade_seconds: f32,
+) {
+    let Some(bed) = held else {
+        return;
+    };
+    let step = f64::from(bed.clip.rate) / f64::from(rate);
+    let length = bed.clip.frames();
+    if length < 2 {
+        *held = None;
+        return;
+    }
+    // The ramp is per output frame, so it is worked out here where the
+    // device's real rate is known rather than guessed at when the bed was
+    // put on.
+    let ramp = 1.0 / (fade_seconds * rate.max(1) as f32);
+    for frame in out.chunks_mut(channels) {
+        if bed.gain < bed.target {
+            bed.gain = (bed.gain + ramp).min(bed.target);
+        } else if bed.gain > bed.target {
+            bed.gain = (bed.gain - ramp).max(bed.target);
         }
-        // The ramp is per output frame, so it is worked out here where the
-        // device's real rate is known rather than guessed at when the bed
-        // was put on.
-        let ramp = 1.0 / (FADE_SECONDS * rate.max(1) as f32);
-        for frame in out.chunks_mut(channels) {
-            if bed.gain < bed.target {
-                bed.gain = (bed.gain + ramp).min(bed.target);
-            } else if bed.gain > bed.target {
-                bed.gain = (bed.gain - ramp).max(bed.target);
-            }
-            let index = bed.position as usize;
-            let next = (index + 1) % length;
-            let fraction = (bed.position - index as f64) as f32;
-            for (channel, slot) in frame.iter_mut().enumerate() {
-                let (a, b) = if channels == 1 {
-                    (bed.clip.mono(index), bed.clip.mono(next))
-                } else {
-                    (
-                        bed.clip.sample(index, channel),
-                        bed.clip.sample(next, channel),
-                    )
-                };
-                *slot += (a * (1.0 - fraction) + b * fraction) * bed.gain;
-            }
-            bed.position += step;
-            if bed.position >= length as f64 {
-                bed.position -= length as f64;
-            }
+        let index = bed.position as usize;
+        let next = (index + 1) % length;
+        let fraction = (bed.position - index as f64) as f32;
+        for (channel, slot) in frame.iter_mut().enumerate() {
+            let (a, b) = if channels == 1 {
+                (bed.clip.mono(index), bed.clip.mono(next))
+            } else {
+                (
+                    bed.clip.sample(index, channel),
+                    bed.clip.sample(next, channel),
+                )
+            };
+            *slot += (a * (1.0 - fraction) + b * fraction) * bed.gain;
         }
-        if bed.leaving && bed.gain <= 0.0 {
-            self.bed = None;
+        bed.position += step;
+        if bed.position >= length as f64 {
+            bed.position -= length as f64;
         }
+    }
+    if bed.leaving && bed.gain <= 0.0 {
+        *held = None;
     }
 }
 
@@ -908,6 +933,55 @@ pub struct ShellSound {
     /// decoded from the original's `MTO.SMK` on a thread of its own when the
     /// player opens. Empty until then, and for good if it cannot be.
     takeoff: Arc<Mutex<Option<Clip>>>,
+    /// **The text-draw sound's request**: the page writing in, and the room
+    /// it was first asked for in. A request that outlives its room (the
+    /// shell left the screen before a pass without the page was drawn) is
+    /// not heard.
+    text_draw_request: Option<(u64, Option<(Screen, bool)>)>,
+    /// Whether the text-draw sound is wanted now: the bookkeeping, which
+    /// runs whether or not anything can be heard.
+    text_draw_on: bool,
+    /// [`TEXT_DRAW_ITEM`], decoded on first use and kept.
+    text_draw_clip: Option<Clip>,
+    /// Its level, 0–127: [`TEXT_DRAW_LEVEL`] unless [`TEXT_DRAW_LEVER`]
+    /// says otherwise.
+    text_draw_level: u32,
+}
+
+/// **The text-draw sound**: item 50 of `DATABASE.MW2`, which the owner
+/// identified on 2026-09-20 as the sound of a mission briefing or the
+/// pilot's journal writing itself out letter by letter, and which the
+/// recovery found to be the one interface sound the original loops. It is
+/// bright and very steady (centroid 5,861 Hz), 0.41 s at 22,050 Hz, 8-bit
+/// mono. See `docs/behavior/shell-audio.md`, *Interface sounds*.
+pub const TEXT_DRAW_ITEM: u32 = 50;
+
+/// **Its level, 0–127, for the owner's ear.** The original's four
+/// constructions of item 50 set no level in the constructing function, and
+/// its sound object's constructor defaults a level to `1` (`0x10071D50`);
+/// but the object is held in a stack local, so whether a level is set on it
+/// later was not followed, and the record calls the level open. A level of
+/// 1 is about 42 dB under the interface sounds and would not be heard, and
+/// the owner remembers hearing it. So this starts at 50, the level the
+/// shell's interface sounds and announcements use, and is a number to move
+/// by ear ([`TEXT_DRAW_LEVER`]).
+pub const TEXT_DRAW_LEVEL: u32 = 50;
+
+/// `MERCS_TEXT_DRAW_LEVEL=<0..127>`: the text-draw sound at another level,
+/// without a build. `0` silences it; a number past 127 is 127; anything
+/// else is [`TEXT_DRAW_LEVEL`].
+pub const TEXT_DRAW_LEVER: &str = "MERCS_TEXT_DRAW_LEVEL";
+
+/// How long the text-draw sound takes to arrive and to leave: a cut's click
+/// taken off, no more. **This project's**: the original's stop is a cut.
+const TEXT_DRAW_FADE_SECONDS: f32 = 0.01;
+
+/// The text-draw sound's level by [`TEXT_DRAW_LEVER`]'s value.
+#[must_use]
+pub fn text_draw_level(lever: Option<&str>) -> u32 {
+    lever
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .map_or(TEXT_DRAW_LEVEL, |level| level.min(FULL_LEVEL as u32))
 }
 
 /// **The takeoff's level**, 0–127, on the original's scale. This project's:
@@ -1030,6 +1104,10 @@ impl ShellSound {
             chatter: None,
             seed: fresh_seed(),
             history: Vec::new(),
+            text_draw_request: None,
+            text_draw_on: false,
+            text_draw_clip: None,
+            text_draw_level: text_draw_level(std::env::var(TEXT_DRAW_LEVER).ok().as_deref()),
         };
         // One line beside the music's, so a run log says what the shell's own
         // sound is doing without a flight.
@@ -1422,6 +1500,84 @@ impl ShellSound {
         }
     }
 
+    /// **The text-draw sound, asked for once a frame**: `page` is the page
+    /// whose letters are writing in (`crate::write_in::sounding`), `None`
+    /// when none is.
+    ///
+    /// It loops [`TEXT_DRAW_ITEM`] at its level ([`TEXT_DRAW_LEVEL`], or
+    /// [`TEXT_DRAW_LEVER`]'s) under the
+    /// shell's volume and curtain, from the first frame a page asks until
+    /// the frame none does, as one sound across a change of page (the
+    /// orders to the journal). Three things hold it silent:
+    ///
+    /// - **A request that outlived its room.** The page is tied to the room
+    ///   it was first asked for in, and once the shell stands somewhere
+    ///   else (the screen left, another opened, the mission launched) the
+    ///   same page's request is the last pass's and not heard.
+    /// - **MercNet's narration.** The founding letter read aloud speaks
+    ///   alone; if the reading ends before the letters do, the sound comes
+    ///   back. The narration's own timing is untouched: it waits for the
+    ///   one-shots, as before, and not for this.
+    /// - **The shell's sound off, or a level of 0.**
+    pub fn text_draw(&mut self, page: Option<u64>) {
+        let wanted = match page {
+            None => {
+                self.text_draw_request = None;
+                false
+            }
+            Some(page) => {
+                let room = match self.text_draw_request {
+                    Some((asked, room)) if asked == page => room,
+                    _ => self.showing,
+                };
+                self.text_draw_request = Some((page, room));
+                room == self.showing && !self.letter
+            }
+        };
+        self.text_draw_on = wanted;
+        let heard = wanted && self.enabled && self.text_draw_level > 0 && self.volume > 0.0;
+        let clip = if heard { self.text_draw_clip() } else { None };
+        let gain = self.gain_for(self.text_draw_level);
+        let Ok(mut voices) = self.voices.lock() else {
+            return;
+        };
+        match (clip, &mut voices.text_draw) {
+            (Some(_), Some(voice)) if !voice.leaving => voice.target = gain,
+            (Some(clip), held) => {
+                *held = Some(Bed {
+                    clip,
+                    position: 0.0,
+                    gain: 0.0,
+                    target: gain,
+                    leaving: false,
+                });
+            }
+            (None, Some(voice)) => {
+                voice.target = 0.0;
+                voice.leaving = true;
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// [`TEXT_DRAW_ITEM`], from the archive once and kept.
+    fn text_draw_clip(&mut self) -> Option<Clip> {
+        if self.text_draw_clip.is_none() {
+            self.text_draw_clip = self
+                .bank
+                .as_mut()
+                .and_then(|bank| bank.clip(TEXT_DRAW_ITEM));
+        }
+        self.text_draw_clip.clone()
+    }
+
+    /// Whether the text-draw sound is wanted now.
+    #[cfg(test)]
+    #[must_use]
+    pub fn text_drawing(&self) -> bool {
+        self.text_draw_on
+    }
+
     pub fn play_accent(&mut self, item: u32) {
         self.play(Arrival {
             item,
@@ -1461,6 +1617,17 @@ impl ShellSound {
 impl Default for ShellSound {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// **The text-draw sound never outlives the shell**: the client closing, or
+/// the shell handing over to a mission, ends it with the player, whatever
+/// the output stream does last.
+impl Drop for ShellSound {
+    fn drop(&mut self) {
+        if let Ok(mut voices) = self.voices.lock() {
+            voices.text_draw = None;
+        }
     }
 }
 

@@ -12106,6 +12106,13 @@ impl<'a> ShellApp<'a> {
             }
             self.paint = Some(paint);
         }
+        // **The text-draw sound**, while a page's letters write themselves
+        // in ([`crate::write_in::sounding`]): asked for every frame, and no
+        // longer once the shell is leaving (a launch, or the client closing).
+        let writing = crate::write_in::sounding(self.ui.context())
+            .filter(|_| self.effect.is_none())
+            .map(|page| page.value());
+        self.sound.text_draw(writing);
     }
 
     /// The layer over the field colour, on the CPU: what the `softbuffer`

@@ -232,6 +232,10 @@ fn silent_player() -> ShellSound {
         chatter: None,
         seed: 0x9E37_79B9,
         history: Vec::new(),
+        text_draw_request: None,
+        text_draw_on: false,
+        text_draw_clip: None,
+        text_draw_level: TEXT_DRAW_LEVEL,
     }
 }
 
@@ -501,6 +505,7 @@ fn a_bed_loops_and_ramps_to_its_level() {
     let mut voices = Voices {
         opening: None,
         playing: Vec::new(),
+        text_draw: None,
         bed: Some(Bed {
             clip: Clip {
                 samples: Arc::new(vec![1.0; 16]),
@@ -1094,5 +1099,342 @@ fn letter_defers_until_chime_then_restores_bed_level() {
     sound.letter_mix(false, false);
     assert!(
         (sound.voices.lock().unwrap().bed.as_ref().unwrap().target - 20. / FULL_LEVEL).abs() < 1e-6
+    );
+}
+
+// ------------------------------------------------------- the text-draw sound
+
+/// A stand-in for item 50: a steady tone, 40 samples at 400 Hz (a tenth of
+/// a second), so a few hundred output frames at 1 kHz go round it often.
+fn text_draw_stand_in() -> Clip {
+    Clip {
+        samples: Arc::new(
+            (0..40)
+                .map(|i| if i % 2 == 0 { 0.5 } else { -0.5 })
+                .collect(),
+        ),
+        rate: 400,
+        channels: 1,
+    }
+}
+
+/// A player with no device standing in `screen`, item 50's stand-in to hand.
+fn drawing_player(screen: Screen) -> ShellSound {
+    let mut sound = silent_player();
+    sound.text_draw_clip = Some(text_draw_stand_in());
+    sound.update(screen, false, 0.0, true);
+    sound
+}
+
+/// The text-draw voice in the player's own mix: its target gain and
+/// whether it is leaving, or `None` when there is none.
+fn text_voice(sound: &ShellSound) -> Option<(f32, bool)> {
+    sound
+        .voices
+        .lock()
+        .unwrap()
+        .text_draw
+        .as_ref()
+        .map(|v| (v.target, v.leaving))
+}
+
+/// Whether the text-draw voice is sounding: in the mix and not leaving.
+fn sounding(sound: &ShellSound) -> bool {
+    text_voice(sound).is_some_and(|(_, leaving)| !leaving)
+}
+
+/// `seconds` of the player's mix at 1 kHz, mono.
+fn mix(sound: &ShellSound, seconds: f32) -> Vec<f32> {
+    let mut out = vec![0.0f32; (seconds * 1000.0) as usize];
+    sound.voices.lock().unwrap().render(&mut out, 1, 1000);
+    out
+}
+
+/// **The voice starts and stops with the letters**: none before a page
+/// writes in; one, at its level, while one does, carried across from the
+/// orders to the journal rather than restarted; leaving once the request
+/// ends and gone from the mix a moment later.
+#[test]
+fn the_text_draw_voice_starts_and_stops_with_the_letters() {
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.text_draw(None);
+    assert!(!sound.text_drawing() && text_voice(&sound).is_none());
+    sound.text_draw(Some(1));
+    assert!(sound.text_drawing(), "the letters start the sound");
+    assert!(sounding(&sound), "a voice is in the mix");
+    let (target, _) = text_voice(&sound).unwrap();
+    assert!(
+        (target - TEXT_DRAW_LEVEL as f32 / FULL_LEVEL).abs() < 1e-6,
+        "at its level: {target}"
+    );
+    mix(&sound, 0.025);
+    let at = sound
+        .voices
+        .lock()
+        .unwrap()
+        .text_draw
+        .as_ref()
+        .unwrap()
+        .position;
+    // The journal's page writes in after the orders': one sound carries on.
+    sound.text_draw(Some(2));
+    assert_eq!(
+        sound
+            .voices
+            .lock()
+            .unwrap()
+            .text_draw
+            .as_ref()
+            .unwrap()
+            .position,
+        at,
+        "the other tab does not restart it"
+    );
+    sound.text_draw(None);
+    assert!(!sound.text_drawing(), "the written text stops it");
+    assert_eq!(text_voice(&sound).map(|(_, leaving)| leaving), Some(true));
+    mix(&sound, 0.05);
+    assert!(text_voice(&sound).is_none(), "and it leaves the mix");
+    // Asked again (another visit), it starts again.
+    sound.text_draw(Some(3));
+    assert!(sounding(&sound));
+}
+
+/// **The loop does not end after one pass of the sample**: ten passes of
+/// the stand-in later it is still in the mix and still heard.
+#[test]
+fn the_text_draw_loop_outlasts_one_pass_of_the_sample() {
+    let mut sound = drawing_player(Screen::MercNet);
+    sound.text_draw(Some(7));
+    // The stand-in is 0.1 s: one second is ten passes of it.
+    let out = mix(&sound, 1.0);
+    assert!(sounding(&sound), "still playing after ten passes");
+    let tail = &out[out.len() - 100..];
+    let peak = tail.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+    let level = 0.5 * TEXT_DRAW_LEVEL as f32 / FULL_LEVEL;
+    assert!(
+        (peak - level).abs() < 0.02,
+        "still heard at its level at the end: {peak} against {level}"
+    );
+}
+
+/// **It never outlives the page**: leaving the screen, opening another,
+/// launching and closing the client, each mid-write, leave no voice.
+#[test]
+fn leaving_mid_write_leaves_no_text_draw_voice() {
+    // Leaving the screen: the shell is in the next room before a pass has
+    // drawn it, so the last pass's request is still the briefing's.
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.text_draw(Some(1));
+    assert!(sounding(&sound));
+    sound.update(Screen::Contracts, false, 0.0, false);
+    sound.text_draw(Some(1));
+    assert!(!sounding(&sound) && !sound.text_drawing(), "left: no voice");
+    sound.text_draw(Some(1));
+    assert!(!sounding(&sound), "the stale request stays unheard");
+    sound.text_draw(None);
+    assert!(text_voice(&sound).is_none_or(|(_, leaving)| leaving));
+    // Opening another screen: MercNet's article writing, the options opened.
+    let mut sound = drawing_player(Screen::MercNet);
+    sound.text_draw(Some(4));
+    assert!(sounding(&sound));
+    sound.update(Screen::Options, false, 0.0, true);
+    sound.text_draw(Some(4));
+    assert!(!sounding(&sound), "another screen: no voice");
+    // And a page that writes in on the next screen is heard there.
+    sound.update(Screen::MercNet, false, 0.0, true);
+    sound.text_draw(Some(5));
+    assert!(sounding(&sound), "the next page's letters are heard");
+    // Launching: the shell is at the mission, and asks nothing more.
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.text_draw(Some(1));
+    sound.update(Screen::Mission, false, 0.0, false);
+    sound.text_draw(Some(1));
+    assert!(!sounding(&sound), "launched: no voice");
+    sound.text_draw(None);
+    assert!(!sounding(&sound));
+    // Closing the client mid-write: the player goes, and its mix with the
+    // output stream holds no text-draw voice.
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.text_draw(Some(1));
+    assert!(sounding(&sound));
+    let voices = sound.voices.clone();
+    drop(sound);
+    assert!(
+        voices.lock().unwrap().text_draw.is_none(),
+        "closed: nothing left in the mix"
+    );
+}
+
+/// **The bed is undisturbed**: a room's bed under the text-draw sound ramps,
+/// loops and levels exactly as one without it, and starting and stopping
+/// the sound leaves the bed's level where it was.
+#[test]
+fn the_text_draw_leaves_the_bed_alone() {
+    let bed = || Bed {
+        clip: Clip {
+            samples: Arc::new((0..64).map(|i| (i as f32 * 0.3).sin() * 0.4).collect()),
+            rate: 300,
+            channels: 1,
+        },
+        position: 0.0,
+        gain: 0.0,
+        target: 30.0 / FULL_LEVEL,
+        leaving: false,
+    };
+    let mut control = Voices {
+        bed: Some(bed()),
+        ..Voices::default()
+    };
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.bed = Some(recovered(55, 30));
+    sound.voices.lock().unwrap().bed = Some(bed());
+    let mut out = vec![0.0f32; 333];
+    control.render(&mut out, 1, 1000);
+    mix(&sound, 0.333);
+    sound.text_draw(Some(1));
+    assert!(sounding(&sound));
+    control.render(&mut out, 1, 1000);
+    mix(&sound, 0.333);
+    sound.text_draw(None);
+    control.render(&mut out, 1, 1000);
+    mix(&sound, 0.333);
+    let voices = sound.voices.lock().unwrap();
+    let (a, b) = (voices.bed.as_ref().unwrap(), control.bed.as_ref().unwrap());
+    assert!(voices.text_draw.is_none(), "the text-draw sound has gone");
+    assert_eq!(
+        (a.position, a.gain, a.target, a.leaving),
+        (b.position, b.gain, b.target, b.leaving),
+        "the bed is where it would have been"
+    );
+    drop(voices);
+    assert_eq!(
+        sound.bed,
+        Some(recovered(55, 30)),
+        "the room's bed is the same"
+    );
+}
+
+/// **One level, one lever, under the shell's sound**: 50 by default; the
+/// lever's number, clamped to the scale, otherwise; scaled by the shell's
+/// volume and its curtain; nothing at all with the shell's sound off or at
+/// level 0.
+#[test]
+fn the_text_draw_level_is_one_constant_with_a_lever() {
+    assert_eq!(TEXT_DRAW_LEVEL, 50);
+    assert_eq!(TEXT_DRAW_LEVER, "MERCS_TEXT_DRAW_LEVEL");
+    assert_eq!(text_draw_level(None), 50);
+    assert_eq!(text_draw_level(Some("20")), 20);
+    assert_eq!(text_draw_level(Some(" 0 ")), 0);
+    assert_eq!(text_draw_level(Some("400")), 127);
+    assert_eq!(text_draw_level(Some("loud")), 50);
+    let target = |sound: &ShellSound| text_voice(sound).map(|(target, _)| target);
+    // The lever's level.
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.text_draw_level = 20;
+    sound.text_draw(Some(1));
+    assert!((target(&sound).unwrap() - 20.0 / FULL_LEVEL).abs() < 1e-6);
+    // Under the shell's volume, and its curtain.
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.volume = 0.5;
+    sound.text_draw(Some(1));
+    assert!((target(&sound).unwrap() - 25.0 / FULL_LEVEL).abs() < 1e-6);
+    sound.update(Screen::Briefing, false, 0.5, true);
+    sound.text_draw(Some(1));
+    assert!((target(&sound).unwrap() - 12.5 / FULL_LEVEL).abs() < 1e-6);
+    // Level 0, and the shell's sound off: nothing in the mix.
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.text_draw_level = 0;
+    sound.text_draw(Some(1));
+    assert!(text_voice(&sound).is_none(), "level 0 plays nothing");
+    let mut sound = drawing_player(Screen::Briefing);
+    sound.enabled = false;
+    sound.text_draw(Some(1));
+    assert!(
+        text_voice(&sound).is_none(),
+        "the shell's sound off plays nothing"
+    );
+}
+
+/// **MercNet's narration takes the text-draw sound's place**: while the
+/// founding letter is read aloud the letters draw silently, and if the
+/// reading stops before they finish, the sound comes back.
+#[test]
+fn the_narration_takes_the_text_draws_place() {
+    let mut sound = drawing_player(Screen::MercNet);
+    sound.text_draw(Some(1));
+    assert!(sounding(&sound));
+    sound.letter_mix(true, false);
+    sound.text_draw(Some(1));
+    assert!(!sounding(&sound), "the narration speaks alone");
+    sound.letter_mix(false, false);
+    sound.text_draw(Some(1));
+    assert!(sounding(&sound), "the letters are heard again after it");
+    // Waiting for the chime is not reading: the sound plays.
+    sound.letter_mix(false, true);
+    sound.text_draw(Some(1));
+    assert!(sounding(&sound));
+}
+
+/// **Item 50 as the archive holds it**, and whether its ends meet: printed
+/// for the record (length, rate, depth, the first and last samples and the
+/// step across the join against the steps inside it).
+#[test]
+#[ignore = "needs an original install; set MERCS_PRJ"]
+fn the_text_draw_sample_is_item_50_as_recorded() {
+    let mut bank = bank().expect("DATABASE.MW2 beside MERCS_PRJ");
+    let clip = bank.clip(TEXT_DRAW_ITEM).expect("item 50 decodes");
+    let frames = clip.frames();
+    let seconds = frames as f32 / clip.rate as f32;
+    let eight_bit = clip
+        .samples
+        .iter()
+        .all(|s| (s * 128.0 - (s * 128.0).round()).abs() < 1e-4);
+    let mut steps: Vec<f32> = clip
+        .samples
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .collect();
+    let (first, last) = (clip.samples[0], clip.samples[frames - 1]);
+    let join = (first - last).abs();
+    steps.sort_by(f32::total_cmp);
+    let at = |share: f32| steps[((steps.len() - 1) as f32 * share) as usize];
+    let above = steps.iter().filter(|s| **s >= join).count();
+    println!(
+        "item {TEXT_DRAW_ITEM}: {frames} frames, {} Hz, {} channel(s), {seconds:.3} s, 8-bit values: {eight_bit}",
+        clip.rate, clip.channels
+    );
+    println!(
+        "  first {first:.4} ({:.0}), last {last:.4} ({:.0}); the join's step {join:.4}",
+        first * 128.0 + 128.0,
+        last * 128.0 + 128.0
+    );
+    println!(
+        "  steps inside: median {:.4}, 90% {:.4}, 99% {:.4}, max {:.4}; {above} of {} at or above the join's",
+        at(0.5),
+        at(0.9),
+        at(0.99),
+        at(1.0),
+        steps.len()
+    );
+    let head: Vec<String> = clip.samples[..8]
+        .iter()
+        .map(|s| format!("{:.0}", s * 128.0 + 128.0))
+        .collect();
+    let tail: Vec<String> = clip.samples[frames - 8..]
+        .iter()
+        .map(|s| format!("{:.0}", s * 128.0 + 128.0))
+        .collect();
+    println!(
+        "  first eight {}; last eight {}",
+        head.join(" "),
+        tail.join(" ")
+    );
+    assert_eq!(clip.rate, 22_050, "the record's rate");
+    assert_eq!(clip.channels, 1, "mono");
+    assert!(eight_bit, "8-bit, as recorded");
+    assert!(
+        (seconds - 0.41).abs() < 0.01,
+        "0.41 s as recorded: {seconds}"
     );
 }

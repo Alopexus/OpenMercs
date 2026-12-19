@@ -27,9 +27,10 @@
 //!
 //! **The sound**: the original shell's text-draw sample (item 50 of
 //! `DATABASE.MW2`'s sound run, `docs/behavior/shell-audio.md`) loops while
-//! letters are drawn. The shell's player has no looping interface voice yet
-//! (its one loop is the room's bed), so the request is held here,
-//! [`Store::running`], and logged as it starts and stops; nothing plays.
+//! letters are drawn. The request is held here, [`Store::running`], logged as
+//! it starts and stops, and read by the shell after each frame through
+//! [`sounding`]; the shell's sound player loops it beside the room's bed
+//! (`crate::shell_sound::ShellSound::text_draw`).
 
 use std::sync::Arc;
 
@@ -177,6 +178,18 @@ pub fn page<R>(
     };
     context.data_mut(|d| d.insert_temp(key, store));
     out
+}
+
+/// **The text-draw sound's request**: the page whose letters are writing in,
+/// if the last pass drew it. A pass that drew no such page (the screen was
+/// left, another opened) withdraws it, as do the text being written, a
+/// press, and a page held still.
+#[must_use]
+pub fn sounding(context: &egui::Context) -> Option<egui::Id> {
+    let store = context.data(|d| d.get_temp::<Store>(egui::Id::new(STORE)))?;
+    let running = store.running?;
+    // Asked between passes, the last pass is one behind the count.
+    (store.last_pass + 1 >= context.cumulative_pass_nr()).then_some(running.page)
 }
 
 /// Whether a page is writing in: the text-draw sound's request.

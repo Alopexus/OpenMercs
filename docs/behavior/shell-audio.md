@@ -251,6 +251,19 @@ constructing function, which by the same rule as the beds means the default —
 but unlike the beds it is held in a stack local rather than a global, so this
 pass could not follow it module-wide. That one is genuinely open.
 
+**Built 2026-12-20** as the sound of a briefing's orders and journal, and a
+MercNet article, writing themselves in (`ShellSound::text_draw`): a second
+loop beside the room's bed, which it never touches, started when the letters
+begin and stopped when they are written, a press finishes them, or the page is
+left. The level is **this project's, not a recovery**: `TEXT_DRAW_LEVEL`, 50
+(the interface sounds' level), because the open reading above gives no number
+and a level of 1 would not be heard; `MERCS_TEXT_DRAW_LEVEL=<0..127>` tries
+another. As loaded, item 50 is 8,960 frames at 22,050 Hz (0.406 s), mono,
+8-bit; its ends meet (first sample 129, last 137, a step across the join of
+0.0625 against a median step of 0.0859 inside it), so it wraps as it is. The
+original has no MercNet screen and so no record of the sound beside the
+founding letter's narration; this client lets the narration speak alone.
+
 ## The public-address chatter
 
 Six screens run a random announcement picker. All six are the same inlined
