@@ -1,10 +1,11 @@
 # ADR 0293: gra5's protect is closed once its work is done (RULE 144)
 
-Status: built, unflown (2026-12-19, tester feedback item 46). `RULE` version 144, Enhanced's column: no byte
-appended; version 52's byte (`Rules::objective_repairs`) gains the value 2, `Closed`. **A departure**,
-Enhanced's only, **waiting on the owner's word** (the plan's proposed default for item 46: where the original
-itself is at fault, report it and propose an Enhanced correction). Classic flies the table as both builds read
-it.
+Status: built, unflown (2026-12-19, tester feedback item 46; both columns the same day). `RULE` version 144,
+**both columns**: no byte appended; version 52's byte (`Rules::objective_repairs`) gains the value 2, `Closed`.
+**A departure** from the original in both presets. It was built for Enhanced alone (the plan's proposed default
+for item 46: where the original itself is at fault, report it and propose an Enhanced correction); the owner then
+decided "Yes, Classic too for GRA5", as Classic carries mcc1's repair (`RULE` 52). Neither 144 nor 145 had
+shipped in a build, so Classic's column takes the value at 144 and no new version is taken.
 
 ## The report
 
@@ -62,19 +63,23 @@ else is left alone. `Closed` keeps `Corrected`'s repairs (mcc1's Nav Beta).
 - **Won**: the building identified and the three Mechs destroyed, in either order; the protect counts as
   successful (its rate is paid as a kind 4 objective's).
 - **Lost**: the building destroyed before both are done, as authored (records 4 and 5), under every rule.
-- **Classic**: `Corrected`, the table as both builds read it: the flight runs on.
+- **Classic**: the same, by the owner's word. Under `Corrected` (the rule before 144, and every recording made
+  before it) the flight runs on, as both builds do.
 
 ## Columns, saves and recordings
 
-- Classic's column `Corrected` (1), Enhanced's `Closed` (2).
-- An Enhanced career saved at 52 to 143, which stored `Corrected` as its column, takes `Closed` and reads as
-  Enhanced (`take_corrections`, `ENHANCED_CLOSED_PROTECT_VERSION`); a Custom career keeps what it stored; a save
-  from before 52 takes its preset's column.
-- A recording that predates 144 replays as flown: gra5 runs on.
-- `MERCS_OBJECTIVE_REPAIRS=closed` (or `enhanced`) gives 2, `corrected` 1, `authored` 0.
+- Both columns `Closed` (2).
+- A Classic or Enhanced career saved at 52 to 143, which stored `Corrected` (1) as its column, takes `Closed` and
+  reads as its preset (`take_corrections`, `CLOSED_PROTECT_VERSION`); the other moves of those versions (the
+  tilt and landing at 127 and 128, the group keys at 133 to 142) still apply, the protect taken as closed while
+  the preset is judged. A Custom career keeps what it stored. A save from before 52 takes its preset's column.
+- A Classic career saved at 144 or 145 before Classic's column moved (this PC's builds of the same day only)
+  stored 1: it keeps it and reads Custom. An Enhanced career of 144 or 145 stored 2 and is unchanged.
+- A recording that predates 144 replays as flown: gra5 runs on. So does a Classic recording made at 144 or 145
+  before the move (1 stored).
+- `MERCS_OBJECTIVE_REPAIRS=closed` (or `classic`, `enhanced`) gives 2, `corrected` 1, `authored` 0.
 - Protocol 30 is unchanged; a net game reads the ruleset's byte as before.
 
 ## To put the original's behaviour back
 
-`MERCS_OBJECTIVE_REPAIRS=corrected` (the table as both builds read it, with mcc1's repair), or the Classic
-preset.
+`MERCS_OBJECTIVE_REPAIRS=corrected` (the table as both builds read it, with mcc1's repair), in either preset.

@@ -337,8 +337,8 @@ a control as `LUT4SCN1` does. `GRA5SCN1`'s record 3 (protect static 0, hidden)
 is closed by nothing: with its building identified (record 1) and the three
 Mechs destroyed (record 2) the group never aggregates under both builds' rule.
 The 16-bit archive's table was read; the 8-bit build's was not.
-Measured on 2026-12-19 (the client's `gra5_ending_tests`); Enhanced closes it
-under `RULE` 144 (ADR 0293).
+Measured on 2026-12-19 (the client's `gra5_ending_tests`); both presets close it
+under `RULE` 144 (ADR 0293; Classic too by the owner's word).
 
 ## Ordering
 

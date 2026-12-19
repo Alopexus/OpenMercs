@@ -66,8 +66,8 @@ pub enum ObjectiveRepairs {
     #[default]
     Corrected,
     /// [`Self::Corrected`], and every record [`CLOSERS`] names is closed by
-    /// a control appended to its group (`RULE` version 144, Enhanced's
-    /// column).
+    /// a control appended to its group (`RULE` version 144, both
+    /// columns).
     Closed,
 }
 
@@ -105,7 +105,7 @@ pub struct Closer {
 /// loses the contract; but nothing marks record 3 successful, and with 1
 /// and 2 done the flight runs on for ever (measured: 30,000 ticks past the
 /// last kill, the star still running, in both presets). **The closer**
-/// (Enhanced's): an objective-succeeds control on record 3, hidden and
+/// (both presets'): an objective-succeeds control on record 3, hidden and
 /// optional, once records 1 and 2 have both succeeded. The building lost
 /// before then fails the contract as authored.
 pub const CLOSERS: [Closer; 1] = [Closer {

@@ -1348,10 +1348,13 @@ pub(crate) mod tests {
             }),
         );
         // A recording made before `RULE` 141 keeps a plain pilot's legs in
-        // `target`; Classic's column turns the torso.
+        // `target`; Classic's column turns the torso. And one made before
+        // `RULE` 144 the repairs alone (gra5 runs on); Classic's column
+        // closes its protect.
         let classic_then = Ruleset {
             rules: mercs_campaign::ruleset::Rules {
                 target_aim: mercs_campaign::ruleset::TargetAim::Legs,
+                objective_repairs: mercs_campaign::ruleset::ObjectiveRepairs::Corrected,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

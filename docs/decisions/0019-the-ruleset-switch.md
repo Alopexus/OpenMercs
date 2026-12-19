@@ -1695,12 +1695,14 @@ build-up are stand-ins set by the session's levers `MERCS_STRAFE_SPEED`, `MERCS_
 `MERCS_STRAFE_TOTAL`. See [0283](0283-a-hovercraft-seat-strafes.md).
 
 Version 144 (the tester batch's item 46, gra5scn1 never completing; no byte) gives 52's byte the value 2,
-`ObjectiveRepairs::Closed`, **the tables repaired and gra5's protect closed, Enhanced's column**: a control
-appended to `gra5scn1`'s group 0 marks its hidden, deadline-less protect of the building successful once the
-building is identified and the three Mechs destroyed (`mercs_sim::objective_repairs::CLOSERS`). A departure; the
-original runs on. An Enhanced career saved at 52 to 143, which stored 1 as its column, takes 2 and reads as
-Enhanced; a save from before 52 takes its column's; a recording that predates it replays as flown (gra5 runs on).
-`MERCS_OBJECTIVE_REPAIRS=closed` or `enhanced` gives 2. Classic's column is unchanged. See
+`ObjectiveRepairs::Closed`, **the tables repaired and gra5's protect closed, both columns** (built for
+Enhanced's; the owner's "Yes, Classic too for GRA5" moved Classic's the same day, before 144 shipped, so no new
+version): a control appended to `gra5scn1`'s group 0 marks its hidden, deadline-less protect of the building
+successful once the building is identified and the three Mechs destroyed
+(`mercs_sim::objective_repairs::CLOSERS`). A departure; the original runs on. A Classic or Enhanced career saved
+at 52 to 143, which stored 1 as its column, takes 2 and reads as its preset; a Custom career keeps what it stored;
+a save from before 52 takes its column's; a recording that predates it replays as flown (gra5 runs on).
+`MERCS_OBJECTIVE_REPAIRS=closed`, `classic` or `enhanced` gives 2. See
 [0293](0293-gra5s-protect-is-closed-once-its-work-is-done.md).
 
 Version 145 (the tester batch's item 48, spa2scn1's two fighters flying on top of each other) appends one byte

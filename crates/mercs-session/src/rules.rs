@@ -177,7 +177,8 @@ pub struct FlightRules {
     pub ai_steering: mercs_sim::mission_runtime::steer_round::AiSteering,
     /// Whether the mission tables' repairs apply
     /// (`mercs_sim::objective_repairs`, wave 5's G12): corrected in both
-    /// presets (mcc1's Nav Beta no longer holds the end); the tables as
+    /// presets (mcc1's Nav Beta no longer holds the end), with gra5's
+    /// protect closed (`RULE` 144, both presets); the tables as
     /// authored for a recording made before `RULE` version 52 or under
     /// `MERCS_OBJECTIVE_REPAIRS=authored`.
     pub objective_repairs: mercs_sim::objective_repairs::ObjectiveRepairs,

@@ -1031,8 +1031,8 @@ mod tests {
         ("MERCS_HOVER_STRAFE", "classic"),
         // RULE 145: no craft gives way under Classic.
         ("MERCS_CRAFT_SPACING", "classic"),
-        // RULE 144: gra5's protect left as both builds read it.
-        ("MERCS_OBJECTIVE_REPAIRS", "classic"),
+        // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
+        // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),
         ("MERCS_CONVERGENCE", "classic"),
         ("MERCS_AI_LINE_OF_FIRE", "classic"),

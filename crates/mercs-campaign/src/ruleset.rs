@@ -589,10 +589,10 @@ pub enum ObjectiveRepairs {
     /// `Corrected`, and each record `mercs_sim::objective_repairs::CLOSERS`
     /// names, a protect nothing in its table can succeed, closed by a
     /// control appended to its group once the group's other work is done
-    /// (`RULE` version 144, **Enhanced's column**; a tester of gra5scn1:
-    /// the mission "is broken and doesn't complete"). gra5's hidden
-    /// protect of the building held the end for ever in both builds. A
-    /// departure; Classic runs on as the original.
+    /// (`RULE` version 144, **both columns**; a tester of gra5scn1: the
+    /// mission "is broken and doesn't complete", and the owner: "Yes,
+    /// Classic too for GRA5"). gra5's hidden protect of the building held
+    /// the end for ever in both builds. A departure in both presets.
     Closed,
 }
 
@@ -2741,8 +2741,10 @@ impl Rules {
         manoeuvre_gate: ManoeuvreGate::Mechs,
         ai_steering: AiSteering::Recovered,
         // A correction in both presets (G12; the owner's note on mcc1 in
-        // stage 9, "So classic needs the fix too").
-        objective_repairs: ObjectiveRepairs::Corrected,
+        // stage 9, "So classic needs the fix too"), with gra5's protect
+        // closed once its work is done (`RULE` 144; the owner, "Yes,
+        // Classic too for GRA5").
+        objective_repairs: ObjectiveRepairs::Closed,
         // Corrections in both presets (R11; the owner's Q10 and Q11 of stage
         // 9, and "lets fix it for classic too").
         spawn_placement: SpawnPlacement::Beside,
@@ -2997,7 +2999,7 @@ impl Rules {
         // 7).
         ai_steering: AiSteering::Round,
         // gra5's protect closed once its work is done (`RULE` 144, a
-        // tester of gra5scn1); Classic runs on as the original.
+        // tester of gra5scn1), Classic's column too.
         objective_repairs: ObjectiveRepairs::Closed,
         // Beside a building it was authored inside (R11; the owner's Q10 of
         // stage 9).
@@ -4135,8 +4137,8 @@ mod tests {
         row!("both_presets_turn_to_the_clear_side";
             obstacle_side: ObstacleSide::Clear, ObstacleSide::Clear
             => {obstacle_side: ObstacleSide::Centre});
-        row!("both_presets_repair_the_mission_tables_and_enhanced_closes_gra5_s_protect";
-            objective_repairs: ObjectiveRepairs::Corrected, ObjectiveRepairs::Closed
+        row!("both_presets_repair_the_mission_tables_and_close_gra5_s_protect";
+            objective_repairs: ObjectiveRepairs::Closed, ObjectiveRepairs::Closed
             => {objective_repairs: ObjectiveRepairs::Authored},
                {objective_repairs: ObjectiveRepairs::Corrected},
                {objective_repairs: ObjectiveRepairs::Closed});

@@ -374,7 +374,9 @@ fn gra5_flown_by_its_records_diagnostic() {
 /// mandatory protect (or timed order) with no deadline, which only its
 /// clock could succeed, and no control record anywhere in the table that
 /// succeeds it or the player's group. Such a record holds the end for
-/// ever once the rest are done. One line a record; a diagnostic.
+/// ever once the rest are done. One line a record; a diagnostic. Built
+/// under Classic with the repairs alone, the rule before `RULE` 144, so the
+/// census reads the tables as both builds do (mcc1's repair applied).
 #[test]
 #[ignore = "needs original MW2.PRJ; a diagnostic"]
 fn records_nothing_can_succeed_census() {
@@ -391,7 +393,13 @@ fn records_nothing_can_succeed_census() {
         let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
         let arguments = vec![scene.clone(), "--mech".to_owned(), "catapult".to_owned()];
         let sound = crate::audio::SoundHost::null(bytes);
-        crate::campaign::pin_ruleset(Some(Ruleset::CLASSIC));
+        crate::campaign::pin_ruleset(Some(Ruleset {
+            rules: mercs_campaign::ruleset::Rules {
+                objective_repairs: mercs_campaign::ruleset::ObjectiveRepairs::Corrected,
+                ..Ruleset::CLASSIC.rules
+            },
+            ..Ruleset::CLASSIC
+        }));
         let built = crate::build_mission(
             bytes,
             &path,
@@ -454,44 +462,51 @@ fn records_nothing_can_succeed_census() {
     );
 }
 
-/// **gra5scn1 ends when its work is done, under Enhanced** (`RULE` version
-/// 144, `mercs_sim::objective_repairs::CLOSERS`): flown as the client
-/// builds a flight, the building identified and the three Mechs destroyed,
-/// Enhanced's flight is won on that pass and over by the end's latch;
-/// Classic's runs on, as both builds do (its hidden protect, which nothing
-/// marks successful, holds the end). The building destroyed loses the
-/// contract in both.
+/// **gra5scn1 ends when its work is done, in both presets** (`RULE`
+/// version 144, `mercs_sim::objective_repairs::CLOSERS`; Classic's column
+/// too by the owner's word, "Yes, Classic too for GRA5"): flown as the
+/// client builds a flight, the building identified and the three Mechs
+/// destroyed, each preset's flight is won on that pass and over by the
+/// end's latch, the hidden protect marked successful. The building
+/// destroyed loses the contract in both.
 #[test]
 #[ignore = "needs original MW2.PRJ"]
-fn gra5_ends_won_under_enhanced_and_lost_with_its_building_in_both() {
+fn gra5_ends_won_and_lost_with_its_building_in_both_presets() {
     use mercs_campaign::ruleset::Ruleset;
     let archive = archive();
     let ticks = 12_000;
-    let mut won = build(archive.bytes(), Ruleset::ENHANCED);
-    let seen = fly("Enhanced Win", &mut won, ticks, Script::Win);
-    let (at, status) = seen.star_end.expect("Enhanced's gra5 ends");
-    assert_eq!(status, Status::Succeeded);
-    assert!(at < 1_000, "on the pass the work is done: {at}");
-    assert_eq!(seen.reason.as_deref(), Some("Objectives"));
-    assert!(seen.over_at.is_some());
-    let mission = &won.runtime.mission;
-    let star = mission.player_star().unwrap();
-    assert_eq!(mission.objectives[star][3].status, Status::Succeeded);
-    assert_eq!(mission.outcome(), Some(Status::Succeeded));
-
-    let mut classic = build(archive.bytes(), Ruleset::CLASSIC);
-    let seen = fly("Classic Win", &mut classic, ticks, Script::Win);
-    assert_eq!(seen.star_end, None, "Classic runs on, as the original");
-    let mission = &classic.runtime.mission;
-    let star = mission.player_star().unwrap();
-    assert_eq!(mission.objectives[star][1].status, Status::Succeeded);
-    assert_eq!(mission.objectives[star][2].status, Status::Succeeded);
-    assert_eq!(mission.objectives[star][3].status, Status::Active);
-
     for (name, preset) in [
         ("Classic", Ruleset::CLASSIC),
         ("Enhanced", Ruleset::ENHANCED),
     ] {
+        let mut won = build(archive.bytes(), preset);
+        let seen = fly(&format!("{name} Win"), &mut won, ticks, Script::Win);
+        let (at, status) = seen
+            .star_end
+            .unwrap_or_else(|| panic!("{name}'s gra5 ends"));
+        assert_eq!(status, Status::Succeeded, "{name}");
+        assert!(at < 1_000, "{name}: on the pass the work is done: {at}");
+        assert_eq!(seen.reason.as_deref(), Some("Objectives"), "{name}");
+        assert!(seen.over_at.is_some(), "{name}");
+        let mission = &won.runtime.mission;
+        let star = mission.player_star().unwrap();
+        assert_eq!(
+            mission.objectives[star][1].status,
+            Status::Succeeded,
+            "{name}"
+        );
+        assert_eq!(
+            mission.objectives[star][2].status,
+            Status::Succeeded,
+            "{name}"
+        );
+        assert_eq!(
+            mission.objectives[star][3].status,
+            Status::Succeeded,
+            "{name}"
+        );
+        assert_eq!(mission.outcome(), Some(Status::Succeeded), "{name}");
+
         let mut client = build(archive.bytes(), preset);
         let seen = fly(&format!("{name} Lose"), &mut client, ticks, Script::Lose);
         let (_, status) = seen.star_end.expect("lost");

@@ -454,20 +454,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         },
         // Both ways (wave 5's G12): `authored` (or `before`, `off`,
         // `original`) the mission tables as authored; `corrected` (or `on`)
-        // repaired (`classic` too: Classic's column since `RULE` 144);
-        // `closed` (or `enhanced`) repaired with gra5's protect closed
-        // (`RULE` 144, Enhanced's column).
+        // repaired, the rule before `RULE` 144; `closed` (or `classic`,
+        // `enhanced`) repaired with gra5's protect closed (`RULE` 144, both
+        // columns).
         objective_repairs: if is(
             OBJECTIVE_REPAIRS_LEVER,
             &["authored", "before", "off", "original"],
         ) {
             Some(mercs_campaign::ruleset::ObjectiveRepairs::Authored)
-        } else if is(
-            OBJECTIVE_REPAIRS_LEVER,
-            &["corrected", "on", "repaired", "classic"],
-        ) {
+        } else if is(OBJECTIVE_REPAIRS_LEVER, &["corrected", "on", "repaired"]) {
             Some(mercs_campaign::ruleset::ObjectiveRepairs::Corrected)
-        } else if is(OBJECTIVE_REPAIRS_LEVER, &["closed", "enhanced"]) {
+        } else if is(OBJECTIVE_REPAIRS_LEVER, &["closed", "classic", "enhanced"]) {
             Some(mercs_campaign::ruleset::ObjectiveRepairs::Closed)
         } else {
             None
@@ -1498,9 +1495,9 @@ pub const AI_STEERING_LEVER: &str = "MERCS_AI_STEERING";
 /// **`MERCS_OBJECTIVE_REPAIRS=authored|corrected|closed`**: the mission
 /// tables as authored, both builds' and this project's before `RULE`
 /// version 52 (mcc1's hidden Nav Beta holds the end), repaired (wave 5's
-/// G12; Classic's column), or repaired with gra5's protect closed once its
-/// work is done (`RULE` version 144; Enhanced's column). Against the
-/// column, a flight reads Custom.
+/// G12; both columns' before `RULE` version 144), or repaired with gra5's
+/// protect closed once its work is done (`RULE` version 144; both
+/// columns'). Against the column, a flight reads Custom.
 pub const OBJECTIVE_REPAIRS_LEVER: &str = "MERCS_OBJECTIVE_REPAIRS";
 /// **`MERCS_SPAWN_PLACEMENT=authored|beside|clear`**: an actor authored
 /// inside a building starts there, both builds'; beside it, R11's rule
@@ -2935,12 +2932,12 @@ mod presentation_tests {
             LeverRow {
                 test: "the_mission_tables_are_repaired_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.objective_repairs),
-                columns: ["Corrected", "Closed"],
+                columns: ["Closed", "Closed"],
                 lever: OBJECTIVE_REPAIRS_LEVER,
                 words: &[
                     ("authored before off", "Authored"),
-                    ("corrected on repaired classic", "Corrected"),
-                    ("closed enhanced", "Closed"),
+                    ("corrected on repaired", "Corrected"),
+                    ("closed classic enhanced", "Closed"),
                     ("nonsense", COLUMN),
                 ],
                 ..ROW
