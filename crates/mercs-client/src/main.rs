@@ -16204,6 +16204,43 @@ fn rotor_still(client: &mut Client) {
     client.review_camera = Some(camera::Placement::at(eye, point));
 }
 
+/// `MERCS_SELFTEST_HAZE=<distance>,<heading>[,<pitch>[,<rise>]]` (metres and
+/// degrees): **one heat haze seen from any heading.** The camera, for every
+/// view, stands `distance` from a point `rise` (7 by default) over the
+/// player's Mech's feet, facing `heading` (`camera::direction`'s: 0 down the
+/// world's z, 90 down its x) pitched `pitch` (below 0 looking down), looking
+/// at it. With `MERCS_SELFTEST_MECH_HEAT` and `MERCS_HEAT_SHIMMER` his Mech
+/// shimmers in the chase frame, and each haze the device is asked for is
+/// printed as the shader is given it. Drawing only: it stages after the run,
+/// before the frames are composed.
+fn haze_still(client: &mut Client) {
+    let Ok(value) = std::env::var("MERCS_SELFTEST_HAZE") else {
+        return;
+    };
+    let n: Vec<f32> = value
+        .split(',')
+        .filter_map(|part| part.trim().parse().ok())
+        .collect();
+    let [distance, heading, ..] = n[..] else {
+        println!("selftest: MERCS_SELFTEST_HAZE wants <distance>,<heading>[,<pitch>[,<rise>]]");
+        return;
+    };
+    let pitch = n.get(2).copied().unwrap_or(0.0);
+    let rise = n.get(3).copied().unwrap_or(7.0);
+    let mech = client.sim.runtime.pilots[0].mech.position;
+    let point = Vec3::new(mech.x, mech.y + rise * 100.0, mech.z);
+    let toward = camera::direction(heading, pitch);
+    let eye = Vec3::new(
+        point.x - toward.x * distance * 100.0,
+        point.y - toward.y * distance * 100.0,
+        point.z - toward.z * distance * 100.0,
+    );
+    println!(
+        "selftest: heat haze still: the camera at {eye:?} facing {heading} degrees pitched {pitch}, {distance} m from {point:?}"
+    );
+    client.review_camera = Some(camera::Placement::looking(eye, toward));
+}
+
 /// `MERCS_SELFTEST_DEATH_CARD=<forward>,<bearing>,<distance>,<height>[,<ticks>]`
 /// (metres, degrees and ticks; ADR 0039's stills of 2026-11-06): **a Mech's death
 /// explosion seen from one side.** Effect 13 is staged `forward` down the
@@ -24994,6 +25031,7 @@ fn main() {
         }
         rotor_still(&mut client);
         death_card_still(&mut client);
+        haze_still(&mut client);
         shockwave::selftest_stage(&mut client, false);
         // The HUD's drive readings under the written frames: the speed, the
         // top speed the Enhanced bar is scaled to, the throttle and reverse

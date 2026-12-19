@@ -1087,11 +1087,16 @@ fn on_screen(clip: &[f32; 16], rect: [f32; 4], haze: &Haze) -> Option<Asked> {
         x + (middle[0] / middle[3] * 0.5 + 0.5) * w,
         y + (0.5 - middle[1] / middle[3] * 0.5) * h,
     ];
-    // The reach across and up at the middle's distance (the matrix's
-    // scales), on the screen.
+    // The reach across and up at the middle's distance, on the screen: the
+    // length of the matrix's first two rows, the lens's own scales, which
+    // the view's turn does not change (one entry alone carries the heading
+    // and the pitch: `clip[0]` is nothing facing along the world's x).
+    let row = |r: usize| {
+        (clip[r] * clip[r] + clip[4 + r] * clip[4 + r] + clip[8 + r] * clip[8 + r]).sqrt()
+    };
     let radii = [
-        haze.reach * clip[0].abs() / middle[3] * 0.5 * w,
-        haze.reach * clip[5].abs() / middle[3] * 0.5 * h,
+        haze.reach * row(0) / middle[3] * 0.5 * w,
+        haze.reach * row(1) / middle[3] * 0.5 * h,
     ];
     if middle_px[0] + radii[0] < x
         || middle_px[0] - radii[0] > x + w
@@ -1128,6 +1133,22 @@ impl super::Hardware {
         let r = self.viewport.rect;
         #[allow(clippy::cast_precision_loss)]
         let rect = [r.x as f32, r.y as f32, r.width as f32, r.height as f32];
+        // `MERCS_SELFTEST_HAZE` (a self-test's still of one haze): each haze
+        // asked, as the shader is given it.
+        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *TRACE.get_or_init(|| std::env::var_os("MERCS_SELFTEST_HAZE").is_some()) {
+            for haze in hazes {
+                let distance = haze.at.iter().map(|v| v * v).sum::<f32>().sqrt();
+                println!(
+                    "selftest: heat haze {:.1} m away, reach {:.2} m, in a viewport {rect:?}, the view's clip[0] {:.4} clip[5] {:.4}: {:?}",
+                    distance / 100.0,
+                    haze.reach / 100.0,
+                    clip[0],
+                    clip[5],
+                    on_screen(&clip, rect, haze)
+                );
+            }
+        }
         self.haze
             .asked
             .extend(hazes.iter().filter_map(|haze| on_screen(&clip, rect, haze)));
@@ -1606,6 +1627,59 @@ pub(super) mod tests {
         assert_eq!(haze.reach, 750.0);
         assert!(haze_of([0.0; 3], 0.0, 1.0).is_none());
         assert!(haze_of([0.0; 3], 10.0, 0.0).is_none());
+    }
+
+    /// **The view's turn does not change a haze's size**: the same haze
+    /// 50 m ahead of the eye, seen through the flight's lens (60 degrees up
+    /// a 1920 by 1080 viewport) with the view turned to any heading and
+    /// pitched, has the same radii and offset at the middle of the screen.
+    /// Facing heading 0 (down the world's z), level, it has the size it
+    /// always had.
+    #[test]
+    fn a_haze_is_the_same_size_whichever_way_the_view_turns() {
+        use mercs_render::math::{Mat4, Vec3};
+        let rect = [0.0, 0.0, 1920.0, 1080.0];
+        let lens = Mat4::perspective(60.0f32.to_radians(), 1920.0 / 1080.0, 10.0, 1_000_000.0);
+        let seen = |heading: f32, pitch: f32| {
+            let toward = mercs_render::camera::direction(heading, pitch);
+            let view = Mat4::look_along(Vec3::new(0.0, 0.0, 0.0), toward, Vec3::new(0.0, 1.0, 0.0));
+            let clip = super::super::remade::clip_matrix(lens.multiply(view), (0.0, 1.0));
+            let haze = Haze {
+                at: [toward.x * 5000.0, toward.y * 5000.0, toward.z * 5000.0],
+                reach: 750.0,
+                strength: 0.3,
+            };
+            on_screen(&clip, rect, &haze)
+        };
+        let straight = seen(0.0, 0.0).expect("ahead");
+        // 7.5 m at 50 m on a 60 degree view of 1080 lines: 140.3 pixels up,
+        // the same across.
+        assert!((straight.radii[1] - 140.30).abs() < 0.05, "{straight:?}");
+        assert!(
+            (straight.radii[0] - straight.radii[1]).abs() < 0.05,
+            "{straight:?}"
+        );
+        for heading in [0.0f32, 30.0, 90.0, 180.0, 248.0, 270.0] {
+            for pitch in [0.0f32, -30.0, 20.0] {
+                let turned = seen(heading, pitch);
+                let Some(turned) = turned else {
+                    panic!("{heading} degrees, pitched {pitch}: no haze, against {straight:?}");
+                };
+                for (a, b) in [
+                    (turned.radii[0], straight.radii[0]),
+                    (turned.radii[1], straight.radii[1]),
+                    (turned.offset, straight.offset),
+                    (turned.middle[0], straight.middle[0]),
+                    (turned.middle[1], straight.middle[1]),
+                    (turned.front, straight.front),
+                ] {
+                    assert!(
+                        (a - b).abs() < 0.05,
+                        "{heading} degrees, pitched {pitch}: {turned:?} against {straight:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// The patched shader validates, with a lever's colour or each coating's

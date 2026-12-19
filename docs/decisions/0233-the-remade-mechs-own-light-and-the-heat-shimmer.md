@@ -69,7 +69,7 @@ the effects' glow already is one at the scene's depth.
 **The heat shimmer** (`MERCS_HEAT_SHIMMER`, the cheapest honest form found): for each hot Mech
 (the same ramp times the strength) the client hands the device a haze (`Device::heat_haze`, a new
 trait method, a no-op elsewhere): its body's middle about the eye and a reach, from its feet
-and its height (the livery's `fit` row, `remake_mission::Draw::height`): 0.6 and 0.75 of it. The device projects it through the view in force; at the scene's end, before the SMAA
+and its height (the livery's `fit` row, `remake_mission::Draw::height`): 0.6 and 0.75 of it. The device projects it through the view in force, its radii on the screen from the lengths of the view matrix's first two rows, the lens's scales (until 2026-12-19 they were one entry of each, `clip[0]` and `clip[5]`, which carry the view's heading and pitch: the haze was its right size only facing down the world's z, level, narrowed by the cosine of the heading off it, gone facing down its x, and shortened by the cosine of a pitch; `MERCS_SELFTEST_HAZE` stages one from any heading and prints what the shader is given); at the scene's end, before the SMAA
 and the bloom (`finish_scene`), it copies the rectangle the hazes cover into the other frame
 texture and draws it back over the current one (scissored), each pixel moved by a rising wave
 within a soft ellipse, up to 1.2 % of the Mech's height on the screen at strength 1 (held to 8
