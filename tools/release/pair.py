@@ -20,7 +20,7 @@ if __name__=='__main__':
     if not (out/'predecessor').exists():
         from pack import pack
         pack(runtime,out/'predecessor',previous,revision,out/'test.key',
-             target,1000001 if version=='1.0.0' else 1000000,145,31,'local',512*1024**2,fixture_only=True)
+             target,1000001 if version=='1.0.0' else 1000000,146,31,'local',512*1024**2,fixture_only=True)
     # Every folder a program writes a profile, a save or a cache into.
     profile=('APPDATA','LOCALAPPDATA') if target=='windows-x64' else ('HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_CONFIG_HOME','TMPDIR')
     for name in profile+('MERCS_SAVES','MERCS_ADDONS_ROOT'):
