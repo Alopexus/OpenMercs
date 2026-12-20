@@ -10090,6 +10090,7 @@ include!("combat_review.rs");
 include!("deployment_review.rs");
 include!("roster_review.rs");
 include!("remake_review.rs");
+include!("shell_profile_review.rs");
 include!("navigation_review.rs");
 
 pub fn make_m6_review(bytes: Vec<u8>) {

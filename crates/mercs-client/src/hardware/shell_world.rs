@@ -3,6 +3,7 @@
 //! No mission submission/device laws are changed. SWM1 is a bounded prototype
 //! cache accompanied by a versioned material/action manifest; not a general glTF loader.
 #![allow(dead_code)]
+use super::gpu_timer::Part;
 use super::{Hardware, Pass, block_on};
 use crate::hardware::pipeline_cache::CachedPipelines as _;
 use mercs_render::math::Mat4;
@@ -640,6 +641,24 @@ pub struct World {
     static_shadow_key: Option<[f32; 16]>,
     pub debug_mode: u32,
     lights_buffer: wgpu::Buffer,
+    /// **Where [`Self::render`]'s meshes change hands, for the GPU's
+    /// timers alone** (`gpu_timer`, under the profile): the meshes before
+    /// the first index are the room's, those before the second the Mech's
+    /// the page shows, and the rest the other stands' Mechs. Read by the
+    /// timers' rows and by nothing that draws.
+    pub timed_split: [usize; 2],
+}
+
+/// The row of the mesh at `index` in [`World::render`]'s list, split at
+/// [`World::timed_split`]: the room's, the Mech's or the others'.
+fn split_row(split: [usize; 2], index: usize, rows: [Part; 3]) -> Part {
+    if index < split[0] {
+        rows[0]
+    } else if index < split[1] {
+        rows[1]
+    } else {
+        rows[2]
+    }
 }
 
 impl World {
@@ -1207,6 +1226,7 @@ impl World {
             static_shadow_key: None,
             debug_mode: 0,
             lights_buffer,
+            timed_split: [usize::MAX; 2],
             frame_buffer,
             frame_binding,
             shadow_binding,
@@ -1807,6 +1827,12 @@ impl World {
             .queue
             .write_buffer(&self.frame_buffer, 0, &floats(values));
         let mut encoder = h.gpu.device.create_command_encoder(&Default::default());
+        // **The GPU's own timers** (`gpu_timer`, only under the profile): a
+        // row a pass, and inside the shadow, colour and glass passes the
+        // Mech the page shows apart from the room (`timed_split`). With the
+        // timers off none of these writes anything.
+        let split = self.timed_split;
+        h.gpu.timer.open(&mut encoder, Part::ShellShadowCached);
         if frame.shadows && self.static_shadow_key != Some(frame.shadow_projection.0) {
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("cached room shadow"),
@@ -1837,6 +1863,7 @@ impl World {
             self.static_shadow_key = Some(frame.shadow_projection.0);
         }
         if frame.shadows {
+            h.gpu.timer.mark(&mut encoder, Part::ShellShadowRoom);
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell hard shadows"),
                 color_attachments: &[],
@@ -1854,10 +1881,19 @@ impl World {
             let mut p = crate::hardware::pass_census::Pass::new(p, "shell_world render pass");
             p.set_pipeline(&self.shadow_pipeline);
             p.set_bind_group(0, &self.shadow_binding, &[]);
-            for m in meshes
+            for (i, m) in meshes
                 .iter()
-                .filter(|m| m.visible && m.casts_shadow && !m.baked)
+                .enumerate()
+                .filter(|(_, m)| m.visible && m.casts_shadow && !m.baked)
             {
+                let row = [
+                    Part::ShellShadowRoom,
+                    Part::ShellShadowMech,
+                    Part::ShellShadowRoom,
+                ];
+                h.gpu
+                    .timer
+                    .switch_in_pass(&h.gpu.device, &mut p, split_row(split, i, row));
                 p.set_bind_group(1, &m.binding, &[]);
                 p.set_vertex_buffer(0, m.vertices.slice(..));
                 p.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1872,6 +1908,7 @@ impl World {
             (None, Some(t)) => (&t.current, &self.id_view),
             (None, None) => (&self.post.hdr, &self.id_view),
         };
+        h.gpu.timer.mark(&mut encoder, Part::ShellRoom);
         {
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell colour and picking"),
@@ -1914,10 +1951,15 @@ impl World {
             let mut p = crate::hardware::pass_census::Pass::new(p, "shell_world render pass");
             p.set_pipeline(&self.pipeline);
             p.set_bind_group(0, &self.frame_binding, &[]);
-            for m in meshes
+            for (i, m) in meshes
                 .iter()
-                .filter(|m| m.visible && !m.glass && in_frustum(m, frame.view_projection))
+                .enumerate()
+                .filter(|(_, m)| m.visible && !m.glass && in_frustum(m, frame.view_projection))
             {
+                let row = [Part::ShellRoom, Part::ShellMech, Part::ShellOthers];
+                h.gpu
+                    .timer
+                    .switch_in_pass(&h.gpu.device, &mut p, split_row(split, i, row));
                 p.set_bind_group(1, &m.binding, &[]);
                 p.set_vertex_buffer(0, m.vertices.slice(..));
                 p.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1927,9 +1969,10 @@ impl World {
         {
             let mut transparent: Vec<_> = meshes
                 .iter()
-                .filter(|m| m.visible && m.glass && in_frustum(m, frame.view_projection))
+                .enumerate()
+                .filter(|(_, m)| m.visible && m.glass && in_frustum(m, frame.view_projection))
                 .collect();
-            let distance = |m: &&&ResidentMesh| {
+            let distance = |(_, m): &(usize, &&ResidentMesh)| {
                 m.centre
                     .get()
                     .iter()
@@ -1939,6 +1982,7 @@ impl World {
             };
             transparent.sort_by(|a, b| distance(b).total_cmp(&distance(a)));
             if !transparent.is_empty() {
+                h.gpu.timer.mark(&mut encoder, Part::ShellGlass);
                 let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("shell glass"),
                     color_attachments: &[
@@ -1975,7 +2019,11 @@ impl World {
                 let mut p = crate::hardware::pass_census::Pass::new(p, "shell_world render pass");
                 p.set_pipeline(&self.glass_pipeline);
                 p.set_bind_group(0, &self.frame_binding, &[]);
-                for m in transparent {
+                for (i, m) in transparent {
+                    let row = [Part::ShellGlass, Part::ShellGlassMech, Part::ShellGlass];
+                    h.gpu
+                        .timer
+                        .switch_in_pass(&h.gpu.device, &mut p, split_row(split, i, row));
                     p.set_bind_group(1, &m.binding, &[]);
                     p.set_vertex_buffer(0, m.vertices.slice(..));
                     p.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1984,6 +2032,7 @@ impl World {
             }
         }
         if let (Some((buffer, _)), true) = (&self.particles, self.particle_count > 0) {
+            h.gpu.timer.mark(&mut encoder, Part::ShellParticles);
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell particles"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2016,6 +2065,7 @@ impl World {
             p.draw(0..6, 0..self.particle_count);
         }
         if let (Some(m), Some((pipeline, _))) = (&self.multisampled, &self.resolve) {
+            h.gpu.timer.mark(&mut encoder, Part::ShellResolve);
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell resolve"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2044,6 +2094,7 @@ impl World {
             values.extend([offset[0], offset[1], 0.1, if first { 1. } else { 0. }]);
             h.gpu.queue.write_buffer(&t.uniform, 0, &floats(values));
             let write = 1 - t.parity;
+            h.gpu.timer.mark(&mut encoder, Part::ShellTemporal);
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell temporal"),
                 color_attachments: &[
@@ -2080,6 +2131,7 @@ impl World {
             t.previous = Some(unjittered);
         }
         if let (Some(m), Some((pipeline, _))) = (&self.multisampled, &self.id_copy) {
+            h.gpu.timer.mark(&mut encoder, Part::ShellIds);
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell ID copy"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2100,7 +2152,9 @@ impl World {
             p.set_bind_group(0, &m.id_binding, &[]);
             p.draw(0..3, 0..1);
         }
+        h.gpu.timer.mark(&mut encoder, Part::ShellPost);
         self.post.encode(h, &mut encoder);
+        h.gpu.timer.close(&mut encoder);
         h.gpu.queue.submit([encoder.finish()]);
         h.passes = 1;
         h.pass = Pass::default();
@@ -2378,5 +2432,126 @@ mod tests {
         let ids = w.read_ids(&h).unwrap();
         assert_eq!(ids.len(), 96 * 48);
         assert_eq!(ids[24 * 96 + 48], 4);
+    }
+
+    /// **A room's passes are timed when the profile asks** (the hardware
+    /// previews' step 0): every pass of the room's frame a row of the GPU's
+    /// own timers, the room's draws and the focused Mech's apart, and the
+    /// rows summing to the frame's span. Run with `MERCS_SELFTEST_PROFILE=1`,
+    /// which is what gives the device its timestamp queries.
+    #[test]
+    #[ignore = "requires a working GPU adapter; run with MERCS_SELFTEST_PROFILE=1"]
+    fn gpu_a_rooms_passes_are_timed_with_the_mech_apart() {
+        assert!(
+            std::env::var_os("MERCS_SELFTEST_PROFILE").is_some(),
+            "run with MERCS_SELFTEST_PROFILE=1"
+        );
+        let mut h = Hardware::headless(64, 64).expect("GPU adapter");
+        let mut w = World::new(&h).expect("world pipelines");
+        let room = w.upload(&h, &quad(0.7, 255, -0.8, 0.8), None).unwrap();
+        let mech = w.upload(&h, &quad(0.3, 4, -0.4, 0.4), None).unwrap();
+        w.timed_split = [1, 2];
+        let light = CameraLight {
+            view_projection: Mat4::IDENTITY,
+            shadow_projection: Mat4::IDENTITY,
+            eye: [0., 0., 3.],
+            direction: [0., 0., -1.],
+            key: [1.; 3],
+            ambience: [0.; 4],
+            ambient: [0.1; 3],
+            fog_density: 0.,
+            shadows: true,
+        };
+        for _ in 0..6 {
+            h.begin_frame([0; 4]).unwrap();
+            w.render(&mut h, &[&room, &mech], &light).unwrap();
+            h.present().unwrap();
+            h.wait().unwrap();
+            h.gpu_timer_frame();
+        }
+        let report = h.gpu_timer_report();
+        println!("{}", report.join("\n"));
+        let row = |label: &str| {
+            report
+                .iter()
+                .find(|l| l.starts_with(&format!("row \"{label}\" mean ")))
+                .unwrap_or_else(|| panic!("no row {label:?} in {report:#?}"))
+                .split_whitespace()
+                .nth(label.split_whitespace().count() + 2)
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap()
+        };
+        assert!(row("shell: colour, the room") > 0.);
+        assert!(row("shell: colour, the Mech") > 0.);
+        assert!(row("shell: hard shadows, the Mech") > 0.);
+        assert!(row("shell: post chain and display") > 0.);
+        let span = row("frame span");
+        let sum = row("sum of rows");
+        assert!((span - sum).abs() < 1e-3, "span {span} against rows {sum}");
+    }
+
+    /// The meshes' rows split where the room's end and the Mech's end;
+    /// a world nobody split is the room's throughout.
+    #[test]
+    fn a_meshs_row_is_the_rooms_the_mechs_or_the_others() {
+        let rows = [Part::ShellRoom, Part::ShellMech, Part::ShellOthers];
+        let row = |split, i| split_row(split, i, rows);
+        assert_eq!(row([2, 4], 0), Part::ShellRoom);
+        assert_eq!(row([2, 4], 1), Part::ShellRoom);
+        assert_eq!(row([2, 4], 2), Part::ShellMech);
+        assert_eq!(row([2, 4], 3), Part::ShellMech);
+        assert_eq!(row([2, 4], 4), Part::ShellOthers);
+        // A Mech left undrawn: the room's, then the others' at once.
+        assert_eq!(row([2, 2], 2), Part::ShellOthers);
+        assert_eq!(row([usize::MAX; 2], 1000), Part::ShellRoom);
+    }
+
+    /// **A second room renderer on one device** (the hardware previews'
+    /// question of a studio of its own): two `World`s, each with its own
+    /// shadow maps and targets, each draw whole frames on the same device,
+    /// and one's picking target is left as it drew it by the other's frame.
+    /// But the second is refused in a frame the first has drawn: a world's
+    /// render must be the frame's first pass, and its post chain writes the
+    /// frame itself. A studio on a second `World` needs a render into a
+    /// target of its own.
+    #[test]
+    #[ignore = "requires a working GPU adapter"]
+    fn gpu_two_worlds_share_a_device_but_not_a_frame() {
+        let mut h = Hardware::headless(64, 64).expect("GPU adapter");
+        let mut a = World::new(&h).expect("world pipelines");
+        let mut b = World::new(&h).expect("a second world's pipelines");
+        let left = a.upload(&h, &quad(0.5, 4, -0.8, 0.), None).unwrap();
+        let right = b.upload(&h, &quad(0.5, 3, 0., 0.8), None).unwrap();
+        let light = CameraLight {
+            view_projection: Mat4::IDENTITY,
+            shadow_projection: Mat4::IDENTITY,
+            eye: [0., 0., 3.],
+            direction: [0., 0., -1.],
+            key: [1.; 3],
+            ambience: [0.; 4],
+            ambient: [0.1; 3],
+            fog_density: 0.,
+            shadows: true,
+        };
+        for _ in 0..3 {
+            h.begin_frame([0; 4]).unwrap();
+            a.render(&mut h, &[&left], &light).unwrap();
+            assert!(
+                b.render(&mut h, &[&right], &light).is_err(),
+                "a second world drew into a frame the first had drawn"
+            );
+            h.present().unwrap();
+            h.wait().unwrap();
+            let ids = a.read_ids(&h).unwrap();
+            assert_eq!((ids[32 * 64 + 16], ids[32 * 64 + 48]), (4, 255));
+            h.begin_frame([0; 4]).unwrap();
+            b.render(&mut h, &[&right], &light).unwrap();
+            h.present().unwrap();
+            h.wait().unwrap();
+            let ids = b.read_ids(&h).unwrap();
+            assert_eq!((ids[32 * 64 + 16], ids[32 * 64 + 48]), (255, 3));
+            let ids = a.read_ids(&h).unwrap();
+            assert_eq!(ids[32 * 64 + 16], 4, "the first world's target was touched");
+        }
     }
 }

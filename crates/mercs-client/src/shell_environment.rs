@@ -636,6 +636,11 @@ pub struct Environment {
     pub movies: Vec<Movie>,
     /// Review-only: a pose drawn instead of the navigated one.
     review_pose: Option<crate::shell_camera::Pose>,
+    /// **Review-only: the Mech the page shows posed and not drawn**
+    /// (`--selftest-shell-profile` under `MERCS_SELFTEST_SHELL_MECH=hidden`),
+    /// so what drawing it costs the device is the difference between two
+    /// runs of the same view.
+    pub hide_mech: bool,
 }
 impl Default for Environment {
     fn default() -> Self {
@@ -680,6 +685,7 @@ impl Default for Environment {
             error: None,
             movies: vec![],
             review_pose: None,
+            hide_mech: false,
         }
     }
 }
@@ -1733,11 +1739,14 @@ impl Environment {
             }
         }
         let mut meshes: Vec<_> = scene.meshes.iter().chain(&scene.fitted).collect();
-        if self.request.is_some() {
+        let room = meshes.len();
+        if self.request.is_some() && !self.hide_mech {
             if let Some((_, m)) = &self.model {
                 meshes.extend(m.meshes.iter());
             }
         }
+        // Where the room's meshes end and the Mech's, for the GPU's timers.
+        scene.world.timed_split = [room, meshes.len()];
         for (id, _, m) in &self.others {
             if self.request.is_none() || Some(*id) != self.roster.focus {
                 meshes.extend(m.meshes.iter());

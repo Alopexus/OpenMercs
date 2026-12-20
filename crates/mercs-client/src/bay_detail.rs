@@ -579,6 +579,7 @@ fn draw_model(
                 };
                 match (image, previous) {
                     (Some(made), previous) => {
+                        PICTURES_SHOWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         trace_preview(rect, context.pixels_per_point(), &made);
                         let PreviewImage { key, image, uv, .. } = made;
                         let texture = if let Some((_, mut texture, _)) = previous {
@@ -611,6 +612,16 @@ fn draw_model(
             );
         }
         }
+}
+
+/// **The software previews' pictures shown since the process began**, a
+/// count for the instrument that times what each new picture costs the
+/// main thread (`--selftest-preview-cost`). Counted, never read to draw.
+static PICTURES_SHOWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`PICTURES_SHOWN`] as it stands.
+pub(crate) fn pictures_shown() -> u64 {
+    PICTURES_SHOWN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// **The most samples one preview frame renders**: the memory bound. A

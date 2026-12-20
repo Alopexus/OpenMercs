@@ -342,11 +342,45 @@ pub enum Part {
     Between,
     /// Anything else: a gap no submission follows.
     Other,
+    /// **The shell's rooms** (`shell_world::World::render`), a submission
+    /// of their own: the queue's writes ahead of it (the frame's and the
+    /// Mechs' blocks, the post chain's settings).
+    ShellUploads,
+    /// The room's cached shadow, drawn again only when its light moves.
+    ShellShadowCached,
+    /// The hard shadows of what moves: the room's, and the Mechs' standing
+    /// in the other stands.
+    ShellShadowRoom,
+    /// The hard shadow of the Mech the page shows (the focused one).
+    ShellShadowMech,
+    /// The colour and section-ID pass: the room's own meshes.
+    ShellRoom,
+    /// The same pass: the Mech the page shows. Told apart from the room
+    /// by a timestamp inside the pass where the draws change, so good to
+    /// the overlap of one draw (see the module).
+    ShellMech,
+    /// The same pass: the Mechs in the other stands.
+    ShellOthers,
+    /// The glass: the room's, and the other Mechs' canopies.
+    ShellGlass,
+    /// The glass of the Mech the page shows.
+    ShellGlassMech,
+    /// The room's particles (the welder's sparks).
+    ShellParticles,
+    /// The multisampled colour resolved (`MERCS_SHELL_AA=msaa`).
+    ShellResolve,
+    /// The temporal anti-aliasing (the rooms' default).
+    ShellTemporal,
+    /// The multisampled section IDs copied for picking.
+    ShellIds,
+    /// The post chain: the bloom's three passes, the display into the frame
+    /// and FSR's where it scales.
+    ShellPost,
 }
 
 impl Part {
     /// Every row, in the order the report prints them.
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 72] = [
         Self::ShadowMap,
         Self::ShadowLayer0,
         Self::ShadowLayer1,
@@ -405,6 +439,20 @@ impl Part {
         Self::EyeCopy,
         Self::Between,
         Self::Other,
+        Self::ShellUploads,
+        Self::ShellShadowCached,
+        Self::ShellShadowRoom,
+        Self::ShellShadowMech,
+        Self::ShellRoom,
+        Self::ShellMech,
+        Self::ShellOthers,
+        Self::ShellGlass,
+        Self::ShellGlassMech,
+        Self::ShellParticles,
+        Self::ShellResolve,
+        Self::ShellTemporal,
+        Self::ShellIds,
+        Self::ShellPost,
     ];
 
     #[must_use]
@@ -466,6 +514,20 @@ impl Part {
             Self::Panel => "VR panels: menu, comfort, camera",
             Self::Window => "window: blit or headset mirror",
             Self::EyeCopy => "VR: eyes copied to the swapchain",
+            Self::ShellUploads => "shell: uploads",
+            Self::ShellShadowCached => "shell: the room's cached shadow",
+            Self::ShellShadowRoom => "shell: hard shadows, the room and the other Mechs",
+            Self::ShellShadowMech => "shell: hard shadows, the Mech",
+            Self::ShellRoom => "shell: colour, the room",
+            Self::ShellMech => "shell: colour, the Mech",
+            Self::ShellOthers => "shell: colour, the other Mechs",
+            Self::ShellGlass => "shell: glass, the room and the other Mechs",
+            Self::ShellGlassMech => "shell: glass, the Mech",
+            Self::ShellParticles => "shell: particles",
+            Self::ShellResolve => "shell: multisample resolve",
+            Self::ShellTemporal => "shell: temporal anti-aliasing",
+            Self::ShellIds => "shell: section IDs copied",
+            Self::ShellPost => "shell: post chain and display",
             Self::Between => "between submissions (hold off)",
             Self::Other => "other",
         }
@@ -531,6 +593,20 @@ impl Part {
             Self::Panel => "panel",
             Self::Window => "window",
             Self::EyeCopy => "eye_copy",
+            Self::ShellUploads => "shell_uploads",
+            Self::ShellShadowCached => "shell_shadow_cached",
+            Self::ShellShadowRoom => "shell_shadow_room",
+            Self::ShellShadowMech => "shell_shadow_mech",
+            Self::ShellRoom => "shell_room",
+            Self::ShellMech => "shell_mech",
+            Self::ShellOthers => "shell_others",
+            Self::ShellGlass => "shell_glass",
+            Self::ShellGlassMech => "shell_glass_mech",
+            Self::ShellParticles => "shell_particles",
+            Self::ShellResolve => "shell_resolve",
+            Self::ShellTemporal => "shell_temporal",
+            Self::ShellIds => "shell_ids",
+            Self::ShellPost => "shell_post",
             Self::Between => "between",
             Self::Other => "other",
         }
@@ -596,6 +672,20 @@ impl Part {
             | Self::HeatShimmer
             | Self::Shockwave => Self::Post,
             Self::HudUploads | Self::Hud => Self::HudUploads,
+            Self::ShellUploads
+            | Self::ShellShadowCached
+            | Self::ShellShadowRoom
+            | Self::ShellShadowMech
+            | Self::ShellRoom
+            | Self::ShellMech
+            | Self::ShellOthers
+            | Self::ShellGlass
+            | Self::ShellGlassMech
+            | Self::ShellParticles
+            | Self::ShellResolve
+            | Self::ShellTemporal
+            | Self::ShellIds
+            | Self::ShellPost => Self::ShellUploads,
             Self::Panel | Self::Window | Self::EyeCopy | Self::Between | Self::Other => Self::Other,
         }
     }

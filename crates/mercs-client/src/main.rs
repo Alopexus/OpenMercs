@@ -22802,6 +22802,17 @@ fn main() {
         campaign::selftest_shell_world(bytes);
         return;
     }
+    // **`--selftest-shell-profile`** and **`--selftest-preview-cost`**: what
+    // the MechBay's Mech costs the device, and what a software preview's new
+    // picture costs the main thread (`shell_profile_review.rs`).
+    if arguments.iter().any(|a| a == "--selftest-shell-profile") {
+        campaign::selftest_shell_profile(bytes);
+        return;
+    }
+    if arguments.iter().any(|a| a == "--selftest-preview-cost") {
+        campaign::selftest_preview_cost(bytes);
+        return;
+    }
     if arguments.iter().any(|a| a == "--selftest-m6-native") {
         campaign::selftest_m6_native(bytes);
         return;
