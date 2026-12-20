@@ -9748,6 +9748,10 @@ fn review_debriefs(
         ),
         ("big1-won", "mas1cam1", 2, corrected),
         ("big1-won-authored", "mas1cam1", 2, DebriefTable::Authored),
+        // Won with no salvage, and the reason why: a long report and a
+        // short one.
+        ("mcc1-won", "mcc1cam1", 2, corrected),
+        ("tra1-won", "tra1cam1", 2, corrected),
     ] {
         let won = code == 2;
         cases.push((
@@ -13940,6 +13944,13 @@ mod screens {
             });
             ui.add_space(16.0);
         }
+        // Why a won mission offers no salvage: with the results, under the
+        // cash bounty and in its weight; at the foot only where the text
+        // draws no table.
+        let mut withheld = record
+            .salvage_withheld
+            .filter(|_| !record.salvage_allowed)
+            .map(|w| w.line());
         egui::ScrollArea::vertical()
             .id_salt(("debrief", news_open))
             .max_height(ui.available_height().max(200.0))
@@ -13955,7 +13966,7 @@ mod screens {
                             text.report.split(|b| matches!(b, Block::Table)).enumerate()
                         {
                             if index > 0 {
-                                objectives_table(ui, &record.table);
+                                objectives_table(ui, &record.table, withheld.take());
                             }
                             authored(ui, part, Register::Orders);
                         }
@@ -13987,24 +13998,29 @@ mod screens {
                     );
                 }
                 ui.add_space(8.0);
-                muted(
-                    ui,
-                    if record.salvage_allowed {
-                        "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
-                    } else if let Some(withheld) = record.salvage_withheld {
-                        withheld.line()
-                    } else {
-                        "Salvage: none on this contract."
-                    },
-                );
+                if record.salvage_allowed {
+                    muted(
+                        ui,
+                        "Salvage: this contract allows recovery. Continue to review any candidate wrecks.",
+                    );
+                } else if let Some(line) = withheld {
+                    data(ui, line);
+                } else if record.salvage_withheld.is_none() {
+                    muted(ui, "Salvage: none on this contract.");
+                }
             });
     }
 
     /// The table the shell writes where a debrief's text says `\q`
     /// (`0x1001BB15`): *Time*, *Type*, *Objective*, *Status* and, in career
     /// mode, *Reward*, completed objectives first by time; then the cash
-    /// bounty, or outside career mode the kill count.
-    fn objectives_table(ui: &mut Ui, table: &mercs_campaign::debrief::Table) {
+    /// bounty, or outside career mode the kill count; then `withheld`, the
+    /// reason a won mission offers no salvage, in the bounty's weight.
+    fn objectives_table(
+        ui: &mut Ui,
+        table: &mercs_campaign::debrief::Table,
+        withheld: Option<&str>,
+    ) {
         ui.add_space(8.0);
         if table.rows.is_empty() {
             muted(ui, "The result names no objectives.");
@@ -14068,6 +14084,9 @@ mod screens {
                 data(ui, &format!("Total confirmed kills: {}", table.kills));
             }
             None => {}
+        }
+        if let Some(line) = withheld {
+            data(ui, line);
         }
         ui.add_space(8.0);
     }

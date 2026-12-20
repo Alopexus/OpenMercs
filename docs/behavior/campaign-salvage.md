@@ -503,6 +503,21 @@ reason, the table names exactly the scenes they fly, and no mission the
 gate allows has one. The debrief record carries the reason
 (`DebriefRecord::salvage_withheld`); it is not saved, so no save changes.
 
+**Where the reason is drawn** (the owner, 2026-12-20, both presets). The
+reason stands with the results, in the weight of the "Cash bounty" line,
+not small and dim at the report's foot. On the desktop it is the line
+directly under the cash bounty (or under the objectives table where no
+bounty is paid), in its size and colour; where the text draws no table (a
+text not on file) it stays at the foot in that weight. On touch the right
+column (OBJECTIVES and SETTLEMENT) is full, so it is the report pane's first
+line, beside OBJECTIVES and above the fold however long the report, in the
+bounty's size and colour there. The report below it moves down by the
+line's height and spacing; the Settlement's counting figures do not move.
+The other salvage lines ("this contract allows recovery", "none on this
+contract") keep their place and weight at the foot.
+`contract_screen_tests::the_no_salvage_line_sits_with_the_results` holds
+MCC1 and TRA1 to this at 1280 x 720, 1920 x 1080 and on the touch frame.
+
 ## Related specifications
 
 - [Mission result ingestion and career settlement](campaign-mission-result.md)

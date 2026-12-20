@@ -1815,6 +1815,13 @@ pub(super) fn debrief(
                 authored_in(ui, news, Register::Orders, &touch_ramp());
                 return;
             }
+            // Why a won mission offers no salvage, with the results: the
+            // right column is full, so the report's first line, beside
+            // OBJECTIVES and in its cash bounty's weight, above the fold.
+            let withheld = record.salvage_withheld.filter(|_| !record.salvage_allowed);
+            if let Some(withheld) = withheld {
+                read_line(ui, &touch_ramp().data, palette::TEXT_MUTED, withheld.line());
+            }
             match &debrief.text {
                 // The objectives have their own panel: the report's `\q`
                 // is left out here.
@@ -1850,18 +1857,18 @@ pub(super) fn debrief(
                 }
             }
             ui.add_space(8.0);
-            read_line(
-                ui,
-                &touch_ramp().data,
-                palette::TEXT_MUTED,
-                if record.salvage_allowed {
-                    "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
-                } else if let Some(withheld) = record.salvage_withheld {
-                    withheld.line()
-                } else {
-                    "Salvage: none on this contract."
-                },
-            );
+            if withheld.is_none() {
+                read_line(
+                    ui,
+                    &touch_ramp().data,
+                    palette::TEXT_MUTED,
+                    if record.salvage_allowed {
+                        "Salvage: this contract allows recovery. Continue to review any candidate wrecks."
+                    } else {
+                        "Salvage: none on this contract."
+                    },
+                );
+            }
         });
         // OBJECTIVES: the code's rows, their time and their status.
         let objectives = frame.rect(560.0, 52.0, 376.0, 144.0);
@@ -6025,6 +6032,119 @@ mod tests {
                 .collect();
             assert_eq!(salvage, [line]);
         }
+    }
+
+    /// A won mission's record that offers no salvage and says why, with a
+    /// cash bounty, and a report long enough to run past every fold.
+    fn withheld_view() -> mercs_shell::shell::DebriefView {
+        let mut record = record();
+        record.salvage_allowed = false;
+        record.salvage_withheld = Some(mercs_campaign::salvage::Withheld::Covert);
+        record.table.bounty = Some(50_000);
+        let long = "A paragraph of the report, long enough to wrap across the pane. ".repeat(4);
+        let mut report = vec![Block::Title("Mission successful".into())];
+        report.extend((0..4).map(|_| Block::Paragraph(long.clone())));
+        report.push(Block::Table);
+        report.extend((0..4).map(|_| Block::Paragraph(long.clone())));
+        mercs_shell::shell::DebriefView {
+            record: Some(record),
+            balance: 1_257_500,
+            text: Some(mercs_shell::shell::DebriefText {
+                name: "MCC1DBFS".into(),
+                on_file: true,
+                report,
+                news: None,
+            }),
+            news_open: false,
+        }
+    }
+
+    /// **The touch debrief's reason for no salvage leads its report**: the
+    /// right column is full, so the line is the report pane's first text,
+    /// beside OBJECTIVES, in the cash bounty's size, drawn above the fold
+    /// however long the report; once, and the foot's plain line is not
+    /// drawn.
+    #[test]
+    fn the_touch_debriefs_no_salvage_reason_leads_the_report() {
+        let view = withheld_view();
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            host.run(phone, |context| {
+                let _ = debrief(context, &view, Some(1_257_500), &None);
+                drawn = texts(context);
+            });
+        }
+        let line = mercs_campaign::salvage::Withheld::Covert.line();
+        let salvage: Vec<_> = drawn
+            .iter()
+            .filter(|t| t.0.starts_with("Salvage:"))
+            .collect();
+        assert_eq!(salvage.len(), 1, "{drawn:?}");
+        let (text, size, _, rect) = salvage[0];
+        assert_eq!(text, line);
+        let (_, bounty_size, _, bounty) = drawn
+            .iter()
+            .find(|t| t.0.starts_with("Cash bounty for"))
+            .expect("the cash bounty is drawn");
+        assert_eq!(size, bounty_size, "the bounty's size");
+        assert!(rect.top() <= bounty.bottom(), "{rect:?} below {bounty:?}");
+        let title = drawn
+            .iter()
+            .find(|t| t.0 == "MISSION SUCCESSFUL")
+            .expect("the report's title");
+        assert!(
+            rect.bottom() <= title.3.top(),
+            "{rect:?} under {:?}",
+            title.3
+        );
+        assert!(
+            rect.left() < 540.0 && rect.right() <= 540.0,
+            "in the report pane: {rect:?}"
+        );
+    }
+
+    /// **The desktop debrief's reason for no salvage sits under the cash
+    /// bounty**, in its size and colour, at its left; once, the foot's
+    /// plain line not drawn.
+    #[test]
+    fn the_desktop_debriefs_no_salvage_reason_sits_under_the_bounty() {
+        let view = withheld_view();
+        let record = view.record.clone().unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-no-salvage-line-{}", std::process::id())),
+        ));
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(theme::frame::HEIGHT);
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            host.run((1920, 1080), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    debrief_text(ui, &mut shell, &record, view.text.as_ref(), false);
+                });
+                drawn = texts(context);
+            });
+        }
+        let salvage: Vec<_> = drawn
+            .iter()
+            .filter(|t| t.0.starts_with("Salvage:"))
+            .collect();
+        assert_eq!(salvage.len(), 1, "{drawn:?}");
+        let (text, size, _, rect) = salvage[0];
+        assert_eq!(text, mercs_campaign::salvage::Withheld::Covert.line());
+        let bounty = drawn
+            .iter()
+            .find(|t| t.0.starts_with("Cash bounty for"))
+            .expect("the cash bounty is drawn");
+        assert_eq!(*size, bounty.1, "the bounty's size");
+        let gap = rect.top() - bounty.3.bottom();
+        assert!(
+            (-0.5..=bounty.3.height()).contains(&gap)
+                && (rect.left() - bounty.3.left()).abs() <= 0.5,
+            "{rect:?} is not directly under {:?}",
+            bounty.3
+        );
     }
 
     /// What one debrief drew on the phone: its pixels and its texts.

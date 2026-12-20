@@ -689,6 +689,254 @@ fn a_promised_salvage_settles_from_a_save_before_the_mission() {
     assert!(wrong.is_empty(), "settled against the rule: {wrong:?}");
 }
 
+/// A text one settled pass drew: its words, size, colour, rect and clip.
+#[derive(Clone, Debug)]
+struct Placed {
+    text: String,
+    size: f32,
+    colour: egui::Color32,
+    rect: egui::Rect,
+    clip: egui::Rect,
+}
+
+/// Every text one settled pass of the debrief draws (two passes, the
+/// count held finished), at a desktop window of `size` or, with no size,
+/// on the touch frame of the owner's phone; and the screen's rect.
+fn placed(
+    shell: &mut Shell,
+    archive: &Archive,
+    size: Option<(u32, u32)>,
+) -> (Vec<Placed>, egui::Rect) {
+    fn walk(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<Placed>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                let format = text.galley.job.sections.first().map(|s| &s.format);
+                let set = format.map_or(egui::Color32::PLACEHOLDER, |f| f.color);
+                out.push(Placed {
+                    text: text.galley.text().to_owned(),
+                    size: format.map_or(0.0, |f| f.font_id.size),
+                    colour: text.override_text_color.unwrap_or(
+                        if set == egui::Color32::PLACEHOLDER {
+                            text.fallback_color
+                        } else {
+                            set
+                        },
+                    ),
+                    rect: egui::Rect::from_min_size(text.pos, text.galley.size()),
+                    clip,
+                });
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, clip, out)),
+            _ => {}
+        }
+    }
+    let (mut host, size) = match size {
+        Some(size) => {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(theme::frame::HEIGHT);
+            (host, size)
+        }
+        None => {
+            let (size, density) = crate::ui::touch::kit::DISPLAYS[0];
+            (crate::ui::touch::kit::test_host(720.0, density), size)
+        }
+    };
+    let mut out = Vec::new();
+    let mut screen = egui::Rect::NOTHING;
+    for _ in 0..2 {
+        host.run(size, |context| {
+            context.data_mut(|d| d.insert_temp(egui::Id::new(screens::TITLE_STILL), true));
+            screens::draw(context, shell, archive, &mut None, &mut None);
+            out.clear();
+            let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+            if !layers.contains(&egui::LayerId::background()) {
+                layers.push(egui::LayerId::background());
+            }
+            context.graphics(|graphics| {
+                for layer in layers {
+                    if let Some(list) = graphics.get(layer) {
+                        for clipped in list.all_entries() {
+                            walk(&clipped.shape, clipped.clip_rect, &mut out);
+                        }
+                    }
+                }
+            });
+            screen = context.screen_rect();
+        });
+    }
+    (out, screen)
+}
+
+/// **The debrief's "no salvage" line sits with the results, in the weight
+/// of the cash bounty's** (the owner, 20 December). `MCC1CAM1` (a long
+/// report) and `TRA1CAM1` (a short one), won with two kills, offer no
+/// salvage and say why. At 1280 x 720, 1920 x 1080 and on the touch frame,
+/// in both presets, the reason's line is drawn once, in the "Cash bounty"
+/// line's size and colour, whole on the screen without scrolling: on the
+/// desktop directly under the bounty and at its left; on touch, whose right
+/// column is full, as the report's first line, beside OBJECTIVES and no
+/// lower than the bounty's foot. Every other text the page draws stands where it
+/// stands when the record carries no reason (the plain line at the foot), or
+/// at most the line's own height (and its spacing) lower; the Settlement's
+/// figures do not move at all.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn the_no_salvage_line_sits_with_the_results() {
+    use mercs_campaign::ruleset::Preset;
+    use mercs_campaign::salvage::Withheld;
+    let objective = |kind: u8, elapsed: i32, text: &str| mercs_sim::result::ObjectiveResult {
+        succeeded: true,
+        kind,
+        unknown_08: -1,
+        elapsed_seconds: elapsed,
+        mandatory: kind == 1,
+        description: text.into(),
+    };
+    let archive = archive();
+    let mut wrong = Vec::new();
+    for (definition, withheld) in [
+        ("mcc1cam1", Withheld::Covert),
+        ("tra1cam1", Withheld::Training),
+    ] {
+        for preset in [Preset::Classic, Preset::Enhanced] {
+            let tag = format!("no-salvage-line-{definition}-{preset:?}");
+            let mut shell = company_as(
+                &archive,
+                &[definition],
+                &tag,
+                mercs_campaign::career::Mode::MercenaryCommander,
+                preset,
+            );
+            deploy(&mut shell, &archive, 0);
+            seat(&mut shell);
+            shell.accept_offer(&archive);
+            let Effect::Launch(_) = shell.launch() else {
+                panic!("{definition}: the launch was refused: {:?}", shell.notice);
+            };
+            let mut returned = result(true);
+            returned.launched_under = shell.ruleset;
+            returned.handoff.kills_first = 2;
+            returned.result.objectives = vec![
+                objective(1, 372, "Objective 1"),
+                objective(8, 543, "Nav Alpha"),
+            ];
+            shell.mission_returned(returned);
+            while shell.cinematic().is_some() {
+                shell.finish_cinematic();
+            }
+            assert_eq!(shell.screen, Screen::Debrief, "{definition}");
+            let record = shell.debrief.clone().expect("the debrief's record");
+            assert_eq!(record.salvage_withheld, Some(withheld), "{definition}");
+            let line = withheld.line();
+            for size in [Some((1280, 720)), Some((1920, 1080)), None] {
+                let place = size.map_or("touch".to_owned(), |(w, h)| format!("{w}x{h}"));
+                let case = format!("{definition} {preset:?} {place}");
+                let (drawn, screen) = placed(&mut shell, &archive, size);
+                let find = |start: &str| -> Vec<&Placed> {
+                    drawn.iter().filter(|p| p.text.starts_with(start)).collect()
+                };
+                let lines = find("Salvage:");
+                let bounty = find("Cash bounty for");
+                let (Some(salvage), Some(bounty)) = (lines.first(), bounty.first()) else {
+                    wrong.push(format!("{case}: salvage {lines:?} bounty {bounty:?}"));
+                    continue;
+                };
+                let whole =
+                    salvage.clip.contains_rect(salvage.rect) && screen.contains_rect(salvage.rect);
+                println!(
+                    "{case}: salvage {:?} size {} {:?} clip {:?} whole {whole}; bounty {:?} size {} {:?}; screen {screen:?}",
+                    salvage.rect,
+                    salvage.size,
+                    salvage.colour,
+                    salvage.clip,
+                    bounty.rect,
+                    bounty.size,
+                    bounty.colour
+                );
+                if lines.len() != 1 || salvage.text != line {
+                    wrong.push(format!("{case}: the lines {lines:?}"));
+                }
+                if salvage.size != bounty.size || salvage.colour != bounty.colour {
+                    wrong.push(format!(
+                        "{case}: weight {} {:?}, the bounty's {} {:?}",
+                        salvage.size, salvage.colour, bounty.size, bounty.colour
+                    ));
+                }
+                // The desktop: directly under the bounty, at its left. Touch,
+                // whose right column is full: the report's first line, beside
+                // OBJECTIVES, its top no lower than the bounty's foot.
+                let gap = salvage.rect.top() - bounty.rect.bottom();
+                let placed_right = if size.is_some() {
+                    (-0.5..=bounty.rect.height()).contains(&gap)
+                        && (salvage.rect.left() - bounty.rect.left()).abs() <= 0.5
+                } else {
+                    gap <= 0.0
+                        && !drawn.iter().any(|p| {
+                            p.clip == salvage.clip && p.rect.top() < salvage.rect.top() - 0.5
+                        })
+                };
+                if !placed_right {
+                    wrong.push(format!(
+                        "{case}: not with the results: {:?} against the bounty's {:?}",
+                        salvage.rect, bounty.rect
+                    ));
+                }
+                if !whole {
+                    wrong.push(format!(
+                        "{case}: not whole without scrolling: {:?} in {:?}",
+                        salvage.rect, salvage.clip
+                    ));
+                }
+                // Against the page with no reason: what moved, and how far.
+                let mut plain = record.clone();
+                plain.salvage_withheld = None;
+                let kept = std::mem::replace(shell.debrief.as_mut().unwrap(), plain);
+                let (without, _) = placed(&mut shell, &archive, size);
+                *shell.debrief.as_mut().unwrap() = kept;
+                let allowed = salvage.rect.height() + 8.0;
+                let mut moved = 0.0_f32;
+                for other in drawn.iter().filter(|p| !p.text.starts_with("Salvage:")) {
+                    let distance = |p: &Placed| (p.rect.min - other.rect.min).length();
+                    let nearest = without
+                        .iter()
+                        .filter(|p| p.text == other.text)
+                        .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+                    let Some(before) = nearest else {
+                        continue;
+                    };
+                    let shift = other.rect.min - before.rect.min;
+                    moved = moved.max(shift.length());
+                    let settlement = [
+                        "Compensation",
+                        "Rates and kills",
+                        "Confirmed kills",
+                        "Total income",
+                        "Balance",
+                        "Expenses total",
+                        "PAY",
+                        "EXPENSES",
+                        "BALANCE",
+                    ]
+                    .iter()
+                    .any(|s| other.text.starts_with(s));
+                    if shift.x.abs() > 0.5
+                        || shift.y < -0.5
+                        || shift.y > allowed
+                        || (settlement && (shift.length() > 0.0 || other.rect != before.rect))
+                    {
+                        wrong.push(format!(
+                            "{case}: {:?} moved from {:?} to {:?}",
+                            other.text, before.rect, other.rect
+                        ));
+                    }
+                }
+                println!("{case}: the most any other text moved: {moved}");
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "the no-salvage line: {wrong:#?}");
+}
+
 /// **The debrief's figures count and leave the books alone** (desktop):
 /// a company flies Jandex (`MASBCAM1`, no award and no objectives, so a
 /// net loss of its running costs) and returns to the debrief. The
