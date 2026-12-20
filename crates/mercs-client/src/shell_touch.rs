@@ -4605,7 +4605,9 @@ fn option_row(ui: &mut Ui, label: &str, value: OptionValue<'_>) -> Option<Option
     } else {
         egui::Sense::click()
     };
-    let row = ui.interact(rect, id, sense);
+    // **The pad follows its focus down the page** (`ui::follow_pad_focus`):
+    // a row past a note taller than the look-ahead below is reached too.
+    let row = ui::follow_pad_focus(ui.interact(rect, id, sense));
     row.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !greyed, label));
     if !greyed {
         // The page's pad start: its first row that takes one.

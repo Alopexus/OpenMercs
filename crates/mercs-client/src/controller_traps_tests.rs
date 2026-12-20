@@ -3511,3 +3511,742 @@ fn controller_traps_the_labs_buttons_press_counts() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+// ---- **A pad on the Options screen's pages** (the desktop Controls page
+// under its fold): each tab, each page of the Graphics tab and the Controls
+// page's three halves, on both desktop sizes and the touch frame.
+
+/// The Options screen's pages, by the names the census prints.
+const OPTIONS_PAGES: [&str; 12] = [
+    "gameplay",
+    "presentation",
+    "graphics:display",
+    "graphics:quality",
+    "graphics:cockpit",
+    "graphics:hud",
+    "graphics:vr",
+    "graphics:advanced",
+    "about",
+    "controls:controller",
+    "controls:keyboard",
+    "controls:devices",
+];
+
+/// `page` of the Options screen opened on `rig`, from the Bridge or, with
+/// `title`, from the main menu.
+fn open_options_page(rig: &mut Rig, page: &str, title: bool) {
+    use crate::controls_page::View;
+    use crate::settings_rows::PageTab;
+    if title {
+        let _ = rig.shell.main_menu();
+    }
+    let _ = rig.shell.open_options();
+    screens::reset_tab();
+    crate::controls_page::with(crate::controls_page::Page::close);
+    let graphics = |tab| {
+        screens::show_tab(screens::Tab::Graphics);
+        screens::show_graphics_tab(tab);
+    };
+    let controls = |view| {
+        crate::controls_page::with(|p| {
+            p.open();
+            p.flight.view = view;
+        });
+    };
+    match page {
+        "gameplay" => screens::show_tab(screens::Tab::Gameplay),
+        "presentation" => screens::show_tab(screens::Tab::Presentation),
+        "graphics:display" => graphics(PageTab::Display),
+        "graphics:quality" => graphics(PageTab::Quality),
+        "graphics:cockpit" => graphics(PageTab::Cockpit),
+        "graphics:hud" => graphics(PageTab::Hud),
+        "graphics:vr" => graphics(PageTab::Vr),
+        "graphics:advanced" => graphics(PageTab::Advanced),
+        "about" => screens::show_tab(screens::Tab::About),
+        "controls:controller" => controls(View::Controller),
+        "controls:keyboard" => controls(View::KeyboardMouse),
+        "controls:devices" => controls(View::FlightDevices),
+        _ => unreachable!("{page}"),
+    }
+}
+
+/// The Options screen closed again: its tab, the Controls page.
+fn close_options_page() {
+    crate::controls_page::with(|p| {
+        p.close();
+        p.flight.view = crate::controls_page::View::Controller;
+    });
+    screens::reset_tab();
+}
+
+/// One stop of a page's scroll area: the control and the words that name
+/// it.
+#[derive(Clone, Debug)]
+struct PageStop {
+    id: egui::Id,
+    words: String,
+}
+
+/// What a walk saw at a stop: the control, its words, and whether it showed
+/// whole (on screen, nothing of it clipped) once the list had followed it.
+type WalkStop = (egui::Id, String, bool);
+
+/// The words that name a stop at `rect`: those drawn whole inside it, and
+/// in brackets those of its row within 480 points to its left.
+fn stop_words(seen: &Look, rect: egui::Rect) -> String {
+    let drawn =
+        |t: &&Shown| t.clip.expand(0.5).contains_rect(t.rect) && seen.screen.contains_rect(t.rect);
+    let short = |t: &Shown| t.text.chars().take(48).collect::<String>();
+    let inside: Vec<String> = seen
+        .texts
+        .iter()
+        .filter(drawn)
+        .filter(|t| rect.contains(t.rect.center()))
+        .map(short)
+        .collect();
+    let mut left: Vec<&Shown> = seen
+        .texts
+        .iter()
+        .filter(drawn)
+        .filter(|t| {
+            rect.y_range().contains(t.rect.center().y)
+                && t.rect.right() <= rect.left() + 1.0
+                && t.rect.left() >= rect.left() - 480.0
+        })
+        .collect();
+    left.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()));
+    let mut words = inside.join(" | ");
+    if !left.is_empty() {
+        let row: Vec<String> = left.iter().map(|t| short(t)).collect();
+        words.push_str(&format!(" [{}]", row.join(" / ")));
+    }
+    words
+}
+
+impl Rig<'_> {
+    /// Looks for `ms` milliseconds of the host's clock: a wheel's scroll
+    /// eases by it.
+    fn rest(&mut self, ms: u64) -> Look {
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        let mut seen = self.look();
+        while std::time::Instant::now() < until {
+            seen = self.look();
+        }
+        seen
+    }
+
+    /// **The page's scroll area**: the largest of the last pass's views
+    /// (egui's surface over a scroll area, which drags and does not click).
+    fn page_view(&self) -> Option<egui::Rect> {
+        self.host.context().viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .filter(|(layer, _)| layer.order != egui::Order::Tooltip)
+                .flat_map(|(_, widgets)| widgets.iter())
+                .filter(|w| {
+                    w.enabled
+                        && w.sense.senses_drag()
+                        && !w.sense.senses_click()
+                        && w.interact_rect.is_positive()
+                })
+                .map(|w| w.interact_rect)
+                .max_by(|a, b| a.area().total_cmp(&b.area()))
+        })
+    }
+
+    /// Whether the last pass showed `id` whole: on screen, nothing of it
+    /// clipped.
+    fn shows_whole(&self, id: egui::Id) -> bool {
+        let screen = self.host.context().screen_rect();
+        self.host.context().viewport(|viewport| {
+            viewport.prev_pass.widgets.get(id).is_some_and(|w| {
+                let (r, i) = (w.rect, w.interact_rect);
+                i.is_positive()
+                    && i.min.x <= r.min.x + 0.5
+                    && i.min.y <= r.min.y + 0.5
+                    && i.max.x >= r.max.x - 0.5
+                    && i.max.y >= r.max.y - 0.5
+                    && screen.expand(0.5).contains_rect(r)
+            })
+        })
+    }
+
+    /// The stops the last pass showed whole in `view`, top to bottom, each
+    /// with its words.
+    fn stops_shown_in(&self, seen: &Look, view: egui::Rect) -> Vec<(egui::Id, egui::Rect, String)> {
+        let mut shown: Vec<(egui::Id, egui::Rect)> = self.host.context().viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .filter(|(layer, _)| layer.order != egui::Order::Tooltip)
+                .flat_map(|(_, widgets)| widgets.iter())
+                .filter(|w| {
+                    w.enabled
+                        && w.sense.is_focusable()
+                        && (w.sense.senses_click() || !w.sense.senses_drag())
+                        && w.rect.width().min(w.rect.height()) >= 8.0
+                        && view.expand(4.0).contains(w.rect.center())
+                })
+                .map(|w| (w.id, w.rect))
+                .collect()
+        });
+        shown.retain(|(id, _)| self.shows_whole(*id));
+        shown.sort_by(|a, b| {
+            (a.1.top(), a.1.left())
+                .partial_cmp(&(b.1.top(), b.1.left()))
+                .unwrap()
+        });
+        shown
+            .into_iter()
+            .map(|(id, rect)| (id, rect, stop_words(seen, rect)))
+            .collect()
+    }
+
+    /// The wheel turned `by` points over `at` (down the page is negative),
+    /// and the scroll come to rest.
+    fn wheel(&mut self, at: egui::Pos2, by: f32) -> Look {
+        self.host.push_event(egui::Event::PointerMoved(at));
+        self.host.push_event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, by),
+            modifiers: egui::Modifiers::default(),
+        });
+        self.rest(350)
+    }
+
+    /// **The census of a page's scroll area**: every stop that shows whole
+    /// in `view` as the wheel turns the page down in steps of under half
+    /// the view, over its left and its right half (a list of its own in
+    /// either), in the order first seen. The host's memory (the scroll, the
+    /// focus) is put back as it was after.
+    fn census(&mut self, view: egui::Rect) -> Vec<PageStop> {
+        let kept = self.host.context().memory(Clone::clone);
+        let mut found: Vec<PageStop> = Vec::new();
+        let turn = (view.height() * 0.4).max(40.0);
+        for fraction in [0.25, 0.75] {
+            let at = egui::pos2(view.left() + view.width() * fraction, view.center().y);
+            let mut seen = self.rest(100);
+            let mut last: Vec<egui::Id> = Vec::new();
+            for _ in 0..80 {
+                let shown = self.stops_shown_in(&seen, view);
+                let ids: Vec<egui::Id> = shown.iter().map(|s| s.0).collect();
+                for (id, _, words) in shown {
+                    if !found.iter().any(|f| f.id == id) {
+                        found.push(PageStop { id, words });
+                    }
+                }
+                if ids == last {
+                    break;
+                }
+                last = ids;
+                seen = self.wheel(at, -turn);
+            }
+            self.host.context().memory_mut(|m| *m = kept.clone());
+        }
+        self.host.push_event(egui::Event::PointerGone);
+        self.host.context().memory_mut(|m| *m = kept);
+        self.rest(100);
+        found
+    }
+
+    /// Where the last pass drew `id`, its whole place and what its clip
+    /// left of it, for a stop a walk rests on unshown.
+    fn place_of(&self, id: egui::Id) -> String {
+        self.host.context().viewport(|viewport| {
+            viewport.prev_pass.widgets.get(id).map_or_else(
+                || "not drawn".to_owned(),
+                |w| format!("rect {:?}, shown {:?}", w.rect, w.interact_rect),
+            )
+        })
+    }
+
+    /// The words the census gave `id`, else those of the focus as seen.
+    fn words_of(stops: &[PageStop], id: egui::Id, seen: &Look) -> String {
+        stops.iter().find(|s| s.id == id).map_or_else(
+            || seen.focus.clone().unwrap_or_default(),
+            |s| s.words.clone(),
+        )
+    }
+
+    /// **The walk by one step over and over** from `start` while it stays
+    /// among `stops`: each stop it rests on, until the step stands still,
+    /// leaves `stops`, comes back to a stop, or after `limit`; and why it
+    /// ended.
+    fn walk_steps(
+        &mut self,
+        start: egui::Id,
+        step: MenuNav,
+        stops: &[PageStop],
+        limit: usize,
+    ) -> (Vec<WalkStop>, String) {
+        self.put_focus(start);
+        let mut seen = self.settled();
+        let mut out: Vec<WalkStop> = Vec::new();
+        let mut at = start;
+        loop {
+            let whole = self.shows_whole(at);
+            let mut words = Self::words_of(stops, at, &seen);
+            if !whole {
+                words.push_str(&format!(" ({})", self.place_of(at)));
+            }
+            out.push((at, words, whole));
+            if out.len() > limit {
+                return (out, "the limit".to_owned());
+            }
+            self.pad(&[step]);
+            seen = self.settled();
+            match self.focus() {
+                None => return (out, "lost the focus".to_owned()),
+                Some(next) if next == at => return (out, "stood still".to_owned()),
+                Some(next) if !stops.iter().any(|s| s.id == next) => {
+                    return (out, format!("left the area for {:?}", seen.focus));
+                }
+                Some(next) if out.iter().any(|s| s.0 == next) => {
+                    return (out, format!("came back to {:?}", seen.focus));
+                }
+                Some(next) => at = next,
+            }
+        }
+    }
+
+    /// **The stops of `stops` some walk reaches** from `start`: from each
+    /// reached, a step each way taken as the pad left the page when it
+    /// reached it (the host's memory, its scroll and focus, kept then and
+    /// put back), and the stops of `stops` it lands on.
+    fn reach(&mut self, start: egui::Id, stops: &[PageStop]) -> Vec<egui::Id> {
+        self.put_focus(start);
+        self.settled();
+        let mut reached = vec![(start, self.host.context().memory(Clone::clone))];
+        let mut next_one = 0;
+        while next_one < reached.len() {
+            let (id, kept) = reached[next_one].clone();
+            next_one += 1;
+            for nav in [MenuNav::Down, MenuNav::Right, MenuNav::Up, MenuNav::Left] {
+                self.host.context().memory_mut(|m| *m = kept.clone());
+                self.look();
+                // A screen that sets the focus itself as it draws (the
+                // main menu's) may take it from the restored memory.
+                if self.focus() != Some(id) {
+                    self.put_focus(id);
+                    self.settled();
+                }
+                self.pad(&[nav]);
+                self.settled();
+                if let Some(next) = self.focus()
+                    && stops.iter().any(|s| s.id == next)
+                    && !reached.iter().any(|(r, _)| *r == next)
+                {
+                    reached.push((next, self.host.context().memory(Clone::clone)));
+                }
+            }
+        }
+        reached.into_iter().map(|(id, _)| id).collect()
+    }
+}
+
+/// **One page's census and walks**, printed: its scroll area's stops, the
+/// walk Down from the first and back Up from where it ended, each stop with
+/// whether it showed whole, and the stops no walk reaches. The failures:
+/// a stop no walk reaches, a stop the walk Down or Up rests on unshown.
+fn walk_page(rig: &mut Rig, name: &str, failures: &mut Vec<String>) {
+    let seen = rig.settled();
+    let start = rig.host.context().memory(Clone::clone);
+    let Some(view) = rig.page_view() else {
+        println!("options-walk: {name}: no scroll area");
+        return;
+    };
+    let stops = rig.census(view);
+    let shown_at_start = rig.stops_shown_in(&seen, view).len();
+    println!(
+        "options-walk: {name}: scroll area {view:?}, {} stops, {shown_at_start} shown at the start",
+        stops.len()
+    );
+    for (i, s) in stops.iter().enumerate() {
+        println!("options-walk: {name}:   stop {i:>3} {:?}", s.words);
+    }
+    let Some(first) = stops.first().map(|s| s.id) else {
+        return;
+    };
+    let line = |w: &[WalkStop]| -> Vec<String> {
+        w.iter()
+            .map(|(_, words, whole)| format!("{}{words}", if *whole { "" } else { "UNSHOWN " }))
+            .collect()
+    };
+    let (down, why_down) = rig.walk_steps(first, MenuNav::Down, &stops, stops.len() + 4);
+    println!(
+        "options-walk: {name}: Down: {} stops, then {why_down}",
+        down.len()
+    );
+    for (i, l) in line(&down).iter().enumerate() {
+        println!("options-walk: {name}:   down {i:>3} {l}");
+    }
+    let last = down.last().map_or(first, |s| s.0);
+    let (up, why_up) = rig.walk_steps(last, MenuNav::Up, &stops, stops.len() + 4);
+    println!(
+        "options-walk: {name}: Up: {} stops, then {why_up}",
+        up.len()
+    );
+    for (i, l) in line(&up).iter().enumerate() {
+        println!("options-walk: {name}:   up {i:>3} {l}");
+    }
+    let unshown: Vec<&String> = down
+        .iter()
+        .chain(&up)
+        .filter(|s| !s.2)
+        .map(|s| &s.1)
+        .collect();
+    if !unshown.is_empty() {
+        failures.push(format!(
+            "{name}: the walks rest on stops unshown: {unshown:?}"
+        ));
+    }
+    let mut reached = rig.reach(first, &stops);
+    reached.extend(down.iter().chain(&up).map(|s| s.0));
+    reached.sort_by_key(|id| id.value());
+    reached.dedup();
+    let never: Vec<&String> = stops
+        .iter()
+        .filter(|s| !reached.contains(&s.id))
+        .map(|s| &s.words)
+        .collect();
+    println!(
+        "options-walk: {name}: some walk reaches {} of {} stops; never: {never:?}",
+        reached.len(),
+        stops.len()
+    );
+    if !never.is_empty() {
+        // Where the first of them stand on the page as it opened.
+        rig.host.context().memory_mut(|m| *m = start.clone());
+        rig.look();
+        for s in stops.iter().filter(|s| !reached.contains(&s.id)).take(3) {
+            println!(
+                "options-walk: {name}:   never {:?} at {}",
+                s.words,
+                rig.place_of(s.id)
+            );
+        }
+        println!(
+            "options-walk: {name}:   from {:?} at {}",
+            down.last().map(|s| &s.1),
+            down.last().map_or_else(String::new, |s| rig.place_of(s.0))
+        );
+    }
+    if !never.is_empty() {
+        failures.push(format!(
+            "{name}: no walk reaches {} of {} stops: {never:?}",
+            never.len(),
+            stops.len()
+        ));
+    }
+}
+
+/// **Every page of the Options screen under a pad** (the desktop Controls
+/// page's fold): on both desktop sizes and the touch frame, each tab, each
+/// page of the Graphics tab and the Controls page's three halves (and the
+/// Controls page opened from the main menu): the page's scroll area's
+/// stops, the walk Down from its first and back Up, and the stops no walk
+/// reaches, printed. Every stop is reached by some walk, and every stop a
+/// walk rests on shows whole.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_every_options_page_walks_past_its_fold() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    let only = std::env::var("MERCS_OPTIONS_WALK").ok();
+    for display in DISPLAYS {
+        let mut pages: Vec<(&str, bool)> = OPTIONS_PAGES.iter().map(|p| (*p, false)).collect();
+        if !matches!(display, Display::Touch) {
+            pages.push(("controls:controller", true));
+        }
+        for (page, title) in pages {
+            if only.as_deref().is_some_and(|o| !page.contains(o)) {
+                continue;
+            }
+            let mut rig = Rig::new(&archive, display, "options-walk");
+            open_options_page(&mut rig, page, title);
+            let name = format!(
+                "{} {page}{}",
+                display.name(),
+                if title { " (main menu)" } else { "" }
+            );
+            walk_page(&mut rig, &name, &mut failures);
+            close_options_page();
+        }
+    }
+    for f in &failures {
+        println!("options-walk: FAIL {f}");
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The census's stop whose words begin with `words`, the first of them.
+fn census_stop(stops: &[PageStop], words: &str) -> Option<egui::Id> {
+    stops
+        .iter()
+        .find(|s| s.words.starts_with(words))
+        .map(|s| s.id)
+}
+
+/// **The desktop Controls page reaches every row** (the controller's
+/// traps; the rows under its fold): at 1280x720 and 1920x1080, opened from
+/// the Bridge and from the main menu. The walk Down from the first stop
+/// rests on each row of the left column in order, each shown whole, to
+/// the head tracking's last control; the walk back Up rests on every
+/// row below the layers and on every slider's value, each shown whole; every
+/// stop of the page some walk reaches. At the bottom, walked to step by
+/// step, Right and A choose another button picture, the ring shown (what
+/// Right does on the rumble's value is printed: a slider's value box takes
+/// no Left or Right, on this page as before). A REBIND's wait takes the
+/// pad (Menu gives it up)
+/// and leaves the ring on its row. Before, the walk Down rested on "Invert
+/// the aim" and "Swap the sticks" clipped at the fold and left for BACK.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_the_controls_page_reaches_every_row() {
+    use crate::pad_bindings::ButtonPictures;
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("controls-page: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    let column = [
+        "Xbox",
+        "First layer",
+        "Invert the aim up and down",
+        "Swap the sticks (aim on the left)",
+        "Throttle follows the stick",
+        "Automatic [Button pictures in the shell]",
+        "Head tracking",
+    ];
+    let values = [
+        "Aim sensitivity, left and right",
+        "Aim sensitivity, up and down",
+        "Left stick dead zone",
+        "Right stick dead zone",
+        "Trigger pull to fire",
+        "Rumble (nought is off)",
+    ];
+    for display in [Display::Desktop(1280, 720), Display::Desktop(1920, 1080)] {
+        for title in [false, true] {
+            let name = format!(
+                "{}{}",
+                display.name(),
+                if title { " from the main menu" } else { "" }
+            );
+            // The census on a rig of its own, the walks on a fresh one.
+            let mut rig = Rig::new(&archive, display, "controls-census");
+            open_options_page(&mut rig, "controls:controller", title);
+            rig.settled();
+            let Some(view) = rig.page_view() else {
+                check(false, format!("{name}: no scroll area"));
+                close_options_page();
+                continue;
+            };
+            let stops = rig.census(view);
+            drop(rig);
+            let mut rig = Rig::new(&archive, display, "controls-walk");
+            open_options_page(&mut rig, "controls:controller", title);
+            rig.settled();
+            // The page as it opened, put back before each check below.
+            let opened = rig.host.context().memory(Clone::clone);
+            let reopen = |rig: &mut Rig| {
+                rig.host.context().memory_mut(|m| *m = opened.clone());
+                rig.look();
+            };
+            let Some(first) = stops.first().map(|s| s.id) else {
+                check(false, format!("{name}: no stops"));
+                close_options_page();
+                continue;
+            };
+            // Down, every row of the column in order, each shown.
+            let (down, why) = rig.walk_steps(first, MenuNav::Down, &stops, stops.len() + 4);
+            let words: Vec<&str> = down.iter().map(|s| s.1.as_str()).collect();
+            let mut at = 0;
+            let in_order = column.iter().all(|want| {
+                match words[at..].iter().position(|w| w.starts_with(want)) {
+                    Some(found) => {
+                        at += found + 1;
+                        true
+                    }
+                    None => false,
+                }
+            });
+            let unshown: Vec<&str> = down.iter().filter(|s| !s.2).map(|s| s.1.as_str()).collect();
+            check(
+                in_order && unshown.is_empty(),
+                format!(
+                    "{name}: Down from {:?}: {} stops {words:?}, then {why}; every row in order: \
+                     {in_order}; unshown: {unshown:?}",
+                    column[0],
+                    down.len()
+                ),
+            );
+            // Up from where it ended, every value on the way, each shown.
+            let last = down.last().map_or(first, |s| s.0);
+            let (up, why) = rig.walk_steps(last, MenuNav::Up, &stops, stops.len() + 4);
+            let words: Vec<&str> = up.iter().map(|s| s.1.as_str()).collect();
+            // The layer row is no stop Up from the first slider's value: the
+            // step keeps to the value's column, and the next row up there
+            // is the drawing's (as before; Down and Left/Right reach it).
+            let missed: Vec<&str> = values
+                .iter()
+                .chain(column.iter().filter(|w| **w != "First layer"))
+                .filter(|want| !words.iter().any(|w| w.contains(*want)))
+                .copied()
+                .collect();
+            let unshown: Vec<&str> = up.iter().filter(|s| !s.2).map(|s| s.1.as_str()).collect();
+            check(
+                missed.is_empty() && unshown.is_empty(),
+                format!(
+                    "{name}: Up: {} stops {words:?}, then {why}; missed {missed:?}; unshown \
+                     {unshown:?}",
+                    up.len()
+                ),
+            );
+            // Every stop some walk reaches.
+            let mut reached = rig.reach(first, &stops);
+            reached.extend(down.iter().chain(&up).map(|s| s.0));
+            reached.sort_by_key(|id| id.value());
+            reached.dedup();
+            reached.retain(|id| stops.iter().any(|s| s.id == *id));
+            let never: Vec<&str> = stops
+                .iter()
+                .filter(|s| !reached.contains(&s.id))
+                .map(|s| s.words.as_str())
+                .collect();
+            check(
+                never.is_empty(),
+                format!(
+                    "{name}: some walk reaches {} of {} stops; never {never:?}",
+                    reached.len(),
+                    stops.len()
+                ),
+            );
+            // At the bottom: Right and A on the button pictures, Right on
+            // the rumble.
+            let pictures =
+                |_: &Rig| crate::controls_page::with(|p| p.controls.settings.button_pictures);
+            let rumble = || crate::controls_page::with(|p| p.controls.settings.rumble);
+            match census_stop(&stops, "Automatic [Button pictures in the shell]") {
+                Some(automatic) => {
+                    // Walked down to it from the top, step by step.
+                    reopen(&mut rig);
+                    rig.put_focus(first);
+                    rig.settled();
+                    let mut walked = false;
+                    for _ in 0..stops.len() {
+                        if rig.focus() == Some(automatic) {
+                            walked = true;
+                            break;
+                        }
+                        rig.pad(&[MenuNav::Down]);
+                        rig.settled();
+                    }
+                    let before = pictures(&rig);
+                    let seen = rig.pad(&[MenuNav::Right]);
+                    let seen_after = rig.settled();
+                    let on_xbox = on(&seen_after.focus, "Xbox");
+                    rig.pad(&[MenuNav::Accept]);
+                    rig.settled();
+                    let after = pictures(&rig);
+                    let shown = rig.focus().is_some_and(|id| rig.shows_whole(id));
+                    check(
+                        walked && on_xbox && after == ButtonPictures::Xbox && shown,
+                        format!(
+                            "{name}: the button pictures: the walk reached Automatic {walked}; \
+                             Right to {:?}, then A: {before:?} to {after:?}, the ring shown {shown}",
+                            seen.focus.or(seen_after.focus)
+                        ),
+                    );
+                }
+                None => check(false, format!("{name}: no stop on the button pictures")),
+            }
+            match stops
+                .iter()
+                .find(|s| s.words.contains("[Rumble (nought is off)]"))
+                .map(|s| s.id)
+            {
+                Some(value) => {
+                    // Measured, not required: a slider's value box takes
+                    // no Left or Right (egui keeps them for its caret), so
+                    // the pad has never stepped this page's sliders.
+                    reopen(&mut rig);
+                    rig.put_focus(value);
+                    rig.settled();
+                    let before = rumble();
+                    rig.pad(&[MenuNav::Right]);
+                    rig.settled();
+                    let after = rumble();
+                    let stayed = rig.focus() == Some(value) && rig.shows_whole(value);
+                    println!(
+                        "controls-page: {name}: Right on the rumble's value: {before} to {after}, \
+                         the ring stayed and shown {stayed}"
+                    );
+                }
+                None => check(false, format!("{name}: no stop on the rumble's value")),
+            }
+            // A REBIND's wait: A on the first row's, a pad press is the
+            // page's (Menu gives up), the ring stays on the row.
+            match census_stop(&stops, "REBIND [Fire selected weapon") {
+                Some(rebind) => {
+                    reopen(&mut rig);
+                    rig.put_focus(rebind);
+                    rig.settled();
+                    rig.pad(&[MenuNav::Accept]);
+                    let seen = rig.settled();
+                    let waiting = crate::controls_page::with(|p| p.capturing.is_some());
+                    let ring_waiting = rig.focus() == Some(rebind) && on(&seen.focus, "WAITING");
+                    let rest = PadState {
+                        connected: true,
+                        ..PadState::default()
+                    };
+                    let mut down = rest.clone();
+                    down.buttons[PadButton::DPadDown.index()] = true;
+                    let mut menu = rest.clone();
+                    menu.buttons[PadButton::Menu.index()] = true;
+                    let (took_down, took_menu, after) = crate::controls_page::with(|p| {
+                        // D-pad Down while it waits would bind it: only ask
+                        // whether the page takes it, then put it back.
+                        let kept = p.controls.clone();
+                        let took_down = p.take_pad(&down, &rest);
+                        p.controls = kept;
+                        p.capture(crate::pad_bindings::PadAction::ALL[0]);
+                        let took_menu = p.take_pad(&menu, &rest);
+                        let after = p.capturing;
+                        p.pad = PadState::default();
+                        (took_down, took_menu, after)
+                    });
+                    let seen = rig.settled();
+                    let ring_back = rig.focus() == Some(rebind) && on(&seen.focus, "REBIND");
+                    let moved = rig.pad(&[MenuNav::Down]);
+                    let moves_on = rig.focus().is_some_and(|id| id != rebind);
+                    check(
+                        waiting
+                            && ring_waiting
+                            && took_down
+                            && took_menu
+                            && after.is_none()
+                            && ring_back
+                            && moves_on,
+                        format!(
+                            "{name}: REBIND: A waits {waiting}, the ring on WAITING {ring_waiting}; \
+                             the page takes D-pad Down {took_down} and Menu {took_menu} (then \
+                             waiting {after:?}); the ring back on REBIND {ring_back}; a Down then \
+                             to {:?}",
+                            moved.focus
+                        ),
+                    );
+                }
+                None => check(false, format!("{name}: no REBIND stop")),
+            }
+            close_options_page();
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

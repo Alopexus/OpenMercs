@@ -722,30 +722,30 @@ impl Editor {
             ui.ctx().request_repaint();
             return;
         }
+        // **The pad follows its focus down the page**
+        // (`ui::follow_pad_focus`): every control of the page counts, so a
+        // step goes on past the fold; the keyboard and the pointer are left
+        // as they were.
+        let pad = crate::ui::follow_pad_focus;
         ui.horizontal_wrapped(|ui| {
             ui.label("Sensitivity");
-            self.dirty |= ui
-                .add(
-                    egui::Slider::new(&mut self.profile.sensitivity, 0.05..=5.0)
-                        .step_by(0.05)
-                        .fixed_decimals(2),
-                )
-                .changed();
-            if ui.button("Reset mouse").clicked() {
+            self.dirty |= pad(ui.add(
+                egui::Slider::new(&mut self.profile.sensitivity, 0.05..=5.0)
+                    .step_by(0.05)
+                    .fixed_decimals(2),
+            ))
+            .changed();
+            if pad(ui.button("Reset mouse")).clicked() {
                 self.profile = Profile {
                     assignments: std::mem::take(&mut self.profile.assignments),
                     ..Profile::default()
                 };
                 self.dirty = true;
             }
-            self.dirty |= ui
-                .checkbox(&mut self.profile.invert_y, "Invert Y")
-                .changed();
-            self.dirty |= ui
-                .checkbox(&mut self.profile.smoothing, "Smoothing")
-                .changed();
+            self.dirty |= pad(ui.checkbox(&mut self.profile.invert_y, "Invert Y")).changed();
+            self.dirty |= pad(ui.checkbox(&mut self.profile.smoothing, "Smoothing")).changed();
         });
-        ui.collapsing("Axis and zoom sensitivity", |ui| {
+        let axes = ui.collapsing("Axis and zoom sensitivity", |ui| {
             egui::Grid::new("mouse-settings").show(ui, |ui| {
                 for (text, value) in [
                     ("Horizontal", &mut self.profile.horizontal),
@@ -753,25 +753,25 @@ impl Editor {
                     ("Zoom multiplier", &mut self.profile.zoom),
                 ] {
                     ui.label(text);
-                    self.dirty |= ui
-                        .add(
-                            egui::Slider::new(value, 0.05..=5.0)
-                                .step_by(0.05)
-                                .fixed_decimals(2),
-                        )
-                        .changed();
+                    self.dirty |= pad(ui.add(
+                        egui::Slider::new(value, 0.05..=5.0)
+                            .step_by(0.05)
+                            .fixed_decimals(2),
+                    ))
+                    .changed();
                     ui.end_row();
                 }
             });
         });
+        pad(axes.header_response);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.add(
+            pad(ui.add(
                 egui::TextEdit::singleline(&mut self.search)
                     .hint_text("Find an action or input")
                     .desired_width(200.),
-            );
-            if ui.button("Reset all").clicked() {
+            ));
+            if pad(ui.button("Reset all")).clicked() {
                 ui.ctx().request_repaint();
                 self.pending = Some((
                     Profile::default(),
@@ -818,13 +818,12 @@ impl Editor {
                             .as_ref()
                             .map_or_else(|| "Bind".into(), |b| label(&b.input));
                         ui.push_id(s, |ui| {
-                            if ui.add_sized([105., 26.], egui::Button::new(name)).clicked() {
+                            if pad(ui.add_sized([105., 26.], egui::Button::new(name))).clicked() {
                                 self.message.clear();
                                 ui.ctx().request_repaint();
                                 self.waiting = Some((i, s));
                             }
-                            if ui
-                                .add_enabled(slot.is_some(), egui::Button::new("×"))
+                            if pad(ui.add_enabled(slot.is_some(), egui::Button::new("×")))
                                 .on_hover_text("Clear this input")
                                 .clicked()
                             {
@@ -835,7 +834,7 @@ impl Editor {
                                 && let Some(b) = slot
                             {
                                 let mut toggle = b.toggle;
-                                if ui.checkbox(&mut toggle, "Toggle").changed()
+                                if pad(ui.checkbox(&mut toggle, "Toggle")).changed()
                                     && let Some(binding) = self.profile.slot_mut(i, s)
                                 {
                                     binding.toggle = toggle;
@@ -851,8 +850,7 @@ impl Editor {
                         .map(|b| label(&b.input))
                         .collect::<Vec<_>>()
                         .join(" / ");
-                    if ui
-                        .small_button("Reset")
+                    if pad(ui.small_button("Reset"))
                         .on_hover_text(format!("Default · {default}"))
                         .clicked()
                     {

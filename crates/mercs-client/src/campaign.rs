@@ -14735,8 +14735,16 @@ mod screens {
                         panel(&mut columns[0], "Controller", |ui| {
                             ui.horizontal(|ui| {
                                 let mut shown = kind;
-                                ui.radio_value(&mut shown, PadKind::Xbox, "Xbox");
-                                ui.radio_value(&mut shown, PadKind::PlayStation, "PlayStation");
+                                // **The pad follows its focus down the page**
+                                // (`ui::follow_pad_focus`): every control
+                                // of the page counts, so a step goes on
+                                // past the fold.
+                                ui::follow_pad_focus(ui.radio_value(&mut shown, PadKind::Xbox, "Xbox"));
+                                ui::follow_pad_focus(ui.radio_value(
+                                    &mut shown,
+                                    PadKind::PlayStation,
+                                    "PlayStation",
+                                ));
                                 if shown != kind {
                                     page.shown = Some(shown);
                                 }
@@ -14753,12 +14761,16 @@ mod screens {
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 let modifier = MODIFIER.name(kind);
-                                ui.radio_value(&mut page.layer, Layer::First, "First layer");
-                                ui.radio_value(
+                                ui::follow_pad_focus(ui.radio_value(
+                                    &mut page.layer,
+                                    Layer::First,
+                                    "First layer",
+                                ));
+                                ui::follow_pad_focus(ui.radio_value(
                                     &mut page.layer,
                                     Layer::Second,
                                     format!("Second layer ({modifier} held)"),
-                                );
+                                ));
                             });
                             pad_diagram(ui, page);
                             ui.add_space(12.0);
@@ -14772,7 +14784,8 @@ mod screens {
                                               value: &mut f32,
                                               range: std::ops::RangeInclusive<f32>| {
                                 body(ui, text);
-                                let response = ui.add(egui::Slider::new(value, range));
+                                let response =
+                                    ui::follow_pad_focus(ui.add(egui::Slider::new(value, range)));
                                 save |= response.drag_stopped()
                                     || (response.changed() && !response.dragged());
                                 ui.end_row();
@@ -14829,7 +14842,7 @@ mod screens {
                                     "Throttle follows the stick (off: a lever that stays where it is left)",
                                 ),
                             ]
-                            .map(|response| response.changed())
+                            .map(|response| ui::follow_pad_focus(response).changed())
                             {
                                 save |= changed;
                             }
@@ -14842,13 +14855,12 @@ mod screens {
                             ui.horizontal(|ui| {
                                 body(ui, "Button pictures in the shell");
                                 for choice in crate::pad_bindings::ButtonPictures::ALL {
-                                    save |= ui
-                                        .radio_value(
-                                            &mut settings.button_pictures,
-                                            choice,
-                                            choice.label(),
-                                        )
-                                        .changed();
+                                    save |= ui::follow_pad_focus(ui.radio_value(
+                                        &mut settings.button_pictures,
+                                        choice,
+                                        choice.label(),
+                                    ))
+                                    .changed();
                                 }
                             });
                             page.controls.settings = settings;
@@ -14932,22 +14944,23 @@ mod screens {
     fn head_tracking_row(ui: &mut Ui, page: &mut crate::controls_page::Page) -> bool {
         use crate::head_look::{self, Said};
         let mut save = false;
-        if ui
-            .checkbox(
-                &mut page.controls.head.opentrack,
-                "Head tracking: OpenTrack's \"UDP over network\" output (from the next flight; Insert recentres)",
-            )
-            .changed()
+        if ui::follow_pad_focus(ui.checkbox(
+            &mut page.controls.head.opentrack,
+            "Head tracking: OpenTrack's \"UDP over network\" output (from the next flight; Insert recentres)",
+        ))
+        .changed()
         {
             page.head.ticked(&page.controls.head);
             save = true;
         }
         ui.horizontal(|ui| {
             body(ui, "Address and port");
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut page.head.text)
-                    .desired_width(180.0)
-                    .hint_text(head_look::DEFAULT_ADDRESS),
+            let field = ui::follow_pad_focus(
+                ui.add(
+                    egui::TextEdit::singleline(&mut page.head.text)
+                        .desired_width(180.0)
+                        .hint_text(head_look::DEFAULT_ADDRESS),
+                ),
             );
             let applied = glass(ui, "APPLY");
             let escaped = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));

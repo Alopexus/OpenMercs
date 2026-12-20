@@ -712,23 +712,40 @@ impl UiHost {
     /// **The scroll areas of the last pass that have something to scroll**:
     /// each lays a surface that drags without clicking over its view while
     /// its content is larger than the view (egui's `ScrollArea`).
+    ///
+    /// **A slider's rail is no view** (the desktop Controls page): egui
+    /// senses it as it senses that surface, a drag and no click, but a view
+    /// holds the content it scrolls and a rail holds no other control. Taken
+    /// for a view, the rail at a page's fold "hid" the rows under it, and the
+    /// step's request to bring one into view waited for an answer from inside
+    /// the rail, where nothing follows the focus.
     fn views(&self) -> Vec<View> {
         self.context.viewport(|viewport| {
-            viewport
+            let widgets: Vec<(egui::LayerId, &egui::WidgetRect)> = viewport
                 .prev_pass
                 .widgets
                 .layers()
+                .filter(|(layer, _)| layer.order != egui::Order::Tooltip)
                 .flat_map(|(layer, widgets)| widgets.iter().map(move |w| (*layer, w)))
-                .filter(|(layer, w)| {
-                    layer.order != egui::Order::Tooltip
-                        && w.enabled
+                .collect();
+            widgets
+                .iter()
+                .filter(|(_, w)| {
+                    w.enabled
                         && w.sense.senses_drag()
                         && !w.sense.senses_click()
                         && w.interact_rect.is_positive()
                 })
+                .filter(|(layer, w)| {
+                    widgets.iter().any(|(other_layer, other)| {
+                        other_layer == layer
+                            && other.id != w.id
+                            && w.interact_rect.contains(other.rect.center())
+                    })
+                })
                 .map(|(layer, w)| View {
                     id: w.id,
-                    layer,
+                    layer: *layer,
                     rect: w.interact_rect,
                 })
                 .collect()
@@ -1973,10 +1990,20 @@ pub fn was_cut(ui: &egui::Ui, response: &egui::Response, text: &str, font: egui:
 /// scroll area answers for it, at the place the asked one now stands (a
 /// button that does not call this is scrolled to all the same).
 pub fn follow_focus(response: egui::Response) -> egui::Response {
-    note_follower(&response);
     if response.gained_focus() {
         response.scroll_to_me(None);
     }
+    follow_pad_focus(response)
+}
+
+/// **[`follow_focus`]'s half for the pad alone**: the control counts as one
+/// that follows the focus in its scroll area, so a pad's step goes on past
+/// the area's fold, and it answers the step's request to bring a control
+/// into view. A focus the keyboard's Tab or a click gives it scrolls
+/// nothing, as the toolkit leaves it (the desktop Controls page, whose
+/// keyboard and pointer stay as they were).
+pub fn follow_pad_focus(response: egui::Response) -> egui::Response {
+    note_follower(&response);
     answer_bring(&response);
     response
 }
