@@ -101,7 +101,8 @@ pub use recovery::{
 pub use repair::{BulkRepair, RepairPart, RepairScope, RepairSection, RepairView};
 pub use roster::PersonnelFamily;
 pub use stock::{
-    STOCK_MANY, StockAction, StockDisplay, StockFilter, StockKey, StockLine, StockQuote, StoreView,
+    STOCK_MANY, StockAction, StockDisplay, StockFilter, StockKey, StockLine, StockQuote, StockRun,
+    StockStop, StoreView,
 };
 
 /// The inventory's capacity, the store's 200 slots.

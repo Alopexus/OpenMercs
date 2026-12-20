@@ -4128,7 +4128,10 @@ pub(super) fn store(
                 } else {
                     (figure(line.value), palette::TEXT)
                 };
-                if stock_row(ui, id, rect, line, &words, ink, selected).clicked() {
+                let pick = stock_row(ui, id, rect, line, &words, ink, selected);
+                // The pad's A on it opens the quantity window.
+                store_screen::note_row(&pick, !owned, &line.key, selected);
+                if pick.clicked() {
                     act = Some(Act::StockPick(!owned, position));
                 }
                 if selected {

@@ -1339,7 +1339,10 @@ impl Rig<'_> {
         if !press {
             return Some((picked, stops.len() - 1));
         }
+        // A on a store row opens the quantity window; B puts it away and
+        // the ring comes back to the row, picked.
         self.pad(&[MenuNav::Accept]);
+        self.pad(&[MenuNav::Back]);
         self.settled();
         if self.focus() != Some(picked) {
             let now = self.look().focus;
@@ -1626,7 +1629,9 @@ fn controller_traps_a_walk_off_a_store_list_settles_on_its_commit() {
                 );
                 continue;
             }
+            // A opens the quantity window, B puts it away, the row picked.
             rig.pad(&[MenuNav::Accept]);
+            rig.pad(&[MenuNav::Back]);
             rig.settled();
             let Some(pick) = rig.focus() else {
                 check(false, format!("{name}: A on row {at} left no focus"));
@@ -1802,4 +1807,557 @@ fn the_hands_triggers_jump_no_panel() {
             "a gamepad's trigger {trigger} jumps to the other panel"
         );
     }
+}
+
+/// The store's money as its windows print it (`screens::money`).
+fn quantity_money(value: i32) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if value < 0 {
+        format!("\u{2212} {out}")
+    } else {
+        out
+    }
+}
+
+/// The quantity the store's window shows on its commit (`BUY 3`, `SELL 2`),
+/// or `None` with no window up.
+fn shown_quantity(seen: &Look, verb: &str) -> Option<usize> {
+    seen.texts
+        .iter()
+        .filter(|t| seen.screen.contains_rect(t.rect))
+        .find_map(|t| t.text.strip_prefix(verb)?.strip_prefix(' ')?.parse().ok())
+}
+
+/// Where the store's quantity window stands, while it is up.
+fn quantity_window(rig: &Rig) -> Option<egui::Rect> {
+    rig.host
+        .context()
+        .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("store-quantity-window")))
+}
+
+/// **What one after another of `item`'s row comes to**, by the store's own
+/// single press on a shell of its own: each count's total, until a press
+/// does nothing; and the notice `wanted` of them at once gives.
+fn quantity_reference(
+    archive: &Archive,
+    tag: &str,
+    action: StockAction,
+    item: &mercs_campaign::career::Item,
+    wanted: usize,
+    funds: Option<i32>,
+) -> (Vec<i32>, Option<String>) {
+    let line = |shell: &Shell| {
+        let view = shell.store_view();
+        let lines = if action == StockAction::Buy {
+            view.offered
+        } else {
+            view.owned
+        };
+        lines.into_iter().find(|l| l.key.item == *item)
+    };
+    let (mut shell, root) = store_shell(archive, tag);
+    if let Some(funds) = funds {
+        shell.career.as_mut().unwrap().balance = funds;
+    }
+    let start = shell.career.as_ref().unwrap().balance;
+    let mut totals = Vec::new();
+    while totals.len() < 400 {
+        let Some(line) = line(&shell) else {
+            break;
+        };
+        let before = shell.career.as_ref().unwrap().balance;
+        shell.transact_stock(action, &line.key);
+        let now = shell.career.as_ref().unwrap().balance;
+        if now == before {
+            break;
+        }
+        totals.push(now - start);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    let (mut shell, root) = store_shell(archive, &format!("{tag}-notice"));
+    if let Some(funds) = funds {
+        shell.career.as_mut().unwrap().balance = funds;
+    }
+    let notice = line(&shell).and_then(|line| {
+        shell.transact_stock_up_to(action, &line.key, wanted);
+        shell.take_notice()
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    (totals, notice)
+}
+
+impl Rig<'_> {
+    /// A press and release of the pointer at `at`, and the pointer gone.
+    fn click_at(&mut self, at: egui::Pos2) -> Look {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(true)],
+            vec![button(false)],
+            vec![egui::Event::PointerGone],
+        ] {
+            self.host.push_events(events);
+            self.look();
+        }
+        self.look()
+    }
+
+    fn balance(&self) -> i32 {
+        self.shell.career.as_ref().unwrap().balance
+    }
+}
+
+/// The words the quantity window gives a bound at its top.
+const QUANTITY_MOST: [&str; 5] = [
+    "That is all the market holds.",
+    "That is every one you own.",
+    "Your funds allow no more.",
+    "Storage allows no more.",
+    "No more can be had.",
+];
+
+/// **A on a store row opens the pad's quantity window** (the owner's
+/// proposal: "a modal on-screen when an item from the list is selected that
+/// allows the user to confirm quantity easily"). On a market row and on an
+/// owned row, at 1280x720 and on the touch frame: a click on the row and
+/// Enter on it open nothing; A opens the window on 1, the item named, beside
+/// the row and not over it, the pad held to it (RT moves nothing); Up and
+/// Down step one, Right and Left five, held between 1 and what the row, the
+/// funds and the storage allow (each count's total and the balance after
+/// that the store's own single presses give), each bound refused and named;
+/// a held Up repeats; B puts it away with nothing spent and the ring on the
+/// row again, shown whole, still selected; A, Up and A buy or sell that many
+/// with BUY FIVE's notice, the ring back on the selected row; a click
+/// outside it is B. And with no funds the window says why and offers only
+/// BACK, which A presses.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_on_a_store_row_opens_its_quantity_window() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("store-quantity: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        for owned in [false, true] {
+            let (action, verb) = if owned {
+                (StockAction::Sell, "SELL")
+            } else {
+                (StockAction::Buy, "BUY")
+            };
+            let tag = format!("quantity-{}", verb.to_lowercase());
+            let mut rig = Rig::new(&archive, display, &tag);
+            let name = format!("{} {verb}", rig.name);
+            let touch = rig.touch();
+            if touch && owned {
+                rig.host.context().data_mut(|d| {
+                    d.insert_temp(egui::Id::new(screens::TOUCH_STORE_OWNED), 1usize);
+                });
+            }
+            rig.settled();
+            let view = rig.shell.store_view();
+            let lines = if owned { &view.owned } else { &view.offered };
+            let intact = |l: &&StockLine| l.condition != "DAMAGED";
+            let Some(line) = lines
+                .iter()
+                .take(3)
+                .filter(intact)
+                .find(|l| l.quantity >= 3)
+                .or_else(|| lines.iter().take(3).find(intact))
+                .cloned()
+            else {
+                check(false, format!("{name}: no row to open the window on"));
+                continue;
+            };
+            let words = title(&line);
+            let Some(row) = row_stop(&mut rig, &words, owned && !touch) else {
+                check(false, format!("{name}: no stop on {words:?}"));
+                continue;
+            };
+            let funds = rig.balance();
+            let (totals, _) = quantity_reference(
+                &archive,
+                &format!("{tag}-ref-{}", display.name()),
+                action,
+                &line.key.item,
+                1,
+                None,
+            );
+            let most = totals.len();
+            println!(
+                "store-quantity: {name}: {words:?}, funds {funds}, the store's presses give {most}: {totals:?}"
+            );
+            if most == 0 {
+                check(false, format!("{name}: the store sells none of {words:?}"));
+                continue;
+            }
+            // The pointer and the keys never see it.
+            let at = rig
+                .host
+                .context()
+                .read_response(row)
+                .map(|r| r.interact_rect.center());
+            if let Some(at) = at {
+                let seen = rig.click_at(at);
+                check(
+                    shown_quantity(&seen, verb).is_none(),
+                    format!("{name}: a click on the row opens no window"),
+                );
+            }
+            rig.put_focus(row);
+            rig.settled();
+            rig.host.push_key(egui::Key::Enter);
+            let seen = rig.look();
+            check(
+                shown_quantity(&seen, verb).is_none(),
+                format!("{name}: Enter on the row opens no window"),
+            );
+            rig.put_focus(row);
+            rig.settled();
+            let row_rect = rig
+                .host
+                .context()
+                .read_response(row)
+                .map(|r| r.interact_rect);
+            // A opens it on one.
+            let seen = rig.pad(&[MenuNav::Accept]);
+            let opened = shown_quantity(&seen, verb);
+            check(
+                opened == Some(1),
+                format!("{name}: A on {words:?} opens the window on 1: {opened:?}"),
+            );
+            if opened.is_none() {
+                continue;
+            }
+            let window = quantity_window(&rig);
+            let named = window.is_some_and(|w| {
+                seen.texts
+                    .iter()
+                    .any(|t| t.text.contains(&line.label) && w.contains_rect(t.rect))
+            });
+            check(named, format!("{name}: the window names {:?}", line.label));
+            check(
+                matches!((window, row_rect), (Some(w), Some(r)) if !w.intersects(r)),
+                format!("{name}: the window {window:?} stands clear of the row {row_rect:?}"),
+            );
+            check(
+                on(&seen.focus, &format!("{verb} 1")),
+                format!(
+                    "{name}: the ring is on the window's {verb} 1: {:?}",
+                    seen.focus
+                ),
+            );
+            rig.still(
+                &seen,
+                &format!("quantity-{}-{}-open", display.name(), verb.to_lowercase()),
+            );
+            // The pad is held to it.
+            let ring = rig.focus();
+            let seen = rig.pad(&[MenuNav::NextPanel]);
+            check(
+                rig.focus() == ring && shown_quantity(&seen, verb) == Some(1),
+                format!("{name}: RT leaves the ring in the window: {:?}", seen.focus),
+            );
+            // The steps, held between 1 and the most.
+            let mut want = 1usize;
+            for (nav, by) in [
+                (MenuNav::Up, 1),
+                (MenuNav::Up, 1),
+                (MenuNav::Down, -1),
+                (MenuNav::Right, 5),
+                (MenuNav::Left, -5),
+            ] {
+                want = (want as i64 + by).clamp(1, most as i64) as usize;
+                let seen = rig.pad(&[nav]);
+                let shown = shown_quantity(&seen, verb);
+                check(
+                    shown == Some(want),
+                    format!("{name}: {nav:?} to {want}: {shown:?}"),
+                );
+                want = shown.unwrap_or(want);
+            }
+            let seen = rig.pad(&[MenuNav::Down]);
+            let least = seen.texts.iter().any(|t| t.text == "One is the least.");
+            check(
+                shown_quantity(&seen, verb) == Some(1) && least,
+                format!(
+                    "{name}: Down at 1 stays at 1 ({:?}) and says so: {least}",
+                    shown_quantity(&seen, verb)
+                ),
+            );
+            for _ in 0..most / 5 + 2 {
+                rig.pad(&[MenuNav::Right]);
+            }
+            let seen = rig.pad(&[MenuNav::Up]);
+            let shown = shown_quantity(&seen, verb);
+            let bound = seen
+                .texts
+                .iter()
+                .find(|t| QUANTITY_MOST.contains(&t.text.as_str()))
+                .map(|t| t.text.clone());
+            check(
+                shown == Some(most) && bound.is_some(),
+                format!(
+                    "{name}: Right and Up stop at the most, {most}: {shown:?}, saying {bound:?}"
+                ),
+            );
+            let total = totals[most - 1];
+            let figures = [quantity_money(total), quantity_money(funds + total)];
+            let printed = figures.iter().all(|f| {
+                window.is_some_and(|w| {
+                    seen.texts
+                        .iter()
+                        .any(|t| t.text == *f && w.contains_rect(t.rect))
+                })
+            });
+            check(
+                printed,
+                format!(
+                    "{name}: at {most} the window prints the total and the balance after {figures:?}"
+                ),
+            );
+            rig.still(
+                &seen,
+                &format!("quantity-{}-{}-most", display.name(), verb.to_lowercase()),
+            );
+            // B puts it away, nothing spent, the ring on the row again.
+            rig.pad(&[MenuNav::Back]);
+            let seen = rig.settled();
+            let selected = |rig: &Rig| {
+                let view = rig.shell.store_view();
+                let chosen = if owned {
+                    view.owned_selection
+                } else {
+                    view.offered_selection
+                };
+                chosen.map(|k| k.item)
+            };
+            check(
+                shown_quantity(&seen, verb).is_none()
+                    && rig.balance() == funds
+                    && rig.shell.screen == mercs_shell::Screen::Store,
+                format!(
+                    "{name}: B puts the window away, funds {} of {funds}, on {:?}",
+                    rig.balance(),
+                    rig.shell.screen
+                ),
+            );
+            check(
+                rig.on_whole(row) && selected(&rig).as_ref() == Some(&line.key.item),
+                format!(
+                    "{name}: after B the ring is on the row, whole: {:?}",
+                    seen.focus
+                ),
+            );
+            // Held, Up repeats.
+            rig.pad(&[MenuNav::Accept]);
+            let mut repeat = crate::pad_bindings::MenuRepeat::default();
+            let rest = PadState {
+                connected: true,
+                ..PadState::default()
+            };
+            let mut held = rest.clone();
+            held.buttons[PadButton::DPadUp.index()] = true;
+            let (mut before, mut steps) = (rest.clone(), 0usize);
+            for frame in 0..=42 {
+                let now = if frame == 42 { &rest } else { &held };
+                let these = shell_menu_steps(
+                    &mut repeat,
+                    &rig.host,
+                    now,
+                    &before,
+                    1.0 / 60.0,
+                    &crate::devices::nav::MenuInput::default(),
+                );
+                steps += these.len();
+                if !these.is_empty() {
+                    rig.pad(&these);
+                }
+                before = now.clone();
+            }
+            let seen = rig.look();
+            let shown = shown_quantity(&seen, verb);
+            check(
+                steps >= 3 && shown == Some((1 + steps).min(most)),
+                format!("{name}: Up held 0.7 s gave {steps} steps, the window on {shown:?}"),
+            );
+            rig.pad(&[MenuNav::Back]);
+            rig.settled();
+            // A, Up and A: that many bought or sold.
+            let wanted = most.min(3);
+            let (_, notice) = quantity_reference(
+                &archive,
+                &format!("{tag}-notice-{}", display.name()),
+                action,
+                &line.key.item,
+                wanted,
+                None,
+            );
+            let had = {
+                let same = |i: &&mercs_campaign::career::Item| {
+                    (i.class, i.catalog_index) == (line.key.item.class, line.key.item.catalog_index)
+                };
+                if owned {
+                    rig.shell
+                        .career
+                        .as_ref()
+                        .unwrap()
+                        .inventory
+                        .iter()
+                        .filter(same)
+                        .count()
+                } else {
+                    rig.shell
+                        .contract
+                        .as_ref()
+                        .unwrap()
+                        .offered
+                        .items
+                        .iter()
+                        .filter(same)
+                        .count()
+                }
+            };
+            rig.pad(&[MenuNav::Accept]);
+            for _ in 1..wanted {
+                rig.pad(&[MenuNav::Up]);
+            }
+            rig.pad(&[MenuNav::Accept]);
+            let seen = rig.settled();
+            let view = rig.shell.store_view();
+            let lines = if owned { &view.owned } else { &view.offered };
+            // A sale may take a damaged copy of the item first (SELL ONE's
+            // rule), so the count is of every copy of it.
+            let copies = |rig: &Rig| {
+                let same = |i: &&mercs_campaign::career::Item| {
+                    (i.class, i.catalog_index) == (line.key.item.class, line.key.item.catalog_index)
+                };
+                if owned {
+                    rig.shell
+                        .career
+                        .as_ref()
+                        .unwrap()
+                        .inventory
+                        .iter()
+                        .filter(same)
+                        .count()
+                } else {
+                    rig.shell
+                        .contract
+                        .as_ref()
+                        .unwrap()
+                        .offered
+                        .items
+                        .iter()
+                        .filter(same)
+                        .count()
+                }
+            };
+            let left = copies(&rig);
+            check(
+                shown_quantity(&seen, verb).is_none()
+                    && rig.balance() == funds + totals[wanted - 1]
+                    && left + wanted == had,
+                format!(
+                    "{name}: A at {wanted}: funds {} (wanted {}), {left} copies left of {had}",
+                    rig.balance(),
+                    funds + totals[wanted - 1]
+                ),
+            );
+            check(
+                seen.notice == notice,
+                format!(
+                    "{name}: the notice {:?}, BUY FIVE's {notice:?}",
+                    seen.notice
+                ),
+            );
+            let chosen = if owned {
+                &view.owned_selection
+            } else {
+                &view.offered_selection
+            };
+            let chosen = chosen
+                .as_ref()
+                .and_then(|k| lines.iter().find(|l| l.key == *k))
+                .map(title);
+            check(
+                chosen.as_ref().is_some_and(|c| on(&seen.focus, c))
+                    && rig.focus().is_some_and(|id| rig.on_whole(id)),
+                format!(
+                    "{name}: after A the ring is on the selected row {chosen:?}, whole: {:?}",
+                    seen.focus
+                ),
+            );
+            // A click outside it is B.
+            let funds = rig.balance();
+            let seen = rig.pad(&[MenuNav::Accept]);
+            if shown_quantity(&seen, verb).is_some() {
+                let screen = seen.screen;
+                let seen = rig.click_at(egui::pos2(screen.left() + 8.0, screen.center().y));
+                check(
+                    shown_quantity(&seen, verb).is_none() && rig.balance() == funds,
+                    format!("{name}: a click outside puts the window away, nothing spent"),
+                );
+            } else {
+                check(false, format!("{name}: A opens the window again"));
+            }
+        }
+        // No funds: the window says why and offers only BACK.
+        let mut rig = Rig::new(&archive, display, "quantity-broke");
+        let name = format!("{} no funds", rig.name);
+        rig.shell.career.as_mut().unwrap().balance = 0;
+        rig.settled();
+        let view = rig.shell.store_view();
+        let Some(line) = view.offered.first().cloned() else {
+            check(false, format!("{name}: no market row"));
+            continue;
+        };
+        let Some(row) = row_stop(&mut rig, &title(&line), false) else {
+            check(false, format!("{name}: no stop on the first row"));
+            continue;
+        };
+        rig.put_focus(row);
+        rig.settled();
+        let seen = rig.pad(&[MenuNav::Accept]);
+        let window = quantity_window(&rig);
+        let inside = |words: &dyn Fn(&str) -> bool| {
+            window.is_some_and(|w| {
+                seen.texts
+                    .iter()
+                    .any(|t| words(&t.text) && w.contains_rect(t.rect))
+            })
+        };
+        let why = inside(&|t| t.starts_with("Insufficient funds"));
+        let back = inside(&|t| t == "BACK");
+        check(
+            why && back && shown_quantity(&seen, "BUY").is_none(),
+            format!("{name}: the window says why ({why}) and offers only BACK ({back})"),
+        );
+        rig.still(&seen, &format!("quantity-{}-broke", display.name()));
+        rig.pad(&[MenuNav::Accept]);
+        let seen = rig.settled();
+        check(
+            quantity_window(&rig).is_none() && rig.on_whole(row) && rig.balance() == 0,
+            format!(
+                "{name}: A on BACK puts it away, the ring on the row: {:?}",
+                seen.focus
+            ),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

@@ -119,6 +119,29 @@ pub struct StockQuote {
     pub many: usize,
     pub many_delta: i32,
 }
+/// **What one record after another of a row comes to** (the pad's
+/// quantity window): each count's total, the first one's, the first two's
+/// and on, run on copies as [`Shell::transact_stock_up_to`] runs them, and
+/// what stops one more.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StockRun {
+    /// The balance's change for one, for two, and on; as many as can be had.
+    pub totals: Vec<i32>,
+    /// What stops one more; none while every one wanted can be had.
+    pub stop: Option<StockStop>,
+}
+/// What stops a [`StockRun`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StockStop {
+    /// The row has no more: the market's last one, or the last one owned.
+    Gone,
+    /// The funds reach no further.
+    Funds,
+    /// The storage has no room for another.
+    Storage,
+    /// The market is shut, or the record is gone.
+    Refused,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StoreView {
     pub read_only: bool,
@@ -317,9 +340,7 @@ fn simulated_minimum_metres(index: i32) -> i32 {
             (class.minimum_range_units / mercs_sim::audio::UNITS_PER_METRE).round() as i32
         })
 }
-/// What up to [`STOCK_MANY`] of the row of `key` come to: the presses run
-/// on copies, one record at a time on the row's own record as it stands, as
-/// [`Shell::transact_stock_up_to`] runs them.
+/// What up to [`STOCK_MANY`] of the row of `key` come to ([`run_of`]).
 fn many_of(
     career: &Career,
     offered: &Offered,
@@ -327,14 +348,38 @@ fn many_of(
     action: StockAction,
     key: &StockKey,
 ) -> (usize, i32) {
+    let run = run_of(career, offered, state, action, key, STOCK_MANY);
+    (run.totals.len(), run.totals.last().copied().unwrap_or(0))
+}
+/// **Up to `wanted` of the row of `key`, one after another**: the presses
+/// run on copies, one record at a time on the row's own record as it
+/// stands, as [`Shell::transact_stock_up_to`] runs them, each count's total
+/// kept, and what stopped one more.
+fn run_of(
+    career: &Career,
+    offered: &Offered,
+    state: &StockState,
+    action: StockAction,
+    key: &StockKey,
+    wanted: usize,
+) -> StockRun {
     let (mut career, mut offered) = (career.clone(), offered.clone());
-    let (mut index, mut count, mut delta) = (key.index, 0, 0i32);
-    while count < STOCK_MANY {
-        let Ok(receipt) = transact(&mut career, &mut offered, action, index) else {
-            break;
+    let (mut index, mut delta) = (key.index, 0i32);
+    let mut run = StockRun::default();
+    while run.totals.len() < wanted {
+        let receipt = match transact(&mut career, &mut offered, action, index) {
+            Ok(receipt) => receipt,
+            Err(why) => {
+                run.stop = Some(match why {
+                    lab::Refusal::Unaffordable { .. } => StockStop::Funds,
+                    lab::Refusal::OverCapacity { .. } => StockStop::Storage,
+                    _ => StockStop::Refused,
+                });
+                break;
+            }
         };
-        count += 1;
         delta = delta.wrapping_add(receipt.balance_delta);
+        run.totals.push(delta);
         let list = if action == StockAction::Buy {
             &offered.items
         } else {
@@ -344,11 +389,14 @@ fn many_of(
             .into_iter()
             .find(|r| r.key.item == key.item)
         else {
+            if run.totals.len() < wanted {
+                run.stop = Some(StockStop::Gone);
+            }
             break;
         };
         index = row.key.index;
     }
-    (count, delta)
+    run
 }
 /// The row a selection stands on: the row of its item wherever that now
 /// sits (a list holds one row an item), else the first row shown. The key
@@ -498,6 +546,33 @@ impl Shell {
             }
         }
         view
+    }
+    /// **Up to `wanted` of the row of `key`, one after another**, as
+    /// [`Self::transact_stock_up_to`] would take them as things stand: the
+    /// pad's quantity window's figures and its bound. None with the market
+    /// shut.
+    pub fn stock_run(&self, action: StockAction, key: &StockKey, wanted: usize) -> StockRun {
+        let refused = StockRun {
+            totals: Vec::new(),
+            stop: Some(StockStop::Refused),
+        };
+        let (Some(career), Some(contract)) = (&self.career, &self.contract) else {
+            return refused;
+        };
+        if career.mode != Mode::MercenaryCommander
+            || self.service_refusal(Service::EquipmentMarket).is_some()
+        {
+            return refused;
+        }
+        let list = if action == StockAction::Buy {
+            &contract.offered.items
+        } else {
+            &career.inventory
+        };
+        if list.get(key.index) != Some(&key.item) {
+            return refused;
+        }
+        run_of(career, &contract.offered, &self.stock, action, key, wanted)
     }
     /// One BUY ONE, SELL ONE or REPAIR ONE: [`Self::transact_stock_up_to`]
     /// with one wanted.
@@ -977,6 +1052,68 @@ mod tests {
         s.select_stock(false, s.store_view().owned[0].key.clone());
         press(&mut s, StockAction::Sell);
         assert_eq!(place(&s.store_view().owned), Some(0), "one left in storage");
+    }
+    /// **The pad's quantity window's figures** on the third row (six on
+    /// offer at 9,000): each count's total to the six, stopped by the
+    /// market's stock; with 30,000 to spend, three and the funds; with the
+    /// storage full but one copy's room, one and the storage. Owned, the
+    /// row's every copy, and none of the store's money moved by asking.
+    #[test]
+    fn a_stock_run_counts_to_the_first_bound() {
+        let mut s = market();
+        let row = s.store_view().offered[2].key.clone();
+        let before = s.career.clone();
+        let run = s.stock_run(StockAction::Buy, &row, usize::MAX);
+        assert_eq!(
+            run.totals,
+            (1..=6).map(|n| -9_000 * n).collect::<Vec<_>>(),
+            "six on offer"
+        );
+        assert_eq!(run.stop, Some(StockStop::Gone));
+        assert_eq!(s.career, before, "asking moves nothing");
+        let few = s.stock_run(StockAction::Buy, &row, 2);
+        assert_eq!((few.totals, few.stop), (vec![-9_000, -18_000], None));
+        s.career.as_mut().unwrap().balance = 30_000;
+        let run = s.stock_run(StockAction::Buy, &row, usize::MAX);
+        assert_eq!((run.totals.len(), run.stop), (3, Some(StockStop::Funds)));
+        s.career.as_mut().unwrap().balance = 100_000;
+        let each = lab::slot_cost(&row.item);
+        let room = lab::used_capacity(s.career.as_ref().unwrap());
+        let filler = Item {
+            class: ItemClass::Ammunition,
+            catalog_index: 0,
+            value: 1,
+            installed: None,
+            damaged: false,
+        };
+        let fill = lab::slot_cost(&filler);
+        let career = s.career.as_mut().unwrap();
+        while lab::used_capacity(career) + fill + each <= STORAGE_CAPACITY {
+            career.inventory.push(filler.clone());
+        }
+        let run = s.stock_run(StockAction::Buy, &row, usize::MAX);
+        assert_eq!(run.stop, Some(StockStop::Storage), "{room} used before");
+        assert!(
+            !run.totals.is_empty() && run.totals.len() < 6,
+            "{:?}",
+            run.totals
+        );
+        let mut s = market();
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        press_five(&mut s, StockAction::Buy);
+        let owned = s
+            .store_view()
+            .owned
+            .into_iter()
+            .find(|l| l.key.item.catalog_index == 58)
+            .expect("bought");
+        let run = s.stock_run(StockAction::Sell, &owned.key, usize::MAX);
+        assert_eq!(
+            (run.totals.len(), run.stop),
+            (owned.quantity, Some(StockStop::Gone))
+        );
+        assert!(run.totals.iter().all(|t| *t > 0), "a sale credits");
     }
     /// **BUY FIVE** on the third row (six on offer at 9,000): five of that
     /// row at the single price, the row still selected, the first row

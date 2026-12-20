@@ -11521,6 +11521,12 @@ fn route_pad_steps(
             }
             continue;
         }
+        // **The store's quantity window** takes every step while it is up
+        // (its B before B's chain), and A on a store row opens it, going on
+        // to press the row, which picks it as before.
+        if screens::store_screen::quantity_step(ui.context(), shell, step) {
+            continue;
+        }
         match step {
             MenuNav::Back
                 if shell.screen == mercs_shell::Screen::Options && screens::close_detail() => {}
@@ -16243,7 +16249,9 @@ mod screens {
             View::Store(store) => {
                 let closed =
                     shell.service_refusal(mercs_campaign::deployment::Service::EquipmentMarket);
-                shell_touch::store(context, store, closed, &shown)
+                let act = shell_touch::store(context, store, closed, &shown);
+                store_screen::quantity_window(context, shell, store);
+                act
             }
             // Board 3's MechLab, its steps; a co-op player's lab too.
             View::MechLab(lab) => {
