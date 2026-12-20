@@ -55,3 +55,32 @@ fn texel(at: vec4<f32>, size: vec2<u32>) -> vec2<i32> {
     let shown = cover * (1.0 - settings.effects.w);
     return vec4(c * shown, shown);
 }
+
+// **The Mech from a picture smaller than its lane** (the studio at the rooms'
+// render scale, `shell_world::studio_scale`: 0.67 on Android): the same
+// display as `place_mech`, its colour and coverage read bilinearly at the
+// fragment's place in the lane, so the smaller picture fills it. A lane at
+// its own size keeps `place_mech`, whose text this leaves as it was.
+@fragment fn place_mech_scaled(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = (at.xy - settings.lane.xy) / settings.lane.zw;
+    let held = textureSampleLevel(source, linear_sampler, uv, 0.0);
+    let cover = clamp(held.a, 0.0, 1.0);
+    if cover <= 0.0 {
+        return vec4(0.0);
+    }
+    // The resolve keeps the colour unweighted by coverage, so a texel half
+    // outside the Mech is read back to the Mech's own colour.
+    var c = (max(held.rgb / max(cover, 0.001), vec3(0.0))
+        + textureSampleLevel(bloom, linear_sampler, uv, 0.0).rgb * settings.effects.z)
+        * exp2(settings.effects.x);
+    if settings.lut.w > 0.5 {
+        let n = settings.lut.x;
+        let uvw = clamp((log2(max(c, vec3(0.0000001))) - vec3(settings.lut.y))
+            / (settings.lut.z - settings.lut.y), vec3(0.0), vec3(1.0));
+        c = textureSampleLevel(look, linear_sampler, uvw * (n - 1.0) / n + vec3(0.5 / n), 0.0).rgb;
+    } else {
+        c = pow(max(c / (vec3(1.0) + c), vec3(0.0)), vec3(1.0 / 2.2));
+    }
+    let shown = cover * (1.0 - settings.effects.w);
+    return vec4(c * shown, shown);
+}

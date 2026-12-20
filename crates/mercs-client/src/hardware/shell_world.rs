@@ -238,6 +238,44 @@ fn scale_from(value: Option<&str>) -> Option<f32> {
     }
 }
 
+/// **The preview studio's render scale** (ADR 0310): the share of its
+/// lane's width and height the studio draws its Mech at, by the rooms' own
+/// rule where that rule was made for the device's pixels. **On Android it is
+/// [`ANDROID_SCALE`]**, as the rooms' (the phone was bound by its pixels and
+/// its heat, the owner's word of 2026-11-29), the placing pass reading the
+/// smaller picture bilinearly across the lane; `MERCS_SHELL_RENDER_SCALE`
+/// overrides it as it overrides the rooms'. Elsewhere 1: the lane's own
+/// pixels. Never above 1, the studio's own 4x multisampling being its
+/// anti-aliasing; and not the rooms' macOS rule, which holds a room to one
+/// pixel a point and would halve a Retina lane the owner has not seen.
+pub fn studio_scale() -> f32 {
+    static SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SCALE.get_or_init(|| {
+        studio_scale_of(
+            scale_from(std::env::var("MERCS_SHELL_RENDER_SCALE").ok().as_deref()),
+            cfg!(target_os = "android"),
+        )
+    })
+}
+
+fn studio_scale_of(over: Option<f32>, android: bool) -> f32 {
+    over.unwrap_or(if android { ANDROID_SCALE } else { 1. })
+        .clamp(0.25, 1.)
+}
+
+/// **A studio's picture size for a lane of `lane` pixels** at `scale`
+/// ([`studio_scale`]): the lane's own at 1, never below a pixel.
+#[must_use]
+pub fn studio_target(lane: (u32, u32), scale: f32) -> (u32, u32) {
+    if scale >= 1. {
+        return (lane.0.max(1), lane.1.max(1));
+    }
+    (
+        ((lane.0 as f32 * scale).round() as u32).max(1),
+        ((lane.1 as f32 * scale).round() as u32).max(1),
+    )
+}
+
 /// The room's render size for this device's frame. See [`render_scale`].
 /// Supersampled, it is held to the device's largest texture, falling back to
 /// the frame's own size past it.
@@ -658,9 +696,15 @@ pub struct World {
 /// **What a studio's world holds beside a room's**: the interface's
 /// underlay for its lane (the toolkit's shapes drawn before the Mech,
 /// `ui::UiPaint::paint_underlay`), its size and the revision it holds.
-#[derive(Default)]
+///
+/// Its render scale ([`studio_scale`]), and the room's own shadow casters
+/// where the studio shadows the room's sun (`preview_studio::Sun::Shadowed`,
+/// [`World::set_room_casters`]): drawn into its cached shadow alone, never
+/// into its picture.
 struct Studio {
     underlay: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32), u64)>,
+    scale: f32,
+    casters: Vec<ResidentMesh>,
 }
 
 /// **The timer's row for `part`**: a room's own; in a studio the Mech's
@@ -820,6 +864,12 @@ impl World {
                 dimension: Some(wgpu::TextureViewDimension::Cube),
                 ..Default::default()
             });
+        self.rebind(h);
+        Ok(())
+    }
+    /// The frame's and the shadow pass's bindings made again over the
+    /// world's current probe and shadow maps.
+    fn rebind(&mut self, h: &Hardware) {
         let bind = |dynamic, static_view| {
             h.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("shell lighting"),
@@ -858,7 +908,52 @@ impl World {
         };
         self.frame_binding = bind(&self.shadow_view, &self.static_shadow);
         self.shadow_binding = bind(&self.dummy_shadow, &self.dummy_shadow);
-        Ok(())
+    }
+    /// **A studio's picture at `scale` of its lane** (tests and instruments;
+    /// a studio is made at [`studio_scale`]). Nothing in a room.
+    pub fn set_studio_scale(&mut self, scale: f32) {
+        if let Some(studio) = &mut self.studio {
+            studio.scale = scale.clamp(0.25, 1.);
+        }
+    }
+    /// The size a studio's targets stand at now (its picture), for tests
+    /// and the report.
+    #[must_use]
+    pub fn studio_picture(&self) -> (u32, u32) {
+        self.internal
+    }
+    /// **The room's own shadow casters for a studio** (ADR 0310's shadowed
+    /// sun): meshes drawn into the studio's cached shadow, as a room draws
+    /// its baked meshes into its own, and never into the picture, so the
+    /// Mech takes the room's sun only where the room lets it through. The
+    /// cached shadow is made at the room's 2048 texels for it (a studio's is
+    /// a texel without), and redrawn on the next frame. Nothing in a room.
+    pub fn set_room_casters(&mut self, h: &Hardware, casters: Vec<ResidentMesh>) {
+        let Some(studio) = &mut self.studio else {
+            return;
+        };
+        studio.casters = casters;
+        self.static_shadow = h
+            .gpu
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("studio room shadow"),
+                size: wgpu::Extent3d {
+                    width: 2048,
+                    height: 2048,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        self.static_shadow_key = None;
+        self.rebind(h);
     }
     pub fn new(h: &Hardware) -> Result<Self, String> {
         let internal = render_size(h);
@@ -1296,7 +1391,11 @@ impl World {
             particle_count: 0,
             size: if studio { internal } else { h.size() },
             internal,
-            studio: studio.then(Studio::default),
+            studio: studio.then(|| Studio {
+                underlay: None,
+                scale: studio_scale(),
+                casters: Vec::new(),
+            }),
             temporal_on,
         })
     }
@@ -1936,9 +2035,13 @@ impl World {
             let mut p = crate::hardware::pass_census::Pass::new(p, "shell_world render pass");
             p.set_pipeline(&self.shadow_pipeline);
             p.set_bind_group(0, &self.shadow_binding, &[]);
+            // A studio's room casters (none in a room) with the baked meshes.
+            let casters = self.studio.as_ref().map_or(&[][..], |s| &s.casters[..]);
             for m in meshes
                 .iter()
+                .copied()
                 .filter(|m| m.visible && m.casts_shadow && m.baked)
+                .chain(casters)
             {
                 p.set_bind_group(1, &m.binding, &[]);
                 p.set_vertex_buffer(0, m.vertices.slice(..));
@@ -2279,10 +2382,13 @@ impl World {
             ));
         }
         let size = (lane[2], lane[3]);
-        if self.internal != size {
-            self.resize_targets(h, size);
-            self.size = size;
+        // The picture at the studio's scale of the lane; the lane is its
+        // size on the frame (a pick's pixel is scaled between the two).
+        let picture = studio_target(size, self.studio.as_ref().map_or(1., |s| s.scale));
+        if self.internal != picture {
+            self.resize_targets(h, picture);
         }
+        self.size = size;
         let mut encoder = self.encode(h, meshes, frame)?;
         h.gpu.timer.mark(&mut encoder, Part::StudioPlace);
         let underlay = self
@@ -2291,7 +2397,8 @@ impl World {
             .and_then(|s| s.underlay.as_ref())
             .filter(|u| u.2 == size)
             .map(|u| &u.1);
-        self.post.encode_studio(h, &mut encoder, lane, underlay);
+        self.post
+            .encode_studio(h, &mut encoder, lane, underlay, picture != size);
         h.gpu.timer.close(&mut encoder);
         h.gpu.queue.submit([encoder.finish()]);
         Ok(())
@@ -2335,7 +2442,17 @@ impl World {
         } else {
             pixels * 4
         };
-        targets + pixels * (8 + 4 + 4) + pixels * 3 * 8 / 16 + 2048 * 2048 * 4
+        // The underlay is at the lane's size, the rest at the picture's.
+        let lane = u64::from(self.size.0) * u64::from(self.size.1);
+        // The room's casters and their cached shadow, where it holds them.
+        let casters = self.studio.as_ref().map_or(0, |s| {
+            if s.casters.is_empty() {
+                0
+            } else {
+                2048 * 2048 * 4 + s.casters.iter().map(|c| c.upload_bytes).sum::<u64>()
+            }
+        });
+        targets + pixels * (8 + 4) + lane * 4 + pixels * 3 * 8 / 16 + 2048 * 2048 * 4 + casters
     }
     /// Diagnostic readback. Production should read only a requested pixel and
     /// resolve asynchronously rather than stall or copy all IDs every frame.
@@ -2872,6 +2989,122 @@ mod tests {
         assert!(room.render_studio(&mut h, &[&floor], &light, lane).is_err());
         h.present().unwrap();
         h.wait().unwrap();
+    }
+
+    /// The studio's Mech (a quad of section 4) under a key from straight
+    /// above, into a 32-pixel lane of a 64-pixel frame: the frame read back.
+    fn studio_frame(h: &mut Hardware, studio: &mut World, mech: &ResidentMesh) -> Vec<[u8; 4]> {
+        use mercs_render::device::Device as _;
+        let light = CameraLight {
+            view_projection: Mat4::IDENTITY,
+            shadow_projection: Mat4::IDENTITY,
+            eye: [0., 0., 3.],
+            direction: [0., 0., -1.],
+            key: [1.; 3],
+            ambience: [0.; 4],
+            ambient: [0.05; 3],
+            fog_density: 0.,
+            shadows: true,
+        };
+        h.begin_frame([0, 0, 0, 255]).unwrap();
+        h.frame_boundary();
+        studio
+            .render_studio(h, &[mech], &light, [16, 16, 32, 32])
+            .unwrap();
+        h.present().unwrap();
+        h.wait().unwrap();
+        h.read_back().unwrap().colour
+    }
+
+    /// **A studio's room casters shadow its sun and are never drawn**
+    /// (ADR 0310's shadowed sun): a caster between the light and the left
+    /// half of the Mech darkens that half alone; the caster itself is not
+    /// in the picture (the right half, and the Mech's IDs, are as without
+    /// it). The control: without casters both halves are alike.
+    #[test]
+    #[ignore = "requires a working GPU adapter"]
+    fn gpu_a_studios_room_casters_shadow_its_sun_and_are_not_drawn() {
+        let _watch = watchdog("the studio's casters GPU test");
+        let mut h = Hardware::headless(64, 64).expect("GPU adapter");
+        let mut open = World::studio(&h, 4, (32, 32)).expect("the studio's pipelines");
+        let mut shadowed = World::studio(&h, 4, (32, 32)).expect("a second studio");
+        let mech = open.upload(&h, &quad(0.5, 4, -0.6, 0.6), None).unwrap();
+        let mech_too = shadowed.upload(&h, &quad(0.5, 4, -0.6, 0.6), None).unwrap();
+        // Nearer the light than the Mech, over its left half only.
+        let caster = shadowed
+            .upload(&h, &quad(0.2, 255, -0.8, 0.), None)
+            .unwrap();
+        shadowed.set_room_casters(&h, vec![caster]);
+        let a = studio_frame(&mut h, &mut open, &mech);
+        let b = studio_frame(&mut h, &mut shadowed, &mech_too);
+        let at = |x: u32, y: u32| (y * 64 + x) as usize;
+        let level = |p: [u8; 4]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+        // The lane's left and right quarters, on its middle row.
+        let (left, right) = (at(16 + 8, 32), at(16 + 24, 32));
+        println!(
+            "open {:?} {:?}, shadowed {:?} {:?}",
+            a[left], a[right], b[left], b[right]
+        );
+        assert!(
+            level(a[left]).abs_diff(level(a[right])) <= 6,
+            "the control's halves differ"
+        );
+        assert!(
+            level(b[left]) + 60 < level(b[right]),
+            "the caster's half is not in its shadow: {:?} against {:?}",
+            b[left],
+            b[right]
+        );
+        assert!(
+            level(b[right]).abs_diff(level(a[right])) <= 6,
+            "the lit half changed: the caster was drawn or shadowed it"
+        );
+        let ids = shadowed.read_ids(&h).unwrap();
+        assert_eq!(ids[16 * 32 + 8], 4, "the caster was drawn into the IDs");
+        assert!(shadowed.studio_bytes() > open.studio_bytes() + 2048 * 2048 * 4 - 1);
+    }
+
+    /// **A studio at a reduced render scale fills its lane** (the rooms'
+    /// rule on Android, `studio_scale`): its picture is the lane's size at
+    /// the scale, and the Mech covers the lane where it did at full size,
+    /// read across it. At a scale of 1 the picture is the lane's own.
+    #[test]
+    #[ignore = "requires a working GPU adapter"]
+    fn gpu_a_studio_at_a_reduced_scale_fills_its_lane() {
+        let _watch = watchdog("the studio's scale GPU test");
+        let mut h = Hardware::headless(64, 64).expect("GPU adapter");
+        let mut full = World::studio(&h, 4, (32, 32)).expect("the studio's pipelines");
+        full.set_studio_scale(1.);
+        let mut reduced = World::studio(&h, 4, (32, 32)).expect("a second studio");
+        reduced.set_studio_scale(0.5);
+        let mech = full.upload(&h, &quad(0.5, 4, -0.6, 0.6), None).unwrap();
+        let mech_too = reduced.upload(&h, &quad(0.5, 4, -0.6, 0.6), None).unwrap();
+        let a = studio_frame(&mut h, &mut full, &mech);
+        let b = studio_frame(&mut h, &mut reduced, &mech_too);
+        assert_eq!(full.studio_picture(), (32, 32));
+        assert_eq!(reduced.studio_picture(), (16, 16), "the picture at half");
+        // Pixels at least half the Mech's level (149 here): the edge where
+        // the coverage is half, wherever the bilinear read feathers it.
+        let lit = |f: &[[u8; 4]]| f.iter().filter(|p| p[0] > 74).count();
+        let (n_full, n_reduced) = (lit(&a), lit(&b));
+        println!("Mech pixels: full {n_full}, at half {n_reduced}");
+        assert!(n_full > 300, "no Mech at full size: {n_full}");
+        assert!(
+            n_reduced.abs_diff(n_full) * 5 < n_full,
+            "the half picture does not fill the lane: {n_reduced} against {n_full}"
+        );
+        let middle = (32 * 64 + 32) as usize;
+        assert!(b[middle][0] > 8, "no Mech at the lane's middle");
+        assert_eq!(
+            studio_target((962, 962), ANDROID_SCALE),
+            (645, 645),
+            "the phone's scale"
+        );
+        assert_eq!(studio_target((962, 880), 1.), (962, 880));
+        assert_eq!(studio_scale_of(None, false), 1.);
+        assert_eq!(studio_scale_of(None, true), ANDROID_SCALE);
+        assert_eq!(studio_scale_of(Some(2.), false), 1., "never supersampled");
+        assert_eq!(studio_scale_of(Some(0.5), true), 0.5);
     }
 
     /// A GPU test's guard: abort after two minutes rather than leave the

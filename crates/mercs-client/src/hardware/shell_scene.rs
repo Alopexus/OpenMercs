@@ -590,6 +590,10 @@ fn lights_valid(lights: &[Light]) -> bool {
 pub struct RoomLight {
     pub lights: Vec<[f32; 20]>,
     pub sun: Option<[f32; 3]>,
+    /// Where the room centres its sun's shadow for a chosen Mech (its
+    /// preview camera's target, as [`Scene::camera`] takes it), `None`
+    /// without a sun.
+    pub shadow_centre: Option<[f32; 3]>,
     pub lighting: Lighting,
     pub lut: image::RgbaImage,
     pub probe: Vec<u8>,
@@ -624,14 +628,53 @@ impl RoomLight {
             .iter()
             .find(|l| l.kind == "SUN")
             .map(|l| l.direction);
+        let preview = manifest
+            .cameras
+            .preview
+            .as_ref()
+            .unwrap_or(&manifest.cameras.reference);
         Ok(Self {
             lights: manifest.lights.iter().map(|l| l.packed(l)).collect(),
             sun,
+            shadow_centre: sun.map(|_| preview.target_m),
             lut: image(root, &lighting.look, true)?,
             probe: read_bounded(&asset_path(root, &lighting.probe)?, 16 * 1024 * 1024)?,
             lighting,
         })
     }
+}
+
+/// A room's shadow caster: its mesh and its batch's matrix (row-major).
+pub type Caster = (Mesh, [[f32; 4]; 4]);
+
+/// **The room's own shadow casters, without its maps** (the preview
+/// studio's shadowed sun, ADR 0310): each batch a room draws into its cached
+/// sun shadow (`Scene::upload`: casting, not glass, not a screen, and baked,
+/// so `World::render`'s cached pass takes it), its mesh and its matrix.
+pub fn room_casters(root: &Path) -> Result<Vec<Caster>, String> {
+    let manifest: Manifest =
+        serde_json::from_slice(&read_bounded(&root.join("scene.json"), 16 * 1024 * 1024)?)
+            .map_err(|e| e.to_string())?;
+    let mut casters = Vec::new();
+    let mut budget = 0usize;
+    for b in &manifest.batches {
+        if !b.casts_shadow || b.glass || is_screen(&b.id) || !b.channels.contains_key("light") {
+            continue;
+        }
+        if b.matrix.iter().flatten().any(|v| !v.is_finite()) {
+            return Err("invalid batch matrix".into());
+        }
+        let mesh = Mesh::decode(&read_bounded(
+            &asset_path(root, &b.mesh)?,
+            160 * 1024 * 1024,
+        )?)?;
+        budget += mesh.vertices.len() * 52 + mesh.indices.len() * 4;
+        if budget > 256 * 1024 * 1024 {
+            return Err("scene geometry exceeds 256 MiB".into());
+        }
+        casters.push((mesh, b.matrix));
+    }
+    Ok(casters)
 }
 
 #[derive(Clone)]

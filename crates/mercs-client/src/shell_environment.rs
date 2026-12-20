@@ -641,6 +641,22 @@ pub struct Environment {
     /// so what drawing it costs the device is the difference between two
     /// runs of the same view.
     pub hide_mech: bool,
+    /// **The close-up as last drawn**, a record for an instrument
+    /// (`--selftest-preview-studio-bay`, which draws the same Mech in the
+    /// preview studio from this camera to measure one against the other).
+    /// Read by nothing that draws.
+    pub drawn_close: Option<DrawnClose>,
+}
+
+/// **A chosen Mech's close-up as the room drew it**: the camera, the point
+/// it looked at, the Mech's pose and the stand it stood on.
+#[derive(Clone, Copy, Debug)]
+pub struct DrawnClose {
+    pub view_projection: Mat4,
+    pub eye: [f32; 3],
+    pub target: [f32; 3],
+    pub mech_pose: Mat4,
+    pub stand: usize,
 }
 impl Default for Environment {
     fn default() -> Self {
@@ -686,6 +702,7 @@ impl Default for Environment {
             movies: vec![],
             review_pose: None,
             hide_mech: false,
+            drawn_close: None,
         }
     }
 }
@@ -1447,6 +1464,7 @@ impl Environment {
             };
             goal.target[0] += offset;
         }
+        let mut mech_pose = None;
         if let Some(request) = &self.request {
             if !self
                 .model
@@ -1472,6 +1490,7 @@ impl Environment {
             } else {
                 stand.pose(mech_scale, std::f32::consts::PI - request.turn)
             };
+            mech_pose = (!dropship_bay).then_some(pose);
             for mesh in &model.meshes {
                 mesh.pose(h, pose, request.selected)?;
                 mesh.wear(h, request.wear);
@@ -1752,6 +1771,13 @@ impl Environment {
                 meshes.extend(m.meshes.iter());
             }
         }
+        self.drawn_close = mech_pose.map(|mech_pose| DrawnClose {
+            view_projection: camera.view_projection,
+            eye: camera.eye,
+            target: pose.target,
+            mech_pose,
+            stand: if roster_bay { focused_stand } else { 0 },
+        });
         scene.world.render(h, &meshes, &camera)?;
         if self.pick.is_none() && !self.pan.moving() && self.fade.opacity == 0. {
             if let Some(request) = &mut self.request {

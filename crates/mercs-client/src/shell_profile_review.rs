@@ -17,9 +17,10 @@
 // page laid out, the interface repainted where it changed
 // (`UiPaint::paint_changed`) and its picture handed to the device
 // (`Hardware::screen`), frames with a new picture apart from the rest.
-// Under `MERCS_PREVIEW_STUDIO=on` the page's Mech is the preview studio's
-// (ADR 0310), drawn by the device each frame: the same columns, and the
-// frames the page asked for another pass of the toolkit.
+// By default the page's Mech is the preview studio's (ADR 0310), drawn by
+// the device each frame: the same columns, and the frames the page asked for
+// another pass of the toolkit; `MERCS_PREVIEW_STUDIO=off` measures the
+// software preview.
 // `MERCS_PREVIEW_COST_PAGE` names another page: the bay's fallbacks with
 // no room, `hangar`, `repair` (its Mech worn), `mechlab` (turned as a slow
 // drag would) and `touchbay` (the touch Hangar's lane).
@@ -34,8 +35,12 @@
 // the bay's fallbacks instead (`hangar`, `repair`, `mechlab`, `touchbay`),
 // drawn over the hall that stands behind them with no room.
 //
-// Neither writes anything but its log, and one still under
-// `MERCS_RENDER_OUT` where that is set.
+// `--selftest-preview-studio-bay`: the studio's Mech measured against the
+// Mech bay's own close-up of it, pixel for pixel from the room's camera
+// (see `selftest_preview_studio_against_bay`).
+//
+// None writes anything but its log, and its stills under `MERCS_RENDER_OUT`
+// where that is set.
 
 /// The review's frame size and its measured frames.
 fn shell_profile_size() -> (u32, u32, usize) {
@@ -245,13 +250,14 @@ fn wear_first_mech(shell: &mut Shell) {
 }
 
 /// **One of the bay's pages** brought up for the studio's tests and
-/// sheets: `page` is `hangar`, `repair`, `mechlab` or `touch-hangar`.
+/// sheets: `page` is `hangar`, `repair`, `mechlab`, `touch-hangar` or
+/// `touch-mechlab`.
 fn open_bay_page(shell: &mut Shell, archive: &Archive, page: &str) {
     match page {
         "repair" => {
             shell.select_tab(mercs_shell::Tab::Repair);
         }
-        "mechlab" => {
+        "mechlab" | "touch-mechlab" => {
             shell.select_tab(mercs_shell::Tab::MechLab);
             shell.choose_lab_mech(0);
             shell.select_lab_section(2);
@@ -276,10 +282,19 @@ fn lab_picture_key(context: &egui::Context) -> Option<String> {
     })
 }
 
-/// The Mechlab's software picture, where the page made one.
+/// The Mechlab's software picture, where the page made one: the
+/// desktop's, or the touch lane's.
 #[cfg(test)]
 fn lab_picture(context: &egui::Context) -> bool {
     lab_picture_key(context).is_some()
+        || context.data(|d| {
+            d.get_temp::<(
+                String,
+                egui::TextureHandle,
+                std::sync::Arc<crate::hangar::MechPreviewFrame>,
+            )>(egui::Id::new("touch-lab-image"))
+                .is_some()
+        })
 }
 
 /// `--selftest-preview-cost`: see the file's head.
@@ -330,7 +345,7 @@ pub fn selftest_preview_cost(bytes: Vec<u8>) {
             "the archive's"
         },
         if studio_on {
-            "drawn by the preview studio (MERCS_PREVIEW_STUDIO=on)"
+            "drawn by the preview studio (the default; MERCS_PREVIEW_STUDIO=off for the software preview)"
         } else {
             "the software preview"
         }
@@ -444,7 +459,8 @@ pub fn selftest_preview_cost(bytes: Vec<u8>) {
         studio.drawn,
         if studio_on {
             format!(
-                ", its device memory {:.1} MB",
+                ", its picture {:?}, its device memory {:.1} MB",
+                studio.picture(),
                 studio.device_bytes() as f64 / 1e6
             )
         } else {
@@ -477,6 +493,18 @@ pub fn selftest_preview_cost(bytes: Vec<u8>) {
     shell_profile_still(&mut h, &format!("preview-cost-{width}x{height}"));
     let _ = std::fs::remove_dir_all(&saves);
     println!("selftest: ok");
+}
+
+/// The ways a sheet draws each page (`MERCS_STUDIO_SHEET_WAYS`): the
+/// software preview, the studio's `rig` and `bay`, and `shadowed` (the bay
+/// under its sun as the room shadows it) where asked.
+fn sheet_ways() -> Vec<&'static str> {
+    let asked =
+        std::env::var("MERCS_STUDIO_SHEET_WAYS").unwrap_or_else(|_| "software,rig,bay".to_owned());
+    ["software", "rig", "bay", "shadowed"]
+        .into_iter()
+        .filter(|way| asked.split(',').any(|a| a.trim() == *way))
+        .collect()
 }
 
 /// `--selftest-preview-studio-sheet`: see the file's head.
@@ -527,7 +555,7 @@ pub fn selftest_preview_studio_sheet(bytes: Vec<u8>) {
         for page in ["ia", "mp"].into_iter().filter(|p| pages.contains(p)) {
             for &mech in &mechs {
                 let chassis = if mech == "painted" { first } else { mech };
-                for way in ["software", "rig", "bay"] {
+                for way in sheet_ways() {
                     let mut shell = Shell::new(SaveStore::new(saves.clone()));
                     let mut host = ui::UiHost::new();
                     if touch {
@@ -586,10 +614,15 @@ pub fn selftest_preview_studio_sheet(bytes: Vec<u8>) {
                     }
                     let mut studio = crate::preview_studio::Studio::default();
                     let on = way != "software";
-                    studio.set_look(if way == "bay" {
-                        crate::preview_studio::Look::Bay
-                    } else {
+                    studio.set_look(if way == "rig" {
                         crate::preview_studio::Look::Rig
+                    } else {
+                        crate::preview_studio::Look::Bay
+                    });
+                    studio.set_sun(if way == "shadowed" {
+                        crate::preview_studio::Sun::Shadowed
+                    } else {
+                        crate::preview_studio::Sun::Open
                     });
                     let mut layer = Framebuffer::new(width, height);
                     let mut underlay = Framebuffer::new(1, 1);
@@ -721,7 +754,7 @@ fn preview_studio_bay_sheet(
                 _ => &["owned", "market", "remade"],
             };
             for &mech in mechs {
-                for way in ["software", "rig", "bay"] {
+                for way in sheet_ways() {
                     let mut shell = studio_career(archive, &saves);
                     if mech == "worn" {
                         wear_first_mech(&mut shell);
@@ -742,10 +775,15 @@ fn preview_studio_bay_sheet(
                     let mut environment = crate::shell_environment::Environment::default();
                     let mut studio = crate::preview_studio::Studio::default();
                     let on = way != "software";
-                    studio.set_look(if way == "bay" {
-                        crate::preview_studio::Look::Bay
-                    } else {
+                    studio.set_look(if way == "rig" {
                         crate::preview_studio::Look::Rig
+                    } else {
+                        crate::preview_studio::Look::Bay
+                    });
+                    studio.set_sun(if way == "shadowed" {
+                        crate::preview_studio::Sun::Shadowed
+                    } else {
+                        crate::preview_studio::Sun::Open
                     });
                     let mut layer = Framebuffer::new(width, height);
                     let mut underlay = Framebuffer::new(1, 1);
@@ -820,6 +858,323 @@ fn preview_studio_bay_sheet(
             }
         }
     }
+}
+
+/// One picture's mean colour over a set of its pixels: `[r, g, b]` levels.
+fn studio_bay_mean(frame: &[[u8; 4]], pixels: &[usize]) -> [f64; 3] {
+    let mut sum = [0f64; 3];
+    for &i in pixels {
+        for c in 0..3 {
+            sum[c] += f64::from(frame[i][c]);
+        }
+    }
+    sum.map(|v| v / pixels.len().max(1) as f64)
+}
+
+/// `--selftest-preview-studio-bay`: **the studio's Mech against the Mech
+/// bay's own close-up of it** (ADR 0310). The bay's Hangar close-up is drawn
+/// by its room, each Mech of `MERCS_STUDIO_SHEET_MECHS` (`timbrwlf,atlas,
+/// commando`) held at `MERCS_STUDIO_SHEET_TURN` (pi + 0.75); then the same
+/// Mech in the preview studio from the room's own camera and pose, so the
+/// two pictures meet pixel for pixel: the studio's `bay` look with its sun
+/// open (as built), shadowed by the room's casters, off (the control that
+/// tells the faces the sun lights), and the `rig` look. On the pixels both
+/// pictures hold the Mech (each one's picking target), it prints each
+/// picture's mean colour over the faces the sun lights (where the open sun
+/// adds more than 6 levels over none) and over the rest, each section's
+/// pixels in the room's target and the studio's against the Mech's own
+/// tagging (`shell_model::section_census`), and the room's camera's pitch
+/// against the studio's own framing's. Stills under `MERCS_RENDER_OUT`:
+/// `bay-<mech>-room.png`, `bay-<mech>-studio-<open|shadowed|nosun|rig>.png`
+/// and `bay-<mech>-mask.png`.
+pub fn selftest_preview_studio_against_bay(bytes: Vec<u8>) {
+    use crate::hardware::shell_world::scene::{Package, Scene};
+    use crate::preview_studio::{Look, Request, Studio, Sun, Turn, View};
+    let Some(out) = std::env::var_os("MERCS_RENDER_OUT").map(PathBuf::from) else {
+        println!("selftest: set MERCS_RENDER_OUT to a folder for the stills");
+        return;
+    };
+    let _ = std::fs::create_dir_all(&out);
+    let archive = Archive::open(bytes).expect("archive");
+    let (width, height, _) = shell_profile_size();
+    let mechs = std::env::var("MERCS_STUDIO_SHEET_MECHS")
+        .unwrap_or_else(|_| "timbrwlf,atlas,commando".to_owned());
+    let turn = std::env::var("MERCS_STUDIO_SHEET_TURN")
+        .ok()
+        .and_then(|t| t.parse::<f64>().ok())
+        .unwrap_or(std::f64::consts::PI + 0.75);
+    let saves = std::env::temp_dir().join(format!("mercs-studio-bay-{}", std::process::id()));
+    let mut shell = Shell::new(SaveStore::new(saves.clone()));
+    prepare_store_review(&mut shell, &archive);
+    shell.screen = mercs_shell::Screen::Hangar;
+    let mut host = ui::UiHost::new();
+    host.set_reference_height(1080.);
+    let mut h = hardware::Hardware::headless(width, height).expect("native GPU");
+    let mut environment = crate::shell_environment::Environment::default();
+    environment.scene = Some(
+        Scene::upload(
+            &h,
+            Package::load(&crate::bundled::SHELL_ROOMS.root().join("mechbay/runtime")).unwrap(),
+            0.,
+        )
+        .unwrap(),
+    );
+    environment.review_route("mechbay");
+    let mut layer = Framebuffer::new(width, height);
+    let save = |name: &str, frame: &Framebuffer| {
+        std::fs::write(
+            out.join(name),
+            mercs_render::png::encode_rgba(frame.width, frame.height, &frame.colour),
+        )
+        .unwrap();
+    };
+    for chassis in mechs.split(',').map(str::trim) {
+        let Some(mech) = crate::hangar::MechPreview::build(archive.bytes(), chassis) else {
+            println!("selftest: no chassis {chassis}");
+            continue;
+        };
+        let mech = Arc::new(mech);
+        // **The room's close-up**, the turn held, until the view settles
+        // and the temporal anti-aliasing has had its frames.
+        let mut old = None;
+        let settle = std::time::Instant::now();
+        let mut frame = 0usize;
+        let room = loop {
+            screens::bay_detail::hold_preview_turn(host.context(), turn);
+            let (paint, _) = host.run((width, height), |ctx| {
+                environment.begin_ui(ctx, true);
+                screens::draw(ctx, &mut shell, &archive, &mut None, &mut None);
+                let key = egui::Id::new("shell-world-request");
+                ctx.data_mut(|d| {
+                    if let Some(mut request) = d.get_temp::<crate::shell_environment::Request>(key)
+                    {
+                        request.model = mech.clone();
+                        d.insert_temp(key, request);
+                    }
+                });
+                environment.end_ui(ctx);
+            });
+            paint.paint_changed(old.as_ref(), &mut layer);
+            old = Some(paint);
+            h.begin_frame([0, 0, 0, 255]).unwrap();
+            environment.render(&mut h).unwrap();
+            frame += 1;
+            if frame >= 60 && settle.elapsed().as_secs_f64() > 3. && environment.review_stable() {
+                // The room's picture alone, no interface over it.
+                break h.read_back().unwrap();
+            }
+            assert!(frame < 3000, "the view never settled");
+            h.frame_boundary();
+            h.screen(&layer, ui::next_revision());
+            h.present().unwrap();
+            h.wait().unwrap();
+        };
+        let scene = environment.scene.as_ref().unwrap();
+        assert!(scene.last_error.is_none(), "{:?}", scene.last_error);
+        let room_ids = scene.world.read_ids(&h).unwrap();
+        let close = environment.drawn_close.expect("the room drew a close-up");
+        let request = environment.request.clone().expect("a Mech on the stand");
+        save(&format!("bay-{chassis}-room.png"), &room);
+        // **The same Mech in the studio**, from the room's camera and pose.
+        let view = View {
+            view_projection: close.view_projection,
+            eye: close.eye,
+            pose: close.mech_pose,
+        };
+        let screen = egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(width as f32, height as f32) / request.scale,
+        );
+        let mut pictures = Vec::new();
+        for (name, look, sun) in [
+            ("open", Look::Bay, Sun::Open),
+            ("shadowed", Look::Bay, Sun::Shadowed),
+            ("nosun", Look::Bay, Sun::Off),
+            ("rig", Look::Rig, Sun::Open),
+        ] {
+            let mut studio = Studio::default();
+            studio.set_look(look);
+            studio.set_sun(sun);
+            studio.set_view(Some(view));
+            let now = host.context().input(|i| i.time);
+            studio.set_request(Some(Request {
+                model: mech.clone(),
+                wear: request.wear,
+                rect: screen,
+                scale: request.scale,
+                turn: Turn {
+                    angle: turn,
+                    speed: 0.,
+                    paused: true,
+                    hold_until: now,
+                    time: now,
+                    at: std::time::Instant::now(),
+                },
+                selected: None,
+                click: None,
+            }));
+            h.begin_frame([0, 0, 0, 255]).unwrap();
+            h.frame_boundary();
+            assert!(
+                studio.draw(
+                    &mut h,
+                    [0, 0, width, height],
+                    &Framebuffer::new(1, 1),
+                    ui::next_revision()
+                ),
+                "the studio would not draw: {:?}",
+                studio.failed()
+            );
+            h.present().unwrap();
+            h.wait().unwrap();
+            let still = h.read_back().unwrap();
+            let ids = studio.read_ids(&h).expect("the studio's picking target");
+            save(&format!("bay-{chassis}-studio-{name}.png"), &still);
+            println!(
+                "selftest: bay against studio, {chassis}: the studio {name}, its device memory {:.1} MB",
+                studio.device_bytes() as f64 / 1e6
+            );
+            pictures.push((name, still, ids));
+        }
+        // The pixels both pictures hold the Mech on, and the faces the sun
+        // lights there (the open sun over none).
+        let studio_ids = &pictures[0].2;
+        let n = (width * height) as usize;
+        let in_room = (0..n).filter(|&i| room_ids[i] < 8).count();
+        let in_studio = (0..n).filter(|&i| studio_ids[i] < 8).count();
+        let both: Vec<usize> = (0..n)
+            .filter(|&i| room_ids[i] < 8 && studio_ids[i] < 8)
+            .collect();
+        let level = |p: [u8; 4]| i32::from(p[0]) + i32::from(p[1]) + i32::from(p[2]);
+        let (open, none) = (&pictures[0].1.colour, &pictures[2].1.colour);
+        let (lit, shaded): (Vec<usize>, Vec<usize>) = both
+            .iter()
+            .partition(|&&i| level(open[i]) - level(none[i]) > 6);
+        let mut mask = Framebuffer::new(width, height);
+        for &i in &lit {
+            mask.colour[i] = [255, 255, 255, 255];
+        }
+        for &i in &shaded {
+            mask.colour[i] = [96, 96, 96, 255];
+        }
+        save(&format!("bay-{chassis}-mask.png"), &mask);
+        println!(
+            "selftest: bay against studio, {chassis} ({}): Mech pixels room {in_room}, studio {in_studio}, both {} (overlap {:.3}); faces the sun lights {}, the rest {}; stand {}",
+            if mech.remade().is_some() {
+                "remade"
+            } else {
+                "the archive's"
+            },
+            both.len(),
+            both.len() as f64 / (in_room + in_studio - both.len()).max(1) as f64,
+            lit.len(),
+            shaded.len(),
+            close.stand
+        );
+        let line = |name: &str, frame: &[[u8; 4]]| {
+            let (l, s, a) = (
+                studio_bay_mean(frame, &lit),
+                studio_bay_mean(frame, &shaded),
+                studio_bay_mean(frame, &both),
+            );
+            println!(
+                "selftest: bay against studio, {chassis}: {name:>9} lit [{:.1} {:.1} {:.1}] shaded [{:.1} {:.1} {:.1}] all [{:.1} {:.1} {:.1}]",
+                l[0], l[1], l[2], s[0], s[1], s[2], a[0], a[1], a[2]
+            );
+        };
+        line("room", &room.colour);
+        for (name, still, _) in &pictures {
+            line(name, &still.colour);
+        }
+        // Each section's pixels in the two targets, and the Mech's tagging.
+        let count = |ids: &[u32]| {
+            let mut c = [0usize; 8];
+            for &id in ids {
+                if id < 8 {
+                    c[id as usize] += 1;
+                }
+            }
+            c
+        };
+        println!(
+            "selftest: bay against studio, {chassis}: section pixels room {:?}, studio {:?}; triangles by section (8 untagged) {:?}",
+            count(&room_ids),
+            count(studio_ids),
+            crate::shell_model::section_census(&mech)
+        );
+        // The room's camera's pitch, and the studio's own framing's (the
+        // software preview's: the eye 0.08 heights above the middle, 2.4
+        // heights back, or 3.6 radii for a wide remade Mech).
+        let (e, t) = (close.eye, close.target);
+        let across = ((e[0] - t[0]).powi(2) + (e[1] - t[1]).powi(2)).sqrt();
+        println!(
+            "selftest: bay against studio, {chassis}: the room's camera looks down {:.2} degrees from {:.2} m; the studio's framing {:.2} degrees (at 2.4 heights back)",
+            (e[2] - t[2]).atan2(across).to_degrees(),
+            (0..3).map(|i| (e[i] - t[i]).powi(2)).sum::<f32>().sqrt(),
+            (0.08f32).atan2(2.4).to_degrees()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&saves);
+    println!("selftest: ok");
+}
+
+/// **Instant Action's page drawn into `h`'s frame as the shell draws it**
+/// (tests: the headset panel's source, `vr_frames`): the page's Mech held at
+/// a turn and handed to the preview studio, which draws it under the
+/// interface where `draw_studio`; else the lane is left as the interface
+/// leaves it for the studio (the control). Answers the lane.
+#[cfg(test)]
+pub(crate) fn studio_instant_action_frame(
+    h: &mut hardware::Hardware,
+    size: (u32, u32),
+    draw_studio: bool,
+) -> [u32; 4] {
+    let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+    let archive = bind_random_catalog(
+        Archive::open(std::fs::read(&path).expect("MW2.PRJ")).expect("archive"),
+        &path,
+    );
+    let saves = std::env::temp_dir().join(format!("mercs-studio-vr-{}", std::process::id()));
+    let mut shell = Shell::new(SaveStore::new(saves.clone()));
+    shell.open_instant_action_setup(&archive, 32202);
+    let mut host = ui::UiHost::new();
+    host.set_reference_height(1080.);
+    let mut studio = crate::preview_studio::Studio::default();
+    let mut layer = Framebuffer::new(size.0, size.1);
+    let mut underlay = Framebuffer::new(1, 1);
+    let mut old: Option<ui::UiPaint> = None;
+    // Its words written in: four seconds of passes.
+    let started = std::time::Instant::now();
+    while started.elapsed().as_secs_f64() < 4. {
+        screens::bay_detail::hold_preview_turn(host.context(), std::f64::consts::PI + 0.75);
+        let (paint, _) = host.run(size, |ctx| {
+            crate::preview_studio::set_active(ctx, true);
+            screens::draw(ctx, &mut shell, &archive, &mut None, &mut None);
+        });
+        studio.after_ui(host.context());
+        paint.paint_changed(old.as_ref(), &mut layer);
+        paint.paint_underlay(old.as_ref(), &mut underlay);
+        old = Some(paint);
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
+    let lane = old
+        .as_ref()
+        .and_then(ui::UiPaint::studio_lane)
+        .expect("Instant Action marked its lane");
+    h.resize_frame(size.0, size.1);
+    h.begin_frame([0, 0, 0, 255]).unwrap();
+    h.frame_boundary();
+    if draw_studio {
+        assert!(
+            studio.draw(h, lane, &underlay, ui::next_revision()),
+            "the studio would not draw: {:?}",
+            studio.failed()
+        );
+    }
+    h.screen(&layer, ui::next_revision());
+    h.present().unwrap();
+    let _ = std::fs::remove_dir_all(&saves);
+    lane
 }
 
 #[cfg(test)]
@@ -906,9 +1261,10 @@ mod preview_studio_tests {
 
     /// **The bay's fallbacks hand their Mech to the studio where no room
     /// stands** (ADR 0310): the desktop Hangar, Repair (the Hangar's own
-    /// preview, its Mech worn), the Mechlab (its chosen section handed
-    /// over) and the touch Hangar's lane each submit their Mech and mark
-    /// their lane, and make no software picture. Where a room stands, the
+    /// preview, its Mech worn), the Mechlab and the touch Mechlab's lane
+    /// (each its chosen section handed over, its Mech still) and the touch
+    /// Hangar's lane each submit their Mech and mark their lane, and make
+    /// no software picture. Where a room stands, the
     /// room draws the Mech as before: the page hands it to the room, and
     /// nothing to the studio, lever or no. With the studio not standing the
     /// pages draw their software preview as before: the control.
@@ -921,7 +1277,13 @@ mod preview_studio_tests {
             &path,
         );
         let room_request = egui::Id::new("shell-world-request");
-        for page in ["hangar", "repair", "mechlab", "touch-hangar"] {
+        for page in [
+            "hangar",
+            "repair",
+            "mechlab",
+            "touch-hangar",
+            "touch-mechlab",
+        ] {
             let saves = std::env::temp_dir()
                 .join(format!("mercs-studio-bay-{page}-{}", std::process::id()));
             let mut shell = studio_career(&archive, &saves);
@@ -931,7 +1293,8 @@ mod preview_studio_tests {
             open_bay_page(&mut shell, &archive, page);
             for (studio, room) in [(true, false), (true, true), (false, false)] {
                 let mut host = ui::UiHost::new();
-                let size = if page == "touch-hangar" {
+                let touch = page.starts_with("touch-");
+                let size = if touch {
                     host.set_touch(true);
                     host.fit_touch_frame();
                     (2400, 1080)
@@ -983,9 +1346,10 @@ mod preview_studio_tests {
                         assert_eq!(paint.studio_marks(), 1, "{case}: lanes marked");
                         assert!(!made, "{case}: a software picture was made");
                         assert!(!roomed, "{case}: the Mech was handed to a room");
+                        let lab = page.ends_with("mechlab");
                         assert_eq!(
                             request.selected,
-                            (page == "mechlab").then_some(2),
+                            lab.then_some(2),
                             "{case}: the section handed over"
                         );
                         if page == "repair" {
@@ -994,7 +1358,7 @@ mod preview_studio_tests {
                                 "{case}: the worn Mech handed over unworn"
                             );
                         }
-                        if page == "mechlab" {
+                        if lab {
                             assert!(request.turn.paused, "{case}: the lab's Mech turns");
                         }
                     }
@@ -1155,5 +1519,137 @@ mod preview_studio_tests {
             "the page's Mech does not carry the section chosen"
         );
         let _ = std::fs::remove_dir_all(&saves);
+    }
+    /// **A lost device brings the studio back with its Mech on the next**
+    /// (ADR 0310), as far as a test can lose one (`Hardware::lose_for_test`,
+    /// the shell's own `MERCS_SHELL_LOSE_DEVICE`): Instant Action's Mech
+    /// drawn on a device; that device lost; a draw on it, with the studio's
+    /// state held and again after it was let go, is the loss and stands
+    /// nothing down; the state let go as the shell's recovery lets it go;
+    /// and on a new device the same Mech at the same turn is drawn again, to
+    /// within a few pixels of the first. With no device the studio does not
+    /// stand, and the page draws its software preview (the page's control,
+    /// `instant_action_hands_its_mech_to_the_studio`).
+    #[test]
+    #[ignore = "needs an original MW2.PRJ (MERCS_PRJ) and a working GPU adapter"]
+    fn gpu_a_lost_device_brings_the_studio_back_with_its_mech() {
+        // A device's wait has no limit: abort rather than hold the GPU.
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                wait.recv_timeout(std::time::Duration::from_secs(180))
+            {
+                eprintln!("the studio's device-loss test: no result in 180 s; aborting");
+                std::process::abort();
+            }
+        });
+        let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+        let archive = bind_random_catalog(
+            Archive::open(std::fs::read(&path).expect("MW2.PRJ")).expect("archive"),
+            &path,
+        );
+        let saves = std::env::temp_dir().join(format!("mercs-studio-loss-{}", std::process::id()));
+        let mut shell = Shell::new(SaveStore::new(saves.clone()));
+        shell.open_instant_action_setup(&archive, 32202);
+        let size = (1280u32, 720u32);
+        let mut host = ui::UiHost::new();
+        host.set_reference_height(1080.);
+        let mut studio = crate::preview_studio::Studio::default();
+        let mut underlay = Framebuffer::new(1, 1);
+        let mut old: Option<ui::UiPaint> = None;
+        let started = std::time::Instant::now();
+        while started.elapsed().as_secs_f64() < 3. {
+            screens::bay_detail::hold_preview_turn(host.context(), std::f64::consts::PI + 0.75);
+            let (paint, _) = host.run(size, |ctx| {
+                crate::preview_studio::set_active(ctx, true);
+                screens::draw(ctx, &mut shell, &archive, &mut None, &mut None);
+            });
+            studio.after_ui(host.context());
+            paint.paint_underlay(old.as_ref(), &mut underlay);
+            old = Some(paint);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        let lane = old
+            .as_ref()
+            .and_then(ui::UiPaint::studio_lane)
+            .expect("Instant Action marked its lane");
+        let draw = |h: &mut hardware::Hardware, studio: &mut crate::preview_studio::Studio| {
+            h.begin_frame([0, 0, 0, 255]).unwrap();
+            h.frame_boundary();
+            let drew = studio.draw(h, lane, &underlay, 7);
+            h.present().unwrap();
+            h.wait().unwrap();
+            (drew, h.read_back().unwrap().colour)
+        };
+        // Pixels of the lane the Mech (or the underlay) lit.
+        let shown = |frame: &[[u8; 4]]| {
+            (lane[1]..lane[1] + lane[3])
+                .flat_map(|y| (lane[0]..lane[0] + lane[2]).map(move |x| (y * size.0 + x) as usize))
+                .filter(|&i| frame[i][..3].iter().any(|c| *c > 12))
+                .count()
+        };
+        let mut first_device = hardware::Hardware::headless(size.0, size.1).expect("GPU adapter");
+        let (drew, first) = draw(&mut first_device, &mut studio);
+        assert!(drew, "the studio did not draw: {:?}", studio.failed());
+        let before = shown(&first);
+        assert!(before > 20_000, "no Mech in the lane: {before}");
+        assert!(studio.device_bytes() > 0);
+        // **The device lost.**
+        first_device.lose_for_test("by the test");
+        let _ = first_device.wait();
+        assert!(first_device.lost().is_some(), "the device is not lost");
+        let mut on_lost = Vec::new();
+        if first_device.begin_frame([0, 0, 0, 255]).is_ok() {
+            first_device.frame_boundary();
+            on_lost.push(studio.draw(&mut first_device, lane, &underlay, 7));
+            // Again with its state let go: a new world asked of the lost one.
+            studio.reset_device();
+            on_lost.push(studio.draw(&mut first_device, lane, &underlay, 7));
+        }
+        println!(
+            "selftest: draws on the lost device {on_lost:?}, the studio {:?}",
+            studio.failed()
+        );
+        assert!(
+            studio.failed().is_none(),
+            "a draw on the lost device stood the studio down: {:?}",
+            studio.failed()
+        );
+        assert!(crate::preview_studio::stands(true, &studio));
+        // **As the shell's recovery**: the studio's state goes with it.
+        studio.reset_device();
+        assert_eq!(studio.device_bytes(), 0);
+        drop(first_device);
+        let mut second_device = hardware::Hardware::headless(size.0, size.1).expect("a new device");
+        let drawn = studio.drawn;
+        let (drew, again) = draw(&mut second_device, &mut studio);
+        assert!(
+            drew,
+            "the studio did not draw on the new device: {:?}",
+            studio.failed()
+        );
+        assert_eq!(studio.drawn, drawn + 1);
+        assert!(studio.device_bytes() > 0);
+        let after = shown(&again);
+        let differing = first
+            .iter()
+            .zip(&again)
+            .filter(|(a, b)| a[..3].iter().zip(&b[..3]).any(|(x, y)| x.abs_diff(*y) > 8))
+            .count();
+        println!(
+            "selftest: the Mech's pixels before the loss {before}, after {after}; {differing} pixels differ by more than 8 levels"
+        );
+        assert!(
+            after.abs_diff(before) * 100 < before,
+            "{before} against {after}"
+        );
+        assert!(
+            differing * 200 < (lane[2] * lane[3]) as usize,
+            "{differing} pixels moved"
+        );
+        // No device: the studio does not stand.
+        assert!(!crate::preview_studio::stands(false, &studio));
+        let _ = std::fs::remove_dir_all(&saves);
+        let _ = done.send(());
     }
 }

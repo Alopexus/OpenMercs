@@ -32,6 +32,9 @@ pub struct Post {
 struct StudioDisplay {
     underlay: wgpu::RenderPipeline,
     mech: wgpu::RenderPipeline,
+    /// The Mech from a picture smaller than the lane (`place_mech_scaled`:
+    /// the studio at the rooms' render scale), read bilinearly to fill it.
+    mech_scaled: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     blank: wgpu::TextureView,
@@ -349,6 +352,7 @@ impl Post {
         post.studio = Some(StudioDisplay {
             underlay: pipe("place_underlay"),
             mech: pipe("place_mech"),
+            mech_scaled: pipe("place_mech_scaled"),
             layout,
             uniform: d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("studio place settings"),
@@ -513,6 +517,7 @@ impl Post {
         encoder: &mut wgpu::CommandEncoder,
         lane: [u32; 4],
         underlay: Option<&wgpu::TextureView>,
+        scaled: bool,
     ) {
         let Some(studio) = &self.studio else {
             return;
@@ -589,7 +594,11 @@ impl Post {
             pass.set_pipeline(&studio.underlay);
             pass.draw(0..3, 0..1);
         }
-        pass.set_pipeline(&studio.mech);
+        pass.set_pipeline(if scaled {
+            &studio.mech_scaled
+        } else {
+            &studio.mech
+        });
         pass.draw(0..3, 0..1);
     }
 }

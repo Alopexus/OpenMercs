@@ -327,6 +327,35 @@ impl Model {
     }
 }
 
+/// **How many triangles of `preview` carry each section** (0 to 7, then
+/// the untagged at 8), as the room and the studio upload it: the remade
+/// Mech's parts (not the cockpit's), else the archive's faces. For the
+/// instruments, which ask whether a section the picture never shows is
+/// tagged at all.
+#[must_use]
+pub fn section_census(preview: &MechPreview) -> [usize; 9] {
+    let mut counts = [0; 9];
+    let slot = |section: &Option<u8>| section.map_or(8, |s| usize::from(s).min(8));
+    if let Some(remade) = preview.remade() {
+        for (part, section) in remade
+            .mech
+            .package
+            .parts
+            .iter()
+            .zip(&remade.sections)
+            .filter(|(part, _)| !part.cockpit)
+        {
+            counts[slot(section)] += part.indices.len() / 3;
+        }
+    } else {
+        let (faces, sections, _) = preview.shell_geometry();
+        for (face, section) in faces.iter().zip(sections) {
+            counts[slot(section)] += face.corners.saturating_sub(2);
+        }
+    }
+    counts
+}
+
 impl Model {
     /// **A remade Mech's upload** (ADR 0043): its armour as one mesh wearing
     /// the dressed albedo, the package's normal map and its ORM, and its glass

@@ -1357,7 +1357,8 @@ fn lab_model(
 /// **The touch MechLab's Mech** (board 3, MechLab 1: "the Mech (200 x 192:
 /// tap a section, drag to turn)"): the focused Mech drawn into `rect` at
 /// the desktop's turn (`lab-turn`), the chosen section tinted, as the
-/// desktop's view draws it (the shell's room when it stands one). Its own
+/// desktop's view draws it (the shell's room when it stands one, else the
+/// preview studio where it stands, else the software picture). Its own
 /// lane: `Sense::CLICK | Sense::DRAG` without `FOCUSABLE`, so a finger taps
 /// or turns it and the pad never stops on it (the right stick turns it).
 /// It does not turn by itself, as the desktop's does not. Answers the
@@ -1408,6 +1409,38 @@ pub(super) fn touch_lane(
                 scale: context.pixels_per_point(),
             },
         );
+        return None;
+    }
+    // **The preview studio where no room stands** (ADR 0310), as the
+    // desktop's `studio_view`: the room's Mech in the lane, the chosen
+    // section marked, a tap read off the studio's own picture and handed to
+    // the shell by the host, as the room's is.
+    if crate::preview_studio::active(&context) {
+        let now = ui.input(|i| i.time);
+        crate::preview_studio::submit(
+            &context,
+            crate::preview_studio::Request {
+                model,
+                wear,
+                rect,
+                scale: context.pixels_per_point(),
+                turn: crate::preview_studio::Turn {
+                    angle: f64::from(turn),
+                    speed: 0.0,
+                    paused: true,
+                    hold_until: now,
+                    time: now,
+                    at: std::time::Instant::now(),
+                },
+                selected: u8::try_from(view.selected_section).ok().filter(|s| *s < 8),
+                click: if response.clicked() {
+                    response.interact_pointer_pos()
+                } else {
+                    None
+                },
+            },
+        );
+        crate::ui::mark_studio_lane(ui.painter(), rect);
         return None;
     }
     let size = (

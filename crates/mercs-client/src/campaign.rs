@@ -10540,6 +10540,40 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
     let root = std::env::temp_dir().join(format!("mercs-campaign-selftest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut shell = Shell::new(SaveStore::new(root.clone()));
+    // **Instant Action's page in the window** (`MERCS_REVIEW_ARRIVAL=
+    // instant-action`), its Mech the preview studio's where there is a
+    // device: with `MERCS_SHELL_LOSE_DEVICE` the shell's recovery is flown
+    // with the studio up (ADR 0310). `MERCS_SELFTEST_SHELL_FRAMES` frames
+    // (600), the last written as `campaign-instant-action.png`.
+    if std::env::var("MERCS_REVIEW_ARRIVAL").as_deref() == Ok("instant-action") {
+        shell.open_instant_action_setup(&archive, 32202);
+        let mut event_loop = crate::new_event_loop().expect("review window");
+        let mut front = ShellApp::new(&archive, &mut shell, None);
+        front.budget = Some(
+            std::env::var("MERCS_SELFTEST_SHELL_FRAMES")
+                .ok()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(600)
+                .clamp(10, 100_000),
+        );
+        front.shot = Some("instant-action".into());
+        event_loop
+            .run_app_on_screen(&mut front)
+            .expect("Instant Action's review");
+        println!(
+            "selftest-campaign: Instant Action drew {} frames, put {} on the window; the preview studio drew {} frames, {}",
+            front.frames,
+            front.presented,
+            front.studio.drawn,
+            match front.studio.failed() {
+                Some(why) => format!("stood down: {why}"),
+                None if front.device.is_some() => "stands, on a device".to_owned(),
+                None => "with no device".to_owned(),
+            }
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        return;
+    }
     shell.new_career();
     shell.form.unit_name = "Grey Wolves".into();
     shell.form.player_name = "Kell".into();
@@ -12225,7 +12259,9 @@ impl<'a> ShellApp<'a> {
             let touch_keys = self.ui.fits_touch();
             let mut typed = Vec::new();
             // The studio stands for this pass where there is a device.
-            let studio = self.device.is_some() && self.studio.available();
+            // The preview studio on the default (ADR 0310): wherever there
+            // is a device; with none the pages draw their software preview.
+            let studio = crate::preview_studio::stands(self.device.is_some(), &self.studio);
             // **The button pictures for this pass** (ADR 0303): the pad's
             // set while it was the last thing used, none while the pad types
             // or the devices' prompt takes its steps. The setting as the
@@ -12628,8 +12664,8 @@ impl<'a> ShellApp<'a> {
         match hardware::Hardware::open(window.clone(), self.layer.width, self.layer.height) {
             Ok(device) => {
                 println!(
-                    "shell: presenting through a new device after the loss, {}",
-                    device.report
+                    "shell: presenting through a new device after the loss, {}; the preview studio had drawn {} frames",
+                    device.report, self.studio.drawn
                 );
                 self.device = Some(device);
                 self.reopening = None;

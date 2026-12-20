@@ -22860,6 +22860,15 @@ fn main() {
         campaign::selftest_preview_studio_sheet(bytes);
         return;
     }
+    // **`--selftest-preview-studio-bay`**: the studio's Mech measured against
+    // the Mech bay's own close-up of it (ADR 0310, `shell_profile_review.rs`).
+    if arguments
+        .iter()
+        .any(|a| a == "--selftest-preview-studio-bay")
+    {
+        campaign::selftest_preview_studio_against_bay(bytes);
+        return;
+    }
     if arguments.iter().any(|a| a == "--selftest-m6-native") {
         campaign::selftest_m6_native(bytes);
         return;

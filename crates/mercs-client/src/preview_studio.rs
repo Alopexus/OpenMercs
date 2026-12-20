@@ -15,22 +15,29 @@
 //! last gave ([`Turn`]): the interface is not laid out, repainted or
 //! uploaded while it turns.
 //!
-//! **Behind a lever**, `MERCS_PREVIEW_STUDIO=on`; unset or `off` the pages
-//! draw their software preview exactly as before. **Two looks** for the
-//! owner to choose from, `MERCS_PREVIEW_STUDIO_LOOK=rig|bay`: the Mech bay's
-//! materials (its reflection probe, its display transform and bloom) under
-//! the software preview's key, fill and rim (`hangar::preview_light`, their
-//! levers kept), or the Mech bay's own light as the Mech stands on its hall
-//! stand. Either way the Mech stands on the bay's hall stand at the bay's
+//! **On by default wherever the shell has a device** (the owner's word of
+//! 20 December 2026, "On by default now"): `MERCS_PREVIEW_STUDIO=off` gives
+//! the software previews exactly as they were. **Its look is `bay`**, the
+//! Mech bay's own light as the Mech stands on its hall stand (the owner's
+//! choice from item 93's sheets); `MERCS_PREVIEW_STUDIO_LOOK=rig` gives the
+//! other: the Mech bay's materials (its reflection probe, its display
+//! transform and bloom) under the software preview's key, fill and rim
+//! (`hangar::preview_light`, their levers kept). The bay's sun shines
+//! unshadowed in the studio, as the owner chose it; `MERCS_PREVIEW_STUDIO_SUN=
+//! shadowed` lets it through only where the Mech bay's own walls and roof
+//! do, from the room's own casters ([`Sun`]), for his eye. Either way the Mech stands on the bay's hall stand at the bay's
 //! scale, framed as the software preview frames it, so it fills the lane
 //! as before. The Mech is the one the Mech bay's room draws: the archive's
 //! with flat normals in Classic, the remade one in its livery where the
 //! package has it and Enhanced asks for it.
 //!
-//! With no device, or when the studio fails (its world, its light or its
-//! Mech), [`Studio::available`] answers false and the pages draw their
-//! software preview again; a lost device drops the studio's device state
-//! ([`Studio::reset_device`]) and a reopened device makes it again.
+//! With no device ([`stands`]), or when the studio fails (its world, its
+//! light or its Mech), the pages draw their software preview, **frozen as
+//! the no-device fallback at item 35's quality** (ADR 0310's dated section
+//! of 21 December): built and tested, with no further work. A lost device
+//! drops the studio's device state ([`Studio::reset_device`]) and a
+//! reopened device makes it again; a draw that fails on a device already
+//! lost is the loss, not the studio's failure, and stands nothing down.
 
 use crate::hangar::MechPreview;
 use crate::hardware::{
@@ -42,10 +49,14 @@ use mercs_render::math::{Mat4, Vec3};
 use mercs_render::raster::Framebuffer;
 use std::sync::{Arc, OnceLock};
 
-/// The lever: `on` (or `1`) draws the two pages' Mech in the studio.
+/// The lever: `off` (or `0`) draws the software previews; unset or
+/// anything else, the studio where there is a device.
 pub const LEVER: &str = "MERCS_PREVIEW_STUDIO";
-/// Which look the studio draws under: `rig` (the default) or `bay`.
+/// Which look the studio draws under: `bay` (the default) or `rig`.
 pub const LOOK_LEVER: &str = "MERCS_PREVIEW_STUDIO_LOOK";
+/// How the bay's sun reaches the Mech: `open` (the default, as the owner
+/// chose it) or `shadowed` (only where the Mech bay's walls let it).
+pub const SUN_LEVER: &str = "MERCS_PREVIEW_STUDIO_SUN";
 /// The studio's multisampling: `4` (the default) or `1`.
 pub const SAMPLES_LEVER: &str = "MERCS_PREVIEW_STUDIO_MSAA";
 
@@ -57,10 +68,19 @@ pub fn wanted() -> bool {
 }
 
 fn wanted_of(value: Option<&str>) -> bool {
-    matches!(
+    !matches!(
         value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
-        Some("on" | "1")
+        Some("off" | "0" | "none" | "false")
     )
+}
+
+/// **Whether the studio stands for the shell's next pass**: there is a
+/// device to draw it on and the studio has not stood down. With no device
+/// (none ever opened, or none after a loss) the pages draw their software
+/// preview.
+#[must_use]
+pub fn stands(device: bool, studio: &Studio) -> bool {
+    device && studio.available()
 }
 
 /// **The studio's light**: see the module.
@@ -81,8 +101,36 @@ pub fn look() -> Look {
 
 fn look_of(value: Option<&str>) -> Look {
     match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-        Some("bay") => Look::Bay,
-        _ => Look::Rig,
+        Some("rig") => Look::Rig,
+        _ => Look::Bay,
+    }
+}
+
+/// **How the bay's sun reaches the Mech** in the [`Look::Bay`] look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sun {
+    /// Everywhere the Mech's own body lets it: the look the owner chose.
+    Open,
+    /// Only where the Mech bay's own walls, roof and floor let it through,
+    /// as in the room: their meshes cast the studio's cached shadow, in the
+    /// room's own shadow projection. [`SUN_LEVER`]`=shadowed`.
+    Shadowed,
+    /// None at all: the instruments' control, which tells the faces the sun
+    /// lights from the rest. Not the lever's.
+    Off,
+}
+
+/// [`SUN_LEVER`]'s sun. Read once.
+#[must_use]
+pub fn sun() -> Sun {
+    static SUN: OnceLock<Sun> = OnceLock::new();
+    *SUN.get_or_init(|| sun_of(std::env::var(SUN_LEVER).ok().as_deref()))
+}
+
+fn sun_of(value: Option<&str>) -> Sun {
+    match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("shadowed") => Sun::Shadowed,
+        _ => Sun::Open,
     }
 }
 
@@ -210,11 +258,16 @@ fn rig_direction(light: &crate::hangar::preview_light::Light) -> [f32; 3] {
 /// page's lane in frame pixels `[x, y, width, height]` (unrounded, perhaps
 /// running past the frame) and `visible` the part of it drawn (the
 /// interface's rounded, clipped lane); `angle` the turn; `room` the bay's
-/// light; `rig` the software preview's lights for [`Look::Rig`].
+/// light; `rig` the software preview's lights for [`Look::Rig`]; `sun` how
+/// the bay's sun reaches the Mech under [`Look::Bay`]: shadowed, the sun's
+/// shadow is the room's own projection (centred where the room centres it,
+/// [`RoomLight::shadow_centre`]), so the room's casters fall as they fall
+/// in the room.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn stage(
     look: Look,
+    sun: Sun,
     height: f32,
     radius: f32,
     remade: bool,
@@ -273,11 +326,11 @@ pub fn stage(
         vec(target),
         Vec3::new(0., 0., 1.),
     ));
-    let shadow_of = |direction: [f32; 3]| {
+    let shadow_at = |centre: [f32; 3], direction: [f32; 3]| {
         let point = [
-            target[0] - direction[0] * 50.,
-            target[1] - direction[1] * 50.,
-            target[2] - direction[2] * 50.,
+            centre[0] - direction[0] * 50.,
+            centre[1] - direction[1] * 50.,
+            centre[2] - direction[2] * 50.,
         ];
         let up = if direction[2].abs() > 0.99 {
             Vec3::new(0., 1., 0.)
@@ -286,10 +339,11 @@ pub fn stage(
         };
         gpu_projection(Mat4::orthographic(32., 32., 0.1, 150.)).multiply(Mat4::look_at(
             vec(point),
-            vec(target),
+            vec(centre),
             up,
         ))
     };
+    let shadow_of = |direction: [f32; 3]| shadow_at(target, direction);
     let effects = [
         room.lighting.exposure,
         room.lighting.bloom_threshold,
@@ -299,11 +353,23 @@ pub fn stage(
     match look {
         Look::Bay => {
             let direction = room.sun.unwrap_or([0., 0.6, -0.8]);
+            let shadow_projection = match (sun, room.shadow_centre) {
+                (Sun::Shadowed, Some(centre)) => shadow_at(centre, direction),
+                _ => shadow_of(direction),
+            };
+            let mut lights = room.lights.clone();
+            if sun == Sun::Off {
+                // A packed light's `flags.x` marks the sun, `colour_energy.w`
+                // its energy (`scene::Light::packed`).
+                for light in lights.iter_mut().filter(|l| l[16] > 0.5) {
+                    light[11] = 0.;
+                }
+            }
             Stage {
                 pose,
                 camera: CameraLight {
                     view_projection,
-                    shadow_projection: shadow_of(direction),
+                    shadow_projection,
                     eye,
                     direction,
                     key: [0.; 3],
@@ -315,7 +381,7 @@ pub fn stage(
                     fog_density: room.lighting.fog_density,
                     shadows: room.sun.is_some(),
                 },
-                lights: room.lights.clone(),
+                lights,
                 effects,
             }
         }
@@ -368,13 +434,18 @@ pub fn stage(
     }
 }
 
+/// The Mech bay's package, which holds its light and its casters.
+fn bay_root() -> std::path::PathBuf {
+    crate::bundled::SHELL_ROOMS.root().join("mechbay/runtime")
+}
+
 /// **The bay's light**, read once from its package and kept for the
 /// process (a new device takes it again from here).
 fn room_light() -> Result<&'static RoomLight, String> {
     static LIGHT: OnceLock<Result<RoomLight, String>> = OnceLock::new();
     LIGHT
         .get_or_init(|| {
-            let root = crate::bundled::SHELL_ROOMS.root().join("mechbay/runtime");
+            let root = bay_root();
             RoomLight::load(&root)
                 .map_err(|e| format!("the Mech bay's light from {}: {e}", root.display()))
         })
@@ -393,6 +464,16 @@ pub fn lane_pixel(click: egui::Pos2, scale: f32, lane: [u32; 4]) -> Option<(u32,
     (x >= 0. && y >= 0. && x < lane[2] as f32 && y < lane[3] as f32).then_some((x as u32, y as u32))
 }
 
+/// **An instrument's own view of the studio's Mech** (`--selftest-preview-
+/// studio-bay`): the camera and the Mech's pose a room drew it with, in
+/// place of the studio's framing, so the two pictures meet pixel for pixel.
+#[derive(Clone, Copy)]
+pub struct View {
+    pub view_projection: Mat4,
+    pub eye: [f32; 3],
+    pub pose: Mat4,
+}
+
 /// **The studio's state on the device**, and the page's last Mech.
 #[derive(Default)]
 pub struct Studio {
@@ -401,6 +482,8 @@ pub struct Studio {
     request: Option<Request>,
     failed: Option<String>,
     look: Option<Look>,
+    sun: Option<Sun>,
+    view: Option<View>,
     /// A click the page handed over, waiting for the next draw to read the
     /// section under it (points on the screen).
     click: Option<egui::Pos2>,
@@ -424,6 +507,25 @@ impl Studio {
     /// The look this studio draws under in place of [`look`]'s (the sheets').
     pub fn set_look(&mut self, look: Look) {
         self.look = Some(look);
+    }
+
+    /// The sun this studio draws under in place of [`sun`]'s (the sheets'
+    /// and the instruments'). A new one takes effect on a new device state.
+    pub fn set_sun(&mut self, sun: Sun) {
+        if self.sun != Some(sun) {
+            self.reset_device();
+        }
+        self.sun = Some(sun);
+    }
+
+    /// An instrument's view in place of the studio's framing ([`View`]).
+    pub fn set_view(&mut self, view: Option<View>) {
+        self.view = view;
+    }
+
+    /// An instrument's Mech in place of a page's ([`Self::after_ui`]).
+    pub fn set_request(&mut self, request: Option<Request>) {
+        self.request = request;
     }
 
     /// Why the studio stood down, where it did.
@@ -506,10 +608,17 @@ impl Studio {
         self.click = None;
     }
 
-    /// The studio's picking target as it stands, lane pixels, for a test.
-    #[cfg(test)]
+    /// The studio's picking target as it stands (its picture's pixels,
+    /// [`Self::picture`]), for the tests and the instruments.
     pub fn read_ids(&self, h: &Hardware) -> Option<Vec<u32>> {
         self.world.as_ref().and_then(|w| w.read_ids(h).ok())
+    }
+
+    /// The size of the studio's picture now (the lane's at a render scale
+    /// of 1), or none before it drew.
+    #[must_use]
+    pub fn picture(&self) -> Option<(u32, u32)> {
+        self.world.as_ref().map(World::studio_picture)
     }
 
     /// The studio's device memory, bytes (its targets and shadow map).
@@ -547,9 +656,17 @@ impl Studio {
                 }
                 true
             }
+            // **A device already lost** fails whatever is asked of it: that is
+            // the loss, which the host recovers from, not the studio's own
+            // failure. Its state goes, and a reopened device makes it again.
+            Err(error) if h.lost().is_some() => {
+                eprintln!("preview studio: {error} on a lost device; made again on the next");
+                self.reset_device();
+                false
+            }
             Err(error) => {
                 eprintln!(
-                    "preview studio: {error}; the pages draw their software preview ({LEVER})"
+                    "preview studio: {error}; the pages draw their software preview ({LEVER}=off is the same)"
                 );
                 self.failed = Some(error);
                 self.reset_device();
@@ -567,10 +684,29 @@ impl Studio {
         revision: u64,
     ) -> Result<(), String> {
         let room = room_light()?;
+        let look = self.look.unwrap_or_else(look);
+        let sun = self.sun.unwrap_or_else(sun);
         if self.world.is_none() {
             let mut world = World::studio(h, samples(), (lane[2], lane[3]))?;
             world.set_probe(h, &room.probe)?;
             world.post.set_lut(h, &room.lut)?;
+            if look == Look::Bay && sun == Sun::Shadowed {
+                // The room's own casters, once a device: geometry alone,
+                // each under a texel of white, posed as the room poses it.
+                let mut casters = Vec::new();
+                for (mesh, matrix) in
+                    crate::hardware::shell_world::scene::room_casters(&bay_root())?
+                {
+                    let caster = world.upload(h, &mesh, None)?;
+                    caster.pose(
+                        h,
+                        crate::hardware::shell_world::scene::row_matrix(matrix),
+                        None,
+                    )?;
+                    casters.push(caster);
+                }
+                world.set_room_casters(h, casters);
+            }
             self.world = Some(world);
             self.model = None;
         }
@@ -595,8 +731,9 @@ impl Studio {
         let rig = crate::hangar::preview_light::Rig::chosen()
             .unwrap_or(crate::hangar::preview_light::DEFAULT);
         let s = request.scale;
-        let stage = stage(
-            self.look.unwrap_or_else(look),
+        let mut stage = stage(
+            look,
+            sun,
             model.height,
             model.radius,
             request.model.remade().is_some(),
@@ -611,6 +748,11 @@ impl Studio {
             room,
             &rig,
         );
+        if let Some(view) = self.view {
+            stage.pose = view.pose;
+            stage.camera.view_projection = view.view_projection;
+            stage.camera.eye = view.eye;
+        }
         // The Mechlab's chosen section marked as the room marks it.
         let selected = request.selected.filter(|s| *s < 8);
         for mesh in &model.meshes {
@@ -635,20 +777,47 @@ impl Studio {
 mod tests {
     use super::*;
 
-    /// On only by its word; anything else is today's software preview.
+    /// **On unless its lever says off** (the owner's "On by default now",
+    /// 20 December 2026): unset, the studio stands wherever there is a
+    /// device; `off` is the software preview, the no-device fallback. The
+    /// look is `bay` unless the lever says `rig`; the sun is open unless it
+    /// says `shadowed`, and no lever's word turns it off (the instruments'
+    /// control alone).
     #[test]
-    fn the_studio_is_off_unless_its_lever_says_on() {
-        assert!(!wanted_of(None));
-        assert!(!wanted_of(Some("off")));
-        assert!(!wanted_of(Some("")));
-        assert!(!wanted_of(Some("yes")));
+    fn the_studio_is_on_unless_its_lever_says_off() {
+        assert!(wanted_of(None));
+        assert!(wanted_of(Some("")));
         assert!(wanted_of(Some("on")));
         assert!(wanted_of(Some(" ON ")));
         assert!(wanted_of(Some("1")));
-        assert_eq!(look_of(None), Look::Rig);
-        assert_eq!(look_of(Some("rig")), Look::Rig);
+        assert!(wanted_of(Some("yes")));
+        assert!(!wanted_of(Some("off")));
+        assert!(!wanted_of(Some(" OFF ")));
+        assert!(!wanted_of(Some("0")));
+        assert!(!wanted_of(Some("none")));
+        assert_eq!(look_of(None), Look::Bay);
         assert_eq!(look_of(Some("Bay")), Look::Bay);
-        assert_eq!(look_of(Some("other")), Look::Rig);
+        assert_eq!(look_of(Some("other")), Look::Bay);
+        assert_eq!(look_of(Some("rig")), Look::Rig);
+        assert_eq!(look_of(Some(" RIG ")), Look::Rig);
+        assert_eq!(sun_of(None), Sun::Open);
+        assert_eq!(sun_of(Some("open")), Sun::Open);
+        assert_eq!(sun_of(Some("off")), Sun::Open);
+        assert_eq!(sun_of(Some("shadowed")), Sun::Shadowed);
+        assert_eq!(sun_of(Some(" Shadowed ")), Sun::Shadowed);
+    }
+
+    /// **The studio stands only on a device**: with none (none opened, or
+    /// none after a loss) the pages draw the software preview; with one,
+    /// the studio stands unless the lever is off or it stood down.
+    #[test]
+    fn the_studio_stands_only_on_a_device() {
+        let mut studio = Studio::default();
+        assert!(!stands(false, &studio), "no device, no studio");
+        assert_eq!(stands(true, &studio), wanted());
+        studio.failed = Some("its world would not build".into());
+        assert!(!stands(true, &studio), "a studio that stood down");
+        assert!(!stands(false, &studio));
     }
 
     /// The studio turns as the page's clock would: held until a drag's
@@ -714,15 +883,22 @@ mod tests {
         assert_eq!(studio.device_bytes(), 0);
         studio.reset_device();
         assert_eq!(studio.failed(), None, "a lost device is not a failure");
+        // On by default (the lever unset in the tests' environment).
         assert_eq!(studio.available(), wanted());
         studio.failed = Some("the bay's light would not load".into());
         assert!(!studio.available());
     }
 
     fn room() -> RoomLight {
+        // A practical, then the sun (`flags.x` 1, its energy 2).
+        let mut sun = [0.; 20];
+        sun[4..7].copy_from_slice(&[0.19, 0.74, -0.64]);
+        sun[11] = 2.;
+        sun[16] = 1.;
         RoomLight {
-            lights: vec![[1.; 20]],
+            lights: vec![[0.5; 20], sun],
             sun: Some([0.19, 0.74, -0.64]),
+            shadow_centre: Some([2., 18., 6.3]),
             lighting: crate::hardware::shell_world::scene::Lighting {
                 probe_mean: [0.1, 0.05, 0.04],
                 probe: String::new(),
@@ -767,7 +943,18 @@ mod tests {
         let rig = crate::hangar::preview_light::DEFAULT;
         for look in [Look::Rig, Look::Bay] {
             for angle in [0.0f32, 1.0, std::f32::consts::PI] {
-                let stage = stage(look, tall, radius, false, lane, whole, angle, &room(), &rig);
+                let stage = stage(
+                    look,
+                    Sun::Open,
+                    tall,
+                    radius,
+                    false,
+                    lane,
+                    whole,
+                    angle,
+                    &room(),
+                    &rig,
+                );
                 let middle = on_lane(&stage, [0., 0., tall * 0.5], lane);
                 assert!(
                     (middle[0] - 550.).abs() < 0.5,
@@ -788,6 +975,7 @@ mod tests {
             // At pi the Mech's front (+Y in its model) is nearer the eye.
             let stage = stage(
                 look,
+                Sun::Open,
                 tall,
                 radius,
                 false,
@@ -809,6 +997,7 @@ mod tests {
         let shown = [0, 50, 450, 900];
         let full = stage(
             Look::Rig,
+            Sun::Open,
             tall,
             radius,
             false,
@@ -820,6 +1009,7 @@ mod tests {
         );
         let part = stage(
             Look::Rig,
+            Sun::Open,
             tall,
             radius,
             false,
@@ -850,6 +1040,7 @@ mod tests {
         let lane = [0.0, 0.0, 800.0, 800.0];
         let s = stage(
             Look::Rig,
+            Sun::Open,
             10.,
             3.,
             false,
@@ -879,22 +1070,54 @@ mod tests {
             (diffuse - rig.fill.intensity).abs() < 0.03 * rig.fill.intensity,
             "{diffuse}"
         );
-        let b = stage(
-            Look::Bay,
-            10.,
-            3.,
-            false,
-            lane,
-            [0, 0, 800, 800],
-            0.5,
-            &room(),
-            &rig,
-        );
+        let bay = |sun| {
+            stage(
+                Look::Bay,
+                sun,
+                10.,
+                3.,
+                false,
+                lane,
+                [0, 0, 800, 800],
+                0.5,
+                &room(),
+                &rig,
+            )
+        };
+        let b = bay(Sun::Open);
         assert_eq!(b.lights, room().lights);
         assert_eq!(b.camera.key, [0.; 3]);
         assert_eq!(b.camera.fog_density, 0.007);
         assert_eq!(b.camera.direction, [0.19, 0.74, -0.64]);
         assert!(b.camera.shadows);
         assert_eq!(b.effects, [0., 0.65, 0.14, 0.]);
+        // **Shadowed, the sun's shadow is the room's**: centred where the
+        // room centres it (its preview camera's target), so the room's
+        // casters fall on the Mech as in the room; the lights the same.
+        let shadowed = bay(Sun::Shadowed);
+        assert_eq!(shadowed.lights, room().lights);
+        assert!(shadowed.camera.shadows);
+        let to_shadow = |s: &Stage, p: [f32; 3]| {
+            let m = s.camera.shadow_projection.0;
+            let clip: [f32; 4] = std::array::from_fn(|r| {
+                m[r * 4] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3]
+            });
+            [clip[0] / clip[3], clip[1] / clip[3]]
+        };
+        let centre = to_shadow(&shadowed, [2., 18., 6.3]);
+        assert!(
+            centre[0].abs() < 1e-4 && centre[1].abs() < 1e-4,
+            "the room's centre is the shadow's middle: {centre:?}"
+        );
+        let open_centre = to_shadow(&b, [2., 18., 6.3]);
+        assert!(
+            open_centre[0].abs() > 1e-3 || open_centre[1].abs() > 1e-3,
+            "the open sun's shadow is the studio's own, about the Mech: {open_centre:?}"
+        );
+        // **The control, off**: the sun gives nothing, the rest as it was.
+        let off = bay(Sun::Off);
+        assert_eq!(off.lights[0], room().lights[0]);
+        assert_eq!(off.lights[1][11], 0., "the sun still shines");
+        assert_eq!(off.lights[1][..11], room().lights[1][..11]);
     }
 }

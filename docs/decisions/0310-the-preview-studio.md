@@ -1,6 +1,6 @@
 # ADR 0310: The preview studio: Instant Action's and the multiplayer page's Mech drawn by the device
 
-Status: built behind a lever, off by default, unflown (2026-12-20). Presentation only: no `RULE`, save, protocol,
+Status: on by default wherever there is a device, in the `bay` look (the owner's word, 2026-12-20; built 2026-12-21), unflown. Presentation only: no `RULE`, save, protocol,
 design-file or recording change; Classic and Enhanced alike. Step 1 of the hardware previews' proposal
 (`docs/PROPOSAL_HARDWARE_MECH_PREVIEWS_2026-12-20.md`, option A). Carries out, for these two pages, the sentence
 of [ADR 0021](0021-the-shell-ui-system.md) and the plan's section 2.3: "The 3D in a screen is never the toolkit's.
@@ -177,3 +177,127 @@ host does) shows no page handing the studio a Mech or marking a lane on any of 8
 the room drawing its own Mech; under `MERCS_SHELL_AA=msaa` the MechLab's stills are byte-equal against the build
 before, the lever on and off, and the other rooms' differ from it only where two runs of one build do (at most 73
 pixels by one level outside those masks; the Hangar's, whose Mech turns by the clock, by up to 780).
+
+## 21 December 2026: the default, the look, the levers, the fallback (step 3)
+
+**The owner's words**, shown the sheets of item 93 on 20 December: the look **"bay"** (the Mech bay's own light,
+told that its sun shines unshadowed in the studio), and the default **"On by default now"**.
+
+**The default.** The studio is on wherever the shell has a device (`preview_studio::stands`: a device, and the
+studio not stood down), on every page that hands it a Mech: Instant Action and the multiplayer page, desktop and
+touch; the desktop Hangar's, Repair's and Mechlab's previews and the touch Hangar's lane where no room stands; and
+now **the touch Mechlab's lane** (`mechlab_screen::touch_lane`), which hands its Mech, its chosen section and a tap
+to the studio as the desktop's `studio_view` does, the tap read off the studio's picking target and handed to the
+shell by the host. Its look is **`bay`**. A room standing still draws its own Mech: nothing about the rooms moved.
+
+**The levers**, each read once at start:
+
+| Lever | Words | Gives |
+| --- | --- | --- |
+| `MERCS_PREVIEW_STUDIO` | unset or anything else; `off`, `0`, `none`, `false` | the studio where there is a device; the software previews, as they were |
+| `MERCS_PREVIEW_STUDIO_LOOK` | unset or anything else; `rig` | the Mech bay's own light; item 35's three lights on the bay's materials |
+| `MERCS_PREVIEW_STUDIO_SUN` | unset or anything else; `shadowed` | the bay's sun open, as the owner chose; the sun only where the Mech bay's walls, roof and floor let it through |
+| `MERCS_PREVIEW_STUDIO_MSAA` | unset; `1` or `off` | 4x multisampling; one sample |
+
+**The shadowed sun** is offered for the owner's eye and is not the default. The bay's one sun ("V13 directional red
+sky", colour 1, 0.035, 0.006 at energy 2) is the room's only red-orange light, and in the room its cached shadow is
+cast by the room's own baked batches (`floor-far`, `floor-near`, `room-far`, `room-near`, 20.5 MB of geometry). Under
+the lever the studio reads those four batches' meshes from the bay's package (`scene::room_casters`, geometry only,
+each under a texel of white), draws them once into a 2048-texel cached shadow of its own (`World::set_room_casters`)
+in the room's own shadow projection (centred on the bay's preview camera's target, `RoomLight::shadow_centre`), and
+never into its picture. The Mech then takes the room's sun where the room lets it through and nowhere else.
+Measured against the Mech bay's close-up below.
+
+**The fallback.** With no device (none opened, or none after `REOPEN_TRIES` failed reopenings and the shell on
+`softbuffer`), the studio does not stand and the pages draw **the software preview, frozen at item 35's quality**:
+built and tested (`bay_detail::tests`, `preview_light`, `design_bay::tests` and the archive tests item 35 named, all
+drawing the software path, since no host stands the studio in them), with no further work. A studio that fails on a
+device stands down for the process and the pages draw the software preview again. **A draw that fails on a device
+already lost is the loss, not the studio's failure**: its device state goes and the reopened device makes it again
+(before, it would have stood the studio down for the process, so the software preview would have stayed after the
+device came back).
+
+**The phone.** The rooms draw at 0.67 of the frame on Android (`ANDROID_SCALE`, the owner's word of 2026-11-29: they
+were bound by their pixels, the starport at 40 frames a second at 2772x1272 and 70 at 0.67, and 0.67 ran the SoC at
+52 C against 67 at full size), brought to the frame by FSR. The studio follows the same rule on Android
+(`shell_world::studio_scale`): its picture at 0.67 of the lane, read bilinearly across the lane by its own placing
+pass (`place_mech_scaled`; the desktop's `place_mech` is untouched), and `MERCS_SHELL_RENDER_SCALE` overrides it as
+it does the rooms'. Never above 1 (its own 4x multisampling is its anti-aliasing), and not the rooms' macOS rule
+(one pixel a point), which would halve a Retina lane nobody has seen. The shell's 30-frame cap on Android applies
+to the studio's frames as to the rooms'.
+
+**Measured: the studio against the Mech bay's own close-up** (`--selftest-preview-studio-bay`, 1920x1080). The
+Hangar's close-up is drawn by the room; the same Mech is then drawn by the studio from the room's own camera and
+pose, so the two pictures meet pixel for pixel: the two picking targets agree on 0.984 to 0.998 of the Mech's
+pixels. "Lit" is where the open sun adds more than 6 levels over no sun; means in sRGB levels (R, G, B):
+
+| Mech, turn | Faces | The room | Studio, sun open (as built) | Studio, sun shadowed | Studio, no sun |
+| --- | --- | --- | --- | --- | --- |
+| Timber Wolf (archive), pi + 0.75 | lit | 43.8 19.7 16.0 | 50.8 20.0 15.6 | 43.8 19.8 16.1 | 33.8 19.4 16.6 |
+| | shaded | 26.6 13.1 9.7 | 26.8 13.0 9.7 | 26.4 13.0 9.7 | 25.5 13.0 9.7 |
+| Atlas (remade), pi + 0.75 | lit | 118.3 56.7 31.0 | 130.7 58.0 30.5 | 118.4 56.8 31.2 | 98.4 55.2 32.3 |
+| | shaded | 40.1 23.3 17.6 | 40.1 23.3 17.6 | 39.9 23.3 17.6 | 39.0 23.2 17.7 |
+| Commando (remade), pi + 0.75 | lit | 92.7 40.9 21.0 | 107.6 41.9 19.4 | 93.0 41.0 21.1 | 72.6 39.8 23.2 |
+| | shaded | 40.1 21.3 13.5 | 40.3 21.2 13.4 | 39.9 21.2 13.4 | 39.0 21.2 13.4 |
+
+So the room's walls and roof take part of its red sun off the Mech: on the faces the sun lights, the studio as built
+is 10 to 16 per cent redder than the Mech bay's close-up (11 to 18 per cent at the Mechlab's turn, pi + 0.2), and
+the shaded faces are the same. Shadowed by the room's own casters, the studio meets the room within 0.5 of a level
+on every channel. The room's close-up camera looks down 6.16 degrees; the studio keeps the software preview's
+framing, 1.91 degrees: 4.25 degrees flatter, as item 93 estimated. The look is the owner's: the shadowed sun is a
+lever for his eye (the sheet: the room, the studio as built, shadowed, and `rig`, cropped 1:1; Instant Action's
+lane as built and shadowed). It costs 37.3 MB more of device memory (a 16.8 MB cached shadow and 20.5 MB of the
+room's geometry) and the casters' one draw into the cached shadow on the studio's first frame.
+
+**Measured: the default on each page** (`--selftest-preview-cost`, this PC, RTX 3090, 1920x1080, 120 frames, the
+lever unset and then `off`): Instant Action, the Hangar, Repair, the Mechlab and the touch Hangar's lane each drew
+the studio's Mech by default with 0 software pictures, 0 repaints and 0 interface uploads (the studio's Mech 0.17 to
+0.40 ms of GPU a frame in the `bay` look, its picture the lane's: 962 square, 640x569, 640x717, 672x880, 480x696);
+with the lever `off` each drew its software preview again (Instant Action, the Hangar, Repair and the touch lane a
+new picture on every frame they turned, the Mechlab on the frames a drag turned it). The `bay` look's own cost on
+Instant Action's lane is 0.40 ms against `rig`'s 0.12 ms measured in December: the bay's 79 practical lights.
+
+**Measured on the GTX 960** (the R2, over SSH, Instant Action's page with its Mech turning, 600 frames after it
+settled, two runs each, the studio on and off; main-thread milliseconds and the GPU's own rows):
+
+| Frame | Mechs | Off: new pictures | Off: repaint a picture | Off: layout | On: pictures, repaints, uploads | On: repaint | On: GPU, the Mech | On: GPU, placing | On: GPU, uploads | On: device memory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1920x1080 | archive | 600 of 600 | 36.37, 36.57 | 2.30 | 0, 0, 0 | 0.07 to 0.09 | 4.62, 4.61 | 0.20 | 0.32 | 81.1 MB |
+| 1920x1080 | remade | 600 of 600 | 36.48, 36.52 | 2.26 to 2.30 | 0, 0, 0 | 0.07 | 4.60, 4.62 | 0.20 | 0.31 | 81.1 MB |
+| 1280x720 | archive | 146 of 600 | 16.27, 16.31 | 1.07 to 1.11 | 0, 0, 0 | 0.07 to 0.09 | 2.72, 2.72 | 0.12 | 0.34 to 0.36 | 45.4 MB |
+| 1280x720 | remade | 145, 147 of 600 | 16.45, 16.37 | 1.09 | 0, 0, 0 | 0.08 to 0.09 | 2.72, 2.73 | 0.12 | 0.34 to 0.36 | 45.4 MB |
+
+On the 960 the studio's Mech costs the device about 5.1 ms a frame at 1080p and 3.2 ms at 720p, every frame the
+shell presents; the software preview cost the main thread 36.5 ms a picture at 1080p (one on every frame) and 16.3
+ms at 720p (a picture on about one frame in four, the worker's pace). Item 92's estimate for the studio was 3 to 4
+ms at 1080p.
+
+**A lost device**, as far as it is tested without a real loss: a test loses a headless device on purpose with
+Instant Action's Mech on it (`gpu_a_lost_device_brings_the_studio_back_with_its_mech`): a draw on the lost device
+with the studio's state held returns as drawn, and one after the state was let go failed on the lost device ("Texture
+with 'shell hard shadow' label is invalid") and stood the studio down for the process before this section's fix; it
+stands now, and on a new device the same Mech at the same turn is drawn to the same pixels (182,769 lit in the lane
+before and after, none differing by more than 8 levels). And the shell's own recovery, flown in a window with the
+device lost on purpose (`--selftest-campaign` with `MERCS_REVIEW_ARRIVAL=instant-action` and
+`MERCS_SHELL_LOSE_DEVICE=4`): the device dropped, a new one opened, the studio had drawn 410 frames before and drew
+489 after, and still stands. A real driver loss, and a device that will not reopen (the shell falls back to
+`softbuffer`, where the studio cannot stand by the rule above), are not exercised.
+
+**The headset.** The panel draws the shell's frame (`Hardware::shell_view`), which the studio draws into: on the
+stand-in (no runtime, no headset), Instant Action's panel source differs by the studio's Mech in its lane (406,047
+pixels; 21 outside it, the page's own clock) and each eye shows it (`the_headsets_panel_shows_the_studios_mech`).
+
+**Stills.** The studio's stills are the same to the byte run to run (27 of 27 of Instant Action's sheet, two runs),
+and Instant Action's and the multiplayer page's stills are those of item 93 to the byte (the studio's Mech now
+carries its sections, item 94's fix, and moved nothing there; one software still differs by one pixel by one level,
+the software worker). The self-tests that draw a page with no device (`--selftest-shell`'s Instant Action pages,
+`--selftest-net-shell`) draw the software preview as before; `--selftest-preview-cost`'s still is now the studio's
+by default; the rooms' `--selftest-shell-world` hands the studio nothing in any room (0 of 80 passes, five rooms).
+
+**Two doubts, measured.** (1) No section of the left or right torso (sections 1 and 3) can be picked by a click on
+the Mech, in the studio or in the room alike: none of the three Mechs measured (the Timber Wolf, the Atlas, the
+Commando, the archive's and the remade) has a triangle tagged 1 or 3, and the room's picking target holds no pixel of
+either; the side torsos are chosen from the list. That is the models' tagging, not the studio's, and it is left as
+it is. (2) The light-grey facet at the Classic Commando's right hip under `rig` is one flat face of the archive's
+model that `rig`'s fill (from the viewer's right) catches: 1.29 times the leg below it under `rig`, against 1.00 in
+the room and 0.69 under `bay`. Left as it is.

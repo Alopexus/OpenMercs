@@ -1401,6 +1401,84 @@ mod eye_tests {
         Some((frames, pair))
     }
 
+    /// **The headset's panel shows the preview studio's Mech** (ADR 0310):
+    /// the panel draws the shell's frame (`Hardware::shell_view`), which the
+    /// studio draws into under the interface. Instant Action's page on the
+    /// stand-in (no runtime, no headset), drawn with the studio and without
+    /// it (the lane left as the interface leaves it: the control): the
+    /// panel's source differs in the lane by the Mech, and each eye by its
+    /// picture of the panel. `MERCS_RENDER_OUT` keeps the stills:
+    /// `vr-panel-source-<studio|control>.png`, `vr-eye-<studio|control>.png`.
+    #[test]
+    #[ignore = "needs original MW2.PRJ and the GPU"]
+    fn the_headsets_panel_shows_the_studios_mech() {
+        let _watch = watchdog("VR panel and the preview studio");
+        let Some((mut vr, mut hardware)) = shared((640, 640), 90.) else {
+            eprintln!("vr: stand-in Vulkan unavailable, skipping");
+            return;
+        };
+        let size = (1280, 720);
+        let mut pictures = Vec::new();
+        for studio in [true, false] {
+            let lane = crate::campaign::studio_instant_action_frame(&mut hardware, size, studio);
+            let mut f = vr.begin().unwrap();
+            vr.locate(&mut f);
+            let panel = vr.panel(Some(&f), size).0.unwrap();
+            vr.end_shell(f, Some(panel), Some(&hardware));
+            let (_, eyes) = vr.stand_in_eyes().unwrap();
+            let source = hardware.read_back().unwrap();
+            let name = if studio { "studio" } else { "control" };
+            if let Some(out) = std::env::var_os("MERCS_RENDER_OUT") {
+                let out = std::path::PathBuf::from(out);
+                let _ = std::fs::create_dir_all(&out);
+                std::fs::write(
+                    out.join(format!("vr-panel-source-{name}.png")),
+                    mercs_render::png::encode_rgba(source.width, source.height, &source.colour),
+                )
+                .unwrap();
+                let pixels: Vec<[u8; 4]> = eyes[0]
+                    .chunks_exact(4)
+                    .map(|p| [p[0], p[1], p[2], 255])
+                    .collect();
+                std::fs::write(
+                    out.join(format!("vr-eye-{name}.png")),
+                    mercs_render::png::encode_rgba(640, 640, &pixels),
+                )
+                .unwrap();
+            }
+            pictures.push((lane, source, eyes));
+        }
+        let ((lane, with, eyes_with), (_, without, eyes_without)) = (&pictures[0], &pictures[1]);
+        let at = |x: u32, y: u32| (y * with.width + x) as usize;
+        let in_lane = (lane[1]..lane[1] + lane[3])
+            .flat_map(|y| (lane[0]..lane[0] + lane[2]).map(move |x| at(x, y)))
+            .filter(|&i| with.colour[i] != without.colour[i])
+            .count();
+        let outside = (0..with.colour.len())
+            .filter(|&i| {
+                let (x, y) = (i as u32 % with.width, i as u32 / with.width);
+                let inside = (lane[0]..lane[0] + lane[2]).contains(&x)
+                    && (lane[1]..lane[1] + lane[3]).contains(&y);
+                !inside && with.colour[i] != without.colour[i]
+            })
+            .count();
+        let eye_differs = differing_pixels(&eyes_with[0], &eyes_without[0]);
+        println!(
+            "vr: the panel's source differs in the lane {lane:?} by {in_lane} pixels and outside it by {outside}; the left eye by {eye_differs}"
+        );
+        assert!(in_lane > 20_000, "no studio Mech in the panel's source");
+        // The interface is the same page both times; what moves outside the
+        // lane is only what animates by the clock between the two.
+        assert!(
+            outside * 20 < in_lane,
+            "the frames differ outside the lane: {outside}"
+        );
+        assert!(
+            eye_differs > 2_000,
+            "the eyes do not show the Mech: {eye_differs}"
+        );
+    }
+
     #[test]
     fn vr_shell_device_loss_retires_only_a_shared_session() {
         let _watch = watchdog("VR shell device loss");

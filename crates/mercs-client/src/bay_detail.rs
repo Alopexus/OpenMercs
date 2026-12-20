@@ -1317,6 +1317,11 @@ pub(super) fn condition_diagram(ui: &mut Ui, sections: &[mercs_shell::shell::Sec
 
 #[cfg(test)]
 pub(crate) mod tests {
+    // **The software preview, the no-device fallback** (ADR 0310): no host
+    // stands the preview studio here (`preview_studio::active` is false
+    // until a host with a device says otherwise), so every page these tests
+    // draw paints item 35's software picture, as a machine with no device
+    // does, whatever `MERCS_PREVIEW_STUDIO` says.
     use super::*;
 
     #[test]
