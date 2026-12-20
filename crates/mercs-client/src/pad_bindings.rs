@@ -253,6 +253,34 @@ pub enum ThrottleModel {
     Spring,
 }
 
+/// **Button pictures in the shell** (ADR 0303): the set the shell's badges
+/// are drawn in, or none. A file from before the setting reads Automatic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ButtonPictures {
+    /// The pad in hand's kind: PlayStation's shapes for a Sony pad, else
+    /// Xbox's letters.
+    #[default]
+    Automatic,
+    Xbox,
+    PlayStation,
+    Off,
+}
+
+impl ButtonPictures {
+    pub const ALL: [Self; 4] = [Self::Automatic, Self::Xbox, Self::PlayStation, Self::Off];
+
+    /// Its word on the Controls page.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::Xbox => "Xbox",
+            Self::PlayStation => "PlayStation",
+            Self::Off => "Off",
+        }
+    }
+}
+
 /// The stick and trigger settings.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -272,6 +300,8 @@ pub struct PadSettings {
     pub swap_sticks: bool,
     /// How hard the pad rumbles, `0..=1`; nought is none (`crate::rumble`).
     pub rumble: f32,
+    /// The shell's button pictures (ADR 0303).
+    pub button_pictures: ButtonPictures,
 }
 
 impl PadSettings {
@@ -328,6 +358,7 @@ impl Default for PadSettings {
             throttle: ThrottleModel::Lever,
             swap_sticks: false,
             rumble: 0.8,
+            button_pictures: ButtonPictures::Automatic,
         }
     }
 }
@@ -1284,6 +1315,29 @@ impl MenuRepeat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The button pictures' setting is saved with the other pad settings**
+    /// (ADR 0303), and a file from before it reads Automatic.
+    #[test]
+    fn the_button_pictures_setting_is_saved_and_an_older_file_reads_automatic() {
+        let mut controls = Controls::default();
+        controls.settings.button_pictures = ButtonPictures::PlayStation;
+        let text = serde_json::to_string(&controls.to_file()).unwrap();
+        assert!(
+            text.contains("\"button_pictures\":\"PlayStation\""),
+            "saved: {text}"
+        );
+        let back = Controls::from_file(serde_json::from_str(&text).unwrap());
+        assert_eq!(back.settings.button_pictures, ButtonPictures::PlayStation);
+        let older = text.replace(",\"button_pictures\":\"PlayStation\"", "");
+        assert!(!older.contains("button_pictures"));
+        let back = Controls::from_file(serde_json::from_str(&older).unwrap());
+        assert_eq!(back.settings.button_pictures, ButtonPictures::Automatic);
+        assert_eq!(
+            Controls::default().settings.button_pictures,
+            ButtonPictures::Automatic
+        );
+    }
 
     /// Audit step: 6 tests folded into one; each block is one of them, named in its
     /// assertion messages.

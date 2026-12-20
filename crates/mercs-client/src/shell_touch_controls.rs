@@ -623,6 +623,23 @@ fn controls_settings(ui: &mut Ui, page: &mut crate::controls_page::Page) {
     } else {
         ThrottleModel::Lever
     };
+    // **The shell's button pictures** (ADR 0303): the desktop's radios as
+    // the row's four cells.
+    {
+        use crate::pad_bindings::ButtonPictures;
+        let at = ButtonPictures::ALL
+            .iter()
+            .position(|choice| *choice == settings.button_pictures);
+        if let Some(index) = choice_cells(
+            ui,
+            "Button pictures in the shell",
+            &["AUTOMATIC", "XBOX", "PLAYSTATION", "OFF"],
+            at,
+        ) {
+            settings.button_pictures = ButtonPictures::ALL[index];
+            save = true;
+        }
+    }
     page.controls.settings = settings;
     save |= controls_head_tracking(ui, page);
     if save {

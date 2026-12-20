@@ -644,6 +644,24 @@ pub(super) fn quantity_window(context: &egui::Context, shell: &mut Shell, view: 
                     crate::ui::touch::kit::Ring::Outside,
                 );
             }
+            // **A and B on the window's two actions** (ADR 0303), drawn by
+            // the window over itself: A commits (with nothing to have, A
+            // puts the window away as BACK does), B cancels.
+            {
+                use crate::pad::PadButton;
+                let rect_of = |id: egui::Id| ui.ctx().read_response(id).map(|r| r.rect);
+                if let Some(at) = commit.and_then(rect_of) {
+                    crate::pad_badges::badge(ui.painter(), at, PadButton::South);
+                }
+                if let Some(at) = rect_of(cancel) {
+                    let on: &[PadButton] = if commit.is_some() {
+                        &[PadButton::East]
+                    } else {
+                        &[PadButton::South, PadButton::East]
+                    };
+                    crate::pad_badges::badges(ui.painter(), at, on);
+                }
+            }
             let mut stops = vec![cancel];
             stops.extend(commit);
             ui::hold_pad(ui.ctx(), ui::PadHold::Stops(stops));

@@ -242,6 +242,17 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                                 let mut stops = vec![stand, minus.id];
                                 stops.extend(source.map(|s| s.id));
                                 ringed(ui.ctx(), &stops, part);
+                                if ui
+                                    .ctx()
+                                    .memory(egui::Memory::focused)
+                                    .is_some_and(|f| stops.contains(&f))
+                                {
+                                    crate::pad_badges::lab_badge(
+                                        ui.painter(),
+                                        minus.rect,
+                                        crate::pad::PadButton::West,
+                                    );
+                                }
                                 fitted += 1;
                                 if critical.remove_refusal.is_none() && first_off.is_none() {
                                     *first_off = Some(minus.id);
@@ -822,6 +833,79 @@ pub(super) fn ringed(context: &egui::Context, stops: &[egui::Id], what: Ringed) 
     });
 }
 
+/// **Menu's badge on the bar's ACCEPT** (APPLY, SEND): Menu presses it
+/// while a Mech is open (ADR 0302), saying the reason where it is dark.
+fn menu_badge(ui: &Ui, view: &MechLabView, button: &egui::Response) {
+    if view.focus.is_some() {
+        crate::pad_badges::lab_badge(ui.painter(), button.rect, crate::pad::PadButton::Menu);
+    }
+}
+
+/// **A question's badges** (DISCARD's, ADR 0303): B on its safe answer,
+/// which B gives; A on the answer the ring is on, which A presses.
+pub(super) fn question_badges(
+    painter: &egui::Painter,
+    safe: &egui::Response,
+    danger: &egui::Response,
+) {
+    use crate::pad::PadButton;
+    let on_safe: &[PadButton] = if safe.has_focus() {
+        &[PadButton::South, PadButton::East]
+    } else {
+        &[PadButton::East]
+    };
+    crate::pad_badges::badges(painter, safe.rect, on_safe);
+    if danger.has_focus() {
+        crate::pad_badges::badge(painter, danger.rect, PadButton::South);
+    }
+}
+
+/// **The sections LB and RB select** from the selected one (ADR 0302), the
+/// one before and the one after, round, in the order the frame lays the
+/// cards out: on the desktop down the left column and then the right, on
+/// the touch frame the grid's rows, left then right. The pad's routing and
+/// the button pictures (ADR 0303) both read it.
+pub(super) fn bumper_sections(touch: bool, view: &MechLabView) -> Option<(usize, usize)> {
+    let order: [usize; 8] = if touch {
+        [0, 2, 5, 4, 3, 1, 7, 6]
+    } else {
+        [0, 3, 5, 7, 2, 1, 4, 6]
+    };
+    let shown: Vec<usize> = order
+        .into_iter()
+        .filter(|&index| index < view.sections.len())
+        .collect();
+    let at = shown.iter().position(|&s| s == view.selected_section)?;
+    Some((
+        shown[(at + shown.len() - 1) % shown.len()],
+        shown[(at + 1) % shown.len()],
+    ))
+}
+
+/// **The Mechlab's bumper badges on a section's card** (ADR 0303): LB on
+/// the section LB selects, RB on the one RB selects.
+pub(super) fn bumper_badges(
+    painter: &egui::Painter,
+    view: &MechLabView,
+    index: usize,
+    card: egui::Rect,
+) {
+    let touch = ui::touch::kit::fitted(painter.ctx());
+    let Some((previous, next)) = bumper_sections(touch, view) else {
+        return;
+    };
+    let mut buttons = Vec::new();
+    if index == next {
+        buttons.push(crate::pad::PadButton::RightBumper);
+    }
+    if index == previous {
+        buttons.push(crate::pad::PadButton::LeftBumper);
+    }
+    if !buttons.is_empty() && crate::pad_badges::lab(painter.ctx()) {
+        crate::pad_badges::badges(painter, card, &buttons);
+    }
+}
+
 /// What the stop `id` stood for in the last pass, and its place among its
 /// kind.
 pub(super) fn ringed_at(context: &egui::Context, id: egui::Id) -> Option<(usize, Ringed)> {
@@ -1024,6 +1108,9 @@ fn discard_question(context: &egui::Context, shell: &mut Shell, view: &MechLabVi
                                 keep.request_focus();
                             }
                             ui::hold_pad(context, ui::PadHold::Stops(vec![keep.id, discard.id]));
+                            // B (and View) keep the work; A presses the
+                            // ringed answer (ADR 0303).
+                            question_badges(ui.painter(), &keep, &discard);
                             if keep.clicked() {
                                 answer = Some(false);
                             }
@@ -1394,11 +1481,13 @@ pub(super) fn draw(
     if let Some(lab) = shell.coop_lab_state().cloned() {
         bottom_bar(context, shell, notice, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_enabled(
+                let send = primary_enabled_response(
                     ui,
                     &format!("SEND TO COMMANDER · {}", money(view.charge)),
                     view.accept_refusal.is_none() && view.focus.is_some(),
-                ) {
+                );
+                menu_badge(ui, view, &send);
+                if send.clicked() {
                     shell.accept_mechlab();
                 }
                 if glass(ui, "BACK TO LOBBY") {
@@ -1420,11 +1509,13 @@ pub(super) fn draw(
         use mercs_shell::shell::DesignAsk;
         bottom_bar(context, shell, notice, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_enabled(
+                let apply = primary_enabled_response(
                     ui,
                     &format!("APPLY TO {}", lab.slot),
                     view.accept_refusal.is_none() && view.focus.is_some(),
-                ) {
+                );
+                menu_badge(ui, view, &apply);
+                if apply.clicked() {
                     shell.accept_mechlab();
                 }
                 for (label, ask) in [
@@ -1432,7 +1523,16 @@ pub(super) fn draw(
                     ("IMPORT", DesignAsk::Import),
                     ("CANCEL", DesignAsk::Cancel),
                 ] {
-                    if glass(ui, label) {
+                    let button = glass_response(ui, label);
+                    // View is CANCEL in a working copy (ADR 0302).
+                    if ask == DesignAsk::Cancel {
+                        crate::pad_badges::lab_badge(
+                            ui.painter(),
+                            button.rect,
+                            crate::pad::PadButton::View,
+                        );
+                    }
+                    if button.clicked() {
                         shell.ask_design_lab(ask);
                     }
                 }
@@ -1454,7 +1554,7 @@ pub(super) fn draw(
     } else {
         bottom_bar(context, shell, notice, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary_enabled(
+                let accept = primary_enabled_response(
                     ui,
                     &if view.shows_balance {
                         format!("ACCEPT · {}", money(view.charge))
@@ -1462,11 +1562,19 @@ pub(super) fn draw(
                         "ACCEPT".into()
                     },
                     view.accept_refusal.is_none() && view.focus.is_some(),
-                ) {
+                );
+                menu_badge(ui, view, &accept);
+                if accept.clicked() {
                     shell.accept_mechlab();
                 }
                 // With work pending it asks first (`discard_question`).
-                if glass(ui, "DISCARD & RETURN") {
+                let discard = glass_response(ui, "DISCARD & RETURN");
+                crate::pad_badges::lab_badge(
+                    ui.painter(),
+                    discard.rect,
+                    crate::pad::PadButton::View,
+                );
+                if discard.clicked() {
                     if view.pending {
                         let pass = context.cumulative_pass_nr();
                         context.data_mut(|d| {
@@ -1771,6 +1879,16 @@ pub(super) fn draw(
                                         &[stand, fit.id, response.id],
                                         Ringed::Stock(item.index),
                                     );
+                                    if context
+                                        .memory(egui::Memory::focused)
+                                        .is_some_and(|f| [stand, fit.id, response.id].contains(&f))
+                                    {
+                                        crate::pad_badges::lab_badge(
+                                            ui.painter(),
+                                            fit.rect,
+                                            crate::pad::PadButton::North,
+                                        );
+                                    }
                                     // A drag source takes the focus and Enter does
                                     // nothing on it; it says what it is instead.
                                     let response = ui::follow_focus(response);
@@ -1927,6 +2045,12 @@ pub(super) fn draw(
                             }
                         });
                         drop_into_section(&card, shell, view, index);
+                        bumper_badges(
+                            ui.painter(),
+                            view,
+                            index,
+                            crate::pad_badges::inside(context, card.rect),
+                        );
                         #[cfg(test)]
                         context.data_mut(|d| {
                             d.insert_temp(egui::Id::new(("lab-card-rect", index)), card.rect)

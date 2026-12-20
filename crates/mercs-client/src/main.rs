@@ -153,6 +153,7 @@ mod osk;
 mod pad;
 mod pad_android;
 mod pad_art;
+mod pad_badges;
 mod pad_bindings;
 mod palette_world;
 mod panel;

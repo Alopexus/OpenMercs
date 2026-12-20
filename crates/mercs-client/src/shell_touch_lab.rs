@@ -99,6 +99,18 @@ fn discard_question(
     {
         context.memory_mut(|m| m.request_focus(egui::Id::new("touch-ask-safe")));
     }
+    // B (and View) on KEEP EDITING, A on the ringed answer (ADR 0303), on a
+    // layer over the question's page.
+    if let (Some(safe), Some(danger)) = (
+        context.read_response(egui::Id::new("touch-ask-safe")),
+        context.read_response(egui::Id::new("touch-ask-danger")),
+    ) {
+        let painter = context.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("touch-lab-discard-badges"),
+        ));
+        mechlab_screen::question_badges(&painter, &safe, &danger);
+    }
     answer
 }
 
@@ -482,6 +494,12 @@ fn lab_loadout(
                 *act = Some(Act::LabSection(index));
             }
             mechlab_screen::ringed(ui.ctx(), &[id], mechlab_screen::Ringed::Section(index));
+            mechlab_screen::bumper_badges(
+                ui.painter(),
+                view,
+                index,
+                crate::pad_badges::inside(ui.ctx(), rect),
+            );
             if chosen {
                 start = Some(id);
             }
@@ -714,6 +732,14 @@ fn lab_loadout(
                     stand,
                     mechlab_screen::Ringed::Fitted(section.index, critical.slot),
                 );
+                // X's badge on the ringed part's `-` (ADR 0303).
+                if ui.ctx().memory(|m| m.has_focus(id)) && !stand.is_empty() {
+                    crate::pad_badges::lab_badge(
+                        ui.painter(),
+                        crate::pad_badges::inside(ui.ctx(), remove),
+                        crate::pad::PadButton::West,
+                    );
+                }
                 if critical.remove_refusal.is_none() && first_off.is_none() {
                     first_off = Some(id);
                 }
@@ -999,6 +1025,14 @@ fn lab_stock(
             // stop.
             let stand: &[egui::Id] = if refused.is_none() { &[id] } else { &[] };
             mechlab_screen::ringed(ui.ctx(), stand, mechlab_screen::Ringed::Stock(item.index));
+            // Y's badge on the ringed row's FIT (ADR 0303).
+            if ui.ctx().memory(|m| m.has_focus(id)) && !stand.is_empty() {
+                crate::pad_badges::lab_badge(
+                    ui.painter(),
+                    crate::pad_badges::inside(ui.ctx(), fit),
+                    crate::pad::PadButton::North,
+                );
+            }
             seen_in_scroll(ui.ctx(), id, fit);
             if refused.is_none() && first.is_none() {
                 first = Some(id);
@@ -1939,16 +1973,19 @@ fn mechlab_page(
             None if view.pending => ("DISCARD & RETURN", Act::LabDiscard),
             None => ("OWNED MECHS", Act::LabOwnedMechs),
         };
-        if kit::button(
+        let owned = kit::button(
             ui,
             egui::Id::new("touch-lab-owned"),
             bar.button(kit::MARGIN, 176.0),
             left,
             Kind::Glass,
             true,
-        )
-        .clicked()
-        {
+        );
+        // View is this button but in a co-op lab (ADR 0302, 0303).
+        if coop.is_none() {
+            crate::pad_badges::lab_badge(ui.painter(), owned.rect, crate::pad::PadButton::View);
+        }
+        if owned.clicked() {
             act = Some(left_act);
         }
         let cost_id = egui::Id::new("touch-lab-cost");
@@ -2040,7 +2077,7 @@ fn mechlab_page(
             frame.bottom_rect(416.0, kit::BAR_BUTTON_TOP, 328.0, 48.0),
             &columns,
         );
-        if kit::button(
+        let accept = kit::button(
             ui,
             egui::Id::new("touch-lab-accept"),
             bar.primary(176.0),
@@ -2053,9 +2090,12 @@ fn mechlab_page(
             },
             Kind::Primary,
             view.accept_refusal.is_none() && view.focus.is_some(),
-        )
-        .clicked()
-        {
+        );
+        // Menu is ACCEPT (APPLY, SEND) while a Mech is open (ADR 0302, 0303).
+        if view.focus.is_some() {
+            crate::pad_badges::lab_badge(ui.painter(), accept.rect, crate::pad::PadButton::Menu);
+        }
+        if accept.clicked() {
             act = Some(Act::LabAccept);
         }
         if let Some(start) = start {

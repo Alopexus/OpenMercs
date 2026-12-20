@@ -919,12 +919,66 @@ impl UiHost {
     /// ([`hold_pad`]): the jump does nothing behind it. A screen that
     /// declares no panels takes no jump.
     fn jump_panel(&self, forward: bool) {
-        if self.held().is_some() {
+        let Some((_, next)) = self.jump_target(forward) else {
             return;
+        };
+        self.context.memory_mut(|m| m.request_focus(next));
+        let pass = self.context.cumulative_pass_nr();
+        let views = self.views();
+        let brings: Vec<Bring> = self
+            .last_place(next)
+            .and_then(|widget| bring(&views, &widget, None))
+            .map(|b| Bring { pass, ..b })
+            .into_iter()
+            .collect();
+        self.context.data_mut(|d| {
+            if brings.is_empty() {
+                d.remove::<Vec<Bring>>(egui::Id::new(PAD_BRING));
+            } else {
+                d.insert_temp(egui::Id::new(PAD_BRING), brings);
+            }
+        });
+    }
+
+    /// **Where LT and RT would take the ring** (the button pictures, ADR
+    /// 0303), `[LT, RT]`: the place of each one's panel that its stop stands
+    /// in, on screen, as [`Self::jump_panel`] would choose them now. `None`
+    /// where it would not move.
+    #[must_use]
+    pub fn panel_jumps(&self) -> [Option<egui::Rect>; 2] {
+        let views = self.views();
+        let screen = self.context.screen_rect();
+        [false, true].map(|forward| {
+            let (panel, stop) = self.jump_target(forward)?;
+            let widget = self.last_place(stop);
+            let part = panel
+                .parts
+                .iter()
+                .find(|(layer, rect)| {
+                    widget.as_ref().is_some_and(|w| {
+                        PadPanel {
+                            id: panel.id,
+                            parts: vec![(*layer, *rect)],
+                            start: None,
+                            enters: false,
+                        }
+                        .holds(w, &views)
+                    })
+                })
+                .or_else(|| panel.parts.first())?;
+            let rect = part.1.intersect(screen);
+            rect.is_positive().then_some(rect)
+        })
+    }
+
+    /// The panel and the stop [`Self::jump_panel`] goes to, back or on.
+    fn jump_target(&self, forward: bool) -> Option<(PadPanel, egui::Id)> {
+        if self.held().is_some() {
+            return None;
         }
         let panels = self.panels();
         if panels.is_empty() {
-            return;
+            return None;
         }
         let views = self.views();
         let memory = self.panel_memory();
@@ -950,23 +1004,9 @@ impl UiHost {
             let Some(next) = self.panel_stop(panel, remembered(panel.id), &views) else {
                 continue;
             };
-            self.context.memory_mut(|m| m.request_focus(next));
-            let pass = self.context.cumulative_pass_nr();
-            let brings: Vec<Bring> = self
-                .last_place(next)
-                .and_then(|widget| bring(&views, &widget, None))
-                .map(|b| Bring { pass, ..b })
-                .into_iter()
-                .collect();
-            self.context.data_mut(|d| {
-                if brings.is_empty() {
-                    d.remove::<Vec<Bring>>(egui::Id::new(PAD_BRING));
-                } else {
-                    d.insert_temp(egui::Id::new(PAD_BRING), brings);
-                }
-            });
-            return;
+            return Some((panel.clone(), next));
         }
+        None
     }
 
     /// **A step into a panel that names its entry** ([`pad_panel_entered_at`]):

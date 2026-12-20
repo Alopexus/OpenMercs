@@ -11438,6 +11438,9 @@ struct ShellApp<'a> {
     /// and the on-screen keyboard it types with while a text field has the
     /// focus. See [`crate::osk`].
     pad_driving: bool,
+    /// **The button pictures' gate** (ADR 0303): the pad last stepped,
+    /// until a key, a click, a touch, the wheel or the mouse moved.
+    pictures: crate::pad_badges::Gate,
     /// **The pad driven by a script**, `MERCS_SHELL_PAD_SCRIPT`: menu steps
     /// pressed at given frames, through the same path the pad's own take
     /// (see [`pad_script`]). And `MERCS_PAD_FOCUS_LOG=1`, which prints where
@@ -11754,6 +11757,7 @@ impl<'a> ShellApp<'a> {
             focused: true,
             pad_read_at: std::time::Instant::now(),
             pad_driving: false,
+            pictures: crate::pad_badges::Gate::default(),
             pad_script: pad_script(),
             page_script: crate::controls_page::PageScript::from_env(),
             focus_log: std::env::var("MERCS_PAD_FOCUS_LOG").is_ok_and(|v| v == "1"),
@@ -11977,6 +11981,11 @@ impl<'a> ShellApp<'a> {
         if !steps.is_empty() {
             self.pad_driving = true;
             self.repaint_due = true;
+            // The pictures take the pad's set; a step from a flight
+            // device or a script alone brings none.
+            if now.connected {
+                self.pictures.stepped(now.kind, now.hands);
+            }
         }
         if let Some(produced) = route_pad_steps(
             &mut self.ui,
@@ -12209,6 +12218,25 @@ impl<'a> ShellApp<'a> {
             let mut typed = Vec::new();
             // The studio stands for this pass where there is a device.
             let studio = self.device.is_some() && self.studio.available();
+            // **The button pictures for this pass** (ADR 0303): the pad's
+            // set while it was the last thing used, none while the pad types
+            // or the devices' prompt takes its steps. The setting as the
+            // Controls page has it while it is open.
+            if let Some(chosen) = crate::controls_page::with(|p| {
+                p.open.then_some(p.controls.settings.button_pictures)
+            }) {
+                self.pad_settings.button_pictures = chosen;
+            }
+            let set = self
+                .pictures
+                .set(self.pad_settings.button_pictures)
+                .filter(|_| {
+                    self.pad_driving
+                        && field.is_none()
+                        && !self.ui.keyboard_open()
+                        && !crate::devices::prompt::with(|p| p.shown().is_some())
+                });
+            let pictures = screens::pad_pictures(&self.ui, self.shell, self.archive, set);
             let Self {
                 ui,
                 shell,
@@ -12226,6 +12254,7 @@ impl<'a> ShellApp<'a> {
             let mut effect = None;
             let (mut title_up, mut pointer) = (false, None);
             let (paint, run) = ui.run(size, |context| {
+                crate::pad_badges::publish(context, pictures);
                 environment.begin_ui(context, *world_ready);
                 crate::preview_studio::set_active(context, studio);
                 media.publish(context);
@@ -12245,6 +12274,7 @@ impl<'a> ShellApp<'a> {
                     let at = (at - screen.center()) / (screen.size() * 0.5);
                     [at.x, at.y]
                 });
+                crate::pad_badges::draw_panels(context);
                 if *pad_driving {
                     ui::draw_focus_ring(context);
                 }
@@ -13059,7 +13089,16 @@ impl ApplicationHandler for ShellApp<'_> {
             | WindowEvent::Touch(_) => {
                 self.repaint_due |= self.pad_driving;
                 self.pad_driving = false;
+                self.repaint_due |= self.pictures.other_input();
                 crate::osk::set_desk(self.ui.context(), None);
+            }
+            // **The button pictures go with the wheel or a mouse moved past
+            // a few pixels** (ADR 0303); the ring keeps its own rule.
+            WindowEvent::MouseWheel { .. } => {
+                self.repaint_due |= self.pictures.other_input();
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.repaint_due |= self.pictures.pointer((position.x, position.y));
             }
             _ => {}
         }
@@ -13447,55 +13486,39 @@ mod screens {
             return false;
         }
         let view = shell.mechlab_view(archive);
-        if view.choosing {
-            return false;
-        }
         let context = ui.context();
         let touch = ui.fits_touch();
         let design = shell.design_lab_state().is_some();
         let coop = shell.coop_lab_state().is_some();
-        // DISCARD's question up: View keeps the work, as B does.
-        let asking = if touch {
-            shell_touch::lab_asking(context) && view.pending
-        } else {
-            mechlab_screen::asking(context)
-        };
-        if asking || (design && design_bay::asking_discard()) {
-            if step == MenuNav::View {
-                if asking {
-                    let _ = mechlab_screen::lab_back(context) || shell_touch::lab_back(context);
-                } else {
-                    design_bay::back();
+        match lab_pad(ui, shell, &view) {
+            LabPad::Off => return false,
+            // DISCARD's question up: View keeps the work, as B does.
+            LabPad::Asking { lab } => {
+                if step == MenuNav::View {
+                    if lab {
+                        let _ = mechlab_screen::lab_back(context) || shell_touch::lab_back(context);
+                    } else {
+                        design_bay::back();
+                    }
                 }
+                return true;
             }
-            return true;
-        }
-        if ui.pad_held() {
-            return true;
+            LabPad::Held => return true,
+            LabPad::Live => {}
         }
         let ringed = context
             .memory(egui::Memory::focused)
             .and_then(|id| mechlab_screen::ringed_at(context, id));
         match step {
             MenuNav::LeftBumper | MenuNav::RightBumper => {
-                let order: [usize; 8] = if touch {
-                    [0, 2, 5, 4, 3, 1, 7, 6]
-                } else {
-                    [0, 3, 5, 7, 2, 1, 4, 6]
-                };
-                let shown: Vec<usize> = order
-                    .into_iter()
-                    .filter(|&index| index < view.sections.len())
-                    .collect();
-                let Some(at) = shown.iter().position(|&s| s == view.selected_section) else {
+                let Some((previous, next)) = mechlab_screen::bumper_sections(touch, &view) else {
                     return true;
                 };
-                let next = if step == MenuNav::RightBumper {
-                    shown[(at + 1) % shown.len()]
+                shell.select_lab_section(if step == MenuNav::RightBumper {
+                    next
                 } else {
-                    shown[(at + shown.len() - 1) % shown.len()]
-                };
-                shell.select_lab_section(next);
+                    previous
+                });
                 // The ring on a part of the section left stays on the parts.
                 if let Some((place, kind @ Ringed::Fitted(..))) = ringed {
                     mechlab_screen::ring_after(context, kind, place, false);
@@ -13540,6 +13563,66 @@ mod screens {
             }
         }
         true
+    }
+
+    /// **Whether the Mechlab's buttons act now** ([`lab_button`]'s gate):
+    /// not in the lab (or choosing its Mech); a question up (the lab's
+    /// DISCARD's, `lab`, or a working copy's); a window holding the pad; or
+    /// live.
+    enum LabPad {
+        Off,
+        Asking { lab: bool },
+        Held,
+        Live,
+    }
+
+    fn lab_pad(ui: &ui::UiHost, shell: &Shell, view: &mercs_shell::shell::MechLabView) -> LabPad {
+        if shell.screen != mercs_shell::Screen::MechLab || view.choosing {
+            return LabPad::Off;
+        }
+        let context = ui.context();
+        let asking = if ui.fits_touch() {
+            shell_touch::lab_asking(context) && view.pending
+        } else {
+            mechlab_screen::asking(context)
+        };
+        if asking || (shell.design_lab_state().is_some() && design_bay::asking_discard()) {
+            LabPad::Asking { lab: asking }
+        } else if ui.pad_held() {
+            LabPad::Held
+        } else {
+            LabPad::Live
+        }
+    }
+
+    /// **The button pictures for a pass** (ADR 0303), from the host's last
+    /// pass: the set (none: no pictures), whether the Mechlab's buttons act
+    /// ([`lab_pad`], the gate their routing reads), and the panels LT and RT
+    /// would jump to (`UiHost::panel_jumps`, the jump's own choice).
+    pub(super) fn pad_pictures(
+        ui: &ui::UiHost,
+        shell: &Shell,
+        archive: &Archive,
+        set: Option<crate::pad_badges::Set>,
+    ) -> crate::pad_badges::Shown {
+        let Some(set) = set else {
+            return crate::pad_badges::Shown::default();
+        };
+        let lab = shell.screen == mercs_shell::Screen::MechLab
+            && matches!(
+                lab_pad(ui, shell, &shell.mechlab_view(archive)),
+                LabPad::Live
+            );
+        let panels = if crate::pad_badges::has(set, crate::pad::PadButton::RightTrigger) {
+            ui.panel_jumps()
+        } else {
+            [None; 2]
+        };
+        crate::pad_badges::Shown {
+            set: Some(set),
+            lab,
+            panels,
+        }
     }
 
     /// The pad's B on a touch page's own ask (LEAVE MECH's): answers
@@ -14326,6 +14409,11 @@ mod screens {
     /// names its fill and its ink outright, so a disabled one still comes out
     /// amber and reads as pressable while refusing every press.
     fn primary_enabled(ui: &mut Ui, text: &str, enabled: bool) -> bool {
+        primary_enabled_response(ui, text, enabled).clicked()
+    }
+
+    /// [`primary_enabled`]'s response, for a badge on it (ADR 0303).
+    fn primary_enabled_response(ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
         let (fill, ink, stroke) = if enabled {
             (palette::AMBER, palette::ON_AMBER, palette::AMBER)
         } else {
@@ -14339,11 +14427,16 @@ mod screens {
         .fill(colour(fill))
         .stroke(egui::Stroke::new(1.0, colour(stroke)))
         .min_size(egui::vec2(0.0, theme::controls::PRIMARY_HEIGHT));
-        ui::follow_focus(ui.add_enabled(enabled, button)).clicked()
+        ui::follow_focus(ui.add_enabled(enabled, button))
     }
 
     fn glass(ui: &mut Ui, text: &str) -> bool {
         glass_sized(ui, text, 0.0)
+    }
+
+    /// [`glass`]'s response, for a badge on it (ADR 0303).
+    fn glass_response(ui: &mut Ui, text: &str) -> egui::Response {
+        glass_sized_response(ui, text, 0.0)
     }
 
     /// A glass button that can be greyed out, for the same reason as
@@ -14378,13 +14471,17 @@ mod screens {
     }
 
     fn glass_sized(ui: &mut Ui, text: &str, width: f32) -> bool {
+        glass_sized_response(ui, text, width).clicked()
+    }
+
+    fn glass_sized_response(ui: &mut Ui, text: &str, width: f32) -> egui::Response {
         let button = egui::Button::new(
             RichText::new(text)
                 .font(ui::font_id(&type_ramp::BUTTON_SMALL))
                 .color(colour(palette::TEXT)),
         )
         .min_size(egui::vec2(width, theme::controls::GLASS_HEIGHTS[1]));
-        ui::follow_focus(ui.add(button)).clicked()
+        ui::follow_focus(ui.add(button))
     }
 
     fn danger(ui: &mut Ui, text: &str) -> bool {
@@ -14733,6 +14830,19 @@ mod screens {
                             } else {
                                 ThrottleModel::Lever
                             };
+                            // **The shell's button pictures** (ADR 0303).
+                            ui.horizontal(|ui| {
+                                body(ui, "Button pictures in the shell");
+                                for choice in crate::pad_bindings::ButtonPictures::ALL {
+                                    save |= ui
+                                        .radio_value(
+                                            &mut settings.button_pictures,
+                                            choice,
+                                            choice.label(),
+                                        )
+                                        .changed();
+                                }
+                            });
                             page.controls.settings = settings;
                             // **Head tracking** (ADR 0170): read from the next
                             // flight, both presets; a headset's pose wins over it.
@@ -17763,6 +17873,7 @@ mod store_screen_tests {
     include!("store_screen_tests.rs");
     include!("store_five_tests.rs");
     include!("controller_traps_tests.rs");
+    include!("pad_badges_tests.rs");
 }
 
 /// Actual screen functions + actual live model + shared native compositor.

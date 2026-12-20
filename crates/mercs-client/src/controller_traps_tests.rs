@@ -24,6 +24,14 @@ struct Rig<'a> {
     archive: &'a Archive,
     keys: crate::osk::Keyboard,
     name: String,
+    /// The button pictures' set the looks draw (ADR 0303); none unless a
+    /// test sets one.
+    pictures: Option<crate::pad_badges::Set>,
+    /// The last look's badges, and every widget's place in it.
+    badges: Vec<(PadButton, egui::Rect)>,
+    widgets: Vec<(egui::Id, egui::Rect)>,
+    /// The last look's words, each with its layer and place.
+    words: Vec<(egui::LayerId, String, egui::Rect)>,
 }
 
 impl<'a> Rig<'a> {
@@ -40,6 +48,10 @@ impl<'a> Rig<'a> {
             archive,
             keys,
             name: format!("{} {tag}", display.name()),
+            pictures: None,
+            badges: Vec::new(),
+            widgets: Vec::new(),
+            words: Vec::new(),
         }
     }
 
@@ -71,9 +83,16 @@ impl<'a> Rig<'a> {
             let mut effect = None;
             let mut notice = SHOWN.with_borrow(Clone::clone);
             let mut typed = Vec::new();
+            let pictures =
+                screens::pad_pictures(&self.host, &self.shell, self.archive, self.pictures);
+            let (mut badges, mut widgets, mut words) = (Vec::new(), Vec::new(), Vec::new());
             let (shell, archive, keys) = (&mut self.shell, self.archive, &mut self.keys);
             let (paint, _) = self.host.run(self.size, |context| {
+                crate::pad_badges::publish(context, pictures);
                 screens::draw(context, shell, archive, &mut notice, &mut effect);
+                crate::pad_badges::draw_panels(context);
+                badges = crate::pad_badges::drawn(context);
+                words = layered_words(context);
                 typed = keys.show_touch(context, true);
                 out.texts = texts(context);
                 out.screen = context.screen_rect();
@@ -101,6 +120,15 @@ impl<'a> Rig<'a> {
             out.paint = Some(paint);
             out.notice.clone_from(&notice);
             SHOWN.with_borrow_mut(|shown| *shown = notice);
+            self.host.context().viewport(|viewport| {
+                for (_, layer) in viewport.prev_pass.widgets.layers() {
+                    widgets.extend(layer.iter().map(|w| (w.id, w.rect)));
+                }
+            });
+            widgets.sort_by_key(|(id, _)| id.value());
+            self.badges = badges;
+            self.widgets = widgets;
+            self.words = words;
         }
         out
     }

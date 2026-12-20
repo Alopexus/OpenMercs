@@ -685,8 +685,8 @@ pub(super) fn page(
             ink,
         );
     }
-    if !picking
-        && lb::button(
+    if !picking {
+        let pressed = lb::button(
             ui,
             b,
             launch_at,
@@ -694,10 +694,12 @@ pub(super) fn page(
             "LAUNCH",
             Look::Go,
             true,
-        )
-        .clicked()
-    {
-        launch = true;
+        );
+        // Menu (Options) is LAUNCH here (ADR 0274, 0303).
+        crate::pad_badges::badge(ui.painter(), pressed.rect, crate::pad::PadButton::Menu);
+        if pressed.clicked() {
+            launch = true;
+        }
     }
 
     // The notice across the top after APPLY.
