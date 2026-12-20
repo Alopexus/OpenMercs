@@ -225,6 +225,13 @@ thread_local! {
     static PAGE: RefCell<Page> = RefCell::new(Page::default());
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the page saved under test, where [`Page::save`]
+    /// writes nothing: a test's proof that a change was saved.
+    pub static SAVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The page, for a moment.
 pub fn with<R>(f: impl FnOnce(&mut Page) -> R) -> R {
     PAGE.with(|page| f(&mut page.borrow_mut()))
@@ -327,6 +334,8 @@ impl Page {
     /// with a `home` of its own saves there.
     pub fn save(&mut self) {
         if cfg!(test) {
+            #[cfg(test)]
+            SAVES.with(|saves| saves.set(saves.get() + 1));
             return;
         }
         let saved = match &self.flight.home {

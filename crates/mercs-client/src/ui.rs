@@ -1150,6 +1150,12 @@ impl UiHost {
     /// id: `id` is its `−` or `+`, or the stop that explains why one is
     /// greyed (`explain_on_focus`).
     fn value_of(&self, id: egui::Id) -> Option<egui::Id> {
+        self.ringed(id).map(|(minus, _)| minus)
+    }
+
+    /// The `−` and `+` of the ringed value `id` belongs to ([`Self::value_of`]);
+    /// one stop for both on a slider's value ([`pad_slider`]).
+    fn ringed(&self, id: egui::Id) -> Option<(egui::Id, egui::Id)> {
         let pass = self.context.cumulative_pass_nr();
         let (drawn, pairs) = self
             .context
@@ -1157,20 +1163,27 @@ impl UiHost {
         if drawn + 1 < pass {
             return None;
         }
-        pairs.into_iter().find_map(|(minus, plus)| {
-            [minus, plus, minus.with("explained"), plus.with("explained")]
-                .contains(&id)
-                .then_some(minus)
+        pairs.into_iter().find(|(minus, plus)| {
+            [
+                *minus,
+                *plus,
+                minus.with("explained"),
+                plus.with("explained"),
+            ]
+            .contains(&id)
         })
     }
 
-    /// **Whether the focus rests on a ringed value** ([`pad_value`]): A
-    /// held there repeats as a held direction does.
+    /// **Whether the focus rests on a ringed value's `−` or `+`**
+    /// ([`pad_value`]): A held there repeats as a held direction does. Not on
+    /// a slider's value ([`pad_slider`]), where A opens its keys as on any
+    /// field.
     #[must_use]
     pub fn focus_on_value(&self) -> bool {
         self.context
             .memory(egui::Memory::focused)
-            .is_some_and(|id| self.value_of(id).is_some())
+            .and_then(|id| self.ringed(id))
+            .is_some_and(|(minus, plus)| minus != plus)
     }
 
     /// **Whether a window or a question holds the pad** ([`hold_pad`]) as
@@ -2216,6 +2229,8 @@ fn answer_bring(response: &egui::Response) {
 /// asked of one.
 const PAD_VALUES: &str = "pad-values";
 const PAD_VALUE_STEP: &str = "pad-value-step";
+/// The slider's value the ring stood on at the last pass ([`pad_slider`]).
+const PAD_SLIDER_RING: &str = "pad-slider-ring";
 /// What the pad is held to ([`hold_pad`]).
 const PAD_HOLD: &str = "pad-hold";
 
@@ -2370,6 +2385,64 @@ pub fn pad_value(context: &egui::Context, minus: egui::Id, plus: egui::Id) -> Op
             _ => None,
         }
     })
+}
+
+/// **A slider's value, a ringed value** ([`pad_value`]; the controller's
+/// traps, on every slider): while the pad's focus rests on the slider's
+/// value, its Left and Right step `value` by `step` within `range` rather
+/// than move the value box's caret, and repeat while held; the ring stays,
+/// and Up and Down walk on as before. Called after the slider is added, with
+/// its response, which a step marks changed, so the page saves the step as
+/// it saves a click; the value is drawn stepped from the next pass. A does
+/// not repeat there: it opens the value's keys, as on any field. The
+/// pointer, the keys and the slider's look are left as they were.
+pub fn pad_slider<N: egui::emath::Numeric>(
+    response: &mut egui::Response,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+) {
+    let context = response.ctx.clone();
+    // **The box shows the value's figure as the ring comes to it**: egui
+    // drops the figure a value box keeps as a click or the keys' Tab gives
+    // it the focus, not always as a pad's step does, so a value changed
+    // while the ring was away (RESET TO DEFAULTS, a drag) could show the
+    // figure it had when the ring left, and set it again as the focus left.
+    let ring = egui::Id::new(PAD_SLIDER_RING);
+    let focused = context.memory(egui::Memory::focused);
+    let kept = context.data(|d| d.get_temp::<egui::Id>(ring));
+    if response.has_focus() && kept != Some(response.id) {
+        context.data_mut(|d| {
+            d.remove::<String>(response.id);
+            d.insert_temp(ring, response.id);
+        });
+        context.request_repaint();
+    } else if kept.is_some() && kept != focused {
+        context.data_mut(|d| d.remove::<egui::Id>(ring));
+    }
+    // One stop for both ways: the value box, whose id the slider's
+    // response takes while the box has the focus.
+    let Some(by) = pad_value(&context, response.id, response.id) else {
+        return;
+    };
+    let (low, high) = ((*range.start()).to_f64(), (*range.end()).to_f64());
+    let was = (*value).to_f64();
+    let next = (was + f64::from(by) * step).clamp(low.min(high), high.max(low));
+    if next != was {
+        *value = N::from_f64(next);
+        response.mark_changed();
+    }
+    // The figure the box keeps while it has the focus, which it would set
+    // again as the focus leaves it.
+    context.data_mut(|d| d.remove::<String>(response.id));
+    context.request_repaint();
+}
+
+/// **A slider's step under the pad** where it declares none of its own
+/// ([`pad_slider`]): a hundredth of its range.
+#[must_use]
+pub fn slider_step(range: &std::ops::RangeInclusive<f32>) -> f64 {
+    (f64::from(*range.end()) - f64::from(*range.start())) / 100.0
 }
 
 /// **The focused control, ringed in amber**, for a player moving the focus

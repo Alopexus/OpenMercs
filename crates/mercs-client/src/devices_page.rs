@@ -752,7 +752,14 @@ fn waiting(ui: &mut Ui, page: &mut Page) {
             }
         });
     } else if !status.is_empty() {
-        muted(ui, &status);
+        // **The line takes one of the panel's ids whether it is said or
+        // not**, so the bindings' controls under it keep theirs as it comes
+        // and goes: a pad's ring on a setting's value stays there as its
+        // first step says "Changed." (egui numbers a control by the controls
+        // before it).
+        ui.scope(|ui| muted(ui, &status));
+    } else {
+        ui.skip_ahead_auto_ids(1);
     }
     ui.add_space(6.0);
 }
@@ -795,9 +802,14 @@ fn settings(ui: &mut Ui, page: &mut Page, index: usize) {
                 // rounds the value itself on every draw and calls that a
                 // change, so opening a Classic lever's settings rewrote its
                 // 120/1202 stop as 0.1 and saved it.
-                let response = ui.add(
-                    egui::Slider::new(value, range).custom_formatter(|v, _| format!("{v:.3}")),
+                // **The pad's Left and Right step a ringed value** by a
+                // hundredth of its range (`ui::pad_slider`).
+                let step = crate::ui::slider_step(&range);
+                let mut response = ui.add(
+                    egui::Slider::new(&mut *value, range.clone())
+                        .custom_formatter(|v, _| format!("{v:.3}")),
                 );
+                crate::ui::pad_slider(&mut response, value, range, step);
                 save |= response.drag_stopped() || (response.changed() && !response.dragged());
                 ui.end_row();
             };

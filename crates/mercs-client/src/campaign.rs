@@ -14863,15 +14863,20 @@ mod screens {
                             let mut settings = page.controls.settings;
                             // **Saved once, when a drag ends**, or at once for a click,
                             // a typed figure or a step from the keys or the pad; the
-                            // setting itself takes effect as it moves.
+                            // setting itself takes effect as it moves. **The pad's
+                            // Left and Right step a ringed value** by a hundredth
+                            // of its range (`ui::pad_slider`).
                             let mut save = false;
                             let mut slider = |ui: &mut Ui,
                                               text: &str,
                                               value: &mut f32,
                                               range: std::ops::RangeInclusive<f32>| {
                                 body(ui, text);
-                                let response =
-                                    ui::follow_pad_focus(ui.add(egui::Slider::new(value, range)));
+                                let step = ui::slider_step(&range);
+                                let mut response =
+                                    ui.add(egui::Slider::new(&mut *value, range.clone()));
+                                ui::pad_slider(&mut response, value, range, step);
+                                let response = ui::follow_pad_focus(response);
                                 save |= response.drag_stopped()
                                     || (response.changed() && !response.dragged());
                                 ui.end_row();

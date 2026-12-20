@@ -571,6 +571,10 @@ fn label(input: &str) -> String {
         .replace("Control", "Ctrl ")
 }
 
+/// The mouse's sensitivities' sliders: their range and step.
+const SENSITIVITY_RANGE: std::ops::RangeInclusive<f64> = 0.05..=5.0;
+const SENSITIVITY_STEP: f64 = 0.05;
+
 #[derive(Default, Debug)]
 pub struct Editor {
     profile: Profile,
@@ -727,14 +731,20 @@ impl Editor {
         // step goes on past the fold; the keyboard and the pointer are left
         // as they were.
         let pad = crate::ui::follow_pad_focus;
+        // **The pad's Left and Right step a ringed slider's value** by the
+        // slider's own step (`ui::pad_slider`).
+        let slider = |ui: &mut egui::Ui, value: &mut f64| {
+            let mut response = ui.add(
+                egui::Slider::new(&mut *value, SENSITIVITY_RANGE)
+                    .step_by(SENSITIVITY_STEP)
+                    .fixed_decimals(2),
+            );
+            crate::ui::pad_slider(&mut response, value, SENSITIVITY_RANGE, SENSITIVITY_STEP);
+            pad(response).changed()
+        };
         ui.horizontal_wrapped(|ui| {
             ui.label("Sensitivity");
-            self.dirty |= pad(ui.add(
-                egui::Slider::new(&mut self.profile.sensitivity, 0.05..=5.0)
-                    .step_by(0.05)
-                    .fixed_decimals(2),
-            ))
-            .changed();
+            self.dirty |= slider(ui, &mut self.profile.sensitivity);
             if pad(ui.button("Reset mouse")).clicked() {
                 self.profile = Profile {
                     assignments: std::mem::take(&mut self.profile.assignments),
@@ -753,12 +763,7 @@ impl Editor {
                     ("Zoom multiplier", &mut self.profile.zoom),
                 ] {
                     ui.label(text);
-                    self.dirty |= pad(ui.add(
-                        egui::Slider::new(value, 0.05..=5.0)
-                            .step_by(0.05)
-                            .fixed_decimals(2),
-                    ))
-                    .changed();
+                    self.dirty |= slider(ui, value);
                     ui.end_row();
                 }
             });

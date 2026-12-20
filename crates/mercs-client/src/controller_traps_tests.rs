@@ -4250,3 +4250,837 @@ fn controller_traps_the_controls_page_reaches_every_row() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+// ---- **A pad on the shell's sliders** (a ringed value's rule on every
+// slider): the census of every value a pad stands on in the Options screen,
+// and the Controls page's sliders stepped one by one.
+
+/// The settings files a value's step writes, each in a scratch folder of
+/// its own, so a test's step never reaches the machine's own.
+fn hold_settings_files(tag: &str) -> (crate::test_switches::Environment, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("mercs-sliders-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut held = crate::test_switches::Environment::hold();
+    for (lever, file) in [
+        ("MERCS_CONTROLS", "controls.json"),
+        ("MERCS_GRAPHICS", "graphics.json"),
+        ("MERCS_SOUND", "sound.json"),
+        ("MERCS_INSTALL", "install.json"),
+    ] {
+        held.set(lever, dir.join(file));
+    }
+    (held, dir)
+}
+
+/// The Controls page's FLIGHT DEVICES with a stick and pedals, the stick
+/// picked under the Classic SideWinder's profile, its lever's settings open
+/// (the self-test's shot of the page).
+fn devices_with_a_stick() {
+    crate::controls_page::with(|page| {
+        use crate::devices::{DeviceKind, DeviceSnapshot, Hat};
+        let stick = |identity: &str, axes: Vec<f32>, buttons: usize, hats: usize| DeviceSnapshot {
+            identity: identity.to_owned(),
+            name: "vJoy Device".to_owned(),
+            kind: DeviceKind::Unknown,
+            vendor: Some(0x1234),
+            product: Some(0xbead),
+            axes,
+            buttons: vec![false; buttons],
+            hats: vec![Hat::Centre; hats],
+        };
+        let one = stick("stick-1", vec![0.35, -0.2, 0.1, -0.6], 12, 1);
+        page.take_devices(vec![one.clone(), stick("pedals-1", vec![0.0; 3], 1, 0)]);
+        page.controls.bindings =
+            crate::devices::profiles::Profile::ClassicSideWinder.bindings(&one);
+        page.flight.selected = Some("stick-1".to_owned());
+        page.flight.row = page
+            .controls
+            .bindings
+            .iter()
+            .position(crate::devices::bindings::Binding::is_lever);
+    });
+}
+
+/// The open lever binding's row, as [`devices_with_a_stick`] opened it.
+fn lever_row() -> usize {
+    crate::controls_page::with(|p| p.flight.row).expect("a lever's settings open")
+}
+
+impl Rig<'_> {
+    /// Where the last pass drew `id`.
+    fn rect_of(&self, id: egui::Id) -> Option<egui::Rect> {
+        self.host
+            .context()
+            .viewport(|viewport| viewport.prev_pass.widgets.get(id).map(|w| w.rect))
+    }
+
+    /// **A slider's rail** level with `rect` and just left of it: a control
+    /// that drags and does not click, as egui's slider lays its rail before
+    /// its value.
+    fn rail_left_of(&self, rect: egui::Rect) -> Option<egui::Rect> {
+        self.host.context().viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(_, widgets)| widgets.iter())
+                .find(|w| {
+                    w.enabled
+                        && w.sense.senses_drag()
+                        && !w.sense.senses_click()
+                        && w.rect.width() >= 16.0
+                        && w.rect.y_range().contains(rect.center().y)
+                        && w.rect.right() <= rect.left() + 1.0
+                        && w.rect.right() >= rect.left() - 40.0
+                })
+                .map(|w| w.rect)
+        })
+    }
+
+    /// **What the value the ring rests on is**, the ring put on it and
+    /// settled: an egui slider's value box (a text field with a rail just
+    /// left of it), a touch row's stepper (its `-` and `+` drawn in it) or a
+    /// track of the desktop's Options pages (a stop that drags, a figure in
+    /// it). `None` for any other stop: a text box, a button, the resolution's
+    /// row (its arrows are stops of their own, which A presses).
+    fn value_kind(&self, id: egui::Id, seen: &Look) -> Option<&'static str> {
+        let response = self.host.context().read_response(id)?;
+        let rect = response.rect;
+        if egui::text_edit::TextEditState::load(self.host.context(), id).is_some()
+            || self.host.text_field().is_some()
+        {
+            return self.rail_left_of(rect).map(|_| "slider");
+        }
+        let words = stop_words(seen, rect);
+        let inside = inside_words(&words);
+        if self.touch() {
+            return (inside.contains(&"-") && inside.contains(&"+")).then_some("stepper");
+        }
+        let figure = inside.iter().any(|w| w.chars().any(|c| c.is_ascii_digit()));
+        (response.sense.senses_drag() && figure).then_some("track")
+    }
+
+    /// Whether the stop could be a value ([`Self::value_kind`]), as the
+    /// census saw it, before the ring is put on it: on the touch frame a
+    /// row with its `-` and `+`, on the desktop a stop that drags.
+    fn may_be_value(&self, stop: &PageStop) -> bool {
+        if self.touch() {
+            let inside = inside_words(&stop.words);
+            return inside.contains(&"-") && inside.contains(&"+");
+        }
+        self.host.context().viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .get(stop.id)
+                .is_some_and(|w| w.sense.senses_drag())
+        })
+    }
+
+    /// **The ring put on `id` and the stop brought whole into `view`** by
+    /// the wheel over it, as the census found it (the census leaves the
+    /// page scrolled as it opened).
+    fn ring_in_view(&mut self, id: egui::Id, view: egui::Rect) {
+        self.put_focus(id);
+        self.settled();
+        let turn = (view.height() * 0.4).max(40.0);
+        for _ in 0..80 {
+            if self.shows_whole(id) {
+                break;
+            }
+            let Some(rect) = self.rect_of(id) else {
+                break;
+            };
+            let x = rect.center().x.clamp(view.left() + 4.0, view.right() - 4.0);
+            let by = if rect.center().y > view.center().y {
+                -turn
+            } else {
+                turn
+            };
+            self.wheel(egui::pos2(x, view.center().y), by);
+        }
+        self.host.push_event(egui::Event::PointerGone);
+        self.settled();
+    }
+
+    /// The words drawn inside the stop at `id` once the look has settled
+    /// (not those of its row beside it, which a step elsewhere may change).
+    fn value_words(&mut self, id: egui::Id) -> String {
+        let seen = self.settled();
+        self.rect_of(id)
+            .map(|rect| inside_words(&stop_words(&seen, rect)).join(" | "))
+            .unwrap_or_default()
+    }
+
+    /// **Left and Right on the value at `id`**, the ring put there first:
+    /// what each did, and whether it stepped (the ring stayed, and Right or,
+    /// at its top, Left changed its words, which a last step put back). The
+    /// value is left as it was.
+    fn try_value(&mut self, id: egui::Id) -> (String, bool) {
+        self.put_focus(id);
+        let before = self.value_words(id);
+        self.pad(&[MenuNav::Right]);
+        let right = self.value_words(id);
+        if self.focus() != Some(id) {
+            let to = self.settled().focus;
+            self.put_focus(id);
+            return (format!("{before:?}: Right moves the ring to {to:?}"), false);
+        }
+        self.pad(&[MenuNav::Left]);
+        let left = self.value_words(id);
+        if self.focus() != Some(id) {
+            let to = self.settled().focus;
+            return (
+                format!("{before:?}: Right {right:?}; Left moves the ring to {to:?}"),
+                false,
+            );
+        }
+        let (by_right, by_left) = (right != before, left != right);
+        if !by_right && by_left {
+            // At its top: Right puts it back.
+            self.pad(&[MenuNav::Right]);
+        }
+        let back = self.value_words(id) == before;
+        (
+            format!("{before:?}: Right {right:?}, Left {left:?}, put back {back}"),
+            (by_right || by_left) && back,
+        )
+    }
+
+    /// **A on the value at `id`**, the ring put there first: whether it
+    /// opened the keys, and the ring's place and the words after. The keys
+    /// put away again.
+    fn press_value(&mut self, id: egui::Id) -> String {
+        self.put_focus(id);
+        let before = self.value_words(id);
+        self.pad(&[MenuNav::Accept]);
+        let after = self.value_words(id);
+        let context = self.host.context().clone();
+        let keys = crate::osk::desk_open(&context) || crate::osk::is_open(&context);
+        let stayed = self.focus() == Some(id);
+        if keys {
+            crate::osk::set_desk(&context, None);
+            crate::osk::close(&context);
+            self.look();
+        }
+        format!(
+            "A: the keys {}, the ring {}, the words {}",
+            if keys { "opened" } else { "stayed shut" },
+            if stayed { "stayed" } else { "moved" },
+            if after == before {
+                "as before".to_owned()
+            } else {
+                format!("now {after:?}")
+            }
+        )
+    }
+}
+
+/// The words a stop's words name inside it ([`stop_words`]), without
+/// those of its row beside it.
+fn inside_words(words: &str) -> Vec<&str> {
+    words
+        .split(" [")
+        .next()
+        .unwrap_or_default()
+        .split(" | ")
+        .collect()
+}
+
+/// The pages whose values a test keeps (the Controls page's three halves
+/// and Gameplay's rules, the rig's own): on every other page a step's
+/// setting is the process's, which a test leaves at its defaults, so the
+/// page goes on showing them.
+fn keeps_its_values(page: &str) -> bool {
+    page.starts_with("controls:") || page == "gameplay"
+}
+
+/// **The census of one page's values**: each stop of its scroll area the
+/// ring can rest on that is a value ([`Rig::value_kind`]), its kind, what
+/// A, Right and Left do on it (pressed only on a page that keeps its
+/// values under test), printed. The failures: a value pressed that Right
+/// or Left moves the ring off, or that neither steps.
+fn census_values(
+    rig: &mut Rig,
+    name: &str,
+    page: &str,
+    rows: &mut Vec<String>,
+    failures: &mut Vec<String>,
+) {
+    rig.settled();
+    let Some(view) = rig.page_view() else {
+        rows.push(format!("{name}: no scroll area"));
+        return;
+    };
+    let mut stops = rig.census(view);
+    // The keyboard's half folds three of its sliders away: opened by A on
+    // their heading, as a player opens them.
+    if page == "controls:keyboard"
+        && let Some(heading) = census_stop(&stops, "Axis and zoom sensitivity")
+    {
+        rig.put_focus(heading);
+        rig.pad(&[MenuNav::Accept]);
+        rig.settled();
+        stops = rig.census(view);
+    }
+    let mut found = 0;
+    for stop in &stops {
+        if !rig.may_be_value(stop) {
+            continue;
+        }
+        rig.ring_in_view(stop.id, view);
+        let seen = rig.settled();
+        let Some(kind) = rig.value_kind(stop.id, &seen) else {
+            continue;
+        };
+        found += 1;
+        let (said, stepped) = if keeps_its_values(page) {
+            rig.try_value(stop.id)
+        } else {
+            (
+                "not pressed: the page shows the process's settings, a test's defaults".to_owned(),
+                true,
+            )
+        };
+        let a = if keeps_its_values(page) {
+            rig.press_value(stop.id)
+        } else {
+            String::new()
+        };
+        let line = format!("{name} | {} | {kind} | {said} | {a}", stop.words);
+        let failed = !stepped;
+        rows.push(format!(
+            "{}{line}",
+            if failed { "DOES NOT STEP " } else { "" }
+        ));
+        if failed {
+            failures.push(line);
+        }
+    }
+    rows.push(format!(
+        "{name}: {found} values among {} stops",
+        stops.len()
+    ));
+}
+
+/// **Every value a pad stands on in the Options screen steps** (a ringed
+/// value's rule on every slider): on both desktop sizes and the touch
+/// frame, each tab, each page of the Graphics tab and the Controls page's
+/// three halves (FLIGHT DEVICES with a stick and its lever's settings open,
+/// KEYBOARD & MOUSE with its axes unfolded), every stop that is a value:
+/// its kind and what A, Right and Left do, printed as the census. With the
+/// ring on a value Right and Left step it and the ring stays; where the page
+/// keeps its values under test, Right or (at its top) Left changes it and
+/// the other puts it back.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_every_value_in_the_options_steps() {
+    let archive = archive();
+    let (_held, dir) = hold_settings_files("census");
+    let mut rows = Vec::new();
+    let mut failures = Vec::new();
+    let only = std::env::var("MERCS_OPTIONS_WALK").ok();
+    for display in DISPLAYS {
+        for page in OPTIONS_PAGES {
+            if only.as_deref().is_some_and(|o| !page.contains(o)) {
+                continue;
+            }
+            let mut rig = Rig::new(&archive, display, "values");
+            open_options_page(&mut rig, page, false);
+            if page == "controls:devices" {
+                devices_with_a_stick();
+            }
+            let name = format!("{} {page}", display.name());
+            census_values(&mut rig, &name, page, &mut rows, &mut failures);
+            close_options_page();
+            crate::controls_page::with(|p| *p = crate::controls_page::Page::default());
+        }
+    }
+    for row in &rows {
+        println!("values: {row}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// One of the Controls page's sliders as a test reads and sets it.
+struct SliderUnderTest {
+    /// The page's half, by [`OPTIONS_PAGES`]' name, and the slider's label.
+    page: &'static str,
+    label: &'static str,
+    low: f64,
+    high: f64,
+    /// The step the pad takes: the slider's own, or a hundredth of its range.
+    step: f64,
+    get: Box<dyn Fn() -> f64>,
+    set: Box<dyn Fn(f64)>,
+    /// Whether the value was saved since the last ask, as the page saves.
+    saved: Box<dyn Fn() -> bool>,
+}
+
+/// The pad's settings' six sliders (no step of their own: a hundredth of
+/// each range).
+fn controller_sliders() -> Vec<SliderUnderTest> {
+    use crate::pad_bindings::PadSettings;
+    type Field = fn(&mut PadSettings) -> &mut f32;
+    let fields: [(&'static str, std::ops::RangeInclusive<f32>, Field); 6] = [
+        (
+            "Aim sensitivity, left and right",
+            PadSettings::SENSITIVITY,
+            |s| &mut s.pan_sensitivity,
+        ),
+        (
+            "Aim sensitivity, up and down",
+            PadSettings::SENSITIVITY,
+            |s| &mut s.tilt_sensitivity,
+        ),
+        ("Left stick dead zone", PadSettings::DEAD_ZONE, |s| {
+            &mut s.left_dead_zone
+        }),
+        ("Right stick dead zone", PadSettings::DEAD_ZONE, |s| {
+            &mut s.right_dead_zone
+        }),
+        ("Trigger pull to fire", PadSettings::TRIGGER, |s| {
+            &mut s.trigger_threshold
+        }),
+        ("Rumble (nought is off)", PadSettings::RUMBLE, |s| {
+            &mut s.rumble
+        }),
+    ];
+    let saves = || crate::controls_page::SAVES.with(std::cell::Cell::get);
+    fields
+        .into_iter()
+        .map(|(label, range, field)| {
+            let (low, high) = (f64::from(*range.start()), f64::from(*range.end()));
+            let seen = std::rc::Rc::new(std::cell::Cell::new(saves()));
+            SliderUnderTest {
+                page: "controls:controller",
+                label,
+                low,
+                high,
+                step: (high - low) / 100.0,
+                get: Box::new(move || {
+                    crate::controls_page::with(|p| f64::from(*field(&mut p.controls.settings)))
+                }),
+                set: Box::new(move |v| {
+                    crate::controls_page::with(|p| *field(&mut p.controls.settings) = v as f32);
+                }),
+                saved: Box::new(move || {
+                    let now = saves();
+                    now != seen.replace(now)
+                }),
+            }
+        })
+        .collect()
+}
+
+/// The keyboard and mouse half's four sliders (their own step, 0.05), read
+/// from the file the page saves them to and set by writing it and loading
+/// it again.
+fn keyboard_sliders(dir: &std::path::Path) -> Vec<SliderUnderTest> {
+    let file = dir.join("controls.keyboard.json");
+    let read = {
+        let file = file.clone();
+        move || -> serde_json::Value {
+            std::fs::read(&file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default()
+        }
+    };
+    [
+        ("Sensitivity", "sensitivity"),
+        ("Horizontal", "horizontal"),
+        ("Vertical", "vertical"),
+        ("Zoom multiplier", "zoom"),
+    ]
+    .into_iter()
+    .map(|(label, key)| {
+        let (get_read, set_read, set_file) = (read.clone(), read.clone(), file.clone());
+        let modified = {
+            let file = file.clone();
+            move || std::fs::metadata(&file).and_then(|m| m.modified()).ok()
+        };
+        let seen = std::rc::Rc::new(std::cell::Cell::new(modified()));
+        SliderUnderTest {
+            page: "controls:keyboard",
+            label,
+            low: 0.05,
+            high: 5.0,
+            step: 0.05,
+            get: Box::new(move || get_read()[key].as_f64().unwrap_or(1.0)),
+            set: Box::new(move |v| {
+                let mut profile = set_read();
+                profile[key] = serde_json::json!(v);
+                std::fs::write(&set_file, serde_json::to_vec_pretty(&profile).unwrap()).unwrap();
+                crate::controls_page::with(|p| p.keyboard_mouse.reload());
+            }),
+            saved: Box::new(move || {
+                let now = modified();
+                now != seen.replace(now)
+            }),
+        }
+    })
+    .collect()
+}
+
+/// The flight devices' sliders on an open lever's settings (no step of
+/// their own: a hundredth of each range), each saved by the page's
+/// `save_change`, whose word under test is "Changed.".
+fn device_sliders() -> Vec<SliderUnderTest> {
+    use crate::devices::bindings::{AxisShape, CURVE, DEAD_ZONE, REVERSE_ZONE, SATURATION};
+    type Field = fn(&mut AxisShape) -> &mut f32;
+    let fields: [(&'static str, std::ops::RangeInclusive<f32>, Field); 4] = [
+        ("Dead zone at idle", DEAD_ZONE, |s| &mut s.dead_zone),
+        ("Saturation (the end reached at)", SATURATION, |s| {
+            &mut s.saturation
+        }),
+        ("Curve (1 straight)", CURVE, |s| &mut s.curve),
+        ("Reverse zone (of the lever's travel)", REVERSE_ZONE, |s| {
+            s.reverse_below.get_or_insert(0.15)
+        }),
+    ];
+    fields
+        .into_iter()
+        .map(|(label, range, field)| {
+            let (low, high) = (f64::from(*range.start()), f64::from(*range.end()));
+            SliderUnderTest {
+                page: "controls:devices",
+                label,
+                low,
+                high,
+                step: (high - low) / 100.0,
+                get: Box::new(move || {
+                    let row = lever_row();
+                    crate::controls_page::with(|p| {
+                        f64::from(*field(&mut p.controls.bindings[row].shape))
+                    })
+                }),
+                set: Box::new(move |v| {
+                    let row = lever_row();
+                    crate::controls_page::with(|p| {
+                        *field(&mut p.controls.bindings[row].shape) = v as f32
+                    });
+                }),
+                saved: Box::new(|| {
+                    crate::controls_page::with(|p| p.status.take()).as_deref() == Some("Changed.")
+                }),
+            }
+        })
+        .collect()
+}
+
+impl Rig<'_> {
+    /// **A pad button held** for `seconds` at `fps` frames a second and let
+    /// go, each frame's steps routed as the window routes them: the steps
+    /// it gave, and how many times `read` changed.
+    fn hold_reading(
+        &mut self,
+        button: PadButton,
+        seconds: f32,
+        fps: f32,
+        read: &dyn Fn() -> f64,
+    ) -> (usize, usize) {
+        let mut repeat = crate::pad_bindings::MenuRepeat::default();
+        let rest = PadState {
+            connected: true,
+            ..PadState::default()
+        };
+        let mut held = rest.clone();
+        held.buttons[button.index()] = true;
+        let frames = (seconds * fps).round() as usize;
+        let (mut steps, mut changes) = (0, 0);
+        let mut before = rest.clone();
+        for frame in 0..=frames {
+            let now = if frame == frames { &rest } else { &held };
+            let these = shell_menu_steps(
+                &mut repeat,
+                &self.host,
+                now,
+                &before,
+                1.0 / fps,
+                &crate::devices::nav::MenuInput::default(),
+            );
+            if !these.is_empty() {
+                steps += these.len();
+                let was = read();
+                self.pad(&these);
+                if read() != was {
+                    changes += 1;
+                }
+            }
+            before = now.clone();
+        }
+        (steps, changes)
+    }
+}
+
+/// **One slider under the pad**, the ring on its value at `id`: Right steps
+/// it up by its step and Left back, the ring staying, each step saved as
+/// the page saves; Right held a second repeats (the same steps at 60 and at
+/// 144 frames a second); at its top Right and at its bottom Left change
+/// nothing; Up and Down walk on to another stop. A value near its top is
+/// started from the middle of its range. The value put back.
+fn check_slider(
+    rig: &mut Rig,
+    name: &str,
+    id: egui::Id,
+    slider: &SliderUnderTest,
+    check: &mut dyn FnMut(bool, String),
+) {
+    let label = slider.label;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-4;
+    // A value within a second's steps of its top starts in the middle.
+    let original = (slider.get)();
+    if original + 8.0 * slider.step > slider.high {
+        (slider.set)((slider.low + slider.high) / 2.0);
+    }
+    let start = (slider.get)();
+    rig.put_focus(id);
+    rig.settled();
+    let _ = (slider.saved)();
+    rig.pad(&[MenuNav::Right]);
+    rig.settled();
+    let up = (slider.get)();
+    let saved_up = (slider.saved)();
+    let stayed_up = rig.focus() == Some(id);
+    rig.pad(&[MenuNav::Left]);
+    rig.settled();
+    let back = (slider.get)();
+    let saved_back = (slider.saved)();
+    let stayed_back = rig.focus() == Some(id);
+    let want = (start + slider.step).min(slider.high);
+    check(
+        near(up, want) && near(back, start) && stayed_up && stayed_back && saved_up && saved_back,
+        format!(
+            "{name}: {label}: {start:.4}, Right {up:.4} (want {want:.4}), Left {back:.4}; the ring \
+             stayed {stayed_up} {stayed_back}; saved {saved_up} {saved_back}"
+        ),
+    );
+    // Held: a press, then after 0.4 s one every 0.12 s.
+    let (steps, changes) = rig.hold_reading(PadButton::DPadRight, 1.0, 60.0, &*slider.get);
+    let held_to = (slider.get)();
+    (slider.set)(start);
+    rig.put_focus(id);
+    rig.settled();
+    let (fast, _) = rig.hold_reading(PadButton::DPadRight, 1.0, 144.0, &*slider.get);
+    (slider.set)(start);
+    rig.put_focus(id);
+    rig.settled();
+    check(
+        changes >= 5 && fast.abs_diff(steps) <= 1 && rig.focus() == Some(id),
+        format!(
+            "{name}: {label}: Right held 1 s: {steps} steps, {changes} changes, {start:.4} to \
+             {held_to:.4}; at 144 fps {fast} steps"
+        ),
+    );
+    // The ends hold.
+    (slider.set)(slider.high);
+    rig.put_focus(id);
+    rig.settled();
+    rig.pad(&[MenuNav::Right]);
+    rig.settled();
+    let top = (slider.get)();
+    (slider.set)(slider.low);
+    rig.put_focus(id);
+    rig.settled();
+    rig.pad(&[MenuNav::Left]);
+    rig.settled();
+    let bottom = (slider.get)();
+    check(
+        near(top, slider.high) && near(bottom, slider.low),
+        format!(
+            "{name}: {label}: Right at the top {top:.4} (of {:.4}), Left at the bottom {bottom:.4} \
+             (of {:.4})",
+            slider.high, slider.low
+        ),
+    );
+    (slider.set)(original);
+    // Up and Down walk on.
+    let mut walks = Vec::new();
+    for nav in [MenuNav::Up, MenuNav::Down] {
+        rig.put_focus(id);
+        rig.settled();
+        let seen = rig.pad(&[nav]);
+        let to = rig.settled().focus.or(seen.focus);
+        let moved = rig.focus().is_some_and(|f| f != id);
+        walks.push((nav, moved, to));
+    }
+    check(
+        walks.iter().all(|(_, moved, _)| *moved) && near((slider.get)(), original),
+        format!("{name}: {label}: Up and Down walk on: {walks:?}"),
+    );
+    rig.put_focus(id);
+    rig.settled();
+}
+
+/// **A pad changes the Controls page's sliders** (a ringed value's rule):
+/// at 1280x720 and 1920x1080, every slider of the page's three halves (the
+/// pad's six settings; the keyboard and mouse's four, its axes unfolded;
+/// FLIGHT DEVICES' on a stick's lever) checked by [`check_slider`]. And on
+/// the rumble's value: A opens the keys on its figure and B there deletes
+/// as in any field; B with the keys away closes the page, as from any of
+/// its stops; a click on its rail is saved once, as a pad's step is.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_pad_steps_the_controls_pages_sliders() {
+    let archive = archive();
+    let (_held, dir) = hold_settings_files("sliders");
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("sliders: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    for display in [Display::Desktop(1280, 720), Display::Desktop(1920, 1080)] {
+        for (page, sliders) in [
+            ("controls:controller", controller_sliders()),
+            ("controls:keyboard", keyboard_sliders(&dir)),
+            ("controls:devices", device_sliders()),
+        ] {
+            let name = format!("{} {page}", display.name());
+            let mut rig = Rig::new(&archive, display, "sliders");
+            open_options_page(&mut rig, page, false);
+            if page == "controls:devices" {
+                devices_with_a_stick();
+                // The reverse zone's slider shows only with the zone on.
+                crate::controls_page::with(|p| {
+                    let row = p.flight.row.unwrap();
+                    p.controls.bindings[row]
+                        .shape
+                        .reverse_below
+                        .get_or_insert(0.15);
+                });
+            }
+            rig.settled();
+            let Some(view) = rig.page_view() else {
+                check(false, format!("{name}: no scroll area"));
+                close_options_page();
+                continue;
+            };
+            let mut stops = rig.census(view);
+            if let Some(heading) = census_stop(&stops, "Axis and zoom sensitivity") {
+                rig.put_focus(heading);
+                rig.pad(&[MenuNav::Accept]);
+                rig.settled();
+                stops = rig.census(view);
+            }
+            for slider in &sliders {
+                debug_assert_eq!(slider.page, page);
+                let Some(id) = stops
+                    .iter()
+                    .find(|s| s.words.contains(&format!("[{}]", slider.label)))
+                    .map(|s| s.id)
+                else {
+                    check(
+                        false,
+                        format!("{name}: no stop on {}'s value", slider.label),
+                    );
+                    continue;
+                };
+                rig.ring_in_view(id, view);
+                check_slider(&mut rig, &name, id, slider, &mut check);
+            }
+            if page == "controls:controller"
+                && let Some(id) = stops
+                    .iter()
+                    .find(|s| s.words.contains("[Rumble (nought is off)]"))
+                    .map(|s| s.id)
+            {
+                let rumble = || crate::controls_page::with(|p| p.controls.settings.rumble);
+                let saves = || crate::controls_page::SAVES.with(std::cell::Cell::get);
+                // A opens the keys on the figure; B there deletes.
+                rig.put_focus(id);
+                rig.settled();
+                let before = rumble();
+                rig.pad(&[MenuNav::Accept]);
+                rig.settled();
+                let context = rig.host.context().clone();
+                let keys = crate::osk::desk_open(&context);
+                rig.pad(&[MenuNav::Back]);
+                let seen = rig.settled();
+                let after_b = rumble();
+                let keys_after_b = crate::osk::desk_open(&context);
+                crate::osk::set_desk(&context, None);
+                crate::controls_page::with(|p| p.controls.settings.rumble = before);
+                rig.look();
+                check(
+                    keys,
+                    format!(
+                        "{name}: A on the rumble's value: the keys open {keys}; B then: the keys \
+                         open {keys_after_b}, the rumble {before} to {after_b}, the figure {:?}",
+                        seen.focus
+                    ),
+                );
+                // The figure the ring comes back to is the value's: stepped,
+                // left, changed meanwhile (as RESET TO DEFAULTS or a drag
+                // changes it), and come back to.
+                rig.put_focus(id);
+                rig.settled();
+                rig.pad(&[MenuNav::Right]);
+                rig.pad(&[MenuNav::Up]);
+                rig.settled();
+                let left_for = rig.focus();
+                crate::controls_page::with(|p| p.controls.settings.rumble = 0.5);
+                rig.look();
+                rig.pad(&[MenuNav::Down]);
+                let shown = rig.value_words(id);
+                let figure = shown.parse::<f32>().ok();
+                check(
+                    rig.focus() == Some(id)
+                        && left_for != Some(id)
+                        && figure.is_some_and(|f| (f - 0.5).abs() < 0.006),
+                    format!(
+                        "{name}: the rumble's value come back to after it changed to 0.5: the \
+                         figure {shown:?}"
+                    ),
+                );
+                crate::controls_page::with(|p| p.controls.settings.rumble = before);
+                rig.look();
+                // B with the keys away is the page's back.
+                rig.put_focus(id);
+                rig.settled();
+                let _ = route_pad_steps(
+                    &mut rig.host,
+                    &mut rig.keys,
+                    &mut rig.shell,
+                    rig.archive,
+                    true,
+                    vec![MenuNav::Back],
+                );
+                let closed = !crate::controls_page::with(|p| p.open);
+                check(
+                    closed,
+                    format!("{name}: B on the rumble's value closes the page: {closed}"),
+                );
+                open_options_page(&mut rig, page, false);
+                rig.settled();
+                rig.ring_in_view(id, view);
+                // A click on the rail: saved once, as the pad's step is.
+                if let Some(rail) = rig.rect_of(id).and_then(|value| rig.rail_left_of(value)) {
+                    let was = (saves(), rumble());
+                    rig.click_at(rail.left_center() + egui::vec2(rail.width() * 0.25, 0.0));
+                    rig.settled();
+                    let now = (saves(), rumble());
+                    check(
+                        now.0 == was.0 + 1 && now.1 != was.1,
+                        format!(
+                            "{name}: a click on the rumble's rail: {} to {}, saved {} time(s)",
+                            was.1,
+                            now.1,
+                            now.0 - was.0
+                        ),
+                    );
+                } else {
+                    check(false, format!("{name}: no rail beside the rumble's value"));
+                }
+            }
+            close_options_page();
+            crate::controls_page::with(|p| *p = crate::controls_page::Page::default());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
