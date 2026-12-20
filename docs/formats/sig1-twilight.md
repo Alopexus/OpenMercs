@@ -1,9 +1,10 @@
 # sig1's hour: what the original's files say
 
-Read 2026-12-20 (item 88), both Titanium archives and both `SKYGND.PAR` files. This project flies SIG1CAM1
-(`sig1scn1`) by day in both presets, as the 16-bit build draws it. Every other original file places it at dawn.
-Nothing here changes a default. `MERCS_SIG1_TWILIGHT` draws three proposed twilights in Enhanced only, for the
-owner to judge (`mercs_app::environment::SIG1_TWILIGHTS`).
+Read 2026-12-20 (item 88), both Titanium archives and both `SKYGND.PAR` files. The 16-bit build draws SIG1CAM1
+(`sig1scn1`) by day; every other original file places it at dawn. Since ADR 0306 this project flies it at
+sunrise in Enhanced, its sun in the west on sig1's own bearing, and by day in Classic, as the 16-bit build
+draws it. `MERCS_SIG1_TWILIGHT=off` is the day in Enhanced too; the other proposals are drawn by name
+(`mercs_app::environment::SIG1_TWILIGHTS`).
 
 ## The files
 
@@ -47,11 +48,34 @@ no light. So the light's direction is the same at dawn as by day.
 
 ## What this project draws
 
-By day under the 16-bit record, in both presets. The three proposals of item 88 and the source of each
-number are listed at `SIG1_TWILIGHTS`. `palette` takes the numbers closest to the dusk palette. `sunrise`
-puts the sun 6 degrees up at sig1's own azimuth. `predawn` puts it 4 degrees below the horizon, so only its
-glow shows. None of them is a night by the rule the windows, the stars and the moon read (`reads_night`).
+Enhanced draws `sunrise` by default (ADR 0306). Classic draws the day under the 16-bit record, whatever the
+lever. The proposals and the source of each number are listed at `SIG1_TWILIGHTS`:
 
-The key light's azimuth comes from sig1's own `wa`. Enhanced's sky reports it as 90 degrees. In a self-test
-of `sunrise` the sun's disc stands under the HUD compass's 255 to 260, west-southwest. So the "sunrise" sun
-stands where sig1's day sun stands, which by the compass is not the east.
+| Lever word | What |
+| --- | --- |
+| unset, `on`, `twilight`, `sunrise`, `sunrise-west` | the default, item 88's `sunrise` word for word: the sun 6 degrees up at sig1's own azimuth, in the **west** (270 on the HUD's compass), warm; sig1's own fill direction; the dusk palette's sky. `sunrise-west` is the name it had while an east sun was tried |
+| `sunrise-east` | the default with its sun turned to the **east** (90 on the HUD's compass) and its fill turned with it; every colour the default's |
+| `sunrise-east-lit` | `sunrise-east` with its ambient and fill doubled (`amb=80,80,110 wb=120,120,160`), so the shadowed ground and the player's Mech read |
+| `palette` | the numbers closest to the dusk palette; the sun where sig1's own stands |
+| `predawn` | the sun 4 degrees below the horizon at sig1's own azimuth (west), so only its glow shows |
+| `off`, `day` | the day under the 16-bit record, as flown before |
+
+None of them is a night by the rule the windows, the stars and the moon read (`reads_night`).
+
+**Bearings.** The HUD's compass counts clockwise from north, with north `+z` and east `-x`. A light's vector
+is the way it travels. sig1's own `wa=...,D,-1,-1,0` is a sun at **270 (west)**, 45 degrees up. Enhanced's
+sky log prints its azimuth as `atan2(x, z)` of the way toward the sun, 90, which is the compass's 270. Item 88
+read the sun's disc off the HUD's tape as 255 to 260, but the tape and the view have different scales: the disc
+stood at 270. The default's light travels `-1,-0.105,0`, from 270. `sunrise-east`'s travels `1,-0.105,0`; the
+sky logs it as azimuth -90, which is the compass's 90.
+
+**From the start** (`mercs-app/tests/integration/sig1_bearings.rs`, an instrument): the player starts at
+(-846 m, 852 m) facing 220. Nav Alpha (225, 918 m), the Pirate Panther (216, 1,456 m), the Catapult and Orion
+(201, 2.15 km), two Clan lances (255 at 1.5 km, 277 at 2.4 km) and Nav Beta (263, 2.6 km) all lie between
+south-west and west. The default's sun stands 50 degrees to his right, ahead of him: he walks toward it and
+sees its disc on the mesas, whose shaded sides face him. By the compass that is where a sun sets; the owner
+chose it over the east on seeing both. `sunrise-east`'s sun stands 130 degrees to his left, behind him: he
+sees the mesas' sunlit east faces ahead, his own shadow falls ahead of him, and from the ground at the start
+its disc is hidden behind the mesas to the east.
+
+`predawn`'s glow and `palette`'s sun stand at sig1's own azimuth too, in the west.

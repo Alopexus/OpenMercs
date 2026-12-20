@@ -96,6 +96,7 @@ mod roof_tiers;
 mod scenery_search;
 mod scripted_nuke;
 mod sheet_floats;
+mod sig1_bearings;
 mod sky_binding;
 mod soak;
 mod sound_task_census;
