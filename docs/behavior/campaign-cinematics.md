@@ -107,6 +107,13 @@ logs: `out/fmv-followup-callers.log`, `out/fmv-followup-routes.log`,
   [ADR 0297](../decisions/0297-free-plays-named-scenarios-are-marked-and-playable.md),
   which also makes all 23 launchable and marks them done as the original's
   debrief does.
+  **Corrected 2026-12-20, the owner's "No ending in free play"** (ADR 0297,
+  its amendment): selector 4 plays `MEND` and offers C03A only before free
+  play. Free play's named scenario 9 (`lut1cam1`) leads to `LUT4CAM1`; there,
+  won or lost, it settles like a contract that ends on the board: the debrief
+  pays once, then the Landing (`MLAND`) and the board. BACK does not reopen
+  C03A and retirement is not offered. The Commander's death and insolvency
+  still end a free-play career, before this test.
 
 ## Integration contract
 

@@ -39,6 +39,22 @@ impl Cinematic {
     }
 }
 
+/// **Whether the story's last contract (selector 4) ends the story here**:
+/// `MEND` and the C03A choice of continued play or retirement. Only before
+/// free play. A free-play board offers `lut1cam1` as named scenario 9 (ADR
+/// 0297), whose chain ends in `LUT4CAM1`; there it settles like any contract
+/// that ends on the board, won or lost (the owner, 20 December 2026: "No
+/// ending in free play"). The Commander's death and insolvency end a career
+/// in free play as anywhere: they are tested before this.
+pub(super) fn ends_the_story(career: &Career, contract: &Contract) -> bool {
+    contract.campaign_type_selector == 4 && !career.free_play_unlocked
+}
+
+/// A free-play `LUT4CAM1`: the debrief's continuation opens the board.
+pub(super) fn free_play_story_end(career: &Career, contract: &Contract) -> bool {
+    contract.campaign_type_selector == 4 && career.free_play_unlocked
+}
+
 #[derive(Debug)]
 pub(super) enum AfterCinematic {
     Debrief(Box<MissionReturn>),
@@ -107,14 +123,12 @@ impl Shell {
 
     pub(super) fn story_completion_pending(&self) -> bool {
         self.progression_pending()
-            && self
-                .contract
-                .as_ref()
-                .is_some_and(|c| c.campaign_type_selector == 4)
-            && self
-                .career
-                .as_ref()
-                .is_some_and(|c| c.mode == Mode::MercenaryCommander)
+            && match (&self.career, &self.contract) {
+                (Some(career), Some(contract)) => {
+                    career.mode == Mode::MercenaryCommander && ends_the_story(career, contract)
+                }
+                _ => false,
+            }
     }
 
     /// Commit the C03A choice before leaving the completed story.
@@ -276,6 +290,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A free-play `LUT4CAM1` (selector 4) settles like any contract that
+    /// ends on the board, won or lost: no `MEND`, no C03A choice, the
+    /// Landing and the board, the career not ended. The Commander's death
+    /// still ends the session.
+    #[test]
+    fn a_free_play_story_end_settles_on_the_board_and_death_still_ends_it() {
+        for outcome in [0, 2] {
+            let mut s = flying(Mode::MercenaryCommander);
+            s.career.as_mut().unwrap().free_play_unlocked = true;
+            s.contract.as_mut().unwrap().campaign_type_selector = 4;
+            s.contract.as_mut().unwrap().failure_successors = vec!["DEATH".into()];
+            s.mission_returned(returned(PILOT_ALIVE, outcome));
+            let settled = s.career.clone().unwrap();
+            assert!(!s.story_completion_pending());
+            s.screen = Screen::Bridge;
+            s.back();
+            assert_ne!(s.screen, Screen::StoryComplete);
+            assert!(matches!(s.continue_from_debrief(&Source), Effect::Saved(_)));
+            assert_eq!(s.cinematic(), Some(Cinematic::Landing), "outcome {outcome}");
+            s.finish_cinematic();
+            assert_eq!(s.screen, Screen::Bridge);
+            let career = s.career.clone().unwrap();
+            assert!(!career.terminated && career.free_play_unlocked);
+            assert_eq!(career.balance, settled.balance);
+            assert_eq!(
+                career.records.contracts_completed,
+                settled.records.contracts_completed + u32::from(outcome == 2)
+            );
+            assert!(s.contract.as_ref().unwrap().board_open && !s.deployed());
+            assert!(!matches!(s.finish_story(false, &Source), Effect::Saved(_)));
+            assert!(!s.career.as_ref().unwrap().terminated);
+            assert_eq!(s.store.load(AUTOSAVE).unwrap().career, career);
+        }
+        let mut s = flying(Mode::MercenaryCommander);
+        s.career.as_mut().unwrap().free_play_unlocked = true;
+        s.contract.as_mut().unwrap().campaign_type_selector = 4;
+        s.mission_returned(returned(PILOT_DEAD, 2));
+        assert_eq!(s.cinematic(), Some(Cinematic::Death));
+        s.finish_cinematic();
+        assert_eq!(s.screen, Screen::Title);
+        assert!(s.career.is_none());
     }
 
     #[test]

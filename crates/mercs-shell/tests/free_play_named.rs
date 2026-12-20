@@ -574,6 +574,183 @@ fn take_and_fly(shell: &mut Shell, source: &Archive, index: usize) -> Result<Vec
     Ok(flown)
 }
 
+/// A company at the story's end or in free play, its board offering
+/// `lut1cam1` alone, flown through `lut2` and `lut3` (each won) to the
+/// briefing of `LUT4CAM1`, the story's last contract.
+fn at_lut4(source: &Archive, tag: &str, free_play: bool) -> Shell {
+    let mut shell = founded(source, tag);
+    let career = shell.career.as_mut().unwrap();
+    career.free_play_unlocked = free_play;
+    career.named_scenario_completion = [true; NAMED_SCENARIOS];
+    career.named_scenario_completion[9] = false;
+    let mut board = shell.contract.clone().unwrap();
+    board.board_open = true;
+    board.chosen_offer = None;
+    board.offers = vec![Offer {
+        generated: None,
+        generation_error: None,
+        definition: "lut1cam1".into(),
+        faction: String::new(),
+        random: false,
+        launchable: true,
+    }];
+    shell.contract = Some(board);
+    shell.select_offer(0);
+    shell.accept_offer(source);
+    let screen = shell.screen;
+    assert_eq!(screen, Screen::Departure, "{:?}", shell.take_notice());
+    assert!(matches!(shell.depart(source), Effect::Saved(_)));
+    shell.finish_takeoff();
+    while shell.cinematic().is_some() {
+        shell.finish_cinematic();
+    }
+    let mut flown = Vec::new();
+    while shell.contract.as_ref().unwrap().campaign_type_selector != 4 {
+        assert!(flown.len() < 6, "{flown:?}: LUT4 not reached");
+        flown.push(fly_next(&mut shell, source).unwrap());
+    }
+    println!("{tag}: flew {flown:?}");
+    assert!(
+        shell
+            .contract
+            .as_ref()
+            .unwrap()
+            .definition
+            .eq_ignore_ascii_case("lut4cam1")
+    );
+    shell
+}
+
+/// **A free-play `LUT4CAM1` settles like any contract** (the owner, 20
+/// December: "No ending in free play"). Won and lost: the debrief pays what
+/// the story's `LUT4` pays, once; no `MEND` and no continued-play choice;
+/// the Landing, then the board of the three random contracts with entry 9
+/// marked, the career not ended; the autosave reads back as the career, and
+/// a save taken at the debrief continues the same way when loaded.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_free_play_lut4_settles_like_any_contract_won_or_lost() {
+    let source = archive();
+    for success in [true, false] {
+        // The story's own LUT4, for its pay.
+        let mut story = at_lut4(&source, &format!("lut4-story-{success}"), false);
+        story.accept_offer(&source);
+        let before = story.career.as_ref().unwrap().balance;
+        assert!(matches!(story.launch(), Effect::Launch(_)));
+        story.mission_returned(result(success));
+        let story_pay = story.career.as_ref().unwrap().balance - before;
+
+        let mut shell = at_lut4(&source, &format!("lut4-free-{success}"), true);
+        shell.accept_offer(&source);
+        let before = shell.career.as_ref().unwrap().balance;
+        let completed = shell.career.as_ref().unwrap().records.contracts_completed;
+        assert!(matches!(shell.launch(), Effect::Launch(_)));
+        shell.mission_returned(result(success));
+        assert_eq!(shell.screen, Screen::Debrief);
+        let settled = shell.career.as_ref().unwrap().balance;
+        println!(
+            "won {success}: the story's LUT4 pays {story_pay}, free play's {}",
+            settled - before
+        );
+        assert_eq!(
+            settled - before,
+            story_pay,
+            "the debrief pays as the story's does"
+        );
+        // A save taken at the debrief, before the continuation.
+        let at_debrief = shell.store().load("autosave").unwrap();
+        let mut movies = Vec::new();
+        let mut finish = |shell: &mut Shell| {
+            while let Some(movie) = shell.cinematic() {
+                movies.push(movie);
+                shell.finish_cinematic();
+            }
+        };
+        finish(&mut shell);
+        let effect = shell.continue_from_debrief(&source);
+        finish(&mut shell);
+        if shell.screen == Screen::Salvage || shell.has_salvage() {
+            if shell.screen != Screen::Salvage {
+                shell.open_salvage(&source);
+            }
+            shell.accept_salvage_leaving_the_rest();
+            finish(&mut shell);
+            shell.continue_from_debrief(&source);
+            finish(&mut shell);
+        }
+        let contract = shell.contract.as_ref().unwrap();
+        let career = shell.career.as_ref().unwrap();
+        let offers: Vec<&str> = contract
+            .offers
+            .iter()
+            .map(|o| o.definition.as_str())
+            .collect();
+        println!(
+            "won {success}: {effect:?} movies {movies:?} screen {:?} board {} offers {offers:?} \
+             open {:?} terminated {} balance {}",
+            shell.screen,
+            contract.board_open,
+            open_entries(&shell),
+            career.terminated,
+            career.balance
+        );
+        assert!(
+            !movies.contains(&mercs_shell::shell::Cinematic::StoryComplete),
+            "won {success}: the story's ending played in free play: {movies:?}"
+        );
+        assert_ne!(shell.screen, Screen::StoryComplete, "won {success}");
+        assert_eq!(movies, [mercs_shell::shell::Cinematic::Landing]);
+        assert_eq!(shell.screen, Screen::Bridge);
+        assert!(matches!(effect, Effect::Saved(_)));
+        assert!(contract.board_open && !shell.deployed() && !shell.progression_pending());
+        assert_eq!(offers, ["RAN1cam1"; 3]);
+        assert!(open_entries(&shell).is_empty(), "entry 9 marked");
+        assert!(career.free_play_unlocked && !career.terminated);
+        assert_eq!(career.balance, settled, "paid once, at the debrief");
+        assert_eq!(
+            career.records.contracts_completed,
+            completed + u32::from(success)
+        );
+        assert_eq!(shell.store().load("autosave").unwrap().career, *career);
+        // The choice is not offered after the board is back.
+        assert!(!matches!(
+            shell.finish_story(false, &source),
+            Effect::Saved(_)
+        ));
+        assert!(!shell.career.as_ref().unwrap().terminated);
+
+        // The save taken at the debrief, loaded, continues to the board.
+        let mut loaded = founded(&source, &format!("lut4-loaded-{success}"));
+        loaded.install(at_debrief);
+        loaded.screen = Screen::Bridge;
+        loaded.back();
+        assert_ne!(loaded.screen, Screen::StoryComplete, "won {success}");
+        loaded.continue_from_debrief(&source);
+        let mut movies = Vec::new();
+        while let Some(movie) = loaded.cinematic() {
+            movies.push(movie);
+            loaded.finish_cinematic();
+        }
+        if loaded.has_salvage() {
+            loaded.open_salvage(&source);
+            loaded.accept_salvage_leaving_the_rest();
+            loaded.continue_from_debrief(&source);
+            while let Some(movie) = loaded.cinematic() {
+                movies.push(movie);
+                loaded.finish_cinematic();
+            }
+        }
+        assert_eq!(
+            movies,
+            [mercs_shell::shell::Cinematic::Landing],
+            "won {success}"
+        );
+        assert_eq!(loaded.screen, Screen::Bridge);
+        assert!(loaded.contract.as_ref().unwrap().board_open);
+        assert!(!loaded.career.as_ref().unwrap().terminated);
+    }
+}
+
 /// The 13-row table of `named_scenarios::STAND_INS` held to the Titanium
 /// archive: each row's built name is absent from the archive and the install
 /// tree, its contract exists, names the entry's scene, is the only story

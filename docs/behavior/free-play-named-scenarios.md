@@ -151,6 +151,12 @@ contract that flies its scene. The walk, with every entry done but one:
 | Settled | saved; the chain's next definition loads; the flag stays clear | saved; the entry marked; the board opens on the three random contracts |
 | The contract's end | its last mission (selector 2, 3 or 4) marks the entry; the board opens on the three random contracts (`lut1` passes the story's end and its continued-play choice first) | (one mission) |
 
+**Corrected 2026-12-20, the owner's "No ending in free play"** (ADR 0297, its amendment). `lut1` no longer passes
+the story's end: a free-play `LUT4CAM1` (selector 4) settles like a contract that ends on the board, won or lost.
+The debrief pays it once, as the story's `LUT4CAM1` does; no `MEND` and no continued-play choice; the Landing, then
+the board, entry 9 marked. The story's ending and its choice play once, at the story's end, before free play.
+`free_play_named::a_free_play_lut4_settles_like_any_contract_won_or_lost` flies it both ways.
+
 ## The correction proposed (not built)
 
 **Built 2026-12-20** as ADR 0297, the owner's decision: "Keep named scenarios as a departure and make them work:

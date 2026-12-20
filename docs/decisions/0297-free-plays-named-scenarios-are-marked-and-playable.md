@@ -105,6 +105,40 @@ complete as the original's debrief does, and offer the 13 as the MAS* contracts 
   end, the entry marked; a career taken through free play from a company that flew some `MAS*` contracts in the
   story until the board is the three random contracts.
 
+## Amended 2026-12-20: no ending in free play
+
+Built, unflown. **The owner, 20 December**, shown that entry 9's contract (`lut1cam1`, then `lut2`, `lut3` and
+`LUT4CAM1`, the story's last contract, selector 4) played `MEND` and the C03A choice a second time from the
+free-play board, and that choosing to retire there ended the career: "No ending in free play". The rule's point 4
+said "`lut1` passes the story's end and its continued-play choice first"; that is withdrawn.
+
+- **The rule.** The story's ending is chosen in one place, `Shell::continue_from_debrief`, by
+  `cinematics::ends_the_story`: selector 4 ends the story only while `free_play_unlocked` is clear. The same test
+  guards `story_completion_pending`, which reopens the C03A screen from BACK and admits `finish_story`, so neither
+  reaches the choice in free play. A free-play selector 4 settles as a contract that ends on the board (selector
+  2's `Next::Board`), **won or lost**, whatever its failure list names: the contract counted completed when won,
+  the calendar's work period closed, the company docked, the Landing (`MLAND`), then the board, which in free play
+  is the named offers left and the three random contracts. Entry 9 is marked by that mission as before. The pay is
+  the debrief's, once: the archive test reads 9,985,779 for a won `LUT4CAM1` and 35,779 for a lost one, the same as
+  the story's `LUT4CAM1` settles from the same company; the continuation adds nothing.
+- **What still ends a career in free play**: the Commander's death (`MDEATH`, tested before the debrief) and
+  insolvency (`MPOORW`, tested before the story's end), as anywhere. The story's own `LUT4CAM1`, flown before free
+  play, plays `MEND` and C03A on either outcome as before.
+- **The original** offers no named scenario on its free-play board (point 1 above), so it never reaches a
+  free-play `LUT4CAM1`; this changes only what this project's departure leads to.
+- **No save change.** A career saved at the debrief of a free-play `LUT4CAM1` by the build before this amendment
+  holds the settled mission (`deployment.result` set, the story's end not yet chosen, since C03A saves only when
+  answered). Loaded now, it continues to the Landing and the board; BACK no longer opens C03A. A career whose
+  player retired at a free-play C03A is ended in its save and stays ended. Both presets: the shell's flow, not the
+  simulation; no `RULE`, ruleset or protocol byte.
+- **Tests.** `free_play_named::a_free_play_lut4_settles_like_any_contract_won_or_lost` (the archive): from a
+  company in free play, `lut1cam1` to `LUT4CAM1` flown and settled won and lost, the pay held to the story's, the
+  movies `[Landing]`, the board of three random contracts with entry 9 marked, the autosave read back, C03A
+  refused, and a save taken at the debrief loaded and continued the same way. `cinematics::tests::
+  a_free_play_story_end_settles_on_the_board_and_death_still_ends_it` (no archive): the same for outcomes 0 and 2
+  with a `DEATH` failure list, and a Commander's death in free play still ending the session. To put the replay
+  back: make `ends_the_story` read the selector alone.
+
 ## To put the original's behaviour back
 
 The original offers no named scenario at all; that is the older departure, kept. To drop this record's parts:

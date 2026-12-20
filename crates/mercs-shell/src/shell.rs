@@ -1256,7 +1256,9 @@ impl Shell {
             self.play_cinematic(Cinematic::Insolvency, AfterCinematic::EndSession);
             return Effect::None;
         }
-        if contract.campaign_type_selector == 4
+        // The story's end, once: a free-play `LUT4CAM1` settles below like
+        // any contract that ends on the board (ADR 0297, 2026-12-20).
+        if cinematics::ends_the_story(career, contract)
             && (career.mode == Mode::MercenaryCommander || success)
         {
             let after = if career.mode == Mode::MercenaryCommander {
@@ -1267,13 +1269,18 @@ impl Shell {
             self.play_cinematic(Cinematic::StoryComplete, after);
             return Effect::None;
         }
-        let next = match progression::after_debrief(career, contract, success) {
-            Ok(next) => next,
-            Err(e) => return self.refuse(format!("The campaign cannot continue: {e}")),
+        let free_play_story_end = cinematics::free_play_story_end(career, contract);
+        let next = if free_play_story_end {
+            Next::Board
+        } else {
+            match progression::after_debrief(career, contract, success) {
+                Ok(next) => next,
+                Err(e) => return self.refuse(format!("The campaign cannot continue: {e}")),
+            }
         };
         let mut career = career.clone();
         let mut contract = contract.clone();
-        let landing = matches!(contract.campaign_type_selector, 2 | 3)
+        let landing = (matches!(contract.campaign_type_selector, 2 | 3) || free_play_story_end)
             && (career.mode == Mode::MercenaryCommander || success)
             && next != Next::Ending;
         let mut screen = Screen::Bridge;
