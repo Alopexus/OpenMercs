@@ -15068,10 +15068,18 @@ fn compose_map(
         scale: hud_scale_override(),
     };
     client.ui_paint_seconds.set(0.0);
-    draw_original_hud(device, size, layer, &art, |canvas| {
+    let mut layer = layer;
+    draw_original_hud(device, size, layer.as_deref_mut(), &art, |canvas| {
         hud_original::draw_map_overlay_on(canvas, size, &overlay, &art);
         hud_original::draw_on(canvas, size, &hud_state, &art);
     });
+    // **The Enhanced HUD's nav points over its map** (the owner, 20
+    // December): the recovered map draws none under it (its nav lists stay
+    // empty there, `Client::hud_original`), so the HUD's own list is laid
+    // over it as the HUD marks them, wherever the overlay is drawn.
+    if enhanced_hud::enabled() && overlay.hud_on && overlay.lifecycle != hud::Lifecycle::Dead {
+        draw_map_nav_points(device, size, layer, client, &overlay);
+    }
     client.lay_screen(device);
     let ui_seconds = client.ui_paint_seconds.get();
     laps.lap_excluding(7, ui_seconds);
@@ -15844,6 +15852,55 @@ fn draw_enhanced_hud(
         (instances, panels) = record(&mut atlas);
     }
     lit_split::mark("hud: Enhanced recorded");
+    if device.draw_instruments(
+        &instrument::pack(&instances),
+        &instrument::pack_panels(&panels),
+        &atlas.texels,
+        atlas.revision,
+    ) {
+        return;
+    }
+    draw_2d(device, size, layer, |target| {
+        instrument::rasterise(
+            &instances,
+            &atlas.texels,
+            &panels,
+            &mut target.colour,
+            target.width,
+        );
+    });
+}
+
+/// **The Enhanced HUD's nav points over the full-screen map**
+/// (`enhanced_hud::map_nav_points`), from the map's own HUD state, on the
+/// instrument canvas and its shared glyph atlas as [`draw_enhanced_hud`]
+/// draws the HUD: by the device where it draws instruments, and otherwise
+/// on the CPU through [`draw_2d`].
+fn draw_map_nav_points(
+    device: &mut dyn Device,
+    size: (u32, u32),
+    layer: Option<&mut Framebuffer>,
+    client: &Client,
+    hud_state: &HudState,
+) {
+    if hud_state.nav_points.iter().all(Option::is_none) {
+        return;
+    }
+    let mut atlas = client.glyphs.borrow_mut();
+    let record = |atlas: &mut instrument::GlyphAtlas| {
+        let mut canvas = instrument::Canvas::new(size, atlas);
+        enhanced_hud::map_nav_points(&mut canvas, hud_state);
+        (
+            std::mem::take(&mut canvas.instances),
+            std::mem::take(&mut canvas.panels),
+        )
+    };
+    // Recorded again where the cache started over meanwhile, as the HUD is.
+    let before = atlas.restarts;
+    let (mut instances, mut panels) = record(&mut atlas);
+    if atlas.restarts != before {
+        (instances, panels) = record(&mut atlas);
+    }
     if device.draw_instruments(
         &instrument::pack(&instances),
         &instrument::pack_panels(&panels),

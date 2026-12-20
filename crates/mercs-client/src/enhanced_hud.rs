@@ -3647,6 +3647,75 @@ fn nav_box(pen: &mut Pen<'_, '_>, target: &mercs_render::hud::TargetState, at: [
     );
 }
 
+// ------------------------------------------------------------ the map's nav points
+
+/// A nav point's diamond on the full-screen map, from its middle to each
+/// point, at the HUD's scale: a little over the compass's, the map being
+/// busier.
+const MAP_NAV_SIZE: f32 = 10.0;
+/// How far in from the frame's edges the map keeps a nav point that lies
+/// past them, at the HUD's scale: the held one's second diamond and the
+/// letter beside it stay whole on the frame.
+const MAP_NAV_PIN: f32 = 36.0;
+
+/// **Where the full-screen map stands each of the HUD's nav points** (the
+/// owner, 20 December: Enhanced's `F3` map shows them as the HUD's yellow
+/// diamonds): [`HudState::nav_points`], the list the compass, the radar and
+/// the frame's held mark already draw from, in its order, each with its
+/// place on a frame of `size` and whether it was pinned. The map is the
+/// recovered radar's drawing (`HudState::radar_mode` 4, north up), and a
+/// nav point stands where it places a contact (`hud_original::radar`): its
+/// pane the whole frame, its range across the pane's width, the player at
+/// the pane's middle. One past the frame is pinned [`MAP_NAV_PIN`] in from
+/// its edge along its bearing, as the HUD's radar pins one at its rim.
+pub(crate) fn map_nav_places(
+    hud: &HudState,
+    size: (u32, u32),
+) -> Vec<(mercs_render::hud::NavMark, [f32; 2], bool)> {
+    use mercs_render::hud_original::{Space, radar_rect};
+    let Some(rect) = radar_rect(Space::new(size.0 as i32, size.1 as i32), 4) else {
+        return Vec::new();
+    };
+    let s = size.1 as f32 / 1080.0;
+    let centre = [
+        (rect.x + rect.width / 2) as f32,
+        (rect.y + rect.height / 2) as f32,
+    ];
+    let per_unit = rect.width as f32 / hud.radar_range.max(1.0);
+    let pin = MAP_NAV_PIN * s;
+    let pins = [
+        rect.x as f32 + pin,
+        rect.y as f32 + pin,
+        (rect.x + rect.width) as f32 - pin,
+        (rect.y + rect.height) as f32 - pin,
+    ];
+    hud.nav_points
+        .iter()
+        .flatten()
+        .map(|mark| {
+            let d = [mark.east * per_unit, -mark.north * per_unit];
+            let (at, pinned) = pinned(centre, d, pins);
+            (*mark, at, pinned)
+        })
+        .collect()
+}
+
+/// **The HUD's nav points over Enhanced's full-screen map**: each of
+/// [`map_nav_places`] as the HUD marks a nav point ([`nav_mark`]: the yellow
+/// diamond with its letter, doubled when held, dimmed once reached), the
+/// held one drawn last so no other covers it. Presentation only; the
+/// recovered map under it is unchanged.
+pub(crate) fn map_nav_points(canvas: &mut Canvas<'_>, hud: &HudState) {
+    let size = canvas.size;
+    let s = size.1 as f32 / 1080.0;
+    let mut places = map_nav_places(hud, size);
+    places.sort_by_key(|(mark, ..)| mark.is_target);
+    let mut pen = Pen { c: canvas, s };
+    for (mark, at, _) in &places {
+        nav_mark(&mut pen, mark, *at, MAP_NAV_SIZE * s);
+    }
+}
+
 /// **Where the commander's *Attack* target is marked** (ADR 0222 §8,
 /// C12h): on the screen, about it; off it (beside, behind), a pointer on
 /// the screen's edge turned toward it (the owner's ask, 2026-11-29).
@@ -7737,6 +7806,172 @@ mod tests {
         assert_eq!(inked(&dim, YELLOW), 0, "a reached one dims");
         assert!(inked(&dim, NAV_REACHED) > 0, "in the yellow's dim");
     }
+
+    /// **The full-screen map marks the HUD's nav points where the map
+    /// stands them** (the owner, 20 December): the HUD's own list in its
+    /// order, one inside the frame at the recovered map's place for it (its
+    /// range across the frame's width, north up, the player at the middle),
+    /// one past the frame pinned inside it along its bearing, each in the
+    /// HUD's yellow diamond, the held one doubled and a reached one dimmed.
+    #[test]
+    fn the_maps_nav_points_are_the_huds_where_the_map_stands_them() {
+        let mut hud = HudState {
+            radar_mode: 4,
+            radar_range: 100_000.0,
+            ..HudState::default()
+        };
+        let mut alpha = nav_at(20_000.0, "Nav Alpha", false);
+        alpha.east = 10_000.0;
+        let far = nav_at(900_000.0, "Nav Bravo", true);
+        let mut home = nav_at(-10_000.0, "Dropship", false);
+        home.east = -30_000.0;
+        home.reached = true;
+        hud.nav_points = [None; mercs_render::hud::NAV_POINTS];
+        hud.nav_points[0] = Some(alpha);
+        hud.nav_points[1] = Some(far);
+        hud.nav_points[3] = Some(home);
+        let places = map_nav_places(&hud, (1920, 1080));
+        let listed: Vec<_> = hud.nav_points.iter().flatten().copied().collect();
+        let marked: Vec<_> = places.iter().map(|(mark, ..)| *mark).collect();
+        assert_eq!(marked, listed, "the HUD's list, in its order");
+        // 1,920 pixels for 100,000 units: 0.0192 a unit, from (960, 540).
+        let near =
+            |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01;
+        assert!(near(places[0].1, [1152.0, 156.0]), "{:?}", places[0]);
+        assert!(!places[0].2);
+        assert!(near(places[1].1, [960.0, MAP_NAV_PIN]), "{:?}", places[1]);
+        assert!(places[1].2, "pinned inside the frame's top");
+        assert!(near(places[2].1, [384.0, 732.0]), "{:?}", places[2]);
+        let drawn = {
+            let mut atlas = GlyphAtlas::new();
+            let mut canvas = Canvas::new((1920, 1080), &mut atlas);
+            map_nav_points(&mut canvas, &hud);
+            std::mem::take(&mut canvas.instances)
+        };
+        let strokes = |colour: Colour| {
+            drawn
+                .iter()
+                .filter(|i| i.kind == crate::instrument::SEGMENT && i.colour == colour)
+                .count()
+        };
+        // Alpha's diamond, Bravo's two, the Dropship's dimmed one.
+        assert_eq!(strokes(YELLOW), 3 * 4, "two diamonds and a doubled one");
+        assert_eq!(strokes(NAV_REACHED), 4, "the reached one dimmed");
+        assert_eq!(upright_segments(&drawn), 0, "diamonds, not boxes");
+        assert_eq!(inked(&drawn, RED) + inked(&drawn, GREEN), 0);
+        // None at all with no nav point.
+        hud.nav_points = [None; mercs_render::hud::NAV_POINTS];
+        assert!(map_nav_places(&hud, (1920, 1080)).is_empty());
+    }
+
+    /// **The map's nav points are the HUD's, on three scenes** with
+    /// different counts of them (the owner, 20 December): each scene built
+    /// as a flight is, its first nav point held, the map's marks
+    /// ([`map_nav_places`] over the map's own HUD state) are the HUD's list
+    /// over its radar, name for name, reached and held alike, each as far
+    /// off; and the map composed as a flight composes it under the Enhanced
+    /// HUD has the HUD's yellow at every mark not yet reached, where the
+    /// same map under Classic has next to none (the control).
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_maps_nav_points_are_the_huds_on_three_scenes() {
+        let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+        let bytes = std::fs::read(&path).expect("MW2.PRJ");
+        let size = (1280u32, 720u32);
+        let s = size.1 as f32 / 1080.0;
+        let mut counts = Vec::new();
+        for scene in MAP_NAV_SCENES {
+            let sound = crate::audio::SoundHost::null(&bytes);
+            let crate::MissionBuild { mut client, .. } =
+                crate::build_mission(&bytes, &path, &[(*scene).to_owned()], None, None, sound)
+                    .unwrap_or_else(|| panic!("{scene} builds"));
+            assert!(client.hud_art.is_some(), "{scene}: the HUD's art");
+            let (handle, ..) = crate::selftest_nav_point(&client.sim.runtime, 0)
+                .unwrap_or_else(|| panic!("{scene}: a nav point"));
+            client.sim.runtime.pilots[0].lock = Some(handle);
+            let key = |m: &mercs_render::hud::NavMark| {
+                (
+                    text_of(&m.name),
+                    m.reached,
+                    m.is_target,
+                    m.east.hypot(m.north),
+                )
+            };
+            client.radar_mode = 1;
+            let radar = client.hud_original();
+            let listed: Vec<_> = radar.nav_points.iter().flatten().map(key).collect();
+            client.radar_mode = 4;
+            let map = client.hud_original();
+            assert_eq!(map.radar_mode, 4);
+            let places = map_nav_places(&map, size);
+            let marked: Vec<_> = places.iter().map(|(m, ..)| key(m)).collect();
+            assert_eq!(marked.len(), listed.len(), "{scene}: as many");
+            for (m, l) in marked.iter().zip(&listed) {
+                assert_eq!((&m.0, m.1, m.2), (&l.0, l.1, l.2), "{scene}");
+                assert!((m.3 - l.3).abs() < 1.0, "{scene}: {m:?} against {l:?}");
+            }
+            assert_eq!(
+                listed.iter().filter(|l| l.2).count(),
+                1,
+                "{scene}: the held one"
+            );
+            let compose = |client: &crate::Client, enhanced: bool| {
+                set_enabled(enhanced);
+                let mut frame = mercs_render::raster::Framebuffer::new(size.0, size.1);
+                frame.clear(client.background);
+                let mut device =
+                    mercs_render::software::SoftwareDevice::new(&mut frame, &client.world.images);
+                crate::compose_map(&mut device, size, client, &mut crate::Laps::new(None), None);
+                drop(device);
+                frame
+            };
+            let enhanced = compose(&client, true);
+            let classic = compose(&client, false);
+            // The HUD's yellow, as the rasteriser blends its rimmed strokes.
+            let reach = ((MAP_NAV_SIZE + NAV_HELD_GAP) * s + 2.0).ceil() as i32;
+            let yellow_about = |frame: &mercs_render::raster::Framebuffer, at: [f32; 2]| {
+                let mut n = 0;
+                for y in at[1] as i32 - reach..=at[1] as i32 + reach {
+                    for x in at[0] as i32 - reach..=at[0] as i32 + reach {
+                        if x < 0 || y < 0 || x >= size.0 as i32 || y >= size.1 as i32 {
+                            continue;
+                        }
+                        let p = frame.colour[(y as u32 * size.0 + x as u32) as usize];
+                        let near = |a: u8, b: u8| a.abs_diff(b) <= 24;
+                        if near(p[0], YELLOW[0]) && near(p[1], YELLOW[1]) && p[2] <= 90 {
+                            n += 1;
+                        }
+                    }
+                }
+                n
+            };
+            for (mark, at, pinned) in &places {
+                let (on, off) = (yellow_about(&enhanced, *at), yellow_about(&classic, *at));
+                println!(
+                    "{scene}: {} at ({:.0}, {:.0}){}{}, {} m off: {on} yellow pixels under Enhanced, {off} under Classic",
+                    text_of(&mark.name),
+                    at[0],
+                    at[1],
+                    if *pinned { " pinned" } else { "" },
+                    if mark.is_target { " held" } else { "" },
+                    (mark.east.hypot(mark.north) / 100.0).round()
+                );
+                if !mark.reached {
+                    assert!(on >= 12, "{scene}: {mark:?} drawn at {at:?}");
+                    assert!(off < on / 2, "{scene}: the control at {at:?}");
+                }
+            }
+            counts.push(places.len());
+        }
+        println!("nav points on the map: {MAP_NAV_SCENES:?} {counts:?}");
+        let mut distinct = counts.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), counts.len(), "three counts: {counts:?}");
+    }
+
+    /// The scenes [`the_maps_nav_points_are_the_huds_on_three_scenes`] flies.
+    const MAP_NAV_SCENES: &[&str] = &["sig2scn1", "bet1scn1", "rev1scn1"];
 
     fn recycling(hud: &mut HudState, slot: u8, left: f32, spent: f32) {
         let weapon = hud

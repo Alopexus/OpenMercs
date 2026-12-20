@@ -1349,6 +1349,25 @@ above. Neither HUD marks a nav point on the frame while it is not the one
 held; only the compass and the radar show the others. Presentation only
 (`enhanced_hud::nav_mark`, `nav_box`).
 
+**The full-screen map under the Enhanced HUD (20 December 2026).** The map
+(`F3`, radar mode 4) is the recovered radar's drawing in both presets, and
+under the Enhanced HUD its own nav lists stay empty (*The radar*), so it
+showed no nav point at all. On the owner's word it now carries the HUD's:
+`compose_map` lays the Enhanced HUD's own list, `HudState::nav_points` (the
+one the compass and the radar draw, so the map and the HUD cannot
+disagree), over the overlay, each as `nav_mark` draws it, the yellow
+diamond with its letter, doubled when held and dimmed once reached.
+Each stands where the recovered map stands a contact: the pane the whole
+frame, its range across the frame's width, north up, the player at the
+middle. One past the frame is pinned a little inside its edge along its
+bearing, as the HUD's radar pins one at its rim; at the map's widest range
+(1,000 m across) most of a mission's nav points are. The list keeps what
+the HUD's list keeps, an actor's temporary markers included (item 65's
+reading; the owner kept that difference). Not drawn on the damaged map's
+static frames, whose HUD is off, nor on a dead Mech's. Classic's map is
+unchanged. Presentation only (`enhanced_hud::map_nav_places`,
+`map_nav_points`).
+
 **The corners close in, in both builds (read 2026-10-16, wave 5 B8).** The
 16-bit arm computes the half-size in floating point
 (`0x10033F67`–`0x10033F87`) and blits each corner shape at the point `±`
