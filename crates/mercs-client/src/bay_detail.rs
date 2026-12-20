@@ -1337,7 +1337,11 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "review instrument; needs MERCS_PRJ, MERCS_REMAKE and MERCS_PREVIEW_SHEET_OUT"]
     fn preview_pictures_for_the_sheet() {
-        let out = std::path::PathBuf::from(std::env::var("MERCS_PREVIEW_SHEET_OUT").unwrap());
+        // An instrument: with no folder named it has nothing to write.
+        let Ok(out) = std::env::var("MERCS_PREVIEW_SHEET_OUT") else {
+            return;
+        };
+        let out = std::path::PathBuf::from(out);
         std::fs::create_dir_all(&out).unwrap();
         let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
         let chassis = std::env::var("MERCS_PREVIEW_CHASSIS").unwrap_or_else(|_| "timbrwlf".into());
