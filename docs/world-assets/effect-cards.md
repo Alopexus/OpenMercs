@@ -145,7 +145,10 @@ Their images are palette (class A) images in both archives, which the
 the scene's palette, `PALG` slot 0, with index 255 left clear**
 (`texture::decode_keyed`): slot 0 is the base the day clock fades to at its
 first stage and holds for the first five game hours (the clock starts at
-noon, `0x1001F4F0`; the stage table `0x10090120` names slot 0 for noon), and
+noon, `0x1001F4F0`; the stage table `0x10090120` names slot 0 for noon;
+corrected 2026-12-20: the clock starts at the planet's own start phase, noon
+only where it names none, and a stage lasts about a day of play on most
+planets, see `docs/formats/palette.md`; slot 0 is kept on every planet), and
 the 8-bit build writes a class A image's indices to its eight-bit display,
 which shows them through that palette. A palette image has no mode word, so
 it takes the one a hi-colour image of the same content has: 1 where a

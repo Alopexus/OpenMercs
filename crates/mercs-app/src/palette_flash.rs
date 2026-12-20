@@ -189,7 +189,11 @@ fn constant_leg(
 /// The palette stage table at `0x10090120`: `(slot, fade duration in ticks)`
 /// per day-clock stage.
 const STAGES: [(usize, i32); 4] = [(4, 2715), (0, 2715), (4, 3620), (8, 2715)];
-/// Seconds in the day clock's day, `0x10090150`.
+/// Seconds in the day clock's day: the `.data` default of `[0x10090150]`.
+/// A planet's record overwrites it in the original (`PLNT +0x14`, written at
+/// `0x10070F70`; 1,000,000 on most planets). This project keeps the default
+/// for every mission (`docs/formats/palette.md`, the corrections of
+/// 2026-12-20).
 const DAY_SECONDS: i32 = 86_400;
 /// Ticks per day-clock second, `0x1001F60F`.
 const TICKS_PER_SECOND: i32 = 181;
@@ -287,7 +291,9 @@ pub struct PaletteState {
 impl PaletteState {
     /// Start as `SimMain` starts the subsystem at `0x1006B802`: on the neutral
     /// slot, with the day clock at noon and its thresholds at 5, 7, 17 and 19
-    /// hours (`0x1001F4F0`).
+    /// hours (`0x1001F4F0`). Noon is the original's start only where a planet
+    /// names no start phase; it starts each planet at its own, which this
+    /// project does not follow (`docs/formats/palette.md`).
     #[must_use]
     pub fn new(slots: PaletteSlots) -> Self {
         let display = slots

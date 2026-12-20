@@ -151,12 +151,16 @@ pub fn facing(face: &Face, eye: Vec3) -> Face {
 }
 
 /// **The palette slot the scenery's palette images are decoded through**:
-/// the base the day clock fades to at its first stage and holds for the
-/// first five game hours. The clock starts at noon (`0x1001F4F0`), noon is
-/// stage 1, and the stage table at `0x10090120` names slot 0 for it (see
-/// [`crate::palette_flash`]). The 8-bit build writes a class A image's
-/// indices to its eight-bit display, and the display shows them through
-/// that palette.
+/// the day stage's base. The stage table at `0x10090120` names slot 0 for
+/// the day (see [`crate::palette_flash`]), and the 8-bit build writes a
+/// class A image's indices to its eight-bit display, which shows them
+/// through the base. The original's clock starts at the planet's own start
+/// phase and not always at noon, so on a planet that starts at dawn, dusk
+/// or night the 8-bit build would show these images through slot 4 or 8.
+/// This project decodes through slot 0 on every planet, as the 16-bit
+/// build's own palette-coloured faces read a palette filled once a mission
+/// from slot 0 whatever the stage (`0x10004D5D`;
+/// `docs/formats/palette.md`, the corrections of 2026-12-20).
 pub const SCENERY_PALETTE_SLOT: usize = 0;
 
 /// Which of the two blocks an identifier is in.

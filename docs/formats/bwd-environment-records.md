@@ -434,7 +434,7 @@ One chunk in each of the 68 planet-family resources.
 | `+0x08` | 4 bytes | `init_08` | zero in all 68; no reader |
 | `+0x0C` | 4 bytes | `init_0c` | zero in all 68; no reader |
 | `+0x10` | 4 bytes | `start_phase` | consumer confirmed |
-| `+0x14` | 2 bytes | `init_14` | destination traced; candidate source of the day clock's `start` offset |
+| `+0x14` | 2 bytes | `init_14` | destination traced: the day counter's start day, `[0x100A6BC0]` (`0x10071270`), which nothing drawn reads. Not the day clock's `start` offset, as this row said before 2026-12-20: that comes from `start_phase` |
 | `+0x16` | 2 bytes | `init_16` | zero in all 68; no reader |
 | `+0x18` | 4 bytes | `init_18` | zero in all 68; no reader |
 

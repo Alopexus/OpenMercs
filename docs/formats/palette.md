@@ -330,6 +330,18 @@ palette is animated; a fade blends two `PAL` resources byte by byte over a
 number of frames and uploads the blend to the display every frame, and the
 whole picture recolours with it.
 
+**Correction, 2026-12-20: the whole picture recolours only in the 8-bit
+build.** In the 16-bit build's hardware display path the upload
+(`0x10047DAC`) refills only the 565 colour table at `0x100A4630`
+(`0x1007DFA0`), which the HUD's sprites, text and rectangle fills read. The
+world takes nothing from the animated base there: textures carry their own
+tables, class 0 and class 1 faces read a float palette filled once a mission
+from slot 0 (`0x10004D5D`, called from `0x10047206` before the frame loop),
+and sky, fog and lights come from `SKYGND.PAR`. Across the thirteen palette
+groups whose stages differ, the HUD's entries (0 to 15 and 240 to 255) are
+the same in the day, dusk and night palettes, so a fade of the base shows
+nothing in a 16-bit frame (`ICEB0FDA` differs slightly in four entries).
+
 ### The fade record
 
 The record at `0x100B1910` holds three buffers of 768 bytes each — the current
@@ -416,6 +428,26 @@ does the same (`0x100642D4`, `0x10015F3D`; stage table `0x1006EE08`). On the
 at night (`big1`, `dou1`, `gra2`, `gra5`, `mcc2`, `out1`, `out4`, `rog1`,
 `sol3`), with `spa1`'s 250 out of range. This project's `PaletteState` still
 starts every mission at noon; that is not changed by this note.
+
+**Second correction, 2026-12-20: the day is the planet's, and it is long.**
+The 86,400 seconds above are only the `.data` default of `[0x10090150]`. The
+planet's `PLNT` handler overwrites it with `PLNT +0x14` (`0x10070F70`; 8-bit
+`0x10064071`), and an hour is that day divided by 24. On 64 of the 68 planets
+the day is 1,000,000 seconds, so the shortest stage lasts about 23 hours of
+play and "stays there for five hours of play" above is wrong: on those
+planets the stage a mission starts in is the stage it ends in. Two planets
+turn during a mission, in both builds: `iva3` and `iva5`, with a
+5,000-second day, start at dawn, reach day at about 6 minutes 56 seconds,
+dusk at 41 minutes 36 seconds and night at 48 minutes 32 seconds. `tra2`'s
+100,000-second day turns after 11.6 hours. `spa1`'s 1,000-second day (the
+16-bit archive only) cycles every 16.7 minutes, but its palette group holds
+one palette. Nothing but the palette base reads the clock: no AI, sensor,
+visibility or light code (an index of both images' instructions and a scan
+for each global's address). And "the 8-bit build does the same" holds for
+the code only: the 8-bit archive's planet records differ from the 16-bit's
+in seven places (`bet2` to `bet5`, `mcc4`, `mcc7`, `spa1`), 40 planets
+starting by day, 8 at 05:00, 9 at 17:00 and 11 at night. Read on 20 December
+2026; nobody has watched either build run a planet through a stage.
 
 ### The flash's base is a global of its own
 

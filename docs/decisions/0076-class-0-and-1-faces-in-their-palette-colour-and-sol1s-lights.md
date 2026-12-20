@@ -83,7 +83,10 @@ sol4scn1 (five, three) place either model (asserted).
 ## 3. Decision
 
 1. **Both presets colour the world's class 0 and class 1 faces from the
-   mission's palette** (the base the day clock holds from noon,
+   mission's palette** (the base the day clock holds from noon; a note of
+   2026-12-20: the original's clock starts at the planet's own phase, and its
+   16-bit build fills this palette once a mission from slot 0 whatever the
+   stage, `docs/formats/palette.md`,
    `restored_images::SCENERY_PALETTE_SLOT`, as the restored images): a
    class 0 face its entry, a class 1 face its ramp's entry in the full light.
    The stand-in is gone from both (`albedo_for` keeps it for the triangle
