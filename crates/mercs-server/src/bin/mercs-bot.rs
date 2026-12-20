@@ -92,7 +92,8 @@ fn find(seconds: f64) -> Result<(SocketAddr, [u8; 32]), String> {
     let mut first_seen: Option<Instant> = None;
     while started.elapsed().as_secs_f64() < seconds {
         browser.tick(Instant::now());
-        if let Some(s) = browser.servers().into_iter().next() {
+        // A co-op lobby (ADR 0299) is no game a bot joins.
+        if let Some(s) = browser.servers().into_iter().find(|s| !s.is_lobby()) {
             let seen = *first_seen.get_or_insert_with(Instant::now);
             let join = s.join_addresses();
             let game_addr = join[0];

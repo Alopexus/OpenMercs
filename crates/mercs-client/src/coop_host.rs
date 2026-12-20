@@ -12,6 +12,14 @@
 //! self-tests' free ports). The page says where a friend joins, never
 //! `0.0.0.0`.
 //!
+//! **It answers the LAN search** (ADR 0299) while it is up, so the
+//! MULTIPLAYER page's LAN list shows it as a co-op lobby: on the discovery
+//! port of every address as a versus server's responder does, or on the
+//! loopback alone when it listens there ([`responder_options`]); a lobby on
+//! one address answers only a computer that would reach it there. It keeps
+//! answering while a mission is in flight, saying so (no one is taken
+//! then), and stops when the lobby closes.
+//!
 //! The page itself is drawn by `coop_page.rs` among the campaign's
 //! screens, from [`CommanderPage`] alone.
 
@@ -24,6 +32,7 @@ use std::time::{Duration, Instant};
 use mercs_campaign::coop::PlayerKey;
 use mercs_coop::lobby::{CoopDebrief, CoopLobby, LobbyConfig};
 use mercs_coop::page::CommanderPage;
+use mercs_net::discovery::{DISCOVERY_PORT, LanResponder, ResponderOptions};
 use mercs_net::msg::HandshakeTerms;
 use mercs_net::transport::TransportOptions;
 use mercs_server::listing::{self, Facts, Hooks, ListingConfig, ListingNow, ListingThread};
@@ -212,6 +221,33 @@ pub(crate) fn lever() -> Option<String> {
     std::env::var("MERCS_COOP_BIND").ok()
 }
 
+/// **Where a lobby bound at `bind` answers the LAN search** (ADR 0299):
+/// the discovery port of every address, IPv4 and IPv6, as a versus
+/// server's responder (a broadcast reaches no socket bound to one adapter's
+/// address on every system; the reply names the lobby's own address, and a
+/// lobby on one address answers only a computer that reaches it there);
+/// the loopback alone for a lobby on the loopback (this computer alone
+/// finds it). A lobby on a free port (the self-tests' and the tests') takes
+/// a free discovery port too.
+pub(crate) fn responder_options(bind: SocketAddr) -> ResponderOptions {
+    let loopback = bind.ip().is_loopback();
+    ResponderOptions {
+        port: if bind.port() == 0 { 0 } else { DISCOVERY_PORT },
+        ipv4: if loopback {
+            Ipv4Addr::LOCALHOST
+        } else {
+            Ipv4Addr::UNSPECIFIED
+        },
+        ipv6: true,
+        ipv6_addr: if loopback {
+            std::net::Ipv6Addr::LOCALHOST
+        } else {
+            std::net::Ipv6Addr::UNSPECIFIED
+        },
+        answer_anyone: false,
+    }
+}
+
 /// How often the lobby is looked at from the shell's loop.
 const PUMP_EVERY: Duration = Duration::from_millis(50);
 
@@ -261,6 +297,9 @@ pub(crate) struct Host {
     /// Where a friend joins the lobby that is up, found once at its start
     /// (`mercs_server::addresses::join_at`).
     join_at: Vec<SocketAddr>,
+    /// **The lobby's answer to the LAN search** (ADR 0299), up while the
+    /// lobby is; what it says kept fresh by the pump and the launch.
+    responder: Option<LanResponder>,
 }
 
 /// **The commander's own flight** into his match: the net game's path, the
@@ -484,6 +523,18 @@ impl Host {
             "coop: hosting on {at}, {}",
             mercs_server::addresses::join_line(at, &self.join_at)
         );
+        // The LAN list's answer (ADR 0299): a lobby that cannot answer is
+        // still hosted, joined by its address.
+        self.responder = match LanResponder::start(responder_options(bind), lobby.lan_info(shell)) {
+            Ok(responder) => {
+                println!("coop: answering the LAN search on UDP {}", responder.port());
+                Some(responder)
+            }
+            Err(e) => {
+                println!("coop: the LAN search goes unanswered: {e}");
+                None
+            }
+        };
         self.lobby = Some(lobby);
         self.error = None;
         self.shown = None;
@@ -494,6 +545,8 @@ impl Host {
     pub(crate) fn stop(&mut self) {
         // Off the list first: its removal is signed while the lobby is up.
         self.listing = None;
+        // And off the LAN's: no answer for a lobby that is gone.
+        self.responder = None;
         if self.lobby.take().is_some() {
             println!("coop: the lobby closed");
         }
@@ -516,7 +569,7 @@ impl Host {
             .as_ref()
             .and_then(|c| c.crew.iter().find(|p| p.is_player))
             .map_or_else(|| "Commander".to_owned(), |p| p.name.clone());
-        match lobby.launch(shell) {
+        let effect = match lobby.launch(shell) {
             Ok(mission) => {
                 let at = mission.local_addr();
                 let at = if at.ip().is_unspecified() {
@@ -548,7 +601,25 @@ impl Host {
                 shell.notice = Some(format!("The co-op launch failed: {why}"));
                 Effect::None
             }
+        };
+        // The pump stops while flying: the LAN's answer says the mission
+        // is in flight now (ADR 0299).
+        self.answer_lan(shell);
+        effect
+    }
+
+    /// **The LAN's answer as the lobby stands** (ADR 0299).
+    fn answer_lan(&self, shell: &Shell) {
+        if let (Some(responder), Some(lobby)) = (&self.responder, &self.lobby) {
+            responder.set_info(lobby.lan_info(shell));
         }
+    }
+
+    /// The UDP port the lobby answers the LAN search on, while it does (a
+    /// test's: the log says it in play).
+    #[cfg(test)]
+    pub(crate) fn lan_port(&self) -> Option<u16> {
+        self.responder.as_ref().map(LanResponder::port)
     }
 
     /// The commander's flight, taken once by the run loop.
@@ -583,6 +654,7 @@ impl Host {
         );
         self.debrief = Some(debrief.clone());
         self.shown = None;
+        self.answer_lan(shell);
         Ok(debrief)
     }
 
@@ -679,6 +751,7 @@ impl Host {
         lobby.pump(shell);
         let page = lobby.page(shell);
         self.keep_listing(shell);
+        self.answer_lan(shell);
         if self.shown.as_ref() == Some(&page) {
             return false;
         }
@@ -706,6 +779,90 @@ mod tests {
                 .arguments(&[])
                 .ends_with(&["--net-password".into(), "fixture".into()])
         );
+    }
+
+    /// **Where the lobby answers the LAN search** (ADR 0299): every address
+    /// on the discovery port by default and for one address picked (a
+    /// broadcast reaches only a socket on every address), the loopback
+    /// alone for this computer, a free port for a lobby on a free port.
+    /// Nothing here binds.
+    #[test]
+    fn the_lobby_answers_the_lan_search_where_it_listens() {
+        let every = responder_options(bind_address(None, Listen::Every).unwrap());
+        assert_eq!(every.port, mercs_net::discovery::DISCOVERY_PORT);
+        assert!(every.ipv4.is_unspecified() && every.ipv6_addr.is_unspecified());
+        assert!(!every.answer_anyone, "the LAN's own networks only");
+        let one = responder_options(SocketAddr::new("192.168.7.32".parse().unwrap(), PORT));
+        assert!(one.ipv4.is_unspecified(), "{one:?}");
+        let here = responder_options(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), PORT));
+        assert!(here.ipv4.is_loopback() && here.ipv6_addr.is_loopback());
+        assert_eq!(here.port, mercs_net::discovery::DISCOVERY_PORT);
+        assert_eq!(responder_options("127.0.0.1:0".parse().unwrap()).port, 0);
+    }
+
+    /// **A hosted lobby is found by the LAN's search** (ADR 0299), on the
+    /// loopback in one process: the company, the commander, the pilots in
+    /// of four, the lock, joined at its own address with its certificate;
+    /// and gone from the list once STOP closes it.
+    #[test]
+    fn a_hosted_lobby_is_found_on_the_lan_and_leaves_the_list_at_stop() {
+        use mercs_campaign::career::{Career, Mode};
+        use mercs_net::discovery::{BrowserOptions, LanBrowser};
+        let dir = std::env::temp_dir().join(format!("coop-lan-{}", std::process::id()));
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(dir.join("saves")));
+        shell.career = Some(Career::new(
+            Mode::MercenaryCommander,
+            "s",
+            "Hanson's Roughriders",
+            "Gideon",
+            100,
+        ));
+        let mut host = Host {
+            password: "let me in".into(),
+            ..Host::default()
+        };
+        let at = host
+            .start_at(&shell, &[], "127.0.0.1:0".parse().unwrap(), [1; 32])
+            .unwrap();
+        let port = host.lan_port().expect("the lobby answers the LAN search");
+        assert_ne!(port, mercs_net::discovery::DISCOVERY_PORT, "a free port");
+        let mut browser = LanBrowser::new(BrowserOptions {
+            targets: vec![SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port)],
+            refresh: Duration::from_millis(100),
+            expire: Duration::from_millis(500),
+        })
+        .unwrap();
+        let look = |browser: &mut LanBrowser, host: &mut Host, shell: &mut Shell, ms: u64| {
+            let end = Instant::now() + Duration::from_millis(ms);
+            while Instant::now() < end {
+                host.pump(shell, Instant::now());
+                browser.tick(Instant::now());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            browser.servers()
+        };
+        let found = look(&mut browser, &mut host, &mut shell, 400);
+        assert_eq!(found.len(), 1, "{:?}", browser.stats());
+        let row = &found[0];
+        assert!(row.is_lobby());
+        assert_eq!(row.info.name, "Hanson's Roughriders");
+        let said = row.info.lobby.clone().unwrap();
+        assert_eq!(said.commander, "Gideon");
+        assert!(said.locked && !said.in_flight, "{said:?}");
+        assert_eq!((row.info.players, row.info.slots), (1, 4));
+        assert_eq!(row.info.map, "", "no contract chosen yet");
+        assert_eq!(row.lobby_address(), at, "joined where it listens");
+        assert_eq!(
+            row.info.fingerprint,
+            host.lobby().map(|l| l.fingerprint()).unwrap()
+        );
+        assert_eq!(row.info.protocol, mercs_net::msg::PROTOCOL_VERSION);
+        // STOP: the lobby closes and no longer answers.
+        host.stop();
+        assert!(host.lan_port().is_none());
+        let left = look(&mut browser, &mut host, &mut shell, 800);
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -85,8 +85,10 @@ match listened beside it on the next port, on the same address.
    every address. Hosting, the lobby's addresses are found once at its start (`join_at`, as part 1's host): the
    desktop's header reads `Join at ...`; the touch status reads `HOSTING · <the first address>` with `also at ...` for
    the rest. The start's log says the same line.
-6. **The announcements.** The co-op lobby answers no LAN discovery (it never did: a lobby is joined by its address or
-   from the master's list, and the LAN list's rows join a match, not a lobby), so nothing else is announced on the LAN.
+6. **The announcements.** The co-op lobby answered no LAN discovery when this was written (it never had: a lobby was
+   joined by its address or from the master's list, and the LAN list's rows joined a match, not a lobby). **Since ADR
+   0299 it answers the LAN search** with a reply of its own, on what this part's pick listens on (every address, one
+   address, or the loopback alone), and the LAN list shows it as a co-op lobby joined by the co-op join.
    Its internet listing, STUN and port mapping go out of the lobby's own UDP port (ADR 0160) and so leave by what it
    listens on; with every address the default, a listed lobby is no longer one bound to the loopback.
 7. **Tests never listen beyond the loopback.** The co-op tests and self-tests that host a lobby name `127.0.0.1` (port

@@ -258,6 +258,49 @@ impl CoopLobby {
         }
     }
 
+    /// **What the lobby's LAN reply says** (ADR 0299): the company, the
+    /// contract's scenario (empty before one is chosen), the pilots in of
+    /// the four wanted, the rules preset, the commander's callsign, the
+    /// lock, and whether a mission is in flight; the build, the port and
+    /// the certificate a join is made with; where it plays, as it is bound
+    /// ([`mercs_net::discovery::ServerInfo::bound_at`]).
+    #[must_use]
+    pub fn lan_info(&self, shell: &Shell) -> mercs_net::discovery::ServerInfo {
+        use mercs_net::discovery::{LobbyInfo, ServerInfo};
+        let facts = self.listing_facts(shell);
+        let career = shell.career.as_ref();
+        let commander = career
+            .and_then(|c| c.crew.iter().find(|p| p.is_player))
+            .map_or_else(String::new, |p| p.name.clone());
+        ServerInfo {
+            name: career.map_or_else(String::new, |c| c.unit_name.clone()),
+            map: shell
+                .contract
+                .as_ref()
+                .map_or_else(String::new, |c| c.scenario.clone()),
+            mode: 0,
+            players: facts.players,
+            slots: facts.slots,
+            rules: match shell.ruleset.rules.preset() {
+                mercs_campaign::ruleset::Preset::Classic => "Classic",
+                mercs_campaign::ruleset::Preset::Enhanced => "Enhanced",
+                mercs_campaign::ruleset::Preset::Custom => "Custom",
+            }
+            .to_owned(),
+            protocol: PROTOCOL_VERSION,
+            build: self.config.terms.build.clone(),
+            game_port: self.local_addr().port(),
+            fingerprint: self.fingerprint(),
+            lobby: Some(LobbyInfo {
+                commander,
+                locked: self.locked(),
+                in_flight: self.mission.is_some(),
+            }),
+            ..ServerInfo::default()
+        }
+        .bound_at(self.local_addr().ip())
+    }
+
     /// New players waiting for the commander's word.
     pub fn admissions(&self) -> impl Iterator<Item = &Admission> {
         self.admissions.iter().map(|(_, a)| a)

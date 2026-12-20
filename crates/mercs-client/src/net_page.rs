@@ -26,7 +26,7 @@ use super::title_screen::Part;
 use super::*;
 
 use crate::net_browser::{Listed, REGIONS, RULES, Saved, step};
-use crate::net_shell::{List, Offered, Page, Pick};
+use crate::net_shell::{CoopPick, List, Offered, Page, Pick};
 
 /// **What a stock-only server says to a design** (`mercs-server` without
 /// `--custom-designs`, protocol 30): the refusal's particulars, word for
@@ -604,7 +604,9 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
         }
     }
     let lobby = page.picked_coop();
-    let asks_password = lobby.as_ref().is_some_and(|l| l.locked) && page.password.is_empty();
+    let asks_password = lobby.as_ref().is_some_and(CoopPick::locked) && page.password.is_empty();
+    // A LAN lobby full or in flight (ADR 0299): said, and not joined.
+    let closed = lobby.as_ref().and_then(CoopPick::closed);
     let ready = joining.is_none() && page.target().is_some();
     let failure = state == State::Failed;
     let custom = design_bay::custom_seat();
@@ -626,12 +628,20 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
             }),
             tone::RED_INK,
         ),
+        (None, Some(row), _) if closed.is_some() => (
+            format!(
+                "{}, a co-op lobby, is {}.",
+                row.name(),
+                closed.unwrap_or_default()
+            ),
+            colour(palette::AMBER_BRIGHT),
+        ),
         (None, Some(row), _) if asks_password => (
-            format!("{} is locked. Enter its password to join.", row.name),
+            format!("{} is locked. Enter its password to join.", row.name()),
             colour(palette::AMBER_BRIGHT),
         ),
         (None, Some(row), _) => (
-            format!("{}, a co-op lobby, as {}", row.name, page.callsign()),
+            format!("{}, a co-op lobby, as {}", row.name(), page.callsign()),
             colour(palette::TEXT_MUTED),
         ),
         (None, None, _) => match page.target() {
@@ -665,7 +675,7 @@ fn board(ui: &mut Ui, page: &mut Page, archive: Option<&Archive>) -> bool {
     if browsing {
         let primary_pad = if b.touch { 34.0 } else { 18.0 };
         let (label, enabled) = match &lobby {
-            Some(_) => ("JOIN CO-OP", ready && !asks_password),
+            Some(_) => ("JOIN CO-OP", ready && !asks_password && closed.is_none()),
             None if failure => ("RECONNECT", ready),
             None => ("JOIN", ready),
         };
@@ -1174,6 +1184,10 @@ fn lan_list(ui: &mut Ui, b: B, page: &mut Page) {
     let servers = page.servers.clone();
     for server in &servers {
         let info = &server.info;
+        if let Some(lobby) = &info.lobby {
+            lobby_row(ui, b, page, server, lobby.locked);
+            continue;
+        }
         let figures = format!(
             "{} of {} \u{00b7} {} ms",
             info.players,
@@ -1216,6 +1230,92 @@ fn lan_list(ui: &mut Ui, b: B, page: &mut Page) {
             Press::None => {}
         }
     }
+}
+
+/// **A co-op lobby's row on the LAN list** (ADR 0299), its lock drawn as an
+/// internet lobby's is; picked, the footer's JOIN CO-OP joins it.
+fn lobby_row(
+    ui: &mut Ui,
+    b: B,
+    page: &mut Page,
+    server: &mercs_net::discovery::LanServer,
+    locked: bool,
+) {
+    let (title, figures, detail, warning) = lobby_row_said(server);
+    let saved = Saved {
+        address: server.lobby_address().to_string(),
+        fingerprint: Some(server.info.fingerprint),
+        name: title.clone(),
+    };
+    let pick = Pick::Lan(server.game_addr);
+    match server_row(
+        ui,
+        b,
+        page.selected.as_ref() == Some(&pick),
+        page.is_favourite(&saved),
+        &title,
+        &figures,
+        &detail,
+        warning.as_deref(),
+        locked,
+        None,
+    ) {
+        Press::Row => page.select(pick),
+        Press::Star => page.star(saved),
+        Press::None => {}
+    }
+}
+
+/// **What a co-op lobby's LAN row says** (ADR 0299): its title (the
+/// company), its figures (the pilots in of the seats, the ping), its detail
+/// (a co-op lobby, the commander, the contract or that none is chosen yet,
+/// the rules, where it is joined), and what keeps it from a join: another
+/// protocol or build, a mission in flight, every seat taken.
+fn lobby_row_said(
+    server: &mercs_net::discovery::LanServer,
+) -> (String, String, String, Option<String>) {
+    let info = &server.info;
+    let title = if info.name.trim().is_empty() {
+        "A co-op lobby".to_owned()
+    } else {
+        info.name.clone()
+    };
+    let figures = format!(
+        "{} of {} pilots \u{00b7} {} ms",
+        info.players,
+        info.slots,
+        server.ping.as_millis()
+    );
+    let commander = info
+        .lobby
+        .as_ref()
+        .map(|l| l.commander.trim())
+        .filter(|c| !c.is_empty())
+        .map_or_else(String::new, |c| format!(" \u{00b7} commander {c}"));
+    let contract = if info.map.trim().is_empty() {
+        "no contract chosen yet".to_owned()
+    } else {
+        format!("contract {}", info.map.to_uppercase())
+    };
+    let detail = format!(
+        "CO-OP LOBBY{commander} \u{00b7} {contract} \u{00b7} {} \u{00b7} {}",
+        info.rules,
+        server.lobby_address()
+    );
+    let warning = if info.protocol != mercs_net::msg::PROTOCOL_VERSION {
+        Some("Another protocol: it refuses this build".to_owned())
+    } else if info.build != mercs_net::BUILD {
+        Some("Another build: it refuses this one".to_owned())
+    } else {
+        CoopPick::Lan(server.clone()).closed().map(|why| {
+            let mut why = why.to_owned();
+            if let Some(first) = why.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            why
+        })
+    };
+    (title, figures, detail, warning)
 }
 
 /// **The internet's games** (ADR 0158): the master server's list, what it
@@ -2138,6 +2238,61 @@ mod tests {
             ..allowed
         };
         assert_eq!(rules_said(&barred), "Enhanced \u{00b7} NO CLAN");
+    }
+
+    /// **A co-op lobby's LAN row** (ADR 0299): the company, its pilots of
+    /// four, a co-op lobby with its commander, the contract or that none is
+    /// chosen, the rules and where it is joined; full or in flight said as
+    /// what keeps it from a join; another build said first.
+    #[test]
+    fn a_lan_lobby_row_says_the_company_commander_contract_and_seats() {
+        use mercs_net::discovery::{LanServer, LobbyInfo, PLAYS_IPV4, ServerInfo};
+        let at: std::net::SocketAddr = "192.168.7.32:47199".parse().unwrap();
+        let row = |players: u8, map: &str, in_flight: bool, build: &str| LanServer {
+            game_addr: "192.168.7.32:47100".parse().unwrap(),
+            answered_from: at,
+            addresses: vec![at],
+            info: ServerInfo {
+                name: "Hanson's Roughriders".to_owned(),
+                map: map.to_owned(),
+                players,
+                slots: 4,
+                rules: "Enhanced".to_owned(),
+                protocol: mercs_net::msg::PROTOCOL_VERSION,
+                build: build.to_owned(),
+                game_port: 47100,
+                game_families: PLAYS_IPV4,
+                game_ips: vec!["192.168.7.32".parse().unwrap()],
+                lobby: Some(LobbyInfo {
+                    commander: "Gideon".to_owned(),
+                    locked: true,
+                    in_flight,
+                }),
+                ..ServerInfo::default()
+            },
+            ping: std::time::Duration::from_millis(3),
+            last_seen: std::time::Instant::now(),
+        };
+        let (title, figures, detail, warning) =
+            lobby_row_said(&row(2, "mas4cam1", false, mercs_net::BUILD));
+        assert_eq!(title, "Hanson's Roughriders");
+        assert_eq!(figures, "2 of 4 pilots \u{00b7} 3 ms");
+        assert_eq!(
+            detail,
+            "CO-OP LOBBY \u{00b7} commander Gideon \u{00b7} contract MAS4CAM1 \u{00b7} Enhanced \u{00b7} 192.168.7.32:47100"
+        );
+        assert_eq!(warning, None);
+        let (_, _, detail, _) = lobby_row_said(&row(1, "", false, mercs_net::BUILD));
+        assert!(detail.contains("no contract chosen yet"), "{detail}");
+        let (_, _, _, full) = lobby_row_said(&row(4, "", false, mercs_net::BUILD));
+        assert_eq!(full.as_deref(), Some("Full: every seat is taken"));
+        let (_, _, _, flying) = lobby_row_said(&row(2, "", true, mercs_net::BUILD));
+        assert_eq!(
+            flying.as_deref(),
+            Some("In flight: it takes no one until its mission is settled")
+        );
+        let (_, _, _, other) = lobby_row_said(&row(2, "", true, "another"));
+        assert_eq!(other.as_deref(), Some("Another build: it refuses this one"));
     }
 
     /// The page drawn as the title draws it, a board across the screen;

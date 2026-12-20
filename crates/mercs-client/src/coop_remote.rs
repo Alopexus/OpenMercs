@@ -119,13 +119,48 @@ impl Lobby {
                 return;
             }
         };
+        self.join_at(lobby, None, name, prj_hash, password);
+    }
+
+    /// **JOIN CO-OP on a lobby the LAN list found** (ADR 0299): the typed
+    /// address's join, at the address its reply names, with its
+    /// certificate pinned.
+    pub(crate) fn join_found(
+        &mut self,
+        server: &mercs_net::discovery::LanServer,
+        name: &str,
+        prj_hash: [u8; 32],
+        password: &str,
+    ) {
+        if self.remote.is_some() || self.connecting.is_some() {
+            return;
+        }
+        let fingerprint = Some(server.info.fingerprint);
+        self.join_at(
+            server.lobby_address(),
+            fingerprint,
+            name,
+            prj_hash,
+            password,
+        );
+    }
+
+    /// The co-op join at `lobby`, its certificate pinned when known.
+    fn join_at(
+        &mut self,
+        lobby: SocketAddr,
+        fingerprint: Option<[u8; 32]>,
+        name: &str,
+        prj_hash: [u8; 32],
+        password: &str,
+    ) {
         let Some(identity) = crate::net_play::identity_file() else {
             self.error = Some("No place for this computer's identity.".into());
             return;
         };
         let config = RemoteConfig {
             lobby,
-            fingerprint: None,
+            fingerprint,
             name: name.to_owned(),
             identity,
             prj_hash,

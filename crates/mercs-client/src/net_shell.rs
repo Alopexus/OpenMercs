@@ -101,6 +101,50 @@ pub(crate) enum Pick {
     Saved(Saved),
 }
 
+/// **A co-op lobby picked**, from the internet's list or the LAN's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CoopPick {
+    /// A master's `coop` row.
+    Listed(Listed),
+    /// A lobby that answered the LAN search (ADR 0299).
+    Lan(LanServer),
+}
+
+impl CoopPick {
+    /// The row's name: the company's, as the lobby says it.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Listed(row) => &row.name,
+            Self::Lan(server) => &server.info.name,
+        }
+    }
+
+    /// A join must give the lobby's password.
+    pub(crate) fn locked(&self) -> bool {
+        match self {
+            Self::Listed(row) => row.locked,
+            Self::Lan(server) => server.info.lobby.as_ref().is_some_and(|l| l.locked),
+        }
+    }
+
+    /// **Why a LAN lobby takes no one now**, if it does not (ADR 0299):
+    /// a mission in flight, or every seat taken. The internet's rows are
+    /// as the list has always joined them.
+    pub(crate) fn closed(&self) -> Option<&'static str> {
+        let Self::Lan(server) = self else {
+            return None;
+        };
+        let info = &server.info;
+        if info.lobby.as_ref().is_some_and(|l| l.in_flight) {
+            Some("in flight: it takes no one until its mission is settled")
+        } else if info.players >= info.slots {
+            Some("full: every seat is taken")
+        } else {
+            None
+        }
+    }
+}
+
 /// One Mech the page offers: its configuration (what the hello carries)
 /// and how the row names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -651,11 +695,19 @@ impl Page {
         }
         let auto = self.auto.clone();
         match auto.as_deref() {
-            Some("found") if !self.servers.is_empty() && self.pending.is_none() => {
-                self.auto = None;
-                self.selected = Some(Pick::Lan(self.servers[0].game_addr));
-                self.address.clear();
-                self.join();
+            // The first game found; a co-op lobby on the LAN is no game.
+            Some("found") if self.pending.is_none() => {
+                if let Some(at) = self
+                    .servers
+                    .iter()
+                    .find(|s| !s.is_lobby())
+                    .map(|s| s.game_addr)
+                {
+                    self.auto = None;
+                    self.selected = Some(Pick::Lan(at));
+                    self.address.clear();
+                    self.join();
+                }
             }
             Some("internet") if self.pending.is_none() && self.reaching.is_none() => {
                 if let Some(first) = self.listed().into_iter().find(Listed::joinable) {
@@ -721,6 +773,7 @@ impl Page {
     pub(crate) fn retry_available(&self) -> bool {
         self.refusal.is_some()
             && !self.last_join_coop
+            && !matches!(self.picked_coop(), Some(CoopPick::Lan(_)))
             && self.reaching.is_none()
             && self.pending.is_none()
             && self.offer.is_none()
@@ -894,26 +947,55 @@ impl Page {
         (!typed.is_empty()).then(|| Target::Address(typed.to_owned()))
     }
 
-    /// The co-op lobby the internet list has picked, if one (the master's
-    /// `coop` rows are joined through the lobby's page, not the net game).
-    pub(crate) fn picked_coop(&self) -> Option<Listed> {
-        let Some(Pick::Listed(id)) = &self.selected else {
-            return None;
-        };
-        self.internet.by_id(id).filter(|l| l.is_coop()).cloned()
+    /// The co-op lobby picked, if one: the internet list's (the master's
+    /// `coop` rows), or the LAN list's (ADR 0299), or a kept server the
+    /// LAN finds a lobby at. Each is joined through the lobby's page, not
+    /// the net game.
+    pub(crate) fn picked_coop(&self) -> Option<CoopPick> {
+        match &self.selected {
+            Some(Pick::Listed(id)) => self
+                .internet
+                .by_id(id)
+                .filter(|l| l.is_coop())
+                .cloned()
+                .map(CoopPick::Listed),
+            Some(Pick::Lan(at)) => self
+                .servers
+                .iter()
+                .find(|s| s.game_addr == *at && s.is_lobby())
+                .cloned()
+                .map(CoopPick::Lan),
+            Some(Pick::Saved(saved)) => self
+                .live_lan(saved)
+                .filter(|s| s.is_lobby())
+                .cloned()
+                .map(CoopPick::Lan),
+            None => None,
+        }
     }
 
-    /// **JOIN CO-OP on the lobby picked**, with the page's password.
-    pub(crate) fn join_coop(&mut self, row: &Listed) {
-        let master = if self.internet.master.is_empty() {
-            crate::net_browser::master_url()
-        } else {
-            self.internet.master.clone()
-        };
+    /// **JOIN CO-OP on the lobby picked**, with the page's password: the
+    /// listed lobby's way in, or the typed address's join at the address
+    /// a LAN lobby's reply names. A LAN lobby that is full or in flight is
+    /// not joined.
+    pub(crate) fn join_coop(&mut self, row: &CoopPick) {
         let name = self.callsign().to_owned();
         let hash = self.prj_hash.unwrap_or_default();
         let password = self.password.clone();
-        crate::coop_remote::with(|l| l.join_listed(row, &master, &name, hash, &password));
+        match row {
+            CoopPick::Listed(row) => {
+                let master = if self.internet.master.is_empty() {
+                    crate::net_browser::master_url()
+                } else {
+                    self.internet.master.clone()
+                };
+                crate::coop_remote::with(|l| l.join_listed(row, &master, &name, hash, &password));
+            }
+            CoopPick::Lan(server) if row.closed().is_none() => {
+                crate::coop_remote::with(|l| l.join_found(server, &name, hash, &password));
+            }
+            CoopPick::Lan(_) => {}
+        }
     }
 
     /// The callsign he joins under.
@@ -945,6 +1027,10 @@ impl Page {
     /// **JOIN**: the arguments `--connect` takes, for the shell's loop to
     /// carry to [`crate::net_play::play`].
     pub(crate) fn join(&mut self) {
+        // A LAN lobby is the co-op join's (ADR 0299), never the net game's.
+        if matches!(self.picked_coop(), Some(CoopPick::Lan(_))) {
+            return;
+        }
         let Some(target) = self.target() else {
             return;
         };
@@ -1447,6 +1533,73 @@ mod tests {
         }
     }
 
+    /// A co-op lobby found on the LAN (ADR 0299) at 192.168.7.32, its
+    /// `players` in of four.
+    fn lobby_found(players: u8, locked: bool, in_flight: bool) -> LanServer {
+        use mercs_net::discovery::{LobbyInfo, PLAYS_IPV4};
+        let mut s = found(&["192.168.7.32:47199"], PLAYS_IPV4, &["192.168.7.32"]);
+        s.info.name = "Hanson's Roughriders".to_owned();
+        s.info.fingerprint = [4; 32];
+        s.info.players = players;
+        s.info.slots = 4;
+        s.info.protocol = mercs_net::msg::PROTOCOL_VERSION;
+        s.info.build = mercs_net::BUILD.to_owned();
+        s.info.lobby = Some(LobbyInfo {
+            commander: "Gideon".to_owned(),
+            locked,
+            in_flight,
+        });
+        s
+    }
+
+    /// **A lobby on the LAN list is the co-op join's** (ADR 0299): picked,
+    /// it is the page's co-op pick (from the list or kept as a favourite)
+    /// and JOIN's net game never goes to it; a game beside it is joined as
+    /// before; a lobby full or in flight says so and is not joined.
+    #[test]
+    fn a_lan_lobby_is_the_coop_joins_and_never_the_net_games() {
+        let mut p = page();
+        let game = found(&["10.0.0.2:47199"], mercs_net::discovery::PLAYS_IPV4, &[]);
+        p.servers = vec![lobby_found(2, true, false), game.clone()];
+        let at = p.servers[0].game_addr;
+        p.select(Pick::Lan(at));
+        let Some(CoopPick::Lan(row)) = p.picked_coop() else {
+            panic!("{:?}", p.picked_coop());
+        };
+        assert_eq!(row.lobby_address(), "192.168.7.32:47100".parse().unwrap());
+        let pick = CoopPick::Lan(row);
+        assert_eq!(pick.name(), "Hanson's Roughriders");
+        assert!(pick.locked() && pick.closed().is_none());
+        p.join();
+        assert!(p.pending.is_none(), "no net game's join to a lobby");
+        p.refusal = Some(Notice::new("x", ["y".to_owned()]));
+        assert!(!p.retry_available());
+        p.refusal = None;
+        // Kept as a favourite and found again on the LAN: still a lobby.
+        p.select(Pick::Saved(Saved {
+            address: "192.168.7.32:47100".to_owned(),
+            fingerprint: Some([4; 32]),
+            name: "Hanson's Roughriders".to_owned(),
+        }));
+        assert!(matches!(p.picked_coop(), Some(CoopPick::Lan(_))));
+        // The game beside it: no co-op pick, JOIN as before.
+        p.select(Pick::Lan(game.game_addr));
+        assert!(p.picked_coop().is_none());
+        p.join();
+        assert!(p.pending.is_some(), "the game's join as before");
+        // Full, then in flight: said, and not joined.
+        let full = CoopPick::Lan(lobby_found(4, false, false));
+        assert!(full.closed().unwrap().starts_with("full"));
+        let flying = CoopPick::Lan(lobby_found(2, false, true));
+        assert!(flying.closed().unwrap().starts_with("in flight"));
+        p.pending = None;
+        p.servers = vec![lobby_found(4, false, false)];
+        p.select(Pick::Lan(at));
+        let picked = p.picked_coop().unwrap();
+        p.join_coop(&picked);
+        assert!(!crate::coop_remote::active(), "a full lobby is not joined");
+    }
+
     /// **The owner's LAN list** (round three's flight): a server on the R2
     /// bound to `0.0.0.0`, heard here only by the IPv6 group's reply (this
     /// PC's IPv4 broadcast leaves by a Hyper-V adapter), is joined at the
@@ -1884,6 +2037,7 @@ mod tests {
             game_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
             custom_designs: false,
             no_clan: false,
+            lobby: None,
         };
         let responder = LanResponder::start(
             ResponderOptions {

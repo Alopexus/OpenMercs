@@ -368,4 +368,5 @@ guests. Who flies which of sig4's three is by seat order (not asked).
   which nothing maps for an internet player yet.
 - The player's side: a listed lobby is joined from the MULTIPLAYER page's
   INTERNET list (ADR 0158's amendment); JOIN CO-OP by an address typed sends
-  the page's password too (it sent none before).
+  the page's password too (it sent none before). (Since ADR 0299 a lobby
+  also answers the LAN search and is joined from the LAN list.)

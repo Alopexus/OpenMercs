@@ -19,6 +19,13 @@
 //!   a Hyper-V adapter, whose route to `255.255.255.255` outranks the
 //!   Ethernet's, so only the IPv6 reply came, and the page joined its
 //!   link-local address and timed out.)
+//! - **A co-op lobby answers the same query** (ADR 0299) with a reply of
+//!   its own magic ([`ServerInfo::lobby`]): the versus reply's fields, then
+//!   the commander's name and whether the lobby is locked or in flight. A
+//!   reader from before it, at the same protocol, stops at the magic and
+//!   counts the reply as one it ignores, so it never lists a lobby as a
+//!   game it would join by the net game's path; a versus server's reply is
+//!   byte for byte as it was.
 //! - **Nothing is sent while nobody is looking**: a server only ever
 //!   answers ([`LanResponder`]), and a client only queries while its
 //!   browser is open and ticked ([`LanBrowser`]), every few seconds.
@@ -59,8 +66,13 @@ pub const REPLIES_PER_SECOND: u32 = 8;
 
 const QUERY_MAGIC: &[u8; 4] = b"MW2Q";
 const REPLY_MAGIC: &[u8; 4] = b"MW2R";
+/// A co-op lobby's reply (ADR 0299): a magic a reader before it refuses.
+const LOBBY_MAGIC: &[u8; 4] = b"MW2L";
 
 pub const MAX_NAME: usize = 32;
+/// The commander's name in a lobby's reply, at most (the reply's other
+/// fields at their longest leave this much under [`QUERY_BYTES`]).
+pub const MAX_COMMANDER: usize = 16;
 pub const MAX_MAP: usize = 32;
 pub const MAX_RULES: usize = 16;
 pub const MAX_BUILD: usize = 32;
@@ -113,7 +125,30 @@ pub struct ServerInfo {
     /// as every server before it allowed them. A game row says NO CLAN
     /// beside its rules, and the Mech selector shows the Clan's unavailable.
     pub no_clan: bool,
+    /// **A co-op lobby's, not a game's** (ADR 0299): the commander's lobby
+    /// between missions, joined by the co-op join and not by the net game.
+    /// Its reply has a magic of its own, which a reader before it ignores.
+    /// [`Self::name`] is then the company, [`Self::map`] the contract's
+    /// scenario (empty before one is chosen), [`Self::players`] the pilots
+    /// in (the commander one of them) of [`Self::slots`].
+    pub lobby: Option<LobbyInfo>,
 }
+
+/// What a co-op lobby's reply says beyond a game's (ADR 0299).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LobbyInfo {
+    /// The commander's callsign, at most [`MAX_COMMANDER`] bytes.
+    pub commander: String,
+    /// A join must give the lobby's password.
+    pub locked: bool,
+    /// A mission is in flight: the lobby takes no one until it is settled.
+    pub in_flight: bool,
+}
+
+/// [`LobbyInfo`]'s flags byte: locked.
+const LOBBY_LOCKED: u8 = 1;
+/// [`LobbyInfo`]'s flags byte: a mission in flight.
+const LOBBY_IN_FLIGHT: u8 = 2;
 
 impl ServerInfo {
     /// **The game is bound at `ip`** (its socket's address): the family it
@@ -169,7 +204,11 @@ pub fn decode_query(bytes: &[u8]) -> Option<u32> {
 
 pub fn encode_reply(nonce: u32, info: &ServerInfo) -> Vec<u8> {
     let mut w = BitWriter::new();
-    w.write_raw(REPLY_MAGIC);
+    w.write_raw(if info.lobby.is_some() {
+        LOBBY_MAGIC
+    } else {
+        REPLY_MAGIC
+    });
     w.write_u8(DISCOVERY_VERSION);
     w.write_u32(nonce);
     w.write_str(clip(&info.name, MAX_NAME));
@@ -199,12 +238,29 @@ pub fn encode_reply(nonce: u32, info: &ServerInfo) -> Vec<u8> {
     }
     w.write_u8(u8::from(info.custom_designs));
     w.write_u8(u8::from(info.no_clan));
+    // A lobby's: after the two flags, which its reply always carries.
+    if let Some(lobby) = &info.lobby {
+        w.write_str(clip(&lobby.commander, MAX_COMMANDER));
+        let mut flags = 0;
+        if lobby.locked {
+            flags |= LOBBY_LOCKED;
+        }
+        if lobby.in_flight {
+            flags |= LOBBY_IN_FLIGHT;
+        }
+        w.write_u8(flags);
+    }
     w.finish()
 }
 
 pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
     let mut r = BitReader::new(bytes);
-    if r.read_array::<4>()? != *REPLY_MAGIC || r.read_u8()? != DISCOVERY_VERSION {
+    let lobby = match r.read_array::<4>()? {
+        magic if magic == *REPLY_MAGIC => false,
+        magic if magic == *LOBBY_MAGIC => true,
+        _ => return Err(BitError::Invalid),
+    };
+    if r.read_u8()? != DISCOVERY_VERSION {
         return Err(BitError::Invalid);
     }
     let nonce = r.read_u32()?;
@@ -223,6 +279,7 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
         game_ips: Vec::new(),
         custom_designs: false,
         no_clan: false,
+        lobby: None,
     };
     let count = usize::from(r.read_u8()?);
     if count > MAX_GAME_IPS {
@@ -236,6 +293,19 @@ pub fn decode_reply(bytes: &[u8]) -> Result<(u32, ServerInfo), BitError> {
             _ => return Err(BitError::Invalid),
         };
         info.game_ips.push(ip);
+    }
+    if lobby {
+        // A lobby's reply was never without its flags or its own part.
+        info.custom_designs = r.read_u8()? == 1;
+        info.no_clan = r.read_u8()? == 1;
+        let commander = r.read_str(MAX_COMMANDER)?;
+        let flags = r.read_u8()?;
+        info.lobby = Some(LobbyInfo {
+            commander,
+            locked: flags & LOBBY_LOCKED != 0,
+            in_flight: flags & LOBBY_IN_FLIGHT != 0,
+        });
+        return Ok((nonce, info));
     }
     // A reply from before the flag ends here: stock only.
     info.custom_designs = r.read_u8().is_ok_and(|flag| flag == 1);
@@ -361,6 +431,28 @@ pub fn reachable_ips(
     }
     out.truncate(MAX_GAME_IPS);
     out
+}
+
+/// **Whether a co-op lobby bound at `bound` answers `asker`** (ADR 0299):
+/// a lobby on every address answers anyone it hears; one bound to one
+/// address (an adapter's, or the loopback) only an asker this machine's
+/// route back reaches from that address (`route`: [`route_source`]), for
+/// that is where the asker's join would have to come in. Its search may be
+/// heard on another of the machine's networks, as its responder listens
+/// on every address to hear a broadcast at all.
+pub fn lobby_answers(
+    bound: &[IpAddr],
+    asker: SocketAddr,
+    route: impl Fn(SocketAddr) -> Option<IpAddr>,
+) -> bool {
+    if bound.is_empty() || bound.iter().any(IpAddr::is_unspecified) {
+        return true;
+    }
+    let asker_ip = match asker.ip() {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
+        v4 => v4,
+    };
+    route(SocketAddr::new(asker_ip, asker.port())).is_some_and(|from| bound.contains(&from))
 }
 
 /// Windows reports an ICMP port-unreachable from an earlier send as an
@@ -552,6 +644,11 @@ fn answer(
             counters.refused_foreign.fetch_add(1, Ordering::Relaxed);
             continue;
         }
+        let mut said = info.lock().expect("the responder's info").clone();
+        if said.lobby.is_some() && !lobby_answers(&said.game_ips, from, route_source) {
+            counters.refused_foreign.fetch_add(1, Ordering::Relaxed);
+            continue;
+        }
         if second.elapsed() >= Duration::from_secs(1) {
             rate.clear();
             second = Instant::now();
@@ -562,7 +659,6 @@ fn answer(
             continue;
         }
         *count += 1;
-        let mut said = info.lock().expect("the responder's info").clone();
         said.game_ips = reachable_ips(&said.game_ips, from, route_source);
         let reply = encode_reply(nonce, &said);
         if socket.send_to(&reply, from).is_ok() {
@@ -657,6 +753,29 @@ impl LanServer {
             out.push(self.game_addr);
         }
         out
+    }
+
+    /// Whether it is a co-op lobby ([`ServerInfo::lobby`]), not a game.
+    #[must_use]
+    pub fn is_lobby(&self) -> bool {
+        self.info.lobby.is_some()
+    }
+
+    /// **Where a co-op lobby is joined** (ADR 0299): the first address its
+    /// reply names (the one it is bound to, or for every address its route
+    /// back to this asker), with its port; else [`Self::join_addresses`]'
+    /// first. Not the address that answered first: a lobby bound to one
+    /// address hears a search on every one.
+    #[must_use]
+    pub fn lobby_address(&self) -> SocketAddr {
+        self.info
+            .game_ips
+            .iter()
+            .find(|ip| !ip.is_unspecified() && !link_local_v6(**ip))
+            .map_or_else(
+                || self.join_addresses()[0],
+                |&ip| SocketAddr::new(ip, self.info.game_port),
+            )
     }
 }
 
@@ -871,7 +990,204 @@ mod tests {
             game_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
             custom_designs: false,
             no_clan: false,
+            lobby: None,
         }
+    }
+
+    /// A co-op lobby's info: Hanson's company, its commander, a contract.
+    fn lobby(players: u8, locked: bool, in_flight: bool) -> ServerInfo {
+        ServerInfo {
+            name: "Hanson's Roughriders".into(),
+            map: "mas4cam1".into(),
+            mode: 0,
+            players,
+            slots: 4,
+            rules: "Enhanced".into(),
+            protocol: crate::msg::PROTOCOL_VERSION,
+            build: "test".into(),
+            game_port: 47100,
+            fingerprint: [9; 32],
+            lobby: Some(LobbyInfo {
+                commander: "Gideon".into(),
+                locked,
+                in_flight,
+            }),
+            ..ServerInfo::default()
+        }
+        .bound_at(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// **A co-op lobby's reply** (ADR 0299) crosses whole, its own part
+    /// after the game's flags; **a reader from before it refuses it at
+    /// its first check** (its magic is not the game's), so an older build
+    /// lists nothing for it; a lobby's reply cut short is no reply; and
+    /// at its longest it is no larger than a query.
+    #[test]
+    fn a_lobby_reply_round_trips_and_an_older_reader_refuses_it() {
+        let open = lobby(2, false, false);
+        let bytes = encode_reply(11, &open);
+        println!("a lobby's reply: {} bytes {}", bytes.len(), hex(&bytes));
+        assert_eq!(decode_reply(&bytes).unwrap(), (11, open.clone()));
+        // The check an older reader makes first: the game's magic.
+        assert_ne!(&bytes[..4], REPLY_MAGIC, "an older reader must refuse it");
+        assert_eq!(&bytes[..4], LOBBY_MAGIC);
+        for cut in 1..=3 {
+            assert!(decode_reply(&bytes[..bytes.len() - cut]).is_err(), "{cut}");
+        }
+        for (locked, in_flight) in [(true, false), (false, true), (true, true)] {
+            let said = lobby(4, locked, in_flight);
+            let (_, back) = decode_reply(&encode_reply(1, &said)).unwrap();
+            assert_eq!(back, said);
+        }
+        // Every field at its longest: the commander clipped, the reply no
+        // larger than a query.
+        let v6: IpAddr = "2001:db8::1:2:3:4".parse().unwrap();
+        let long = ServerInfo {
+            name: "Ж".repeat(40),
+            map: "Ж".repeat(40),
+            rules: "Ж".repeat(40),
+            build: "Ж".repeat(40),
+            game_families: PLAYS_IPV4 | PLAYS_IPV6,
+            game_ips: vec![v6; MAX_GAME_IPS + 2],
+            lobby: Some(LobbyInfo {
+                commander: "Ж".repeat(40),
+                locked: true,
+                in_flight: true,
+            }),
+            ..lobby(0, false, false)
+        };
+        let r = encode_reply(1, &long);
+        assert!(r.len() <= QUERY_BYTES, "{} bytes", r.len());
+        let (_, back) = decode_reply(&r).unwrap();
+        let said = back.lobby.unwrap();
+        assert_eq!(said.commander, "Ж".repeat(MAX_COMMANDER / 2));
+        assert!(said.locked && said.in_flight);
+    }
+
+    /// **A game's reply is byte for byte as it was** before lobbies
+    /// answered (ADR 0299): an older reader reads a newer server as it did.
+    #[test]
+    fn a_games_reply_is_byte_for_byte_as_before() {
+        let bytes = encode_reply(9, &info("A server", 3));
+        println!("a game's reply: {} bytes {}", bytes.len(), hex(&bytes));
+        assert_eq!(hex(&bytes), GAME_REPLY_BEFORE);
+        assert!(decode_reply(&bytes).unwrap().1.lobby.is_none());
+    }
+
+    /// `encode_reply(9, &info("A server", 3))` as the build before ADR
+    /// 0299 wrote it, 88 bytes at protocol 31 (whose number it carries: a
+    /// protocol change changes it).
+    const GAME_REPLY_BEFORE: &str = concat!(
+        "4d5732520209000000084120736572766572084172656e6120303101030807436c61737369631f00",
+        "0474657374fcb7070707070707070707070707070707070707070707070707070707070707070701",
+        "01047f0000010000",
+    );
+
+    /// **Who a lobby answers**: one on every address, anyone; one bound to
+    /// one address, only an asker whose route back leaves from it (an
+    /// asker on another of the host's networks could not join it there).
+    #[test]
+    fn a_lobby_bound_to_one_address_answers_only_through_it() {
+        let ip = |s: &str| -> IpAddr { s.parse().unwrap() };
+        let route = |to: SocketAddr| -> Option<IpAddr> {
+            Some(match to.ip() {
+                a if a == ip("10.0.0.9") => ip("10.0.0.2"),
+                a if a.is_ipv4() => ip("192.168.7.32"),
+                _ => ip("fe80::1"),
+            })
+        };
+        let lan: SocketAddr = "192.168.7.141:50000".parse().unwrap();
+        let other: SocketAddr = "10.0.0.9:50000".parse().unwrap();
+        let mapped: SocketAddr = "[::ffff:192.168.7.141]:50000".parse().unwrap();
+        assert!(lobby_answers(&[ip("0.0.0.0")], other, route));
+        assert!(lobby_answers(&[], other, route));
+        let one = [ip("192.168.7.32")];
+        assert!(lobby_answers(&one, lan, route));
+        assert!(lobby_answers(&one, mapped, route));
+        assert!(!lobby_answers(&one, other, route));
+        assert!(!lobby_answers(&one, lan, |_| None));
+        // Through a responder on the loopback: a lobby bound (as its reply
+        // says) to another loopback address than the one the route back
+        // leaves from is not answered; a game said the same way still is.
+        let elsewhere = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+        let lobby_r =
+            LanResponder::start(quiet(), lobby(1, false, false).bound_at(elsewhere)).unwrap();
+        let game_r = LanResponder::start(quiet(), info("Game", 1).bound_at(elsewhere)).unwrap();
+        let mut b = browser_for(vec![
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), lobby_r.port()),
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), game_r.port()),
+        ]);
+        run(&mut b, 300);
+        let found = b.servers();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].info.name, "Game");
+        assert!(
+            lobby_r.stats().refused_foreign >= 1,
+            "{:?}",
+            lobby_r.stats()
+        );
+        assert_eq!(lobby_r.stats().replies, 0);
+    }
+
+    /// **A lobby on the LAN list beside a game** (ADR 0299), both on the
+    /// loopback: each found, the lobby told from the game, joined at the
+    /// address its reply names; its changes followed; gone from the list
+    /// once it closes, the game's row untouched.
+    #[test]
+    fn a_browser_lists_a_lobby_beside_a_game_and_drops_it_when_it_closes() {
+        let game = info("A game", 2);
+        let game_r = LanResponder::start(quiet(), game.clone()).unwrap();
+        // One machine: the lobby on a port of its own beside the game's.
+        let on_its_port = |info: ServerInfo| ServerInfo {
+            game_port: 47110,
+            ..info
+        };
+        let lobby_r = LanResponder::start(quiet(), on_its_port(lobby(1, false, false))).unwrap();
+        let mut b = browser_for(vec![
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), game_r.port()),
+            SocketAddr::new(Ipv4Addr::LOCALHOST.into(), lobby_r.port()),
+        ]);
+        run(&mut b, 300);
+        let found = b.servers();
+        assert_eq!(found.len(), 2, "{found:?}");
+        let (lobbies, games): (Vec<_>, Vec<_>) = found.into_iter().partition(LanServer::is_lobby);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].info, game, "the game's row as before");
+        let l = &lobbies[0];
+        assert_eq!(l.info.name, "Hanson's Roughriders");
+        assert_eq!(l.info.lobby.as_ref().unwrap().commander, "Gideon");
+        assert_eq!((l.info.players, l.info.slots), (1, 4));
+        assert_eq!(l.lobby_address(), "127.0.0.1:47110".parse().unwrap());
+        // A player comes in and the mission launches: the next refresh
+        // says so.
+        lobby_r.set_info(on_its_port(lobby(2, false, true)));
+        run(&mut b, 250);
+        let l = b.servers().into_iter().find(LanServer::is_lobby).unwrap();
+        assert_eq!(l.info.players, 2);
+        assert!(l.info.lobby.unwrap().in_flight);
+        // The lobby closes: it leaves the list; the game stays.
+        drop(lobby_r);
+        run(&mut b, 700);
+        let left = b.servers();
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(!left[0].is_lobby());
+    }
+
+    /// Where a lobby is joined: the address its reply names, not the one
+    /// that answered first; what answered when it names none.
+    #[test]
+    fn a_lobby_is_joined_at_the_address_its_reply_names() {
+        let at = |a: &str| -> SocketAddr { a.parse().unwrap() };
+        let mut heard = found(&["10.0.0.2:47199"], PLAYS_IPV4, &["192.168.7.32"]);
+        heard.info.lobby = Some(LobbyInfo::default());
+        assert!(heard.is_lobby());
+        assert_eq!(heard.lobby_address(), at("192.168.7.32:47100"));
+        heard.info.game_ips.clear();
+        assert_eq!(heard.lobby_address(), at("10.0.0.2:47100"));
     }
 
     fn quiet() -> ResponderOptions {
@@ -929,6 +1245,7 @@ mod tests {
         assert_eq!(back.name.len(), MAX_NAME);
         assert_eq!(back.game_ips, vec![v6; MAX_GAME_IPS]);
         assert_eq!(back.game_families, PLAYS_IPV4 | PLAYS_IPV6);
+        assert!(back.lobby.is_none(), "a game's reply is no lobby's");
         // The design flag's and the Clan flag's bytes are optional; the
         // address before them is not.
         assert!(decode_reply(&r[..r.len() - 3]).is_err());
