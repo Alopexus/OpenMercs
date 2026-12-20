@@ -95,11 +95,12 @@ The text is Windows-1252; `0x92` is the apostrophe.
   finished page is the page as it was drawn before. A page writes in the
   first time it is shown in a visit to its screen; coming back shows it
   finished. Any click, key, pad button or scroll finishes it at once and
-  still does what it does. Less flashing shows the text whole. **The
-  original's text-draw sound, item 50 of the shell's sound run
-  ([shell-audio](shell-audio.md)), is not played yet**: the shell's player
-  loops only a room's bed, so the write-in logs where the sound would start
-  and stop and plays nothing.
+  still does what it does. **Less flashing takes away only the glow** (the
+  owner, 2026-12-20): the text still writes in at the same speed, with the
+  same sound, the same skip and once a visit, but each letter appears in
+  its own colour, so nothing on the page is brighter than the finished
+  page. The original's text-draw sound, item 50 of the shell's sound run
+  ([shell-audio](shell-audio.md)), loops while the letters draw.
 
 Tests: `authored::tests`, `deployment_tests::the_briefing_carries_its_orders_and_its_journal`,
 `screens::the_briefing_movie_plays_in_its_panel_and_the_rest_fill_the_window`,

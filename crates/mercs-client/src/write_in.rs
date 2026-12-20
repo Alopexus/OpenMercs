@@ -12,6 +12,11 @@
 //! Once every letter has cooled nothing is changed at all, so the finished
 //! page is today's page, pixel for pixel.
 //!
+//! **Less flashing takes away the glow alone** (the owner, 20 December
+//! 2026): the letters write in as fast, with the same sound and the same
+//! skip, but each is its own colour from the moment it is reached, so
+//! nothing on the page is ever brighter than the finished page.
+//!
 //! **By the clock, not by passes.** The shell draws at the display's rate
 //! and a test host runs its passes far faster than real time, so the effect
 //! reads the toolkit's input time ([`CLOCK`] overrides it for a test).
@@ -57,6 +62,11 @@ pub const CLOCK: &str = "write-in-clock";
 /// its length, for a review still. Nothing is recorded while it is set.
 pub const HELD: &str = "write-in-held";
 
+/// A context key (`bool`) that stands in for the player's *Less flashing*
+/// ([`crate::graphics_settings::reduce_flashing`]): a test's setting, as
+/// the setting is the whole process's.
+pub const LESS_FLASHING: &str = "write-in-less-flashing";
+
 /// Where the visit's record lives in the context.
 const STORE: &str = "write-in";
 
@@ -91,7 +101,8 @@ pub fn seconds_for(letters: usize) -> f64 {
 /// **One page of text that writes itself in**: `add` draws it as it is
 /// drawn today. `visit` names the screen, `page` the text within it, and
 /// `name` says which in the log. `still` holds the page finished (a
-/// screen's picture, or the player's less flashing).
+/// screen's picture). Under the player's *Less flashing* the page writes
+/// in all the same, with no glow.
 pub fn page<R>(
     ui: &mut egui::Ui,
     still: bool,
@@ -101,16 +112,22 @@ pub fn page<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     let context = ui.ctx().clone();
+    // Less flashing takes away the glow alone (the owner, 20 December
+    // 2026): the letters still write in, with the sound, each in its own
+    // colour from the moment it is reached.
+    let glow = !context
+        .data(|d| d.get_temp::<bool>(egui::Id::new(LESS_FLASHING)))
+        .unwrap_or_else(crate::graphics_settings::reduce_flashing);
     if let Some(share) = context.data(|d| d.get_temp::<f32>(egui::Id::new(HELD))) {
         let share = f64::from(share.clamp(0.0, 1.0));
-        let (out, letters) = paint(ui, add, |letters| Some(share * seconds_for(letters)));
+        let (out, letters) = paint(ui, add, glow, |letters| Some(share * seconds_for(letters)));
         println!(
             "write-in: {name} held at {share:.2} of {letters} letters ({:.2} s)",
             seconds_for(letters)
         );
         return out;
     }
-    if still || crate::graphics_settings::reduce_flashing() {
+    if still {
         return add(ui);
     }
     let now = context
@@ -159,7 +176,7 @@ pub fn page<R>(
         None => add(ui),
         Some(mut running) => {
             let elapsed = (now - running.began).max(0.0);
-            let (out, letters) = paint(ui, add, |letters| {
+            let (out, letters) = paint(ui, add, glow, |letters| {
                 (elapsed < seconds_for(letters)).then_some(elapsed)
             });
             if elapsed >= seconds_for(letters) {
@@ -218,11 +235,13 @@ pub(crate) fn finishes(event: &egui::Event) -> bool {
 }
 
 /// Draw `add`, then colour the letters of the text it painted as they stand
-/// `at(letters)` seconds in (`None`: leave them as drawn). Answers what
-/// `add` did and how many letters it painted.
+/// `at(letters)` seconds in (`None`: leave them as drawn), lit as they
+/// arrive or not (`glow`). Answers what `add` did and how many letters it
+/// painted.
 fn paint<R>(
     ui: &mut egui::Ui,
     add: impl FnOnce(&mut egui::Ui) -> R,
+    glow: bool,
     at: impl FnOnce(usize) -> Option<f64>,
 ) -> (R, usize) {
     let layer = ui.layer_id();
@@ -250,7 +269,7 @@ fn paint<R>(
             for shape in first..end {
                 list.mutate_shape(egui::layers::ShapeIdx(shape), |clipped| {
                     if let egui::Shape::Text(text) = &mut clipped.shape {
-                        colour_letters(text, &mut index, reached);
+                        colour_letters(text, &mut index, reached, glow);
                     }
                 });
             }
@@ -263,7 +282,7 @@ fn paint<R>(
 /// Colour each letter of `text` for `reached` letters written, counting on
 /// from `index`. Only the letters' own vertices change; the galley's layout
 /// is untouched.
-fn colour_letters(text: &mut TextShape, index: &mut usize, reached: f64) {
+fn colour_letters(text: &mut TextShape, index: &mut usize, reached: f64, glow: bool) {
     let overridden = text.override_text_color.take();
     let fallback = text.fallback_color;
     let galley = Arc::make_mut(&mut text.galley);
@@ -287,7 +306,7 @@ fn colour_letters(text: &mut TextShape, index: &mut usize, reached: f64) {
                 } else {
                     v.color
                 });
-                v.color = letter_colour(own, letter, reached);
+                v.color = letter_colour(own, letter, reached, glow);
             }
             vertex += 4;
         }
@@ -295,10 +314,13 @@ fn colour_letters(text: &mut TextShape, index: &mut usize, reached: f64) {
 }
 
 /// **A letter's colour**: unseen before it is reached, then bright, cooling
-/// to `own` over [`COOLING_SECONDS`].
-fn letter_colour(own: Color32, letter: usize, reached: f64) -> Color32 {
+/// to `own` over [`COOLING_SECONDS`]; with no `glow`, `own` at once.
+fn letter_colour(own: Color32, letter: usize, reached: f64, glow: bool) -> Color32 {
     if letter as f64 >= reached {
         return Color32::TRANSPARENT;
+    }
+    if !glow {
+        return own;
     }
     let age = (reached - letter as f64) / LETTERS_PER_SECOND;
     let cooled = (age / COOLING_SECONDS).min(1.0) as f32;

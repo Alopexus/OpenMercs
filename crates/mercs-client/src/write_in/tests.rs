@@ -271,8 +271,7 @@ fn the_sound_is_wanted_while_letters_draw() {
 /// **The sound's request follows the page on screen**: the page writing in
 /// while the last pass drew it; nothing once a pass draws no such page (the
 /// screen left or another opened mid-write), once a press finishes it, once
-/// it is written, or when the page is held still (less flashing takes the
-/// same path).
+/// it is written, or when the page is held still.
 #[test]
 fn the_sound_follows_the_page_on_screen() {
     let context = fresh();
@@ -353,7 +352,7 @@ fn a_page_writes_in_once_a_visit() {
     assert!(writing(&context), "a new visit writes in again");
 }
 
-/// **Held still**: a screen's picture (or less flashing) draws today's
+/// **Held still**: a screen's picture draws today's
 /// page from the first pass, and a review still's share holds a moment
 /// (all of it is today's page, half is not).
 #[test]
@@ -400,6 +399,147 @@ fn a_still_page_is_todays_and_a_held_share_is_a_moment() {
         assert_eq!(held.vertices == today.vertices, same, "held at {share}");
         assert!(!writing(&context), "a held still records nothing");
     }
+}
+
+/// A context with the shell's fonts and *Less flashing* on.
+fn calm() -> egui::Context {
+    let context = fresh();
+    context.data_mut(|d| d.insert_temp(egui::Id::new(LESS_FLASHING), true));
+    context
+}
+
+/// The letters of the paragraph a pass shows.
+fn shown(drawn: &Drawn) -> usize {
+    drawn
+        .letters
+        .iter()
+        .filter(|c| **c != Color32::TRANSPARENT)
+        .count()
+}
+
+/// Every vertex where today's is, in today's colour or unseen.
+fn no_brighter_than_today(drawn: &Drawn, today: &Drawn, at: f64) {
+    assert_eq!(drawn.vertices.len(), today.vertices.len(), "at {at:.2} s");
+    for (a, b) in drawn.vertices.iter().zip(&today.vertices) {
+        assert_eq!((a.0, a.1), (b.0, b.1), "a vertex moved at {at:.2} s");
+        assert!(
+            a.2 == b.2 || a.2 == Color32::TRANSPARENT,
+            "at {at:.2} s a vertex is {:?} where the finished page's is {:?}",
+            a.2,
+            b.2
+        );
+    }
+}
+
+/// **Less flashing takes away only the glow** (the owner, 20 December
+/// 2026): the text still writes in, at the same speed and with its sound
+/// asked for as long, but a letter is its own colour the moment it is
+/// reached, and nothing on the page is ever brighter than the finished
+/// page. The same moments with the glow are the control.
+#[test]
+fn less_flashing_writes_in_without_the_glow() {
+    let today = today();
+    let letters = text().chars().count() + "ORDERS".len();
+    let quiet = calm();
+    let lit = fresh();
+    pass(&quiet, 10.0, Vec::new(), Some("orders"));
+    pass(&lit, 10.0, Vec::new(), Some("orders"));
+    assert!(writing(&quiet), "the text writes in under less flashing");
+    assert_eq!(
+        sounding(&quiet),
+        Some(visit().with("orders")),
+        "and asks for its sound"
+    );
+    let end = 10.0 + seconds_for(letters);
+    let (mut brightest, mut hottest) = (Color32::TRANSPARENT, Color32::TRANSPARENT);
+    let mut moments = 0;
+    let mut at = 10.02;
+    while at < end - 0.005 {
+        let calm_page = pass(&quiet, at, Vec::new(), Some("orders"));
+        let lit_page = pass(&lit, at, Vec::new(), Some("orders"));
+        assert!(writing(&quiet), "still writing at {at:.2} s");
+        assert_eq!(
+            sounding(&quiet).is_some(),
+            sounding(&lit).is_some(),
+            "the sound as long at {at:.2} s"
+        );
+        assert_eq!(
+            shown(&calm_page),
+            shown(&lit_page),
+            "the same speed at {at:.2} s"
+        );
+        for colour in &calm_page.letters {
+            assert!(
+                *colour == Color32::TRANSPARENT || *colour == INK,
+                "a letter reached is {colour:?} at {at:.2} s, not its own {INK:?}"
+            );
+        }
+        no_brighter_than_today(&calm_page, &today, at);
+        for (page, top) in [(&calm_page, &mut brightest), (&lit_page, &mut hottest)] {
+            for colour in &page.letters {
+                if brightness(*colour) > brightness(*top) {
+                    *top = *colour;
+                }
+            }
+        }
+        moments += 1;
+        at += 0.02;
+    }
+    println!(
+        "less flashing: over {moments} moments the brightest letter is {brightest:?}; with the glow {hottest:?}"
+    );
+    assert!(moments > 20);
+    assert_eq!(brightest, INK, "no letter brighter than its own colour");
+    assert!(
+        brightness(hottest) > brightness(INK) + 150,
+        "the control glows"
+    );
+    let finished = pass(&quiet, end + 0.01, Vec::new(), Some("orders"));
+    assert!(!writing(&quiet), "written at the same moment");
+    assert_eq!(sounding(&quiet), None, "and the sound stopped");
+    assert!(
+        finished.vertices == today.vertices,
+        "finished, today's page"
+    );
+    // A review still held halfway: a prefix in its own colours.
+    let context = calm();
+    context.data_mut(|d| d.insert_temp(egui::Id::new(HELD), 0.5_f32));
+    pass(&context, 0.0, Vec::new(), Some("orders"));
+    let held = pass(&context, 0.0, Vec::new(), Some("orders"));
+    assert!(held.vertices != today.vertices, "half written");
+    no_brighter_than_today(&held, &today, 0.5);
+}
+
+/// **Less flashing keeps the rest**: a press finishes the text (and the
+/// sound) and still acts, the other tab writes in on its first showing,
+/// a page shown already comes back finished, and a new visit writes again.
+#[test]
+fn less_flashing_keeps_the_press_and_the_once_a_visit_rule() {
+    let today = today();
+    let context = calm();
+    pass(&context, 1.0, Vec::new(), Some("orders"));
+    let partway = pass(&context, 1.05, Vec::new(), Some("orders"));
+    assert!(writing(&context), "writing under less flashing");
+    assert_ne!(partway.letters, today.letters, "partway");
+    let at = partway.launch.center();
+    let pressed = pass(&context, 1.06, press(at), Some("orders"));
+    assert!(!writing(&context), "the press finishes the text");
+    assert_eq!(sounding(&context), None, "and stops the sound");
+    // The letters, not the meshes: LAUNCH is drawn pressed.
+    assert_eq!(pressed.letters, today.letters, "today's text on the press");
+    let released = pass(&context, 1.07, release(at), Some("orders"));
+    assert!(released.launched, "the press still launches");
+    pass(&context, 1.1, Vec::new(), Some("journal"));
+    assert!(writing(&context), "the journal's first showing writes in");
+    let back = pass(&context, 1.2, Vec::new(), Some("orders"));
+    assert!(
+        !writing(&context),
+        "the orders, shown already, are finished"
+    );
+    assert_eq!(back.letters, today.letters);
+    pass(&context, 1.3, Vec::new(), None);
+    pass(&context, 1.4, Vec::new(), Some("orders"));
+    assert!(writing(&context), "a new visit writes in again");
 }
 
 /// **By the clock, not by passes**: twenty passes at one instant reveal no
