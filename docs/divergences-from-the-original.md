@@ -8,6 +8,21 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## OUT4CAM1 is flown at night under out3's night and its dome, both presets, 2026-12-20 — built, unflown
+
+[ADR 0305](decisions/0305-out4cam1-is-flown-at-night.md), drawing only, no `RULE`. The owner, 20 December: out4
+becomes a night mission as MAS4 does. **In the original** both Titanium builds open `out4scn1` at 19:00 on the
+night palette (`out4plt1`'s start phase 3; palette `GREE0NNI`), the 8-bit build's `SKYGND.PAR` gives `out4` its
+`night` numbers and the briefing says "Night"; the 16-bit build's file gives `out4` the common daylight record
+and its dome out4's day images (a cloud sheet, a sun, a moon, a sunlit ring of mountains), which is what this
+project flew in both presets. **Here** `out4scn1` flies under out3's light and fill (`0,0,15`), its ground its
+own, and wherever the original's dome is drawn (Classic) the dome takes out3's images channel by channel: out4's
+own ring of mountains painted at night, the same moon, no cloud sheet, no sun. out3 was chosen by measurement: the
+only scene in out4's palette group, out4's own record but for the light, and its ring at night. It departs from
+the 8-bit record as MAS4's night does (out3's 16-bit RGB light, out3's dome, not black). Enhanced draws its own
+night sky. No other scene moves. **To put the original's behaviour back**: `MERCS_OUT4_NIGHT=off` (the 16-bit
+build's day); `MERCS_OUT4_NIGHT=gra5` flies the runner-up's night instead.
+
 ## MAS4CAM1 is flown at night under mcc2's night and its dome, both presets, 2026-12-20 — built, unflown
 
 [ADR 0292](decisions/0292-mas4cam1-is-flown-at-night.md), drawing only, no `RULE`. The owner, 20 December:

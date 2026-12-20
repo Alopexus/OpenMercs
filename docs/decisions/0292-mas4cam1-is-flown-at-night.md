@@ -1,6 +1,8 @@
 # ADR 0292: MAS4CAM1 is flown at night, in both presets, under mcc2's night and its dome
 
-Status: built, unflown (2026-12-20). **A departure in both presets**, Classic and Enhanced, on the owner's
+Status: built, unflown (2026-12-20). Since ADR 0305 (out4's night) this is the first row of the general table
+`mercs_app::environment::BORROWED_LOOKS`, through which rog1's and out4's nights both go; `MERCS_MAS4_NIGHT`
+answers as before. **A departure in both presets**, Classic and Enhanced, on the owner's
 decision of 20 December 2026. Drawing only: no `RULE` version, no save, protocol or recording change. The
 simulation reads none of it (its fingerprint is the same by day and by night, below).
 

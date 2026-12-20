@@ -20179,10 +20179,12 @@ fn build_mission(
         println!("generated sky and weather: {scene} uses {}", planet.scene);
     }
     let mut parameters = environment::read_beside(std::path::Path::new(path));
-    // **MAS4CAM1 at night** (ADR 0292, `MERCS_MAS4_NIGHT`): rog1's record
-    // under mcc2's night light, fog and sky by default, before anything
-    // reads it; drawing only. `off` flies it by day; no other scene moves.
-    if let Some(line) = environment::mas4_night_from_env(&mut parameters, &scene) {
+    // **MAS4CAM1 and OUT4CAM1 at night** (ADR 0292, `MERCS_MAS4_NIGHT`;
+    // ADR 0305, `MERCS_OUT4_NIGHT`; `environment::BORROWED_LOOKS`): rog1's
+    // record under mcc2's night light, fog and sky by default, out4's under
+    // out3's, before anything reads it; drawing only. `off` flies a scene by
+    // day; no other scene moves.
+    for line in environment::lay_borrowed_from_env(&mut parameters, &scene) {
         println!("{line}");
     }
     let background = environment::background_for(&parameters, sky_scene);
@@ -20336,15 +20338,12 @@ fn build_mission(
     }
     sky_remade::celestial::set_eye_height(runtime.pilots[0].mech.position.y);
     let mut remade_sky = sky_remade::RemadeSky::requested_for(&world, sky_scene);
-    // **MAS4CAM1's night, its dome too** (ADR 0292): where the original's
-    // dome is drawn (Classic), it takes the night scene's images, as that
-    // scene's own registry binds them; the record alone left rog1's day
-    // images over the night. Drawing only.
+    // **The night's dome too** (ADR 0292, ADR 0305): where the original's
+    // dome is drawn (Classic), a scene of `BORROWED_LOOKS` takes the night
+    // scene's images, as that scene's own registry binds them; the record
+    // alone left the scene's day images over the night. Drawing only.
     if remade_sky.is_none()
-        && let Some(night) = environment::mas4_night_for(
-            std::env::var(environment::MAS4_NIGHT_LEVER).ok().as_deref(),
-            &scene,
-        )
+        && let Some((look, night)) = environment::borrowed_from_env(&scene)
     {
         let lender = environment::night_scene(&night);
         match environment::dome_images_of(bytes, &lender) {
@@ -20353,7 +20352,7 @@ fn build_mission(
                 println!(
                     "{}: the original's dome takes {lender}'s images: {} faces lent ({} of them \
                      set aside at assembly), {} set aside ({:x?}), as {lender}'s registry binds them",
-                    environment::MAS4_NIGHT_LEVER,
+                    look.lever,
                     lent.lent,
                     lent.restored,
                     lent.set_aside.len(),
@@ -20362,7 +20361,7 @@ fn build_mission(
             }
             None => println!(
                 "{}: {lender} is not in the archive; the dome keeps {scene}'s own images",
-                environment::MAS4_NIGHT_LEVER
+                look.lever
             ),
         }
     }

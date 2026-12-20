@@ -157,17 +157,253 @@ pub const MAS4_NIGHT_RECORD: &str = "mcc2";
 /// ambient, its two fixed lights and its fog.
 pub const NIGHT_KEYS: [&str; 5] = ["amb", "wa", "wb", "fog", "density"];
 
+/// **OUT4CAM1 at night, by default in both presets** (item 86, ADR 0305;
+/// the owner, 20 December: out4 becomes a night mission as MAS4 does):
+/// the contract's scene, `out4scn1`, flown under out3's night record and,
+/// in Classic, out3's dome. `MERCS_OUT4_NIGHT=off` (or `day`) flies it by
+/// day under its own record, as before; a record's key (`gra5`) flies
+/// another night. Drawing only.
+///
+/// **Why a night is asked for.** Every original file but the 16-bit
+/// `SKYGND.PAR` says night: `out4plt1` authors start phase 3 (19:00) in
+/// both archives, the night stage whose palette slot 8 is `GREE0NNI`; the
+/// 8-bit build's `SKYGND.PAR` gives `out4` its `night` template's numbers;
+/// the briefing says "Night". The 16-bit file gives it the common daylight
+/// record (`amb=30,30,35 wa=255,255,200 wb=155,155,155 sky=64,64,255`).
+///
+/// **Which night, measured** (`night_census_tests`): `out3`'s, the one
+/// scene that shares out4's palette group (`gr0npal1`), every key of its
+/// 16-bit record a night does not lend (`globalintensity=60
+/// shadowtable=7 gclip=15000,500000,500000`, no fog), its moon (`SIG1MOON`
+/// on `0x17C`) and, painted at night, its ring of mountains (`OUT3MNT*`,
+/// 95 to 100% of out4's own outline, mean RGB 37 to 51 against 131 to
+/// 148). It differs in its start (17:00, the 8-bit build's dusk) and in
+/// binding no cloud sheet and no sun. The runner-up is `gra5` (19:00, the
+/// 8-bit `night` numbers, a ring 94 to 99% out4's outline, but another
+/// palette group, `gclip` and no moon).
+pub const OUT4_NIGHT_LEVER: &str = "MERCS_OUT4_NIGHT";
+
+/// The scene's mission key.
+pub const OUT4_KEY: &str = "out4";
+
+/// The record the lever's `on` takes.
+pub const OUT4_NIGHT_RECORD: &str = "out3";
+
+/// What a scene borrows another scene's record and dome for. A night
+/// alone today; a twilight would be a second kind with its own reading of
+/// a record and its own word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorrowedKind {
+    /// A record whose light reads as night ([`reads_night`]).
+    Night,
+}
+
+impl BorrowedKind {
+    /// Whether `record` is one this kind may borrow.
+    #[must_use]
+    pub fn reads(self, record: &MissionParameters) -> bool {
+        match self {
+            Self::Night => reads_night(record),
+        }
+    }
+
+    /// The word the lines say it by, and a lever word that asks for it.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Night => "night",
+        }
+    }
+}
+
+/// **One scene flown under another scene's record by default**, and the
+/// lever that keeps its own (ADR 0305's table; ADR 0292 is its first row).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BorrowedLook {
+    /// The scene's mission key (`rog1`).
+    pub key: &'static str,
+    /// The contract that flies it, for the lines.
+    pub contract: &'static str,
+    /// The lever: unset the default, `off` or `day` the scene's own record,
+    /// another record's key that record.
+    pub lever: &'static str,
+    /// The record lent by default and for `on`.
+    pub record: &'static str,
+    pub kind: BorrowedKind,
+    /// The decision the default comes from, for the lines.
+    pub decision: &'static str,
+}
+
+/// MAS4CAM1's night (item 73, ADR 0292).
+pub const MAS4_NIGHT: BorrowedLook = BorrowedLook {
+    key: MAS4_KEY,
+    contract: "MAS4CAM1",
+    lever: MAS4_NIGHT_LEVER,
+    record: MAS4_NIGHT_RECORD,
+    kind: BorrowedKind::Night,
+    decision: "ADR 0292",
+};
+
+/// OUT4CAM1's night (item 86, ADR 0305).
+pub const OUT4_NIGHT: BorrowedLook = BorrowedLook {
+    key: OUT4_KEY,
+    contract: "OUT4CAM1",
+    lever: OUT4_NIGHT_LEVER,
+    record: OUT4_NIGHT_RECORD,
+    kind: BorrowedKind::Night,
+    decision: "ADR 0305",
+};
+
+/// **Every scene flown under another's record**, each with its own lever.
+/// No other scene moves.
+pub static BORROWED_LOOKS: [BorrowedLook; 2] = [MAS4_NIGHT, OUT4_NIGHT];
+
+/// The row of [`BORROWED_LOOKS`] that flies `scene`, if any.
+#[must_use]
+pub fn borrowed_look_of(scene: &str) -> Option<&'static BorrowedLook> {
+    BORROWED_LOOKS.iter().find(|look| look.is_scene(scene))
+}
+
+impl BorrowedLook {
+    /// Whether `scene` is this row's (its mission key, any case).
+    #[must_use]
+    pub fn is_scene(&self, scene: &str) -> bool {
+        scene
+            .get(..MISSION_KEY_LEN)
+            .is_some_and(|key| key.eq_ignore_ascii_case(self.key))
+    }
+
+    /// The record a lever word names: [`Self::record`] unset and for `on`,
+    /// another record by its key, `None` for `off` or `day`.
+    #[must_use]
+    pub fn record_for(&self, word: Option<&str>) -> Option<String> {
+        let word = word.unwrap_or("").trim().to_ascii_lowercase();
+        match word.as_str() {
+            "0" | "off" | "no" | "false" | "day" => None,
+            "" | "1" | "on" | "yes" | "true" => Some(self.record.to_owned()),
+            asked if asked == self.kind.word() => Some(self.record.to_owned()),
+            _ => Some(word),
+        }
+    }
+
+    /// The record `scene` flies under for a lever word: `None` off this
+    /// row's scene, or with the day asked for.
+    #[must_use]
+    pub fn for_scene(&self, word: Option<&str>, scene: &str) -> Option<String> {
+        if !self.is_scene(scene) {
+            return None;
+        }
+        self.record_for(word)
+    }
+
+    /// The process's lever word.
+    #[must_use]
+    pub fn word_from_env(&self) -> Option<String> {
+        std::env::var(self.lever).ok()
+    }
+
+    /// Lay `lender`'s light, fog and sky over `scene`'s record, which must
+    /// be this row's; the line that says what changed, or why nothing did.
+    pub fn lay_over(
+        &self,
+        parameters: &mut Parameters,
+        scene: &str,
+        lender: &str,
+    ) -> Result<String, String> {
+        let (lever, kind, key) = (self.lever, self.kind.word(), self.key);
+        if !self.is_scene(scene) {
+            return Err(format!(
+                "{scene} is not {}'s scene ({key}scn1)",
+                self.contract
+            ));
+        }
+        let lent = parameters
+            .get(lender)
+            .filter(|record| self.kind.reads(record))
+            .cloned()
+            .ok_or_else(|| {
+                format!("{lender} names no shipped record whose light reads as {kind}")
+            })?;
+        let record = parameters
+            .missions
+            .iter_mut()
+            .find(|record| record.mission.eq_ignore_ascii_case(key))
+            .ok_or_else(|| format!("no {key} record to lay it over"))?;
+        record.sky = lent.sky;
+        record.sky_animation = lent.sky_animation;
+        for night_key in NIGHT_KEYS {
+            match lent.other.get(night_key) {
+                Some(value) => record.other.insert(night_key.to_owned(), value.clone()),
+                None => record.other.remove(night_key),
+            };
+        }
+        Ok(format!(
+            "{lever}: {scene} flown at {kind} under {}'s light, fog and sky ({}), its ground its own; the default since {} ({lever}=off flies it by day)",
+            lent.mission,
+            NIGHT_KEYS
+                .iter()
+                .filter_map(|k| record.other.get(*k).map(|v| format!("{k}={v}")))
+                .chain(record.sky.map(|s| format!("sky={:?}", s.rgb())))
+                .collect::<Vec<_>>()
+                .join(" "),
+            self.decision
+        ))
+    }
+
+    /// [`Self::lay_over`] as the lever's word asks, for a flight's
+    /// parameters; the line that says so, `None` off this row's scene with
+    /// the lever unset.
+    pub fn lay(
+        &self,
+        parameters: &mut Parameters,
+        scene: &str,
+        word: Option<&str>,
+    ) -> Option<String> {
+        let lever = self.lever;
+        match self.for_scene(word, scene) {
+            Some(lender) => Some(
+                self.lay_over(parameters, scene, &lender)
+                    .unwrap_or_else(|why| format!("{lever}: not applied, {why}")),
+            ),
+            None if self.is_scene(scene) => Some(format!(
+                "{lever}={}: {scene} flown by day, under its own record",
+                word.unwrap_or("")
+            )),
+            None => word.and_then(|w| self.record_for(Some(w))).map(|_| {
+                format!(
+                    "{lever}: not applied, {scene} is not {}'s scene ({}scn1)",
+                    self.contract, self.key
+                )
+            }),
+        }
+    }
+}
+
+/// **Every row's lever, for a flight's parameters** (ADR 0292, ADR 0305):
+/// the scene's own row laid as its lever asks, and a line for each other
+/// row whose lever asks for a look this scene is not given.
+pub fn lay_borrowed_from_env(parameters: &mut Parameters, scene: &str) -> Vec<String> {
+    BORROWED_LOOKS
+        .iter()
+        .filter_map(|look| look.lay(parameters, scene, look.word_from_env().as_deref()))
+        .collect()
+}
+
+/// The row `scene` flies under and the record its dome borrows from, by
+/// the process's levers; `None` for every other scene and for the day.
+#[must_use]
+pub fn borrowed_from_env(scene: &str) -> Option<(&'static BorrowedLook, String)> {
+    let look = borrowed_look_of(scene)?;
+    look.for_scene(look.word_from_env().as_deref(), scene)
+        .map(|record| (look, record))
+}
+
 /// The night record a lever word names: [`MAS4_NIGHT_RECORD`] unset (the
 /// default since item 73, ADR 0292) and for `on`, another record by its
 /// key, `None` for `off` or `day`.
 #[must_use]
 pub fn mas4_night_record(word: Option<&str>) -> Option<String> {
-    let word = word.unwrap_or("").trim().to_ascii_lowercase();
-    match word.as_str() {
-        "0" | "off" | "no" | "false" | "day" => None,
-        "" | "1" | "on" | "yes" | "true" | "night" => Some(MAS4_NIGHT_RECORD.to_owned()),
-        _ => Some(word),
-    }
+    MAS4_NIGHT.record_for(word)
 }
 
 /// Whether a record's light reads as a night's: in every channel the ambient
@@ -182,61 +418,37 @@ pub fn reads_night(record: &MissionParameters) -> bool {
 }
 
 /// Lay `night`'s light, fog and sky over `scene`'s record, which must be
-/// MAS4CAM1's; the line that says what changed, or why nothing did.
+/// a row of [`BORROWED_LOOKS`] (MAS4CAM1's or OUT4CAM1's); the line that
+/// says what changed, or why nothing did.
 pub fn lay_night_over(
     parameters: &mut Parameters,
     scene: &str,
     night: &str,
 ) -> Result<String, String> {
-    if !is_mas4_scene(scene) {
-        return Err(format!("{scene} is not MAS4CAM1's scene ({MAS4_KEY}scn1)"));
+    match borrowed_look_of(scene) {
+        Some(look) => look.lay_over(parameters, scene, night),
+        None => Err(format!(
+            "{scene} is not a scene flown under another's record ({})",
+            BORROWED_LOOKS
+                .iter()
+                .map(|look| format!("{}scn1", look.key))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
     }
-    let lender = parameters
-        .get(night)
-        .filter(|record| reads_night(record))
-        .cloned()
-        .ok_or_else(|| format!("{night} names no shipped record whose light reads as night"))?;
-    let record = parameters
-        .missions
-        .iter_mut()
-        .find(|record| record.mission.eq_ignore_ascii_case(MAS4_KEY))
-        .ok_or_else(|| format!("no {MAS4_KEY} record to lay it over"))?;
-    record.sky = lender.sky;
-    record.sky_animation = lender.sky_animation;
-    for key in NIGHT_KEYS {
-        match lender.other.get(key) {
-            Some(value) => record.other.insert(key.to_owned(), value.clone()),
-            None => record.other.remove(key),
-        };
-    }
-    Ok(format!(
-        "{MAS4_NIGHT_LEVER}: {scene} flown at night under {}'s light, fog and sky ({}), its ground its own; the default since ADR 0292 ({MAS4_NIGHT_LEVER}=off flies it by day)",
-        lender.mission,
-        NIGHT_KEYS
-            .iter()
-            .filter_map(|key| record.other.get(*key).map(|v| format!("{key}={v}")))
-            .chain(record.sky.map(|s| format!("sky={:?}", s.rgb())))
-            .collect::<Vec<_>>()
-            .join(" ")
-    ))
 }
 
 /// Whether `scene` is MAS4CAM1's (`rog1scn1`, any case).
 #[must_use]
 pub fn is_mas4_scene(scene: &str) -> bool {
-    scene
-        .get(..MISSION_KEY_LEN)
-        .is_some_and(|key| key.eq_ignore_ascii_case(MAS4_KEY))
+    MAS4_NIGHT.is_scene(scene)
 }
 
 /// The night record `scene` flies under for a lever word: `None` off
 /// MAS4CAM1's scene, or with the day asked for.
 #[must_use]
 pub fn mas4_night_for(word: Option<&str>, scene: &str) -> Option<String> {
-    if !is_mas4_scene(scene) {
-        return None;
-    }
-    mas4_night_record(word)
+    MAS4_NIGHT.for_scene(word, scene)
 }
 
 /// [`lay_night_over`] as the lever's word asks, for a flight's parameters;
@@ -246,34 +458,16 @@ pub fn lay_mas4_night(
     scene: &str,
     word: Option<&str>,
 ) -> Option<String> {
-    match mas4_night_for(word, scene) {
-        Some(night) => Some(
-            lay_night_over(parameters, scene, &night)
-                .unwrap_or_else(|why| format!("{MAS4_NIGHT_LEVER}: not applied, {why}")),
-        ),
-        None if is_mas4_scene(scene) => Some(format!(
-            "{MAS4_NIGHT_LEVER}={}: {scene} flown by day, under its own record",
-            word.unwrap_or("")
-        )),
-        None => word.and_then(|w| mas4_night_record(Some(w))).map(|_| {
-            format!(
-                "{MAS4_NIGHT_LEVER}: not applied, {scene} is not MAS4CAM1's scene ({MAS4_KEY}scn1)"
-            )
-        }),
-    }
+    MAS4_NIGHT.lay(parameters, scene, word)
 }
 
 /// [`lay_mas4_night`] with the process's lever.
 pub fn mas4_night_from_env(parameters: &mut Parameters, scene: &str) -> Option<String> {
-    lay_mas4_night(
-        parameters,
-        scene,
-        std::env::var(MAS4_NIGHT_LEVER).ok().as_deref(),
-    )
+    MAS4_NIGHT.lay(parameters, scene, MAS4_NIGHT.word_from_env().as_deref())
 }
 
 /// The scene whose dome a night record lends: the record's key's first
-/// scene (`mcc2` lends `mcc2scn1`'s).
+/// scene (`mcc2` lends `mcc2scn1`'s, `out3` lends `out3scn1`'s).
 #[must_use]
 pub fn night_scene(night: &str) -> String {
     format!("{}scn1", night.to_ascii_lowercase())
@@ -289,7 +483,8 @@ pub struct DomeLent {
     pub set_aside: Vec<u16>,
 }
 
-/// **The night's dome, lent to MAS4CAM1's scene** (item 73, ADR 0292): each
+/// **The night's dome, lent to a scene of [`BORROWED_LOOKS`]** (item 73,
+/// ADR 0292; OUT4CAM1's since item 86, ADR 0305): each
 /// textured face of `world`'s backdrop, the drawn ones and the ones its
 /// registry left without an image ([`MissionWorld::backdrop_omitted`]), in
 /// authored order, takes the image `image_for` gives its channel, which is
@@ -809,5 +1004,376 @@ mission=rog1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=1600
         assert_eq!(rog1.fog_colour(), Some([0, 0, 10]));
         assert_eq!(rog1.fog_distance(), Some(128_000.0));
         assert_eq!(own.fog_distance(), Some(256_000.0));
+    }
+}
+
+#[cfg(test)]
+mod out4_night_tests {
+    use super::*;
+
+    /// out3's, out4's, gra5's and gra1's shipped 16-bit records, word for word.
+    const RECORDS: &[u8] = b"mission=out3 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=15000,500000,500000 amb=0,0,0 wa=55,55,55,D,-1,-1,0 wb=25,35,25,D,1,1,0 fog=0,0,0 density=0,0,0 sky=0,0,15 skyAnim=.01,.05\n\
+mission=out4 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=15000,500000,500000 amb=30,30,35 wa=255,255,200,D,-1,-1,0 wb=155,155,155,D,1,1,0 fog=0,0,0 density=0,0,0 sky=64,64,255 skyAnim=.01,.05\n\
+mission=gra5 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=5000,500000,500000 amb=0,0,0 wa=55,55,55,D,-1,-1,0 wb=25,35,25,D,1,1,0 fog=0,0,0 density=0,0,0 sky=7,5,1 skyAnim=.01,.05\n\
+mission=gra1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=5000,500000,500000 amb=30,30,35 wa=252,236,143,D,-1,-1,0 wb=155,155,155,D,1,1,0 fog=0,0,0 density=0,0,0 sky=251,113,45 skyAnim=.01,.05\n";
+
+    /// Item 86: out4's scene takes a night the way rog1's does, its ground
+    /// its own.
+    #[test]
+    fn out4_takes_out3s_night_and_keeps_its_ground() {
+        let mut parameters = mercs_formats::skygnd::parse(RECORDS);
+        let before = parameters.clone();
+        let line = lay_night_over(&mut parameters, "out4scn1", "out3").expect("laid");
+        assert!(line.contains("out3"), "{line}");
+        let out4 = parameters.get("out4").unwrap();
+        let out3 = parameters.get("out3").unwrap();
+        assert!(reads_night(out4));
+        assert_eq!(out4.mission, "out4");
+        assert_eq!(out4.sky, out3.sky);
+        assert_eq!(out4.scene_lights(), out3.scene_lights());
+        assert_eq!(background_for(&parameters, "out4scn1"), [0, 0, 15, 255]);
+        let own = before.get("out4").unwrap();
+        assert_eq!(out4.ground_extent(), own.ground_extent());
+        for key in ["out3", "gra5", "gra1"] {
+            assert_eq!(parameters.get(key), before.get(key), "{key}");
+        }
+    }
+
+    /// out3's night unless `MERCS_OUT4_NIGHT` asks for the day; rog1's row
+    /// answers as before.
+    #[test]
+    fn the_default_is_out3s_night_and_the_lever_keeps_the_day() {
+        for off in [
+            Some("0"),
+            Some("off"),
+            Some(" OFF "),
+            Some("day"),
+            Some("no"),
+        ] {
+            assert_eq!(OUT4_NIGHT.record_for(off), None, "{off:?}");
+            assert_eq!(OUT4_NIGHT.for_scene(off, "out4scn1"), None, "{off:?}");
+        }
+        for on in [
+            None,
+            Some(""),
+            Some("1"),
+            Some("on"),
+            Some("night"),
+            Some(" On "),
+        ] {
+            assert_eq!(OUT4_NIGHT.record_for(on).as_deref(), Some("out3"), "{on:?}");
+            assert_eq!(
+                OUT4_NIGHT.for_scene(on, "OUT4SCN1").as_deref(),
+                Some("out3"),
+                "{on:?}"
+            );
+        }
+        assert_eq!(
+            OUT4_NIGHT.for_scene(Some("GRA5"), "out4scn1").as_deref(),
+            Some("gra5")
+        );
+        // No other scene, whatever the word; rog1's row is its own.
+        for word in [None, Some("on"), Some("gra5")] {
+            for scene in ["out3scn1", "out1scn1", "rog1scn1", "gra1scn1"] {
+                assert_eq!(OUT4_NIGHT.for_scene(word, scene), None, "{scene}");
+            }
+        }
+        assert_eq!(mas4_night_for(None, "out4scn1"), None);
+        assert_eq!(mas4_night_for(None, "rog1scn1").as_deref(), Some("mcc2"));
+    }
+
+    #[test]
+    fn out4_flies_at_night_by_default_and_no_other_scene_moves() {
+        let shipped = mercs_formats::skygnd::parse(RECORDS);
+        let mut parameters = shipped.clone();
+        let line = OUT4_NIGHT
+            .lay(&mut parameters, "out4scn1", None)
+            .expect("a line");
+        assert!(
+            line.starts_with("MERCS_OUT4_NIGHT: out4scn1 flown at night under out3's"),
+            "{line}"
+        );
+        assert!(line.contains("ADR 0305"), "{line}");
+        assert!(reads_night(parameters.get("out4").unwrap()));
+        assert_eq!(background_for(&parameters, "out4scn1"), [0, 0, 15, 255]);
+        assert_eq!(
+            lighting_for(&parameters, "out4scn1"),
+            lighting_for(&parameters, "out3scn1")
+        );
+        for scene in ["out3scn1", "gra1scn1", "gra5scn1", "rog1scn1"] {
+            let mut parameters = shipped.clone();
+            assert_eq!(OUT4_NIGHT.lay(&mut parameters, scene, None), None);
+            assert_eq!(parameters, shipped);
+        }
+        for day in ["off", "day"] {
+            let mut parameters = shipped.clone();
+            let line = OUT4_NIGHT
+                .lay(&mut parameters, "out4scn1", Some(day))
+                .expect("a line");
+            assert!(line.contains("by day"), "{line}");
+            assert_eq!(parameters, shipped);
+        }
+        // The runner-up, by its key.
+        let mut parameters = shipped.clone();
+        OUT4_NIGHT.lay(&mut parameters, "out4scn1", Some("gra5"));
+        assert_eq!(background_for(&parameters, "out4scn1"), [7, 5, 1, 255]);
+    }
+
+    /// The table, walked: each row its own scene and lever, each found by
+    /// its scene, and one row's lever moves no other row's scene.
+    #[test]
+    fn every_row_has_its_own_scene_and_its_own_lever() {
+        assert_eq!(BORROWED_LOOKS.len(), 2);
+        for (i, look) in BORROWED_LOOKS.iter().enumerate() {
+            assert_eq!(
+                borrowed_look_of(&format!("{}scn1", look.key.to_ascii_uppercase())),
+                Some(look)
+            );
+            assert!(look.lever.starts_with("MERCS_") && look.lever.ends_with("_NIGHT"));
+            for other in &BORROWED_LOOKS[i + 1..] {
+                assert_ne!(look.key, other.key);
+                assert_ne!(look.lever, other.lever);
+                let scene = format!("{}scn1", other.key);
+                assert_eq!(look.for_scene(Some("on"), &scene), None);
+                assert_eq!(
+                    other.for_scene(Some("on"), &format!("{}scn1", look.key)),
+                    None
+                );
+            }
+        }
+        assert_eq!(MAS4_NIGHT.lever, MAS4_NIGHT_LEVER);
+        assert_eq!(MAS4_NIGHT.record, "mcc2");
+        assert_eq!(OUT4_NIGHT.lever, "MERCS_OUT4_NIGHT");
+        assert_eq!(borrowed_look_of("gra1scn1"), None);
+        assert!(lay_night_over(&mut Parameters::default(), "gra1scn1", "out3").is_err());
+    }
+
+    /// The shipped archive: out4 at night draws out3's dome, face for face,
+    /// image for image: out3's ring at night and the moon both bind, the
+    /// sun and the cloud sheet set aside as out3's own assembly sets them.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn out4_at_night_draws_out3s_dome() {
+        use mercs_assets::mission_runtime as assembly;
+        let archive = std::fs::read(std::env::var("MERCS_PRJ").expect("MERCS_PRJ")).unwrap();
+        let resources = assembly::bwd_resources(&archive);
+        let built = |scene: &str| {
+            crate::world::assemble(&archive, &assembly::closure_of(&resources, scene))
+        };
+        let mut out4 = built("out4scn1");
+        let out3 = built("out3scn1");
+        let channels = |world: &MissionWorld| -> Vec<u16> {
+            world.backdrop_faces.iter().map(|f| f.channel).collect()
+        };
+        let own = channels(&out4);
+        assert!(own.contains(&0x17D) && own.contains(&0x18C), "{own:x?}");
+        let lent = lend_night_dome(
+            &mut out4,
+            dome_images_of(&archive, &night_scene(OUT4_NIGHT.record)).expect("out3scn1"),
+        );
+        println!("{lent:?}");
+        let mut set_aside = lent.set_aside.clone();
+        set_aside.sort_unstable();
+        set_aside.dedup();
+        assert_eq!(set_aside, [0x17D, 0x18C]);
+        assert_eq!(channels(&out4), channels(&out3));
+        assert_eq!(out4.backdrop_omitted.len(), out3.backdrop_omitted.len());
+        for (a, b) in out4.backdrop_faces.iter().zip(&out3.backdrop_faces) {
+            let at = |world: &MissionWorld, face: &mercs_render::raster::Face| {
+                let o = world.backdrop_origin;
+                face.positions[..face.corners]
+                    .iter()
+                    .map(|p| [p.x - o[0], p.y - o[1], p.z - o[2]])
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(at(&out4, a), at(&out3, b), "{:x}", a.channel);
+            assert_eq!(a.texels, b.texels, "{:x}", a.channel);
+            let image = |world: &MissionWorld, face: &mercs_render::raster::Face| {
+                world.images[face.image.expect("bound")].clone()
+            };
+            assert_eq!(image(&out4, a), image(&out3, b), "{:x}", a.channel);
+        }
+    }
+
+    /// The shipped file, every row: its scene's own record is a day's, its
+    /// default a shipped night, and laying it leaves the scene's ground.
+    #[test]
+    #[ignore = "needs MERCS_PRJ and its sibling SKYGND.PAR"]
+    fn every_rows_default_is_a_shipped_night_and_leaves_its_ground() {
+        let archive = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+        let shipped = read_beside(Path::new(&archive));
+        for look in &BORROWED_LOOKS {
+            let scene = format!("{}scn1", look.key);
+            let own = shipped.get(look.key).expect(look.key).clone();
+            assert!(!reads_night(&own), "{}", look.key);
+            let mut parameters = shipped.clone();
+            let line = look.lay(&mut parameters, &scene, None).expect("a line");
+            assert!(line.contains(&format!("under {}'s", look.record)), "{line}");
+            let laid = parameters.get(look.key).unwrap();
+            assert!(reads_night(laid), "{}", look.key);
+            assert_eq!(laid.ground_extent(), own.ground_extent(), "{}", look.key);
+            assert_eq!(
+                lighting_for(&parameters, &scene),
+                lighting_for(&shipped, &night_scene(look.record)),
+                "{}",
+                look.key
+            );
+            for record in &shipped.missions {
+                if !record.mission.eq_ignore_ascii_case(look.key) {
+                    assert_eq!(parameters.get(&record.mission), Some(record));
+                }
+            }
+        }
+        // out3 lends no fog to a scene that has none: out4's record by
+        // night differs from its own only in its light and its sky.
+        let mut parameters = shipped.clone();
+        OUT4_NIGHT.lay(&mut parameters, "out4scn1", None);
+        let out4 = parameters.get("out4").unwrap();
+        assert_eq!(background_for(&parameters, "out4scn1"), [0, 0, 15, 255]);
+        assert_eq!(out4.fog_colour(), shipped.get("out4").unwrap().fog_colour());
+        assert_eq!(out4.density(), shipped.get("out4").unwrap().density());
+    }
+}
+
+#[cfg(test)]
+mod night_census_tests {
+    use super::*;
+
+    /// The dome a scene draws, channel by channel: the `CEL` symbol its own
+    /// registry binds there and the image's mean colour (opaque texels), or
+    /// `-` where the channel is set aside for want of an image.
+    fn dome_of(archive: &[u8], scene: &str) -> Vec<(u16, String)> {
+        use mercs_assets::{face_images, mission_runtime as assembly};
+        let resources = assembly::bwd_resources(archive);
+        let closure = assembly::closure_of(&resources, scene);
+        let world = crate::world::assemble(archive, &closure);
+        let bindings = face_images::bind(archive, &face_images::registry_from_closure(&closure));
+        let names: std::collections::HashMap<u16, String> =
+            mercs_formats::prj_directory::parse_group(archive, "CEL")
+                .map(|group| {
+                    group
+                        .symbols
+                        .iter()
+                        .map(|s| (s.resource_id, s.name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+        let mut channels: Vec<u16> = world
+            .backdrop_faces
+            .iter()
+            .filter(|f| f.image.is_some())
+            .map(|f| f.channel)
+            .chain(world.backdrop_omitted.iter().map(|(_, f)| f.channel))
+            .collect();
+        channels.sort_unstable();
+        channels.dedup();
+        channels
+            .into_iter()
+            .map(|channel| {
+                let said = bindings
+                    .resolve_registry_id(channel)
+                    .ok()
+                    .and_then(|slot| bindings.images().get(slot))
+                    .map_or("-".to_owned(), |image| {
+                        let name = names
+                            .get(&image.image_id)
+                            .cloned()
+                            .unwrap_or_else(|| format!("CEL{}", image.image_id));
+                        let mean = Texture::from_decoded(&image.decoded).map(|t| {
+                            let opaque: Vec<_> = t.texels.iter().filter(|p| p[3] > 0).collect();
+                            let n = opaque.len().max(1) as u64;
+                            let sum =
+                                |c: usize| opaque.iter().map(|p| u64::from(p[c])).sum::<u64>() / n;
+                            format!(
+                                "{} {}x{} rgb {},{},{} opaque {}%",
+                                name,
+                                t.width,
+                                t.height,
+                                sum(0),
+                                sum(1),
+                                sum(2),
+                                opaque.len() * 100 / t.texels.len().max(1)
+                            )
+                        });
+                        mean.unwrap_or(name)
+                    });
+                (channel, said)
+            })
+            .collect()
+    }
+
+    /// Each bound channel's coverage mask (alpha above zero), by channel.
+    fn masks_of(archive: &[u8], scene: &str) -> std::collections::HashMap<u16, Vec<bool>> {
+        let mut masks = std::collections::HashMap::new();
+        let Some(mut images) = dome_images_of(archive, scene) else {
+            return masks;
+        };
+        for channel in [0x15D, 0x16C, 0x16D, 0x17C, 0x17D, 0x18C, 0x18D] {
+            if let Some(t) = images(channel) {
+                masks.insert(channel, t.texels.iter().map(|p| p[3] > 0).collect());
+            }
+        }
+        masks
+    }
+
+    /// **The measurement behind out4's night** (item 86): out4's dome and
+    /// every scene the shipped 16-bit file flies at night, side by side,
+    /// with the record keys a night lends and the ones it leaves.
+    #[test]
+    #[ignore = "needs MERCS_PRJ and its sibling SKYGND.PAR"]
+    fn the_night_candidates_for_out4() {
+        let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+        let archive = std::fs::read(&path).unwrap();
+        let shipped = read_beside(Path::new(&path));
+        let out4 = dome_of(&archive, "out4scn1");
+        for key in [
+            "out4", "rog1", "out3", "gra2", "gra5", "mcc2", "bet2", "bet4", "sol3", "tra3",
+        ] {
+            let record = shipped.get(key).expect(key);
+            println!(
+                "{key}: night {} sky {:?} {}",
+                reads_night(record),
+                record.sky.map(Sky::rgb),
+                [
+                    "globalintensity",
+                    "shadowtable",
+                    "gclip",
+                    "amb",
+                    "wa",
+                    "wb",
+                    "fog",
+                    "density"
+                ]
+                .iter()
+                .map(|k| format!("{k}={}", record.other.get(*k).map_or("-", String::as_str)))
+                .collect::<Vec<_>>()
+                .join(" ")
+            );
+            let dome = dome_of(&archive, &night_scene(key));
+            let shared = dome
+                .iter()
+                .filter(|(c, _)| out4.iter().any(|(o, _)| o == c))
+                .count();
+            println!(
+                "  dome: {} channels, {shared} of out4's {}",
+                dome.len(),
+                out4.len()
+            );
+            let masks = masks_of(&archive, &night_scene(key));
+            let own = masks_of(&archive, "out4scn1");
+            for (channel, said) in dome {
+                // The share of texels whose coverage (alpha above zero)
+                // agrees with out4's image on the channel: 100 is out4's
+                // own outline.
+                let agree = match (masks.get(&channel), own.get(&channel)) {
+                    (Some(a), Some(b)) if a.len() == b.len() => format!(
+                        ", outline {}% out4's",
+                        a.iter().zip(b).filter(|(x, y)| x == y).count() * 100 / a.len().max(1)
+                    ),
+                    _ => String::new(),
+                };
+                println!("    {channel:#x}: {said}{agree}");
+            }
+        }
     }
 }
