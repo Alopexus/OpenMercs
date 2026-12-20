@@ -5,11 +5,29 @@ use super::*;
 use crate::flight_loading::Stage;
 use mercs_render::raster::Framebuffer;
 use mercs_xr::input::{ActionReader, ActionSnapshot};
+use mercs_xr::session::controllers::Ray;
 use std::{cell::RefCell, rc::Rc, sync::mpsc, thread};
 
 type Reader = mercs_xr::session::controllers::SessionReader<mercs_xr::session::xr::Vulkan>;
+
+/// **What is read of the hands**: their actions (the pad's and the shell's
+/// buttons) and where each points (the shell's lasers). The session's
+/// reader, or a test's stand-in.
+pub(super) trait HandReader {
+    fn read(&mut self) -> ActionSnapshot;
+    fn aim(&self, nanos: i64) -> [Option<Ray>; 2];
+}
+impl HandReader for Reader {
+    fn read(&mut self) -> ActionSnapshot {
+        ActionReader::read(self)
+    }
+    fn aim(&self, nanos: i64) -> [Option<Ray>; 2] {
+        Reader::aim(self, nanos)
+    }
+}
+
 #[derive(Clone)]
-pub(super) struct Hands(pub Rc<RefCell<Reader>>);
+pub(super) struct Hands(pub Rc<RefCell<dyn HandReader>>);
 impl ActionReader for Hands {
     fn read(&mut self) -> ActionSnapshot {
         self.0.borrow_mut().read()
@@ -79,12 +97,19 @@ impl VrFrames {
         *vr
     }
 
+    /// **The shell's frames**, on every route into the shell: started fresh
+    /// (no session yet; `start` installs the hands as the session opens) or
+    /// back from a VR flight (`resume` installs them again). Either way the
+    /// hands are the pad's second source while the shell runs, so they walk
+    /// its focus ring as a gamepad does, beside the lasers
+    /// (`vr_shell::Pointers`). The way back took them away until 2026-12-20,
+    /// so the hands drove the ring on a fresh start alone.
     pub fn for_shell() -> Self {
-        let vr = Self::from_env();
-        if vr.hands.is_some() {
-            crate::pad::set_second_source(None);
-        }
-        vr
+        Self::shell(Mode::from_env())
+    }
+
+    pub(super) fn shell(mode: Mode) -> Self {
+        Self::resume(mode)
     }
 
     pub fn active(&self) -> bool {

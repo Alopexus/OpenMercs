@@ -263,7 +263,8 @@ pub struct VrFrames {
     exit_requested: bool,
     /// Set once the session has gone after this client asked it to.
     leave: bool,
-    /// Read directly while the shell owns the hands, via the pad during a flight.
+    /// The pad's second source while the session runs, in the shell and in a
+    /// flight alike; the shell also reads them directly for its lasers.
     /// All readers must be released before the session goes.
     hands: Option<Hands>,
     loading: Option<Loading>,
@@ -1055,20 +1056,28 @@ fn install_controllers(pacer: &OpenXrLoop) -> Option<Hands> {
                         .map_or_else(|| "taken".to_owned(), |r| format!("REFUSED, {r:?}"))
                 );
             }
-            let reader = Hands(std::rc::Rc::new(std::cell::RefCell::new(reader)));
-            let pad = crate::pad::XrPad::new(reader.clone());
-            println!(
-                "vr: the controllers are the pad's second source, read through the {} scheme",
-                pad.scheme_name()
-            );
-            crate::pad::set_second_source(Some(Box::new(pad)));
-            Some(reader)
+            Some(install_hands(Hands(std::rc::Rc::new(
+                std::cell::RefCell::new(reader),
+            ))))
         }
         Err(error) => {
             println!("vr: no controllers: {error}; the flight goes on without them");
             None
         }
     }
+}
+
+/// **The hands installed as the pad's second source**, through the scheme
+/// the levers name: as a session's controllers are attached, and a test's
+/// stand-in hands the same way.
+fn install_hands(hands: Hands) -> Hands {
+    let pad = crate::pad::XrPad::new(hands.clone());
+    println!(
+        "vr: the controllers are the pad's second source, read through the {} scheme",
+        pad.scheme_name()
+    );
+    crate::pad::set_second_source(Some(Box::new(pad)));
+    hands
 }
 
 /// **Copy each eye's rectangle of `hardware`'s finished frame into its
@@ -1506,6 +1515,69 @@ mod eye_tests {
         assert!(!returned.active());
         assert!(returned.eye_frame().is_none());
         println!("vr: stand-in title, flight frame and title return used the same device");
+    }
+
+    /// **Stand-in hands**: the session's controllers connected, the left
+    /// stick pushed up, pointing nowhere. The stand-in session has no
+    /// controllers of its own.
+    struct StandInHands;
+
+    impl continuity::HandReader for StandInHands {
+        fn read(&mut self) -> mercs_xr::input::ActionSnapshot {
+            use mercs_xr::input::{Action, ActionSnapshot, ActionValue};
+            let mut snapshot = ActionSnapshot::connected();
+            snapshot.profile = Some("/interaction_profiles/oculus/touch_controller");
+            snapshot
+                .set(Action::LeftStick, ActionValue::Vector2([0.0, 1.0]))
+                .unwrap();
+            snapshot
+        }
+
+        fn aim(&self, _: i64) -> [Option<mercs_xr::session::controllers::Ray>; 2] {
+            [None; 2]
+        }
+    }
+
+    /// **The hands are the VR shell's pad on every route into it**, as the
+    /// campaign's loop takes them: the shell started fresh (its session and
+    /// hands start after the shell's frames are made, `start` installing
+    /// them, here the stand-in hands through the same `install_hands`), the
+    /// flight it parks for, and the shell made again on the way back
+    /// (`for_shell`). On each the pad reads the hands; once the session is
+    /// gone it reads none.
+    #[test]
+    fn vr_shell_hands_are_the_pad_on_every_route() {
+        let _watch = watchdog("VR shell hands");
+        let _campaign = campaign();
+        let reads_the_hands = || {
+            let state = crate::pad::poll();
+            state.connected && state.hands && state.left[1] > 0.9
+        };
+        let fresh = VrFrames::shell(Mode::StandIn);
+        assert!(fresh.hands.is_none(), "a fresh shell has no hands yet");
+        drop(fresh);
+        let Some((mut shell, _hardware)) = shared((64, 64), 90.) else {
+            eprintln!("vr: stand-in Vulkan unavailable, skipping");
+            return;
+        };
+        shell.hands = Some(install_hands(Hands(std::rc::Rc::new(
+            std::cell::RefCell::new(StandInHands),
+        ))));
+        let mut routes = vec![("a fresh start", reads_the_hands())];
+        shell.park(None);
+        let mut flight = VrFrames::resume(Mode::StandIn);
+        assert!(flight.window_device().is_some());
+        routes.push(("the flight from it", reads_the_hands()));
+        flight.park(None);
+        let mut returned = VrFrames::shell(Mode::StandIn);
+        assert!(returned.window_device().is_some());
+        routes.push(("back from the flight", reads_the_hands()));
+        println!("vr: the pad reads the hands: {routes:?}");
+        assert!(routes.iter().all(|(_, hands)| *hands), "{routes:?}");
+        returned.pacer.as_mut().unwrap().request_exit().unwrap();
+        assert!(returned.begin().is_none());
+        assert!(!returned.active());
+        assert!(!reads_the_hands(), "the hands go with the session");
     }
 
     /// **When the stand-in's scripted head is read**, seconds into its

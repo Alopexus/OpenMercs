@@ -11438,7 +11438,9 @@ struct ShellApp<'a> {
 /// a jump, in the shell alone: the mission menu and the flight devices read
 /// their steps elsewhere. **Not the VR hand controllers' triggers**
 /// (`PadState::hands`): each is its hand's laser click in the VR shell, and
-/// the laser reaches any panel by itself.
+/// the laser reaches any panel by itself. **Nor the hands' Menu**: their
+/// menu button is the lasers' back in the VR shell (`vr_shell::Pointers`),
+/// and a step here as well made one press act twice.
 fn shell_menu_steps(
     repeat: &mut crate::pad_bindings::MenuRepeat,
     ui: &ui::UiHost,
@@ -11451,6 +11453,9 @@ fn shell_menu_steps(
     use crate::pad_bindings::MenuNav;
     repeat.repeat_accept(ui.focus_on_value());
     let mut steps = repeat.steps_with(now, before, seconds, devices);
+    if now.hands {
+        steps.retain(|step| *step != MenuNav::Menu);
+    }
     if now.connected && !now.hands {
         for (trigger, step) in [
             (PadButton::LeftTrigger, MenuNav::PreviousPanel),

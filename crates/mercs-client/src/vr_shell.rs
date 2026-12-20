@@ -276,7 +276,10 @@ impl Pointers {
             crate::vr_head::request_recentre(crate::vr_head::Recentre::Action);
         }
         self.recentre = recentre;
-        let back = buttons.boolean(Action::East) || buttons.boolean(Action::Start);
+        // **The menu button is the lasers' back.** B is the pad's, since the
+        // hands are its second source in the VR shell on every route: read
+        // here as well it went back twice.
+        let back = buttons.boolean(Action::Start);
         let pressed = back && !self.back;
         self.back = back;
         pressed

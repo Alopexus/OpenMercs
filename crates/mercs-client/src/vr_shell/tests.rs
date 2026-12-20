@@ -190,8 +190,23 @@ fn stick_scroll_and_back_are_shell_actions() {
     let mut ui = UiHost::new();
     let mut cursor = Pointers::default();
     let mut keys = crate::osk::Keyboard::default();
+    // B is the pad's (the hands are its second source): no back here.
+    let mut b = snapshot(0., 0.);
+    b.set(Action::East, ActionValue::Boolean(true)).unwrap();
+    let panel = Panel::new(CENTRE, SIZE, [None, Some(aim(0., 0.))]);
+    assert!(!cursor.update(&mut ui, &mut keys, Some(panel), &b, SIZE, 0.01));
+    assert!(!cursor.update(
+        &mut ui,
+        &mut keys,
+        Some(panel),
+        &snapshot(0., 0.),
+        SIZE,
+        0.01
+    ));
     let mut input = snapshot(0., 0.);
-    input.set(Action::East, ActionValue::Boolean(true)).unwrap();
+    input
+        .set(Action::Start, ActionValue::Boolean(true))
+        .unwrap();
     input
         .set(Action::RightStick, ActionValue::Vector2([0., 0.8]))
         .unwrap();

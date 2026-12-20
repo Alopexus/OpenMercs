@@ -1809,6 +1809,140 @@ fn the_hands_triggers_jump_no_panel() {
     }
 }
 
+/// The hands' controllers as the VR session reads them, `held` pressing
+/// `action` (a pull for a trigger, the stick pushed up for a stick).
+fn hands_snapshot(action: mercs_xr::input::Action, held: bool) -> mercs_xr::input::ActionSnapshot {
+    use mercs_xr::input::{Action, ActionSnapshot, ActionValue};
+    let mut snapshot = ActionSnapshot::connected();
+    snapshot.profile = Some("/interaction_profiles/oculus/touch_controller");
+    if held {
+        let value = match action {
+            Action::LeftTrigger | Action::RightTrigger => ActionValue::Float(0.9),
+            Action::LeftStick | Action::RightStick => ActionValue::Vector2([0.0, 1.0]),
+            _ => ActionValue::Boolean(true),
+        };
+        snapshot.set(action, value).unwrap();
+    }
+    snapshot
+}
+
+/// **Each of the hands' buttons acts once in the VR shell.** The lasers
+/// (`vr_shell::Pointers`) and the pad (the hands as its second source) read
+/// the same controllers each frame, so a button both take acts twice. One
+/// press of each, through both as the shell's window runs them: B goes back
+/// once (the pad's Back, with its chain: the store's window, the keys, a
+/// page, then the screen); the menu button goes back once (the lasers' back,
+/// as it was in the VR shell before the hands were its pad on every route);
+/// A is one Accept; the left stick walks the ring one step.
+#[test]
+fn the_hands_buttons_act_once_in_the_vr_shell() {
+    use crate::pad::PadSource;
+    use mercs_xr::input::{Action, Scheme, ScriptedReader};
+    let host = crate::ui::UiHost::new();
+    let mut pointer_host = crate::ui::UiHost::new();
+    let mut keys = crate::osk::Keyboard::default();
+    let mut counts = Vec::new();
+    for (action, wanted) in [
+        (Action::East, Some(MenuNav::Back)),
+        (Action::Start, None),
+        (Action::South, Some(MenuNav::Accept)),
+        (Action::LeftStick, Some(MenuNav::Up)),
+    ] {
+        let frames = [false, true, true, true, false].map(|held| hands_snapshot(action, held));
+        let mut pad =
+            crate::pad::XrPad::with_scheme(ScriptedReader::new(frames.clone()), Scheme::Pad);
+        let mut pointers = crate::vr_shell::Pointers::default();
+        let mut repeat = crate::pad_bindings::MenuRepeat::default();
+        let mut before = PadState::default();
+        let (mut backs, mut steps) = (0, Vec::new());
+        for snapshot in &frames {
+            if pointers.update(
+                &mut pointer_host,
+                &mut keys,
+                None,
+                snapshot,
+                crate::vr_shell::SHELL_SIZE,
+                1.0 / 90.0,
+            ) {
+                backs += 1;
+            }
+            let now = pad.poll();
+            assert!(now.hands, "{action:?}: the hands' pad is theirs");
+            steps.extend(shell_menu_steps(
+                &mut repeat,
+                &host,
+                &now,
+                &before,
+                1.0 / 90.0,
+                &crate::devices::nav::MenuInput::default(),
+            ));
+            before = now;
+        }
+        let right = match wanted {
+            Some(step) => backs == 0 && steps == [step],
+            None => backs == 1 && steps.is_empty(),
+        };
+        counts.push((action, backs, steps, right));
+    }
+    // Each: the button, the lasers' backs, the pad's steps, and whether
+    // that is the one act it should be.
+    println!("the hands' buttons, one press each: {counts:?}");
+    assert!(counts.iter().all(|(.., right)| *right), "{counts:?}");
+}
+
+/// **What the hands held as a VR flight ends presses nothing in the
+/// shell**: the shell's pad starts by swallowing what its first frame has
+/// held (`HandoverLatch::swallowing_first_frame`, as `ShellApp::new` makes
+/// it), so A (the jets) and B held across the return give no step until
+/// they are let go and pressed again.
+#[test]
+fn the_hands_held_across_a_return_press_nothing() {
+    use crate::pad::PadSource;
+    use mercs_xr::input::{Action, ActionValue, Scheme, ScriptedReader};
+    let host = crate::ui::UiHost::new();
+    let held = {
+        let mut snapshot = hands_snapshot(Action::South, true);
+        snapshot
+            .set(Action::East, ActionValue::Boolean(true))
+            .unwrap();
+        snapshot
+    };
+    let rest = hands_snapshot(Action::South, false);
+    let frames = [
+        held.clone(),
+        held,
+        rest.clone(),
+        hands_snapshot(Action::South, true),
+        rest,
+    ];
+    let mut pad = crate::pad::XrPad::with_scheme(ScriptedReader::new(frames), Scheme::Pad);
+    let mut latch = crate::pad_bindings::HandoverLatch::swallowing_first_frame();
+    let mut repeat = crate::pad_bindings::MenuRepeat::default();
+    let mut before = PadState::default();
+    let mut each = Vec::new();
+    for _ in 0..5 {
+        let now = latch.filter(&pad.poll());
+        each.push(shell_menu_steps(
+            &mut repeat,
+            &host,
+            &now,
+            &before,
+            1.0 / 90.0,
+            &crate::devices::nav::MenuInput::default(),
+        ));
+        before = now;
+    }
+    let none = Vec::<MenuNav>::new();
+    let wanted = [
+        none.clone(),
+        none.clone(),
+        none.clone(),
+        vec![MenuNav::Accept],
+        none,
+    ];
+    assert_eq!(each, wanted, "frame by frame");
+}
+
 /// The store's money as its windows print it (`screens::money`).
 fn quantity_money(value: i32) -> String {
     let digits = value.unsigned_abs().to_string();

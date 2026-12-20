@@ -221,6 +221,33 @@ source is taken away before the session goes, when the runtime ends it or
 the flight does. The stand-in (`MERCS_VR=stand-in`) and a runtime that
 fails to start install nothing.
 
+**In the VR shell (2026-12-20).** The hands are the pad's second source
+there too, on every route in: a shell started in the headset (the session,
+and the hands with it, start after the shell is made) and a shell come back
+to from a VR flight (`VrFrames::resume` installs them again, and
+`for_shell` no longer takes them away). Until then the second route took
+them away, so after a flight the hands no longer walked the focus ring; no
+record or comment said that either way was meant (the code's own comment
+said only that the shell read the hands directly, from before the shell's
+pad existed), so the owner's rule for this case holds: the hands drive the
+ring wherever the shell was reached from. What each control does there:
+
+| Control | In the VR shell |
+| --- | --- |
+| Left stick, D-pad (Frame) | walks the ring, as a pad's; the stick also scrolls what its hand's laser points at |
+| A | the pad's A: presses what the ring is on (a text box opens its keys on A; a store row opens the quantity window, ADR 0300) |
+| B | the pad's B, once: closes a window, the keys or a page before it leaves the screen |
+| Menu (≡) | back, once: the lasers' own, as before; the hands' Menu is no pad step in the shell |
+| Triggers | each hand's laser click, never a panel jump (ADR 0301) |
+| Right stick | the pad's: turns a preview, scrolls a reading pane; also scrolls what the right laser points at |
+
+B and Menu were taken by both readers of the hands before (the lasers' back
+and the pad's step), so on a fresh start one press of B was both the lasers'
+back and the pad's Back, and Menu both the lasers' back and the pad's Menu
+(LAUNCH on Instant Action's setup page). Now each acts once (test
+`the_hands_buttons_act_once_in_the_vr_shell`). A laser's click on a text box focuses it and the panel shows
+its keys for the lasers, as before; it types nothing by itself.
+
 **Focus.** The window reads the pad as at rest while it is not in front.
 In the headset the window is seldom in front, so a session the runtime
 gives the input focus counts as the window's (`vr_frames::session_focused`,
