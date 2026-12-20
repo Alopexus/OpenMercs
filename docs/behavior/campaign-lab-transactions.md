@@ -1139,9 +1139,18 @@ or `-`), after the technology in the Mechlab's words. The original prints no
 unit: its minimum and bands are tabletop hexes (the LRM's 6, 7 and 14) and
 its maximum is metres (BattleTech's long range at thirty metres a hex, see
 [weapons and projectiles](weapons-and-projectiles.md)). The store shows the
-maximum in metres and the minimum, where there is one, in hexes. The
-simulation's own minimum-range gate is a different figure (thirty metres on
-the LRMs); the store's is the table's.
+table's maximum in metres and, where the simulation applies one, the
+simulation's own minimum, in whole metres: the record's gate in
+`mercs_sim::weapon_catalog` (`+0x4C`), which no weapon pace changes, so both
+presets read the same. That is thirty metres on every LRM, Clan and Inner
+Sphere, and on the Clan SRMs and Streaks, whose table rows hold no minimum;
+none on the Gauss rifles, autocannons and PPC, whose table rows hold two to
+four hexes the simulation never applies; and none on the Streak SRM 2, whose
+quarter-metre gate rounds to nothing. An LRM 20 reads "630 m, minimum 30 m".
+The table's maximum and the simulation's offered range differ on 38 of the
+66 rows (33 of the 35 Clan rows, the Gauss rifle, both infernos, the Arrow IV
+and the anti-missile system, which the table gives no maximum); the store
+keeps the table's.
 
 ## Mech bay transactions
 

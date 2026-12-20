@@ -247,9 +247,10 @@ fn rows(items: &[Item], state: &StockState) -> Vec<StockLine> {
 /// the original's weapons table (Type, Heat, Damage, Range, Mass, Crit,
 /// Ammo). A negative damage is per missile. The range is the table's
 /// maximum, in metres (its unit: BattleTech's long range at thirty metres a
-/// hex), and its minimum where it has one, in the hexes the table and the
-/// original's screen give it in. Ammunition names the weapon it feeds and
-/// its shots, one ton a record. None for equipment.
+/// hex), and the minimum the simulation applies, where it applies one, in
+/// metres ([`simulated_minimum_metres`]): not the table's tabletop hexes.
+/// Ammunition names the weapon it feeds and its shots, one ton a record.
+/// None for equipment.
 fn facts(item: &Item) -> Vec<(&'static str, String)> {
     let Some(row) = (item.class != ItemClass::Equipment)
         .then(|| usize::try_from(item.catalog_index).ok())
@@ -282,9 +283,12 @@ fn facts(item: &Item) -> Vec<(&'static str, String)> {
         missile if missile < 0 => format!("{} a missile", -missile),
         damage => damage.to_string(),
     };
-    let range = match (row.maximum_range, row.minimum_range) {
+    let range = match (
+        row.maximum_range,
+        simulated_minimum_metres(item.catalog_index),
+    ) {
         (maximum, _) if maximum <= 0 => "\u{2014}".to_owned(),
-        (maximum, minimum) if minimum > 0 => format!("{maximum} m, minimum {minimum} hexes"),
+        (maximum, minimum) if minimum > 0 => format!("{maximum} m, minimum {minimum} m"),
         (maximum, _) => format!("{maximum} m"),
     };
     let mut facts = vec![
@@ -299,6 +303,19 @@ fn facts(item: &Item) -> Vec<(&'static str, String)> {
         facts.push(shots);
     }
     facts
+}
+/// **The minimum range the simulation applies to weapon record `index`**,
+/// in whole metres: the record's own gate (`+0x4C`, read from
+/// `mercs_sim::weapon_catalog`), which no weapon pace changes, so it holds
+/// in both presets. Thirty on the LRMs and the Clan SRMs and Streaks; zero
+/// elsewhere, the Streak SRM 2's quarter-metre gate included.
+fn simulated_minimum_metres(index: i32) -> i32 {
+    u32::try_from(index)
+        .ok()
+        .and_then(mercs_sim::weapon_catalog::class)
+        .map_or(0, |class| {
+            (class.minimum_range_units / mercs_sim::audio::UNITS_PER_METRE).round() as i32
+        })
 }
 /// What up to [`STOCK_MANY`] of the row of `key` come to: the presses run
 /// on copies, one record at a time on the row's own record as it stands, as
@@ -1207,7 +1224,7 @@ mod tests {
                 ("Technology", "Inner Sphere"),
                 ("Heat", "6"),
                 ("Damage", "1 a missile"),
-                ("Range", "630 m, minimum 6 hexes"),
+                ("Range", "630 m, minimum 30 m"),
                 ("Mass", "10.00 T"),
                 ("Critical slots", "5"),
                 ("Shots a ton", "6"),
@@ -1250,5 +1267,67 @@ mod tests {
             s.store_view().offered[0].facts,
             shown(&item(ItemClass::Weapon, 56))
         );
+    }
+    /// **A range's minimum is the simulation's**, in metres: the record's
+    /// gate in `mercs_sim::weapon_catalog`, which no pace changes, so the
+    /// line is the same in both presets. The LRMs read thirty metres; the
+    /// Clan LRMs, SRMs and Streaks too, where the table has none; a PPC,
+    /// whose table holds three hexes, and a medium laser show none.
+    #[test]
+    fn a_ranges_minimum_is_the_simulations_in_metres() {
+        use mercs_sim::weapons::{WeaponPace, paced};
+        let range = |catalog_index: i32| {
+            let item = Item {
+                class: ItemClass::Weapon,
+                catalog_index,
+                value: 1,
+                installed: None,
+                damaged: false,
+            };
+            facts(&item)
+                .into_iter()
+                .find(|(name, _)| *name == "Range")
+                .map(|(_, figure)| figure)
+        };
+        for (index, shown) in [
+            (35, "630 m, minimum 30 m"),
+            (36, "630 m, minimum 30 m"),
+            (37, "630 m, minimum 30 m"),
+            (38, "630 m, minimum 30 m"),
+            (0, "1000 m, minimum 30 m"),
+            (4, "497 m, minimum 30 m"),
+            (53, "540 m"),
+            (56, "270 m"),
+            (42, "270 m"),
+        ] {
+            assert_eq!(range(index).as_deref(), Some(shown), "record {index}");
+        }
+        // Every record: a minimum shown is the simulation's, in whole
+        // metres, under every pace; none is shown where it rounds to none.
+        let paces = [
+            WeaponPace::Recovered,
+            WeaponPace::Retimed,
+            WeaponPace::Rebalanced,
+            WeaponPace::Ranged,
+        ];
+        for index in 0..mercs_sim::weapon_catalog::CATALOG_LEN as u32 {
+            let class = mercs_sim::weapon_catalog::class(index).unwrap();
+            let metres = (class.minimum_range_units / mercs_sim::audio::UNITS_PER_METRE).round();
+            for pace in paces {
+                let paced = paced(class, Some(index), pace);
+                assert_eq!(
+                    paced.minimum_range_units, class.minimum_range_units,
+                    "record {index} under {pace:?}"
+                );
+            }
+            let figure = range(index as i32).unwrap();
+            assert!(!figure.contains("hex"), "record {index}: {figure}");
+            let minimum = figure.split_once(", minimum ").map(|(_, m)| m.to_owned());
+            if metres > 0.0 {
+                assert_eq!(minimum, Some(format!("{metres} m")), "record {index}");
+            } else {
+                assert_eq!(minimum, None, "record {index}: {figure}");
+            }
+        }
     }
 }

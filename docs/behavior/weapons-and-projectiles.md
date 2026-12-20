@@ -715,9 +715,11 @@ constant. This arrives at the same figure through the weapon table and the
 tabletop rules, which share nothing with gravity. Two independent derivations of
 one unit is the strongest anchor this project has.
 
-`+0x4C` is zero for everything except the LRMs, which hold `3,000`, and `SSRM2`,
-which holds `25`. A minimum range on long-range missiles and on nothing else is
-the tabletop rule, which corroborates the field; the *value* does not convert the
+`+0x4C` is zero for everything except the LRMs, which hold `3,000`, the Clan
+SRMs and Streaks (`cSRM6` to `cSSRM2`, records 4 to 9), which hold `3,000` too,
+and `SSRM2`, which holds `25` (`only_the_long_range_missiles_carry_a_minimum_range`
+lists all fifteen). A minimum range on long-range missiles is the tabletop rule,
+which corroborates the field; the *value* does not convert the
 same way, since the tabletop minimum is six hexes and `3,000` units is thirty
 metres rather than a hundred and eighty. The gate is reproduced and the constant
 is recorded as authored.
