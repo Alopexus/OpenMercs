@@ -325,13 +325,15 @@ pub(super) fn cash_summary(ui: &mut Ui, middle: &str, funds: i32, price: i32, af
 
 /// **The bay's model of `entry`**, built once and kept: its chassis key,
 /// the crest's fingerprint and the model, or `None` when the archive has
-/// no model for it.
+/// no model for it. For the preview studio (`studio`) it is built as the
+/// room's is, the remade Mech in its livery from its package.
 #[allow(clippy::type_complexity)]
 fn bay_model(
     ui: &Ui,
     archive: &Archive,
     entry: &HangarRow,
     dressed: Option<&crate::remake::Wearing>,
+    studio: bool,
 ) -> (
     String,
     Option<u64>,
@@ -363,7 +365,8 @@ fn bay_model(
         // `remade_soft` for the remade one off the frame. The room's draw
         // (`shell_environment`) takes the remade Mech from the model, as
         // before; so does `MERCS_MECH_PREVIEW=flown`.
-        let software = !crate::shell_environment::active(ui.ctx())
+        let software = !studio
+            && !crate::shell_environment::active(ui.ctx())
             && !crate::hangar::preview_flown();
         let id = egui::Id::new((
             "bay-preview-model",
@@ -447,8 +450,10 @@ const DESKTOP_HOLD: f64 = 1.25;
 /// **The preview's clock advanced**: held while `response` is pressed or
 /// dragged or the pad's right stick turns it, and for `hold` seconds after,
 /// turned by the drag and the stick. Answers the clock, for the caller to
-/// store once its own PAUSE (the desktop's) has answered.
-fn turn_clock(ui: &Ui, response: &egui::Response, hold: f64) -> PreviewClock {
+/// store once its own PAUSE (the desktop's) has answered. A turning clock
+/// asks for the next frame's pass where it `repaints`; the preview studio
+/// turns its Mech on the device without one.
+fn turn_clock(ui: &Ui, response: &egui::Response, hold: f64, repaints: bool) -> PreviewClock {
         let clock_id = egui::Id::new(CLOCK);
         let now = ui.input(|i| i.time);
         let mut clock = ui
@@ -470,7 +475,7 @@ fn turn_clock(ui: &Ui, response: &egui::Response, hold: f64) -> PreviewClock {
                 .rem_euclid(std::f64::consts::TAU);
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
-        if !clock.paused {
+        if !clock.paused && repaints {
             ui.ctx().request_repaint();
         }
         clock
@@ -1081,7 +1086,7 @@ pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>,
             ui.allocate_space(size);
             return;
         };
-        let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, None);
+        let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, None, false);
         let Some(model) = model else {
             muted(ui, "Preview unavailable");
             return;
@@ -1098,7 +1103,7 @@ pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>,
             480,
             (480.0 * (size.y - 66.0) / size.x.max(1.0)).clamp(320.0, 880.0) as u32,
         );
-        let mut clock = turn_clock(ui, &response, DESKTOP_HOLD);
+        let mut clock = turn_clock(ui, &response, DESKTOP_HOLD, true);
         draw_model(
             ui,
             entry,
@@ -1141,32 +1146,71 @@ pub(super) fn turn_lane(
     entry: Option<&HangarRow>,
     rect: egui::Rect,
 ) -> bool {
-    turn_lane_dressed(ui, archive, entry, rect, None)
+    turn_lane_dressed(ui, archive, entry, rect, None, false)
 }
 
 /// **[`turn_lane`] with the Mech in `dressed`** (ADR 0287): a design's own
 /// scheme, number and coating, the defaults filled in, where it wears any.
+/// A page that may hand its lane to the preview studio says so (`studio`):
+/// where the studio stands (`crate::preview_studio::active`), the Mech is
+/// the device's, drawn under the interface where the lane is marked, and
+/// it turns there with no pass of the toolkit (ADR 0310).
 pub(super) fn turn_lane_dressed(
     ui: &mut Ui,
     archive: Option<&Archive>,
     entry: Option<&HangarRow>,
     rect: egui::Rect,
     dressed: Option<&crate::remake::Wearing>,
+    studio: bool,
 ) -> bool {
     let response = ui.interact(rect, egui::Id::new("touch-bay-lane"), egui::Sense::DRAG);
     let Some(entry) = entry else {
         return false;
     };
-    let clock = turn_clock(ui, &response, crate::ui::touch::kit::TURN_RESUME_AFTER);
+    let studio = studio && crate::preview_studio::active(ui.ctx());
+    let clock = turn_clock(
+        ui,
+        &response,
+        crate::ui::touch::kit::TURN_RESUME_AFTER,
+        !studio,
+    );
     ui.ctx()
         .data_mut(|d| d.insert_temp(egui::Id::new(CLOCK), clock));
     let Some(archive) = archive else {
         return false;
     };
-    let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, dressed);
+    let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, dressed, studio);
     let Some(model) = model else {
         return false;
     };
+    if studio {
+        let wear: [u8; 8] = std::array::from_fn(|i| {
+            entry
+                .mech
+                .sections
+                .get(i)
+                .map_or(0, mercs_shell::shell::SectionLine::wear)
+        });
+        crate::preview_studio::submit(
+            ui.ctx(),
+            crate::preview_studio::Request {
+                model,
+                wear,
+                rect,
+                scale: ui.ctx().pixels_per_point(),
+                turn: crate::preview_studio::Turn {
+                    angle: clock.turn,
+                    speed: ROTATION_SPEED,
+                    paused: clock.paused,
+                    hold_until: clock.hold_until,
+                    time: clock.last_time,
+                    at: std::time::Instant::now(),
+                },
+            },
+        );
+        crate::ui::mark_studio_lane(ui.painter(), rect);
+        return true;
+    }
     // The software frame is kept by its look: the livery is part of it.
     let chassis = match dressed {
         Some(dressed) => format!("{chassis}:{dressed:?}"),
@@ -1189,6 +1233,20 @@ pub(super) fn turn_lane_dressed(
     ui.ctx()
         .data_mut(|d| d.remove::<bool>(egui::Id::new(SHARP_LANE)));
     true
+}
+
+/// **The preview's turn held at `turn` radians**, paused, for a sheet's
+/// stills (`--selftest-preview-studio-sheet`): the software preview and the
+/// studio draw the Mech at the same angle.
+pub(crate) fn hold_preview_turn(context: &egui::Context, turn: f64) {
+    let now = context.input(|i| i.time);
+    let clock = PreviewClock {
+        turn,
+        last_time: now,
+        paused: true,
+        hold_until: now,
+    };
+    context.data_mut(|d| d.insert_temp(egui::Id::new(CLOCK), clock));
 }
 
 /// The bay preview's turn, radians, as its clock last left it.

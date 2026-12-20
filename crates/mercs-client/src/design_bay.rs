@@ -1356,7 +1356,7 @@ pub(crate) fn back() -> bool {
 pub(crate) fn asking_discard() -> bool {
     BAY.with_borrow(|b| matches!(&b.screen, ViewMode::Lab(lab) if lab.dialog == Dialog::Discard))
 }
-pub(super) fn forget(slot: usize) {
+pub(crate) fn forget(slot: usize) {
     BAY.with_borrow_mut(|b| {
         b.slots[slot] = None;
         b.notice.clear();
@@ -1726,6 +1726,7 @@ pub(super) fn mech_block(
             Some(&entry),
             lane,
             dressed.as_ref(),
+            true,
         );
     }
     // The chips.
@@ -2174,6 +2175,22 @@ pub(crate) fn review_close() {
 }
 /// The multiplayer page's preferred seat as an edited local copy of `code`
 /// (or stock again, with `None`), for the net-shell harness's still.
+/// **The network slot holds `code` in a design's paint** (ADR 0287), for a
+/// sheet's stills: [`review_network`]'s custom copy, painted as the
+/// roster's `applied-paint-a` is.
+pub(crate) fn review_network_painted(source: &Archive, code: &str) {
+    review_network(source, Some(code));
+    BAY.with_borrow_mut(|b| {
+        if let Some(draft) = b.slots[NETWORK].as_mut().and_then(|d| d.draft.as_mut()) {
+            let _ = draft.set_livery(mercs_campaign::livery::Livery {
+                scheme: Some("tiger desert".into()),
+                number: Some(42),
+                visor: Some("gold".into()),
+            });
+        }
+    });
+}
+
 pub(crate) fn review_network(source: &Archive, code: Option<&str>) {
     BAY.with_borrow_mut(|b| {
         b.slots[NETWORK] = code.and_then(|code| {

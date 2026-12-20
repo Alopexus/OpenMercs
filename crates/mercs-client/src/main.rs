@@ -159,6 +159,7 @@ mod panel;
 mod perf_overlay;
 mod plumes;
 mod preset_restart;
+mod preview_studio;
 mod probe;
 mod radar_map;
 mod radial_command;
@@ -22826,6 +22827,15 @@ fn main() {
     }
     if arguments.iter().any(|a| a == "--selftest-preview-cost") {
         campaign::selftest_preview_cost(bytes);
+        return;
+    }
+    // **`--selftest-preview-studio-sheet`**: the preview studio's stills for
+    // the owner's choice of its look (ADR 0310, `shell_profile_review.rs`).
+    if arguments
+        .iter()
+        .any(|a| a == "--selftest-preview-studio-sheet")
+    {
+        campaign::selftest_preview_studio_sheet(bytes);
         return;
     }
     if arguments.iter().any(|a| a == "--selftest-m6-native") {

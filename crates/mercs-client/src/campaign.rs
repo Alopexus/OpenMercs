@@ -11349,6 +11349,14 @@ struct ShellApp<'a> {
     /// was doing on every frame of a shell that had not changed.
     layer: Framebuffer,
     revision: u64,
+    /// **The preview studio** (ADR 0310, `MERCS_PREVIEW_STUDIO`): Instant
+    /// Action's and the multiplayer page's Mech drawn by the device between
+    /// the frame's backdrop and `layer`, over `underlay`, what the interface
+    /// drew under its lane (`ui::UiPaint::paint_underlay`), held against
+    /// `underlay_revision`.
+    studio: crate::preview_studio::Studio,
+    underlay: Framebuffer,
+    underlay_revision: u64,
     /// The opaque frame, composed on the CPU **only when something needs
     /// one**: a machine with no device, whose `softbuffer` surface takes
     /// pixels, and the self-test's picture.
@@ -11706,6 +11714,9 @@ impl<'a> ShellApp<'a> {
             surface: None,
             layer: Framebuffer::new(frame_width(), frame_height()),
             revision: ui::next_revision(),
+            studio: crate::preview_studio::Studio::default(),
+            underlay: Framebuffer::new(1, 1),
+            underlay_revision: ui::next_revision(),
             frame: Framebuffer::new(frame_width(), frame_height()),
             ui,
             paint: None,
@@ -12196,6 +12207,8 @@ impl<'a> ShellApp<'a> {
             self.keyboard_shown = field.is_some();
             let touch_keys = self.ui.fits_touch();
             let mut typed = Vec::new();
+            // The studio stands for this pass where there is a device.
+            let studio = self.device.is_some() && self.studio.available();
             let Self {
                 ui,
                 shell,
@@ -12214,6 +12227,7 @@ impl<'a> ShellApp<'a> {
             let (mut title_up, mut pointer) = (false, None);
             let (paint, run) = ui.run(size, |context| {
                 environment.begin_ui(context, *world_ready);
+                crate::preview_studio::set_active(context, studio);
                 media.publish(context);
                 context.data_mut(|d| {
                     d.insert_temp(egui::Id::new(screens::TITLE_LIVE), *title_live);
@@ -12276,6 +12290,7 @@ impl<'a> ShellApp<'a> {
             });
             self.title_up = title_up;
             self.title.pointer = pointer;
+            self.studio.after_ui(self.ui.context());
             // What the touch keyboard typed, for the field in the next run.
             let typed_any = !typed.is_empty();
             for out in typed {
@@ -12315,6 +12330,9 @@ impl<'a> ShellApp<'a> {
             }
             if paint.paint_changed(self.paint.as_ref(), &mut self.layer) {
                 self.revision = ui::next_revision();
+            }
+            if paint.paint_underlay(self.paint.as_ref(), &mut self.underlay) {
+                self.underlay_revision = ui::next_revision();
             }
             self.paint = Some(paint);
         }
@@ -12441,6 +12459,18 @@ impl<'a> ShellApp<'a> {
                 crate::hangar::draw(hangar, device, size, self.hangar_turn);
             }
             device.frame_boundary();
+            // **The preview studio's Mech**, over the backdrop and under the
+            // interface, where a page marked its lane (ADR 0310). A studio
+            // that fails stands down, and the page's next pass draws its
+            // software preview.
+            if let Some(lane) = self.paint.as_ref().and_then(ui::UiPaint::studio_lane)
+                && self.studio.request().is_some()
+                && !self
+                    .studio
+                    .draw(device, lane, &self.underlay, self.underlay_revision)
+            {
+                self.repaint_due = true;
+            }
             device.screen(&self.layer, self.revision);
             match device.present() {
                 // A recovered surface re-arms the one-line report for the next fault.
@@ -12538,6 +12568,7 @@ impl<'a> ShellApp<'a> {
             eprintln!("shell: {reason}; dropping it and opening a new one");
             self.environment.reset_device();
             self.title.reset_device();
+            self.studio.reset_device();
             self.title_live = false;
             self.world_ready = false;
             self.hangar_resident = false;
@@ -13148,6 +13179,8 @@ impl ApplicationHandler for ShellApp<'_> {
                 || self.letter.pending()
                 || self.budget.is_some()
                 || self.environment.busy()
+                // The preview studio's Mech turns on the device.
+                || (self.device.is_some() && self.studio.turning())
                 || (self.title_up && (self.title_live || self.title.pending())))
         {
             // **The shell's frame cap** ([`shell_frame_period`]): a frame

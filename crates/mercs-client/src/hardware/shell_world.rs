@@ -647,6 +647,30 @@ pub struct World {
     /// the page shows, and the rest the other stands' Mechs. Read by the
     /// timers' rows and by nothing that draws.
     pub timed_split: [usize; 2],
+    /// **A preview studio's world** ([`World::studio`]): what it lays into
+    /// the frame under the Mech. `None` in a room, which draws as it did.
+    studio: Option<Studio>,
+    /// Temporal anti-aliasing: [`temporal`] in a room, fixed when it is
+    /// made; never in a studio, which multisamples.
+    temporal_on: bool,
+}
+
+/// **What a studio's world holds beside a room's**: the interface's
+/// underlay for its lane (the toolkit's shapes drawn before the Mech,
+/// `ui::UiPaint::paint_underlay`), its size and the revision it holds.
+#[derive(Default)]
+struct Studio {
+    underlay: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32), u64)>,
+}
+
+/// **The timer's row for `part`**: a room's own; in a studio the Mech's
+/// passes are its one row, and the post chain its placing.
+fn studio_row(studio: bool, part: Part) -> Part {
+    match (studio, part) {
+        (false, part) => part,
+        (true, Part::ShellPost) => Part::StudioPlace,
+        (true, _) => Part::StudioMech,
+    }
 }
 
 /// The row of the mesh at `index` in [`World::render`]'s list, split at
@@ -837,6 +861,30 @@ impl World {
         Ok(())
     }
     pub fn new(h: &Hardware) -> Result<Self, String> {
+        let internal = render_size(h);
+        let world = Self::make(h, msaa_samples(), temporal(), internal, false)?;
+        report_render_size(internal, h.size());
+        Ok(world)
+    }
+    /// **A preview studio's world** (ADR 0310): the rooms' renderer for a
+    /// Mech alone, drawn by [`Self::render_studio`] into its own targets at
+    /// a lane's `size` and laid into the frame there, under the interface.
+    /// Its anti-aliasing is its own, not the rooms' process-wide
+    /// `MERCS_SHELL_AA`: `samples` 4 (WebGPU's guaranteed count) or 1, and
+    /// never temporal, so a turning Mech leaves no trail and its coverage
+    /// is the edge the page's backdrop shows through. Its cached shadow is
+    /// a texel, there being no room to cast one.
+    pub fn studio(h: &Hardware, samples: u32, size: (u32, u32)) -> Result<Self, String> {
+        let samples = if samples > 1 { 4 } else { 1 };
+        Self::make(h, samples, false, (size.0.max(1), size.1.max(1)), true)
+    }
+    fn make(
+        h: &Hardware,
+        samples: u32,
+        temporal_on: bool,
+        internal: (u32, u32),
+        studio: bool,
+    ) -> Result<Self, String> {
         let d = &h.gpu.device;
         d.push_error_scope(wgpu::ErrorFilter::Validation);
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
@@ -967,8 +1015,8 @@ impl World {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let static_shadow =
-            depth_texture("shell static shadow", 2048).create_view(&Default::default());
+        let static_shadow = depth_texture("shell static shadow", if studio { 1 } else { 2048 })
+            .create_view(&Default::default());
         let probe = d
             .create_texture_with_data(
                 &h.gpu.queue,
@@ -1055,7 +1103,6 @@ impl World {
         }];
         // Multisampled, the IDs are drawn as `R8Uint`, which can be (they are
         // 0 to 7 and 255), and copied into the `R32Uint` texture picking reads.
-        let samples = msaa_samples();
         let id_format = if samples > 1 {
             wgpu::TextureFormat::R8Uint
         } else {
@@ -1203,12 +1250,14 @@ impl World {
             })
         };
         let shadow_pipeline = make(true, false);
-        let internal = render_size(h);
-        report_render_size(internal, h.size());
-        let post = post::Post::new(h, internal);
+        let post = if studio {
+            post::Post::studio(h, internal)
+        } else {
+            post::Post::new(h, internal)
+        };
         let (id_texture, id_view) = Self::ids(h, internal);
         let id_copy = (samples > 1).then(|| Self::id_copy(h));
-        let resolve = (samples > 1).then(|| Self::resolve(h));
+        let resolve = (samples > 1).then(|| Self::resolve(h, studio));
         let (depth, multisampled) =
             Self::targets(h, internal, samples, id_copy.as_ref(), resolve.as_ref());
         if let Some(e) = block_on(d.pop_error_scope()) {
@@ -1245,8 +1294,10 @@ impl World {
             particle_pipeline,
             particles: None,
             particle_count: 0,
-            size: h.size(),
+            size: if studio { internal } else { h.size() },
             internal,
+            studio: studio.then(Studio::default),
+            temporal_on,
         })
     }
     /// The room pass's depth, and at more than one sample its colour and IDs.
@@ -1470,8 +1521,10 @@ impl World {
         }
     }
     /// The pass that resolves the multisampled colour into `post.hdr`,
-    /// weighting each sample toward the dark (`shell_resolve.wgsl`).
-    fn resolve(h: &Hardware) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    /// weighting each sample toward the dark (`shell_resolve.wgsl`); in a
+    /// studio, keeping each pixel's coverage as its alpha
+    /// (`shell_studio_resolve.wgsl`).
+    fn resolve(h: &Hardware, studio: bool) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
         let d = &h.gpu.device;
         let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shell resolve"),
@@ -1488,7 +1541,11 @@ impl World {
         });
         let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shell resolve"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shell_resolve.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(if studio {
+                include_str!("shell_studio_resolve.wgsl").into()
+            } else {
+                include_str!("shell_resolve.wgsl").into()
+            }),
         });
         let pipeline_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shell resolve"),
@@ -1777,23 +1834,47 @@ impl World {
         }
         let internal = render_size(h);
         if (self.size, self.internal) != (h.size(), internal) {
-            self.temporal = None;
-            (self.id_texture, self.id_view) = Self::ids(h, internal);
-            (self.depth, self.multisampled) = Self::targets(
-                h,
-                internal,
-                self.samples,
-                self.id_copy.as_ref(),
-                self.resolve.as_ref(),
-            );
+            self.resize_targets(h, internal);
             self.size = h.size();
-            self.internal = internal;
-            self.post.resize(h, internal);
             report_render_size(self.internal, self.size);
         }
+        let mut encoder = self.encode(h, meshes, frame)?;
+        h.gpu.timer.mark(&mut encoder, Part::ShellPost);
+        self.post.encode(h, &mut encoder);
+        h.gpu.timer.close(&mut encoder);
+        h.gpu.queue.submit([encoder.finish()]);
+        h.passes = 1;
+        h.pass = Pass::default();
+        Ok(())
+    }
+    /// The render size's targets made again, which starts a temporal
+    /// history afresh.
+    fn resize_targets(&mut self, h: &Hardware, internal: (u32, u32)) {
+        self.temporal = None;
+        (self.id_texture, self.id_view) = Self::ids(h, internal);
+        (self.depth, self.multisampled) = Self::targets(
+            h,
+            internal,
+            self.samples,
+            self.id_copy.as_ref(),
+            self.resolve.as_ref(),
+        );
+        self.internal = internal;
+        self.post.resize(h, internal);
+    }
+    /// **Every pass up to the post chain**, recorded: the frame's camera and
+    /// light written, the shadows, the colour and IDs, the glass, the
+    /// particles, the resolve or the temporal pass, the IDs copied. Shared by
+    /// a room's [`Self::render`] and a studio's [`Self::render_studio`].
+    fn encode(
+        &mut self,
+        h: &Hardware,
+        meshes: &[&ResidentMesh],
+        frame: &CameraLight,
+    ) -> Result<wgpu::CommandEncoder, String> {
         // TAA: this frame's jitter, a fraction of a texel, added in clip space.
         // Screen y runs down and clip y up, hence the sign.
-        if temporal() && self.temporal.is_none() {
+        if self.temporal_on && self.temporal.is_none() {
             self.temporal = Some(Self::temporal(h, self.internal, &self.depth));
         }
         let unjittered = frame.view_projection;
@@ -1832,7 +1913,11 @@ impl World {
         // Mech the page shows apart from the room (`timed_split`). With the
         // timers off none of these writes anything.
         let split = self.timed_split;
-        h.gpu.timer.open(&mut encoder, Part::ShellShadowCached);
+        let studio = self.studio.is_some();
+        let timed = |part| studio_row(studio, part);
+        h.gpu
+            .timer
+            .open(&mut encoder, timed(Part::ShellShadowCached));
         if frame.shadows && self.static_shadow_key != Some(frame.shadow_projection.0) {
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("cached room shadow"),
@@ -1863,7 +1948,7 @@ impl World {
             self.static_shadow_key = Some(frame.shadow_projection.0);
         }
         if frame.shadows {
-            h.gpu.timer.mark(&mut encoder, Part::ShellShadowRoom);
+            h.gpu.timer.mark(&mut encoder, timed(Part::ShellShadowRoom));
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell hard shadows"),
                 color_attachments: &[],
@@ -1893,7 +1978,7 @@ impl World {
                 ];
                 h.gpu
                     .timer
-                    .switch_in_pass(&h.gpu.device, &mut p, split_row(split, i, row));
+                    .switch_in_pass(&h.gpu.device, &mut p, timed(split_row(split, i, row)));
                 p.set_bind_group(1, &m.binding, &[]);
                 p.set_vertex_buffer(0, m.vertices.slice(..));
                 p.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1908,7 +1993,7 @@ impl World {
             (None, Some(t)) => (&t.current, &self.id_view),
             (None, None) => (&self.post.hdr, &self.id_view),
         };
-        h.gpu.timer.mark(&mut encoder, Part::ShellRoom);
+        h.gpu.timer.mark(&mut encoder, timed(Part::ShellRoom));
         {
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell colour and picking"),
@@ -1918,7 +2003,12 @@ impl World {
                         resolve_target,
                         depth_slice: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            // A studio's backdrop is the page's: clear.
+                            load: wgpu::LoadOp::Clear(if studio {
+                                wgpu::Color::TRANSPARENT
+                            } else {
+                                wgpu::Color::BLACK
+                            }),
                             store: wgpu::StoreOp::Store,
                         },
                     }),
@@ -1959,7 +2049,7 @@ impl World {
                 let row = [Part::ShellRoom, Part::ShellMech, Part::ShellOthers];
                 h.gpu
                     .timer
-                    .switch_in_pass(&h.gpu.device, &mut p, split_row(split, i, row));
+                    .switch_in_pass(&h.gpu.device, &mut p, timed(split_row(split, i, row)));
                 p.set_bind_group(1, &m.binding, &[]);
                 p.set_vertex_buffer(0, m.vertices.slice(..));
                 p.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1982,7 +2072,7 @@ impl World {
             };
             transparent.sort_by(|a, b| distance(b).total_cmp(&distance(a)));
             if !transparent.is_empty() {
-                h.gpu.timer.mark(&mut encoder, Part::ShellGlass);
+                h.gpu.timer.mark(&mut encoder, timed(Part::ShellGlass));
                 let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("shell glass"),
                     color_attachments: &[
@@ -2021,9 +2111,11 @@ impl World {
                 p.set_bind_group(0, &self.frame_binding, &[]);
                 for (i, m) in transparent {
                     let row = [Part::ShellGlass, Part::ShellGlassMech, Part::ShellGlass];
-                    h.gpu
-                        .timer
-                        .switch_in_pass(&h.gpu.device, &mut p, split_row(split, i, row));
+                    h.gpu.timer.switch_in_pass(
+                        &h.gpu.device,
+                        &mut p,
+                        timed(split_row(split, i, row)),
+                    );
                     p.set_bind_group(1, &m.binding, &[]);
                     p.set_vertex_buffer(0, m.vertices.slice(..));
                     p.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -2032,7 +2124,7 @@ impl World {
             }
         }
         if let (Some((buffer, _)), true) = (&self.particles, self.particle_count > 0) {
-            h.gpu.timer.mark(&mut encoder, Part::ShellParticles);
+            h.gpu.timer.mark(&mut encoder, timed(Part::ShellParticles));
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell particles"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2065,7 +2157,7 @@ impl World {
             p.draw(0..6, 0..self.particle_count);
         }
         if let (Some(m), Some((pipeline, _))) = (&self.multisampled, &self.resolve) {
-            h.gpu.timer.mark(&mut encoder, Part::ShellResolve);
+            h.gpu.timer.mark(&mut encoder, timed(Part::ShellResolve));
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell resolve"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2094,7 +2186,7 @@ impl World {
             values.extend([offset[0], offset[1], 0.1, if first { 1. } else { 0. }]);
             h.gpu.queue.write_buffer(&t.uniform, 0, &floats(values));
             let write = 1 - t.parity;
-            h.gpu.timer.mark(&mut encoder, Part::ShellTemporal);
+            h.gpu.timer.mark(&mut encoder, timed(Part::ShellTemporal));
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell temporal"),
                 color_attachments: &[
@@ -2131,7 +2223,7 @@ impl World {
             t.previous = Some(unjittered);
         }
         if let (Some(m), Some((pipeline, _))) = (&self.multisampled, &self.id_copy) {
-            h.gpu.timer.mark(&mut encoder, Part::ShellIds);
+            h.gpu.timer.mark(&mut encoder, timed(Part::ShellIds));
             let p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shell ID copy"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2152,13 +2244,98 @@ impl World {
             p.set_bind_group(0, &m.id_binding, &[]);
             p.draw(0..3, 0..1);
         }
-        h.gpu.timer.mark(&mut encoder, Part::ShellPost);
-        self.post.encode(h, &mut encoder);
+        Ok(encoder)
+    }
+    /// **The Mech alone, drawn into `lane` of the frame** (the preview
+    /// studio, ADR 0310): `lane` is `[x, y, width, height]` in frame pixels,
+    /// and the world's targets follow its size. The passes are a room's
+    /// (`encode`), cleared to nothing rather than black; then the bloom, and
+    /// one pass into the frame there, loading what is under it: the
+    /// interface's underlay ([`Self::set_underlay`]) laid first, the Mech
+    /// over it by its coverage. Not the frame's first pass, and it leaves
+    /// the frame's own passes as they were: a room drawn first keeps its
+    /// picture outside the lane, and nothing here moves `h.passes`.
+    pub fn render_studio(
+        &mut self,
+        h: &mut Hardware,
+        meshes: &[&ResidentMesh],
+        frame: &CameraLight,
+        lane: [u32; 4],
+    ) -> Result<(), String> {
+        if self.studio.is_none() {
+            return Err("the studio's draw is a studio's world's".into());
+        }
+        if !h.begun {
+            return Err("the studio draws into a begun frame".into());
+        }
+        let (width, height) = h.size();
+        if lane[2] == 0
+            || lane[3] == 0
+            || u64::from(lane[0]) + u64::from(lane[2]) > u64::from(width)
+            || u64::from(lane[1]) + u64::from(lane[3]) > u64::from(height)
+        {
+            return Err(format!(
+                "the studio's lane {lane:?} is not inside the {width}x{height} frame"
+            ));
+        }
+        let size = (lane[2], lane[3]);
+        if self.internal != size {
+            self.resize_targets(h, size);
+            self.size = size;
+        }
+        let mut encoder = self.encode(h, meshes, frame)?;
+        h.gpu.timer.mark(&mut encoder, Part::StudioPlace);
+        let underlay = self
+            .studio
+            .as_ref()
+            .and_then(|s| s.underlay.as_ref())
+            .filter(|u| u.2 == size)
+            .map(|u| &u.1);
+        self.post.encode_studio(h, &mut encoder, lane, underlay);
         h.gpu.timer.close(&mut encoder);
         h.gpu.queue.submit([encoder.finish()]);
-        h.passes = 1;
-        h.pass = Pass::default();
         Ok(())
+    }
+    /// **The interface's underlay for a studio's lane**: what the toolkit
+    /// drew there before the Mech, premultiplied, `size` texels, written
+    /// only when `revision` is not the one held. Nothing in a room.
+    pub fn set_underlay(&mut self, h: &Hardware, size: (u32, u32), texels: &[u8], revision: u64) {
+        let Some(studio) = &mut self.studio else {
+            return;
+        };
+        if size.0 == 0 || size.1 == 0 || texels.len() != (size.0 * size.1 * 4) as usize {
+            studio.underlay = None;
+            return;
+        }
+        if studio.underlay.as_ref().is_none_or(|u| u.2 != size) {
+            let texture = h.gpu.create_upload(size.0, size.1);
+            let view = texture.create_view(&Default::default());
+            studio.underlay = Some((texture, view, size, revision.wrapping_add(1)));
+        }
+        if let Some(underlay) = &mut studio.underlay
+            && underlay.3 != revision
+        {
+            super::Gpu::write_image(&h.gpu.queue, &underlay.0, size.0, size.1, texels);
+            underlay.3 = revision;
+        }
+    }
+    /// **The studio's device memory**, bytes: its targets at the lane's
+    /// size and the shadow map. For the report; a room answers 0.
+    pub fn studio_bytes(&self) -> u64 {
+        if self.studio.is_none() {
+            return 0;
+        }
+        let pixels = u64::from(self.internal.0) * u64::from(self.internal.1);
+        let samples = u64::from(self.samples);
+        // Depth 4 and IDs 1 (4 single-sampled) a sample, the colour 8 when
+        // multisampled; the resolved HDR 8, the picking IDs 4, the bloom's
+        // three sixteenths at 8, the underlay 4.
+        let targets = if samples > 1 {
+            pixels * samples * (4 + 1 + 8)
+        } else {
+            pixels * 4
+        };
+        targets + pixels * (8 + 4 + 4) + pixels * 3 * 8 / 16 + 2048 * 2048 * 4
     }
     /// Diagnostic readback. Production should read only a requested pixel and
     /// resolve asynchronously rather than stall or copy all IDs every frame.
@@ -2553,5 +2730,202 @@ mod tests {
             let ids = a.read_ids(&h).unwrap();
             assert_eq!(ids[32 * 64 + 16], 4, "the first world's target was touched");
         }
+    }
+
+    /// A flat plane wider than the frame at `z`: no edge in view for a
+    /// jitter to move, so a room of it draws the same picture every frame.
+    fn plane(z: f32) -> Mesh {
+        Mesh {
+            vertices: [(-3., -3.), (3., -3.), (3., 3.), (-3., 3.)]
+                .into_iter()
+                .map(|(x, y)| Vertex {
+                    position: [x, y, z],
+                    normal: [0., 0., 1.],
+                    colour: [0.2, 0.5, 0.3, 0.],
+                    uv: [0., 0.],
+                    section: 255,
+                })
+                .collect(),
+            indices: vec![0, 1, 2, 0, 2, 3],
+        }
+    }
+
+    /// **A preview studio draws its Mech into its lane and nowhere else**
+    /// (ADR 0310). A room draws the frame first; a studio's world then
+    /// draws a Mech alone into a lane of it, at the lane's size, over the
+    /// interface's underlay there: outside the lane the frame is the
+    /// room's to the byte; inside, the underlay lies over the room where
+    /// the Mech is not, the Mech over both where it is, and its edges are
+    /// part-covered (its multisampled coverage); the studio's own picking
+    /// target holds the Mech's section. The room's next frame is the same
+    /// to the byte as before the studio drew: the studio touched nothing of
+    /// the room's. And the studio refuses a lane past the frame, as a room
+    /// refuses the studio's draw.
+    #[test]
+    #[ignore = "requires a working GPU adapter"]
+    fn gpu_a_studio_draws_its_mech_into_its_lane_and_nothing_else() {
+        use mercs_render::device::Device as _;
+        let _watch = watchdog("the studio's GPU test");
+        let (width, height) = (64u32, 64u32);
+        let lane = [16u32, 8, 32, 32];
+        let mut h = Hardware::headless(width, height).expect("GPU adapter");
+        let mut room = World::new(&h).expect("the room's pipelines");
+        let mut studio = World::studio(&h, 4, (lane[2], lane[3])).expect("the studio's pipelines");
+        let floor = room.upload(&h, &plane(0.7), None).unwrap();
+        let mech = studio.upload(&h, &quad(0.5, 4, -0.4, 0.4), None).unwrap();
+        let light = CameraLight {
+            view_projection: Mat4::IDENTITY,
+            shadow_projection: Mat4::IDENTITY,
+            eye: [0., 0., 3.],
+            direction: [0., 0., -1.],
+            key: [1.; 3],
+            ambience: [0.; 4],
+            ambient: [0.1; 3],
+            fog_density: 0.,
+            shadows: true,
+        };
+        // The room lit by its ambient alone: no highlight for its jitter
+        // to move, so its frames are the same to the byte.
+        let room_light = CameraLight {
+            key: [0.; 3],
+            ambient: [0.5; 3],
+            ..light
+        };
+        // Half-transparent red, premultiplied, as the interface's layer is.
+        let underlay = [64u8, 0, 0, 128].repeat((lane[2] * lane[3]) as usize);
+        let frame = |h: &mut Hardware, room: &mut World, with: Option<&mut World>| {
+            h.begin_frame([0, 0, 0, 255]).unwrap();
+            room.render(h, &[&floor], &room_light).unwrap();
+            h.frame_boundary();
+            if let Some(studio) = with {
+                studio.set_underlay(h, (lane[2], lane[3]), &underlay, 7);
+                studio.render_studio(h, &[&mech], &light, lane).unwrap();
+            }
+            h.present().unwrap();
+            h.wait().unwrap();
+            h.read_back().unwrap().colour
+        };
+        let before = frame(&mut h, &mut room, None);
+        let with = frame(&mut h, &mut room, Some(&mut studio));
+        let again = frame(&mut h, &mut room, Some(&mut studio));
+        let after = frame(&mut h, &mut room, None);
+        assert_eq!(
+            before, after,
+            "the room's frame changed after the studio drew"
+        );
+        assert_eq!(
+            with, again,
+            "the studio's picture is not the same frame to frame"
+        );
+        let inside = |x: u32, y: u32| {
+            (lane[0]..lane[0] + lane[2]).contains(&x) && (lane[1]..lane[1] + lane[3]).contains(&y)
+        };
+        let at = |x: u32, y: u32| (y * width + x) as usize;
+        let outside_changed = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .filter(|&(x, y)| !inside(x, y) && before[at(x, y)] != with[at(x, y)])
+            .count();
+        assert_eq!(outside_changed, 0, "the studio drew outside its lane");
+        // The underlay over the room, where the Mech is not: the lane's
+        // corner.
+        let room_texel = before[at(lane[0] + 1, lane[1] + 1)];
+        let over = |c: u8, u: u8| u16::from(u) + u16::from(c) * 127 / 255;
+        let corner = with[at(lane[0] + 1, lane[1] + 1)];
+        for (channel, u) in [64u8, 0, 0].into_iter().enumerate() {
+            let want = over(room_texel[channel], u);
+            assert!(
+                (i32::from(corner[channel]) - i32::from(want)).abs() <= 2,
+                "the underlay over the room: {corner:?} against {want} in {channel}"
+            );
+        }
+        // The Mech in the lane's middle, unlike the underlay's corner.
+        let middle = with[at(lane[0] + 16, lane[1] + 16)];
+        assert_ne!(middle, corner, "no Mech in the lane's middle");
+        // Its edges part-covered: a pixel along its row neither the
+        // underlay's nor the Mech's.
+        let row = lane[1] + 16;
+        let between = (lane[0]..lane[0] + lane[2])
+            .map(|x| with[at(x, row)])
+            .filter(|p| {
+                let far = |a: [u8; 4], b: [u8; 4]| (0..3).any(|c| a[c].abs_diff(b[c]) > 4);
+                far(*p, middle) && far(*p, corner)
+            })
+            .count();
+        assert!(
+            between >= 2,
+            "no part-covered edge pixels along the Mech's row: {between}"
+        );
+        let ids = studio.read_ids(&h).unwrap();
+        assert_eq!(ids.len(), (lane[2] * lane[3]) as usize);
+        assert_eq!(
+            ids[16 * lane[2] as usize + 16],
+            4,
+            "the Mech's section in the studio's IDs"
+        );
+        // A lane past the frame, and a room asked to draw as a studio.
+        h.begin_frame([0, 0, 0, 255]).unwrap();
+        assert!(
+            studio
+                .render_studio(&mut h, &[&mech], &light, [40, 40, 32, 32])
+                .is_err()
+        );
+        assert!(room.render_studio(&mut h, &[&floor], &light, lane).is_err());
+        h.present().unwrap();
+        h.wait().unwrap();
+    }
+
+    /// A GPU test's guard: abort after two minutes rather than leave the
+    /// machine's GPU held (`hardware::world`'s tests).
+    struct Watchdog(std::sync::mpsc::Sender<()>);
+
+    impl Drop for Watchdog {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+
+    fn watchdog(test: &'static str) -> Watchdog {
+        const LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(LIMIT) {
+                eprintln!("{test}: no result in 120 s; aborting");
+                std::process::abort();
+            }
+        });
+        Watchdog(done)
+    }
+
+    /// **The studio's shaders compile** (naga, no device): its resolve,
+    /// which keeps the coverage, and its placing pass.
+    #[test]
+    fn the_studios_shaders_validate() {
+        for (name, source) in [
+            (
+                "shell_studio_resolve.wgsl",
+                include_str!("shell_studio_resolve.wgsl"),
+            ),
+            ("shell_studio.wgsl", include_str!("shell_studio.wgsl")),
+        ] {
+            let module = wgpu::naga::front::wgsl::parse_str(source)
+                .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(source)));
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        }
+    }
+
+    /// The studio's rows: its Mech's passes one row, its post chain the
+    /// placing; a room's rows its own.
+    #[test]
+    fn a_studios_passes_are_its_own_rows() {
+        assert_eq!(studio_row(false, Part::ShellMech), Part::ShellMech);
+        assert_eq!(studio_row(false, Part::ShellPost), Part::ShellPost);
+        assert_eq!(studio_row(true, Part::ShellRoom), Part::StudioMech);
+        assert_eq!(studio_row(true, Part::ShellShadowMech), Part::StudioMech);
+        assert_eq!(studio_row(true, Part::ShellPost), Part::StudioPlace);
     }
 }

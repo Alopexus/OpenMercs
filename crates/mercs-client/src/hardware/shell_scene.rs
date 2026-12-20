@@ -379,22 +379,8 @@ impl Package {
         {
             return Err("invalid shell manifest".into());
         }
-        for l in &manifest.lights {
-            if l.position
-                .iter()
-                .chain(&l.direction)
-                .chain(&l.colour)
-                .chain([&l.energy])
-                .any(|v| !v.is_finite())
-                || l.energy < 0.
-                || l.energy > 1_000_000.
-                || l.radius
-                    .is_some_and(|v| !v.is_finite() || v <= 0. || v > 1000.)
-                || l.cone_cos
-                    .is_some_and(|v| !v.is_finite() || !(-1. ..=1.).contains(&v))
-            {
-                return Err("invalid practical light".into());
-            }
+        if !lights_valid(&manifest.lights) {
+            return Err("invalid practical light".into());
         }
         for s in &manifest.screens {
             if !matches!(s.clip.as_str(), "ship" | "mbay" | "offlogo")
@@ -574,6 +560,76 @@ impl Package {
             lut,
             probe,
             flipbooks,
+        })
+    }
+}
+
+/// Whether every practical light is finite and within the manifest's bounds.
+fn lights_valid(lights: &[Light]) -> bool {
+    lights.iter().all(|l| {
+        !(l.position
+            .iter()
+            .chain(&l.direction)
+            .chain(&l.colour)
+            .chain([&l.energy])
+            .any(|v| !v.is_finite())
+            || l.energy < 0.
+            || l.energy > 1_000_000.
+            || l.radius
+                .is_some_and(|v| !v.is_finite() || v <= 0. || v > 1000.)
+            || l.cone_cos
+                .is_some_and(|v| !v.is_finite() || !(-1. ..=1.).contains(&v)))
+    })
+}
+
+/// **A room's light without its room** (the preview studio, ADR 0310): its
+/// practical lights packed as the room packs them at rest, the direction
+/// its sun travels (`None` without one), its lighting metadata, its display
+/// transform and its reflection probe. Read from the same authored package
+/// a room loads, its meshes and maps left unread.
+pub struct RoomLight {
+    pub lights: Vec<[f32; 20]>,
+    pub sun: Option<[f32; 3]>,
+    pub lighting: Lighting,
+    pub lut: image::RgbaImage,
+    pub probe: Vec<u8>,
+}
+
+impl RoomLight {
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let manifest: Manifest =
+            serde_json::from_slice(&read_bounded(&root.join("scene.json"), 16 * 1024 * 1024)?)
+                .map_err(|e| e.to_string())?;
+        if manifest.version != 2 || manifest.lights.len() > 96 || !lights_valid(&manifest.lights) {
+            return Err("invalid shell manifest's lights".into());
+        }
+        let lighting: Lighting =
+            serde_json::from_slice(&read_bounded(&root.join("lighting.json"), 65536)?)
+                .map_err(|e| e.to_string())?;
+        if lighting
+            .probe_mean
+            .iter()
+            .chain([
+                &lighting.bloom_threshold,
+                &lighting.bloom_strength,
+                &lighting.fog_density,
+                &lighting.exposure,
+            ])
+            .any(|v| !v.is_finite())
+        {
+            return Err("invalid lighting metadata".into());
+        }
+        let sun = manifest
+            .lights
+            .iter()
+            .find(|l| l.kind == "SUN")
+            .map(|l| l.direction);
+        Ok(Self {
+            lights: manifest.lights.iter().map(|l| l.packed(l)).collect(),
+            sun,
+            lut: image(root, &lighting.look, true)?,
+            probe: read_bounded(&asset_path(root, &lighting.probe)?, 16 * 1024 * 1024)?,
+            lighting,
         })
     }
 }

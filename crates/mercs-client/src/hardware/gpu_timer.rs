@@ -376,11 +376,21 @@ pub enum Part {
     /// The post chain: the bloom's three passes, the display into the frame
     /// and FSR's where it scales.
     ShellPost,
+    /// **The preview studio** (`shell_world::World::render_studio`), a
+    /// submission of its own: the queue's writes ahead of it (the Mech's
+    /// pose and wear, the studio's lights, the interface's underlay).
+    StudioUploads,
+    /// The studio's Mech: its hard shadow, its colour and section IDs, the
+    /// multisample resolve, the IDs copied.
+    StudioMech,
+    /// The studio's bloom, and the picture laid into the frame at the
+    /// lane's rectangle over the interface's underlay.
+    StudioPlace,
 }
 
 impl Part {
     /// Every row, in the order the report prints them.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 75] = [
         Self::ShadowMap,
         Self::ShadowLayer0,
         Self::ShadowLayer1,
@@ -453,6 +463,9 @@ impl Part {
         Self::ShellTemporal,
         Self::ShellIds,
         Self::ShellPost,
+        Self::StudioUploads,
+        Self::StudioMech,
+        Self::StudioPlace,
     ];
 
     #[must_use]
@@ -528,6 +541,9 @@ impl Part {
             Self::ShellTemporal => "shell: temporal anti-aliasing",
             Self::ShellIds => "shell: section IDs copied",
             Self::ShellPost => "shell: post chain and display",
+            Self::StudioUploads => "studio: uploads",
+            Self::StudioMech => "studio: the Mech (shadow, colour, resolve)",
+            Self::StudioPlace => "studio: bloom, display and underlay into the frame",
             Self::Between => "between submissions (hold off)",
             Self::Other => "other",
         }
@@ -607,6 +623,9 @@ impl Part {
             Self::ShellTemporal => "shell_temporal",
             Self::ShellIds => "shell_ids",
             Self::ShellPost => "shell_post",
+            Self::StudioUploads => "studio_uploads",
+            Self::StudioMech => "studio_mech",
+            Self::StudioPlace => "studio_place",
             Self::Between => "between",
             Self::Other => "other",
         }
@@ -686,6 +705,7 @@ impl Part {
             | Self::ShellTemporal
             | Self::ShellIds
             | Self::ShellPost => Self::ShellUploads,
+            Self::StudioUploads | Self::StudioMech | Self::StudioPlace => Self::StudioUploads,
             Self::Panel | Self::Window | Self::EyeCopy | Self::Between | Self::Other => Self::Other,
         }
     }

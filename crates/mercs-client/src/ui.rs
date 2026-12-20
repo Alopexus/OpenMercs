@@ -98,6 +98,46 @@ pub fn next_revision() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// **The preview studio's lane** (ADR 0310): the texture a page's marker
+/// names ([`mark_studio_lane`]) where the device draws a Mech in place of
+/// the toolkit's picture of it. No image is ever held under it.
+pub const STUDIO_LANE: egui::TextureId = egui::TextureId::User(0x5354_5544_494F);
+
+/// **Mark `rect` as the preview studio's lane**, where the page would have
+/// painted its picture of the Mech, in the order it would have painted it.
+/// What the toolkit drew before the mark is the lane's underlay, laid under
+/// the Mech by the device ([`UiPaint::paint_underlay`]); what it draws
+/// after lies over the Mech in the layer, as over the picture before. The
+/// mark itself paints nothing.
+pub fn mark_studio_lane(painter: &egui::Painter, rect: egui::Rect) {
+    let mut mesh = egui::Mesh::with_texture(STUDIO_LANE);
+    mesh.add_rect_with_uv(
+        rect,
+        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+        egui::Color32::TRANSPARENT,
+    );
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// `clip` less `hole`: the up to four bands of it outside the hole.
+fn around(clip: Rect, hole: Rect) -> [Option<Rect>; 4] {
+    let (left, top) = (clip.x.max(hole.x), clip.y.max(hole.y));
+    let right = (clip.x + clip.width).min(hole.x + hole.width);
+    let bottom = (clip.y + clip.height).min(hole.y + hole.height);
+    if left >= right || top >= bottom {
+        return [Some(clip), None, None, None];
+    }
+    let band =
+        |x: i32, y: i32, r: i32, b: i32| (r > x && b > y).then(|| Rect::new(x, y, r - x, b - y));
+    let (clip_right, clip_bottom) = (clip.x + clip.width, clip.y + clip.height);
+    [
+        band(clip.x, clip.y, clip_right, top),
+        band(clip.x, bottom, clip_right, clip_bottom),
+        band(clip.x, top, left, bottom),
+        band(right, top, clip_right, bottom),
+    ]
+}
+
 /// The cost of one run, for the instrument.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UiRun {
@@ -1479,42 +1519,195 @@ impl UiPaint {
         let scale = self.pixels_per_point;
         let mut stats = MeshStats::default();
         let mut vertices = Vec::new();
-        for primitive in self.primitives.iter() {
+        // A studio's lane (`STUDIO_LANE`): what was drawn before its mark
+        // goes round it (its underlay holds that part), the mark is not drawn.
+        let lane = self.lane();
+        for (index, primitive) in self.primitives.iter().enumerate() {
             let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive else {
                 continue;
             };
-            let clip = primitive.clip_rect;
-            let mut clip = Rect::new(
-                (clip.min.x * scale).floor() as i32,
-                (clip.min.y * scale).floor() as i32,
-                ((clip.max.x - clip.min.x) * scale).ceil() as i32,
-                ((clip.max.y - clip.min.y) * scale).ceil() as i32,
-            );
-            if let Some(region) = region {
-                let left = clip.x.max(region.x);
-                let top = clip.y.max(region.y);
-                let right = (clip.x + clip.width).min(region.x + region.width);
-                let bottom = (clip.y + clip.height).min(region.y + region.height);
-                if left >= right || top >= bottom {
-                    continue;
+            let clip = Self::clip_pixels(primitive.clip_rect, scale);
+            let clips = match lane {
+                Some((mark, _)) if index == mark => continue,
+                Some((mark, hole)) if index < mark => around(clip, hole),
+                _ => [Some(clip), None, None, None],
+            };
+            vertices.clear();
+            for clip in clips.into_iter().flatten() {
+                let mut clip = clip;
+                if let Some(region) = region {
+                    let left = clip.x.max(region.x);
+                    let top = clip.y.max(region.y);
+                    let right = (clip.x + clip.width).min(region.x + region.width);
+                    let bottom = (clip.y + clip.height).min(region.y + region.height);
+                    if left >= right || top >= bottom {
+                        continue;
+                    }
+                    clip = Rect::new(left, top, right - left, bottom - top);
                 }
-                clip = Rect::new(left, top, right - left, bottom - top);
+                if vertices.is_empty() {
+                    vertices.extend(mesh.vertices.iter().map(|v| MeshVertex {
+                        x: v.pos.x * scale,
+                        y: v.pos.y * scale,
+                        u: v.uv.x,
+                        v: v.uv.y,
+                        colour: v.color.to_array(),
+                    }));
+                }
+                let texture = self.textures.get(&mesh.texture_id).map(Rc::as_ref);
+                let drawn = mesh2d::draw_triangles(target, clip, texture, &vertices, &mesh.indices);
+                stats.triangles += drawn.triangles;
+                stats.tested += drawn.tested;
+                stats.written += drawn.written;
             }
+        }
+        stats
+    }
+
+    /// A primitive's clip rectangle in the layer's pixels.
+    fn clip_pixels(clip: egui::Rect, scale: f32) -> Rect {
+        Rect::new(
+            (clip.min.x * scale).floor() as i32,
+            (clip.min.y * scale).floor() as i32,
+            ((clip.max.x - clip.min.x) * scale).ceil() as i32,
+            ((clip.max.y - clip.min.y) * scale).ceil() as i32,
+        )
+    }
+
+    /// **The preview studio's lane** ([`mark_studio_lane`]): its mark's
+    /// index among the primitives and its rectangle in the layer's pixels,
+    /// the mark's corners rounded, inside its clip and the layer; `None`
+    /// where no page marked one, or where it falls outside the layer.
+    fn lane(&self) -> Option<(usize, Rect)> {
+        let scale = self.pixels_per_point;
+        self.primitives
+            .iter()
+            .enumerate()
+            .find_map(|(index, primitive)| {
+                let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive else {
+                    return None;
+                };
+                if mesh.texture_id != STUDIO_LANE || mesh.vertices.is_empty() {
+                    return None;
+                }
+                let bounds = egui::Rect::from_points(
+                    &mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>(),
+                );
+                let clip = Self::clip_pixels(primitive.clip_rect, scale);
+                let left = ((bounds.min.x * scale).round() as i32).max(clip.x).max(0);
+                let top = ((bounds.min.y * scale).round() as i32).max(clip.y).max(0);
+                let right = ((bounds.max.x * scale).round() as i32)
+                    .min(clip.x + clip.width)
+                    .min(self.size.0 as i32);
+                let bottom = ((bounds.max.y * scale).round() as i32)
+                    .min(clip.y + clip.height)
+                    .min(self.size.1 as i32);
+                (right > left && bottom > top)
+                    .then(|| (index, Rect::new(left, top, right - left, bottom - top)))
+            })
+    }
+
+    /// **The preview studio's lane in the layer's pixels**, `[x, y, width,
+    /// height]`, where a page marked one: where the device draws the Mech,
+    /// and the size of [`Self::paint_underlay`]'s picture.
+    #[must_use]
+    pub fn studio_lane(&self) -> Option<[u32; 4]> {
+        self.lane()
+            .map(|(_, r)| [r.x as u32, r.y as u32, r.width as u32, r.height as u32])
+    }
+
+    /// **What the toolkit drew under the studio's lane**, before its mark,
+    /// painted into `underlay` at the lane's size (made again at another),
+    /// premultiplied as the layer is: for the device to lay under the Mech,
+    /// as those shapes lay under the toolkit's picture of it. Answers
+    /// whether `underlay` changed; with no lane, nothing is painted. Like
+    /// [`Self::paint_changed`], `previous` must be the paint `underlay`
+    /// was last painted from, and nothing is painted where no shape under
+    /// the lane changed.
+    pub fn paint_underlay(&self, previous: Option<&Self>, underlay: &mut Framebuffer) -> bool {
+        let Some((mark, lane)) = self.lane() else {
+            return false;
+        };
+        let size = (lane.width as u32, lane.height as u32);
+        let scale = self.pixels_per_point;
+        let resized = (underlay.width, underlay.height) != size;
+        let unchanged = !resized
+            && previous.is_some_and(|p| {
+                p.size == self.size
+                    && p.pixels_per_point == self.pixels_per_point
+                    && p.primitives.len() == self.primitives.len()
+                    && p.lane() == Some((mark, lane))
+                    && (0..mark).all(|i| !Self::changed_in(p, self, i, lane))
+            });
+        if unchanged {
+            return false;
+        }
+        if resized {
+            *underlay = Framebuffer::new(size.0, size.1);
+        }
+        underlay.clear_transparent();
+        let mut vertices = Vec::new();
+        for primitive in self.primitives.iter().take(mark) {
+            let egui::epaint::Primitive::Mesh(mesh) = &primitive.primitive else {
+                continue;
+            };
+            let clip = Self::clip_pixels(primitive.clip_rect, scale);
+            let left = clip.x.max(lane.x);
+            let top = clip.y.max(lane.y);
+            let right = (clip.x + clip.width).min(lane.x + lane.width);
+            let bottom = (clip.y + clip.height).min(lane.y + lane.height);
+            if left >= right || top >= bottom {
+                continue;
+            }
+            let clip = Rect::new(left - lane.x, top - lane.y, right - left, bottom - top);
             vertices.clear();
             vertices.extend(mesh.vertices.iter().map(|v| MeshVertex {
-                x: v.pos.x * scale,
-                y: v.pos.y * scale,
+                x: v.pos.x * scale - lane.x as f32,
+                y: v.pos.y * scale - lane.y as f32,
                 u: v.uv.x,
                 v: v.uv.y,
                 colour: v.color.to_array(),
             }));
             let texture = self.textures.get(&mesh.texture_id).map(Rc::as_ref);
-            let drawn = mesh2d::draw_triangles(target, clip, texture, &vertices, &mesh.indices);
-            stats.triangles += drawn.triangles;
-            stats.tested += drawn.tested;
-            stats.written += drawn.written;
+            mesh2d::draw_triangles(underlay, clip, texture, &vertices, &mesh.indices);
         }
-        stats
+        true
+    }
+
+    /// Whether primitive `i` differs between `old` and `new` where it
+    /// reaches into `lane` (pixels).
+    fn changed_in(old: &Self, new: &Self, i: usize, lane: Rect) -> bool {
+        let (a, b) = (&old.primitives[i], &new.primitives[i]);
+        let (egui::epaint::Primitive::Mesh(ma), egui::epaint::Primitive::Mesh(mb)) =
+            (&a.primitive, &b.primitive)
+        else {
+            return true;
+        };
+        let texture_unchanged = match (
+            old.textures.get(&ma.texture_id),
+            new.textures.get(&mb.texture_id),
+        ) {
+            (Some(x), Some(y)) => Rc::ptr_eq(x, y),
+            (None, None) => true,
+            _ => false,
+        };
+        if a.clip_rect == b.clip_rect && ma == mb && texture_unchanged {
+            return false;
+        }
+        let scale = new.pixels_per_point;
+        let lane = egui::Rect::from_min_size(
+            egui::pos2(lane.x as f32 / scale, lane.y as f32 / scale),
+            egui::vec2(lane.width as f32 / scale, lane.height as f32 / scale),
+        );
+        [(a, ma), (b, mb)].iter().any(|(primitive, mesh)| {
+            let bounds =
+                egui::Rect::from_points(&mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>());
+            // A pixel's fringe either side: the rasteriser's coverage.
+            bounds
+                .expand(2.0 / scale)
+                .intersect(primitive.clip_rect)
+                .intersects(lane)
+        })
     }
 
     /// Triangles across every mesh.
@@ -3177,6 +3370,201 @@ mod tests {
             );
             previous = Some(paint);
         }
+    }
+
+    /// A premultiplied texel over another.
+    fn over(top: [u8; 4], bottom: [u8; 4]) -> [u8; 4] {
+        std::array::from_fn(|c| {
+            (u32::from(top[c]) + (u32::from(bottom[c]) * (255 - u32::from(top[3])) + 127) / 255)
+                .min(255) as u8
+        })
+    }
+
+    /// A page's layer for the studio's tests: a panel's glass over the
+    /// whole screen, a shape the page draws before its Mech (`under`, its
+    /// left edge), the lane's mark where the Mech would go (or none), a
+    /// button's glass drawn after it (`over`, its colour's alpha), and a
+    /// shape far from the lane (`far`, its top).
+    fn studio_page(lane: bool, under: f32, over: u8, far: f32) -> UiPaint {
+        // One texture for every page, as the host keeps one between passes.
+        thread_local! {
+            static WHITE: Rc<MeshTexture> = Rc::new(MeshTexture {
+                width: 1,
+                height: 1,
+                texels: vec![[255; 4]],
+            });
+        }
+        let white = WHITE.with(Rc::clone);
+        let screen = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 160.0));
+        let mut primitives = Vec::new();
+        let mut quad = |rect: egui::Rect, id, colour| {
+            let mut mesh = egui::Mesh::with_texture(id);
+            mesh.add_rect_with_uv(
+                rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                colour,
+            );
+            primitives.push(egui::ClippedPrimitive {
+                clip_rect: screen,
+                primitive: egui::epaint::Primitive::Mesh(mesh),
+            });
+        };
+        let white_id = egui::TextureId::Managed(0);
+        quad(
+            screen,
+            white_id,
+            egui::Color32::from_rgba_unmultiplied(20, 30, 45, 204),
+        );
+        quad(
+            egui::Rect::from_min_size(egui::pos2(under, 40.3), egui::vec2(60.4, 20.2)),
+            white_id,
+            egui::Color32::from_rgb(200, 60, 40),
+        );
+        quad(
+            egui::Rect::from_min_size(egui::pos2(150.0, far), egui::vec2(30.0, 10.0)),
+            white_id,
+            egui::Color32::from_rgb(90, 90, 200),
+        );
+        if lane {
+            quad(
+                egui::Rect::from_min_max(egui::pos2(50.3, 30.6), egui::pos2(130.2, 110.4)),
+                STUDIO_LANE,
+                egui::Color32::TRANSPARENT,
+            );
+        }
+        quad(
+            egui::Rect::from_min_size(egui::pos2(40.0, 95.0), egui::vec2(70.0, 30.0)),
+            white_id,
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, over),
+        );
+        UiPaint {
+            primitives: Rc::new(primitives),
+            pixels_per_point: 1.0,
+            size: (200, 160),
+            textures: HashMap::from([(white_id, white)]),
+        }
+    }
+
+    /// **A studio's lane leaves what was drawn under it to its underlay**
+    /// (ADR 0310): the layer outside the lane is the page's as before, to
+    /// the texel; inside it holds only what was drawn after the mark, and
+    /// nothing where nothing was; and the underlay laid over a backdrop,
+    /// then the layer over that, is the page's own layer over the backdrop,
+    /// within a step of rounding. Without a mark there is no lane and no
+    /// underlay.
+    #[test]
+    fn a_studio_lane_lays_what_was_under_it_aside_and_keeps_what_is_over() {
+        let plain = studio_page(false, 30.7, 150, 5.0);
+        assert_eq!(plain.studio_lane(), None);
+        let mut nothing = Framebuffer::new(1, 1);
+        assert!(!plain.paint_underlay(None, &mut nothing));
+        let split = studio_page(true, 30.7, 150, 5.0);
+        let lane = split.studio_lane().expect("the marked lane");
+        assert_eq!(lane, [50, 31, 80, 79], "the mark's corners rounded");
+        let paint = |page: &UiPaint| {
+            let mut layer = Framebuffer::new(200, 160);
+            layer.clear_transparent();
+            page.paint(&mut layer);
+            layer.colour
+        };
+        let (whole, layer) = (paint(&plain), paint(&split));
+        let mut underlay = Framebuffer::new(1, 1);
+        assert!(split.paint_underlay(None, &mut underlay));
+        assert_eq!((underlay.width, underlay.height), (lane[2], lane[3]));
+        let inside = |x: u32, y: u32| {
+            (lane[0]..lane[0] + lane[2]).contains(&x) && (lane[1]..lane[1] + lane[3]).contains(&y)
+        };
+        let backdrop = [10u8, 200, 90, 255];
+        let mut worst = 0u8;
+        for y in 0..160u32 {
+            for x in 0..200u32 {
+                let i = (y * 200 + x) as usize;
+                if !inside(x, y) {
+                    assert_eq!(layer[i], whole[i], "outside the lane at {x},{y}");
+                    continue;
+                }
+                // Nothing drawn after the mark here: the layer is clear.
+                if !(40..110).contains(&x) || !(95..125).contains(&y) {
+                    assert_eq!(layer[i], [0; 4], "the lane is not clear at {x},{y}");
+                }
+                let under = underlay.colour[((y - lane[1]) * lane[2] + x - lane[0]) as usize];
+                let split = over(layer[i], over(under, backdrop));
+                let before = over(whole[i], backdrop);
+                for c in 0..4 {
+                    worst = worst.max(split[c].abs_diff(before[c]));
+                }
+            }
+        }
+        assert!(
+            worst <= 2,
+            "the lane's two layers differ from the page's by {worst}"
+        );
+    }
+
+    /// **The underlay is painted only when what lies under the lane
+    /// changes**, and a layer with a lane painted by its changes is the
+    /// layer painted whole, through every change: the lane appearing, a
+    /// shape over it, one under it, one far from it, and the lane gone.
+    #[test]
+    fn a_lanes_underlay_and_layer_follow_only_their_own_changes() {
+        let mut underlay = Framebuffer::new(1, 1);
+        let mut cached = Framebuffer::new(200, 160);
+        let mut previous: Option<UiPaint> = None;
+        // (lane, under's left, over's alpha, far's top, underlay repainted)
+        for (lane, under, over_alpha, far, repainted) in [
+            (false, 30.7, 150, 5.0, false),
+            (true, 30.7, 150, 5.0, true),
+            (true, 30.7, 150, 5.0, false),
+            (true, 30.7, 90, 5.0, false),
+            (true, 70.2, 90, 5.0, true),
+            (true, 70.2, 90, 12.0, false),
+            (false, 70.2, 90, 12.0, false),
+        ] {
+            let page = studio_page(lane, under, over_alpha, far);
+            page.paint_changed(previous.as_ref(), &mut cached);
+            let mut full = Framebuffer::new(200, 160);
+            full.clear_transparent();
+            page.paint(&mut full);
+            assert_eq!(
+                cached.colour, full.colour,
+                "lane {lane}, under {under}, over {over_alpha}, far {far}"
+            );
+            assert_eq!(
+                page.paint_underlay(previous.as_ref(), &mut underlay),
+                repainted,
+                "lane {lane}, under {under}, over {over_alpha}, far {far}"
+            );
+            previous = Some(page);
+        }
+    }
+
+    /// The toolkit keeps a lane's mark as a primitive of its own, which a
+    /// pass of a real page tessellates and the paint finds.
+    #[test]
+    fn a_marked_lane_survives_the_toolkits_tessellation() {
+        let mut host = UiHost::new();
+        let (paint, _) = host.run((400, 300), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.painter()
+                    .rect_filled(ui.max_rect(), 0.0, egui::Color32::from_black_alpha(200));
+                mark_studio_lane(
+                    ui.painter(),
+                    egui::Rect::from_min_size(egui::pos2(40.0, 30.0), egui::vec2(100.0, 120.0)),
+                );
+                ui.label("over the Mech");
+            });
+        });
+        let lane = paint.studio_lane().expect("the lane's mark");
+        let scale = paint.pixels_per_point;
+        assert_eq!(
+            lane,
+            [
+                (40.0 * scale).round() as u32,
+                (30.0 * scale).round() as u32,
+                (140.0 * scale).round() as u32 - (40.0 * scale).round() as u32,
+                (150.0 * scale).round() as u32 - (30.0 * scale).round() as u32,
+            ]
+        );
     }
 
     /// The spike screen runs headless, uploads its atlas, tessellates to
