@@ -10282,6 +10282,11 @@ fn pad_script() -> Vec<(u64, crate::pad_bindings::MenuNav)> {
                 "Menu" => MenuNav::Menu,
                 "PreviousPanel" => MenuNav::PreviousPanel,
                 "NextPanel" => MenuNav::NextPanel,
+                "LeftBumper" => MenuNav::LeftBumper,
+                "RightBumper" => MenuNav::RightBumper,
+                "West" => MenuNav::West,
+                "North" => MenuNav::North,
+                "View" => MenuNav::View,
                 other => {
                     println!("pad-script: no step called {other:?}");
                     return None;
@@ -11466,6 +11471,22 @@ fn shell_menu_steps(
             }
         }
     }
+    // **The Mechlab's buttons** (ADR 0302): LB and RB, X, Y and View, a
+    // press a step, the VR hands' too (their grips are the bumpers, their
+    // face buttons a pad's).
+    if now.connected {
+        for (button, step) in [
+            (PadButton::LeftBumper, MenuNav::LeftBumper),
+            (PadButton::RightBumper, MenuNav::RightBumper),
+            (PadButton::West, MenuNav::West),
+            (PadButton::North, MenuNav::North),
+            (PadButton::View, MenuNav::View),
+        ] {
+            if now.pressed(before, button) {
+                steps.push(step);
+            }
+        }
+    }
     steps
 }
 
@@ -11554,6 +11575,9 @@ fn route_pad_steps(
             crate::pad_bindings::MenuNav::Back => {
                 let _ = shell.back();
             }
+            // **The Mechlab's buttons** (ADR 0302): LB and RB the section, X
+            // strips, Y fits, Menu applies, View discards or cancels.
+            step if screens::lab_button(ui, shell, archive, step) => {}
             // **START on Instant Action's setup page is LAUNCH** (ADR
             // 0274): the walk's last stop is a long way down.
             crate::pad_bindings::MenuNav::Menu if shell.instant_action_open() => {
@@ -13340,6 +13364,138 @@ mod screens {
     pub(super) fn lab_back(context: &egui::Context, shell: &Shell) -> bool {
         shell.screen == mercs_shell::Screen::MechLab
             && (mechlab_screen::lab_back(context) || shell_touch::lab_back(context))
+    }
+
+    /// **The Mechlab's buttons on a pad** (ADR 0302), a career's lab, a
+    /// design's working copy and a co-op player's: LB and RB step the
+    /// selected section as the frame lays the cards out (down the desktop's
+    /// left column and then its right; the touch grid's rows), round; X
+    /// strips the ringed fitted part, as its `−` does; Y fits the ringed
+    /// inventory row into the selected section, as its FIT does; Menu is the
+    /// bar's ACCEPT
+    /// (APPLY, SEND), its refusal said where it is dark; View is the bar's
+    /// DISCARD & RETURN (asking first with work pending; with none, the touch
+    /// lab's OWNED MECHS) or the working copy's CANCEL. Each through the
+    /// shell call the control makes, the ring kept in the lab after an edit
+    /// (`mechlab_screen::ring_after`). A button with nothing to act on does
+    /// nothing and says nothing. **An open window or question holds the pad**:
+    /// behind it the buttons do nothing, but View answers DISCARD's question
+    /// as B does, keeping the work. Whether the step was the lab's.
+    pub(super) fn lab_button(
+        ui: &ui::UiHost,
+        shell: &mut Shell,
+        archive: &Archive,
+        step: crate::pad_bindings::MenuNav,
+    ) -> bool {
+        use crate::pad_bindings::MenuNav;
+        use mechlab_screen::Ringed;
+        if shell.screen != mercs_shell::Screen::MechLab
+            || !matches!(
+                step,
+                MenuNav::LeftBumper
+                    | MenuNav::RightBumper
+                    | MenuNav::West
+                    | MenuNav::North
+                    | MenuNav::Menu
+                    | MenuNav::View
+            )
+        {
+            return false;
+        }
+        let view = shell.mechlab_view(archive);
+        if view.choosing {
+            return false;
+        }
+        let context = ui.context();
+        let touch = ui.fits_touch();
+        let design = shell.design_lab_state().is_some();
+        let coop = shell.coop_lab_state().is_some();
+        // DISCARD's question up: View keeps the work, as B does.
+        let asking = if touch {
+            shell_touch::lab_asking(context) && view.pending
+        } else {
+            mechlab_screen::asking(context)
+        };
+        if asking || (design && design_bay::asking_discard()) {
+            if step == MenuNav::View {
+                if asking {
+                    let _ = mechlab_screen::lab_back(context) || shell_touch::lab_back(context);
+                } else {
+                    design_bay::back();
+                }
+            }
+            return true;
+        }
+        if ui.pad_held() {
+            return true;
+        }
+        let ringed = context
+            .memory(egui::Memory::focused)
+            .and_then(|id| mechlab_screen::ringed_at(context, id));
+        match step {
+            MenuNav::LeftBumper | MenuNav::RightBumper => {
+                let order: [usize; 8] = if touch {
+                    [0, 2, 5, 4, 3, 1, 7, 6]
+                } else {
+                    [0, 3, 5, 7, 2, 1, 4, 6]
+                };
+                let shown: Vec<usize> = order
+                    .into_iter()
+                    .filter(|&index| index < view.sections.len())
+                    .collect();
+                let Some(at) = shown.iter().position(|&s| s == view.selected_section) else {
+                    return true;
+                };
+                let next = if step == MenuNav::RightBumper {
+                    shown[(at + 1) % shown.len()]
+                } else {
+                    shown[(at + shown.len() - 1) % shown.len()]
+                };
+                shell.select_lab_section(next);
+                // The ring on a part of the section left stays on the parts.
+                if let Some((place, kind @ Ringed::Fitted(..))) = ringed {
+                    mechlab_screen::ring_after(context, kind, place, false);
+                }
+            }
+            MenuNav::West => {
+                if let Some((place, kind @ Ringed::Fitted(section, slot))) = ringed {
+                    mechlab_screen::remove_part(shell, section, slot);
+                    mechlab_screen::ring_after(context, kind, place, false);
+                }
+            }
+            MenuNav::North => {
+                if let Some((place, kind @ Ringed::Stock(index))) = ringed {
+                    shell.lab_place(index, view.selected_section);
+                    mechlab_screen::ring_after(context, kind, place, false);
+                }
+            }
+            MenuNav::Menu => {
+                if view.focus.is_some() {
+                    match view.accept_refusal {
+                        Some(reason) => shell.notice = Some(reason.to_owned()),
+                        None => {
+                            shell.accept_mechlab();
+                        }
+                    }
+                }
+            }
+            _ if coop => {}
+            _ if design => shell.ask_design_lab(mercs_shell::shell::DesignAsk::Cancel),
+            _ if view.pending => {
+                if touch {
+                    shell_touch::lab_ask_discard(context);
+                } else {
+                    mechlab_screen::ask_discard(context);
+                }
+            }
+            _ if touch => {
+                shell.return_to_lab_list();
+            }
+            _ => {
+                shell.discard_mechlab();
+            }
+        }
+        true
     }
 
     /// The pad's B on a touch page's own ask (LEAVE MECH's): answers
@@ -16514,8 +16670,12 @@ mod screens {
                 shell.choose_lab_mech(index)
             }
             Some(Act::LabSection(section)) => shell.select_lab_section(section),
-            Some(Act::LabPlace(item, section)) => shell.lab_place(item, section),
+            Some(Act::LabPlace(item, section)) => {
+                mechlab_screen::ring_kept(context);
+                shell.lab_place(item, section)
+            }
             Some(Act::LabRemove(section, slot)) => {
+                mechlab_screen::ring_kept(context);
                 mechlab_screen::remove_part(shell, section, slot)
             }
             Some(Act::LabArmour(section, rear, by)) => shell.lab_armour(

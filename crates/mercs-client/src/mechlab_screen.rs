@@ -84,10 +84,10 @@ fn drop_into_section(
     }
 }
 
-fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
-    let Some(section) = view.sections.get(view.selected_section) else {
-        return;
-    };
+/// The selected section's slots; answers the `−` of its first part that
+/// comes off, the right column's start for the pad (ADR 0302).
+fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<egui::Id> {
+    let section = view.sections.get(view.selected_section)?;
     let active: Vec<_> = section.criticals.iter().filter(|c| c.active).collect();
     let free = active.iter().filter(|c| c.code == 0).count();
     // Ferro-fibrous and endo steel slots make way (item 62 in a design's
@@ -143,10 +143,14 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
     ui.add_space(4.0);
     let width = (ui.available_width() - 6.0) / 2.0;
     let dragged = dragged_stock(ui.ctx(), view);
+    let mut first_off = None;
     egui::Grid::new("critical-grid")
         .num_columns(2)
         .spacing(egui::vec2(6.0, 6.0))
         .show(ui, |ui| {
+            // The fitted parts' places, for the ring kept after A (ADR 0302).
+            let mut fitted = 0;
+            let first_off = &mut first_off;
             for (i, critical) in active.iter().enumerate() {
                 let target = dragged.is_some_and(|item| {
                     item.destinations.contains(&(section.index, critical.slot))
@@ -195,22 +199,53 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                                     equipment_label(ui, &title, tint);
                                 });
                             };
-                            if critical.code != 0 && critical.remove_refusal.is_none() {
-                                ui.dnd_drag_source(
-                                    egui::Id::new(("lab-installed", section.index, critical.slot)),
-                                    LabDrag::Installed {
-                                        section: section.index,
-                                        slot: critical.slot,
-                                    },
-                                    contents,
+                            let source = if critical.code != 0 && critical.remove_refusal.is_none()
+                            {
+                                Some(
+                                    ui.dnd_drag_source(
+                                        egui::Id::new((
+                                            "lab-installed",
+                                            section.index,
+                                            critical.slot,
+                                        )),
+                                        LabDrag::Installed {
+                                            section: section.index,
+                                            slot: critical.slot,
+                                        },
+                                        contents,
+                                    )
+                                    .response
+                                    .on_hover_text("Drag to inventory to remove this item."),
                                 )
-                                .response
-                                .on_hover_text("Drag to inventory to remove this item.");
                             } else {
                                 contents(ui);
-                            }
-                            if critical.code != 0 && step(ui, "−", critical.remove_refusal) {
-                                remove_part(shell, section.index, critical.slot);
+                                None
+                            };
+                            if critical.code != 0 {
+                                let minus = step_response(ui, "−", critical.remove_refusal);
+                                let part = Ringed::Fitted(section.index, critical.slot);
+                                if minus.clicked() {
+                                    remove_part(shell, section.index, critical.slot);
+                                    // The pad's A keeps the ring on the
+                                    // parts, as X does (ADR 0302).
+                                    if minus.has_focus() {
+                                        ring_after(ui.ctx(), part, fitted, true);
+                                    }
+                                }
+                                // X on the part strips it as its `−` does
+                                // (ADR 0302).
+                                let stand = if critical.remove_refusal.is_some() {
+                                    minus.id.with("explained")
+                                } else {
+                                    minus.id
+                                };
+                                let mut stops = vec![stand, minus.id];
+                                stops.extend(source.map(|s| s.id));
+                                ringed(ui.ctx(), &stops, part);
+                                fitted += 1;
+                                if critical.remove_refusal.is_none() && first_off.is_none() {
+                                    *first_off = Some(minus.id);
+                                }
                             }
                         });
                     });
@@ -260,6 +295,7 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
             &format!("{}: {why}", names.join(", ")),
         );
     }
+    first_off
 }
 
 /// **A fitted part taken off, and a line in the log when the lab refuses
@@ -732,6 +768,159 @@ pub(super) fn lab_back(context: &egui::Context) -> bool {
         }
     }
     false
+}
+
+/// **What the pad's X and Y act on** (the Mechlab's buttons, ADR 0302): a
+/// stop the lab drew, named for the thing it stands for. The desktop and
+/// the touch lab name theirs as they draw them ([`ringed`]); the shell's pad
+/// routing reads the ring's ([`ringed_at`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ringed {
+    /// A section's card (or the touch grid's cell): X and Y pass it over;
+    /// the ring comes back to it when nothing else is left to stand on.
+    Section(usize),
+    /// An inventory row, by its index in the lab's inventory: Y fits it.
+    Stock(usize),
+    /// A fitted part, its section and its slot: X strips it.
+    Fitted(usize, usize),
+}
+
+impl Ringed {
+    /// Whether `other` is of the same kind (a row, a part, a card).
+    fn kin(self, other: Self) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+}
+
+/// The stops the lab named in its last pass, in the order drawn, each with
+/// its own stop first; and where the ring is to go once an edit has moved
+/// the rows (a kind and a place among them).
+const LAB_RINGED: &str = "lab-ringed";
+const LAB_RING_AFTER: &str = "lab-ring-after";
+
+#[derive(Clone, Debug, Default)]
+struct RingedPass {
+    pass: u64,
+    stops: Vec<(Vec<egui::Id>, Ringed)>,
+}
+
+/// **The stops `stops` stand for `what`** this pass, the first the one the
+/// ring is put back on: a greyed control's is its explaining stop
+/// ([`ui::explain_on_focus`]), and a control that is no stop at all names
+/// none (`&[]`), keeping its place among its kind.
+pub(super) fn ringed(context: &egui::Context, stops: &[egui::Id], what: Ringed) {
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|d| {
+        let drawn = d.get_temp_mut_or_default::<RingedPass>(egui::Id::new(LAB_RINGED));
+        if drawn.pass != pass {
+            *drawn = RingedPass {
+                pass,
+                stops: Vec::new(),
+            };
+        }
+        drawn.stops.push((stops.to_vec(), what));
+    });
+}
+
+/// What the stop `id` stood for in the last pass, and its place among its
+/// kind.
+pub(super) fn ringed_at(context: &egui::Context, id: egui::Id) -> Option<(usize, Ringed)> {
+    let pass = context.cumulative_pass_nr();
+    let drawn = context.data(|d| d.get_temp::<RingedPass>(egui::Id::new(LAB_RINGED)))?;
+    if drawn.pass + 1 < pass {
+        return None;
+    }
+    let (_, what) = *drawn.stops.iter().find(|(ids, _)| ids.contains(&id))?;
+    let place = drawn
+        .stops
+        .iter()
+        .filter(|(_, other)| what.kin(*other))
+        .position(|(ids, _)| ids.contains(&id))?;
+    Some((place, what))
+}
+
+/// **The ring kept in the lab after X or Y** (or LB and RB under a part):
+/// the stop now at `place` among the rows of `kind`'s kind, the last of them
+/// if fewer are left, else the selected section's card. Answered by
+/// [`settle_ring`] at the end of the lab's next pass, once the rows are
+/// drawn as the edit left them. `in_pass`: asked by a press the lab drew
+/// (A on FIT or `−`), not between passes by the pad's routing.
+pub(super) fn ring_after(context: &egui::Context, kind: Ringed, place: usize, in_pass: bool) {
+    let from = context.cumulative_pass_nr() + u64::from(in_pass);
+    context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_RING_AFTER), (kind, place, from)));
+}
+
+/// **A press the lab drew, on the ringed stop** (the touch lab's FIT and
+/// `-`, applied as acts): the ring kept on its kind, as [`ring_after`].
+pub(super) fn ring_kept(context: &egui::Context) {
+    if let Some((place, kind)) = context
+        .memory(egui::Memory::focused)
+        .and_then(|id| ringed_at(context, id))
+    {
+        ring_after(context, kind, place, true);
+    }
+}
+
+/// The lab's last word in a pass: the ring put where [`ring_after`] asked,
+/// on the stops this pass named; with none of its kind and no card, on
+/// `page` (the touch page's own start).
+pub(super) fn settle_ring(context: &egui::Context, selected: usize, page: Option<egui::Id>) {
+    let pass = context.cumulative_pass_nr();
+    let key = egui::Id::new(LAB_RING_AFTER);
+    let Some((kind, place, from)) = context.data(|d| d.get_temp::<(Ringed, usize, u64)>(key))
+    else {
+        return;
+    };
+    if pass < from {
+        return;
+    }
+    context.data_mut(|d| d.remove::<(Ringed, usize, u64)>(key));
+    let Some(drawn) = context
+        .data(|d| d.get_temp::<RingedPass>(egui::Id::new(LAB_RINGED)))
+        .filter(|drawn| drawn.pass == pass)
+    else {
+        return;
+    };
+    // Every row of the kind, in order; a row with no stop to stand on (a
+    // touch control dark for its refusal) keeps its place and is passed over.
+    let kin: Vec<Option<egui::Id>> = drawn
+        .stops
+        .iter()
+        .filter(|(_, what)| kind.kin(*what))
+        .map(|(ids, _)| ids.first().copied())
+        .collect();
+    let on = kin
+        .iter()
+        .skip(place)
+        .flatten()
+        .next()
+        .or_else(|| kin.iter().take(place).flatten().last())
+        .copied();
+    let card = drawn
+        .stops
+        .iter()
+        .find(|(ids, what)| *what == Ringed::Section(selected) && !ids.is_empty())
+        .map(|(ids, _)| ids[0]);
+    if let Some(id) = on.or(card).or(page) {
+        context.memory_mut(|m| m.request_focus(id));
+        context.request_repaint();
+    }
+}
+
+/// Whether DISCARD & RETURN's question is up (the last pass drew it).
+pub(super) fn asking(context: &egui::Context) -> bool {
+    up(context, DISCARD_ASK)
+}
+
+/// DISCARD & RETURN's question put up, as the bar's button puts it up with
+/// work pending, its focus owed KEEP EDITING.
+pub(super) fn ask_discard(context: &egui::Context) {
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|d| {
+        d.insert_temp(egui::Id::new(DISCARD_ASK), (true, pass));
+        d.insert_temp(egui::Id::new(DISCARD_FOCUS), true);
+    });
+    context.request_repaint();
 }
 
 /// **A ringed value's `−` and `+`** either side of what `show` draws (the
@@ -1506,17 +1695,34 @@ pub(super) fn draw(
                     if view.inventory.is_empty() {
                         muted(ui, "No loose equipment. Removed items appear here.");
                     }
-                    for item in view.inventory.iter().filter(|item| {
-                        (filter.is_none() || filter == Some(item.category))
-                            && item.label.to_lowercase().contains(&search.to_lowercase())
-                    }) {
+                    // The rows' places, for the ring kept after A (ADR 0302).
+                    for (place, item) in view
+                        .inventory
+                        .iter()
+                        .filter(|item| {
+                            (filter.is_none() || filter == Some(item.category))
+                                && item.label.to_lowercase().contains(&search.to_lowercase())
+                        })
+                        .enumerate()
+                    {
                         egui::Frame::new()
                             .fill(colour(palette::ROW))
                             .inner_margin(6)
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    if step(ui, "FIT", item.place_refusal) {
+                                    let fit = step_response(ui, "FIT", item.place_refusal);
+                                    if fit.clicked() {
                                         shell.lab_place(item.index, view.selected_section);
+                                        // The pad's A keeps the ring on the
+                                        // list, as Y does (ADR 0302).
+                                        if fit.has_focus() {
+                                            ring_after(
+                                                context,
+                                                Ringed::Stock(item.index),
+                                                place,
+                                                true,
+                                            );
+                                        }
                                     }
                                     let contents = |ui: &mut Ui| {
                                         ui.set_width((ui.available_width() - 2.0).max(60.0));
@@ -1551,6 +1757,19 @@ pub(super) fn draw(
                                     };
                                     let hint = item.place_detail.as_deref().unwrap_or(
                                         "Drag onto a section or empty critical to fit.",
+                                    );
+                                    // Y on either of the row's stops fits it
+                                    // (ADR 0302); a dark FIT's stop is its
+                                    // explaining one.
+                                    let stand = if item.place_refusal.is_some() {
+                                        fit.id.with("explained")
+                                    } else {
+                                        fit.id
+                                    };
+                                    ringed(
+                                        context,
+                                        &[stand, fit.id, response.id],
+                                        Ringed::Stock(item.index),
                                     );
                                     // A drag source takes the focus and Enter does
                                     // nothing on it; it says what it is instead.
@@ -1653,15 +1872,14 @@ pub(super) fn draw(
                     if let Some(section) = view.sections.get(index) {
                         let card = lab_panel(ui, "", |ui| {
                             ui.set_min_height(theme::mechlab::SECTION_CARD_HEIGHT - 34.0);
-                            if ui
-                                .selectable_label(
-                                    view.selected_section == index,
-                                    section.name.to_uppercase(),
-                                )
-                                .clicked()
-                            {
+                            let name = ui.selectable_label(
+                                view.selected_section == index,
+                                section.name.to_uppercase(),
+                            );
+                            if name.clicked() {
                                 shell.select_lab_section(index);
                             }
+                            ringed(context, &[name.id], Ringed::Section(index));
                             data(
                                 ui,
                                 &format!(
@@ -1729,6 +1947,7 @@ pub(super) fn draw(
         let room =
             (context.screen_rect().bottom() - theme::frame::BOTTOM_BAR - ui.min_rect().top() - 8.0)
                 .max(120.0);
+        let mut first_off = None;
         let scroll = egui::ScrollArea::vertical()
             .id_salt("lab-right-scroll")
             .max_height(room)
@@ -1760,7 +1979,7 @@ pub(super) fn draw(
                                 });
                             }
                             ui.add_space(8.0);
-                            critical_grid(ui, shell, view);
+                            first_off = critical_grid(ui, shell, view);
                         }
                     },
                 );
@@ -1995,11 +2214,17 @@ pub(super) fn draw(
                     label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, reason);
                 }
             });
-        ui::pad_panel(ui, "lab-right", scroll.inner_rect);
+        // From the first part that comes off, where the column has one, so
+        // RT and X strip it (ADR 0302).
+        match first_off {
+            Some(part) => ui::pad_panel_from(ui, "lab-right", scroll.inner_rect, part),
+            None => ui::pad_panel(ui, "lab-right", scroll.inner_rect),
+        }
         #[cfg(test)]
         context.data_mut(|d| d.insert_temp(egui::Id::new("lab-right-column"), scroll.inner_rect));
     });
     discard_question(context, shell, view);
+    settle_ring(context, view.selected_section, None);
 }
 
 #[cfg(test)]

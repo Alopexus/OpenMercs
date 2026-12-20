@@ -1351,6 +1351,11 @@ pub(crate) fn back() -> bool {
         true
     })
 }
+/// **Whether the working copy's CANCEL is asking** (its DISCARD question
+/// over the lab), which the pad's View answers as B does (ADR 0302).
+pub(crate) fn asking_discard() -> bool {
+    BAY.with_borrow(|b| matches!(&b.screen, ViewMode::Lab(lab) if lab.dialog == Dialog::Discard))
+}
 pub(super) fn forget(slot: usize) {
     BAY.with_borrow_mut(|b| {
         b.slots[slot] = None;

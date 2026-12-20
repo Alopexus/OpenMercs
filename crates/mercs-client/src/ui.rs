@@ -467,6 +467,13 @@ impl UiHost {
             MenuNav::Accept => egui::Key::Enter,
             MenuNav::Back | MenuNav::Menu => egui::Key::Escape,
             MenuNav::PreviousPanel | MenuNav::NextPanel => return,
+            // The Mechlab's buttons are the shell's routing's (ADR 0302):
+            // nothing reaches the toolkit from them.
+            MenuNav::LeftBumper
+            | MenuNav::RightBumper
+            | MenuNav::West
+            | MenuNav::North
+            | MenuNav::View => return,
         };
         self.push_key(key);
         self.pad_step = matches!(
@@ -1060,6 +1067,13 @@ impl UiHost {
         self.context
             .memory(egui::Memory::focused)
             .is_some_and(|id| self.value_of(id).is_some())
+    }
+
+    /// **Whether a window or a question holds the pad** ([`hold_pad`]) as
+    /// the last pass drew it: a screen's own buttons do nothing behind it.
+    #[must_use]
+    pub fn pad_held(&self) -> bool {
+        self.held().is_some()
     }
 
     /// Whether input has arrived since the last run, which is one of the

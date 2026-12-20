@@ -431,6 +431,12 @@ impl Prompt {
             MenuNav::Accept => return self.close(true),
             MenuNav::Back => return self.close(false),
             MenuNav::Menu | MenuNav::PreviousPanel | MenuNav::NextPanel => {}
+            // The Mechlab's buttons (ADR 0302): nothing on the prompt.
+            MenuNav::LeftBumper
+            | MenuNav::RightBumper
+            | MenuNav::West
+            | MenuNav::North
+            | MenuNav::View => {}
         }
         None
     }

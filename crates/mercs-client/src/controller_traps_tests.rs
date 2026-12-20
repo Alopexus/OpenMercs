@@ -2495,3 +2495,991 @@ fn controller_traps_a_on_a_store_row_opens_its_quantity_window() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// **The Mechlab's buttons give steps of their own** (ADR 0302): a press of
+/// LB, RB, X, Y or View on a gamepad, and on the VR hand controllers (whose
+/// grips are the bumpers and whose face buttons are named as a pad's), is
+/// its step once, and holding it gives no more. Before, the shell read none
+/// of them.
+#[test]
+fn the_labs_buttons_are_steps_of_their_own() {
+    let host = crate::ui::UiHost::new();
+    for hands in [false, true] {
+        let rest = PadState {
+            connected: true,
+            hands,
+            ..PadState::default()
+        };
+        for (button, want) in [
+            (PadButton::LeftBumper, MenuNav::LeftBumper),
+            (PadButton::RightBumper, MenuNav::RightBumper),
+            (PadButton::West, MenuNav::West),
+            (PadButton::North, MenuNav::North),
+            (PadButton::View, MenuNav::View),
+        ] {
+            let mut repeat = crate::pad_bindings::MenuRepeat::default();
+            let mut held = rest.clone();
+            held.buttons[button.index()] = true;
+            let steps = |repeat: &mut crate::pad_bindings::MenuRepeat,
+                         now: &PadState,
+                         before: &PadState| {
+                shell_menu_steps(
+                    repeat,
+                    &host,
+                    now,
+                    before,
+                    1.0 / 60.0,
+                    &crate::devices::nav::MenuInput::default(),
+                )
+            };
+            let pressed = steps(&mut repeat, &held, &rest);
+            assert_eq!(pressed, vec![want], "{button:?}, hands {hands}");
+            let mut kept = Vec::new();
+            for _ in 0..120 {
+                kept.extend(steps(&mut repeat, &held, &held));
+            }
+            assert!(kept.is_empty(), "{button:?} held two seconds gave {kept:?}");
+        }
+    }
+}
+
+/// The sections in the order LB and RB walk them, as each frame lays the
+/// cards out: down the desktop's left column and then its right (the Mech
+/// stands between them), and the touch grid's rows, left then right.
+const DESK_SECTIONS: [usize; 8] = [0, 3, 5, 7, 2, 1, 4, 6];
+const TOUCH_SECTIONS: [usize; 8] = [0, 2, 5, 4, 3, 1, 7, 6];
+
+impl Rig<'_> {
+    /// A design's working copy of the career's first Mech, as Instant
+    /// Action's EDIT A COPY opens one (no identity, the catalogue its
+    /// inventory).
+    fn design(&mut self) {
+        let mut mech = self.shell.career.as_ref().unwrap().hangar[0].clone();
+        mech.identity = None;
+        self.shell = Shell::design_lab(
+            SaveStore::new(self.root.join("design-lab")),
+            mech,
+            mercs_server::design::catalogue(),
+            "YOU",
+            "Self-test",
+        );
+    }
+
+    /// The touch lab's step (0 LOADOUT, 1 ADD EQUIPMENT).
+    fn touch_step(&mut self, step: usize) {
+        self.host
+            .context()
+            .data_mut(|d| d.insert_temp(egui::Id::new(screens::TOUCH_LAB_STEP), step));
+        self.look();
+    }
+
+    /// The pad's stop that clicks inside `rect`, the last pass's.
+    fn stop_in(&self, rect: egui::Rect) -> Option<egui::Id> {
+        self.host.context().viewport(|viewport| {
+            let mut found = None;
+            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                for w in widgets {
+                    if w.sense.is_focusable()
+                        && w.sense.senses_click()
+                        && w.interact_rect.is_positive()
+                        && rect.contains(w.interact_rect.center())
+                    {
+                        found = Some(w.id);
+                    }
+                }
+            }
+            found
+        })
+    }
+
+    /// The pad's stop on section `index`'s card (the touch frame's
+    /// LOADOUT).
+    fn card(&mut self, index: usize) -> Option<egui::Id> {
+        if self.touch() {
+            return Some(egui::Id::new(("touch-lab-section", index)));
+        }
+        self.look();
+        let rect = self
+            .host
+            .context()
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-card-rect", index))))?;
+        self.stop_in(rect)
+    }
+
+    /// The pad's stop on the selected section's fitted part in `slot`: its
+    /// `−` (the touch frame's `-`).
+    fn slot_stop(&mut self, section: usize, slot: usize) -> Option<egui::Id> {
+        if self.touch() {
+            return Some(egui::Id::new(("touch-lab-remove", section, slot)));
+        }
+        self.look();
+        let rect = self
+            .host
+            .context()
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-slot-rect", section, slot))))?;
+        self.stop_in(rect)
+    }
+
+    /// The pad's stop on inventory row `item`: the touch frame's FIT (ADD
+    /// EQUIPMENT), the desktop row's FIT level with its words in the
+    /// inventory's column (a fitted part of that name stands at the right).
+    fn fit_stop(&mut self, item: &mercs_shell::shell::LabInventoryLine) -> Option<egui::Id> {
+        if self.touch() {
+            return Some(egui::Id::new(("touch-lab-fit", item.index)));
+        }
+        let seen = self.look();
+        let column = seen.screen.width() * 600.0 / 1920.0;
+        let words = seen
+            .texts
+            .iter()
+            .filter(|t| t.text == item.label && t.rect.right() < column)
+            .filter(|t| t.clip.contains_rect(t.rect) && seen.screen.contains_rect(t.rect))
+            .min_by(|a, b| a.rect.top().total_cmp(&b.rect.top()))?
+            .rect;
+        self.stop_level_with(words)
+    }
+
+    /// A fitted part the lab lets come off, in the first section of
+    /// `order` that has one: the section and its slot.
+    fn removable(&self, order: &[usize]) -> Option<(usize, usize)> {
+        let view = self.view();
+        order.iter().find_map(|&index| {
+            let section = view.sections.get(index)?;
+            section
+                .criticals
+                .iter()
+                .find(|c| c.active && c.code != 0 && !c.reserved && c.remove_refusal.is_none())
+                .map(|c| (index, c.slot))
+        })
+    }
+
+    /// **The fewest presses from `from` to a stop `wanted`**, over the
+    /// steps `moves` (a search over the walk, each step's look the shell's;
+    /// Left and Right on a ringed value step it and are not counted as
+    /// moves). The presses, or `None` within `limit`.
+    fn fewest(
+        &mut self,
+        from: egui::Id,
+        moves: &[MenuNav],
+        limit: usize,
+        wanted: &dyn Fn(&Self, &Look, egui::Id) -> bool,
+    ) -> Option<Vec<MenuNav>> {
+        let mut seen: Vec<egui::Id> = vec![from];
+        let mut words: Vec<String> = Vec::new();
+        let mut frontier: Vec<(egui::Id, Vec<MenuNav>)> = vec![(from, Vec::new())];
+        for _ in 0..limit {
+            let mut next_frontier = Vec::new();
+            for (id, path) in &frontier {
+                for &nav in moves {
+                    self.put_focus(*id);
+                    if matches!(nav, MenuNav::Left | MenuNav::Right) && self.host.focus_on_value() {
+                        continue;
+                    }
+                    let look = self.pad(&[nav]);
+                    let Some(next) = self.focus() else {
+                        continue;
+                    };
+                    if next == *id || seen.contains(&next) {
+                        continue;
+                    }
+                    let mut path = path.clone();
+                    path.push(nav);
+                    if wanted(self, &look, next) {
+                        return Some(path);
+                    }
+                    seen.push(next);
+                    words.push(look.focus.unwrap_or_default());
+                    next_frontier.push((next, path));
+                }
+            }
+            if next_frontier.is_empty() {
+                break;
+            }
+            frontier = next_frontier;
+        }
+        println!(
+            "lab-presses: {}: {} stops reached, none wanted: {words:?}",
+            self.name,
+            seen.len()
+        );
+        None
+    }
+
+    /// `path` pressed from `from`, each look settled: where it ends.
+    fn replay(&mut self, from: egui::Id, path: &[MenuNav]) -> Option<egui::Id> {
+        self.put_focus(from);
+        self.settled();
+        for &nav in path {
+            self.pad(&[nav]);
+            self.settled();
+        }
+        self.focus()
+    }
+
+    /// The presses of LB or RB, whichever is fewer, from the selected
+    /// section to `to` in `order`, pressed.
+    fn bumpers_to(&mut self, order: &[usize], to: usize) -> usize {
+        let at = |s: usize| order.iter().position(|&o| o == s).unwrap_or(0);
+        let (from, to_at) = (at(self.view().selected_section), at(to));
+        let forward = (to_at + order.len() - from) % order.len();
+        let (nav, presses) = if forward <= order.len() - forward {
+            (MenuNav::RightBumper, forward)
+        } else {
+            (MenuNav::LeftBumper, order.len() - forward)
+        };
+        for _ in 0..presses {
+            self.pad(&[nav]);
+        }
+        self.settled();
+        presses
+    }
+}
+
+/// Nothing said, on the screen or in the shell, before a press is judged.
+fn quiet(rig: &mut Rig) {
+    rig.shell.notice = None;
+    SHOWN.with_borrow_mut(|shown| *shown = None);
+}
+
+/// What the screen said after a press: the notice it shows, else the
+/// shell's.
+fn said(rig: &Rig, seen: &Look) -> Option<String> {
+    seen.notice.clone().or_else(|| rig.shell.notice.clone())
+}
+
+/// The lab's edits since `before`.
+fn edits_since(rig: &Rig, before: usize) -> Vec<mercs_campaign::coop::LabEdit> {
+    rig.shell.lab_edits()[before.min(rig.shell.lab_edits().len())..].to_vec()
+}
+
+/// **A walk found, then pressed again on a fresh lab**: from the stop
+/// `from` names after `before`, the fewest presses of `moves` to a stop
+/// `wanted`, kept only if the same presses reach it again from the start.
+fn measured<'a, F, B, W>(
+    fresh: &dyn Fn(&str) -> Rig<'a>,
+    tag: &str,
+    from: &F,
+    before: &B,
+    moves: &[MenuNav],
+    wanted: &W,
+) -> Option<Vec<MenuNav>>
+where
+    F: Fn(&mut Rig<'a>) -> Option<egui::Id>,
+    B: Fn(&mut Rig<'a>),
+    W: Fn(&Rig<'a>, &Look, egui::Id) -> bool,
+{
+    let mut rig = fresh(&format!("presses-{tag}"));
+    before(&mut rig);
+    let start = from(&mut rig)?;
+    let path = rig.fewest(start, moves, 30, wanted);
+    println!("lab-presses: {} {tag}: found {path:?}", rig.name);
+    let path = path?;
+    drop(rig);
+    let mut again = fresh(&format!("presses-{tag}-again"));
+    before(&mut again);
+    let start = from(&mut again)?;
+    let end = again.replay(start, &path)?;
+    let seen = again.look();
+    let kept = wanted(&again, &seen, end);
+    if !kept {
+        println!(
+            "lab-presses: {} {tag}: {path:?} pressed again ended on {:?}",
+            again.name, seen.focus
+        );
+    }
+    kept.then_some(path)
+}
+
+/// **The Mechlab's buttons on a pad** (ADR 0302), on the desktop at 1280
+/// by 720 and on the touch frame, in a career's lab and in a design's
+/// working copy: LB and RB step the section in the cards' order and wrap; X
+/// on a fitted part's control strips it as its `−` does, and Y on an
+/// inventory row's fits it into the selected section as its FIT does, the
+/// ring kept in the lab; neither does anything with the ring on a card.
+/// Menu is ACCEPT (a working copy's APPLY); View is DISCARD & RETURN, which
+/// asks first with work pending, and a second View keeps the work (a working
+/// copy's CANCEL). An open window holds the pad: none of them acts behind it.
+/// Before, none of the five did anything in the lab.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_the_labs_buttons() {
+    use mercs_campaign::coop::LabEdit;
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("lab-buttons: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        for design in [false, true] {
+            let lab = if design { "design" } else { "career" };
+            let mut rig = Rig::new(&archive, display, &format!("buttons-{lab}"));
+            rig.lab();
+            if design {
+                rig.design();
+            }
+            let name = format!("{} {lab}", rig.name);
+            let order = if rig.touch() {
+                TOUCH_SECTIONS
+            } else {
+                DESK_SECTIONS
+            };
+            rig.shell.select_lab_section(0);
+            rig.settled();
+
+            // LB and RB: the section, in the cards' order, round.
+            let mut walked = Vec::new();
+            for nav in [
+                MenuNav::RightBumper,
+                MenuNav::RightBumper,
+                MenuNav::LeftBumper,
+                MenuNav::LeftBumper,
+                MenuNav::LeftBumper,
+                MenuNav::RightBumper,
+            ] {
+                rig.pad(&[nav]);
+                walked.push(rig.view().selected_section);
+            }
+            let want = vec![order[1], order[2], order[1], order[0], order[7], order[0]];
+            check(
+                walked == want && rig.shell.notice.is_none(),
+                format!(
+                    "{name}: RB RB LB LB LB RB walked the sections {walked:?}, wanted {want:?}"
+                ),
+            );
+
+            // X and Y with the ring on a card: nothing, and nothing said.
+            let Some(head) = rig.card(0) else {
+                check(false, format!("{name}: no HEAD card"));
+                continue;
+            };
+            rig.put_focus(head);
+            quiet(&mut rig);
+            let before = rig.shell.lab_edits().len();
+            rig.pad(&[MenuNav::West]);
+            let seen = rig.pad(&[MenuNav::North]);
+            check(
+                rig.shell.lab_edits().len() == before && said(&rig, &seen).is_none(),
+                format!(
+                    "{name}: X and Y on a card: edits {:?}, said {:?}",
+                    edits_since(&rig, before),
+                    said(&rig, &seen)
+                ),
+            );
+
+            // X on a fitted part strips it.
+            let Some((section, slot)) = rig.removable(&order) else {
+                check(false, format!("{name}: no part that comes off"));
+                continue;
+            };
+            rig.shell.select_lab_section(section);
+            rig.settled();
+            let Some(stop) = rig.slot_stop(section, slot) else {
+                check(
+                    false,
+                    format!("{name}: no stop on section {section} slot {slot}"),
+                );
+                continue;
+            };
+            rig.put_focus(stop);
+            let before = rig.shell.lab_edits().len();
+            rig.pad(&[MenuNav::West]);
+            let seen = rig.settled();
+            let edits = edits_since(&rig, before);
+            check(
+                matches!(edits.as_slice(), [LabEdit::Remove { section: s, slot: t }] if *s == section && *t == slot),
+                format!("{name}: X on section {section} slot {slot}: edits {edits:?}"),
+            );
+            check(
+                rig.focus().is_some(),
+                format!("{name}: after X the ring rests on {:?}", seen.focus),
+            );
+
+            // Y on an inventory row fits it into the selected section (the
+            // first in the cards' order that a row fits).
+            let view = rig.view();
+            let Some((item, into)) = order.iter().find_map(|&s| {
+                view.inventory
+                    .iter()
+                    .find(|i| i.section_refusals.get(s).is_some_and(Option::is_none))
+                    .map(|i| (i.clone(), s))
+            }) else {
+                check(false, format!("{name}: no inventory row fits a section"));
+                continue;
+            };
+            rig.shell.select_lab_section(into);
+            rig.settled();
+            if rig.touch() {
+                rig.touch_step(1);
+            }
+            let Some(stop) = rig.fit_stop(&item) else {
+                check(false, format!("{name}: no FIT on {:?}", item.label));
+                continue;
+            };
+            rig.put_focus(stop);
+            let before = rig.shell.lab_edits().len();
+            rig.pad(&[MenuNav::North]);
+            let seen = rig.settled();
+            let edits = edits_since(&rig, before);
+            let selected = rig.view().selected_section;
+            check(
+                matches!(edits.as_slice(), [LabEdit::Place { inventory_index: i, section: s }] if *i == item.index && *s == selected),
+                format!(
+                    "{name}: Y on {:?} (row {}): edits {edits:?}",
+                    item.label, item.index
+                ),
+            );
+            check(
+                rig.focus().is_some(),
+                format!("{name}: after Y the ring rests on {:?}", seen.focus),
+            );
+            // Y on a row that cannot go in: the lab's refusal said, no edit
+            // (the desktop's dark FIT is a stop; the touch lab's is none).
+            let view = rig.view();
+            if !rig.touch()
+                && let Some(refused) = view
+                    .inventory
+                    .iter()
+                    .find(|i| i.place_refusal.is_some())
+                    .cloned()
+                && let Some(stop) = rig.fit_stop(&refused)
+            {
+                rig.put_focus(stop);
+                quiet(&mut rig);
+                let before = rig.shell.lab_edits().len();
+                let seen = rig.pad(&[MenuNav::North]);
+                check(
+                    rig.shell.lab_edits().len() == before && said(&rig, &seen).is_some(),
+                    format!(
+                        "{name}: Y on the refused {:?} ({:?}): said {:?}",
+                        refused.label,
+                        refused.place_refusal,
+                        said(&rig, &seen)
+                    ),
+                );
+            } else {
+                println!("lab-buttons: {name}: no refused row shown, Y's refusal not checked");
+            }
+            if rig.touch() {
+                rig.touch_step(0);
+            }
+
+            // View with work pending asks; a second View keeps the work.
+            rig.shell.notice = None;
+            let asked = rig.pad(&[MenuNav::View]);
+            if design {
+                let ask = rig.shell.take_design_ask();
+                check(
+                    ask == Some(mercs_shell::shell::DesignAsk::Cancel),
+                    format!("{name}: View asked {ask:?}, wanted CANCEL"),
+                );
+            } else {
+                check(
+                    asked.texts.iter().any(|t| t.text == "KEEP EDITING")
+                        && on(&asked.focus, "KEEP EDITING")
+                        && rig.view().pending,
+                    format!(
+                        "{name}: View with work pending: the ring on {:?}",
+                        asked.focus
+                    ),
+                );
+                // The question holds the pad: LB, X, Y and Menu do nothing.
+                let (at, edits) = (rig.view().selected_section, rig.shell.lab_edits().len());
+                for nav in [
+                    MenuNav::RightBumper,
+                    MenuNav::West,
+                    MenuNav::North,
+                    MenuNav::Menu,
+                ] {
+                    rig.pad(&[nav]);
+                }
+                check(
+                    rig.view().selected_section == at
+                        && rig.shell.lab_edits().len() == edits
+                        && rig.shell.screen == mercs_shell::Screen::MechLab,
+                    format!("{name}: behind the question the buttons acted"),
+                );
+                let kept = rig.pad(&[MenuNav::View]);
+                check(
+                    !kept.texts.iter().any(|t| t.text == "KEEP EDITING")
+                        && rig.view().pending
+                        && !rig.view().choosing,
+                    format!("{name}: a second View did not keep editing"),
+                );
+            }
+
+            // Menu applies: ACCEPT leaves the lab, a working copy asks APPLY;
+            // where the bar's button is dark, its reason is said instead.
+            quiet(&mut rig);
+            let accept = rig.view().accept_refusal;
+            let seen = rig.pad(&[MenuNav::Menu]);
+            if let Some(reason) = accept {
+                let ask = rig.shell.take_design_ask();
+                check(
+                    rig.shell.screen == mercs_shell::Screen::MechLab
+                        && ask.is_none()
+                        && said(&rig, &seen).as_deref() == Some(reason),
+                    format!(
+                        "{name}: Menu with the bar's button dark ({reason}): said {:?}, asked {ask:?}",
+                        said(&rig, &seen)
+                    ),
+                );
+            } else if design {
+                let ask = rig.shell.take_design_ask();
+                check(
+                    ask == Some(mercs_shell::shell::DesignAsk::Apply),
+                    format!("{name}: Menu asked {ask:?}, wanted APPLY"),
+                );
+            } else {
+                check(
+                    rig.shell.screen != mercs_shell::Screen::MechLab,
+                    format!("{name}: Menu did not accept ({:?})", rig.shell.notice),
+                );
+            }
+
+            // View with nothing pending: back to the owned Mechs at once.
+            if !design {
+                let mut rig = Rig::new(&archive, display, "buttons-view");
+                rig.lab();
+                rig.settled();
+                let seen = rig.pad(&[MenuNav::View]);
+                check(
+                    rig.view().choosing && !seen.texts.iter().any(|t| t.text == "KEEP EDITING"),
+                    format!("{name}: View with nothing pending stayed or asked"),
+                );
+            }
+
+            // An open window holds the pad (the desktop's Weapon groups).
+            if !rig.touch() {
+                let mut rig = Rig::new(&archive, display, &format!("buttons-window-{lab}"));
+                rig.lab();
+                if design {
+                    rig.design();
+                }
+                rig.settled();
+                let Some(groups) = rig.stop_of("WEAPON GROUPS", false) else {
+                    check(false, format!("{name}: no WEAPON GROUPS"));
+                    continue;
+                };
+                rig.put_focus(groups);
+                rig.pad(&[MenuNav::Accept]);
+                let (at, edits) = (rig.view().selected_section, rig.shell.lab_edits().len());
+                for nav in [
+                    MenuNav::RightBumper,
+                    MenuNav::LeftBumper,
+                    MenuNav::West,
+                    MenuNav::North,
+                    MenuNav::Menu,
+                    MenuNav::View,
+                ] {
+                    rig.pad(&[nav]);
+                }
+                let seen = rig.look();
+                let asked = rig.shell.take_design_ask();
+                check(
+                    seen.texts.iter().any(|t| t.text == "FIRE MODE")
+                        && rig.view().selected_section == at
+                        && rig.shell.lab_edits().len() == edits
+                        && asked.is_none()
+                        && rig.shell.screen == mercs_shell::Screen::MechLab
+                        && !seen.texts.iter().any(|t| t.text == "KEEP EDITING"),
+                    format!(
+                        "{name}: behind the Weapon groups window the buttons acted ({asked:?})"
+                    ),
+                );
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// **The presses to strip a weapon and to fit an item, before and after**
+/// (ADR 0302), from the ring on the HEAD card of a career's lab, at 1280 by
+/// 720 and on the touch frame. Before: the fewest D-pad presses to the
+/// section's card, A, the fewest to the part's `−` (or the row's FIT), and
+/// A; on the touch frame ADD EQUIPMENT and A on the way. After: LB or RB to
+/// the section, the fewest presses (D-pad and triggers) to the part or the
+/// row, and X or Y. Each path found is pressed again on a fresh lab. The
+/// proposal asks for 3 to 5 after. Also said: where the ring rests after A
+/// on a desktop inventory row's FIT.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_the_labs_buttons_press_counts() {
+    use mercs_campaign::coop::LabEdit;
+    const DPAD: [MenuNav; 4] = [MenuNav::Down, MenuNav::Right, MenuNav::Up, MenuNav::Left];
+    const DPAD_AND_TRIGGERS: [MenuNav; 6] = [
+        MenuNav::Down,
+        MenuNav::Right,
+        MenuNav::Up,
+        MenuNav::Left,
+        MenuNav::NextPanel,
+        MenuNav::PreviousPanel,
+    ];
+    let archive = archive();
+    let archive = &archive;
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("lab-presses: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        let fresh = move |tag: &str| {
+            let mut rig = Rig::new(archive, display, tag);
+            rig.lab();
+            rig.shell.select_lab_section(0);
+            rig.settled();
+            rig
+        };
+        let probe = fresh("presses-probe");
+        let name = probe.name.clone();
+        let order = if probe.touch() {
+            TOUCH_SECTIONS
+        } else {
+            DESK_SECTIONS
+        };
+        // The part: the right arm's first that comes off, else the next
+        // section's; the row: the middle of the inventory, into the first
+        // section after HEAD it fits.
+        let Some((section, slot)) = probe.removable(&[5, 4, 3, 1, 2, 6, 7]) else {
+            check(false, format!("{name}: no part that comes off"));
+            continue;
+        };
+        let view = probe.view();
+        let fits: Vec<_> = view
+            .inventory
+            .iter()
+            .filter_map(|i| {
+                order[1..]
+                    .iter()
+                    .find(|&&s| i.section_refusals.get(s).is_some_and(Option::is_none))
+                    .map(|&s| (i.clone(), s))
+            })
+            .collect();
+        let Some((item, into)) = fits.get(fits.len() / 2).cloned() else {
+            check(false, format!("{name}: no inventory row fits a section"));
+            continue;
+        };
+        drop(probe);
+        println!(
+            "lab-presses: {name}: strip section {section} slot {slot}; fit {:?} (row {} of {}) into section {into}",
+            item.label,
+            item.index,
+            view.inventory.len()
+        );
+        let card_is = |rig: &Rig, id: egui::Id, index: usize| {
+            if rig.touch() {
+                id == egui::Id::new(("touch-lab-section", index))
+            } else {
+                rig.host
+                    .context()
+                    .data(|d| d.get_temp::<egui::Rect>(egui::Id::new(("lab-card-rect", index))))
+                    .zip(rig.host.context().read_response(id))
+                    .is_some_and(|(card, r)| card.contains(r.interact_rect.center()))
+            }
+        };
+        let slot_is = |rig: &Rig, id: egui::Id| {
+            if rig.touch() {
+                id == egui::Id::new(("touch-lab-remove", section, slot))
+            } else {
+                rig.host
+                    .context()
+                    .data(|d| {
+                        d.get_temp::<egui::Rect>(egui::Id::new(("lab-slot-rect", section, slot)))
+                    })
+                    .zip(rig.host.context().read_response(id))
+                    .is_some_and(|(cell, r)| {
+                        r.sense.senses_click() && cell.contains(r.interact_rect.center())
+                    })
+            }
+        };
+        let label = item.label.clone();
+        // The desktop row's FIT: a button whose nearest inventory row's
+        // words, shown in the inventory's column, are the row's.
+        let names: Vec<String> = view.inventory.iter().map(|i| i.label.clone()).collect();
+        let fit_is = |rig: &Rig, seen: &Look, id: egui::Id| {
+            if rig.touch() {
+                return id == egui::Id::new(("touch-lab-fit", item.index));
+            }
+            let Some(at) = rig
+                .host
+                .context()
+                .read_response(id)
+                .filter(|r| r.sense.senses_click() && r.interact_rect.is_positive())
+                .map(|r| r.interact_rect)
+            else {
+                return false;
+            };
+            let column = seen.screen.width() * 600.0 / 1920.0;
+            seen.texts
+                .iter()
+                .filter(|t| names.contains(&t.text) && t.rect.right() < column)
+                .filter(|t| t.clip.contains_rect(t.rect))
+                .filter(|t| at.expand(16.0).y_range().contains(t.rect.center().y))
+                .min_by(|a, b| {
+                    let off = |t: &&Shown| (t.rect.center().y - at.center().y).abs();
+                    off(a).total_cmp(&off(b))
+                })
+                .is_some_and(|t| t.text == label)
+        };
+        let add_is = |_: &Rig, _: &Look, id: egui::Id| id == egui::Id::new("touch-lab-add");
+        let head = |rig: &mut Rig| rig.card(0);
+        let none = |_: &mut Rig| {};
+        // Before: the card, A, the part's control, A.
+        let to_card = measured(
+            &fresh,
+            "strip-card",
+            &head,
+            &none,
+            &DPAD,
+            &|rig: &Rig, _: &Look, id: egui::Id| card_is(rig, id, section),
+        );
+        let to_slot = measured(
+            &fresh,
+            "strip-slot",
+            &|rig: &mut Rig| rig.card(section),
+            &|rig: &mut Rig| {
+                rig.shell.select_lab_section(section);
+                rig.settled();
+            },
+            &DPAD,
+            &|rig: &Rig, _: &Look, id: egui::Id| slot_is(rig, id),
+        );
+        let strip_before = to_card
+            .as_ref()
+            .zip(to_slot.as_ref())
+            .map(|(a, b)| a.len() + 1 + b.len() + 1);
+        // After: LB or RB to the section, the part's control, X.
+        let bumpers = {
+            let mut rig = fresh("presses-bumpers");
+            rig.bumpers_to(&order, section)
+        };
+        let to_slot_after = measured(
+            &fresh,
+            "strip-after",
+            &head,
+            &|rig: &mut Rig| {
+                rig.bumpers_to(&order, section);
+            },
+            &DPAD_AND_TRIGGERS,
+            &|rig: &Rig, _: &Look, id: egui::Id| slot_is(rig, id),
+        );
+        let strip_after = to_slot_after.as_ref().map(|p| bumpers + p.len() + 1);
+        // And X there strips it.
+        let stripped = to_slot_after.as_ref().is_some_and(|path| {
+            let mut rig = fresh("presses-strip-x");
+            rig.bumpers_to(&order, section);
+            let Some(start) = rig.card(0) else {
+                return false;
+            };
+            rig.replay(start, path);
+            let before = rig.shell.lab_edits().len();
+            rig.pad(&[MenuNav::West]);
+            matches!(edits_since(&rig, before).as_slice(), [LabEdit::Remove { section: s, slot: t }] if *s == section && *t == slot)
+        });
+        check(
+            strip_after.is_some_and(|n| (3..=5).contains(&n)) && stripped,
+            format!(
+                "{name}: strip a part: before {strip_before:?} ({to_card:?}, A, {to_slot:?}, A); after {strip_after:?} \
+                 ({bumpers} bumper, {to_slot_after:?}, X); X stripped it: {stripped}"
+            ),
+        );
+
+        // Fit: before, the card, A, (touch: ADD EQUIPMENT, A,) the row's
+        // FIT, A.
+        let to_into = measured(
+            &fresh,
+            "fit-card",
+            &head,
+            &none,
+            &DPAD,
+            &|rig: &Rig, _: &Look, id: egui::Id| card_is(rig, id, into),
+        );
+        let chosen = |rig: &mut Rig| {
+            rig.shell.select_lab_section(into);
+            rig.settled();
+        };
+        let into_card = |rig: &mut Rig| rig.card(into);
+        let touch = display == Display::Touch;
+        let (to_add, to_row) = if touch {
+            let to_add = measured(&fresh, "fit-add", &into_card, &chosen, &DPAD, &add_is);
+            // On ADD EQUIPMENT the first step lands on the page's start.
+            let paged = |rig: &mut Rig| {
+                rig.shell.select_lab_section(into);
+                rig.touch_step(1);
+                rig.pad(&[MenuNav::Down]);
+                rig.settled();
+            };
+            let here = |rig: &mut Rig| rig.focus();
+            (
+                to_add,
+                measured(&fresh, "fit-row", &here, &paged, &DPAD, &fit_is).map(|p| p.len() + 1),
+            )
+        } else {
+            (
+                Some(Vec::new()),
+                measured(&fresh, "fit-row", &into_card, &chosen, &DPAD, &fit_is).map(|p| p.len()),
+            )
+        };
+        let page = usize::from(touch);
+        let fit_before = match (&to_into, &to_add, to_row) {
+            (Some(a), Some(b), Some(c)) => Some(a.len() + 1 + b.len() + page + c + 1),
+            _ => None,
+        };
+        // After: LB or RB, (touch: ADD EQUIPMENT, A,) the row, Y.
+        let bumpers_in = {
+            let mut rig = fresh("presses-bumpers-in");
+            rig.bumpers_to(&order, into)
+        };
+        let bumped_in = |rig: &mut Rig| {
+            rig.bumpers_to(&order, into);
+        };
+        let mut desk_row = None;
+        let (add_after, row_after) = if touch {
+            let to_add = measured(
+                &fresh,
+                "fit-add-after",
+                &head,
+                &bumped_in,
+                &DPAD_AND_TRIGGERS,
+                &add_is,
+            );
+            let paged = |rig: &mut Rig| {
+                rig.bumpers_to(&order, into);
+                rig.touch_step(1);
+                rig.pad(&[MenuNav::Down]);
+                rig.settled();
+            };
+            let here = |rig: &mut Rig| rig.focus();
+            (
+                to_add,
+                measured(
+                    &fresh,
+                    "fit-row-after",
+                    &here,
+                    &paged,
+                    &DPAD_AND_TRIGGERS,
+                    &fit_is,
+                )
+                .map(|p| p.len() + 1),
+            )
+        } else {
+            desk_row = measured(
+                &fresh,
+                "fit-row-after",
+                &head,
+                &bumped_in,
+                &DPAD_AND_TRIGGERS,
+                &fit_is,
+            );
+            (Some(Vec::new()), desk_row.as_ref().map(Vec::len))
+        };
+        let fit_after = match (&add_after, row_after) {
+            (Some(b), Some(c)) => Some(bumpers_in + b.len() + page + c + 1),
+            _ => None,
+        };
+        // And Y there fits it.
+        // (On the desktop the walk found is pressed: the row may lie past
+        // the list's fold.)
+        let fitted = {
+            let mut rig = fresh("presses-fit-y");
+            rig.bumpers_to(&order, into);
+            if touch {
+                rig.touch_step(1);
+            }
+            let stop = if touch {
+                rig.fit_stop(&item)
+            } else {
+                rig.card(0)
+                    .zip(desk_row.as_ref())
+                    .and_then(|(head, path)| rig.replay(head, path))
+            };
+            // A row of the same name is the same item (the list has twins).
+            let named = |index: usize| {
+                view.inventory
+                    .iter()
+                    .find(|i| i.index == index)
+                    .is_some_and(|i| i.label == item.label)
+            };
+            stop.is_some_and(|stop| {
+                rig.put_focus(stop);
+                let before = rig.shell.lab_edits().len();
+                let seen = rig.pad(&[MenuNav::North]);
+                let edits = edits_since(&rig, before);
+                let ok = matches!(edits.as_slice(), [LabEdit::Place { inventory_index: i, section: s }] if named(*i) && *s == into);
+                if !ok {
+                    println!(
+                        "lab-presses: {name}: Y on {:?} gave {edits:?}, said {:?}",
+                        seen.focus,
+                        said(&rig, &seen)
+                    );
+                }
+                ok
+            })
+        };
+        check(
+            // The desktop's presses besides the walk down the list at most
+            // five; the touch lab's pages keep their walk, and are no longer.
+            fit_after.is_some_and(|n| {
+                if touch {
+                    fit_before.is_some_and(|b| n <= b)
+                } else {
+                    n <= 5 + row_after.unwrap_or(0)
+                }
+            }) && fitted,
+            format!(
+                "{name}: fit a row: before {fit_before:?} ({to_into:?}, A, {to_add:?}, A, {to_row:?} to the row, A); \
+                 after {fit_after:?} ({bumpers_in} bumper, {add_after:?}, {row_after:?} to the row, Y); Y fitted it: {fitted}"
+            ),
+        );
+
+        // Where the ring rests after A on an inventory row's FIT (on the
+        // desktop it was lost: the existing fault) and after Y; after A on
+        // a part's `−` and after X.
+        for (button, tag) in [
+            (MenuNav::Accept, "A on FIT"),
+            (MenuNav::North, "Y on FIT"),
+            (MenuNav::Accept, "A on −"),
+            (MenuNav::West, "X on −"),
+        ] {
+            let mut rig = fresh(&format!("presses-ring-{}", tag.replace(' ', "-")));
+            let stop = if tag.ends_with("FIT") {
+                if touch {
+                    rig.touch_step(1);
+                }
+                let view = rig.view();
+                view.inventory
+                    .iter()
+                    .find(|i| i.place_refusal.is_none())
+                    .cloned()
+                    .and_then(|row| rig.fit_stop(&row))
+            } else {
+                rig.shell.select_lab_section(section);
+                rig.settled();
+                rig.slot_stop(section, slot)
+            };
+            let Some(stop) = stop else {
+                check(false, format!("{name}: no stop for {tag}"));
+                continue;
+            };
+            rig.put_focus(stop);
+            rig.settled();
+            let before = rig.shell.lab_edits().len();
+            rig.pad(&[button]);
+            let seen = rig.settled();
+            let edits = edits_since(&rig, before);
+            let after = rig.pad(&[MenuNav::Down]);
+            check(
+                edits.len() == 1 && seen.focus.is_some(),
+                format!(
+                    "{name}: {tag}: edits {edits:?}; the ring then on {:?}; a Down then on {:?}",
+                    seen.focus, after.focus
+                ),
+            );
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

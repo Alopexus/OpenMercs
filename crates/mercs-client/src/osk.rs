@@ -522,6 +522,12 @@ impl Keyboard {
             MenuNav::Accept => return self.press(self.key()),
             // The keys up hold the pad: no jump between panels behind them.
             MenuNav::PreviousPanel | MenuNav::NextPanel => {}
+            // Nor the Mechlab's buttons (ADR 0302).
+            MenuNav::LeftBumper
+            | MenuNav::RightBumper
+            | MenuNav::West
+            | MenuNav::North
+            | MenuNav::View => {}
         }
         None
     }

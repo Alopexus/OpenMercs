@@ -1533,6 +1533,15 @@ fn command_pad_step(
     match (step, at) {
         // The shell's jump between panels; the flight's menus never see it.
         (MenuNav::PreviousPanel | MenuNav::NextPanel, _) => CommandPadStep::Stay,
+        // The Mechlab's buttons (ADR 0302): the shell's alone.
+        (
+            MenuNav::LeftBumper
+            | MenuNav::RightBumper
+            | MenuNav::West
+            | MenuNav::North
+            | MenuNav::View,
+            _,
+        ) => CommandPadStep::Stay,
         (MenuNav::Back | MenuNav::Left | MenuNav::Menu, _) => CommandPadStep::Back,
         _ if rows.is_empty() => CommandPadStep::Stay,
         (_, None) => CommandPadStep::Choose(rows[0].0),
@@ -19640,6 +19649,12 @@ impl App {
                     pad_bindings::MenuNav::PreviousPanel | pad_bindings::MenuNav::NextPanel => {
                         continue;
                     }
+                    // The Mechlab's buttons (ADR 0302): the shell's alone.
+                    pad_bindings::MenuNav::LeftBumper
+                    | pad_bindings::MenuNav::RightBumper
+                    | pad_bindings::MenuNav::West
+                    | pad_bindings::MenuNav::North
+                    | pad_bindings::MenuNav::View => continue,
                 };
                 let situation = self.menu_situation();
                 let outcome = self.menu.key(key, situation);

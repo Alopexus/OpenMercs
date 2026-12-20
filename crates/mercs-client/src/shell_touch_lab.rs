@@ -481,10 +481,19 @@ fn lab_loadout(
             {
                 *act = Some(Act::LabSection(index));
             }
+            mechlab_screen::ringed(ui.ctx(), &[id], mechlab_screen::Ringed::Section(index));
             if chosen {
                 start = Some(id);
             }
         }
+    }
+    // **The pad's panels** (LT and RT, ADR 0301, here for the Mechlab's
+    // buttons, ADR 0302): the grid, from the chosen section, and the slots,
+    // from the first part that comes off, which the slots' clip may hide.
+    let grid = frame.rect(232.0, 160.0, 320.0, 192.0);
+    match start {
+        Some(card) => ui::pad_panel_from(ui, "touch-lab-grid", grid, card),
+        None => ui::pad_panel(ui, "touch-lab-grid", grid),
     }
     // The chosen section: its name and slots, ADD EQUIPMENT.
     let Some(section) = view.sections.get(view.selected_section) else {
@@ -580,6 +589,7 @@ fn lab_loadout(
         376.0,
         whole_rows(136.0 + extra + 8.0, 56.0) - 8.0,
     );
+    let mut first_off = None;
     scroll_region(ui, slots, ("touch-lab-slots", section.index), |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         // Why ASSIGN ONE HERE is dark, as text (decision 2).
@@ -692,6 +702,21 @@ fn lab_loadout(
                 {
                     *act = Some(Act::LabRemove(section.index, critical.slot));
                 }
+                // X on it strips the part as the button does (ADR 0302); a
+                // dark one is no stop.
+                let stand: &[egui::Id] = if critical.remove_refusal.is_none() {
+                    &[id]
+                } else {
+                    &[]
+                };
+                mechlab_screen::ringed(
+                    ui.ctx(),
+                    stand,
+                    mechlab_screen::Ringed::Fitted(section.index, critical.slot),
+                );
+                if critical.remove_refusal.is_none() && first_off.is_none() {
+                    first_off = Some(id);
+                }
                 seen_in_scroll(ui.ctx(), id, remove);
             }
         }
@@ -705,6 +730,10 @@ fn lab_loadout(
             );
         }
     });
+    match first_off {
+        Some(part) => ui::pad_panel_from(ui, "touch-lab-slots", slots, part),
+        None => ui::pad_panel(ui, "touch-lab-slots", slots),
+    }
     start
 }
 
@@ -966,6 +995,10 @@ fn lab_stock(
             if kit::button(ui, id, fit, "FIT", Kind::Glass, refused.is_none()).clicked() {
                 *act = Some(Act::LabPlace(item.index, view.selected_section));
             }
+            // Y on it fits the row as FIT does (ADR 0302); a dark one is no
+            // stop.
+            let stand: &[egui::Id] = if refused.is_none() { &[id] } else { &[] };
+            mechlab_screen::ringed(ui.ctx(), stand, mechlab_screen::Ringed::Stock(item.index));
             seen_in_scroll(ui.ctx(), id, fit);
             if refused.is_none() && first.is_none() {
                 first = Some(id);
@@ -2031,8 +2064,26 @@ fn mechlab_page(
         // Why ACCEPT is dark is the head's line, in red (the name row's
         // centre is the shell's notice's).
         notice_at(ui.ctx(), frame, notice, false);
+        mechlab_screen::settle_ring(ui.ctx(), view.selected_section, start);
     });
     act
+}
+
+/// Whether DISCARD & RETURN's question is up on the touch lab.
+pub(super) fn lab_asking(context: &egui::Context) -> bool {
+    context
+        .data(|d| d.get_temp::<bool>(egui::Id::new(LAB_DISCARD)))
+        .unwrap_or(false)
+}
+
+/// DISCARD & RETURN's question put up, as the bar's button puts it up with
+/// work pending, its focus owed KEEP EDITING.
+pub(super) fn lab_ask_discard(context: &egui::Context) {
+    context.data_mut(|d| {
+        d.insert_temp(egui::Id::new(LAB_DISCARD), true);
+        d.insert_temp(egui::Id::new(LAB_DISCARD_FOCUS), true);
+    });
+    context.request_repaint();
 }
 
 /// The touch MechLab's page-local acts (a step, COST DETAILS), applied
