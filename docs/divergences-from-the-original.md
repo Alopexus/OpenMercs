@@ -8,6 +8,19 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## The units that are not Clan read a true faction line, Enhanced, 2026-12-20 — built, unflown, wording awaits the owner
+
+No `RULE`: ADR 0304. The original writes no faction line; Enhanced's target page does, from a unit's label, its
+pilot line, else its group's painted team, and the paint is a colour scheme, not a side. Before the campaign
+names the Clans the paint made 22 units read `UNKNOWN`; 11 of them are not Clan by their own missions' text.
+**Here** one table (`factions::TRUE_LINES`) gives those units, and the other units of the same kind, the line
+the archive's own words support: `gra1scn1`'s three militia tanks GRAVENHAGUE MILITIA (their pilot line);
+the eighteen Solaris champions by their pilot lines, `FedCom Champion` FEDERATED COMMONWEALTH, `Widow Champion`
+and `Champion` SOLARIS VII; the five `Dead-Eye` Catapults of the training contract HANSON'S ROUGHRIDERS
+(Sergeant "Dead-Eye" Unther's unit); `rev1scn1`'s DropShip, the Oberon raiders' own, PIRATE. `sig1scn1`'s
+eight and `dom1scn1`'s Jenner stay `UNKNOWN`. Classic and the labels are untouched. **To put the earlier lines
+back**: empty `factions::TRUE_LINES`.
+
 ## OUT4CAM1 is flown at night under out3's night and its dome, both presets, 2026-12-20 — built, unflown
 
 [ADR 0305](decisions/0305-out4cam1-is-flown-at-night.md), drawing only, no `RULE`. The owner, 20 December: out4

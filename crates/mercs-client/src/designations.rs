@@ -807,7 +807,9 @@ mod tests {
     /// paints its group as team 4, Smoke Jaguar): the mission built as a
     /// flight is, its label and its HUD label read `Unknown Dropship`, and
     /// the target page's card, the DropShip locked, reads `UNKNOWN DROPSHIP`
-    /// of faction `UNKNOWN`; a pirate's card still reads `PIRATE`.
+    /// of its true faction, the raiders' own (`factions::true_line`; the
+    /// owner's decision of 2026-12-20, ADR 0304), not its paint's veiled
+    /// `UNKNOWN`; a pirate's card still reads `PIRATE`.
     #[test]
     #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
     fn rev1s_dropship_reads_unknown_in_a_flight() {
@@ -835,8 +837,10 @@ mod tests {
         assert_eq!(client.actor_labels[dropship], "Unknown Dropship");
         assert_eq!(client.hud_labels[dropship], "Unknown Dropship");
         assert_eq!(client.actor_labels[pirate], "Pirate Catapult");
+        let raiders = crate::factions::true_line("rev1scn1", "Wolf Dropship", "");
+        assert!(raiders.is_some_and(|line| !crate::factions::is_clan(line)));
         for (index, expected) in [
-            (dropship, ("UNKNOWN DROPSHIP", Some("UNKNOWN"))),
+            (dropship, ("UNKNOWN DROPSHIP", raiders)),
             (pirate, ("CATAPULT", Some("PIRATE"))),
         ] {
             let handle = client.runtime.actor_handles[index];

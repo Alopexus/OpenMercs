@@ -2171,6 +2171,10 @@ struct Client {
     /// `actor_labels` and `hud_labels` reads `Unknown`, and a Clan's
     /// faction on the Enhanced target page `UNKNOWN`.
     clans_named: bool,
+    /// **The true faction line of each placed actor the paint would
+    /// misname** (`factions::true_line`), parallel to `actor_labels`: the
+    /// militia, the Solaris champions, Dead-Eye; `None` for every other.
+    faction_lines: Vec<Option<&'static str>>,
     actor_pilots: Vec<String>,
     /// Each placed actor's `MEK` configuration, parallel to the same list,
     /// and the player's own: what the Enhanced HUD keys a designation on.
@@ -15560,17 +15564,26 @@ fn selftest_nav_point(
 }
 
 /// The handle of the AI actor whose authored label is `label` (case and
-/// spaces aside), for the self-test's `MERCS_SELFTEST_LOCK_ACTOR`.
+/// spaces aside), for the self-test's `MERCS_SELFTEST_LOCK_ACTOR`;
+/// `<label>#<n>` the `n`th of them, from 1 (`tra3scn1`'s two `Dead-Eye`s).
 fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle> {
-    let wanted = label.trim();
-    client.runtime.ai.iter().find_map(|actor| {
-        let index = actor.actor_index;
-        client
-            .actor_labels
-            .get(index)
-            .filter(|name| name.trim().eq_ignore_ascii_case(wanted))?;
-        client.runtime.actor_handles.get(index).copied().flatten()
-    })
+    let (wanted, nth) = match label.trim().rsplit_once('#') {
+        Some((wanted, n)) => (wanted.trim(), n.trim().parse::<usize>().ok()?.max(1)),
+        None => (label.trim(), 1),
+    };
+    client
+        .runtime
+        .ai
+        .iter()
+        .filter_map(|actor| {
+            let index = actor.actor_index;
+            client
+                .actor_labels
+                .get(index)
+                .filter(|name| name.trim().eq_ignore_ascii_case(wanted))?;
+            client.runtime.actor_handles.get(index).copied().flatten()
+        })
+        .nth(nth - 1)
 }
 
 /// **One Mech's card** (`enhanced_hud::Card`), as [`mech_cards`] builds each:
@@ -15751,11 +15764,15 @@ fn cards_for(client: &Client, pose_dolls: bool) -> enhanced_hud::Mechs<'_> {
             .get(index)
             .map_or("", String::as_str);
         let pilot = client.actor_pilots.get(index).map_or("", String::as_str);
+        // A unit the paint would misname reads its true line.
+        let faction = client
+            .faction_lines
+            .get(index)
+            .copied()
+            .flatten()
+            .or_else(|| factions::faction(name, pilot, client.team_of_actor(index)));
         Some(enhanced_hud::Card {
-            faction: factions::shown(
-                factions::faction(name, pilot, client.team_of_actor(index)),
-                client.clans_named,
-            ),
+            faction: factions::shown(faction, client.clans_named),
             rank: skill.map(factions::Rank::of_skill),
             posed: posed(chassis, Some(index)),
             ..card(chassis, configuration, name, mech)
@@ -21634,6 +21651,15 @@ fn build_mission(
         .iter()
         .map(|label| designations::shown_label(label, clans_named))
         .collect();
+    let faction_lines: Vec<Option<&'static str>> = report
+        .actor_labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let pilot = report.actor_pilots.get(index).map_or("", String::as_str);
+            factions::true_line(&scene, label, pilot)
+        })
+        .collect();
     let mut client = Client {
         remade,
         silhouettes,
@@ -21659,6 +21685,7 @@ fn build_mission(
         actor_labels: shown_labels.clone(),
         hud_labels: hud_labels(&report, &shown_labels),
         clans_named,
+        faction_lines,
         actor_pilots: report.actor_pilots.clone(),
         actor_configurations: report.actor_configurations.clone(),
         player_configuration: report.player_configuration.clone(),
