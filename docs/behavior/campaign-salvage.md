@@ -104,6 +104,12 @@ candidate at the moment it dies**, and only if:
   destroyed by a lancemate, by a vehicle or by its own heat is not a
   candidate, and neither is a neutral.
 
+The Mech class also holds the Elementals' battle armour (`BODYARMR`), the
+hovercraft and some vehicles and stand-ins flown through a Mech's records,
+and nothing recorded of the writer or the loader excludes them, so the
+original most likely offered them (inferred). This project does not: see *A
+player salvages only Mechs* below.
+
 [The damage specification](damage-resolution.md)'s account of the routine
 records the first site and, at the third, the tally it shares the branch
 with; the call is on that branch too, and the specification is amended.
@@ -517,6 +523,39 @@ The other salvage lines ("this contract allows recovery", "none on this
 contract") keep their place and weight at the foot.
 `contract_screen_tests::the_no_salvage_line_sits_with_the_results` holds
 MCC1 and TRA1 to this at 1280 x 720, 1920 x 1080 and on the touch frame.
+
+## A player salvages only Mechs (OpenMercs departure, both presets, 2026-12-20)
+
+The owner: Elementals, and anything else that is no Mech, are not salvage
+([ADR 0308](../decisions/0308-a-player-salvages-only-mechs.md)). The
+recovery kept the original's candidate test and built each record from the
+chassis table's row for the chassis the actor stands on. The census
+(`mercs-client`'s `salvage_census_tests`: every actor of the 47 scenes the
+82 definitions with salvage rights fly, destroyed in turn by the player,
+through the client's own recovery) found 352 offers, 19 of them no Mech:
+the 17 SJ Elementals of `lut1`, `lut4`, `wol3` and `wol5` (`elm00std` on
+`bodyarmr`, kept as `isb00`, the table's battle-armour row), and `mcc4`'s
+"Crippled Atlas" and "Damaged Orion" (`mbt00std`, a tank's configuration,
+kept as a stock Atlas and Orion). A stored Elemental was a one-ton "Mech" the
+bay listed, repaired, sold (1,538,640 C-bills in the case measured) and
+launched.
+
+**Now** a wreck is a candidate only where its **configuration** (the spawn
+record's, from the assembly report) is a Mech a player may own,
+`catalog::a_players_mech`: its key has a chassis-table row, and the row
+weighs a Mech's tonnage (the table's two battle-armour rows weigh 1 t, its
+aircraft rows -1). It is the test multiplayer's lists ask
+(`mercs_server::a_player_may_fly` calls it). `salvage::candidate_allowed`
+asks it in single player and in co-op, after the original's side, class and
+killer tests. A Mech's configuration flown on another Mech's chassis is
+still kept as that chassis's stock Mech (`big1scn1`, `mcc7scn1`).
+
+A career saved before this with one stored, or with one on a pile not yet
+accepted, keeps it: the load keeps the career as saved, and the Mech still
+sells. Nothing else in a career puts a Mech in the player's hands from the
+spawns: the stores' Mechs, the start definitions' and the Kodiak are
+authored by name, and all are Mechs (`salvage_gate`'s
+`every_mech_a_definition_puts_in_a_careers_hands_is_a_players_mech`).
 
 ## Related specifications
 

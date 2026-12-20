@@ -39,14 +39,27 @@ pub fn name_company_wrecks(career: &Career, records: &mut [Recovery]) {
         }
     }
 }
+/// **Whether a destroyed actor is a salvage candidate**: the original's rule
+/// (`0x10059A10`, from full-unit destruction) of an own-side wreck, or an
+/// enemy Mech the player killed, of the Mech class (`is_mech`, the raw
+/// actor class 1); and, a decided departure in both rulesets (ADR 0308, the
+/// owner's word of 2026-12-20), only where the wreck's `configuration` is a
+/// Mech a player may own ([`catalog::a_players_mech`], the test
+/// multiplayer's lists ask). The Mech class also holds the Elementals'
+/// armour, the hovercraft, a Pegasus and some vehicles and scripted
+/// stand-ins on a Mech's chassis, which the original would write to its
+/// pile.
 pub fn candidate_allowed(
     dead: bool,
     is_mech: bool,
+    configuration: &str,
     own_side: bool,
     hostile: bool,
     killed_by_player: bool,
 ) -> bool {
-    dead && is_mech && (own_side || (hostile && killed_by_player))
+    dead && is_mech
+        && catalog::a_players_mech(configuration)
+        && (own_side || (hostile && killed_by_player))
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SalvageCategory {
@@ -914,12 +927,50 @@ mod tests {
         assert!(!storable(sections, 0));
         assert!(storable([1; 8], 59));
         assert!(!storable([1; 8], 60));
-        assert!(candidate_allowed(true, true, true, false, false));
-        assert!(candidate_allowed(true, true, false, true, true));
-        assert!(!candidate_allowed(true, true, false, true, false));
-        assert!(!candidate_allowed(true, true, false, false, true));
-        assert!(!candidate_allowed(true, false, false, true, true));
-        assert!(!candidate_allowed(false, true, true, false, false));
+        let mech = "tbr00std";
+        assert!(candidate_allowed(true, true, mech, true, false, false));
+        assert!(candidate_allowed(true, true, mech, false, true, true));
+        assert!(!candidate_allowed(true, true, mech, false, true, false));
+        assert!(!candidate_allowed(true, true, mech, false, false, true));
+        assert!(!candidate_allowed(true, false, mech, false, true, true));
+        assert!(!candidate_allowed(false, true, mech, true, false, false));
+    }
+    /// **A wreck whose configuration is no Mech a player may own is no
+    /// candidate** (ADR 0308), on the player's side or killed by him alike:
+    /// its key has no chassis row. The archive's seven are in the client's
+    /// salvage census.
+    #[test]
+    fn a_wreck_that_is_no_players_mech_is_no_candidate() {
+        for configuration in ["zzz00std", "", "tb"] {
+            assert!(!catalog::a_players_mech(configuration), "{configuration}");
+            assert!(!candidate_allowed(
+                true,
+                true,
+                configuration,
+                true,
+                false,
+                false
+            ));
+            assert!(!candidate_allowed(
+                true,
+                true,
+                configuration,
+                false,
+                true,
+                true
+            ));
+        }
+        for configuration in ["tbr00std", "TBR00STD", " atl00std "] {
+            assert!(catalog::a_players_mech(configuration), "{configuration}");
+            assert!(candidate_allowed(
+                true,
+                true,
+                configuration,
+                false,
+                true,
+                true
+            ));
+        }
     }
     #[test]
     fn grouped_recovery_is_copy_only_and_stripping_removes_the_launch_records() {

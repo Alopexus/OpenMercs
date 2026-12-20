@@ -501,3 +501,59 @@ fn every_refused_mission_of_a_promising_contract_says_why() {
         outside.join(" ")
     );
 }
+
+/// **Every Mech a definition puts in a career's hands is a Mech a player may
+/// own** (ADR 0308's other places): a store's Mechs for sale and a start
+/// definition's starting Mechs (`contract_from_definition`), and the Kodiak
+/// the loader awards on `out` mission 3, all through
+/// `catalog::a_players_mech`, the test a debrief's salvage and multiplayer's
+/// lists ask. Each list is authored by name in the definitions, not drawn
+/// from the spawns, so none of the spawns' non-Mechs reaches them.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_mech_a_definition_puts_in_a_careers_hands_is_a_players_mech() {
+    use mercs_formats::campaign::Definition;
+    let source = archive();
+    let group = mercs_formats::prj_directory::parse_group(source.bytes(), "BWD").unwrap();
+    let (mut definitions, mut for_sale, mut starting) = (0, 0, 0);
+    let mut not_mechs = Vec::new();
+    for symbol in &group.symbols {
+        let name = symbol.name.to_ascii_lowercase();
+        let Some(definition): Option<Definition> = source.definition(&name) else {
+            continue;
+        };
+        let Ok((contract, lists)) =
+            progression::contract_from_definition(&name, &definition, &source)
+        else {
+            continue;
+        };
+        definitions += 1;
+        for (list, mechs) in [
+            ("for sale", &contract.offered.mechs),
+            ("starting", &lists.mechs),
+        ] {
+            for mech in mechs {
+                if list == "for sale" {
+                    for_sale += 1;
+                } else {
+                    starting += 1;
+                }
+                if !mercs_campaign::catalog::a_players_mech(&mech.designation) {
+                    not_mechs.push(format!("{name} {list}: {}", mech.designation));
+                }
+            }
+        }
+    }
+    println!(
+        "{definitions} definitions: {for_sale} Mechs for sale, {starting} starting Mechs; not a Mech a player may own: {not_mechs:?}"
+    );
+    assert!(
+        definitions > 100 && for_sale > 100,
+        "too few to mean anything"
+    );
+    assert!(not_mechs.is_empty(), "{not_mechs:?}");
+    assert!(
+        mercs_campaign::catalog::a_players_mech("kdk00std"),
+        "the Kodiak award"
+    );
+}

@@ -8,6 +8,19 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A player salvages only Mechs, both presets, 2026-12-20 — built, unflown
+
+No `RULE`: [ADR 0308](decisions/0308-a-player-salvages-only-mechs.md). The owner, 20 December: Elementals and
+anything else that is no Mech are not salvage. **In the original** (inferred from its recorded rules, not read for
+this) a wreck is a candidate by the Mech class alone, which also holds the Elementals' armour and a few vehicles,
+and this project kept the original's test: a won mission on `lut1`, `lut4`, `wol3` or `wol5` offered each SJ
+Elemental the player killed (17 in all) and a career could store one as a one-ton "Mech" selling for 1.5 million,
+and `mcc4` offered its "Crippled Atlas" and "Damaged Orion" (a tank's configuration on a Mech's chassis) as stock
+Mechs. **Here** a wreck is offered only where its configuration is a Mech a player may own
+(`catalog::a_players_mech`, the test multiplayer's lists ask: a chassis-table row of a Mech's weight). Careers
+that already hold one keep it. **To put the original's behaviour back**: drop the `a_players_mech` term from
+`salvage::candidate_allowed`.
+
 ## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
 
 [ADR 0306](decisions/0306-sig1cam1-flies-at-sunrise-in-enhanced.md), drawing only, no `RULE`. The owner, 20

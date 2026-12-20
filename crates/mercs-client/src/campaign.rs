@@ -5680,7 +5680,9 @@ fn recovery_sections(mech: &mercs_sim::mech::MechState) -> [[i32; 3]; 8] {
 }
 
 /// The original candidate gate: own-side wrecks, plus enemy Mechs killed by
-/// the player. No kill-total proxy and no vehicle/neutral salvage.
+/// the player. No kill-total proxy and no vehicle/neutral salvage; and only
+/// a Mech a player may own, by the wreck's configuration (ADR 0308, both
+/// rulesets).
 ///
 /// **A wreck that was a company Mech carries its identity** (ADR 0290), tied
 /// by the seat alone, as [`returned_from`] ties each Mech's damage: the
@@ -5745,9 +5747,18 @@ fn mission_recovery(
                 )
             })
             .unwrap_or((false, false));
+        // A Mech a player may own, by its configuration (ADR 0308): the
+        // Elementals' armour flies a chassis the table names (`bodyarmr`),
+        // and mcc4's "Crippled Atlas" and "Damaged Orion" a tank's
+        // configuration on a Mech's chassis.
+        let configuration = client
+            .actor_configurations
+            .get(actor.actor_index)
+            .map_or("", String::as_str);
         if !mercs_campaign::salvage::candidate_allowed(
             actor.mech.destroyed,
             actor.mech.spec.actor_class == 1,
+            configuration,
             own,
             hostile,
             killed_by_player,
@@ -17697,6 +17708,11 @@ mod combat_tests {
 #[cfg(test)]
 mod career_tests {
     include!("career_tests.rs");
+}
+
+#[cfg(test)]
+mod salvage_census_tests {
+    include!("salvage_census_tests.rs");
 }
 
 #[cfg(test)]

@@ -301,9 +301,15 @@ fn recovery(
                 )
             })
             .unwrap_or((false, false));
+        // A Mech a player may own, by its configuration (ADR 0308).
+        let configuration = report
+            .actor_configurations
+            .get(actor.actor_index)
+            .map_or("", String::as_str);
         if !mercs_campaign::salvage::candidate_allowed(
             actor.mech.destroyed,
             actor.mech.spec.actor_class == 1,
+            configuration,
             own,
             hostile,
             killed_by_player,

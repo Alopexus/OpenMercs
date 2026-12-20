@@ -2545,6 +2545,31 @@ pub fn chassis_by_key(key: &str) -> Option<&'static Chassis> {
     CHASSIS.iter().find(|row| row.key.eq_ignore_ascii_case(key))
 }
 
+/// The lightest a chassis row may weigh and be a Mech's: the table's
+/// battle-armour rows weigh 1 t and its aircraft rows -1; every Mech's row
+/// weighs 20 t or more.
+pub const LIGHTEST_MECH_TONNAGE: i32 = 10;
+
+/// **Whether `configuration` is a Mech a player may own or fly** (ADR 0298,
+/// ADR 0308): its three-letter key has a row in the chassis table, the table
+/// a career buys, repairs and values its Mechs by, and the row weighs what a
+/// Mech weighs ([`LIGHTEST_MECH_TONNAGE`]). The archive's spawns also fly a
+/// few configurations through a Mech's records that are no Mech (the
+/// Elementals' armour, a hovercraft, ground vehicles, a Pegasus, a turret, a
+/// scripted stand-in); they have no row. The table's own battle-armour and
+/// aircraft rows are no Mech either. The one test of it: multiplayer offers
+/// only these (`mercs_server::a_player_may_fly`), and a career's debrief
+/// offers a wreck as salvage only when its configuration is one
+/// (`salvage::candidate_allowed`). No list of names.
+#[must_use]
+pub fn a_players_mech(configuration: &str) -> bool {
+    configuration
+        .trim()
+        .get(..3)
+        .and_then(chassis_by_key)
+        .is_some_and(|row| row.tonnage >= LIGHTEST_MECH_TONNAGE)
+}
+
 /// The engine row for a rating, which the record builder computes as
 /// `ceil(tonnage * movement)` clamped to 10 through 400 and the refit
 /// path encodes as `(rating - 10) / 5`.
@@ -2559,6 +2584,35 @@ pub fn engine_index(rating: i32) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A player's Mech is a Mech's row** (ADR 0308): every key whose
+    /// first row weighs a Mech's tonnage is one, and the table's
+    /// battle-armour and aircraft rows (three keys) are not, nor a key the
+    /// table lacks.
+    #[test]
+    fn a_players_mech_is_a_row_of_a_mechs_weight() {
+        let mut refused = std::collections::BTreeSet::new();
+        for row in &CHASSIS {
+            let first = chassis_by_key(row.key).unwrap();
+            let configuration = format!("{}00std", row.key);
+            assert_eq!(
+                a_players_mech(&configuration),
+                first.tonnage >= LIGHTEST_MECH_TONNAGE,
+                "{configuration}"
+            );
+            if !a_players_mech(&configuration) {
+                refused.insert(row.key);
+            }
+        }
+        assert_eq!(refused.len(), 3, "{refused:?}");
+        assert!(
+            CHASSIS
+                .iter()
+                .filter(|r| r.tonnage >= LIGHTEST_MECH_TONNAGE)
+                .all(|r| (20..=100).contains(&r.tonnage))
+        );
+        assert!(!a_players_mech("zzz00std") && !a_players_mech("") && !a_players_mech("tb"));
+    }
 
     #[test]
     fn the_tables_have_their_recovered_lengths_and_strides_in_order() {

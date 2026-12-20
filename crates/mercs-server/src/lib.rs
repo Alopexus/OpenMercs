@@ -273,23 +273,18 @@ pub fn chosen_chassis(
     Some((chassis, paired.configuration.clone()))
 }
 
-/// **Whether `configuration` is a Mech a player may fly** (ADR 0298): its
-/// three-letter key has a row in the chassis table, the table a campaign
-/// buys, repairs and values its Mechs by. The archive's spawns also fly a
-/// few configurations through a Mech's records that are no Mech (the
-/// Elementals' armour, a hovercraft, ground vehicles, a turret, a scripted
-/// stand-in); they have no row. The one test of what multiplayer offers a
-/// player: the page's selector and the server window list only these
-/// ([`offered_mechs`]), a server's `--mech` and its AI bots fly only these,
-/// and a joiner's ask for another is no ask. A scene's own seats are not
-/// judged by it: they fly what the scene casts.
+/// **Whether `configuration` is a Mech a player may fly** (ADR 0298): the
+/// campaign's own test of a Mech a player may own or fly
+/// ([`mercs_campaign::catalog::a_players_mech`]: its three-letter key has a
+/// row in the chassis table), which a career's salvage asks too (ADR 0308).
+/// The one test of what multiplayer offers a player: the page's selector
+/// and the server window list only these ([`offered_mechs`]), a server's
+/// `--mech` and its AI bots fly only these, and a joiner's ask for another
+/// is no ask. A scene's own seats are not judged by it: they fly what the
+/// scene casts.
 #[must_use]
 pub fn a_player_may_fly(configuration: &str) -> bool {
-    configuration
-        .trim()
-        .get(..3)
-        .and_then(mercs_campaign::catalog::chassis_by_key)
-        .is_some()
+    mercs_campaign::catalog::a_players_mech(configuration)
 }
 
 /// **The Mechs multiplayer offers a player** (ADR 0141, ADR 0298): every
