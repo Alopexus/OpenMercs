@@ -57,10 +57,17 @@ lever. The proposals and the source of each number are listed at `SIG1_TWILIGHTS
 | `sunrise-east` | the default with its sun turned to the **east** (90 on the HUD's compass) and its fill turned with it; every colour the default's |
 | `sunrise-east-lit` | `sunrise-east` with its ambient and fill doubled (`amb=80,80,110 wb=120,120,160`), so the shadowed ground and the player's Mech read |
 | `palette` | the numbers closest to the dusk palette; the sun where sig1's own stands |
-| `predawn` | the sun 4 degrees below the horizon at sig1's own azimuth (west), so only its glow shows |
+| `predawn` | the sun 4 degrees below the horizon at sig1's own azimuth (west), so only its glow shows; drawn by the day's sky, which has no stars and whose glow the horizon's fog covers |
+| `predawn-stars` | `predawn` in the **twilight sky state** (ADR 0307, `twilight=1,1`): stars fading toward a glowing west horizon |
+| `predawn-glow` | the same with fewer stars and a stronger glow (`twilight=0.6,1.8`) |
+| `predawn-deep` | `predawn-stars` with its sun 8 degrees under the west horizon: the state's rule takes the sky nearer the night |
+| `predawn-stars-east` | `predawn-stars` with its key light and fill turned half a circle: the glow in the east, behind the player |
 | `off`, `day` | the day under the 16-bit record, as flown before |
 
-None of them is a night by the rule the windows, the stars and the moon read (`reads_night`).
+None of them is a night by the rule the windows, the stars and the moon read (`reads_night`). The four
+`predawn-*` words carry the record key `twilight=<stars>,<glow>`, which asks Enhanced's sky for its third state
+(ADR 0307): the zenith, the stars and the sun's light follow the sun's depth, and the glow on the sun's side is
+carried through the horizon's fog. No moon, and the lit windows keep the night rule. None is the default.
 
 **Bearings.** The HUD's compass counts clockwise from north, with north `+z` and east `-x`. A light's vector
 is the way it travels. sig1's own `wa=...,D,-1,-1,0` is a sun at **270 (west)**, 45 degrees up. Enhanced's

@@ -20435,6 +20435,25 @@ fn build_mission(
     }
     sky_remade::celestial::set_eye_height(runtime.pilots[0].mech.position.y);
     let mut remade_sky = sky_remade::RemadeSky::requested_for(&world, sky_scene);
+    // **The twilight sky state** (ADR 0307): where the record the scene
+    // flies under asks for it (sig1's `predawn-stars` and the others under
+    // `MERCS_SIG1_TWILIGHT`; no shipped record does), the modern sky draws
+    // stars fading toward a glowing horizon. Drawing only.
+    if let Some(asked) = environment::twilight_sky_for(&parameters, sky_scene) {
+        let drawn = remade_sky
+            .as_mut()
+            .is_some_and(|sky| sky.set_twilight(Some(asked)));
+        println!(
+            "sky: the record asks for the twilight state (ADR 0307), stars {} and glow {}: {}",
+            asked.stars,
+            asked.glow,
+            if drawn {
+                "the modern sky draws it"
+            } else {
+                "only the modern sky draws it, and this flight's sky is another"
+            }
+        );
+    }
     // **The night's dome too** (ADR 0292, ADR 0305): where the original's
     // dome is drawn (Classic), a scene of `BORROWED_LOOKS` takes the night
     // scene's images, as that scene's own registry binds them; the record

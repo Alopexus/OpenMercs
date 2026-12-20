@@ -110,6 +110,8 @@ pub(super) enum Kind {
     Modern,
     /// The modern sky with the clouds' volume (ADR 0263).
     ModernVolume,
+    /// The modern sky in the twilight state (ADR 0307), its own pipeline.
+    ModernTwilight,
     /// The horizon's fog band (N17).
     Band,
     /// The distant spires (N17).
@@ -692,6 +694,7 @@ impl Hardware {
             Kind::Remade => {}
             Kind::Modern => return self.encode_modern_sky(pass, recorded.block),
             Kind::ModernVolume => return self.encode_modern_volume(pass, recorded.block),
+            Kind::ModernTwilight => return self.encode_modern_twilight(pass, recorded.block),
             Kind::Band => return self.encode_band(pass, recorded.block),
             Kind::Spires => return self.encode_spires(pass, recorded.block),
             Kind::SpiresInCloud => return self.encode_spires_in_cloud(pass, recorded.block),

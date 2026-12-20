@@ -23,6 +23,48 @@ pub const SHADER: &str = concat!(
     include_str!("sky_modern.wgsl"),
     include_str!("fog_layer.wgsl")
 );
+/// **The twilight state's own lines** (ADR 0307): appended to [`SHADER`]
+/// only in [`twilight_shader`].
+pub const TWILIGHT: &str = include_str!("sky_twilight.wgsl");
+/// **Where the twilight's shader differs from [`SHADER`]**: each line of it
+/// (found exactly once) and what [`twilight_shader`] puts in its place. The
+/// horizon's glow joins the sky under the clouds, the stars are the
+/// twilight's, and the glow is carried through the haze and the fog the
+/// horizon is drawn through.
+pub const TWILIGHT_SPLICES: [(&str, &str); 4] = [
+    (
+        "if m.zenith.w > 0.0 {",
+        "c += twilight_glow(d);\n    if m.zenith.w > 0.0 {",
+    ),
+    (
+        "c += vec3<f32>(star_field(d, m.zenith.w) * dark);",
+        "c += twilight_stars(d, c);",
+    ),
+    (
+        "return mix(under, m.horizon.rgb, share);",
+        "return mix(under, m.horizon.rgb + twilight_glow(d), share);",
+    ),
+    (
+        "colour = mix(colour, m.fog.rgb, fogged(d));",
+        "colour = mix(colour, m.fog.rgb + twilight_glow(d), fogged(d));",
+    ),
+];
+
+/// **The twilight state's shader** (ADR 0307): [`SHADER`] with
+/// [`TWILIGHT_SPLICES`] made and [`TWILIGHT`] appended. Compiled only where
+/// a frame asks for the state, into a pipeline of its own; [`SHADER`] is
+/// untouched, so the day's and the night's skies compile what they always
+/// did and pay nothing for it.
+#[must_use]
+pub fn twilight_shader() -> String {
+    let mut source = SHADER.to_owned();
+    for (line, spliced) in TWILIGHT_SPLICES {
+        source = source.replacen(line, spliced, 1);
+    }
+    source.push_str(TWILIGHT);
+    source
+}
+
 /// The noise image's side, and the volume's.
 pub const NOISE_2D: u32 = 256;
 pub const NOISE_3D: u32 = 64;
@@ -72,6 +114,11 @@ pub(in crate::hardware) struct Modern {
     /// The skyline and the ring's rock ([`mission_views`]).
     images: [wgpu::TextureView; 2],
     held: Option<u64>,
+    /// **The twilight state's pipeline** (ADR 0307, [`twilight_shader`]):
+    /// made the first time a frame asks for the state, `None` until then.
+    twilight: Option<wgpu::RenderPipeline>,
+    /// Whether the device refused it: the state is then drawn as the day's.
+    twilight_refused: bool,
 }
 
 /// Made on the first draw; whether the device refused it.
@@ -317,14 +364,20 @@ pub fn block(frame: &SkyFrame<'_>, sky: &ModernSky, depth_range: (f32, f32)) -> 
         Some([radius, top, eye]) => floats.extend([radius, top, eye, 1.0]),
         None => floats.extend([1.0, 1.0, 0.0, 0.0]),
     }
-    // z: the world's fog ramp (N11), which `fogged()` takes through the layer.
-    floats.extend([depth_range.1, depth_range.0, sky.fog_curve.index(), 0.0]);
-    // The weather's air and what falls (N17).
+    // z: the world's fog ramp (N11), which `fogged()` takes through the layer;
+    // w: the twilight's glow's reach (ADR 0307), 0 for any other sky.
+    floats.extend([
+        depth_range.1,
+        depth_range.0,
+        sky.fog_curve.index(),
+        sky.twilight.map_or(0.0, |t| t.reach),
+    ]);
+    // The weather's air and what falls (N17); w: the twilight's glow.
     floats.extend([
         sky.haze.clamp(0.0, 1.0),
         sky.fall.0 as f32,
         sky.fall.1.clamp(0.0, 1.0),
-        0.0,
+        sky.twilight.map_or(0.0, |t| t.glow),
     ]);
     // The mist's layer of fog (ADR 0207).
     floats.extend(mercs_render::raster::FogLayer::terms(sky.fog_layer));
@@ -555,46 +608,7 @@ impl Modern {
                 image(6, wgpu::TextureViewDimension::D2),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("sky_modern.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("modern sky"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
-            label: Some("modern sky"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: FRAME_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview: None,
-            cache: None,
-        });
+        let pipeline = make_pipeline(device, &layout, SHADER, "sky_modern.wgsl", "modern sky");
         let tiled = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("modern sky tiled"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -659,8 +673,61 @@ impl Modern {
             noise_3d,
             images,
             held: None,
+            twilight: None,
+            twilight_refused: false,
         }
     }
+}
+
+/// The modern sky's pipeline over `layout` from `source`: the day's and the
+/// night's from [`SHADER`], the twilight's from [`twilight_shader`].
+fn make_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    source: &str,
+    module_label: &str,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(module_label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[layout],
+        push_constant_ranges: &[],
+    });
+    device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: false,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_main"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: FRAME_FORMAT,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview: None,
+        cache: None,
+    })
 }
 
 impl Hardware {
@@ -715,6 +782,9 @@ impl Hardware {
         let kind = if sky.technique == CloudTechnique::Volume && self.record_sky_volume(frame, sky)
         {
             super::Kind::ModernVolume
+        } else if sky.twilight.is_some() && self.twilight_pipeline() {
+            // **The twilight state** (ADR 0307), in its own pipeline.
+            super::Kind::ModernTwilight
         } else {
             super::Kind::Modern
         };
@@ -755,6 +825,36 @@ impl Hardware {
         self.gpu.queue.write_buffer(&store.blocks, 0, pending);
     }
 
+    /// **The twilight state's pipeline** (ADR 0307), made the first time a
+    /// frame asks for it; `false` where the device refused it, said once,
+    /// and the state is then drawn as the day's.
+    fn twilight_pipeline(&mut self) -> bool {
+        let Some(store) = self.sky.modern.store.as_mut() else {
+            return false;
+        };
+        if store.twilight.is_none() && !store.twilight_refused {
+            let device = &self.gpu.device;
+            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let made = make_pipeline(
+                device,
+                &store.layout,
+                &twilight_shader(),
+                "sky_modern.wgsl + sky_twilight.wgsl",
+                "modern sky twilight",
+            );
+            match block_on(device.pop_error_scope()) {
+                Some(error) => {
+                    eprintln!(
+                        "sky: the device will not draw the twilight state ({error}); the day's sky is drawn"
+                    );
+                    store.twilight_refused = true;
+                }
+                None => store.twilight = Some(made),
+            }
+        }
+        store.twilight.is_some()
+    }
+
     /// Replay one recorded modern sky in the world's render pass.
     pub(super) fn encode_modern_sky(&self, pass: &mut wgpu::RenderPass<'_>, block: u32) {
         let pass = &mut crate::hardware::pass_census::In::new(pass, "sky_modern encode_modern_sky");
@@ -763,6 +863,25 @@ impl Hardware {
         };
         pass.set_bind_group(0, &store.group, &[block]);
         pass.set_pipeline(&store.pipeline);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Replay one recorded twilight sky (ADR 0307): the modern sky's draw
+    /// with the twilight's pipeline.
+    pub(super) fn encode_modern_twilight(&self, pass: &mut wgpu::RenderPass<'_>, block: u32) {
+        let pass =
+            &mut crate::hardware::pass_census::In::new(pass, "sky_modern encode_modern_twilight");
+        let Some((store, pipeline)) = self
+            .sky
+            .modern
+            .store
+            .as_ref()
+            .and_then(|s| s.twilight.as_ref().map(|p| (s, p)))
+        else {
+            return;
+        };
+        pass.set_bind_group(0, &store.group, &[block]);
+        pass.set_pipeline(pipeline);
         pass.draw(0..3, 0..1);
     }
 }
@@ -798,6 +917,61 @@ mod tests {
         for field in fields {
             let found = body[at..].find(field).unwrap_or_else(|| panic!("{field}"));
             at += found + field.len();
+        }
+    }
+
+    /// **The twilight's shader is the modern sky's, spliced** (ADR 0307):
+    /// each line it replaces stands once in [`SHADER`], the result parses
+    /// and validates, and [`SHADER`] itself, which the day's and the night's
+    /// skies compile, never names the twilight.
+    #[test]
+    fn the_twilight_shader_is_the_modern_one_spliced() {
+        assert!(!SHADER.contains("twilight"));
+        let source = twilight_shader();
+        for (line, spliced) in TWILIGHT_SPLICES {
+            assert_eq!(SHADER.matches(line).count(), 1, "{line}");
+            assert!(source.contains(spliced), "{spliced}");
+        }
+        assert!(source.ends_with(TWILIGHT));
+        for shader in [SHADER, source.as_str()] {
+            let module = wgpu::naga::front::wgsl::parse_str(shader).expect("parses");
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .expect("validates");
+        }
+    }
+
+    /// **The block of a sky without the state is the block before it**:
+    /// the twilight's two floats are the two that were always 0.
+    #[test]
+    fn the_twilight_takes_only_the_blocks_spare_floats() {
+        let assets = assets();
+        let view = Mat4::perspective(1.2, 1.5, 100.0, 4_000_000.0);
+        let day = block(
+            &frame(&assets, view, sky(CloudTechnique::Layers, 0)),
+            &sky(CloudTechnique::Layers, 0),
+            (0.0, 1.0),
+        );
+        let twilight = ModernSky {
+            twilight: Some(mercs_render::device::TwilightTerms {
+                glow: 0.6,
+                reach: 0.1,
+            }),
+            ..sky(CloudTechnique::Layers, 0)
+        };
+        let lit = block(&frame(&assets, view, twilight), &twilight, (0.0, 1.0));
+        // The matrix is 16 floats, then ten vec4s: `depth` is the ninth
+        // (its w at 16 + 8 * 4 + 3), `air` the tenth.
+        let (reach, glow) = (16 + 8 * 4 + 3, 16 + 9 * 4 + 3);
+        assert_eq!((day[reach], day[glow]), (0.0, 0.0));
+        assert_eq!((lit[reach], lit[glow]), (0.1, 0.6));
+        for (i, (a, b)) in day.iter().zip(&lit).enumerate() {
+            if i != reach && i != glow {
+                assert_eq!(a.to_bits(), b.to_bits(), "float {i}");
+            }
         }
     }
 
@@ -927,6 +1101,7 @@ mod tests {
             haze: 0.0,
             fall: (0, 0.0),
             spires: None,
+            twilight: None,
         }
     }
 
@@ -1056,5 +1231,155 @@ mod tests {
         // Sheets: at most 2 + 2 + 3 for the clouds, 7 for the range.
         assert!(most[0] <= 14, "{most:?}");
         assert!(most[1] > most[0], "{most:?}");
+    }
+
+    /// A pre-dawn sky (ADR 0307's numbers for a sun 4 degrees under, toward
+    /// `+x`): a dark zenith, a cool fogged horizon, no clouds, stars at
+    /// three quarters.
+    fn predawn(twilight: Option<mercs_render::device::TwilightTerms>) -> ModernSky {
+        let down = 4f32.to_radians();
+        ModernSky {
+            zenith: [0.002, 0.004, 0.017],
+            horizon: [0.1, 0.09, 0.155],
+            sun: Some((
+                Vec3::new(down.cos(), -down.sin(), 0.0),
+                [0.74, 0.41, 0.2],
+                0.55,
+            )),
+            fog: Some(([0.1, 0.09, 0.155], 0.026)),
+            layers: [CloudLayer::default(); 3],
+            distant: None,
+            stars: 0.75,
+            twilight,
+            ..sky(CloudTechnique::Layers, 0)
+        }
+    }
+
+    /// One frame of `modern` looking level along `toward`, its rows' and
+    /// columns' sRGB pixels; the horizon is its middle row.
+    fn level_frame(modern: ModernSky, toward: Vec3, w: u32, h: u32) -> (Vec<[u8; 4]>, bool) {
+        use super::super::super::TextureFilter;
+        use mercs_render::device::Device;
+        let lens = Mat4::perspective(1.4, w as f32 / h as f32, 100.0, 4_000_000.0);
+        let rotation = Mat4::look_along(Vec3::new(0.0, 0.0, 0.0), toward, Vec3::new(0.0, 1.0, 0.0));
+        let assets = assets();
+        let mut device =
+            Hardware::headless_filtered(w, h, TextureFilter::Linear).expect("an adapter");
+        assert_eq!(device.begin_frame([255, 0, 0, 255]), Ok(true));
+        assert!(device.draw_sky(&frame(&assets, lens.multiply(rotation), modern)));
+        device.frame_boundary();
+        let made = device
+            .sky
+            .modern
+            .store
+            .as_ref()
+            .is_some_and(|store| store.twilight.is_some());
+        (device.read_back().expect("a read-back").colour, made)
+    }
+
+    /// **The twilight state draws stars and a glowing horizon together**
+    /// (ADR 0307): looking toward the sun, the band a few degrees over the
+    /// horizon glows in the sun's colour, well over the fog it is seen
+    /// through and over the same band looking away; stars stand high up
+    /// on both sides and thin out into the glow; and from the horizon up
+    /// the sky darkens without a step between two rows (no seam where the
+    /// glow gives way to the stars' sky).
+    #[test]
+    #[ignore = "needs a GPU or a fallback adapter"]
+    fn the_twilight_draws_stars_over_a_glowing_horizon() {
+        let _watchdog = watchdog("the_twilight_draws_stars_over_a_glowing_horizon");
+        let (w, h) = (240u32, 200u32);
+        let terms = Some(mercs_render::device::TwilightTerms {
+            glow: 0.6,
+            reach: 0.1,
+        });
+        let (toward, made) = level_frame(predawn(terms), Vec3::new(1.0, 0.0, 0.0), w, h);
+        let (away, _) = level_frame(predawn(terms), Vec3::new(-1.0, 0.0, 0.0), w, h);
+        // The state's pipeline is made where it is asked for, and only there.
+        let (_, made_by_day) = level_frame(predawn(None), Vec3::new(1.0, 0.0, 0.0), w, h);
+        assert!(made && !made_by_day, "made {made}, by day {made_by_day}");
+        let at = |image: &[[u8; 4]], x: u32, y: u32| image[(y * w + x) as usize];
+        // The band 1 to 4 degrees up, in the middle third: its mean red.
+        let degrees = |y: u32| {
+            ((h as f32 / 2.0 - y as f32 - 0.5) / (h as f32 / 2.0) * 0.7f32.tan())
+                .atan()
+                .to_degrees()
+        };
+        let band = |image: &[[u8; 4]]| {
+            let rows: Vec<u32> = (0..h / 2)
+                .filter(|&y| (1.0..4.0).contains(&degrees(y)))
+                .collect();
+            let mut sum = [0.0f32; 3];
+            let mut n = 0.0;
+            for &y in &rows {
+                for x in w / 3..2 * w / 3 {
+                    let p = at(image, x, y);
+                    for c in 0..3 {
+                        sum[c] += f32::from(p[c]);
+                    }
+                    n += 1.0;
+                }
+            }
+            sum.map(|s| s / n)
+        };
+        let (lit, unlit) = (band(&toward), band(&away));
+        // The fog's own colour, sRGB: about 89, 84, 109.
+        println!("the band toward the sun {lit:?}, away {unlit:?}");
+        assert!(
+            lit[0] > 150.0 && lit[0] > lit[2] + 30.0,
+            "toward the sun {lit:?}"
+        );
+        assert!(lit[0] > unlit[0] + 60.0, "{lit:?} against {unlit:?}");
+        // Stars: pixels standing well over the sky beside them, high up
+        // (25 to 40 degrees) and low toward the sun (2 to 8 degrees).
+        let stars = |image: &[[u8; 4]], low: f32, high: f32| {
+            let mut n = 0;
+            for y in 1..h / 2 {
+                if !(low..high).contains(&degrees(y)) {
+                    continue;
+                }
+                for x in 1..w - 1 {
+                    let lum = |p: [u8; 4]| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]);
+                    let p = lum(at(image, x, y));
+                    let beside = (lum(at(image, x - 1, y)) + lum(at(image, x + 1, y))) / 2;
+                    if p > beside + 60 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let (high_toward, high_away) = (stars(&toward, 25.0, 40.0), stars(&away, 25.0, 40.0));
+        let low_toward = stars(&toward, 2.0, 8.0);
+        println!("stars high toward {high_toward}, high away {high_away}, low toward {low_toward}");
+        assert!(
+            high_toward > 20 && high_away > 20,
+            "{high_toward} {high_away}"
+        );
+        assert!(
+            low_toward * 4 < high_toward,
+            "{low_toward} against {high_toward}"
+        );
+        // No seam: the middle column's rows, the stars taken out by a
+        // median of five, darken from the horizon up by small steps.
+        let column: Vec<u32> = (2..h / 2 - 2)
+            .map(|y| {
+                let mut v: Vec<u32> = (w / 2 - 2..=w / 2 + 2)
+                    .map(|x| {
+                        let p = at(&toward, x, y);
+                        u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])
+                    })
+                    .collect();
+                v.sort_unstable();
+                v[2]
+            })
+            .collect();
+        let step = column
+            .windows(2)
+            .map(|p| p[0].abs_diff(p[1]))
+            .max()
+            .unwrap_or(0);
+        println!("the middle column's largest step between rows: {step} (of 765)");
+        assert!(step <= 24, "a step of {step} between two rows: {column:?}");
     }
 }

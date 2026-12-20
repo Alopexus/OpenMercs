@@ -1055,6 +1055,21 @@ pub struct ModernSky {
     /// **The distant spires as geometry** (N17), drawn after the sky where
     /// the frame is still clear; the painted range is then not drawn.
     pub spires: Option<SpireFrame>,
+    /// **The twilight state** (ADR 0307), where the mission's record asks
+    /// for it: drawn by a shader of its own, so `None` draws the day's or
+    /// the night's sky with the shader it always had.
+    pub twilight: Option<TwilightTerms>,
+}
+
+/// **The twilight state's terms** (ADR 0307): the horizon's glow on the
+/// sun's side, in multiples of the sun's colour, and how high it reaches,
+/// the sine of the height at which it falls to `1/e`. The stars are
+/// [`ModernSky::stars`], the zenith [`ModernSky::zenith`], both already
+/// taken by the sun's depth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwilightTerms {
+    pub glow: f32,
+    pub reach: f32,
 }
 
 /// One panel of the sky (a sun, a moon, a planet): its four corners about

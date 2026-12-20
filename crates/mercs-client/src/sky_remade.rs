@@ -1075,6 +1075,19 @@ impl RemadeSky {
         }
     }
 
+    /// **The twilight state the mission's record asks for** (ADR 0307),
+    /// handed to the modern sky, which alone draws it; `false` where this
+    /// flight's sky is another.
+    pub fn set_twilight(&mut self, asked: Option<mercs_app::environment::TwilightSky>) -> bool {
+        match self.modern.as_mut() {
+            Some(plan) => {
+                plan.set_twilight(asked);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// **The sky the river's water reflects** (item 11): the modern sky's
     /// zenith and horizon as this frame draws them, sRGB; `None` for any
     /// other sky.

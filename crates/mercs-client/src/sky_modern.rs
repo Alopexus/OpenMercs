@@ -70,6 +70,57 @@ const RING_CHANNELS: [u16; 4] = [0x15D, 0x16C, 0x16D, 0x18D];
 /// world's fog distance.
 pub const HAZE_DEGREES: f32 = 3.0;
 
+/// **The twilight state** (ADR 0307), between the night rule's sky and the
+/// day's, asked for by a mission's record (`twilight=<stars>,<glow>`,
+/// `mercs_app::environment::TWILIGHT_KEY`): how far under the horizon the
+/// sun stands when the twilight's sky has become the night's, degrees (the
+/// end of nautical twilight). The zenith runs from the record's fill to the
+/// night's, and the sun's light (its glow, its aureole, the clouds' and the
+/// spires' light) fades to nothing, over these degrees.
+pub const TWILIGHT_NIGHT_DEPTH: f32 = 12.0;
+/// How far under the horizon the sun stands when the twilight's stars are
+/// at their full strength, degrees (the end of civil twilight); none with
+/// the sun at the horizon.
+pub const TWILIGHT_STARS_OUT: f32 = 6.0;
+/// The horizon's glow at a record's `glow` of 1, in multiples of the sun's
+/// (faded) colour, where the band meets the horizon straight toward it.
+pub const TWILIGHT_GLOW: f32 = 0.6;
+/// The sine of the height at which the glow falls to 1/e (about 6 degrees).
+pub const TWILIGHT_REACH: f32 = 0.1;
+/// The night's zenith where a night authors no sky fill, and the zenith a
+/// twilight runs to as its sun sinks.
+const NIGHT_ZENITH: [f32; 3] = [0.002, 0.003, 0.006];
+
+/// **The twilight state for a sun `elevation` degrees up** (ADR 0307):
+/// every term a smooth function of the sun's depth, so a sun a little
+/// higher or lower moves the sky a little and nothing pops.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwilightState {
+    /// How far the sky has gone toward the night's, 0 with the sun at the
+    /// horizon or above, 1 at [`TWILIGHT_NIGHT_DEPTH`] and below: the
+    /// zenith's share of the night's, and the sun's light's loss.
+    pub night: f32,
+    /// The stars' strength, the record's `stars` taken by the sun's depth.
+    pub stars: f32,
+    /// The glow, in multiples of the sun's faded colour.
+    pub glow: f32,
+}
+
+/// [`TwilightState`] for a sun `elevation` degrees up, as `asked`.
+#[must_use]
+pub fn twilight_state(elevation: f32, asked: mercs_app::environment::TwilightSky) -> TwilightState {
+    let depth = (-elevation).max(0.0);
+    let ease = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    TwilightState {
+        night: ease(depth / TWILIGHT_NIGHT_DEPTH),
+        stars: asked.stars * ease(depth / TWILIGHT_STARS_OUT),
+        glow: asked.glow * TWILIGHT_GLOW,
+    }
+}
+
 /// **`MERCS_SKY_FOG_HEIGHT=<share>`: the sky's fog layer's height as a
 /// share of the world's fog distance**, in place of the mission's (a
 /// review instrument, made for the sandstorm's stills): 1 draws the whole
@@ -314,6 +365,10 @@ pub struct Plan {
     /// The tick [`TRACE_LEVER`] last said (a second's first, a line a
     /// second), `-1` for none.
     traced: Arc<AtomicI32>,
+    /// **The twilight state the mission's record asks for** (ADR 0307),
+    /// set once the record is laid ([`Plan::set_twilight`]); `None` for
+    /// every shipped record.
+    twilight: Option<mercs_app::environment::TwilightSky>,
 }
 
 /// `MERCS_SKY_TRACE=1`: a line a simulated second, while the modern sky is
@@ -1003,9 +1058,17 @@ impl Plan {
                 debug,
                 said: Arc::new(AtomicBool::new(false)),
                 traced: Arc::new(AtomicI32::new(-1)),
+                twilight: None,
             },
             assets,
         ))
+    }
+
+    /// **Set the twilight state the mission's record asks for** (ADR 0307,
+    /// `mercs_app::environment::twilight_sky_for`); `None` draws the day's
+    /// or the night's sky.
+    pub fn set_twilight(&mut self, asked: Option<mercs_app::environment::TwilightSky>) {
+        self.twilight = asked;
     }
 
     /// The ring's radius and top, where its skyline was read.
@@ -1084,9 +1147,19 @@ impl Plan {
         let zenith = if luma(fill) > 1e-4 {
             fill.map(|c| c * 0.8)
         } else if night {
-            [0.002, 0.003, 0.006]
+            NIGHT_ZENITH
         } else {
             key_unit.map(|c| c * 0.2)
+        };
+        // **The twilight state** (ADR 0307), where the record asks for it
+        // and its light reads as no night's: every term by the sun's depth.
+        let twilight = self.twilight.filter(|_| !night).zip(key).map(|(asked, k)| {
+            let towards = Vec3::new(-k.vector.x, -k.vector.y, -k.vector.z).normalised();
+            twilight_state(towards.y.clamp(-1.0, 1.0).asin().to_degrees(), asked)
+        });
+        let zenith = match twilight {
+            Some(t) => [0, 1, 2].map(|c| zenith[c] + (NIGHT_ZENITH[c] - zenith[c]) * t.night),
+            None => zenith,
         };
         let fog = fog.filter(|f| f.distance > 0.0);
         let horizon = match fog {
@@ -1098,7 +1171,11 @@ impl Plan {
         };
         let sun = key.map(|k| {
             let towards = Vec3::new(-k.vector.x, -k.vector.y, -k.vector.z).normalised();
-            (towards, key_colour, if night { 0.9 } else { 0.55 })
+            let colour = match twilight {
+                Some(t) => key_colour.map(|c| c * (1.0 - t.night)),
+                None => key_colour,
+            };
+            (towards, colour, if night { 0.9 } else { 0.55 })
         });
         let ambient_light = light.map_or([0.05; 3], |l| l.ambient.map(|c| c.clamp(0.0, 1.0)));
         // A night's clouds are as bright as the original draws its dome's
@@ -1249,7 +1326,11 @@ impl Plan {
             fog_layer: fog.and_then(|f| f.layer),
             layers,
             technique: self.technique,
-            stars: if night { 1.0 } else { 0.0 },
+            stars: match twilight {
+                Some(t) => t.stars,
+                None if night => 1.0,
+                None => 0.0,
+            },
             storm,
             flash,
             distant: painted_range(self.ring, spires.is_some(), eye.y),
@@ -1258,6 +1339,10 @@ impl Plan {
             haze,
             fall: (fall.index(), fall_rate),
             spires,
+            twilight: twilight.map(|t| mercs_render::device::TwilightTerms {
+                glow: t.glow,
+                reach: TWILIGHT_REACH,
+            }),
         }
     }
 
@@ -1299,6 +1384,26 @@ impl Plan {
                 _ => "none".to_owned(),
             },
         );
+        if let (Some(terms_twilight), Some(asked)) = (terms.twilight, self.twilight) {
+            let state = twilight_state(elevation, asked);
+            println!(
+                "sky: twilight state (ADR 0307): the record asks stars {} and glow {}; the sun \
+                 {:.1} degrees under, so the sky {:.3} of the way to the night's (zenith {:.4?}), \
+                 the sun's light {:.3} of its colour {:.3?}, stars {:.3}, the glow {:.3} of it \
+                 reaching {:.2} ({TWILIGHT_NIGHT_DEPTH} degrees to the night, stars out at \
+                 {TWILIGHT_STARS_OUT}); no moon, and the windows keep the night rule",
+                asked.stars,
+                asked.glow,
+                -elevation,
+                state.night,
+                terms.zenith,
+                1.0 - state.night,
+                terms.sun.map_or([0.0; 3], |(_, c, _)| c),
+                terms.stars,
+                terms_twilight.glow,
+                terms_twilight.reach,
+            );
+        }
     }
 }
 
@@ -1350,6 +1455,7 @@ mod tests {
             debug: 0,
             said: Arc::new(AtomicBool::new(false)),
             traced: Arc::new(AtomicI32::new(-1)),
+            twilight: None,
         };
         let drift = plan.drift([0.001, 0.0]);
         assert!((drift[0] + 181.0).abs() < 1e-6, "{drift:?}");
@@ -1652,5 +1758,58 @@ mod tests {
         assert_eq!(shares, [0, 64, 128, 191]);
         assert_eq!(&line.rgba[4..8], &[64, 100, 50, 20]);
         assert_eq!(&line.rgba[0..4], &[0, 100, 50, 20]);
+    }
+
+    /// **The twilight state follows the sun's depth** (ADR 0307): at the
+    /// horizon and above no stars and no night in the sky; the stars full
+    /// at 6 degrees under, the sky the night's at 12; the glow the record's
+    /// times the state's; and from 2 degrees up to 16 under, a tenth of a
+    /// degree never moves a term by more than the ease's steepest step
+    /// (1.5 / 6 a degree for the stars): nothing pops.
+    #[test]
+    fn the_twilight_state_follows_the_suns_depth() {
+        use mercs_app::environment::TwilightSky;
+        let asked = TwilightSky {
+            stars: 1.0,
+            glow: 1.0,
+        };
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        for up in [0.0, 6.0, 45.0] {
+            let s = twilight_state(up, asked);
+            assert_eq!((s.night, s.stars), (0.0, 0.0), "{up}");
+            assert!(near(s.glow, TWILIGHT_GLOW));
+        }
+        // sig1's `predawn-stars`, 4 degrees under: a quarter of the way to
+        // the night, three quarters of the stars.
+        let s = twilight_state(-4.0, asked);
+        assert!(near(s.night, 0.259) && near(s.stars, 0.741), "{s:?}");
+        // `predawn-deep`, 8 under.
+        let s = twilight_state(-8.0, asked);
+        assert!(near(s.night, 0.741) && near(s.stars, 1.0), "{s:?}");
+        for under in [12.0, 18.0, 90.0] {
+            let s = twilight_state(-under, asked);
+            assert_eq!((s.night, s.stars), (1.0, 1.0), "{under}");
+        }
+        // The record's numbers scale the stars and the glow, and nothing
+        // else.
+        let s = twilight_state(
+            -4.0,
+            TwilightSky {
+                stars: 0.6,
+                glow: 1.8,
+            },
+        );
+        assert!(near(s.night, 0.259) && near(s.stars, 0.6 * 0.741), "{s:?}");
+        assert!(near(s.glow, 1.8 * TWILIGHT_GLOW), "{s:?}");
+        let mut last = twilight_state(2.0, asked);
+        for tenth in 1..=180 {
+            let s = twilight_state(2.0 - tenth as f32 / 10.0, asked);
+            assert!(
+                (s.night - last.night).abs() <= 0.026 && (s.stars - last.stars).abs() <= 0.026,
+                "{last:?} to {s:?}"
+            );
+            assert!(s.night >= last.night && s.stars >= last.stars);
+            last = s;
+        }
     }
 }

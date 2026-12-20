@@ -157,6 +157,63 @@ pub const MAS4_NIGHT_RECORD: &str = "mcc2";
 /// ambient, its two fixed lights and its fog.
 pub const NIGHT_KEYS: [&str; 5] = ["amb", "wa", "wb", "fog", "density"];
 
+/// **The twilight sky state's key** (ADR 0307), `twilight=<stars>,<glow>`:
+/// a record that carries it asks Enhanced's modern sky for its third state,
+/// stars fading toward a glowing horizon, between the night rule's sky
+/// ([`reads_night`]: stars, a moon, lit windows) and the day's (a sun, and
+/// a warm horizon when it is low). `stars` scales the star field the sun's
+/// depth lets show, `glow` the horizon's glow on the sun's side; each 0 to
+/// 4. No shipped record carries it: a borrowed look lends it with its light
+/// (sig1's `predawn-stars` and the rest, under `MERCS_SIG1_TWILIGHT`), and
+/// a record whose light reads as night keeps the night's sky. Drawing only:
+/// the client reads it ([`twilight_sky_for`]), the simulation never does.
+pub const TWILIGHT_KEY: &str = "twilight";
+
+/// The most either of [`TWILIGHT_KEY`]'s numbers may be.
+pub const TWILIGHT_MOST: f32 = 4.0;
+
+/// What a record's [`TWILIGHT_KEY`] asks of Enhanced's sky: how strong its
+/// stars and its horizon's glow are, each a multiple of the state's own
+/// (ADR 0307).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwilightSky {
+    pub stars: f32,
+    pub glow: f32,
+}
+
+/// The twilight state `record` asks for: its [`TWILIGHT_KEY`]'s two
+/// numbers; `None` without the key, for a value that is not two numbers
+/// from 0 to [`TWILIGHT_MOST`], and for a record whose light reads as night,
+/// whose sky the night rule draws.
+#[must_use]
+pub fn twilight_sky(record: &MissionParameters) -> Option<TwilightSky> {
+    if reads_night(record) {
+        return None;
+    }
+    let value = record.other.get(TWILIGHT_KEY)?;
+    let numbers: Vec<f32> = value
+        .split(',')
+        .map(|n| n.trim().parse::<f32>().ok())
+        .collect::<Option<_>>()?;
+    match numbers[..] {
+        [stars, glow]
+            if [stars, glow]
+                .iter()
+                .all(|n| n.is_finite() && (0.0..=TWILIGHT_MOST).contains(n)) =>
+        {
+            Some(TwilightSky { stars, glow })
+        }
+        _ => None,
+    }
+}
+
+/// [`twilight_sky`] of the record `scene` flies under, after any borrowed
+/// look was laid.
+#[must_use]
+pub fn twilight_sky_for(parameters: &Parameters, scene: &str) -> Option<TwilightSky> {
+    parameters.for_scene(scene).and_then(twilight_sky)
+}
+
 /// **OUT4CAM1 at night, by default in both presets** (item 86, ADR 0305;
 /// the owner, 20 December: out4 becomes a night mission as MAS4 does):
 /// the contract's scene, `out4scn1`, flown under out3's night record and,
@@ -262,7 +319,7 @@ impl TwilightProposal {
 ///   both turned half a circle in `sunrise-east` and `sunrise-east-lit`.
 ///
 /// The rest is this project's.
-pub const SIG1_TWILIGHTS: [TwilightProposal; 5] = [
+pub const SIG1_TWILIGHTS: [TwilightProposal; 9] = [
     TwilightProposal {
         name: "sunrise",
         // Item 88's `sunrise` as the owner saw it and chose it, word for
@@ -313,7 +370,40 @@ pub const SIG1_TWILIGHTS: [TwilightProposal; 5] = [
         // sky (ours), darker than the dusk palette's fill.
         also: &[],
         record: "mission=predawn amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05",
-        what: "cooler, before the sun (the briefing's \"Pre-Dawn\"): the sun below the horizon, its glow in the east, blue light",
+        what: "cooler, before the sun (the briefing's \"Pre-Dawn\"): the sun below the horizon at sig1's own azimuth, in the west, blue light",
+    },
+    TwilightProposal {
+        name: "predawn-stars",
+        // `predawn` word for word, asking for the twilight sky state (ADR
+        // 0307) at its own strengths: stars overhead fading toward the
+        // sun's glow on the west horizon, 4 degrees below.
+        also: &[],
+        record: "mission=predawn-stars amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=1,1",
+        what: "`predawn` in the twilight sky state: stars fading toward a glowing west horizon",
+    },
+    TwilightProposal {
+        name: "predawn-glow",
+        // `predawn-stars` with fewer stars and a stronger glow (ours).
+        also: &[],
+        record: "mission=predawn-glow amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=0.6,1.8",
+        what: "`predawn-stars` nearer the sunrise: fewer stars, a stronger glow",
+    },
+    TwilightProposal {
+        name: "predawn-deep",
+        // `predawn-stars` with the sun 8 degrees below the west horizon
+        // (`0.14` against `0.07`): the state's own rule takes the sky
+        // nearer the night's, more stars, a darker zenith, a fainter glow.
+        also: &[],
+        record: "mission=predawn-deep amb=45,50,70 wa=255,140,70,D,-1,0.14,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=1,1",
+        what: "`predawn-stars` earlier: the sun 8 degrees below the west horizon",
+    },
+    TwilightProposal {
+        name: "predawn-stars-east",
+        // `predawn-stars` with its key light and fill turned half a circle,
+        // for comparison: the glow in the east, behind the player.
+        also: &[],
+        record: "mission=predawn-stars-east amb=45,50,70 wa=255,140,70,D,1,0.07,0 wb=40,45,70,D,-1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=1,1",
+        what: "`predawn-stars` with its glow in the east, behind the player",
     },
 ];
 
@@ -538,14 +628,17 @@ impl BorrowedLook {
             .ok_or_else(|| format!("no {key} record to lay it over"))?;
         record.sky = lent.sky;
         record.sky_animation = lent.sky_animation;
-        for night_key in NIGHT_KEYS {
-            match lent.other.get(night_key) {
-                Some(value) => record.other.insert(night_key.to_owned(), value.clone()),
-                None => record.other.remove(night_key),
+        // The light, the fog and, where the lender asks for it, the twilight
+        // sky state (ADR 0307; no shipped record carries its key).
+        for night_key in NIGHT_KEYS.iter().chain(&[TWILIGHT_KEY]) {
+            match lent.other.get(*night_key) {
+                Some(value) => record.other.insert((*night_key).to_owned(), value.clone()),
+                None => record.other.remove(*night_key),
             };
         }
         let keys = NIGHT_KEYS
             .iter()
+            .chain(&[TWILIGHT_KEY])
             .filter_map(|k| record.other.get(*k).map(|v| format!("{k}={v}")))
             .chain(record.sky.map(|s| format!("sky={:?}", s.rgb())))
             .collect::<Vec<_>>()
@@ -1899,7 +1992,7 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             .expect("a line");
         assert!(
             line.contains(
-                "not applied, dusk names no proposed twilight (sunrise, sunrise-east, sunrise-east-lit, palette, predawn)"
+                "not applied, dusk names no proposed twilight (sunrise, sunrise-east, sunrise-east-lit, palette, predawn, predawn-stars, predawn-glow, predawn-deep, predawn-stars-east)"
             ),
             "{line}"
         );
@@ -1956,6 +2049,186 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
         let mut parameters = shipped.clone();
         lay_borrowed(&mut parameters, "sig1scn1", true, |_| None);
         assert_eq!(parameters, shipped);
+    }
+}
+
+#[cfg(test)]
+mod twilight_state_tests {
+    //! ADR 0307: the twilight sky state, asked for by a record's
+    //! [`TWILIGHT_KEY`] and by nothing else.
+    use super::*;
+
+    /// sig1's shipped 16-bit record and mcc2's night, word for word.
+    const RECORDS: &[u8] = b"mission=sig1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=15000,500000,500000 amb=50,50,20 wa=255,255,200,D,-1,-1,0 wb=100,100,50,D,1,1,0 fog=250,200,150 density=8000,0,128000 sky=64,64,255 skyAnim=.01,.05\n\
+mission=rog1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=5000,500000,500000 amb=30,30,35 wa=255,255,200,D,-1,-1,0 wb=155,155,155,D,1,1,0 fog=200,200,200 density=24000,0,128000 sky=64,64,255 skyAnim=.01,.05\n\
+mission=mcc2 globalintensity=130 tile_ground=7000 grounddelta=10 ground_max=160000 shadowtable=15 gclip=1500,500000,500000 amb=10,10,10 wa=35,35,55,D,-1,-1,0 wb=0,0,30,D,1,1,0 fog=0,0,10 density=0,0,64000 sky=0,0,20 skyAnim=.01,.05\n";
+
+    /// The key light's compass bearing (degrees clockwise of north, as the
+    /// HUD's radar places a point) and elevation: it travels along its
+    /// vector, the sun stands against it.
+    fn sun_of(record: &MissionParameters) -> (f32, f32) {
+        let (_, [key, _]) = record.scene_lights().expect("lights");
+        let [x, y, z] = key.vector.map(|c| -c);
+        let north = mercs_sim::movement::Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 1.0,
+        };
+        let (east, ahead) = crate::hud::radar_frame(north, x, z);
+        (
+            east.atan2(ahead).to_degrees().rem_euclid(360.0),
+            (y / (x * x + y * y + z * z).sqrt()).asin().to_degrees(),
+        )
+    }
+
+    fn proposal(name: &str) -> MissionParameters {
+        SIG1_TWILIGHT
+            .lender(&Parameters::default(), name)
+            .unwrap_or_else(|| panic!("{name} is no proposal"))
+    }
+
+    /// The four proposals that ask for the state: `predawn`'s light, fog
+    /// and sky with the key, each at its strengths, its sun's bearing and
+    /// its depth; laid over sig1 in Enhanced, the record sig1 flies under
+    /// asks for the state; under `predawn` itself it does not.
+    #[test]
+    fn the_predawn_twilights_ask_for_the_twilight_state() {
+        let predawn = proposal("predawn");
+        let (predawn_ambient, [predawn_key, predawn_fill]) = predawn.scene_lights().unwrap();
+        let shipped = mercs_formats::skygnd::parse(RECORDS);
+        for (name, stars, glow, bearing, elevation) in [
+            ("predawn-stars", 1.0, 1.0, 270.0, -4.0),
+            ("predawn-glow", 0.6, 1.8, 270.0, -4.0),
+            ("predawn-deep", 1.0, 1.0, 270.0, -8.0),
+            ("predawn-stars-east", 1.0, 1.0, 90.0, -4.0),
+        ] {
+            let record = proposal(name);
+            assert_eq!(
+                twilight_sky(&record),
+                Some(TwilightSky { stars, glow }),
+                "{name}"
+            );
+            assert!(!reads_night(&record), "{name}");
+            let (b, e) = sun_of(&record);
+            assert!(
+                (b - bearing).abs() < 0.1 && (e - elevation).abs() < 0.1,
+                "{name}: the sun at {b} {e}"
+            );
+            // Every colour, the fog and the sky are predawn's.
+            let (ambient, [key, fill]) = record.scene_lights().unwrap();
+            assert_eq!(ambient, predawn_ambient, "{name}");
+            assert_eq!(key.colour, predawn_key.colour, "{name}");
+            assert_eq!(fill.colour, predawn_fill.colour, "{name}");
+            assert_eq!(record.fog_colour(), predawn.fog_colour(), "{name}");
+            assert_eq!(record.density(), predawn.density(), "{name}");
+            assert_eq!(record.sky, predawn.sky, "{name}");
+            // Laid over sig1 by the lever's word in Enhanced.
+            let mut parameters = shipped.clone();
+            let lines = lay_borrowed(&mut parameters, "sig1scn1", false, |look| {
+                (look.key == "sig1").then(|| name.to_owned())
+            });
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(
+                lines[0].contains(&format!("{TWILIGHT_KEY}={stars},{glow}")),
+                "{}",
+                lines[0]
+            );
+            assert_eq!(
+                twilight_sky_for(&parameters, "sig1scn1"),
+                Some(TwilightSky { stars, glow }),
+                "{name}"
+            );
+            // Not in Classic, and nowhere else.
+            let mut parameters = shipped.clone();
+            lay_borrowed(&mut parameters, "sig1scn1", true, |look| {
+                (look.key == "sig1").then(|| name.to_owned())
+            });
+            assert_eq!(twilight_sky_for(&parameters, "sig1scn1"), None, "{name}");
+            assert_eq!(parameters, shipped);
+        }
+        assert_eq!(twilight_sky(&predawn), None);
+    }
+
+    /// No default asks for it: sig1 unset (its sunrise), by day, under
+    /// `predawn`; rog1 at its night; a record whose light reads as night
+    /// keeps the night's sky though it carries the key; and the key's value
+    /// must be two numbers from 0 to the most.
+    #[test]
+    fn nothing_else_asks_for_the_twilight_state() {
+        let shipped = mercs_formats::skygnd::parse(RECORDS);
+        for word in [None, Some("off"), Some("sunrise"), Some("predawn")] {
+            let mut parameters = shipped.clone();
+            let lines = lay_borrowed(&mut parameters, "sig1scn1", false, |look| {
+                (look.key == "sig1")
+                    .then_some(word)
+                    .flatten()
+                    .map(str::to_owned)
+            });
+            assert_eq!(twilight_sky_for(&parameters, "sig1scn1"), None, "{word:?}");
+            assert!(
+                lines
+                    .iter()
+                    .all(|l| !l.contains(TWILIGHT_KEY) || l.contains("flown at twilight")),
+                "{lines:?}"
+            );
+            assert!(
+                parameters
+                    .get("sig1")
+                    .is_some_and(|r| !r.other.contains_key(TWILIGHT_KEY)),
+                "{word:?}"
+            );
+        }
+        let mut parameters = shipped.clone();
+        lay_borrowed(&mut parameters, "rog1scn1", false, |_| None);
+        assert!(reads_night(parameters.get("rog1").unwrap()));
+        assert_eq!(twilight_sky_for(&parameters, "rog1scn1"), None);
+        // A night with the key keeps the night's sky.
+        let mut night = shipped.get("mcc2").unwrap().clone();
+        night
+            .other
+            .insert(TWILIGHT_KEY.to_owned(), "1,1".to_owned());
+        assert_eq!(twilight_sky(&night), None);
+        // The value: two numbers from 0 to the most, or nothing.
+        let mut day = shipped.get("sig1").unwrap().clone();
+        for (value, read) in [
+            ("1,1", Some((1.0, 1.0))),
+            (" 0.5 , 2 ", Some((0.5, 2.0))),
+            ("0,0", Some((0.0, 0.0))),
+            ("4,4", Some((4.0, 4.0))),
+            ("1", None),
+            ("1,1,1", None),
+            ("a,1", None),
+            ("-1,1", None),
+            ("1,4.5", None),
+            ("NaN,1", None),
+            ("inf,1", None),
+            ("", None),
+        ] {
+            day.other.insert(TWILIGHT_KEY.to_owned(), value.to_owned());
+            assert_eq!(
+                twilight_sky(&day),
+                read.map(|(stars, glow)| TwilightSky { stars, glow }),
+                "{value:?}"
+            );
+        }
+    }
+
+    /// The shipped file: no record carries the key, so no scene flies in
+    /// the state by default, whatever its light.
+    #[test]
+    #[ignore = "needs MERCS_PRJ and its sibling SKYGND.PAR"]
+    fn no_shipped_record_asks_for_the_twilight_state() {
+        let archive = std::env::var("MERCS_PRJ").expect("MERCS_PRJ");
+        let shipped = read_beside(Path::new(&archive));
+        assert!(shipped.missions.len() > 90, "{}", shipped.missions.len());
+        for record in &shipped.missions {
+            assert!(
+                !record.other.contains_key(TWILIGHT_KEY),
+                "{}",
+                record.mission
+            );
+            assert_eq!(twilight_sky(record), None, "{}", record.mission);
+        }
     }
 }
 

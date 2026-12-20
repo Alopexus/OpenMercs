@@ -1065,6 +1065,7 @@ pub(crate) mod tests {
             haze: 0.0,
             fall: (0, 0.0),
             spires,
+            twilight: None,
         };
         let frame = |modern: ModernSky| SkyFrame {
             assets: &assets,
