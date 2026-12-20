@@ -252,6 +252,10 @@ simulation's command-line parser `0x10016200`):
   Inner Sphere or mercenary logo only Inner Sphere Mechs (`0x1003CEE0`);
   Elementals are refused. The help text says MercNet offers no full Mech
   building, only chassis and variants plus the Instant Action Mechlab.
+- **Here, Mechs alone** (ADR 0298, 2026-12-20): the multiplayer page, the server window, a server's `--mech` and its
+  AI bots offer only configurations whose key the chassis table knows (`mercs_server::a_player_may_fly`), 48 of the
+  55 the campaign's spawns fly; a joiner's ask for another is no ask. A campaign scene's own seats still fly what the
+  scene casts (sig2scn1's Pegasus), which the original, hosting MercNet maps alone, never met.
 - **Here, a design in the join** (protocol 30, 2026-12-17; the owner: "players
   can modify their mech in multiplayer and the mechlab is the way to do
   that"). The hello carries the Mechlab design file (its stock configuration,

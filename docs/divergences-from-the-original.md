@@ -8,6 +8,22 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## Multiplayer offers Mechs alone; a scene's own seats still fly what the scene casts, both presets, 2026-12-20 — built, unflown
+
+[ADR 0298](decisions/0298-multiplayer-offers-mechs-alone.md), both rulesets, no `RULE`. The owner's decisions of 20
+December: "Remove all seven" and "Leave scene seats alone".
+
+**In the original** NetMech offered a chassis and one of its standard variants, or an Instant Action Mechlab design,
+and refused Elementals (`docs/behavior/netmech.md`, *Players and Mechs*); it hosted MercNet maps alone. **Here** the
+multiplayer page and the server window had offered every configuration the campaign's spawns fly, seven of them no
+Mech (the Elementals' armour, a hovercraft, Luthien's "Dummy Mech", two vehicle configurations, sig2's Pegasus and the
+"Boom" turrets), and a server seated a player in one. Now the lists offer the 48 whose key the chassis table knows
+(`mercs_server::a_player_may_fly`), a server will not start with one of the seven in `--mech` or an AI bot's seat,
+and a joiner's ask for one is no ask: the original's rule, by its table. **What stays this project's own**: a server
+may host the campaign's scenes, and a scene's own seats fly what the scene casts, so `sig2scn1`'s first pilot flies
+its Pegasus and `--pilots max` seats vehicles on ten scenes. **To put the original's behaviour back**: the lists
+already follow it; a scene's own seats have no switch (the original hosted no scene).
+
 ## med1scn1's streets draw one surface where two copies cross, both presets; a nuke marker throws no dust, Enhanced, 2026-12-20 — built, unflown
 
 No `RULE`, no ADR: drawing only, a correction in the manner of `buz1scn1`'s top (W12). A tester's report on

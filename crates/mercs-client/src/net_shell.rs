@@ -1287,19 +1287,13 @@ fn said_arguments(arguments: &[String]) -> String {
 }
 
 /// **The Mechs the page offers**: the server's choice, then every Mech
-/// the archive's own spawns fly (`spawnable_mechs`, what a server's
-/// `--mech` takes), lightest first. The server seats him in one only where
-/// a free slot flies it (ADR 0141).
-fn offered(archive: &[u8]) -> Vec<Offered> {
+/// a player may fly that the archive's own spawns fly
+/// (`mercs_server::offered_mechs`, what a server's `--mech` takes; ADR
+/// 0298), lightest first. The server seats him in one only where a free
+/// slot flies it (ADR 0141).
+pub(crate) fn offered(archive: &[u8]) -> Vec<Offered> {
     let started = Instant::now();
-    let mut roster = mercs_assets::mission_runtime::spawnable_mechs(archive);
-    roster.sort_by(|a, b| {
-        a.tonnage
-            .cmp(&b.tonnage)
-            .then_with(|| a.configuration.cmp(&b.configuration))
-    });
-    // One row a configuration (a turret or a vehicle may fly a Mech's).
-    roster.dedup_by(|a, b| a.configuration.eq_ignore_ascii_case(&b.configuration));
+    let roster = mercs_server::offered_mechs(archive);
     let mut out = vec![Offered {
         configuration: String::new(),
         label: "The server's choice".to_owned(),

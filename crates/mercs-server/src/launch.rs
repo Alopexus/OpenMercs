@@ -174,6 +174,25 @@ pub fn start(args: &Args) -> Result<Started, String> {
         Some((m, _)) => !m.free_for_all(),
         None => args.has("team"),
     };
+    // **Mechs alone** (ADR 0298): `--mech` (or the config file's `mech`
+    // line) names only Mechs a player may fly. On a MercNet map each seat
+    // is judged first, so a bot's seat is named as a bot's; a scene's own
+    // seats are not judged: they fly what the scene casts.
+    let spawnable = mercs_assets::mission_runtime::spawnable_mechs(&bytes);
+    let refuse_listed = || -> Result<(), String> {
+        for code in &mechs {
+            if let Some(why) = crate::not_a_players_mech(&spawnable, code) {
+                return Err(format!(
+                    "--mech {}: {why} Offer Mechs alone (--mech).",
+                    code.trim()
+                ));
+            }
+        }
+        Ok(())
+    };
+    if map.is_none() {
+        refuse_listed()?;
+    }
     let settings = crate::match_settings(&bytes, &scene, &mechs[0], ruleset)
         .ok_or_else(|| format!("--mech {}: no such configuration in {path}", mechs[0]))?
         .with_options(mercs_sim::match_options::MatchOptions {
@@ -188,6 +207,24 @@ pub fn start(args: &Args) -> Result<Started, String> {
     let (mut assembled, pilots) = match &map {
         Some((map, _)) => {
             let seated = map_seats(&bytes, map, args.get("pilots"), ai_bots, &mechs, team_game)?;
+            for (s, seat) in seated.seats.iter().enumerate() {
+                let Some(why) = crate::not_a_players_mech(&spawnable, &seat.configuration) else {
+                    continue;
+                };
+                return Err(if s < seated.pilots {
+                    format!(
+                        "--mech {}: {why} Offer Mechs alone (--mech).",
+                        seat.configuration
+                    )
+                } else {
+                    format!(
+                        "--ai-bots: {} (seat {s}) would fly {}. {why} Offer Mechs alone (--mech).",
+                        seat.label,
+                        seat.configuration.to_ascii_uppercase()
+                    )
+                });
+            }
+            refuse_listed()?;
             welcome_seats = crate::welcome_seats(&seated.seats);
             let assembled = mercs_session::net_game::assemble_match(
                 &bytes,

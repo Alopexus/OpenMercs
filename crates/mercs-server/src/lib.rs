@@ -273,6 +273,74 @@ pub fn chosen_chassis(
     Some((chassis, paired.configuration.clone()))
 }
 
+/// **Whether `configuration` is a Mech a player may fly** (ADR 0298): its
+/// three-letter key has a row in the chassis table, the table a campaign
+/// buys, repairs and values its Mechs by. The archive's spawns also fly a
+/// few configurations through a Mech's records that are no Mech (the
+/// Elementals' armour, a hovercraft, ground vehicles, a turret, a scripted
+/// stand-in); they have no row. The one test of what multiplayer offers a
+/// player: the page's selector and the server window list only these
+/// ([`offered_mechs`]), a server's `--mech` and its AI bots fly only these,
+/// and a joiner's ask for another is no ask. A scene's own seats are not
+/// judged by it: they fly what the scene casts.
+#[must_use]
+pub fn a_player_may_fly(configuration: &str) -> bool {
+    configuration
+        .trim()
+        .get(..3)
+        .and_then(mercs_campaign::catalog::chassis_by_key)
+        .is_some()
+}
+
+/// **The Mechs multiplayer offers a player** (ADR 0141, ADR 0298): every
+/// configuration the archive's own spawns fly ([`spawnable_mechs`]) that
+/// [`a_player_may_fly`], one row a configuration (its first pairing by
+/// chassis name), lightest first and then by configuration. What the page's
+/// selector and the server window's chips list, and what a server's
+/// `--mech` takes.
+///
+/// [`spawnable_mechs`]: mercs_assets::mission_runtime::spawnable_mechs
+#[must_use]
+pub fn offered_mechs(archive: &[u8]) -> Vec<mercs_assets::mission_runtime::SpawnableMech> {
+    let mut roster = mercs_assets::mission_runtime::spawnable_mechs(archive);
+    roster.retain(|m| a_player_may_fly(&m.configuration));
+    roster.sort_by(|a, b| {
+        a.tonnage
+            .cmp(&b.tonnage)
+            .then_with(|| a.configuration.cmp(&b.configuration))
+    });
+    // One row a configuration (a turret or a vehicle may fly a Mech's).
+    roster.dedup_by(|a, b| a.configuration.eq_ignore_ascii_case(&b.configuration));
+    roster
+}
+
+/// **Why `configuration` may not be flown by a host's choice** (`--mech`,
+/// an AI bot's seat; ADR 0298): the sentence that names it and says it is
+/// no Mech a player may fly, where the archive's spawns fly it and
+/// [`a_player_may_fly`] says no. `None` for a Mech a player may fly, and for
+/// a code no spawn flies (the launch's own errors name that).
+#[must_use]
+pub fn not_a_players_mech(
+    spawnable: &[mercs_assets::mission_runtime::SpawnableMech],
+    configuration: &str,
+) -> Option<String> {
+    let code = configuration.trim();
+    if a_player_may_fly(code) {
+        return None;
+    }
+    // Named by its code: a configuration's own name is unreliable (the
+    // Savannah Master's calls itself an UrbanMech, others "Primary Config").
+    spawnable
+        .iter()
+        .any(|m| m.configuration.eq_ignore_ascii_case(code))
+        .then(|| {
+            format!(
+                "{} is not a Mech a player may fly.",
+                code.to_ascii_uppercase()
+            )
+        })
+}
+
 /// **The last `bots` of `seats` named for the AI bots they seat** (ADR
 /// 0269): `Bot 1`, `Bot 2`... in seat order, the label the seat's star
 /// record carries (`MercNetMap::seat`) and the score board's name for it.
@@ -372,5 +440,17 @@ mod tests {
         let read = ruleset_from_bytes(&bytes).expect("a ruleset's bytes");
         assert_eq!(read.rules, custom.rules);
         assert!(ruleset_from_bytes(b"not a ruleset").is_err());
+    }
+
+    /// **A Mech a player may fly** (ADR 0298) is one the chassis table has
+    /// a row for, by its key, whatever its configuration's number.
+    #[test]
+    fn a_player_may_fly_what_the_chassis_table_knows() {
+        for code in ["tbr00std", "TBR00STD", "tbr01std", "cat00std", "urb50std"] {
+            assert!(a_player_may_fly(code), "{code}");
+        }
+        for code in ["elm00std", "peg00std", "tur00drp", "zzz00std", "", "tb"] {
+            assert!(!a_player_may_fly(code), "{code}");
+        }
     }
 }

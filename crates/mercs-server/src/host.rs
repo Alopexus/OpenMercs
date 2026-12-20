@@ -542,10 +542,14 @@ pub fn same_mech(flies: &str, asked: &str) -> bool {
 /// the first of `free` whose configuration is `mech`, else the first whose
 /// chassis is its chassis (a configuration's first three letters,
 /// `match_settings`'s rule), else the first free; `None` with none free.
-/// `slot_mechs` is each slot's configuration.
+/// `slot_mechs` is each slot's configuration. An ask for a configuration
+/// that is no Mech a player may fly (ADR 0298) is no ask: the first free
+/// slot, as a code the server does not offer, and never a refusal.
 #[must_use]
 pub fn mech_slot(slot_mechs: &[String], free: &[usize], mech: &str) -> Option<usize> {
-    let mech = mech.trim();
+    let mech = Some(mech.trim())
+        .filter(|m| crate::a_player_may_fly(m))
+        .unwrap_or_default();
     let flies = |p: usize| slot_mechs.get(p).map(String::as_str);
     let chassis = |c: &str| c.get(..3).map(str::to_ascii_lowercase);
     (!mech.is_empty())
@@ -2193,7 +2197,11 @@ impl Host {
                     let asked = hello.mech.trim();
                     if self.config.log && !asked.is_empty() {
                         let given = flies.as_deref().unwrap_or("the slot's Mech");
-                        if flies.as_deref().is_some_and(|f| same_mech(f, asked)) {
+                        if !crate::a_player_may_fly(asked) {
+                            crate::say!(
+                                "server: {name} asked for {asked}, which is not a Mech a player may fly; slot {slot}, {given}"
+                            );
+                        } else if flies.as_deref().is_some_and(|f| same_mech(f, asked)) {
                             crate::say!("server: {name} asked for {asked}: slot {slot} flies it");
                         } else {
                             crate::say!(
@@ -3414,6 +3422,19 @@ mod mech_slot_tests {
         // The server told nothing of its slots' Mechs.
         assert_eq!(mech_slot(&[], &[1, 2], "tbr00std"), Some(1));
         assert_eq!(mech_slot(&slots, &[], "tbr00std"), None);
+    }
+
+    /// **An ask for what is no Mech a player may fly is no ask** (ADR
+    /// 0298): a scene's own slot may fly one, and a joiner asking for it
+    /// takes the first free slot, as for a code the server does not offer;
+    /// a Mech's ask is as before.
+    #[test]
+    fn a_joiners_ask_for_what_is_no_mech_is_no_ask() {
+        let slots = mechs(&["cat00std", "peg00std", "elm00std", "tbr00std"]);
+        assert_eq!(mech_slot(&slots, &[0, 1, 2, 3], "peg00std"), Some(0));
+        assert_eq!(mech_slot(&slots, &[0, 1, 2, 3], "ELM00STD"), Some(0));
+        assert_eq!(mech_slot(&slots, &[2, 3], "elm00std"), Some(2));
+        assert_eq!(mech_slot(&slots, &[0, 1, 2, 3], "tbr00std"), Some(3));
     }
 }
 

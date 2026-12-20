@@ -454,14 +454,8 @@ impl Catalogue {
         }
         let resources = mercs_assets::mission_runtime::bwd_resources(&bytes);
         out.scenes = mercs_assets::mission_runtime::mission_scenes(&resources);
-        let mut roster = mercs_assets::mission_runtime::spawnable_mechs(&bytes);
-        roster.sort_by(|a, b| {
-            a.tonnage
-                .cmp(&b.tonnage)
-                .then_with(|| a.configuration.cmp(&b.configuration))
-        });
-        roster.dedup_by(|a, b| a.configuration.eq_ignore_ascii_case(&b.configuration));
-        out.mechs = roster
+        // Mechs alone (ADR 0298), as the multiplayer page offers them.
+        out.mechs = mercs_server::offered_mechs(&bytes)
             .into_iter()
             .map(|m| {
                 let label = format!(

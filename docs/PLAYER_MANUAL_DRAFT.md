@@ -426,7 +426,7 @@ If no scene can be assembled, the game says "No scene in the archive assembled."
 The title's **MULTIPLAYER** page:
 
 1. Type a **Callsign**.
-2. Pick a **Mech** (the server seats you in it where a seat is free; otherwise in its own choice, and the match's first line says so).
+2. Pick a **Mech** (the server seats you in it where a seat is free; otherwise in its own choice, and the match's first line says so). The list holds the Mechs the campaign's missions field, 48 of them; the Elementals' armour, vehicles and turrets the missions also field are not offered.
 3. Pick a game from **THIS NETWORK**, **INTERNET**, **FAVOURITES** or **RECENT**, or type **Direct connect**: a host, or `host:port` (47100 unless the host says).
 4. If the host set a **Password**, type it. It is kept until you quit and never saved.
 5. Press **JOIN**.
@@ -437,7 +437,7 @@ Games on your network answer within a few seconds. You must share the host's bui
 
 ### 9.2 Hosting a net game
 
-The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on every network the computer is on (`--bind 0.0.0.0`), so players on your network or the internet can join with no setting changed. It says the addresses to give your friends: the dedicated server prints them as it starts and under `status`, and its window shows them on the running page. The first time it starts, Windows asks whether to let it through the firewall: allow it, on private networks at least, or nobody else can join. To keep a server to this computer alone, give `--bind 127.0.0.1`; to one network adapter, its address. Its window has a settings page, a running page and an end report. Both programs read the same options; run `mercs-server --help` for the list.
+The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on every network the computer is on (`--bind 0.0.0.0`), so players on your network or the internet can join with no setting changed. It says the addresses to give your friends: the dedicated server prints them as it starts and under `status`, and its window shows them on the running page. The first time it starts, Windows asks whether to let it through the firewall: allow it, on private networks at least, or nobody else can join. To keep a server to this computer alone, give `--bind 127.0.0.1`; to one network adapter, its address. Its window has a settings page, a running page and an end report. The Mechs it offers (`--mech`, the window's chips) are Mechs alone; a server given one of the archive's configurations that is no Mech will not start and says which. A campaign scene's own seats fly what the scene fields (sig2scn1's first pilot flies its Pegasus). Both programs read the same options; run `mercs-server --help` for the list.
 
 ### 9.3 Co-op
 

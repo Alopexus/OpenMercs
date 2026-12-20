@@ -2291,6 +2291,61 @@ mod tests {
         BAY.with_borrow_mut(|b| b.screen = ViewMode::Roster);
     }
 
+    /// **The multiplayer page's selector lists Mechs alone** (ADR 0298):
+    /// the page's roster opened in the selector, as `net_page` opens it,
+    /// has the server's choice and 48 stock Mechs, and no row reads "This
+    /// design cannot be read."; the server window's chips are the same 48.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn the_multiplayer_selector_and_the_server_window_list_mechs_alone() {
+        let prj = std::env::var("MERCS_PRJ").unwrap();
+        let bytes = std::fs::read(&prj).unwrap();
+        let offered = crate::net_shell::offered(&bytes);
+        let archive = Archive::open(bytes).unwrap();
+        open(
+            NETWORK,
+            "",
+            offered.iter().map(|m| m.configuration.clone()),
+            &archive,
+        );
+        let (stock, unreadable) = BAY.with_borrow(|b| {
+            let ViewMode::Picker(picker) = &b.screen else {
+                panic!("the selector is open");
+            };
+            let stock: Vec<String> = picker
+                .rows
+                .iter()
+                .filter(|r| !r.design.code.is_empty() && r.design.draft.is_none())
+                .map(|r| r.design.code.clone())
+                .collect();
+            let unreadable: Vec<String> = picker
+                .rows
+                .iter()
+                .filter(|r| r.design.sub(&archive) == "This design cannot be read.")
+                .map(|r| r.design.code.clone())
+                .collect();
+            (stock, unreadable)
+        });
+        BAY.with_borrow_mut(|b| b.screen = ViewMode::Roster);
+        println!(
+            "selector: {} rows offered, {} stock in the selector; unreadable {unreadable:?}",
+            offered.len(),
+            stock.len()
+        );
+        assert_eq!(offered.len(), 1 + 48, "the server's choice and 48 Mechs");
+        assert_eq!(stock.len(), 48, "{stock:?}");
+        assert_eq!(unreadable, Vec::<String>::new());
+        let chips = crate::server_window::Catalogue::read(&prj).mechs;
+        println!("server window: {} chips", chips.len());
+        assert_eq!(
+            chips.iter().map(|(c, _)| c.clone()).collect::<Vec<_>>(),
+            offered[1..]
+                .iter()
+                .map(|m| m.configuration.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     #[ignore = "needs MERCS_PRJ"]
     fn picker_draft_cancel_and_isolated_apply() {

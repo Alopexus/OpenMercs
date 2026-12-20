@@ -2,11 +2,12 @@
 //! chassis the chassis table does not know**: the Elementals' battle
 //! armour, a hovercraft, a scripted stand-in on an Atlas, three ground
 //! vehicles and a DropShip's turret. The multiplayer page and the server
-//! window offer every configuration the spawns fly
-//! (`spawnable_mechs`), so these are offered too, and the Mech selector
-//! cannot read them. The census pins how many there are, so a new one is
-//! noticed. The two probes (`--features instruments`) say what a server
-//! does with one today. Loopback only; the archive is `MERCS_PRJ`.
+//! window offered every configuration the spawns fly (`spawnable_mechs`),
+//! these too, and the Mech selector could not read them; since ADR 0298
+//! they offer Mechs alone (`players_mechs.rs`). The census pins how many
+//! there are, so a new one is noticed. The two probes (`--features
+//! instruments`) say what a server does with one (since ADR 0298 it will
+//! not start). Loopback only; the archive is `MERCS_PRJ`.
 //!
 //! ```text
 //! cargo test --release -p mercs-server --test offered_mechs -- --ignored --test-threads=1 --nocapture
