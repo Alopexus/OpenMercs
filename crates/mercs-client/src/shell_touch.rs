@@ -4397,7 +4397,9 @@ pub(super) fn store(
         {
             act = Some(Act::StockTransact(commit_action));
         }
-        ui::pad_panel_from(
+        // A pad's step down from the list enters the bar on its commit too:
+        // BUY FIVE stands under the list, the commit at the bar's right.
+        ui::pad_panel_entered_at(
             ui,
             "touch-store-bar",
             bar.rect,

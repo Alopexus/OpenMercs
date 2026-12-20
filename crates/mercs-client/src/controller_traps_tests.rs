@@ -1528,6 +1528,194 @@ fn controller_traps_a_trigger_jumps_between_panels() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// The pad's stop on the row `words` drawn whole, the left-most such words
+/// or the right-most (the desktop's owned list stands right of the market).
+fn row_stop(rig: &mut Rig, words: &str, rightmost: bool) -> Option<egui::Id> {
+    let seen = rig.look();
+    let mut shown: Vec<egui::Rect> = seen
+        .texts
+        .iter()
+        .filter(|t| t.text == words)
+        .filter(|t| t.clip.contains_rect(t.rect) && seen.screen.contains_rect(t.rect))
+        .map(|t| t.rect)
+        .collect();
+    shown.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    let at = if rightmost {
+        shown.last()
+    } else {
+        shown.first()
+    }?;
+    rig.stop_level_with(*at)
+}
+
+/// **A walk off a store's list settles on its commit first** (the touch
+/// store's walk to BUY ONE). From a row picked with A in the middle of the
+/// market (59 rows), in the middle of the owned list, and on its damaged
+/// row, at 1280x720 and on the touch frame: Down after Down walks the rest
+/// of the list, and the first stop off it is the list's commit, BUY ONE or
+/// SELL ONE; its FIVE is one step on from there, and RT from the pick lands
+/// on the commit too. Every stop from the list's last rows on is printed,
+/// with the places of the last row and of the bar's buttons. Before, on the
+/// touch frame the walk left the market for BUY FIVE and never reached BUY
+/// ONE.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_walk_off_a_store_list_settles_on_its_commit() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("store-walk: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        for (list, owned) in [("market", false), ("owned", true), ("owned damaged", true)] {
+            let mut rig = Rig::new(
+                &archive,
+                display,
+                &format!("store-walk-{}", list.replace(' ', "-")),
+            );
+            let name = format!("{} {list}", rig.name);
+            let touch = rig.touch();
+            if touch && owned {
+                rig.host.context().data_mut(|d| {
+                    d.insert_temp(egui::Id::new(screens::TOUCH_STORE_OWNED), 1usize);
+                });
+            }
+            rig.settled();
+            let view = rig.shell.store_view();
+            let lines = if owned { &view.owned } else { &view.offered };
+            let rows: Vec<String> = lines.iter().map(title).collect();
+            let at = if list == "owned damaged" {
+                lines.iter().position(|l| l.condition == "DAMAGED")
+            } else {
+                Some(rows.len() / 2)
+            };
+            let Some(at) = at else {
+                check(
+                    false,
+                    format!("{name}: no row to pick among {}", rows.len()),
+                );
+                continue;
+            };
+            let want = rows[at].clone();
+            let (commit, five) = if owned {
+                ("SELL ONE", "SELL FIVE")
+            } else {
+                ("BUY ONE", "BUY FIVE")
+            };
+            // The row picked as a pad picks it: Down from the first row to
+            // it, and A.
+            let Some(first) = row_stop(&mut rig, &rows[0], owned && !touch) else {
+                check(
+                    false,
+                    format!("{name}: no stop on the first row {:?}", rows[0]),
+                );
+                continue;
+            };
+            let stops = rig.walk_down(first, &rows, rows.len() + 8, &|_, stops| {
+                stops
+                    .last()
+                    .is_some_and(|s| s.1.as_deref() == Some(want.as_str()))
+            });
+            if stops.last().and_then(|s| s.1.as_deref()) != Some(want.as_str()) {
+                check(
+                    false,
+                    format!("{name}: the walk never stood on row {at} {want:?}"),
+                );
+                continue;
+            }
+            rig.pad(&[MenuNav::Accept]);
+            rig.settled();
+            let Some(pick) = rig.focus() else {
+                check(false, format!("{name}: A on row {at} left no focus"));
+                continue;
+            };
+            // RT from the pick lands on the commit too (before the walk, so
+            // the panel's memory is not the walk's).
+            let (there, words) =
+                rig.presses_until(MenuNav::NextPanel, 4, &|_, seen| on(&seen.focus, commit));
+            check(
+                there == Some(1),
+                format!("{name}: RT presses from the pick to {commit}: {there:?} {words:?}"),
+            );
+            rig.put_focus(pick);
+            rig.settled();
+            // Down from the pick, every stop, until the first one off the
+            // list.
+            let on_list = |words: &str| words.split(" | ").any(|p| rows.iter().any(|r| r == p));
+            let mut walked: Vec<String> = Vec::new();
+            let mut last_row: Option<egui::Rect> = None;
+            let mut off = None;
+            for _ in 0..rows.len() + 4 {
+                let was = rig.focus();
+                if let Some(rect) = was
+                    .and_then(|id| rig.host.context().read_response(id))
+                    .map(|r| r.interact_rect)
+                {
+                    last_row = Some(rect);
+                }
+                rig.pad(&[MenuNav::Down]);
+                let seen = rig.settled();
+                let words = seen.focus.clone().unwrap_or_default();
+                walked.push(words.clone());
+                if !on_list(&words) {
+                    off = Some(words);
+                    break;
+                }
+                if rig.focus() == was {
+                    break;
+                }
+            }
+            // One more Down from there, to show where the bar's walk rests.
+            let after = rig.pad(&[MenuNav::Down]).focus.unwrap_or_default();
+            let tail = walked.len().saturating_sub(4);
+            println!(
+                "store-walk: {name}: {} rows, picked row {at} {want:?}; {} Down to leave the list; the stops \
+                 from the last rows on {:?}, then Down again {after:?}",
+                rows.len(),
+                walked.len(),
+                &walked[tail..]
+            );
+            let place = |rig: &mut Rig, words: &str| {
+                rig.stop_of(words, false)
+                    .and_then(|id| rig.host.context().read_response(id))
+                    .map(|r| r.interact_rect)
+            };
+            let mut places = vec![format!("last row {last_row:?}")];
+            for words in ["OPEN MECHLAB", "REPAIR ONE", five, commit] {
+                places.push(format!("{words} {:?}", place(&mut rig, words)));
+            }
+            println!("store-walk: {name}: places {places:?}");
+            let settled_on = off
+                .as_deref()
+                .is_some_and(|w| on(&Some(w.to_owned()), commit));
+            check(
+                settled_on,
+                format!("{name}: the first stop off the list is {off:?}, wanted {commit}"),
+            );
+            // The FIVE one step on from the commit.
+            let Some(commit_id) = rig.stop_of(commit, false) else {
+                check(false, format!("{name}: no {commit} to stand on"));
+                continue;
+            };
+            let mut beside = Vec::new();
+            for nav in [MenuNav::Left, MenuNav::Right] {
+                rig.put_focus(commit_id);
+                rig.settled();
+                let seen = rig.pad(&[nav]);
+                beside.push((nav, seen.focus.unwrap_or_default()));
+            }
+            check(
+                beside.iter().any(|(_, w)| on(&Some(w.clone()), five)),
+                format!("{name}: one step from {commit}: {beside:?}"),
+            );
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 /// **The VR hand controllers' triggers jump no panel** (their triggers are
 /// each hand's laser click in the VR shell): a pull of RT from the hands'
 /// pad gives the shell no step and moves no ring; the same pull from a

@@ -1123,6 +1123,17 @@ were taken and why. With none possible the refusal is the single action's.
 The quote shows how many the button would take and what they come to.
 Mercenary mode refuses both, as it refuses one. No repair has a FIVE.
 
+**A pad walks off the list onto the commit first** (2026-12-20). On the
+touch frame the bar holds OPEN MECHLAB, REPAIR ONE, the FIVE and the readout
+under the list (x 264 to 640) and the commit at its right (x 760 to 936). A
+pad step keeps to the column it walks, so Down from the list's last row
+stopped on BUY FIVE, on SELL FIVE, or on REPAIR ONE for a damaged owned row,
+and never on BUY ONE or SELL ONE. The bar now names its commit as the stop a
+step from the list enters on (`ui::pad_panel_entered_at`), as the panel jump
+(RT) already did. The FIVE is one Left from there. When the commit is greyed
+the step keeps its own stop. The desktop store already walked onto BUY ONE
+and SELL ONE and is unchanged, and no button moved.
+
 A store row is every equal record, and stands where its first one does. The
 shell therefore takes the row's **last** copy: the original's own index is a
 record's, and the copies are equal, so the career is the same, but a row whose

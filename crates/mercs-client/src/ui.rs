@@ -421,6 +421,8 @@ impl UiHost {
                 .flatten()
                 .and_then(|band| self.first_in_band(band));
             if let Some(next) = page.or_else(|| self.pad_target(id, direction)) {
+                // **A step into a panel that names its entry** lands there.
+                let next = self.panel_entry(id, next).unwrap_or(next);
                 self.context.memory_mut(|m| m.request_focus(next));
                 self.follow_pad(id, next, direction);
             }
@@ -911,6 +913,49 @@ impl UiHost {
             });
             return;
         }
+    }
+
+    /// **A step into a panel that names its entry** ([`pad_panel_entered_at`]):
+    /// a step from `from`, standing in another of the screen's panels, to
+    /// `next` in such a panel goes to the panel's start instead, where the
+    /// start is a stop shown on screen that no layer covers and no window
+    /// holds the pad away from. `None` otherwise: the step keeps its stop. A
+    /// step from a control in no panel, or within the panel, is not one.
+    fn panel_entry(&self, from: egui::Id, next: egui::Id) -> Option<egui::Id> {
+        let panels = self.panels();
+        if !panels.iter().any(|p| p.enters) {
+            return None;
+        }
+        let views = self.views();
+        let (was, now) = (self.last_place(from)?, self.last_place(next)?);
+        // The step's own stop shown, not a row a list's clip hides (whose
+        // whole place may lie over the panel under the list).
+        let shown = now.interact_rect;
+        if !shown.is_positive() || shown.width().min(shown.height()) < THINNEST_STOP {
+            return None;
+        }
+        let into = panels.iter().find(|p| p.enters && p.holds(&now, &views))?;
+        let start = into.start.filter(|start| *start != next)?;
+        if into.holds(&was, &views)
+            || !panels.iter().any(|p| p.holds(&was, &views))
+            || panels
+                .iter()
+                .any(|p| p.id != into.id && p.holds(&now, &views))
+        {
+            return None;
+        }
+        let widget = self.last_place(start)?;
+        let rect = widget.interact_rect;
+        let stop = widget.enabled
+            && widget.sense.is_focusable()
+            && rect.is_positive()
+            && rect.width().min(rect.height()) >= THINNEST_STOP
+            && self.context.screen_rect().intersects(rect)
+            && into.holds(&widget, &views)
+            && self
+                .held()
+                .is_none_or(|hold| hold.holds(widget.layer_id, start));
+        (stop && !self.covered(&widget)).then_some(start)
     }
 
     /// [`Self::jump_panel`]'s stop in `panel`: `remembered`, or the start
@@ -1918,6 +1963,9 @@ struct PadPanel {
     id: egui::Id,
     parts: Vec<(egui::LayerId, egui::Rect)>,
     start: Option<egui::Id>,
+    /// Whether a pad step into the panel from another panel lands on
+    /// `start` ([`pad_panel_entered_at`]).
+    enters: bool,
 }
 
 impl PadPanel {
@@ -1948,16 +1996,36 @@ impl PadPanel {
 /// under the same `id` adds a place to the panel (one panel in two areas).
 /// A screen that declares none takes no jump.
 pub fn pad_panel(ui: &egui::Ui, id: impl std::hash::Hash, rect: egui::Rect) {
-    note_panel(ui, egui::Id::new(id), rect, None);
+    note_panel(ui, egui::Id::new(id), rect, None, false);
 }
 
 /// [`pad_panel`], with the control a jump into the panel takes while the
 /// ring has not yet stood in it (rather than its top-most stop).
 pub fn pad_panel_from(ui: &egui::Ui, id: impl std::hash::Hash, rect: egui::Rect, start: egui::Id) {
-    note_panel(ui, egui::Id::new(id), rect, Some(start));
+    note_panel(ui, egui::Id::new(id), rect, Some(start), false);
 }
 
-fn note_panel(ui: &egui::Ui, id: egui::Id, rect: egui::Rect, start: Option<egui::Id>) {
+/// [`pad_panel_from`], and **a pad step into the panel from another panel
+/// lands on `start` too**, where it is a stop on screen, rather than on the
+/// control nearest the step: the touch store's bar, whose commit stands at
+/// the bar's far right, under no part of the list it serves, while BUY FIVE
+/// stands under the list.
+pub fn pad_panel_entered_at(
+    ui: &egui::Ui,
+    id: impl std::hash::Hash,
+    rect: egui::Rect,
+    start: egui::Id,
+) {
+    note_panel(ui, egui::Id::new(id), rect, Some(start), true);
+}
+
+fn note_panel(
+    ui: &egui::Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    start: Option<egui::Id>,
+    enters: bool,
+) {
     let context = ui.ctx();
     let layer = ui.layer_id();
     let pass = context.cumulative_pass_nr();
@@ -1972,11 +2040,13 @@ fn note_panel(ui: &egui::Ui, id: egui::Id, rect: egui::Rect, start: Option<egui:
                 if start.is_some() {
                     panel.start = start;
                 }
+                panel.enters |= enters;
             }
             None => panels.1.push(PadPanel {
                 id,
                 parts: vec![(layer, rect)],
                 start,
+                enters,
             }),
         }
     });
@@ -2648,6 +2718,134 @@ mod tests {
             }
         });
         out
+    }
+
+    /// A list of `count` rows 40 high that follow the focus, in a scroll
+    /// area of three rows' height at x 300 to 600 (a panel), LOOSE left of
+    /// it in no panel, and right under both, on the same layer, a bar (a
+    /// panel from ONE): FIVE under the list, ONE at the bar's right. As on
+    /// the touch store, the first row the clip hides lies over the bar.
+    /// `enters` declares the bar with [`pad_panel_entered_at`], else
+    /// [`pad_panel_from`]; `one` enables ONE. The rows' ids, LOOSE's,
+    /// FIVE's, ONE's.
+    fn list_over_a_bar(
+        host: &mut UiHost,
+        count: usize,
+        enters: bool,
+        one: bool,
+    ) -> (Vec<egui::Id>, egui::Id, egui::Id, egui::Id) {
+        let mut out = (Vec::new(), egui::Id::NULL, egui::Id::NULL, egui::Id::NULL);
+        host.run((1280, 720), |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                let place = |x: f32, y: f32, w: f32| {
+                    egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, 40.0))
+                };
+                let list = egui::Rect::from_x_y_ranges(300.0..=600.0, 100.0..=220.0);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+                    ui.set_clip_rect(list);
+                    egui::ScrollArea::vertical()
+                        .id_salt("entry-scroll")
+                        .max_height(list.height())
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            for row in 0..count {
+                                let button = ui.add_sized(
+                                    [300.0, 40.0],
+                                    egui::Button::new(format!("row {row}")),
+                                );
+                                out.0.push(button.id);
+                                follow_focus(button);
+                            }
+                        });
+                });
+                pad_panel(ui, "entry-list", list);
+                out.1 = ui
+                    .put(place(40.0, 140.0, 200.0), egui::Button::new("LOOSE"))
+                    .id;
+                out.2 = ui
+                    .put(place(320.0, 240.0, 120.0), egui::Button::new("FIVE"))
+                    .id;
+                out.3 = ui
+                    .add_enabled_ui(one, |ui| {
+                        ui.put(place(900.0, 240.0, 160.0), egui::Button::new("ONE"))
+                    })
+                    .inner
+                    .id;
+                let bar = egui::Rect::from_x_y_ranges(0.0..=1280.0, 220.0..=300.0);
+                if enters {
+                    pad_panel_entered_at(ui, "entry-bar", bar, out.3);
+                } else {
+                    pad_panel_from(ui, "entry-bar", bar, out.3);
+                }
+            });
+        });
+        out
+    }
+
+    /// **A step into a panel that names its entry lands on it** (the touch
+    /// store's walk to BUY ONE): Down from the list's last row goes to ONE,
+    /// at the bar's right, not to FIVE under the list, and Left from ONE is
+    /// FIVE. The controls: the same bar declared only with a start, Down
+    /// goes to FIVE (the step's own nearest); with ONE greyed, to FIVE; and
+    /// from LOOSE, in no panel, Down keeps its own stop. **A row the list's
+    /// clip hides is not in the bar**, though its whole place lies over it:
+    /// in a list of ten, Down from the last row shown goes on to the next
+    /// row, not to ONE.
+    #[test]
+    fn a_pad_step_into_a_panel_that_names_its_entry_lands_there() {
+        use crate::pad_bindings::MenuNav;
+        const LOOSE: usize = usize::MAX;
+        let step = |count: usize, enters: bool, one: bool, from: usize| {
+            let mut host = UiHost::new();
+            let (rows, loose, ..) = list_over_a_bar(&mut host, count, enters, one);
+            let start = if from == LOOSE { loose } else { rows[from] };
+            host.context.memory_mut(|m| m.request_focus(start));
+            list_over_a_bar(&mut host, count, enters, one);
+            list_over_a_bar(&mut host, count, enters, one);
+            host.push_pad_step(MenuNav::Down);
+            let ids = list_over_a_bar(&mut host, count, enters, one);
+            list_over_a_bar(&mut host, count, enters, one);
+            (host.context.memory(egui::Memory::focused), ids)
+        };
+        let (now, (_, _, five, one)) = step(3, true, true, 2);
+        assert_eq!(
+            now,
+            Some(one),
+            "Down from the last row enters the bar on ONE"
+        );
+        let (now, (.., five_plain, _)) = step(3, false, true, 2);
+        assert_eq!(
+            now,
+            Some(five_plain),
+            "a bar with only a start: Down to FIVE"
+        );
+        let (now, (.., five_grey, _)) = step(3, true, false, 2);
+        assert_eq!(now, Some(five_grey), "ONE greyed: Down to FIVE");
+        let (now, (_, loose, five_loose, one_loose)) = step(3, true, true, LOOSE);
+        assert!(
+            now != Some(one_loose) && now != Some(loose),
+            "from LOOSE, in no panel, Down keeps its own stop: {now:?} (FIVE {five_loose:?})"
+        );
+        let (now, (rows, ..)) = step(10, true, true, 2);
+        assert_eq!(
+            now,
+            Some(rows[3]),
+            "Down from the last row shown goes on to the row the clip hides"
+        );
+        // Left from ONE is FIVE.
+        let mut host = UiHost::new();
+        list_over_a_bar(&mut host, 3, true, true);
+        host.context.memory_mut(|m| m.request_focus(one));
+        list_over_a_bar(&mut host, 3, true, true);
+        list_over_a_bar(&mut host, 3, true, true);
+        host.push_pad_step(MenuNav::Left);
+        list_over_a_bar(&mut host, 3, true, true);
+        assert_eq!(
+            host.context.memory(egui::Memory::focused),
+            Some(five),
+            "Left from ONE"
+        );
     }
 
     /// **LT and RT jump between panels, each back to its own row** (the
