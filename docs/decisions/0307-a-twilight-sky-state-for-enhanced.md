@@ -1,6 +1,7 @@
 # ADR 0307: A twilight sky state for Enhanced
 
-Status: built, unflown (2026-12-20), **reached by no default**. On the owner's answer of 20 December 2026: asked
+Status: built, unflown (2026-12-20), reached by no default; **since 2026-12-21 sig1's default in Enhanced
+asks for it** (below, *One default user*). On the owner's answer of 20 December 2026: asked
 whether Enhanced's sky should gain a third state, so a pre-dawn can show stars and a glowing horizon together, he
 answered "Yes, build a twilight sky state". This record builds the state and shows it on SIG1CAM1 by name under
 `MERCS_SIG1_TWILIGHT`; sig1's default stays ADR 0306's sunrise, and no other scene moves. Enhanced only, drawing
@@ -134,7 +135,18 @@ and 75 s, and fixed cameras 25 m up looking west and east 15 degrees above the h
   `the_twilight_shader_is_the_modern_one_spliced`, `the_twilight_takes_only_the_blocks_spare_floats` and
   `the_twilight_draws_stars_over_a_glowing_horizon` (GPU).
 
+## One default user (2026-12-21)
+
+Shown the sheets of the four proposals, the owner answered "Use predawn-stars for sig1's default in Enhanced".
+`predawn-stars` is now the first entry of `SIG1_TWILIGHTS`, so SIG1CAM1 in Enhanced flies under it with the
+lever unset (ADR 0306, its section of 21 December). It is the state's one default user: no shipped record
+carries the key (the archive-backed test still reads every record and finds none), and the key reaches sig1's
+record only as part of a proposal's record laid over the shipped one in Enhanced. Classic lays nothing, so
+asks for nothing. The state, its numbers and its shader are as built above; nothing about the world's light
+changed with the default.
+
 ## To put it back
 
-Nothing is on by default. To remove the state, take the four `predawn-*` proposals out of `SIG1_TWILIGHTS`; with
+Until 2026-12-21 nothing was on by default; now sig1's default in Enhanced is the state's one user.
+`MERCS_SIG1_TWILIGHT=sunrise` flies sig1 without it. To remove the state, take the four `predawn-*` proposals out of `SIG1_TWILIGHTS`; with
 no record asking, the twilight pipeline is never made.

@@ -20274,9 +20274,10 @@ fn build_mission(
     // ADR 0305, `MERCS_OUT4_NIGHT`; `environment::BORROWED_LOOKS`): rog1's
     // record under mcc2's night light, fog and sky by default, out4's under
     // out3's, before anything reads it; drawing only. `off` flies a scene by
-    // day; no other scene moves. **SIG1CAM1 at sunrise** (ADR 0306,
-    // `MERCS_SIG1_TWILIGHT`): by default in Enhanced only, its sun in the
-    // west; under Classic's look it lays nothing, lever or not, and says so.
+    // day; no other scene moves. **SIG1CAM1 before dawn under stars** (ADR
+    // 0306, `MERCS_SIG1_TWILIGHT`): by default in Enhanced only, its sun
+    // under the west horizon (`predawn-stars`, in ADR 0307's twilight sky
+    // state); under Classic's look it lays nothing, lever or not, and says so.
     for line in environment::lay_borrowed_from_env(
         &mut parameters,
         &scene,
@@ -20436,9 +20437,10 @@ fn build_mission(
     sky_remade::celestial::set_eye_height(runtime.pilots[0].mech.position.y);
     let mut remade_sky = sky_remade::RemadeSky::requested_for(&world, sky_scene);
     // **The twilight sky state** (ADR 0307): where the record the scene
-    // flies under asks for it (sig1's `predawn-stars` and the others under
-    // `MERCS_SIG1_TWILIGHT`; no shipped record does), the modern sky draws
-    // stars fading toward a glowing horizon. Drawing only.
+    // flies under asks for it (sig1's default in Enhanced, `predawn-stars`,
+    // and the others under `MERCS_SIG1_TWILIGHT`; no shipped record does),
+    // the modern sky draws stars fading toward a glowing horizon. Drawing
+    // only.
     if let Some(asked) = environment::twilight_sky_for(&parameters, sky_scene) {
         let drawn = remade_sky
             .as_mut()

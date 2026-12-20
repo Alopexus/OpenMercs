@@ -246,15 +246,18 @@ pub const OUT4_KEY: &str = "out4";
 /// The record the lever's `on` takes.
 pub const OUT4_NIGHT_RECORD: &str = "out3";
 
-/// **SIG1CAM1 at sunrise, by default in Enhanced** (ADR 0306; item 88's
-/// proposals, the owner, 20 December: "Adopt sunrise", and shown its sun
-/// in the west and moved to the east, "Back to the west sun"). Unset,
-/// `on`, `twilight` or `sunrise-west`, `sig1scn1` flies under
-/// [`SIG1_TWILIGHTS`]' `sunrise`, its sun just risen where sig1's own
-/// stands, in the west, ahead of the player; `off` or `day` flies it by
+/// **SIG1CAM1 before dawn under stars, by default in Enhanced** (ADR 0306;
+/// items 88's and 97's proposals; the owner, 20 December: "Adopt sunrise",
+/// and shown its sun in the west and moved to the east, "Back to the west
+/// sun"; 21 December, shown the twilight sky state: "Use predawn-stars for
+/// sig1's default in Enhanced"). Unset, `on` or `twilight`, `sig1scn1`
+/// flies under [`SIG1_TWILIGHTS`]' `predawn-stars`, its sun 4 degrees
+/// under the horizon where sig1's own stands, in the west, ahead of the
+/// player, in the twilight sky state (ADR 0307); `off` or `day` flies it by
 /// day under its own record, as before; `MERCS_SIG1_TWILIGHT=<proposal>`
-/// lays another of [`SIG1_TWILIGHTS`] (`sunrise-east` and
-/// `sunrise-east-lit` the east sun he declined). **Enhanced only**:
+/// lays another of [`SIG1_TWILIGHTS`] (`sunrise` or `sunrise-west` the
+/// sunrise that was the default, `sunrise-east` and `sunrise-east-lit` the
+/// east sun he declined). **Enhanced only**:
 /// Classic draws it as the original does, whatever the lever, and says so.
 /// Drawing only: the light, fog and sky keys of [`NIGHT_KEYS`] and the
 /// sky; the ground keys stay sig1's own, and no dome is lent (no shipped
@@ -297,8 +300,9 @@ impl TwilightProposal {
     }
 }
 
-/// **sig1's proposed twilights** (item 88; ADR 0306), the first its
-/// default. sig1's own 16-bit record, by day: `amb=50,50,20
+/// **sig1's proposed twilights** (items 88 and 97; ADR 0306, ADR 0307), the
+/// first its default (`predawn-stars` since 21 December; `sunrise` before
+/// it). sig1's own 16-bit record, by day: `amb=50,50,20
 /// wa=255,255,200,D,-1,-1,0 wb=100,100,50,D,1,1,0 fog=250,200,150
 /// density=8000,0,128000 sky=64,64,255 skyAnim=.01,.05`; its sun stands in
 /// the west 45 degrees up (a light's vector is the way it travels: `-1`
@@ -315,35 +319,47 @@ impl TwilightProposal {
 ///   `0.689, 0.657, 0.609` of its colour; the cloud sheet `SIG1CLOU`
 ///   `0.600, 0.444, 0.258`;
 /// - the fog's density: sig1's own; the key light's azimuth and the fill
-///   light's direction sig1's own in `sunrise`, `palette` and `predawn`,
-///   both turned half a circle in `sunrise-east` and `sunrise-east-lit`.
+///   light's direction sig1's own in `sunrise`, `palette`, `predawn` and
+///   the `predawn-*` words but the last, both turned half a circle in
+///   `sunrise-east`, `sunrise-east-lit` and `predawn-stars-east`.
 ///
 /// The rest is this project's.
 pub const SIG1_TWILIGHTS: [TwilightProposal; 9] = [
     TwilightProposal {
+        name: "predawn-stars",
+        // The default since 21 December (the owner, shown item 97's
+        // twilight sky state: "Use predawn-stars for sig1's default in
+        // Enhanced"). `predawn` word for word, asking for the twilight sky
+        // state (ADR 0307) at its own strengths: stars overhead fading
+        // toward the sun's glow on the west horizon, 4 degrees below.
+        also: &[],
+        record: "mission=predawn-stars amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=1,1",
+        what: "the default (ADR 0306, ADR 0307): `predawn` in the twilight sky state, stars fading toward a glowing west horizon",
+    },
+    TwilightProposal {
         name: "sunrise",
         // Item 88's `sunrise` as the owner saw it and chose it, word for
-        // word: the sun 6 degrees up at sig1's own azimuth (the west, 270
-        // on the compass, where the mission lies), in the dusk ramp's
-        // bright end raised to full (162,97,28 to 255,153,44); the haze
-        // sig1's own fog times the cloud sheet's ratio; the sky the dusk
-        // palette's fill; a cool fill (sig1's own direction) and ambient
-        // (ours). `sunrise-west` its name while the east sun was the
-        // default.
+        // word, the default from 20 to 21 December: the sun 6 degrees up
+        // at sig1's own azimuth (the west, 270 on the compass, where the
+        // mission lies), in the dusk ramp's bright end raised to full
+        // (162,97,28 to 255,153,44); the haze sig1's own fog times the
+        // cloud sheet's ratio; the sky the dusk palette's fill; a cool fill
+        // (sig1's own direction) and ambient (ours). `sunrise-west` its
+        // name while the east sun was the default.
         also: &["sunrise-west"],
         record: "mission=sunrise amb=40,40,55 wa=255,153,44,D,-1,-0.105,0 wb=60,60,80,D,1,1,0 fog=150,89,39 density=8000,0,128000 sky=20,49,81 skyAnim=.01,.05",
-        what: "the default (ADR 0306): the sun just risen at sig1's own azimuth, in the west, 6 degrees up, warm; a warm haze, the dusk palette's sky",
+        what: "the default before `predawn-stars` (ADR 0306): the sun just risen at sig1's own azimuth, in the west, 6 degrees up, warm; a warm haze, the dusk palette's sky",
     },
     TwilightProposal {
         name: "sunrise-east",
-        // The default with its sun turned to the east (shown to the owner
+        // `sunrise` with its sun turned to the east (shown to the owner
         // and declined, ADR 0306): the key light travels west and down, 6
         // degrees, so the sun stands at 90 on the compass, behind the
         // player; the fill turned with it, so it stands against the sun
-        // again (from below the west). Every colour the default's.
+        // again (from below the west). Every colour `sunrise`'s.
         also: &[],
         record: "mission=sunrise-east amb=40,40,55 wa=255,153,44,D,1,-0.105,0 wb=60,60,80,D,-1,1,0 fog=150,89,39 density=8000,0,128000 sky=20,49,81 skyAnim=.01,.05",
-        what: "the sun just risen in the east, behind the player, 6 degrees up; every colour the default's",
+        what: "the sun just risen in the east, behind the player, 6 degrees up; every colour `sunrise`'s",
     },
     TwilightProposal {
         name: "sunrise-east-lit",
@@ -371,15 +387,6 @@ pub const SIG1_TWILIGHTS: [TwilightProposal; 9] = [
         also: &[],
         record: "mission=predawn amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05",
         what: "cooler, before the sun (the briefing's \"Pre-Dawn\"): the sun below the horizon at sig1's own azimuth, in the west, blue light",
-    },
-    TwilightProposal {
-        name: "predawn-stars",
-        // `predawn` word for word, asking for the twilight sky state (ADR
-        // 0307) at its own strengths: stars overhead fading toward the
-        // sun's glow on the west horizon, 4 degrees below.
-        also: &[],
-        record: "mission=predawn-stars amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=1,1",
-        what: "`predawn` in the twilight sky state: stars fading toward a glowing west horizon",
     },
     TwilightProposal {
         name: "predawn-glow",
@@ -500,8 +507,9 @@ pub const OUT4_NIGHT: BorrowedLook = BorrowedLook {
     proposals: &[],
 };
 
-/// SIG1CAM1's sunrise (ADR 0306), Enhanced's only, and item 88's other
-/// proposals by name.
+/// SIG1CAM1's pre-dawn under stars (ADR 0306, ADR 0307), Enhanced's only,
+/// and items 88's and 97's other proposals by name. The default is the
+/// table's first entry.
 pub const SIG1_TWILIGHT: BorrowedLook = BorrowedLook {
     key: SIG1_KEY,
     contract: "SIG1CAM1",
@@ -1624,6 +1632,12 @@ mod sig1_twilight_tests {
 mission=rog1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=5000,500000,500000 amb=30,30,35 wa=255,255,200,D,-1,-1,0 wb=155,155,155,D,1,1,0 fog=200,200,200 density=24000,0,128000 sky=64,64,255 skyAnim=.01,.05\n\
 mission=mcc2 globalintensity=130 tile_ground=7000 grounddelta=10 ground_max=160000 shadowtable=15 gclip=1500,500000,500000 amb=10,10,10 wa=35,35,55,D,-1,-1,0 wb=0,0,30,D,1,1,0 fog=0,0,10 density=0,0,64000 sky=0,0,20 skyAnim=.01,.05\n";
 
+    /// Item 97's `predawn-stars` as the owner saw it and chose it on 21
+    /// December, word for word: item 88's `predawn` (the sun 4 degrees
+    /// under the horizon at sig1's own azimuth, in the west) with the
+    /// twilight sky state's key.
+    const PREDAWN_STARS_AS_SEEN: &str = "mission=predawn-stars amb=45,50,70 wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45 skyAnim=.01,.05 twilight=1,1";
+
     /// Item 88's `sunrise` as the owner saw it and chose it on 20 December,
     /// word for word: the sun 6 degrees up at sig1's own azimuth, in the
     /// west.
@@ -1659,22 +1673,28 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             .unwrap_or_else(|| panic!("{name}"))
     }
 
-    /// ADR 0306: sig1 flies at sunrise by default (the owner, 20
-    /// December: "Adopt sunrise", and shown both suns, "Back to the west
-    /// sun"); `off` or `day` is the day as flown before; `sunrise-west` is
-    /// a second name for the default; the east sun keeps its own names.
+    /// ADR 0306: sig1 flies before dawn under stars by default (the owner,
+    /// 21 December, shown item 97's twilight sky state: "Use predawn-stars
+    /// for sig1's default in Enhanced"; before it "Adopt sunrise" and "Back
+    /// to the west sun"); `off` or `day` is the day as flown before;
+    /// `sunrise`, and `sunrise-west`, a second name for it, fly the sunrise
+    /// that was the default; every other proposal keeps its own name. The
+    /// default is the table's first entry, not a case of its own.
     #[test]
-    fn sig1_flies_at_sunrise_by_default() {
+    fn sig1_flies_before_dawn_with_stars_by_default() {
         let look = borrowed_look_of("sig1scn1").expect("sig1's row");
         assert_eq!(look.lever, "MERCS_SIG1_TWILIGHT");
         assert_eq!(look.kind.word(), "twilight");
         assert!(look.by_default);
         assert_eq!(look.decision, "ADR 0306");
+        assert_eq!(look.record, "predawn-stars");
+        assert_eq!(SIG1_TWILIGHT.record, SIG1_TWILIGHTS[0].name);
+        assert!(SIG1_TWILIGHTS[0].also.is_empty());
         for unset in [None, Some(""), Some("  ")] {
-            assert_eq!(look.record_for(unset).as_deref(), Some("sunrise"));
+            assert_eq!(look.record_for(unset).as_deref(), Some("predawn-stars"));
             assert_eq!(
                 look.for_scene(unset, "SIG1SCN1").as_deref(),
-                Some("sunrise")
+                Some("predawn-stars")
             );
         }
         for day in [
@@ -1688,8 +1708,11 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             assert_eq!(look.for_scene(day, "SIG1SCN1"), None, "{day:?}");
         }
         for (word, name) in [
-            ("on", "sunrise"),
-            ("twilight", "sunrise"),
+            ("on", "predawn-stars"),
+            ("twilight", "predawn-stars"),
+            (" TWILIGHT ", "predawn-stars"),
+            ("predawn-stars", "predawn-stars"),
+            ("Predawn-Stars", "predawn-stars"),
             ("SUNRISE", "sunrise"),
             ("sunrise-west", "sunrise"),
             (" Sunrise-West ", "sunrise"),
@@ -1697,6 +1720,9 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             ("SUNRISE-EAST-LIT", "sunrise-east-lit"),
             ("palette", "palette"),
             (" predawn ", "predawn"),
+            ("predawn-glow", "predawn-glow"),
+            ("predawn-deep", "predawn-deep"),
+            ("predawn-stars-east", "predawn-stars-east"),
         ] {
             assert_eq!(look.record_for(Some(word)).as_deref(), Some(name), "{word}");
             assert!(
@@ -1704,7 +1730,28 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
                 "{name}"
             );
         }
-        // The default is item 88's sunrise word for word.
+        // Every proposal by its own name, and none twice.
+        for proposal in &SIG1_TWILIGHTS {
+            assert_eq!(
+                look.record_for(Some(proposal.name)).as_deref(),
+                Some(proposal.name)
+            );
+            assert_eq!(
+                SIG1_TWILIGHTS
+                    .iter()
+                    .filter(|p| p.name == proposal.name || p.also.contains(&proposal.name))
+                    .count(),
+                1,
+                "{}",
+                proposal.name
+            );
+        }
+        // The default is item 97's predawn-stars word for word; the sunrise
+        // that was the default is item 88's, word for word, by name.
+        assert_eq!(
+            Some(&proposal("predawn-stars")),
+            mercs_formats::skygnd::parse(PREDAWN_STARS_AS_SEEN.as_bytes()).get("predawn-stars")
+        );
         assert_eq!(
             Some(&proposal("sunrise")),
             mercs_formats::skygnd::parse(SUNRISE_AS_SEEN.as_bytes()).get("sunrise")
@@ -1723,11 +1770,12 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(
             lines[0].starts_with(
-                "MERCS_SIG1_TWILIGHT: sig1scn1 flown at twilight under the proposal sunrise ("
+                "MERCS_SIG1_TWILIGHT: sig1scn1 flown at twilight under the proposal predawn-stars ("
             ),
             "{}",
             lines[0]
         );
+        assert!(lines[0].contains("twilight=1,1"), "{}", lines[0]);
         assert!(
             lines[0].ends_with(
                 "its ground its own; the default since ADR 0306 (MERCS_SIG1_TWILIGHT=off flies it by day)"
@@ -1736,7 +1784,31 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             lines[0]
         );
         let sig1 = parameters.get("sig1").unwrap();
-        assert_eq!(sig1.scene_lights(), proposal("sunrise").scene_lights());
+        assert_eq!(
+            sig1.scene_lights(),
+            proposal("predawn-stars").scene_lights()
+        );
+        // It asks for the twilight sky state (ADR 0307) at its own
+        // strengths; in Classic nothing is laid, so nothing asks.
+        assert_eq!(
+            twilight_sky_for(&parameters, "sig1scn1"),
+            Some(TwilightSky {
+                stars: 1.0,
+                glow: 1.0
+            })
+        );
+        let mut classic = shipped.clone();
+        lay_borrowed(&mut classic, "sig1scn1", true, |_| None);
+        assert_eq!(twilight_sky_for(&classic, "sig1scn1"), None);
+        assert_eq!(classic, shipped);
+        // `on` and `twilight` lay the default and say so as unset does.
+        for word in ["on", "twilight"] {
+            let mut asked = shipped.clone();
+            let asked_lines = lay_borrowed(&mut asked, "sig1scn1", false, |look| {
+                (look.key == "sig1").then(|| word.to_owned())
+            });
+            assert_eq!((&asked_lines, &asked), (&lines, &parameters), "{word}");
+        }
         // Explicitly off: said, nothing moved.
         for day in ["off", "day"] {
             let mut parameters = shipped.clone();
@@ -1751,12 +1823,30 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             );
             assert_eq!(parameters, shipped);
         }
-        // The default's second name lays it, and says so as unset does.
+        // The sunrise that was the default, by its name and by its second
+        // name: the same record, said not to be the default, and no
+        // twilight sky state.
+        let mut sunrise = shipped.clone();
+        let sunrise_lines = lay_borrowed(&mut sunrise, "sig1scn1", false, |look| {
+            (look.key == "sig1").then(|| "sunrise".to_owned())
+        });
+        assert_eq!(sunrise_lines.len(), 1, "{sunrise_lines:?}");
+        assert!(
+            sunrise_lines[0].contains("under the proposal sunrise (")
+                && sunrise_lines[0].contains("the default is predawn-stars since ADR 0306"),
+            "{}",
+            sunrise_lines[0]
+        );
+        assert_eq!(
+            sunrise.get("sig1").unwrap().scene_lights(),
+            proposal("sunrise").scene_lights()
+        );
+        assert_eq!(twilight_sky_for(&sunrise, "sig1scn1"), None);
         let mut west = shipped.clone();
         let west_lines = lay_borrowed(&mut west, "sig1scn1", false, |look| {
             (look.key == "sig1").then(|| "sunrise-west".to_owned())
         });
-        assert_eq!((&west_lines, &west), (&lines, &parameters));
+        assert_eq!((&west_lines, &west), (&sunrise_lines, &sunrise));
         // Another proposal by name says it is not the default.
         let mut parameters = shipped.clone();
         let line = SIG1_TWILIGHT
@@ -1764,9 +1854,47 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             .expect("a line");
         assert!(
             line.contains("under the proposal sunrise-east (")
-                && line.contains("the default is sunrise since ADR 0306"),
+                && line.contains("the default is predawn-stars since ADR 0306"),
             "{line}"
         );
+    }
+
+    /// The default's sun, through [`source`]: under the horizon 4 degrees
+    /// at sig1's own bearing, in the west (270 on the HUD's compass), its
+    /// fill sig1's own; every colour, the fog and the sky item 88's
+    /// `predawn`'s, with the twilight sky state's key at its own strengths.
+    #[test]
+    fn the_default_sun_stands_4_degrees_under_the_west() {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+        let (_, [_, own_fill]) = mercs_formats::skygnd::parse(RECORDS)
+            .get("sig1")
+            .unwrap()
+            .scene_lights()
+            .unwrap();
+        let default = proposal(SIG1_TWILIGHT.record);
+        assert_eq!(default.mission, "predawn-stars");
+        let (ambient, [key, fill]) = default.scene_lights().unwrap();
+        let (b, e) = source(&key);
+        assert!(near(b, 270.0) && near(e, -4.0), "the sun at {b} {e}");
+        assert_eq!(fill.vector, own_fill.vector);
+        let predawn = proposal("predawn");
+        let (predawn_ambient, [predawn_key, predawn_fill]) = predawn.scene_lights().unwrap();
+        assert_eq!(
+            (ambient, key, fill),
+            (predawn_ambient, predawn_key, predawn_fill)
+        );
+        assert_eq!(default.fog_colour(), predawn.fog_colour());
+        assert_eq!(default.density(), predawn.density());
+        assert_eq!(default.sky, predawn.sky);
+        assert_eq!(default.sky_animation, predawn.sky_animation);
+        assert_eq!(
+            twilight_sky(&default),
+            Some(TwilightSky {
+                stars: 1.0,
+                glow: 1.0
+            })
+        );
+        assert!(!reads_night(&default));
     }
 
     /// Classic draws sig1 as the original does, the lever unset or set,
@@ -1778,6 +1906,8 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
         for word in [
             None,
             Some("off"),
+            Some("predawn-stars"),
+            Some("twilight"),
             Some("sunrise"),
             Some("sunrise-west"),
             Some("sunrise-east"),
@@ -1992,7 +2122,7 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
             .expect("a line");
         assert!(
             line.contains(
-                "not applied, dusk names no proposed twilight (sunrise, sunrise-east, sunrise-east-lit, palette, predawn, predawn-stars, predawn-glow, predawn-deep, predawn-stars-east)"
+                "not applied, dusk names no proposed twilight (predawn-stars, sunrise, sunrise-east, sunrise-east-lit, palette, predawn, predawn-glow, predawn-deep, predawn-stars-east)"
             ),
             "{line}"
         );
@@ -2029,26 +2159,36 @@ mission=sunrise-east-lit amb=80,80,110 wa=255,153,44,D,1,-0.105,0 wb=120,120,160
                 }
             }
         }
-        // Unset (ADR 0306): the shipped sig1 under sunrise in Enhanced, its
-        // sun where the shipped record's stands, in the west; as shipped in
-        // Classic.
+        // Unset (ADR 0306): the shipped sig1 under predawn-stars in
+        // Enhanced, its sun under the horizon where the shipped record's
+        // stands, in the west, asking for the twilight sky state; as
+        // shipped in Classic.
         let mut parameters = shipped.clone();
         let lines = lay_borrowed(&mut parameters, "sig1scn1", false, |_| None);
         assert_eq!(lines.len(), 1, "{lines:?}");
-        let sunrise = proposal("sunrise");
+        let default = proposal("predawn-stars");
         let sig1 = parameters.get("sig1").unwrap();
-        assert_eq!(sig1.scene_lights(), sunrise.scene_lights());
-        assert_eq!(sig1.fog_colour(), sunrise.fog_colour());
+        assert_eq!(sig1.scene_lights(), default.scene_lights());
+        assert_eq!(sig1.fog_colour(), default.fog_colour());
         let (_, [key, fill]) = sig1.scene_lights().unwrap();
         let (_, [own_key, own_fill]) = own.scene_lights().unwrap();
         assert_eq!(source(&key).0.round(), 270.0);
+        assert_eq!(source(&key).1.round(), -4.0);
         assert_eq!(source(&own_key).0.round(), 270.0);
         assert_eq!(fill.vector, own_fill.vector);
-        assert_eq!(background_for(&parameters, "sig1scn1"), [20, 49, 81, 255]);
+        assert_eq!(background_for(&parameters, "sig1scn1"), [10, 20, 45, 255]);
         assert_eq!(sig1.ground_extent(), own.ground_extent());
+        assert_eq!(
+            twilight_sky_for(&parameters, "sig1scn1"),
+            Some(TwilightSky {
+                stars: 1.0,
+                glow: 1.0
+            })
+        );
         let mut parameters = shipped.clone();
         lay_borrowed(&mut parameters, "sig1scn1", true, |_| None);
         assert_eq!(parameters, shipped);
+        assert_eq!(twilight_sky_for(&parameters, "sig1scn1"), None);
     }
 }
 
@@ -2149,14 +2289,61 @@ mission=mcc2 globalintensity=130 tile_ground=7000 grounddelta=10 ground_max=1600
         assert_eq!(twilight_sky(&predawn), None);
     }
 
-    /// No default asks for it: sig1 unset (its sunrise), by day, under
-    /// `predawn`; rog1 at its night; a record whose light reads as night
-    /// keeps the night's sky though it carries the key; and the key's value
-    /// must be two numbers from 0 to the most.
+    /// sig1's default in Enhanced (the owner, 21 December: "Use
+    /// predawn-stars for sig1's default in Enhanced") is the state's one
+    /// default user: unset, `on` and `twilight` ask for it at
+    /// `predawn-stars`' strengths; Classic, which lays nothing, does not.
+    #[test]
+    fn sig1s_default_asks_for_the_twilight_state() {
+        let shipped = mercs_formats::skygnd::parse(RECORDS);
+        for word in [None, Some("on"), Some("twilight")] {
+            let mut parameters = shipped.clone();
+            let lines = lay_borrowed(&mut parameters, "sig1scn1", false, |look| {
+                (look.key == "sig1")
+                    .then_some(word)
+                    .flatten()
+                    .map(str::to_owned)
+            });
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(
+                lines[0].contains("under the proposal predawn-stars (")
+                    && lines[0].contains(&format!("{TWILIGHT_KEY}=1,1")),
+                "{}",
+                lines[0]
+            );
+            assert_eq!(
+                twilight_sky_for(&parameters, "sig1scn1"),
+                Some(TwilightSky {
+                    stars: 1.0,
+                    glow: 1.0
+                }),
+                "{word:?}"
+            );
+            let mut parameters = shipped.clone();
+            lay_borrowed(&mut parameters, "sig1scn1", true, |look| {
+                (look.key == "sig1")
+                    .then_some(word)
+                    .flatten()
+                    .map(str::to_owned)
+            });
+            assert_eq!(twilight_sky_for(&parameters, "sig1scn1"), None, "{word:?}");
+        }
+        // No other row's default asks for it.
+        for scene in ["rog1scn1", "out4scn1", "sig2scn1"] {
+            let mut parameters = shipped.clone();
+            lay_borrowed(&mut parameters, scene, false, |_| None);
+            assert_eq!(twilight_sky_for(&parameters, scene), None, "{scene}");
+        }
+    }
+
+    /// Nothing else asks for it: sig1 by day, under `sunrise` (the default
+    /// before) and under `predawn`; rog1 at its night; a record whose light
+    /// reads as night keeps the night's sky though it carries the key; and
+    /// the key's value must be two numbers from 0 to the most.
     #[test]
     fn nothing_else_asks_for_the_twilight_state() {
         let shipped = mercs_formats::skygnd::parse(RECORDS);
-        for word in [None, Some("off"), Some("sunrise"), Some("predawn")] {
+        for word in [Some("off"), Some("day"), Some("sunrise"), Some("predawn")] {
             let mut parameters = shipped.clone();
             let lines = lay_borrowed(&mut parameters, "sig1scn1", false, |look| {
                 (look.key == "sig1")
@@ -2213,8 +2400,10 @@ mission=mcc2 globalintensity=130 tile_ground=7000 grounddelta=10 ground_max=1600
         }
     }
 
-    /// The shipped file: no record carries the key, so no scene flies in
-    /// the state by default, whatever its light.
+    /// The shipped file: no record carries the key, whatever its light.
+    /// sig1's default asks for the state only through `predawn-stars`, a
+    /// proposal's record laid over the shipped one in Enhanced
+    /// ([`SIG1_TWILIGHT`]); no shipped record asks for it.
     #[test]
     #[ignore = "needs MERCS_PRJ and its sibling SKYGND.PAR"]
     fn no_shipped_record_asks_for_the_twilight_state() {

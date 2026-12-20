@@ -21,22 +21,25 @@ Mechs. **Here** a wreck is offered only where its configuration is a Mech a play
 that already hold one keep it. **To put the original's behaviour back**: drop the `a_players_mech` term from
 `salvage::candidate_allowed`.
 
-## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
+## SIG1CAM1 is flown before dawn under stars, Enhanced, 2026-12-21 — built, unflown
 
-[ADR 0306](decisions/0306-sig1cam1-flies-at-sunrise-in-enhanced.md), drawing only, no `RULE`. The owner, 20
-December: "Adopt sunrise", and shown its sun in the west and moved to the east, "Back to the west sun". **In
-the original** both Titanium builds open `sig1scn1` at 05:00 on the dusk-and-dawn palette (`sig1plt1`'s start
-phase 0; `BROW0NDU`), the 8-bit build's `SKYGND.PAR` gives `sig1` its `dawn` numbers and the briefing says
-"Pre-Dawn". The 16-bit build's file gives sig1 a day's light with its sun in the west, 45 degrees up, and has
-no twilight record; that day is what this project flew in both presets. **Here**, in Enhanced, `sig1scn1`
-flies under a sunrise of this project's: a warm sun 6 degrees up on sig1's own bearing, in the west, ahead of
-the player (he faces 220 at the start and the mission lies between 200 and 280), so he walks toward it and
-sees its disc on the mesas; by the compass that is where a sun sets, which the owner accepted on seeing both.
-The fill, the dusk palette's sky fill and a warm haze go with it; the ground keys are sig1's own. Classic
-draws the 16-bit build's day, whatever the lever. No other scene moves. **To put the original's behaviour
-back**: `MERCS_SIG1_TWILIGHT=off`. `sunrise-east` turns the sun to the east, behind the player, where its
-disc is hidden by the mesas from the start; `sunrise-east-lit` lifts its shadows; `sunrise-west` is a second
-name for the default.
+[ADR 0306](decisions/0306-sig1cam1-flies-at-sunrise-in-enhanced.md) and
+[ADR 0307](decisions/0307-a-twilight-sky-state-for-enhanced.md), drawing only, no `RULE`. The owner, 20
+December: "Adopt sunrise", and shown its sun in the west and moved to the east, "Back to the west sun"; 21
+December, shown a twilight sky state: "Use predawn-stars for sig1's default in Enhanced". **In the original**
+both Titanium builds open `sig1scn1` at 05:00 on the dusk-and-dawn palette (`sig1plt1`'s start phase 0;
+`BROW0NDU`), the 8-bit build's `SKYGND.PAR` gives `sig1` its `dawn` numbers and the briefing says "Pre-Dawn".
+The 16-bit build's file gives sig1 a day's light with its sun in the west, 45 degrees up, and has no twilight
+record; that day is what this project flew in both presets. **Here**, in Enhanced, `sig1scn1` flies under a
+pre-dawn of this project's, `predawn-stars`: the sun 4 degrees under the horizon on sig1's own bearing, in the
+west, ahead of the player (he faces 220 at the start and the mission lies between 200 and 280), under a sky
+whose stars fade toward a glowing band that rises behind the mesas ahead; a cool blue ambient, fill and haze.
+The world's light is that pre-dawn's, so the near ground and the player's Mech are very dark. The ground keys
+are sig1's own. Classic draws the 16-bit build's day, whatever the lever. No other scene moves. **To put the
+original's behaviour back**: `MERCS_SIG1_TWILIGHT=off`. `sunrise` (or `sunrise-west`) flies the sunrise that
+was the default from 20 December, its warm sun 6 degrees up in the west; `sunrise-east` turns that sun to the
+east, behind the player; `sunrise-east-lit` lifts its shadows; `palette`, `predawn`, `predawn-glow`,
+`predawn-deep` and `predawn-stars-east` are the other proposals.
 
 ## The units that are not Clan read a true faction line, Enhanced, 2026-12-20 — built, unflown, wording awaits the owner
 

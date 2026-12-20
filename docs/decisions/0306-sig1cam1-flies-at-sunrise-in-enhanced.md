@@ -1,6 +1,8 @@
 # ADR 0306: SIG1CAM1 flies at sunrise in Enhanced
 
-Status: built, unflown (2026-12-20). **A departure in Enhanced only**, on the owner's decisions of 20 December
+Status: built, unflown (2026-12-20); **the default changed on 2026-12-21** to the pre-dawn with stars
+(the last section, *21 December: the default is `predawn-stars`*); the text above it is the record of 20
+December, kept. **A departure in Enhanced only**, on the owner's decisions of 20 December
 2026. Shown item 88's three proposed twilights for SIG1CAM1, he answered "Adopt sunrise". Of its sun, which
 stood in the west, he first answered "Move it to the east". Shown the sunrise with its sun in the west and
 with it moved to the east, he answered "Back to the west sun", and of the east sun's hidden disc, "Leave it
@@ -103,3 +105,65 @@ remade world and plants on.
 
 `MERCS_SIG1_TWILIGHT=off`. To make the day the default again, set `by_default: false` on
 `environment::SIG1_TWILIGHT`.
+
+## 21 December: the default is `predawn-stars`
+
+**The owner's third choice for sig1.** First "Adopt sunrise" (item 88's proposals), then, shown its sun in the
+west and in the east, "Back to the west sun" (above). Then [ADR 0307](0307-a-twilight-sky-state-for-enhanced.md)
+built a twilight sky state, stars fading toward a glowing horizon, and showed it on sig1 under four new words.
+Shown those sheets, he answered: "Use predawn-stars for sig1's default in Enhanced".
+
+1. **The record** is item 97's `predawn-stars` word for word: item 88's `predawn` (`amb=45,50,70
+   wa=255,140,70,D,-1,0.07,0 wb=40,45,70,D,1,1,0 fog=90,85,110 density=8000,0,128000 sky=10,20,45
+   skyAnim=.01,.05`) with the twilight key `twilight=1,1`. The key light stands at 270, sig1's own bearing,
+   4 degrees under the horizon; the fill is sig1's own direction. sig1's ground keys stay its own.
+2. **How.** `predawn-stars` is now the first entry of `SIG1_TWILIGHTS`, and the row's default is that first
+   entry (`SIG1_TWILIGHT.record` is `SIG1_TWILIGHTS[0].name`), as before. No word is a special case.
+3. **The lever** `MERCS_SIG1_TWILIGHT`:
+   - unset, `on`, `twilight` or `predawn-stars`: the default, the pre-dawn with stars;
+   - `sunrise`, and `sunrise-west`, its second name: the sunrise that was the default from 20 December,
+     its record unchanged;
+   - `off` or `day`: the day as flown before;
+   - `sunrise-east`, `sunrise-east-lit`, `palette`, `predawn`, `predawn-glow`, `predawn-deep`,
+     `predawn-stars-east`: unchanged.
+4. **Classic** is untouched: it draws the 16-bit build's day whatever the word, and lays nothing, so its sky
+   never asks for the twilight state.
+
+### How dark it is
+
+The twilight state changes the sky, not the world's light: the ground and the Mechs are lit by `predawn`'s
+cool ambient and fill and a sun under the horizon. Measured on self-tests of `sig1scn1` in Enhanced (the
+reviewed package's world, plants on), 960 by 600, sRGB means:
+
+| | 5 s | 40 s | 75 s |
+| --- | --- | --- | --- |
+| Near ground above the dash, seat (`predawn-stars`) | 28, 20, 20 | 31, 23, 20 | 28, 20, 18 |
+| the same, `sunrise` | 37, 21, 18 | 29, 20, 17 | 32, 19, 15 |
+| the same, by day | 111, 70, 33 | 98, 64, 30 | 114, 72, 33 |
+| The player's Mech from outside, its torso (`predawn-stars`) | 16, 17, 25 | 17, 21, 35 | 15, 18, 28 |
+| the same, `sunrise` | 63, 45, 30 | 21, 22, 32 | 35, 30, 30 |
+| the same, by day | 69, 66, 47 | 31, 32, 19 | 40, 40, 28 |
+
+The near ground's relative luminance is 0.008 to 0.010, an eighth to a ninth of the day's (0.067 to 0.087),
+and close to `sunrise`'s (0.008 to 0.013). Contrast ratios below are WCAG's, `(L1 + 0.05) / (L2 + 0.05)`. The
+player's Mech is at the ground's own luminance under `predawn-stars` (1.03 to 1.05:1 against the ground beside
+it in the chase view; by day 1.2 to 2.3:1): it is told from the ground by its blue against the ground's
+brown, not by its brightness.
+
+The HUD stands out more than by day. The target bracket's red against the ground behind it: 3.4 to 3.6:1
+(by day 1.0 to 1.2:1, where only its hue separates it from the orange ground); the range readout under the
+bracket 6.0 to 6.5:1 (by day 1.8 to 2.8:1); the pitch ladder over the ground 5.3:1 (by day 2.6:1).
+
+A targeted Mech at the first engagement's range was not measured: in the self-test's 75 seconds and from
+fixed cameras 1,456, 750, 450, 300 and 150 m from it at the mission's start, the first target, the Pirate
+Panther, stands behind terrain in every look, the day included, so no frame shows it against the ground.
+
+**Proved.** With the lever unset, Enhanced's frames of sig1, seat and chase (27 each, the stills at 5, 40 and
+75 s among them), equal item 97's `predawn-stars` frames pixel for pixel; `sunrise` by name equals the
+default's frames before this change; `off` equals the day before it; sig1's Classic frames and rog1's and
+out4's frames in both presets equal the build before. The simulation's fingerprint is unchanged:
+`0xade1f0d4a8c4037d` on sig1 in Enhanced at 75 s under every word, `0x3eafffb0cb6f99b4` on sig1 in Classic at
+40 s.
+
+**To put it back.** `MERCS_SIG1_TWILIGHT=sunrise` flies the sunrise; to make it the default again, move
+`sunrise` back to the first entry of `SIG1_TWILIGHTS`. `MERCS_SIG1_TWILIGHT=off` flies the day.
