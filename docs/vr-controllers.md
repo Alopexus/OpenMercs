@@ -254,6 +254,35 @@ gives the input focus counts as the window's (`vr_frames::session_focused`,
 read by the flight's and the shell's pad gates and the rumble's). A
 gamepad flown in the headset counts the same way.
 
+**A laser click lands the first time (2026-12-20, ADR 0311).** Squeezing a
+trigger turns the hand: the aim dips a degree or two as the finger closes.
+The point used to be held only from the press, which comes at 0.65 of the
+travel, after most of the dip, so a pull pressed about 10 points below the
+aimed spot per degree of dip (one degree of the hand is about 16 points on
+the 1920 x 1080 panel): off a small button, or on the next row of a list.
+Now **the pull holds the point** from the last frame the trigger rested
+(below 0.1) until it opens again, so the press and the release land where
+the hand aimed. Turning the aim more than **3 degrees** from that spot lets
+it go: the point catches up with the beam over a 0.08 s time constant
+(pressed, that is a drag: a slider, a list, a preview's turn). A pull left
+unpressed for 0.5 s (a finger resting on the trigger) lets go the same way.
+The trigger still presses at 0.65 and releases at 0.35. While the trigger
+closes, the marker stays on the pull's spot, a little apart from the beam's
+end; it shows where the click lands.
+
+| Lever | Default | Turn it when |
+| --- | --- | --- |
+| `MERCS_VR_POINTER_HOLD_DEG` | 3.0 | a pull still misses or drags instead of clicking: up (4, 5); a drag feels sticky before it moves: down (2) |
+| `MERCS_VR_POINTER_PULL` | 0.1 | the point freezes with a finger resting on the trigger: up (0.2) |
+| `MERCS_VR_POINTER_PULL_SECONDS` | 0.5 | a slow squeeze still lands off: up (1.0) |
+| `MERCS_VR_POINTER_CATCH_UP` | 0.08 | a drag's start lurches: up; it lags: down (0 follows at once) |
+| `MERCS_VR_POINTER_PRESS` | 0.65 | a firm pull is needed to press: down (0.5), keeping it above the release |
+| `MERCS_VR_POINTER_RELEASE` | 0.35 | a click needs the trigger opened too far: up, below the press |
+
+The levers are read once, at start; a value out of range keeps the default
+and the log says so (`vr pointer:`). The measurement is a model of a hand,
+no headset (`vr_shell::pull_model`, run with `--nocapture` for its prints).
+
 ## V7 review: recentre and the Frame grip
 
 The owner's stage-A D3 decision supersedes the earlier right-grip proposal:

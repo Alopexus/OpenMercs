@@ -9,6 +9,9 @@ use mercs_xr::{
 };
 
 mod draw;
+mod pull;
+#[cfg(test)]
+mod pull_model;
 #[cfg(test)]
 mod tests;
 pub use draw::Renderer;
@@ -17,9 +20,6 @@ const DEPTH: f32 = 1.45;
 /// A stable 16:9 canvas for both the headset texture and its laser hit tests.
 /// Its size is independent of the desktop mirror and the headset eye buffers.
 pub const SHELL_SIZE: (u32, u32) = (1920, 1080);
-/// Squeezing a trigger moves a tracked hand farther than a mouse click.
-/// Once outside this radius the gesture remains a drag, even on returning.
-const TRIGGER_SLOP: f32 = 16.;
 const COLOURS: [Color32; 2] = [
     Color32::from_rgb(80, 228, 255),
     Color32::from_rgb(255, 184, 80),
@@ -72,6 +72,27 @@ impl Panel {
         ];
         uv.iter().all(|u| (0.0..=1.0).contains(u)).then_some(uv)
     }
+    /// Degrees between hand `i`'s aim and the line from its origin to a
+    /// spot on the panel (unit coordinates, as [`Self::hit`] gives them).
+    fn degrees_to(&self, i: usize, [u, v]: [f32; 2]) -> f32 {
+        let Some(Ray { origin, direction }) = self.rays[i] else {
+            return f32::INFINITY;
+        };
+        let spot = [
+            (u - 0.5) * 2. * self.half[0],
+            (0.5 - v) * 2. * self.half[1],
+            -DEPTH,
+        ];
+        let to: [f32; 3] = std::array::from_fn(|k| spot[k] - origin[k]);
+        let dot: f32 = (0..3).map(|k| to[k] * direction[k]).sum();
+        let norm = |a: [f32; 3]| a.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let cos = dot / (norm(to) * norm(direction));
+        if cos.is_finite() {
+            cos.clamp(-1., 1.).acos().to_degrees()
+        } else {
+            f32::INFINITY
+        }
+    }
 }
 
 #[derive(Default)]
@@ -79,7 +100,9 @@ pub struct Pointers {
     down: [bool; 2],
     armed: [bool; 2],
     capture: Option<usize>,
-    press_origin: Option<Pos2>,
+    /// Each hand's pull: where its point is held (`pull`, ADR 0311).
+    holds: [pull::Hold; 2],
+    tuning: pull::Tuning,
     hover: Option<usize>,
     last: [Option<Pos2>; 2],
     mouse: bool,
@@ -166,24 +189,41 @@ impl Pointers {
             .enumerate()
         {
             let value = buttons.float(trigger);
+            let tuning = self.tuning;
             if panel.is_none_or(|p| p.rays[i].is_none()) {
                 self.armed[i] = false;
-            } else if value < 0.35 {
+            } else if value < tuning.release {
                 self.armed[i] = true;
             }
-            let held = self.armed[i] && value >= if self.down[i] { 0.35 } else { 0.65 };
+            let threshold = if self.down[i] {
+                tuning.release
+            } else {
+                tuning.press
+            };
+            let held = self.armed[i] && value >= threshold;
             press[i] = held && !self.down[i];
             self.down[i] = held;
-            if let Some([u, v]) = panel.and_then(|p| p.hit(i)) {
+            let live = panel.and_then(|p| p.hit(i)).map(|[u, v]| {
                 let pixel = |u: f32, n: u32| (u * n as f32).min(n.saturating_sub(1) as f32) / scale;
                 let p = egui::pos2(pixel(u, size.0), pixel(v, size.1));
                 // A small dead band at rest without delaying the trigger edge.
-                points[i] = Some(
-                    self.last[i]
-                        .filter(|q| q.distance(p) < 1.25 && !press[i])
-                        .unwrap_or(p),
-                );
-            }
+                let p = self.last[i]
+                    .filter(|q| q.distance(p) < 1.25 && !press[i])
+                    .unwrap_or(p);
+                (p, [u, v])
+            });
+            // **The pull holds the point** from the last frame the trigger
+            // rested until it opens (`pull`), so the squeeze's dip moves
+            // neither the press nor the release.
+            points[i] = self.holds[i].step(
+                &tuning,
+                live,
+                |spot| panel.map_or(f32::INFINITY, |p| p.degrees_to(i, spot)),
+                value,
+                held,
+                press[i],
+                dt,
+            );
         }
         // The mouse holds hover until a deliberate movement or press.
         if self.mouse
@@ -200,7 +240,6 @@ impl Pointers {
             if let Some(i) = (0..2).find(|&i| press[i] && points[i].is_some()) {
                 self.mouse = false;
                 self.capture = Some(i);
-                self.press_origin = points[i];
                 self.key_down = self.key_at(points[i]);
             } else if !self.mouse {
                 self.hover = (0..2)
@@ -213,16 +252,6 @@ impl Pointers {
         if !self.mouse
             && let Some(i) = active
         {
-            if self.capture == Some(i)
-                && self.key_down.is_none()
-                && let Some(origin) = self.press_origin
-            {
-                if points[i].is_some_and(|p| origin.distance(p) <= TRIGGER_SLOP) {
-                    points[i] = Some(origin);
-                } else {
-                    self.press_origin = None;
-                }
-            }
             let key = self.key_at(points[i]);
             if self.key_down.is_none()
                 && let Some(pos) = points[i]
@@ -258,7 +287,6 @@ impl Pointers {
                     button(ui, pos, false);
                 }
                 self.capture = None;
-                self.press_origin = None;
                 self.hover = points[i].map(|_| i);
             }
             if points[i].is_none() {

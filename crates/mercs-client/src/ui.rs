@@ -253,6 +253,13 @@ impl UiHost {
         self.events.extend(events);
     }
 
+    /// The input waiting for the next run, taken, for a test that runs it
+    /// through its own context on a modelled clock.
+    #[cfg(test)]
+    pub fn take_events(&mut self) -> Vec<egui::Event> {
+        std::mem::take(&mut self.events)
+    }
+
     /// **Lay out on the touch frame while the host takes touch**: the
     /// kit's 960 x 440 fitted to the display ([`touch::fit_scale`]) in place
     /// of the reference height. Nothing while touch is off.

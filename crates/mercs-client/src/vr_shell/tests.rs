@@ -1,10 +1,10 @@
 use super::*;
 use mercs_xr::input::ActionValue;
-const CENTRE: Pose = Pose {
+pub(super) const CENTRE: Pose = Pose {
     position: [0.; 3],
     orientation: [0., 0., 0., 1.],
 };
-const SIZE: (u32, u32) = SHELL_SIZE;
+pub(super) const SIZE: (u32, u32) = SHELL_SIZE;
 
 #[test]
 fn shell_canvas_and_laser_panel_are_widescreen() {
@@ -13,7 +13,7 @@ fn shell_canvas_and_laser_panel_are_widescreen() {
     assert!((panel.half[0] / panel.half[1] - 16. / 9.).abs() < 1e-5);
 }
 
-fn aim(x: f32, y: f32) -> Ray {
+pub(super) fn aim(x: f32, y: f32) -> Ray {
     Ray {
         origin: [x, y, 0.],
         direction: [0., 0., -1.],
@@ -64,7 +64,7 @@ fn recentered_room_and_aspect() {
     }
 }
 
-fn snapshot(left: f32, right: f32) -> ActionSnapshot {
+pub(super) fn snapshot(left: f32, right: f32) -> ActionSnapshot {
     let mut buttons = ActionSnapshot::connected();
     buttons
         .set(Action::LeftTrigger, ActionValue::Float(left))
@@ -226,4 +226,55 @@ fn stick_scroll_and_back_are_shell_actions() {
         })
     });
     assert!(wheel);
+}
+
+#[test]
+fn the_pulls_numbers_are_levers() {
+    use pull::*;
+    let none = Tuning::from_levers(|_| None);
+    assert_eq!(none, (Tuning::DEFAULT, Vec::new()));
+    let set = |pairs: &'static [(&'static str, &'static str)]| {
+        Tuning::from_levers(move |name| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    };
+    let (tuning, notes) = set(&[
+        (PRESS_LEVER, "0.7"),
+        (RELEASE_LEVER, " 0.3 "),
+        (PULL_LEVER, "0.05"),
+        (HOLD_LEVER, "4.5"),
+        (PULL_SECONDS_LEVER, "0.8"),
+        (CATCH_UP_LEVER, "0"),
+    ]);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(
+        tuning,
+        Tuning {
+            press: 0.7,
+            release: 0.3,
+            pull: 0.05,
+            hold_degrees: 4.5,
+            pull_seconds: 0.8,
+            catch_up: 0.,
+        }
+    );
+    // A word or a number out of range keeps the default and says so.
+    let (tuning, notes) = set(&[(HOLD_LEVER, "wide"), (PRESS_LEVER, "2")]);
+    assert_eq!(tuning, Tuning::DEFAULT);
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    // A release at or above the press keeps the default thresholds.
+    let (tuning, notes) = set(&[(RELEASE_LEVER, "0.8"), (HOLD_LEVER, "2")]);
+    assert_eq!(
+        (tuning.press, tuning.release, tuning.pull),
+        (PRESS, RELEASE, PULL)
+    );
+    assert_eq!(tuning.hold_degrees, 2.);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    // The earlier hold, from the press: a pull threshold at the press.
+    let (tuning, notes) = set(&[(PULL_LEVER, "0.65"), (HOLD_LEVER, "0.8")]);
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!((tuning.pull, tuning.hold_degrees), (0.65, 0.8));
 }
