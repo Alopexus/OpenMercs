@@ -813,6 +813,9 @@ fn script_outcome(
     script: Script,
     account: &mut Account,
 ) -> (Option<u16>, bool, bool) {
+    // A Mech a player may own (ADR 0308): an Elemental's wreck, the first
+    // hostile of wol5scn1, is no salvage record, so it is not the kill.
+    let configurations = client.actor_configurations.clone();
     let runtime = &mut client.runtime;
     let mut lost = None;
     let mut lance_lost = false;
@@ -867,6 +870,9 @@ fn script_outcome(
         let victim = runtime.ai.iter().position(|a| {
             a.mech.spec.actor_class == 1
                 && !a.mech.destroyed
+                && configurations
+                    .get(a.actor_index)
+                    .is_some_and(|c| mercs_campaign::catalog::a_players_mech(c))
                 && runtime
                     .actor_handles
                     .get(a.actor_index)
