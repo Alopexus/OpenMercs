@@ -20173,9 +20173,9 @@ fn build_mission(
         println!("generated sky and weather: {scene} uses {}", planet.scene);
     }
     let mut parameters = environment::read_beside(std::path::Path::new(path));
-    // **MAS4CAM1 at night, a trial** (`MERCS_MAS4_NIGHT`): rog1's record
-    // under a shipped night record's light, fog and sky, before anything
-    // reads it; drawing only. Unset, nothing changes.
+    // **MAS4CAM1 at night** (ADR 0292, `MERCS_MAS4_NIGHT`): rog1's record
+    // under mcc2's night light, fog and sky by default, before anything
+    // reads it; drawing only. `off` flies it by day; no other scene moves.
     if let Some(line) = environment::mas4_night_from_env(&mut parameters, &scene) {
         println!("{line}");
     }
@@ -20330,6 +20330,36 @@ fn build_mission(
     }
     sky_remade::celestial::set_eye_height(runtime.pilots[0].mech.position.y);
     let mut remade_sky = sky_remade::RemadeSky::requested_for(&world, sky_scene);
+    // **MAS4CAM1's night, its dome too** (ADR 0292): where the original's
+    // dome is drawn (Classic), it takes the night scene's images, as that
+    // scene's own registry binds them; the record alone left rog1's day
+    // images over the night. Drawing only.
+    if remade_sky.is_none()
+        && let Some(night) = environment::mas4_night_for(
+            std::env::var(environment::MAS4_NIGHT_LEVER).ok().as_deref(),
+            &scene,
+        )
+    {
+        let lender = environment::night_scene(&night);
+        match environment::dome_images_of(bytes, &lender) {
+            Some(images) => {
+                let lent = environment::lend_night_dome(&mut world, images);
+                println!(
+                    "{}: the original's dome takes {lender}'s images: {} faces lent ({} of them \
+                     set aside at assembly), {} set aside ({:x?}), as {lender}'s registry binds them",
+                    environment::MAS4_NIGHT_LEVER,
+                    lent.lent,
+                    lent.restored,
+                    lent.set_aside.len(),
+                    lent.set_aside
+                );
+            }
+            None => println!(
+                "{}: {lender} is not in the archive; the dome keeps {scene}'s own images",
+                environment::MAS4_NIGHT_LEVER
+            ),
+        }
+    }
     // **What reads a night arena's sky** (E8b): the frame's fill, the
     // windscreens' sky and the cockpit's light. See `sky_remade::arena`.
     let sky_light =

@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 
 use mercs_formats::skygnd::MISSION_KEY_LEN;
 pub use mercs_formats::skygnd::{MissionParameters, Parameters, Sky};
+use mercs_render::texture::Texture;
+
+use crate::world::MissionWorld;
 
 /// The file's name in the install root, in the case the original ships it.
 ///
@@ -116,10 +119,15 @@ pub fn background_for(parameters: &Parameters, scene: &str) -> [u8; 4] {
     [rgb[0], rgb[1], rgb[2], 255]
 }
 
-/// **MAS4CAM1 at night, a trial for the owner** (`MERCS_MAS4_NIGHT`): the
-/// contract's scene, `rog1scn1`, flown under a night record the shipped
-/// file holds, in both presets. Unset, nothing is touched and every frame is
-/// as before; it is drawing only, so the simulation never reads it.
+/// **MAS4CAM1 at night, by default in both presets** (ADR 0292; the owner,
+/// 20 December: "Night in both presets", mcc2's night): the contract's
+/// scene, `rog1scn1`, flown under a night record the shipped file holds.
+/// `MERCS_MAS4_NIGHT=off` (or `day`) flies it by day under its own record,
+/// as before; a record's key (`bet2`) flies another night. Drawing only, so
+/// the simulation never reads it. Where the original's dome is drawn
+/// (Classic), the night's dome is lent too ([`lend_night_dome`]): the
+/// record's light, fog and fill alone left rog1's day images, a bright
+/// cloud sheet, a sun and a sunlit ring of mountains, over black ground.
 ///
 /// **Why a night is asked for.** Both builds' planet record for the scene
 /// (`rog1plt1`'s `INIT`, `+0x10`) authors start phase 3, which both builds'
@@ -149,13 +157,15 @@ pub const MAS4_NIGHT_RECORD: &str = "mcc2";
 /// ambient, its two fixed lights and its fog.
 pub const NIGHT_KEYS: [&str; 5] = ["amb", "wa", "wb", "fog", "density"];
 
-/// The record a lever word names, or `None` for unset and off.
+/// The night record a lever word names: [`MAS4_NIGHT_RECORD`] unset (the
+/// default since item 73, ADR 0292) and for `on`, another record by its
+/// key, `None` for `off` or `day`.
 #[must_use]
 pub fn mas4_night_record(word: Option<&str>) -> Option<String> {
-    let word = word?.trim().to_ascii_lowercase();
+    let word = word.unwrap_or("").trim().to_ascii_lowercase();
     match word.as_str() {
-        "" | "0" | "off" | "no" | "false" | "day" => None,
-        "1" | "on" | "yes" | "true" | "night" => Some(MAS4_NIGHT_RECORD.to_owned()),
+        "0" | "off" | "no" | "false" | "day" => None,
+        "" | "1" | "on" | "yes" | "true" | "night" => Some(MAS4_NIGHT_RECORD.to_owned()),
         _ => Some(word),
     }
 }
@@ -178,10 +188,7 @@ pub fn lay_night_over(
     scene: &str,
     night: &str,
 ) -> Result<String, String> {
-    if !scene
-        .get(..MISSION_KEY_LEN)
-        .is_some_and(|key| key.eq_ignore_ascii_case(MAS4_KEY))
-    {
+    if !is_mas4_scene(scene) {
         return Err(format!("{scene} is not MAS4CAM1's scene ({MAS4_KEY}scn1)"));
     }
     let lender = parameters
@@ -203,7 +210,7 @@ pub fn lay_night_over(
         };
     }
     Ok(format!(
-        "{MAS4_NIGHT_LEVER}: {scene} flown under {}'s light, fog and sky ({}), its ground its own; a trial, no default",
+        "{MAS4_NIGHT_LEVER}: {scene} flown at night under {}'s light, fog and sky ({}), its ground its own; the default since ADR 0292 ({MAS4_NIGHT_LEVER}=off flies it by day)",
         lender.mission,
         NIGHT_KEYS
             .iter()
@@ -214,14 +221,170 @@ pub fn lay_night_over(
     ))
 }
 
-/// [`lay_night_over`] as the lever asks, for a flight's parameters: `None`
-/// when the lever is unset or off.
+/// Whether `scene` is MAS4CAM1's (`rog1scn1`, any case).
+#[must_use]
+pub fn is_mas4_scene(scene: &str) -> bool {
+    scene
+        .get(..MISSION_KEY_LEN)
+        .is_some_and(|key| key.eq_ignore_ascii_case(MAS4_KEY))
+}
+
+/// The night record `scene` flies under for a lever word: `None` off
+/// MAS4CAM1's scene, or with the day asked for.
+#[must_use]
+pub fn mas4_night_for(word: Option<&str>, scene: &str) -> Option<String> {
+    if !is_mas4_scene(scene) {
+        return None;
+    }
+    mas4_night_record(word)
+}
+
+/// [`lay_night_over`] as the lever's word asks, for a flight's parameters;
+/// the line that says so, `None` off MAS4CAM1's scene with the lever unset.
+pub fn lay_mas4_night(
+    parameters: &mut Parameters,
+    scene: &str,
+    word: Option<&str>,
+) -> Option<String> {
+    match mas4_night_for(word, scene) {
+        Some(night) => Some(
+            lay_night_over(parameters, scene, &night)
+                .unwrap_or_else(|why| format!("{MAS4_NIGHT_LEVER}: not applied, {why}")),
+        ),
+        None if is_mas4_scene(scene) => Some(format!(
+            "{MAS4_NIGHT_LEVER}={}: {scene} flown by day, under its own record",
+            word.unwrap_or("")
+        )),
+        None => word.and_then(|w| mas4_night_record(Some(w))).map(|_| {
+            format!(
+                "{MAS4_NIGHT_LEVER}: not applied, {scene} is not MAS4CAM1's scene ({MAS4_KEY}scn1)"
+            )
+        }),
+    }
+}
+
+/// [`lay_mas4_night`] with the process's lever.
 pub fn mas4_night_from_env(parameters: &mut Parameters, scene: &str) -> Option<String> {
-    let night = mas4_night_record(std::env::var(MAS4_NIGHT_LEVER).ok().as_deref())?;
-    Some(
-        lay_night_over(parameters, scene, &night)
-            .unwrap_or_else(|why| format!("{MAS4_NIGHT_LEVER}: not applied, {why}")),
+    lay_mas4_night(
+        parameters,
+        scene,
+        std::env::var(MAS4_NIGHT_LEVER).ok().as_deref(),
     )
+}
+
+/// The scene whose dome a night record lends: the record's key's first
+/// scene (`mcc2` lends `mcc2scn1`'s).
+#[must_use]
+pub fn night_scene(night: &str) -> String {
+    format!("{}scn1", night.to_ascii_lowercase())
+}
+
+/// What [`lend_night_dome`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DomeLent {
+    /// Faces drawn with a lent image, of them the ones that had none before.
+    pub lent: usize,
+    pub restored: usize,
+    /// The channels of the faces set aside, the lender binding nothing there.
+    pub set_aside: Vec<u16>,
+}
+
+/// **The night's dome, lent to MAS4CAM1's scene** (item 73, ADR 0292): each
+/// textured face of `world`'s backdrop, the drawn ones and the ones its
+/// registry left without an image ([`MissionWorld::backdrop_omitted`]), in
+/// authored order, takes the image `image_for` gives its channel, which is
+/// what the night scene's own registry binds there; a face whose channel
+/// the night binds nothing for is set aside, as the night scene's own
+/// assembly leaves it. An untextured face is kept as it is. The backdrop's
+/// flat triangles ([`MissionWorld::backdrop`]) are left as assembled.
+pub fn lend_night_dome(
+    world: &mut MissionWorld,
+    mut image_for: impl FnMut(u16) -> Option<Texture>,
+) -> DomeLent {
+    use std::collections::HashMap;
+    // Every face in authored order, each with its place among the drawn
+    // faces (`None` for one set aside at assembly).
+    let drawn = std::mem::take(&mut world.backdrop_faces);
+    let mut aside = std::mem::take(&mut world.backdrop_omitted)
+        .into_iter()
+        .peekable();
+    let mut authored = Vec::with_capacity(drawn.len() + aside.len());
+    for (place, face) in drawn.into_iter().enumerate() {
+        while let Some((_, set_aside)) = aside.next_if(|(at, _)| *at <= place) {
+            authored.push((None, set_aside));
+        }
+        authored.push((Some(place), face));
+    }
+    authored.extend(aside.map(|(_, face)| (None, face)));
+
+    let mut lent = DomeLent::default();
+    let mut images: HashMap<u16, Option<usize>> = HashMap::new();
+    let mut moved: HashMap<usize, usize> = HashMap::new();
+    world.backdrop_unbound.clear();
+    for (place, mut face) in authored {
+        // An untextured face draws as it is.
+        if let (Some(place), None) = (place, face.image) {
+            moved.insert(place, world.backdrop_faces.len());
+            world.backdrop_faces.push(face);
+            continue;
+        }
+        let image = *images.entry(face.channel).or_insert_with(|| {
+            image_for(face.channel).map(|texture| {
+                world.images.push(texture);
+                world.images.len() - 1
+            })
+        });
+        match image {
+            Some(index) => {
+                face.image = Some(index);
+                lent.lent += 1;
+                lent.restored += usize::from(place.is_none());
+                if let Some(place) = place {
+                    moved.insert(place, world.backdrop_faces.len());
+                }
+                world.backdrop_faces.push(face);
+            }
+            None => {
+                face.image = None;
+                lent.set_aside.push(face.channel);
+                world.backdrop_unbound.push((
+                    face.channel,
+                    mercs_assets::face_images::Unbound::RegistryIdUnbound,
+                ));
+                world
+                    .backdrop_omitted
+                    .push((world.backdrop_faces.len(), face));
+            }
+        }
+    }
+    // What indexes the drawn faces follows them.
+    world
+        .class2
+        .backdrop
+        .retain_mut(|face| moved.get(&face.index).map(|to| face.index = *to).is_some());
+    world
+        .palette_faces
+        .backdrop
+        .retain_mut(|face| moved.get(&face.index).map(|to| face.index = *to).is_some());
+    lent
+}
+
+/// The images a scene's own registry binds, by channel: what that scene's
+/// assembly would draw its dome with. `None` for a scene the archive does
+/// not hold.
+#[must_use]
+pub fn dome_images_of(archive: &[u8], scene: &str) -> Option<impl FnMut(u16) -> Option<Texture>> {
+    use mercs_assets::{face_images, mission_runtime};
+    let resources = mission_runtime::bwd_resources(archive);
+    let closure = mission_runtime::closure_of(&resources, scene);
+    if closure.is_empty() {
+        return None;
+    }
+    let bindings = face_images::bind(archive, &face_images::registry_from_closure(&closure));
+    Some(move |channel: u16| {
+        let slot = bindings.resolve_registry_id(channel).ok()?;
+        Texture::from_decoded(&bindings.images().get(slot)?.decoded)
+    })
 }
 
 #[cfg(test)]
@@ -358,22 +521,201 @@ mod mas4_night_tests {
 mission=gra1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=5000,500000,500000 amb=30,30,35 wa=252,236,143,D,-1,-1,0 wb=155,155,155,D,1,1,0 fog=0,0,0 density=0,0,0 sky=251,113,45 skyAnim=.01,.05\n\
 mission=rog1 globalintensity=60 tile_ground=15000 grounddelta=60 ground_max=160000 shadowtable=7 gclip=5000,500000,500000 amb=30,30,35 wa=255,255,200,D,-1,-1,0 wb=155,155,155,D,1,1,0 fog=200,200,200 density=24000,0,128000 sky=64,64,255 skyAnim=.01,.05\n";
 
+    /// Item 73 (ADR 0292): mcc2's night unless the lever asks for the day.
     #[test]
-    fn the_lever_names_a_night_or_nothing() {
+    fn the_default_is_mcc2s_night_and_the_lever_keeps_the_day() {
         for off in [
-            None,
-            Some(""),
             Some("0"),
             Some("off"),
             Some(" OFF "),
             Some("day"),
+            Some("no"),
         ] {
             assert_eq!(mas4_night_record(off), None, "{off:?}");
+            assert_eq!(mas4_night_for(off, "rog1scn1"), None, "{off:?}");
         }
-        for on in ["1", "on", "night", " On "] {
-            assert_eq!(mas4_night_record(Some(on)).as_deref(), Some("mcc2"), "{on}");
+        for on in [
+            None,
+            Some(""),
+            Some("1"),
+            Some("on"),
+            Some("night"),
+            Some(" On "),
+        ] {
+            assert_eq!(mas4_night_record(on).as_deref(), Some("mcc2"), "{on:?}");
+            assert_eq!(
+                mas4_night_for(on, "ROG1SCN1").as_deref(),
+                Some("mcc2"),
+                "{on:?}"
+            );
         }
         assert_eq!(mas4_night_record(Some("BET2")).as_deref(), Some("bet2"));
+        assert_eq!(
+            mas4_night_for(Some("bet2"), "rog1scn1").as_deref(),
+            Some("bet2")
+        );
+        // No other scene, whatever the word.
+        for word in [None, Some("on"), Some("bet2")] {
+            assert_eq!(mas4_night_for(word, "mcc2scn1"), None);
+            assert_eq!(mas4_night_for(word, "gra1scn1"), None);
+        }
+    }
+
+    #[test]
+    fn rog1_flies_at_night_by_default_and_no_other_scene_moves() {
+        let shipped = mercs_formats::skygnd::parse(RECORDS);
+        // Unset: rog1 under mcc2's night.
+        let mut parameters = shipped.clone();
+        let line = lay_mas4_night(&mut parameters, "rog1scn1", None).expect("a line");
+        assert!(line.contains("mcc2"), "{line}");
+        assert!(reads_night(parameters.get("rog1").unwrap()));
+        assert_eq!(background_for(&parameters, "rog1scn1"), [0, 0, 20, 255]);
+        // Unset, on another scene: nothing said, nothing moved.
+        for scene in ["gra1scn1", "mcc2scn1"] {
+            let mut parameters = shipped.clone();
+            assert_eq!(lay_mas4_night(&mut parameters, scene, None), None);
+            assert_eq!(parameters, shipped);
+        }
+        // The way back: rog1 by day, as its own record.
+        for day in ["off", "day"] {
+            let mut parameters = shipped.clone();
+            let line = lay_mas4_night(&mut parameters, "rog1scn1", Some(day)).expect("a line");
+            assert!(line.contains("by day"), "{line}");
+            assert_eq!(parameters, shipped);
+        }
+    }
+
+    /// A dome of three textured faces on channels 0x18C (drawn), 0x17C (set
+    /// aside at assembly, before the second drawn face) and 0x17D (drawn),
+    /// and one untextured face.
+    fn dome() -> MissionWorld {
+        use mercs_render::raster::Face;
+        let face = |channel: u16, image: Option<usize>| Face {
+            channel,
+            image,
+            ..Face::triangle(
+                [
+                    mercs_render::math::Vec3::new(0., 0., 0.),
+                    mercs_render::math::Vec3::new(0., 1., 0.),
+                    mercs_render::math::Vec3::new(1., 0., 0.),
+                ],
+                [255; 3],
+            )
+        };
+        let texture = |grey: u8| Texture {
+            width: 1,
+            height: 1,
+            mode_word: 0,
+            texels: vec![[grey, grey, grey, 255]],
+        };
+        let mut world = MissionWorld {
+            images: vec![texture(200), texture(250)],
+            backdrop_faces: vec![
+                face(0x18C, Some(0)),
+                face(0x17D, Some(1)),
+                face(0x100, None),
+            ],
+            backdrop_omitted: vec![(1, face(0x17C, None))],
+            backdrop_unbound: vec![(0x17C, mercs_assets::face_images::Unbound::RegistryIdUnbound)],
+            ..MissionWorld::default()
+        };
+        world.palette_faces.add_backdrop(0, &[(2, 0x0100)]);
+        world
+    }
+
+    #[test]
+    fn a_lent_dome_takes_the_nights_images_and_sets_aside_what_it_leaves_unbound() {
+        let mut world = dome();
+        // The night binds clouds and a moon, no sun.
+        let lent = lend_night_dome(&mut world, |channel| match channel {
+            0x18C => Some(Texture {
+                width: 1,
+                height: 1,
+                mode_word: 0,
+                texels: vec![[10, 10, 10, 255]],
+            }),
+            0x17C => Some(Texture {
+                width: 1,
+                height: 1,
+                mode_word: 0,
+                texels: vec![[20, 20, 20, 255]],
+            }),
+            _ => None,
+        });
+        assert_eq!(
+            lent,
+            DomeLent {
+                lent: 2,
+                restored: 1,
+                set_aside: vec![0x17D],
+            }
+        );
+        let channels: Vec<u16> = world.backdrop_faces.iter().map(|f| f.channel).collect();
+        assert_eq!(channels, [0x18C, 0x17C, 0x100]);
+        let grey =
+            |face: &mercs_render::raster::Face| face.image.map(|i| world.images[i].texels[0][0]);
+        assert_eq!(grey(&world.backdrop_faces[0]), Some(10));
+        assert_eq!(grey(&world.backdrop_faces[1]), Some(20));
+        assert_eq!(world.backdrop_faces[2].image, None);
+        // The sun set aside where it stood, said unbound; the untextured
+        // face's index followed it.
+        assert_eq!(world.backdrop_omitted.len(), 1);
+        assert_eq!(world.backdrop_omitted[0].0, 2);
+        assert_eq!(world.backdrop_omitted[0].1.channel, 0x17D);
+        assert_eq!(
+            world.backdrop_unbound,
+            [(0x17D, mercs_assets::face_images::Unbound::RegistryIdUnbound)]
+        );
+        assert_eq!(world.palette_faces.backdrop[0].index, 2);
+    }
+
+    /// The shipped archive: rog1 at night draws mcc2's dome, face for face,
+    /// image for image; rog1's own assembly sets the moon's face aside.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn rog1_at_night_draws_mcc2s_dome() {
+        use mercs_assets::mission_runtime as assembly;
+        let archive = std::fs::read(std::env::var("MERCS_PRJ").expect("MERCS_PRJ")).unwrap();
+        let resources = assembly::bwd_resources(&archive);
+        let built = |scene: &str| {
+            crate::world::assemble(&archive, &assembly::closure_of(&resources, scene))
+        };
+        let mut rog1 = built("rog1scn1");
+        let mcc2 = built("mcc2scn1");
+        let channels = |world: &MissionWorld| -> Vec<u16> {
+            world.backdrop_faces.iter().map(|f| f.channel).collect()
+        };
+        assert_eq!(
+            rog1.backdrop_omitted
+                .iter()
+                .map(|(_, f)| f.channel)
+                .collect::<Vec<_>>(),
+            [0x17C]
+        );
+        let own = channels(&rog1);
+        assert!(own.contains(&0x17D) && !own.contains(&0x17C), "{own:x?}");
+        let lent = lend_night_dome(
+            &mut rog1,
+            dome_images_of(&archive, &night_scene("mcc2")).expect("mcc2scn1"),
+        );
+        println!("{lent:?}");
+        assert_eq!(channels(&rog1), channels(&mcc2));
+        assert_eq!(rog1.backdrop_omitted.len(), mcc2.backdrop_omitted.len());
+        for (a, b) in rog1.backdrop_faces.iter().zip(&mcc2.backdrop_faces) {
+            let at = |world: &MissionWorld, face: &mercs_render::raster::Face| {
+                let o = world.backdrop_origin;
+                face.positions[..face.corners]
+                    .iter()
+                    .map(|p| [p.x - o[0], p.y - o[1], p.z - o[2]])
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(at(&rog1, a), at(&mcc2, b), "{:x}", a.channel);
+            assert_eq!(a.texels, b.texels, "{:x}", a.channel);
+            let image = |world: &MissionWorld, face: &mercs_render::raster::Face| {
+                world.images[face.image.expect("bound")].clone()
+            };
+            assert_eq!(image(&rog1, a), image(&mcc2, b), "{:x}", a.channel);
+        }
     }
 
     #[test]

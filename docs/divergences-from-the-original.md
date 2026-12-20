@@ -8,6 +8,21 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## MAS4CAM1 is flown at night under mcc2's night and its dome, both presets, 2026-12-20 — built, unflown
+
+[ADR 0292](decisions/0292-mas4cam1-is-flown-at-night.md), drawing only, no `RULE`. The owner, 20 December:
+"Night in both presets", under mcc2's night. **In the original** both Titanium builds open `rog1scn1` at 19:00
+on the night palette (`rog1plt1`'s start phase 3; palette `BROW0NNI`, black at the sky's entries), and the
+8-bit build's `SKYGND.PAR` gives `rog1` its `night` numbers, so that build drew MAS4 at night under a black sky;
+the 16-bit build's file gives `rog1` the common daylight record and its dome rog1's day images (clouds, a sun, a
+sunlit ring of mountains), which is what this project flew in both presets. **Here** `rog1scn1` flies under
+mcc2's light, fog and fill (`0,0,20`), its ground its own, and wherever the original's dome is drawn (Classic)
+the dome takes mcc2's images channel by channel: its ring of mountains at night, its two moons, its clouds, no
+sun. It departs from the 8-bit record in the light (mcc2's 16-bit RGB record, not a level through the night
+palette) and the sky (mcc2's dome, not black). Enhanced draws its own night sky, as before under the lever. No
+other scene moves. **To put the original's behaviour back**: `MERCS_MAS4_NIGHT=off` (the 16-bit build's day);
+`MERCS_MAS4_NIGHT=bet2` flies bet2's bluer night instead.
+
 ## Multiplayer offers Mechs alone; a scene's own seats still fly what the scene casts, both presets, 2026-12-20 — built, unflown
 
 [ADR 0298](decisions/0298-multiplayer-offers-mechs-alone.md), both rulesets, no `RULE`. The owner's decisions of 20

@@ -169,6 +169,13 @@ pub struct MissionWorld {
     /// Each entry is a biased registry channel and its binding failure. They
     /// draw nothing in both renderers, exposing other layers/the mission fill.
     pub backdrop_unbound: Vec<(u16, Unbound)>,
+    /// **Those rejected faces, kept aside and drawn by nothing**, each with
+    /// the place in [`MissionWorld::backdrop_faces`] it would have taken
+    /// (the place of the first drawn face after it). A night lent to a scene
+    /// whose registry leaves a channel of the dome unbound draws them with
+    /// the night's images (`crate::environment::lend_night_dome`: rog1's
+    /// dome binds no moon, mcc2's does).
+    pub backdrop_omitted: Vec<(usize, Face)>,
     /// Where the backdrop's own node stands, in the same frame as its
     /// vertices.
     ///
@@ -2170,6 +2177,9 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
         // than derived from the triangles above, because fanning is lossy: the
         // run a face was submitted as is not recoverable from its pieces.
         let mut faces = Vec::new();
+        // The backdrop's faces with no image, by the place in `faces` each
+        // would have taken.
+        let mut set_aside: Vec<(usize, Face)> = Vec::new();
         // The class 2 faces among them, by their place in `faces` (V12).
         let mut class2 = Vec::new();
         // And the class 0 and class 1 faces (E6).
@@ -2199,13 +2209,14 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
                 let restored = (!backdrop && binding.is_err())
                     .then(|| restorer.image(face.surface_word, &mut world.images))
                     .flatten();
-                if backdrop
-                    && crate::sky::missing_backdrop_image(face.surface_word, binding.is_ok())
-                {
+                // A backdrop face with no image draws nothing; it is built
+                // all the same and set aside ([`MissionWorld::backdrop_omitted`]).
+                let omitted = backdrop
+                    && crate::sky::missing_backdrop_image(face.surface_word, binding.is_ok());
+                if omitted {
                     let reason = binding.expect_err("missing backdrop image");
                     *unbound.entry(reason).or_insert(0) += 1;
                     world.backdrop_unbound.push((face.biased_channel, reason));
-                    continue;
                 }
                 if !backdrop
                     && restored.is_none()
@@ -2242,6 +2253,8 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
                     image: match binding {
                         Ok(slot) => image_index.get(slot).copied().flatten(),
                         Err(_) if restored.is_some() => restored,
+                        // Counted above.
+                        Err(_) if omitted => None,
                         Err(reason) => {
                             *unbound.entry(reason).or_insert(0) += 1;
                             None
@@ -2274,7 +2287,11 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
                 if restored.is_some() {
                     restorer.adjust(&mut out);
                 }
-                if complete && out.corners >= 3 {
+                if omitted {
+                    if complete && out.corners >= 3 {
+                        set_aside.push((faces.len(), out));
+                    }
+                } else if complete && out.corners >= 3 {
                     if crate::class2_faces::is_class2(face.surface_word) {
                         class2.push((faces.len(), face.surface_word));
                     }
@@ -2330,6 +2347,12 @@ pub fn assemble_with(archive: &[u8], closure: &Closure, options: AssembleOptions
             world
                 .palette_faces
                 .add_backdrop(world.backdrop_faces.len(), &palette);
+            let base = world.backdrop_faces.len();
+            world.backdrop_omitted.extend(
+                set_aside
+                    .into_iter()
+                    .map(|(place, face)| (base + place, face)),
+            );
             world.backdrop_faces.extend(faces);
         } else {
             let base = world.faces.len();
