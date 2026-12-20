@@ -1713,6 +1713,16 @@ predates it replays as flown (none). `MERCS_CRAFT_SPACING=off` or `classic` give
 distance, 60 m, is a stand-in set by the session's lever `MERCS_CRAFT_SPACING_DISTANCE` (metres). See
 [0288](0288-craft-of-one-flight-keep-their-distance.md).
 
+Version 146 (the tester feedback's item 99, lut1scn1's dummy Atlases going up and taking nobody with them) appends
+one byte after 145's: **where lut1scn1's two Boom groups stand and what their nukes damage**,
+`Rules::trap_markers`, 0 their own markers, 1,300 m east of the bait (`Windows`, both Windows releases' placement),
+1 the bait's markers with the nukes' 100 m sweep alone dealing damage, the nuke effect's spreading fire withheld
+(`Dos`), 2 the bait's markers with the whole effect (`DosFull`, the DOS release as it is, a lever's only). **Both
+columns 1**: the DOS release's placement and a departure from every release on the fire, by the owner's two words
+for both presets. A save that predates it takes its column's; a recording that predates it replays as flown (the
+Windows markers). `MERCS_TRAP_MARKERS=windows` gives 0, `dos` 1, `full` 2. See
+[0309](0309-lut1s-trap-goes-off-on-its-bait.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

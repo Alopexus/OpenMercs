@@ -8,6 +8,29 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## lut1's trap goes off on its bait, its short blast only, both presets, 2026-12-20 — built, unflown
+
+[ADR 0309](decisions/0309-lut1s-trap-goes-off-on-its-bait.md), `RULE` version 146, both columns. The owner, 20
+December: "Yes, both presets", then, shown that the DOS release's whole effect destroys the player at his start,
+"Trap on the dummies, short blast only". **In the original** `lut1scn1`'s two hidden "Boom" groups, whose scripted
+nukes fire on a 13-second timer, stand at markers 1,300 m east of the two dummy Atlases in both Windows releases,
+so the blast hurts nobody and the Smoke Jaguars that destroyed the bait walk on whole; the DOS release's data puts
+the same two markers on the bait, and there the nuke effect's spreading fire, about 500 m in its ten seconds, also
+destroys a player standing at his start, 180 m off (18.3 s), or backing away at full throttle (19.8 s). **Here**
+the Boom groups stand on the bait, as the DOS release has them, and **their two nukes deal only their sweep's
+damage**, about 100 m plus the target's size (105.5 m against the player's Timber Wolf, 107 m against a Masakari):
+the Gladiator and the Masakari are destroyed at 13.1 and 13.2 s, and the Loki when it walks into the sweep's ten
+seconds (21.8 s Classic, 25.2 s Enhanced); the four Elementals (105 m and more off), the LineBacker, the Thor and
+the second Masakari are untouched. The effect is drawn and heard as before, its fire rolling out over the ground,
+and hurts nobody: a player at his start, or backing away, takes nothing; one who walks into the 100 m sweep while
+it runs (charging at full throttle he is 92 m off at the fire, at half throttle he arrives 5 s later) is destroyed.
+**A departure from every release of the original** on the fire. No other scene's nuke, nor any weapon's, changes
+(`med1scn1`'s burns a player 230 m away as before). A recording made before 146 replays the Windows placement.
+**To put the original's behaviour back**: `MERCS_TRAP_MARKERS=windows` (both Windows releases) or
+`MERCS_TRAP_MARKERS=full` (the DOS release, its whole effect).
+
+## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
+
 ## A player salvages only Mechs, both presets, 2026-12-20 — built, unflown
 
 No `RULE`: [ADR 0308](decisions/0308-a-player-salvages-only-mechs.md). The owner, 20 December: Elementals and
@@ -5352,6 +5375,8 @@ the GPU plan.
 | `MERCS_OBJECTIVE_REPAIRS=authored` | the mission tables as authored, both builds' and this project's before `RULE` 52: mcc1scn1's hidden "Rendezvous with Rebel Mech at Nav Beta" holds the end, so a pilot who skips the optional meeting at Nav Alpha finishes both primaries and the mission runs on |
 | `MERCS_OBJECTIVE_REPAIRS=corrected` | in either preset, the tables as both builds read them with mcc1's repair alone, the rule before `RULE` 144: gra5scn1's hidden protect of the building, which nothing marks successful, holds the end, so the flight runs on after the building is identified and the three Mechs destroyed |
 | `MERCS_CRAFT_SPACING=off` | under Enhanced, nothing keeps craft of one flight apart but their collision spheres, the rule before `RULE` 145: spa2scn1's two fighters fly abreast 32 to 36 m apart and cross at their target 30 m apart |
+| `MERCS_TRAP_MARKERS=windows` | in both presets, lut1scn1's two Boom groups stand at their own markers, 1,300 m east of the dummy Atlases, as both Windows releases place them, the rule before `RULE` 146: the trap's blast hurts nobody |
+| `MERCS_TRAP_MARKERS=full` | in both presets, lut1scn1's two Boom groups stand on the dummy Atlases with the nuke effect's whole splash, as the DOS release has them: its spreading fire, about 500 m in ten seconds, destroys the Loki, the LineBacker and the four Elementals too, and the player at his start (18.3 s) or backing away at full throttle (19.8 s) |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |
 | `MERCS_WORLD_COLLISION=before` | the world's collision as before `RULE` 55: a destroyed static's colliders still swept and its surfaces still stood on (mcc1's destroyed wall sections still block), and a polygon of either facing stood on (an actor set on spa3's overhanging cave walls and walked out through them) |
 | `MERCS_UNBOUND_TARGETS=pending` | a mission record that bound no target kept pending for good, this project's before `RULE` 61, not answered on its first evaluation as both builds answer it: spa3scn1 and bet3scn1 never end with their hostiles dead (spa3's nuke fails it at four minutes), mcc1's raiders stand 35 s, and mcc7's POW camp protects bind nothing; `MERCS_UNBOUND_TARGETS=recovered` answers it as both builds, a protect that guards nothing failing at once (mcc7's two at the first second) |

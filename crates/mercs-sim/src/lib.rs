@@ -114,6 +114,7 @@ pub mod target_lock;
 pub mod targets;
 pub mod thrown_muzzles;
 pub mod torso_draw;
+pub mod trap_markers;
 pub mod unbound_targets;
 pub mod walk_off;
 pub mod walkoff_push;

@@ -3527,6 +3527,15 @@ pub struct MissionRuntime {
     pub climb_divisor: f32,
     /// The scripted nukes sweeping, each for [`SCRIPTED_NUKE_TICKS`].
     pub scripted_nukes: Vec<ScriptedNuke>,
+    /// **The groups whose scripted nukes deal their sweep's damage alone**
+    /// (`RULE` version 146, ADR 0309; [`crate::trap_markers`]): the
+    /// assembly names `lut1scn1`'s two Boom groups here under the columns'
+    /// rule, their trap set on its bait. A nuke such a group's member fires
+    /// spawns its effect 22 with the splash withheld
+    /// ([`crate::effects::EffectPool::withhold_splash`]), so it is drawn and
+    /// heard as before and its spreading fire damages nobody. Empty
+    /// everywhere else, and every nuke keeps its splash.
+    pub sweep_only_nuke_groups: Vec<u8>,
     /// **The ground relief's targets in [`Self::scenery`]**, built as things
     /// come near them, under [`StandIns::ground_relief`] only; `None`, the
     /// original's flat floor. See [`crate::relief`].
@@ -4171,6 +4180,7 @@ impl MissionRuntime {
             craft_watch: None,
             climb_divisor: crate::movement::CLIMB_CORRECTION_DIVISOR,
             scripted_nukes: Vec::new(),
+            sweep_only_nuke_groups: Vec::new(),
             relief: None,
             nuked_records: std::collections::BTreeSet::new(),
             nukes_fired: 0,
@@ -15089,7 +15099,10 @@ impl MissionRuntime {
             return;
         }
         let at = self.ai[index].mech.position;
-        self.fire_scripted_nuke(at);
+        // **lut1's trap on its bait fires its sweep alone** (RULE 146, ADR
+        // 0309): a group the assembly named, by its markers.
+        let sweep_only = self.sweep_only_nuke_groups.contains(&self.ai[index].group);
+        self.fire_scripted_nuke_from(at, sweep_only);
         let working = self.ai[index].rules.targets.working;
         let layers = std::mem::take(&mut self.ai[index].layers);
         ai_rules::enter_state_or_hold(
@@ -15110,6 +15123,14 @@ impl MissionRuntime {
     /// the script's owner. The pool's own splash for effect 22 runs beside
     /// the sweep, as it does in the original.
     pub fn fire_scripted_nuke(&mut self, at: Vector3) {
+        self.fire_scripted_nuke_from(at, false);
+    }
+
+    /// [`Self::fire_scripted_nuke`], with effect 22's own splash withheld
+    /// when `sweep_only` (`RULE` 146: a group of
+    /// [`Self::sweep_only_nuke_groups`]): the effect is spawned, drawn and
+    /// heard the same, and the sweep alone deals damage.
+    fn fire_scripted_nuke_from(&mut self, at: Vector3, sweep_only: bool) {
         self.scripted_nukes.push(ScriptedNuke {
             position: at,
             radius: 0.0,
@@ -15118,7 +15139,11 @@ impl MissionRuntime {
         self.nukes_fired += 1;
         self.nukes_fired_this_step += 1;
         let code = crate::effects::SPLASH_INDICES[0] as i32;
-        let _ = self.effects.spawn(code, at, None);
+        if let crate::effects::SpawnOutcome::Created(slot) = self.effects.spawn(code, at, None)
+            && sweep_only
+        {
+            self.effects.withhold_splash(slot);
+        }
         // **The spawner's tail plays the record's sound**, here as at every
         // other spawn: record 22 authors sound 226, always. The owner asked
         // whether a nuke had a sound after the first flash; it did not,
@@ -30683,6 +30708,55 @@ mod tests {
         assert!(runtime.ai[0].mech.destroyed, "so is the actor it stood on");
         assert!(runtime.scenery_removed.contains(&index), "and the building");
         assert_eq!(static_hit_points(&runtime, handle), 0);
+    }
+
+    /// **A nuke of a group named sweep-only burns nobody with its spreading
+    /// fire** (`RULE` 146, ADR 0309: lut1's trap on its bait). The same
+    /// actor-position effect as above, its actor 200 m from the player, past
+    /// the sweep's 100 m: fired by any group, effect 22's own splash reaches
+    /// the player some four seconds in and takes his points; fired by a group
+    /// in [`MissionRuntime::sweep_only_nuke_groups`] its effect 22 is still
+    /// spawned and lives as long, withheld, and the player loses nothing,
+    /// while the sweep still destroys the actor it stood on.
+    #[test]
+    fn a_sweep_only_groups_nuke_spreads_its_fire_and_burns_nobody() {
+        let points = |mech: &MechState| -> f32 {
+            mech.sections
+                .iter()
+                .map(|s| s.front_armor.max(0.0) + s.rear_armor.max(0.0) + s.internal.max(0.0))
+                .sum()
+        };
+        for sweep_only in [false, true] {
+            let mut runtime = engagement(&[(0.0, 20_000.0)]);
+            runtime.effects = fixture_effects();
+            runtime.stand_ins.stand_in_actor = None;
+            runtime.mission.spec.stars[0].objectives[1].kind_mask =
+                crate::mission::kind::ACTOR_POSITION_EFFECT;
+            runtime.kinds[0][1] = crate::mission::kind::ACTOR_POSITION_EFFECT;
+            if sweep_only {
+                runtime.sweep_only_nuke_groups = vec![runtime.ai[0].group];
+            }
+            let before = points(&runtime.pilots[0].mech);
+            let (mut fired, mut fire_ticks, mut withheld_ticks) = (0, 0, 0);
+            for _ in 0..2_400 {
+                fired += runtime.step(&MechInput::default()).nukes_fired;
+                for effect in runtime.effects.live().filter(|e| e.index == 22) {
+                    fire_ticks += 1;
+                    withheld_ticks += u32::from(effect.splash_withheld);
+                }
+            }
+            assert_eq!(fired, 1, "sweep only {sweep_only}: one nuke");
+            assert!(runtime.ai[0].mech.destroyed, "the sweep takes its actor");
+            assert!(fire_ticks > 1_700, "effect 22 lives its life: {fire_ticks}");
+            let lost = before - points(&runtime.pilots[0].mech);
+            if sweep_only {
+                assert_eq!(withheld_ticks, fire_ticks, "withheld all its life");
+                assert_eq!(lost, 0.0, "the fire burns nobody");
+            } else {
+                assert_eq!(withheld_ticks, 0, "any other group's keeps its splash");
+                assert!(lost > 100.0, "the fire reaches 200 m: {lost} lost");
+            }
+        }
     }
 
     /// Damage must reach the struck Mech's own sections rather than a flat total.

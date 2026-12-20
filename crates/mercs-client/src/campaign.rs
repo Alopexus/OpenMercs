@@ -1272,6 +1272,22 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `windows` (or `before`, `titanium`, `original`) lut1scn1's Boom
+        // groups at their own markers, the rule before `RULE` 146; `dos` (or
+        // `bait`, `on`) on the bait, their nukes' sweep alone; `full` (or
+        // `dos-full`) on the bait with the nuke effect's whole splash.
+        trap_markers: if is(
+            TRAP_MARKERS_LEVER,
+            &["windows", "before", "titanium", "original"],
+        ) {
+            Some(mercs_campaign::ruleset::TrapMarkers::Windows)
+        } else if is(TRAP_MARKERS_LEVER, &["dos", "bait", "on"]) {
+            Some(mercs_campaign::ruleset::TrapMarkers::Dos)
+        } else if is(TRAP_MARKERS_LEVER, &["full", "dos-full"]) {
+            Some(mercs_campaign::ruleset::TrapMarkers::DosFull)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -1984,6 +2000,16 @@ pub const HOVER_STRAFE_LEVER: &str = "MERCS_HOVER_STRAFE";
 /// a flight Custom. Its distance is the session's own lever
 /// (`MERCS_CRAFT_SPACING_DISTANCE`, metres), not a rule's.
 pub const CRAFT_SPACING_LEVER: &str = "MERCS_CRAFT_SPACING";
+
+/// **`MERCS_TRAP_MARKERS=dos|bait|on`, `windows|before|titanium|original` or
+/// `full|dos-full`**: where `lut1scn1`'s Boom groups stand and what their
+/// nukes damage (`RULE` 146, ADR 0309, `mercs_sim::trap_markers`). `dos` is
+/// both columns', on the bait with the nukes' 100 m sweep alone dealing
+/// damage; `windows` both Windows releases' markers, 1,300 m east of it;
+/// `full` the DOS release's whole effect on the bait, its spreading fire
+/// destroying a player at his start. Either of the last two makes a flight
+/// Custom.
+pub const TRAP_MARKERS_LEVER: &str = "MERCS_TRAP_MARKERS";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -3908,6 +3934,19 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "lut1_s_trap_stands_on_its_bait_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.trap_markers),
+                columns: ["Dos", "Dos"],
+                lever: TRAP_MARKERS_LEVER,
+                words: &[
+                    ("windows before titanium original WINDOWS", "Windows"),
+                    ("dos bait on", "Dos"),
+                    ("full dos-full FULL", "DosFull"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -4953,6 +4992,17 @@ mod presentation_tests {
                 at: 142,
                 stored: &[],
                 replays: "Off",
+                words: &[],
+            },
+            // RULE 146: a recording at 145 replays lut1's trap at its own
+            // markers.
+            RecordingRow {
+                test: "lut1_s_trap_stands_on_its_bait_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.trap_markers),
+                careers: both(),
+                at: 145,
+                stored: &[],
+                replays: "Windows",
                 words: &[],
             },
             // RULE 145: a recording at 144 replays no craft spacing.

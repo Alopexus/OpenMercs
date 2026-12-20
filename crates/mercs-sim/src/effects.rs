@@ -1125,6 +1125,12 @@ pub struct Effect {
     /// splashes nothing itself. `None` for every card the original's rule
     /// placed, which splashes as it always did.
     pub launcher: Option<crate::splash_crowd::Launcher>,
+    /// **Whether its splash is withheld** (`RULE` version 146, ADR 0309;
+    /// [`crate::trap_markers`]): set only by [`EffectPool::withhold_splash`],
+    /// for the scripted nukes of `lut1scn1`'s trap set on its bait, whose
+    /// sweep alone deals damage there. Such an effect is drawn and heard as
+    /// any other and splashes nothing. `false` for every other effect.
+    pub splash_withheld: bool,
 }
 
 /// The requested effect indices whose spawn registers a point light and a
@@ -2114,6 +2120,7 @@ impl EffectPool {
             mover: None,
             lit: registers_light(index),
             launcher: None,
+            splash_withheld: false,
         });
         if BURST_FOLLOWERS.contains(&index) {
             // The second effect, after the card is placed; its own outcome
@@ -2121,6 +2128,17 @@ impl EffectPool {
             let _ = self.spawn(BURST_OF_FOUR, position, owner);
         }
         SpawnOutcome::Created(slot)
+    }
+
+    /// **Withhold the splash of the effect in `slot`** (`RULE` version 146,
+    /// ADR 0309; [`crate::trap_markers`]): it is drawn, heard and aged as
+    /// before, and its pool splash damages nothing. Only the scripted nukes
+    /// of `lut1scn1`'s trap set on its bait ask it. An empty slot is left
+    /// alone.
+    pub fn withhold_splash(&mut self, slot: usize) {
+        if let Some(effect) = self.slots.get_mut(slot).and_then(|s| s.effect.as_mut()) {
+            effect.splash_withheld = true;
+        }
     }
 
     /// **Spawn an effect where a shot struck**, knowing what it struck.
@@ -2337,6 +2355,7 @@ impl EffectPool {
                 mover: Some(Mover::pending(position)),
                 lit: false,
                 launcher: None,
+                splash_withheld: false,
             });
             placed += 1;
         }
@@ -2524,9 +2543,14 @@ impl EffectPool {
             }
             // The splash test's two halves (`0x10012953`): the record's damage
             // gate, then the bypass byte or the index pair. A card whose
-            // launcher's ledger carries its splash (RULE 101) only draws.
+            // launcher's ledger carries its splash (RULE 101) only draws, and
+            // so does one whose splash is withheld (RULE 146, lut1's trap).
             let carried = effect.launcher.is_some();
-            if !carried && record.splashes() && (bypass || SPLASH_INDICES.contains(&effect.index)) {
+            if !carried
+                && !effect.splash_withheld
+                && record.splashes()
+                && (bypass || SPLASH_INDICES.contains(&effect.index))
+            {
                 // **The model's radius by the pool's rule** (D7): its stored
                 // sphere, both builds' `[[node]+0x6C]+0x40`, or before `RULE`
                 // version 40 the farthest corner from its origin.

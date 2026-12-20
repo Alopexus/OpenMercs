@@ -200,6 +200,12 @@ pub struct GroupAssembly {
     /// R14, `RULE` version 64, a placeholder): the scene's, with its marker,
     /// unless a caller asks for the misread before version 64.
     pub formation_frame: FormationFrame,
+    /// **Where `lut1scn1`'s Boom groups stand**
+    /// ([`mercs_sim::trap_markers::TrapMarkers`]; `RULE` version 146): at
+    /// their own markers, both Windows releases' placement, unless a caller
+    /// asks for the DOS release's, on the bait, with its nukes' sweep alone
+    /// (the columns') or the whole effect.
+    pub trap_markers: mercs_sim::trap_markers::TrapMarkers,
 }
 
 /// A non-anchor member's placement from its slot: the slot taken into the
@@ -352,6 +358,7 @@ where
         templates: Vec::new(),
         report: GroupReport::default(),
         formation_frame: FormationFrame::Scene,
+        trap_markers: mercs_sim::trap_markers::TrapMarkers::Windows,
     };
 
     // Pass one: templates, groups and members, in ingest order. The three are

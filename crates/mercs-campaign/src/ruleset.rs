@@ -2162,6 +2162,34 @@ pub enum CraftSpacing {
     Kept,
 }
 
+/// **Where `lut1scn1`'s two Boom groups stand, and what their nukes
+/// damage** (`RULE` version 146, both columns, ADR 0309; a tester of
+/// Luthien's first mission: the dummy Atlases "get destroyed by the SJ
+/// forces, but do not trigger an explosion that damages/destroys them").
+/// Both Windows releases put the trap's markers 1,300 m east of the bait, so
+/// its blast hurts nobody; the DOS release puts them on the bait, and the
+/// blast takes the Smoke Jaguars round it, but the nuke effect's spreading
+/// fire also destroys a player at his start. The columns set the trap on its
+/// bait with the nukes' 100 m sweep alone dealing damage, a departure of
+/// ours. Every recording made before 146 replays the Windows placement.
+/// `MERCS_TRAP_MARKERS=windows` (or `before`, `titanium`, `original`) for the
+/// Windows releases', `dos` (or `bait`, `on`) for the columns', `full` (or
+/// `dos-full`) for the DOS release's whole effect. See
+/// `mercs_sim::trap_markers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrapMarkers {
+    /// At their own markers, 1,300 m east of the bait: both Windows
+    /// releases' placement and every recording made before `RULE` version
+    /// 146.
+    Windows,
+    /// On the bait, as the DOS release places them, their nukes' sweep
+    /// alone dealing damage: both columns.
+    Dos,
+    /// On the bait with the nuke effect's whole splash, the DOS release as it
+    /// is: a lever's only.
+    DosFull,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2656,6 +2684,10 @@ pub struct Rules {
     /// Whether craft of one flight keep their distance (`RULE` version
     /// 145, its byte after 143's): none in Classic, kept in Enhanced.
     pub craft_spacing: CraftSpacing,
+    /// Where `lut1scn1`'s Boom groups stand (`RULE` version 146, its byte
+    /// after 145's): on the bait, the DOS release's placement, their nukes'
+    /// sweep alone dealing damage, in both.
+    pub trap_markers: TrapMarkers,
 }
 
 impl Rules {
@@ -2941,6 +2973,9 @@ impl Rules {
         // Nothing keeps craft apart but their spheres (RULE 145, ADR
         // 0288): the original's.
         craft_spacing: CraftSpacing::Off,
+        // lut1scn1's trap on its bait (RULE 146, ADR 0309): the DOS
+        // release's placement, by the owner's word for both presets.
+        trap_markers: TrapMarkers::Dos,
     };
 
     /// The project's departures, every one: the default.
@@ -3195,6 +3230,9 @@ impl Rules {
         // A fighter gives way to another of its flight (RULE 145, ADR
         // 0288): a tester of spa2scn1.
         craft_spacing: CraftSpacing::Kept,
+        // lut1scn1's trap on its bait (RULE 146, ADR 0309): a tester of
+        // Luthien's first mission.
+        trap_markers: TrapMarkers::Dos,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4205,6 +4243,10 @@ mod tests {
         row!("the_craft_spacing_parts_the_columns";
             craft_spacing: CraftSpacing::Off, CraftSpacing::Kept
             => {craft_spacing: CraftSpacing::Off}, {craft_spacing: CraftSpacing::Kept});
+        // RULE 146's trap markers: both presets on the bait.
+        row!("both_presets_set_lut1_s_trap_on_its_bait";
+            trap_markers: TrapMarkers::Dos, TrapMarkers::Dos
+            => {trap_markers: TrapMarkers::Windows});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

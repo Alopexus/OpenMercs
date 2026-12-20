@@ -556,6 +556,11 @@ pub fn start_on(
         // presets, `RULE` 64 placeholder; an older recording and
         // `MERCS_FORMATION_FRAME=before` keep the slot unconverted).
         group_assembly.formation_frame = rules.formation_frame;
+        // **lut1scn1's trap on its bait, its sweep alone** (`RULE` 146, ADR
+        // 0309, both presets; an older recording and
+        // `MERCS_TRAP_MARKERS=windows` keep both Windows releases' markers,
+        // 1,300 m east of it, and `full` the DOS release's whole effect).
+        group_assembly.trap_markers = rules.trap_markers;
         if let Some((runtime, report)) = assembly::assemble_seats(
             bytes,
             &closure,
@@ -568,6 +573,10 @@ pub fn start_on(
             println!(
                 "formation frame: {:?} (MERCS_FORMATION_FRAME=before for every slot unconverted, the misread before RULE 64)",
                 rules.formation_frame
+            );
+            println!(
+                "trap markers: {:?} (Dos: lut1scn1's Boom groups on the bait, the DOS release's, their nukes' 100 m sweep alone dealing damage, RULE 146; MERCS_TRAP_MARKERS=windows for both Windows releases' markers, 1,300 m east, the rule before; full for the DOS release's whole effect)",
+                rules.trap_markers
             );
             println!(
                 "player Mech {} from configuration {}, group {}",

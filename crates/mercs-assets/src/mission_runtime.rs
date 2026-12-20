@@ -913,6 +913,11 @@ pub fn assemble_seats<C: WeaponCatalog>(
 
     // Place every group at the marker its objective zero binds. A group with no
     // bound marker is placed at the origin, which is what the original does.
+    // **lut1scn1's Boom groups** stand at their bait's position under `RULE`
+    // 146's DOS placement (`mercs_sim::trap_markers`), their own markers'
+    // headings kept; at their own markers under both Windows releases'. Under
+    // the columns' rule their nukes deal the sweep alone: the groups are
+    // named to the runtime by the marker that makes them the trap's.
     let mut placement_by_spawn: BTreeMap<(String, u64), MemberPlacement> = BTreeMap::new();
     // The group and side each spawn belongs to. An actor instantiated without an
     // allegiance is invisible to every AI search, so the `STAR` record's answer has
@@ -942,13 +947,37 @@ pub fn assemble_seats<C: WeaponCatalog>(
     let mut actor_members: Vec<usize> = Vec::new();
     // Each group's placement, kept for a member that joins after assembly.
     let mut group_placements: BTreeMap<u8, GroupPlacement> = BTreeMap::new();
+    let mut sweep_only_nuke_groups: Vec<u8> = Vec::new();
     for group in assembly.groups.iter().filter(|g| !g.members.is_empty()) {
         let placement = tables
             .get(&i32::from(group.index))
             .and_then(|table| mission_assets::keys_from_mtbl(table).keys.first().cloned())
             .filter(|key| mission_assets::key_binds(key))
-            .and_then(|key| markers.get(&key.to_ascii_uppercase()).cloned())
-            .and_then(|records| records.first().cloned())
+            .and_then(|key| {
+                if mercs_sim::trap_markers::sweep_only_group(assembly.trap_markers, &key) {
+                    sweep_only_nuke_groups.push(group.index);
+                }
+                let own = markers.get(&key.to_ascii_uppercase())?.first()?.clone();
+                // The DOS release's marker is the Boom group's own, its heading
+                // and all, at its bait's position.
+                let at = mercs_sim::trap_markers::position_key(assembly.trap_markers, &key);
+                Some(
+                    match markers
+                        .get(&at.to_ascii_uppercase())
+                        .and_then(|r| r.first())
+                    {
+                        Some(bait) if !at.eq_ignore_ascii_case(&key) => {
+                            bwd::NavigationMarkerRecord {
+                                position_x: bait.position_x,
+                                position_y: bait.position_y,
+                                position_z: bait.position_z,
+                                ..own
+                            }
+                        }
+                        _ => own,
+                    },
+                )
+            })
             .map_or(GroupPlacement::ORIGIN, |record| {
                 // In the scene's frame, as every marker is; see
                 // `instantiate::marker_position`.
@@ -1565,6 +1594,8 @@ pub fn assemble_seats<C: WeaponCatalog>(
     // rule the same record carries. It is a negation and no shipped map turns
     // it on; see `planet_life_support_is_fatal`.
     runtime.life_support_critical_is_fatal = planet_life_support_is_fatal(closure);
+    // lut1scn1's trap on its bait, its nukes' sweep alone (RULE 146).
+    runtime.sweep_only_nuke_groups = sweep_only_nuke_groups;
     // **The completion sounds**, per star and per record, resolved from the
     // tables' **names** — which is what the materialiser does and what
     // `docs/formats/bwd-mtbl.md` reads: the co-stored `i16` is never

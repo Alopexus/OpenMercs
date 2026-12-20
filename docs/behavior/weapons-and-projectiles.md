@@ -2029,6 +2029,27 @@ so everything within ten kilometres is dead on the first frame, buildings
 included; the ticks are then counted down. Effect 22's own pool splash, an
 eighth a tick, runs beside it as it would for a fired `cNUKE`.
 
+**Corrected 2026-12-20** (tester feedback item 99): "everything within ten
+kilometres" is wrong. The cap is 10,000 **units**, which is 100 m, and the
+actors' sweep hits a target whose distance is under the radius plus its own
+collision radius: the sweep reaches about 100 m plus the target's size, and it
+grows there in 50 ticks, not on the first frame. What reaches farther is effect
+22's own pool splash, whose radius grows 28 units a tick
+(`mercs_sim::effects::NUKE_RADIUS_PER_TICK`) to about 507 m over its 1,810
+ticks: in `lut1scn1` with the trap on its bait and that splash kept (the DOS
+release, `MERCS_TRAP_MARKERS=full`) it reaches a Mech 180 m away 3.4 s after
+the fire and destroys it in about two seconds more. Measured against the
+scene's Mechs the sweep reaches 105.5 m (a Timber Wolf) to 107.2 m (a
+Gladiator), 101.2 m an Elemental, and holds that radius for 20 s.
+
+**`lut1scn1`'s trap under `RULE` 146 deals its sweep alone** (ADR 0309, both
+presets, a departure from every release): the Boom groups stand on the bait, as
+the DOS release has them, and the effect 22 their nukes spawn is marked
+`splash_withheld`, so it is drawn and heard as any other and its pool splash
+damages no actor, building or thrown part. The assembly names those two groups
+to the runtime (`MissionRuntime::sweep_only_nuke_groups`) by their markers
+`LUT1ST81` and `LUT1ST91`; every other nuke keeps its splash.
+
 The shipped archive authors the kind eight times, on five scenes
 (`corpus_mission.rs` prints them): `LUT1SCN1` (groups 8 and 9), `MED1SCN1`
 (2), `SIG2SCN1` (6 and 7), `SPA3SCN1` (5) and `WOL1SCN1` (5 and 6), each a
@@ -2047,6 +2068,17 @@ not read. `crates/mercs-app/tests/integration/scripted_nuke.rs` runs the five sc
 four fire within forty thousand ticks with the player standing still
 (`lut1scn1` at tick 2,353, killing the player), `spa3scn1`'s dependency is
 never met from the spawn.
+
+**Corrected 2026-12-20** (tester feedback item 99): that test leaves the player
+at the world origin (`place_player_at_spawn: false`), and with both Windows
+releases' markers `lut1scn1`'s blasts land at (1444, 85) and (1571, 85) m, about
+1.4 km from the origin: the trap did not kill him, and nothing in the test says
+what did. Placed at his start as a launch places him, the player is untouched by
+the trap under the Windows markers. With the Boom groups on the bait, 180 m from
+his start, and the effect's whole splash (the DOS release) the trap destroys him
+there (18.3 s) unless he is about 500 m from the blasts when they fire; under
+`RULE` 146 (ADR 0309), the sweep alone, it leaves him whole there, and destroys
+him only if he is inside its 100 m while it runs.
 
 **And the record those indices select is now specified.** Its layout, all
 thirty-six records and the two fields that were being misread — `+0x04` is a

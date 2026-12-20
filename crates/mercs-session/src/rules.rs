@@ -585,6 +585,11 @@ pub struct FlightRules {
     /// 0288): Enhanced's column; none in Classic and in a recording made
     /// before 145.
     pub craft_spacing: mercs_sim::craft_spacing::CraftSpacing,
+    /// Where `lut1scn1`'s Boom groups stand
+    /// (`mercs_sim::trap_markers::TrapMarkers`, `RULE` version 146, ADR
+    /// 0309): on the bait in both columns, their nukes' sweep alone dealing
+    /// damage; their own markers in a recording made before 146.
+    pub trap_markers: mercs_sim::trap_markers::TrapMarkers,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1362,6 +1367,17 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::CraftSpacing::Kept => {
                     mercs_sim::craft_spacing::CraftSpacing::Kept
+                }
+            },
+            trap_markers: match resolved.rules.trap_markers {
+                mercs_campaign::ruleset::TrapMarkers::Windows => {
+                    mercs_sim::trap_markers::TrapMarkers::Windows
+                }
+                mercs_campaign::ruleset::TrapMarkers::Dos => {
+                    mercs_sim::trap_markers::TrapMarkers::Dos
+                }
+                mercs_campaign::ruleset::TrapMarkers::DosFull => {
+                    mercs_sim::trap_markers::TrapMarkers::DosFull
                 }
             },
             target_aim: match resolved.rules.target_aim {

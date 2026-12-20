@@ -914,6 +914,8 @@ mod tests {
                     hover_strafe: mercs_campaign::ruleset::HoverStrafe::Off,
                     // And before the craft spacing (145): none.
                     craft_spacing: mercs_campaign::ruleset::CraftSpacing::Off,
+                    // And before the trap markers (146): their own.
+                    trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1207,6 +1209,8 @@ mod tests {
                 hover_strafe: mercs_campaign::ruleset::HoverStrafe::Off,
                 // And before the craft spacing (145): none.
                 craft_spacing: mercs_campaign::ruleset::CraftSpacing::Off,
+                // And before the trap markers (146): their own.
+                trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

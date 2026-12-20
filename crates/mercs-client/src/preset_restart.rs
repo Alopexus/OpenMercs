@@ -210,6 +210,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         target_aim,
         hover_strafe,
         craft_spacing,
+        trap_markers,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -332,6 +333,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         target_aim,
         hover_strafe,
         craft_spacing,
+        trap_markers,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -556,6 +558,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             target_aim: pick!(rules.target_aim),
             hover_strafe: pick!(rules.hover_strafe),
             craft_spacing: pick!(rules.craft_spacing),
+            trap_markers: pick!(rules.trap_markers),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
