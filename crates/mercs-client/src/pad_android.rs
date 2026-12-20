@@ -164,6 +164,7 @@ impl Reading {
             triggers,
             name: self.name.clone().unwrap_or_else(|| "Controller".to_owned()),
             kind: PadKind::detect(self.name.as_deref().unwrap_or(""), self.vendor),
+            hands: false,
         }
     }
 }

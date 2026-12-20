@@ -520,6 +520,8 @@ impl Keyboard {
             MenuNav::Back => return Some(Typed::Delete),
             MenuNav::Menu => return Some(Typed::Done),
             MenuNav::Accept => return self.press(self.key()),
+            // The keys up hold the pad: no jump between panels behind them.
+            MenuNav::PreviousPanel | MenuNav::NextPanel => {}
         }
         None
     }

@@ -1531,6 +1531,8 @@ fn command_pad_step(
     use pad_bindings::MenuNav;
     let at = chosen.and_then(|row| rows.iter().position(|(index, _)| *index == row));
     match (step, at) {
+        // The shell's jump between panels; the flight's menus never see it.
+        (MenuNav::PreviousPanel | MenuNav::NextPanel, _) => CommandPadStep::Stay,
         (MenuNav::Back | MenuNav::Left | MenuNav::Menu, _) => CommandPadStep::Back,
         _ if rows.is_empty() => CommandPadStep::Stay,
         (_, None) => CommandPadStep::Choose(rows[0].0),
@@ -19560,6 +19562,10 @@ impl App {
                     // options page, and nothing elsewhere.
                     pad_bindings::MenuNav::Left => mission_menu::MenuKey::Left,
                     pad_bindings::MenuNav::Right => mission_menu::MenuKey::Right,
+                    // The shell's jump between panels: not a step here.
+                    pad_bindings::MenuNav::PreviousPanel | pad_bindings::MenuNav::NextPanel => {
+                        continue;
+                    }
                 };
                 let situation = self.menu_situation();
                 let outcome = self.menu.key(key, situation);

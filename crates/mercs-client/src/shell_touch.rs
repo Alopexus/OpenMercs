@@ -4153,6 +4153,9 @@ pub(super) fn store(
                     });
             }
         });
+        // **The pad's panels** (LT and RT): the list, back to its last row,
+        // and the bar, from its commit (BUY ONE or SELL ONE).
+        ui::pad_panel(ui, ("touch-store-rows", owned), rows);
         if chosen.is_none()
             && let Some(first) = first
         {
@@ -4387,6 +4390,12 @@ pub(super) fn store(
         {
             act = Some(Act::StockTransact(commit_action));
         }
+        ui::pad_panel_from(
+            ui,
+            "touch-store-bar",
+            bar.rect,
+            egui::Id::new("touch-store-commit"),
+        );
         if let Some(start) = start {
             start_here(ui, start);
         }

@@ -11,4 +11,9 @@ pub enum MenuNav {
     Back,
     /// Menu / Options.
     Menu,
+    /// LT / L2 in the shell: the ring to the screen's panel before
+    /// (`ui::pad_panel`). Nothing elsewhere.
+    PreviousPanel,
+    /// RT / R2 in the shell: the ring to the screen's next panel.
+    NextPanel,
 }

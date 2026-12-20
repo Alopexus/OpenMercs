@@ -316,8 +316,12 @@ pub(super) fn saves(
             // Right to left: LOAD at the right, then DELETE and SAVE HERE,
             // and a notice in what is left, cut short rather than pushing
             // a button off the row.
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // **The pad's panel** (LT and RT) of the row, starting on LOAD
+            // rather than its left-most (DELETE acts at once).
+            let mut load = None;
+            let row = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !view.slots.is_empty() {
+                    load = Some(ui.next_auto_id());
                     if action(ui, "LOAD", Kind::Primary) {
                         act(shell.load_selected(), effect);
                     }
@@ -340,6 +344,10 @@ pub(super) fn saves(
                     );
                 }
             });
+            match load {
+                Some(load) => ui::pad_panel_from(ui, "saves-actions", row.response.rect, load),
+                None => ui::pad_panel(ui, "saves-actions", row.response.rect),
+            }
         }
     }
 }
@@ -564,6 +572,8 @@ fn save_list(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::SaveLoad
             ui.add_space(6.0);
         }
     });
+    // The pad's other panel (LT and RT): the list, back to its last row.
+    ui::pad_panel(ui, "saves-list", shown.inner_rect);
     let content = shown.content_size.y;
     let focused = ui.ctx().memory(egui::Memory::focused);
     let drawn = SaveListPass {

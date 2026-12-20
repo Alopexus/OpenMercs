@@ -430,7 +430,7 @@ impl Prompt {
             MenuNav::Right => question.turn(question.row, 1),
             MenuNav::Accept => return self.close(true),
             MenuNav::Back => return self.close(false),
-            MenuNav::Menu => {}
+            MenuNav::Menu | MenuNav::PreviousPanel | MenuNav::NextPanel => {}
         }
         None
     }

@@ -177,6 +177,10 @@ pub struct PadState {
     pub triggers: [f32; 2],
     pub name: String,
     pub kind: PadKind,
+    /// **Read from the VR hand controllers** ([`Self::from_xr`]): their
+    /// triggers are each hand's laser click in the VR shell, so the shell's
+    /// jump between panels takes no trigger of theirs.
+    pub hands: bool,
 }
 
 impl PadState {
@@ -502,6 +506,7 @@ fn snapshot(gamepad: &gilrs::Gamepad<'_>) -> PadState {
         ],
         kind: PadKind::detect(&name, gamepad.vendor_id()),
         name,
+        hands: false,
     }
 }
 
@@ -590,6 +595,7 @@ impl PadState {
             triggers: state.triggers,
             name: name.to_owned(),
             kind: PadKind::Xbox,
+            hands: true,
         }
     }
 }
@@ -969,6 +975,7 @@ mod tests {
             assert!(state.connected);
             assert_eq!(state.name, "Oculus Touch controllers");
             assert_eq!(state.kind, PadKind::Xbox);
+            assert!(state.hands, "the hands' pad is marked as theirs");
             assert!(state.held(PadButton::South) && state.held(PadButton::Menu));
             assert!(state.held(PadButton::RightTrigger));
             assert!(!state.held(PadButton::LeftTrigger));

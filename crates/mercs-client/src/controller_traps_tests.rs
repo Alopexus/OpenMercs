@@ -1278,3 +1278,340 @@ fn controller_traps_a_pad_walks_the_other_long_lists() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+impl Rig<'_> {
+    /// **Presses of `nav`, one after another, until `wanted`**, each look
+    /// settled: the count, or `None` when the focus stood still or `limit`
+    /// passed; and the stops' words.
+    fn presses_until(
+        &mut self,
+        nav: MenuNav,
+        limit: usize,
+        wanted: &dyn Fn(&Self, &Look) -> bool,
+    ) -> (Option<usize>, Vec<String>) {
+        let mut words = Vec::new();
+        for count in 1..=limit {
+            let was = self.focus();
+            self.pad(&[nav]);
+            let seen = self.settled();
+            words.push(seen.focus.clone().unwrap_or_default());
+            if wanted(self, &seen) {
+                return (Some(count), words);
+            }
+            if self.focus() == was {
+                break;
+            }
+        }
+        (None, words)
+    }
+
+    /// Whether the focus rests on `id`, shown whole in its clip.
+    fn on_whole(&self, id: egui::Id) -> bool {
+        self.focus() == Some(id)
+            && self.host.context().read_response(id).is_some_and(|r| {
+                r.interact_rect.is_positive()
+                    && r.interact_rect.top() <= r.rect.top() + 0.5
+                    && r.interact_rect.bottom() >= r.rect.bottom() - 0.5
+            })
+    }
+
+    /// The row of a list in the middle of `rows`: walked down to from the
+    /// first, and pressed with A when `press`. The stop, and the presses of
+    /// Down it took.
+    fn pick_middle(&mut self, rows: &[String], press: bool) -> Option<(egui::Id, usize)> {
+        let want = rows.get(rows.len() / 2)?.clone();
+        let first = first_row_stop(self, rows)?;
+        let stops = self.walk_down(first, rows, rows.len() + 8, &|_, stops| {
+            stops
+                .last()
+                .is_some_and(|s| s.1.as_deref() == Some(want.as_str()))
+        });
+        let last = stops.last()?;
+        if last.1.as_deref() != Some(want.as_str()) {
+            let walked: Vec<_> = stops.iter().map(|s| (s.1.clone(), s.2.clone())).collect();
+            println!(
+                "panel-jump: {} no stop on {want:?}; the walk {walked:?}",
+                self.name
+            );
+            return None;
+        }
+        let picked = last.0;
+        if !press {
+            return Some((picked, stops.len() - 1));
+        }
+        self.pad(&[MenuNav::Accept]);
+        self.settled();
+        if self.focus() != Some(picked) {
+            let now = self.look().focus;
+            println!(
+                "panel-jump: {} A on {want:?} moved the focus to {now:?}",
+                self.name
+            );
+        }
+        Some((self.focus()?, stops.len() - 1))
+    }
+}
+
+/// **LT and RT jump between a screen's panels and come back to the same
+/// row** (the controller's panels with a memory). From a row picked in the
+/// middle of the store's market (59 rows), at 1280x720 and on the touch
+/// frame: one RT reaches BUY ONE and one LT comes back to the picked row,
+/// shown whole. On the desktop Mechlab, from an inventory row: RT to a
+/// section's card, RT to the right column, two LT back to the row; and on
+/// Personnel, RT from the crew list into the next column and LT back.
+/// Before, the triggers did nothing in the shell, and the walk from the
+/// market's middle to BUY ONE took 30 presses of Down (and never reached
+/// it on the touch frame).
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_trigger_jumps_between_panels() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, line: String| {
+        println!("panel-jump: {}{line}", if ok { "" } else { "FAIL " });
+        if !ok {
+            failures.push(line);
+        }
+    };
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        // The store's market.
+        let mut rig = Rig::new(&archive, display, "panels-store");
+        let name = rig.name.clone();
+        let rows: Vec<String> = rig.shell.store_view().offered.iter().map(title).collect();
+        let Some((pick, down)) = rig.pick_middle(&rows, true) else {
+            check(false, format!("{name} store: no row picked in the middle"));
+            continue;
+        };
+        println!(
+            "panel-jump: {name} store: {} rows, row {} picked after {down} Down",
+            rows.len(),
+            rows.len() / 2
+        );
+        let (there, words) =
+            rig.presses_until(MenuNav::NextPanel, 6, &|_, seen| on(&seen.focus, "BUY ONE"));
+        check(
+            there == Some(1),
+            format!("{name} store: RT presses from the picked row to BUY ONE: {there:?} {words:?}"),
+        );
+        let (back, words) =
+            rig.presses_until(MenuNav::PreviousPanel, 6, &|rig, _| rig.on_whole(pick));
+        check(
+            there.is_some() && back == Some(1),
+            format!(
+                "{name} store: LT presses from BUY ONE back to the picked row: {back:?} {words:?}"
+            ),
+        );
+        // RT again comes back to BUY ONE, the panel's own memory.
+        let (again, words) =
+            rig.presses_until(MenuNav::NextPanel, 6, &|_, seen| on(&seen.focus, "BUY ONE"));
+        check(
+            again == Some(1),
+            format!("{name} store: RT again to BUY ONE: {again:?} {words:?}"),
+        );
+        if rig.touch() {
+            continue;
+        }
+
+        // The desktop Mechlab's inventory.
+        let mut rig = Rig::new(&archive, display, "panels-lab");
+        rig.lab();
+        let rows: Vec<String> = rig
+            .view()
+            .inventory
+            .iter()
+            .map(|i| i.label.clone())
+            .collect();
+        let sections: Vec<String> = rig
+            .view()
+            .sections
+            .iter()
+            .map(|s| s.name.to_uppercase())
+            .collect();
+        let Some((row, down)) = rig.pick_middle(&rows, false) else {
+            check(false, format!("{name} lab: no inventory row picked"));
+            continue;
+        };
+        println!(
+            "panel-jump: {name} lab: {} rows, row {} picked after {down} Down",
+            rows.len(),
+            rows.len() / 2
+        );
+        let card = |_: &Rig, seen: &Look| {
+            seen.focus
+                .as_deref()
+                .is_some_and(|f| f.split(" | ").any(|p| sections.iter().any(|s| s == p)))
+        };
+        let (to_card, words) = rig.presses_until(MenuNav::NextPanel, 6, &card);
+        check(
+            to_card == Some(1),
+            format!(
+                "{name} lab: RT presses from the row to a section's card: {to_card:?} {words:?}"
+            ),
+        );
+        let column = rig
+            .host
+            .context()
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("lab-right-column")))
+            .unwrap_or(egui::Rect::NOTHING);
+        let in_column = |rig: &Rig, _: &Look| {
+            rig.focus()
+                .and_then(|id| rig.host.context().read_response(id))
+                .is_some_and(|r| column.contains(r.interact_rect.center()))
+        };
+        let (to_column, words) = rig.presses_until(MenuNav::NextPanel, 6, &in_column);
+        check(
+            to_column == Some(1),
+            format!(
+                "{name} lab: RT presses from the card to the right column: {to_column:?} {words:?}"
+            ),
+        );
+        let (back, words) =
+            rig.presses_until(MenuNav::PreviousPanel, 6, &|rig, _| rig.on_whole(row));
+        check(
+            to_column.is_some() && back == Some(2),
+            format!(
+                "{name} lab: LT presses from the right column back to the row: {back:?} {words:?}"
+            ),
+        );
+
+        // Personnel: its three columns. RT from nothing focused goes to the
+        // first, the company roster; RT again to the next; LT back.
+        let mut rig = Rig::new(&archive, display, "panels-personnel");
+        rig.shell.select_tab(mercs_shell::Tab::Personnel);
+        rig.settled();
+        let across = |rig: &Rig| {
+            rig.focus()
+                .and_then(|id| rig.host.context().read_response(id))
+                .map_or(f32::NAN, |r| r.interact_rect.center().x)
+        };
+        rig.pad(&[MenuNav::NextPanel]);
+        rig.settled();
+        let (first, from) = (rig.focus(), across(&rig));
+        check(
+            first.is_some() && from < 624.0 * 1280.0 / 1920.0,
+            format!("{name} personnel: RT from nothing focused to the roster column: at x {from}"),
+        );
+        let (over, words) =
+            rig.presses_until(MenuNav::NextPanel, 3, &|rig, _| across(rig) > from + 200.0);
+        check(
+            over == Some(1),
+            format!(
+                "{name} personnel: RT presses from the roster to the next column: {over:?} {words:?}"
+            ),
+        );
+        let (back, words) =
+            rig.presses_until(MenuNav::PreviousPanel, 3, &|rig, _| rig.focus() == first);
+        check(
+            over.is_some() && back == Some(1),
+            format!("{name} personnel: LT presses back to the roster's stop: {back:?} {words:?}"),
+        );
+    }
+    // The saved games: a jump into the footer starts on LOAD, not on its
+    // left-most DELETE (which acts at once).
+    for display in [Display::Desktop(1280, 720), Display::Touch] {
+        let mut rig = Rig::new(&archive, display, "panels-saves");
+        let name = rig.name.clone();
+        rig.shell.open_saves();
+        let seen = rig.settled();
+        if !seen.texts.iter().any(|t| t.text == "LOAD") {
+            println!("panel-jump: {name} saves: no LOAD (no saves in this fixture), not checked");
+            continue;
+        }
+        let (load, words) =
+            rig.presses_until(MenuNav::NextPanel, 3, &|_, seen| on(&seen.focus, "LOAD"));
+        let deleted = words.iter().any(|w| w.split(" | ").any(|p| p == "DELETE"));
+        check(
+            load.is_some() && !deleted,
+            format!("{name} saves: RT presses to LOAD: {load:?} {words:?}"),
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// **The VR hand controllers' triggers jump no panel** (their triggers are
+/// each hand's laser click in the VR shell): a pull of RT from the hands'
+/// pad gives the shell no step and moves no ring; the same pull from a
+/// gamepad is the jump, and moves it into the other panel. LT the same.
+#[test]
+fn the_hands_triggers_jump_no_panel() {
+    use crate::pad::PadKind;
+    let mut host = crate::ui::UiHost::new();
+    let draw = |host: &mut crate::ui::UiHost| {
+        let mut ids = (egui::Id::NULL, egui::Id::NULL);
+        host.run((1280, 720), |context| {
+            for (at, name, id) in [(40.0, "left", &mut ids.0), (700.0, "right", &mut ids.1)] {
+                egui::Area::new(egui::Id::new(("hands-panel", name)))
+                    .sense(crate::ui::POINTER_ONLY)
+                    .fixed_pos(egui::pos2(at, 100.0))
+                    .show(context, |ui| {
+                        *id = ui.add_sized([200.0, 40.0], egui::Button::new(name)).id;
+                        crate::ui::pad_panel(ui, ("hands", name), ui.min_rect());
+                    });
+            }
+        });
+        ids
+    };
+    let (left, right) = draw(&mut host);
+    host.context().memory_mut(|m| m.request_focus(left));
+    draw(&mut host);
+    draw(&mut host);
+    let rest = |hands: bool| PadState {
+        connected: true,
+        hands,
+        kind: PadKind::Xbox,
+        ..PadState::default()
+    };
+    let pulled = |hands: bool, trigger: usize| {
+        let mut state = rest(hands);
+        state.triggers[trigger] = 0.9;
+        state
+    };
+    let mut repeat = crate::pad_bindings::MenuRepeat::default();
+    let steps = |repeat: &mut crate::pad_bindings::MenuRepeat,
+                 host: &crate::ui::UiHost,
+                 now: &PadState,
+                 before: &PadState| {
+        shell_menu_steps(
+            repeat,
+            host,
+            now,
+            before,
+            1.0 / 60.0,
+            &crate::devices::nav::MenuInput::default(),
+        )
+    };
+    for trigger in [1, 0] {
+        let before = host.context().memory(egui::Memory::focused);
+        let hands = steps(&mut repeat, &host, &pulled(true, trigger), &rest(true));
+        assert!(
+            hands.is_empty(),
+            "the hands' trigger {trigger} gave {hands:?}"
+        );
+        for step in hands {
+            host.push_pad_step(step);
+        }
+        draw(&mut host);
+        draw(&mut host);
+        let was = host.context().memory(egui::Memory::focused);
+        assert_eq!(was, before, "the hands' trigger {trigger} moved the ring");
+        let pad = steps(&mut repeat, &host, &pulled(false, trigger), &rest(false));
+        let want = if trigger == 1 {
+            MenuNav::NextPanel
+        } else {
+            MenuNav::PreviousPanel
+        };
+        assert_eq!(pad, vec![want], "a gamepad's trigger {trigger}");
+        for step in pad {
+            host.push_pad_step(step);
+        }
+        draw(&mut host);
+        draw(&mut host);
+        let now = host.context().memory(egui::Memory::focused);
+        let other = if was == Some(left) { right } else { left };
+        assert_eq!(
+            now,
+            Some(other),
+            "a gamepad's trigger {trigger} jumps to the other panel"
+        );
+    }
+}

@@ -160,6 +160,14 @@ fn details(ui: &mut Ui, id: &str, line: Option<&StockLine>, across: usize) {
             }
         });
 }
+/// What `ui` has drawn since its cursor stood at `top`, across its width:
+/// a group of controls' place, for [`ui::pad_panel`].
+pub(super) fn below(ui: &Ui, top: f32) -> egui::Rect {
+    egui::Rect::from_x_y_ranges(
+        ui.max_rect().x_range(),
+        top..=ui.min_rect().bottom().max(top),
+    )
+}
 /// The line a selection stands on.
 fn chosen<'a>(lines: &'a [StockLine], key: &Option<StockKey>) -> Option<&'a StockLine> {
     let key = key.as_ref()?;
@@ -219,7 +227,10 @@ pub(super) fn draw(
                     );
                     ui.add_space(10.0);
                     prop::draw(ui, view.display);
-                    egui::ScrollArea::vertical()
+                    // **The pad's panels** (LT and RT): this list, the BUY
+                    // quote under it, the owned list, the SELL and REPAIR
+                    // quotes; each comes back to its last row.
+                    let list = egui::ScrollArea::vertical()
                         .id_salt("store-offered-list")
                         .max_height(208.0)
                         .min_scrolled_height(208.0)
@@ -247,8 +258,10 @@ pub(super) fn draw(
                                 body(ui, "No offered stock matches these filters.");
                             }
                         });
+                    ui::pad_panel(ui, "store-offered-list", list.inner_rect);
                     ui.add_space(14.0);
                     // The quote and, beside it, the selection's details.
+                    let top = ui.cursor().top();
                     ui.columns(2, |columns| {
                         if let Some(q) = view.quotes.iter().find(|q| q.action == StockAction::Buy) {
                             quote(&mut columns[0], shell, q, view.balance);
@@ -262,6 +275,7 @@ pub(super) fn draw(
                         columns[1].add_space(6.0);
                         muted(&mut columns[1], mercs_shell::shell::MARKET_NOTE);
                     });
+                    ui::pad_panel(ui, "store-offered-quote", below(ui, top));
                 });
             },
         );
@@ -278,7 +292,7 @@ pub(super) fn draw(
             panel(ui, "Owned inventory", |ui| {
                 data(ui, &format!("{} / 200 storage slots", view.used));
                 ui.add_space(10.0);
-                egui::ScrollArea::vertical()
+                let list = egui::ScrollArea::vertical()
                     .id_salt("store-owned-list")
                     .max_height(290.0)
                     .min_scrolled_height(290.0)
@@ -306,17 +320,20 @@ pub(super) fn draw(
                             body(ui, "No owned stock matches these filters.");
                         }
                     });
+                ui::pad_panel(ui, "store-owned-list", list.inner_rect);
                 ui.add_space(10.0);
                 // SELL and REPAIR side by side with the selection's details
                 // under them, all above the bottom bar; the details alone
                 // where nothing is sold.
                 let quotes = view.quotes.iter().filter(|q| q.action != StockAction::Buy);
                 if !view.read_only {
+                    let top = ui.cursor().top();
                     ui.columns(2, |columns| {
                         for (q, column) in quotes.zip(columns) {
                             quote(column, shell, q, view.balance);
                         }
                     });
+                    ui::pad_panel(ui, "store-owned-quotes", below(ui, top));
                     ui.add_space(10.0);
                 }
                 let owned = chosen(&view.owned, &view.owned_selection);

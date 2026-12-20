@@ -383,6 +383,12 @@ impl UiHost {
     /// presses the focused control.
     pub fn push_pad_step(&mut self, step: crate::pad_bindings::MenuNav) {
         use crate::pad_bindings::MenuNav;
+        // **LT and RT jump between the screen's panels** ([`pad_panel`]).
+        if let MenuNav::PreviousPanel | MenuNav::NextPanel = step {
+            self.jump_panel(step == MenuNav::NextPanel);
+            self.pad_step = None;
+            return;
+        }
         let focused = self.context.memory(egui::Memory::focused);
         // **Left and Right on a ringed value step it** ([`pad_value`]),
         // the ring staying where it is.
@@ -458,6 +464,7 @@ impl UiHost {
             MenuNav::Right => egui::Key::ArrowRight,
             MenuNav::Accept => egui::Key::Enter,
             MenuNav::Back | MenuNav::Menu => egui::Key::Escape,
+            MenuNav::PreviousPanel | MenuNav::NextPanel => return,
         };
         self.push_key(key);
         self.pad_step = matches!(
@@ -800,6 +807,189 @@ impl UiHost {
         })
     }
 
+    /// **The screen's panels** as the last pass declared them ([`pad_panel`]),
+    /// in the order declared.
+    fn panels(&self) -> Vec<PadPanel> {
+        let pass = self.context.cumulative_pass_nr();
+        self.context
+            .data(|d| d.get_temp::<(u64, Vec<PadPanel>)>(egui::Id::new(PAD_PANELS)))
+            .filter(|(drawn, _)| drawn + 1 >= pass)
+            .map(|(_, panels)| panels)
+            .unwrap_or_default()
+    }
+
+    /// **The control the ring last stood on in each panel**, by the panel's
+    /// id: kept from screen to screen, so a screen opened again comes back
+    /// to its rows.
+    fn panel_memory(&self) -> Vec<(egui::Id, egui::Id)> {
+        self.context
+            .data(|d| d.get_temp::<Vec<(egui::Id, egui::Id)>>(egui::Id::new(PAD_PANEL_MEMORY)))
+            .unwrap_or_default()
+    }
+
+    /// After each pass: the panel the focus rests in remembers it, however
+    /// it came there (the pad, the keyboard, a click).
+    fn note_panel_focus(&self) {
+        let Some(focused) = self.context.memory(egui::Memory::focused) else {
+            return;
+        };
+        let panels = self.panels();
+        if panels.is_empty() {
+            return;
+        }
+        let Some(widget) = self.last_place(focused) else {
+            return;
+        };
+        let views = self.views();
+        let Some(panel) = panels.iter().find(|p| p.holds(&widget, &views)) else {
+            return;
+        };
+        let mut memory = self.panel_memory();
+        match memory.iter_mut().find(|(id, _)| *id == panel.id) {
+            Some(kept) if kept.1 == focused => return,
+            Some(kept) => kept.1 = focused,
+            None => memory.push((panel.id, focused)),
+        }
+        self.context
+            .data_mut(|d| d.insert_temp(egui::Id::new(PAD_PANEL_MEMORY), memory));
+    }
+
+    /// **The jump to the next panel** (`forward`) or the one before, round
+    /// from the last to the first: to the control the ring last stood on in
+    /// it, brought into view, or else the control the screen named for it,
+    /// or else its top-most, then left-most, stop on screen. A panel with no
+    /// stop is passed over. From a control in no panel, the first panel (or
+    /// the last, going back). **A window or a question up holds the pad**
+    /// ([`hold_pad`]): the jump does nothing behind it. A screen that
+    /// declares no panels takes no jump.
+    fn jump_panel(&self, forward: bool) {
+        if self.held().is_some() {
+            return;
+        }
+        let panels = self.panels();
+        if panels.is_empty() {
+            return;
+        }
+        let views = self.views();
+        let memory = self.panel_memory();
+        let remembered =
+            |panel: egui::Id| memory.iter().find(|(id, _)| *id == panel).map(|(_, c)| *c);
+        let here = self.context.memory(egui::Memory::focused).and_then(|id| {
+            self.last_place(id)
+                .and_then(|w| panels.iter().position(|p| p.holds(&w, &views)))
+                .or_else(|| panels.iter().position(|p| remembered(p.id) == Some(id)))
+        });
+        let count = panels.len();
+        for k in 1..=count {
+            let at = match here {
+                Some(h) if forward => (h + k) % count,
+                Some(h) => (h + count - k) % count,
+                None if forward => k - 1,
+                None => count - k,
+            };
+            if here == Some(at) {
+                break;
+            }
+            let panel = &panels[at];
+            let Some(next) = self.panel_stop(panel, remembered(panel.id), &views) else {
+                continue;
+            };
+            self.context.memory_mut(|m| m.request_focus(next));
+            let pass = self.context.cumulative_pass_nr();
+            let brings: Vec<Bring> = self
+                .last_place(next)
+                .and_then(|widget| bring(&views, &widget, None))
+                .map(|b| Bring { pass, ..b })
+                .into_iter()
+                .collect();
+            self.context.data_mut(|d| {
+                if brings.is_empty() {
+                    d.remove::<Vec<Bring>>(egui::Id::new(PAD_BRING));
+                } else {
+                    d.insert_temp(egui::Id::new(PAD_BRING), brings);
+                }
+            });
+            return;
+        }
+    }
+
+    /// [`Self::jump_panel`]'s stop in `panel`: `remembered`, or the start
+    /// the screen named, where each is still a stop of the panel (shown, or
+    /// hidden by a scroll area's clip, which then brings it into view); else
+    /// the panel's top-most, then left-most, stop shown whole enough to
+    /// stand on. Never a control another layer covers.
+    fn panel_stop(
+        &self,
+        panel: &PadPanel,
+        remembered: Option<egui::Id>,
+        views: &[View],
+    ) -> Option<egui::Id> {
+        let screen = self.context.screen_rect();
+        let stop = |widget: &egui::WidgetRect| {
+            widget.layer_id.order != egui::Order::Tooltip
+                && widget.enabled
+                && widget.sense.is_focusable()
+                && !surface(widget.sense, widget.rect)
+                && panel.holds(widget, views)
+        };
+        let shown = |widget: &egui::WidgetRect| {
+            let rect = widget.interact_rect;
+            rect.is_positive()
+                && rect.width().min(rect.height()) >= THINNEST_STOP
+                && screen.intersects(rect)
+                && !self.covered(widget)
+        };
+        let scrolled = |widget: &egui::WidgetRect| {
+            views.iter().any(|v| {
+                v.layer == widget.layer_id && v.hides(widget.rect, widget.interact_rect).is_some()
+            })
+        };
+        for id in remembered.into_iter().chain(panel.start) {
+            if let Some(widget) = self.last_place(id)
+                && stop(&widget)
+                && (shown(&widget) || scrolled(&widget))
+            {
+                return Some(id);
+            }
+        }
+        // Out of the viewport's lock first: `covered` reads the memory.
+        let widgets: Vec<egui::WidgetRect> = self.context.viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(_, widgets)| widgets.iter().copied())
+                .collect()
+        });
+        let mut best: Option<(egui::Rect, egui::Id)> = None;
+        for widget in &widgets {
+            if !stop(widget) || !shown(widget) {
+                continue;
+            }
+            let rect = widget.interact_rect;
+            let better = best.is_none_or(|(held, _)| {
+                rect.top() < held.top() - 8.0
+                    || (rect.top() <= held.top() + 8.0 && rect.left() < held.left())
+            });
+            if better {
+                best = Some((rect, widget.id));
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    /// Whether another layer lies over `widget`'s middle: a window, a
+    /// popup, an area drawn above it (tooltips aside).
+    fn covered(&self, widget: &egui::WidgetRect) -> bool {
+        self.context
+            .layer_id_at(widget.interact_rect.center())
+            .is_some_and(|top| {
+                top != widget.layer_id
+                    && top.order != egui::Order::Tooltip
+                    && top.order >= widget.layer_id.order
+            })
+    }
+
     /// **The ringed value `id` belongs to** ([`pad_value`]), by its `−`'s
     /// id: `id` is its `−` or `+`, or the stop that explains why one is
     /// greyed (`explain_on_focus`).
@@ -1038,6 +1228,7 @@ impl UiHost {
             .data_mut(|data| data.insert_temp(egui::Id::new(PAD_LOOK), look));
         let running = Instant::now();
         let output = self.context.run(input, screen);
+        self.note_panel_focus();
         // A value's step is the pass's that followed it, and no other's.
         self.context
             .data_mut(|d| d.remove::<(egui::Id, i8)>(egui::Id::new(PAD_VALUE_STEP)));
@@ -1714,6 +1905,83 @@ pub fn hold_pad(context: &egui::Context, hold: PadHold) {
     context.data_mut(|d| d.insert_temp(egui::Id::new(PAD_HOLD), (pass, hold)));
 }
 
+/// The screen's panels this pass ([`pad_panel`]), and the control the ring
+/// last stood on in each ([`UiHost::jump_panel`]).
+const PAD_PANELS: &str = "pad-panels";
+const PAD_PANEL_MEMORY: &str = "pad-panel-memory";
+
+/// **One of a screen's panels**: its places (a layer and a rect each; one
+/// panel may stand in several areas), and the control the screen names as
+/// its start, if any.
+#[derive(Clone, Debug, PartialEq)]
+struct PadPanel {
+    id: egui::Id,
+    parts: Vec<(egui::LayerId, egui::Rect)>,
+    start: Option<egui::Id>,
+}
+
+impl PadPanel {
+    /// Whether `widget` stands in the panel: its middle (as shown, or
+    /// whole where its clip hides it) in one of the panel's places on the
+    /// same layer, or held by a scroll area whose view stands in one.
+    fn holds(&self, widget: &egui::WidgetRect, views: &[View]) -> bool {
+        let at = if widget.interact_rect.is_positive() {
+            widget.interact_rect.center()
+        } else {
+            widget.rect.center()
+        };
+        self.parts.iter().any(|(layer, rect)| {
+            *layer == widget.layer_id
+                && (rect.contains(at)
+                    || views.iter().any(|v| {
+                        v.layer == *layer && rect.contains(v.rect.center()) && v.holds(widget)
+                    }))
+        })
+    }
+}
+
+/// **Declare one of the screen's panels for this pass** (the controller's
+/// panels with a memory): `rect`, on `ui`'s layer, is a region of the screen
+/// (a scroll area's view, a group of controls) that the pad's LT and RT
+/// jump to and from, each panel remembering the control the ring last stood
+/// on in it. Panels are taken in the order declared; a second declaration
+/// under the same `id` adds a place to the panel (one panel in two areas).
+/// A screen that declares none takes no jump.
+pub fn pad_panel(ui: &egui::Ui, id: impl std::hash::Hash, rect: egui::Rect) {
+    note_panel(ui, egui::Id::new(id), rect, None);
+}
+
+/// [`pad_panel`], with the control a jump into the panel takes while the
+/// ring has not yet stood in it (rather than its top-most stop).
+pub fn pad_panel_from(ui: &egui::Ui, id: impl std::hash::Hash, rect: egui::Rect, start: egui::Id) {
+    note_panel(ui, egui::Id::new(id), rect, Some(start));
+}
+
+fn note_panel(ui: &egui::Ui, id: egui::Id, rect: egui::Rect, start: Option<egui::Id>) {
+    let context = ui.ctx();
+    let layer = ui.layer_id();
+    let pass = context.cumulative_pass_nr();
+    context.data_mut(|d| {
+        let panels = d.get_temp_mut_or_default::<(u64, Vec<PadPanel>)>(egui::Id::new(PAD_PANELS));
+        if panels.0 != pass {
+            *panels = (pass, Vec::new());
+        }
+        match panels.1.iter_mut().find(|p| p.id == id) {
+            Some(panel) => {
+                panel.parts.push((layer, rect));
+                if start.is_some() {
+                    panel.start = start;
+                }
+            }
+            None => panels.1.push(PadPanel {
+                id,
+                parts: vec![(layer, rect)],
+                start,
+            }),
+        }
+    });
+}
+
 /// **A ringed value's `−` and `+`** (the controller's traps; the touch
 /// lab's steppers' rule): while the pad's focus rests on either, its Left
 /// and Right step the value rather than move on, and repeat while held, as
@@ -2313,6 +2581,175 @@ mod tests {
         }
         assert_eq!(order.last(), Some(&Some(commit)), "{order:?}");
         assert!(order.len() <= 6, "it left at the fold: {order:?}");
+    }
+
+    /// Two panels: a list of `rows` buttons that follow the focus in a
+    /// scroll area 200 high, and ONE and TWO beside it; with `cover`, an
+    /// area over ONE; with `window`, a window holding the pad to its QUIT.
+    /// The rows' ids, ONE's, TWO's, QUIT's.
+    fn two_panels(
+        host: &mut UiHost,
+        rows: usize,
+        cover: bool,
+        window: bool,
+        declare: bool,
+    ) -> (Vec<egui::Id>, egui::Id, egui::Id, egui::Id) {
+        let mut out = (Vec::new(), egui::Id::NULL, egui::Id::NULL, egui::Id::NULL);
+        host.run((1280, 720), |context| {
+            egui::Area::new(egui::Id::new("panels-list"))
+                .sense(POINTER_ONLY)
+                .fixed_pos(egui::pos2(20.0, 20.0))
+                .show(context, |ui| {
+                    let list = egui::ScrollArea::vertical()
+                        .max_height(200.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for row in 0..rows {
+                                let button = ui.add_sized(
+                                    [300.0, 40.0],
+                                    egui::Button::new(format!("row {row}")),
+                                );
+                                out.0.push(button.id);
+                                follow_focus(button);
+                            }
+                        });
+                    if declare {
+                        pad_panel(ui, "panels-list", list.inner_rect);
+                    }
+                });
+            egui::Area::new(egui::Id::new("panels-actions"))
+                .sense(POINTER_ONLY)
+                .fixed_pos(egui::pos2(600.0, 20.0))
+                .show(context, |ui| {
+                    out.1 = ui.add_sized([150.0, 40.0], egui::Button::new("ONE")).id;
+                    out.2 = ui.add_sized([150.0, 40.0], egui::Button::new("TWO")).id;
+                    if declare {
+                        pad_panel(ui, "panels-actions", ui.min_rect());
+                    }
+                });
+            if cover {
+                egui::Area::new(egui::Id::new("panels-cover"))
+                    .sense(POINTER_ONLY)
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(egui::pos2(590.0, 15.0))
+                    .show(context, |ui| {
+                        ui.allocate_exact_size(egui::vec2(200.0, 40.0), egui::Sense::hover());
+                    });
+            }
+            if window {
+                let shown = egui::Area::new(egui::Id::new("panels-window"))
+                    .sense(POINTER_ONLY)
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(egui::pos2(900.0, 400.0))
+                    .show(context, |ui| {
+                        out.3 = ui.button("QUIT").id;
+                    });
+                hold_pad(context, PadHold::Layer(shown.response.layer_id));
+            }
+        });
+        out
+    }
+
+    /// **LT and RT jump between panels, each back to its own row** (the
+    /// controller's panels with a memory): from row 15 of a 30-row list,
+    /// RT reaches ONE, LT comes back to row 15 shown whole; Down to TWO, LT
+    /// to row 15, RT to TWO again (each panel remembers), and RT from the
+    /// last panel goes round to the first. A window holding the pad stops
+    /// the jump; a control another area covers is passed over for the
+    /// panel's next; a screen with no panels takes no jump.
+    #[test]
+    fn a_trigger_jumps_between_panels_and_back_to_the_row() {
+        use crate::pad_bindings::MenuNav;
+        let focused = |host: &UiHost| host.context.memory(egui::Memory::focused);
+        let press = |host: &mut UiHost, step: MenuNav, cover: bool, window: bool, declare: bool| {
+            host.push_pad_step(step);
+            two_panels(host, 30, cover, window, declare);
+            two_panels(host, 30, cover, window, declare);
+            two_panels(host, 30, cover, window, declare)
+        };
+        // Where the last pass drew it (`read_response` answers from the pass
+        // before), shown whole.
+        let whole = |host: &UiHost, id: egui::Id| {
+            host.last_place(id).is_some_and(|r| {
+                r.interact_rect.is_positive()
+                    && r.interact_rect.top() <= r.rect.top() + 0.5
+                    && r.interact_rect.bottom() >= r.rect.bottom() - 0.5
+            })
+        };
+        let mut host = UiHost::new();
+        let (rows, one, two, _) = two_panels(&mut host, 30, false, false, true);
+        host.context.memory_mut(|m| m.request_focus(rows[0]));
+        two_panels(&mut host, 30, false, false, true);
+        for _ in 0..15 {
+            press(&mut host, MenuNav::Down, false, false, true);
+        }
+        assert_eq!(focused(&host), Some(rows[15]), "walked to row 15");
+        press(&mut host, MenuNav::NextPanel, false, false, true);
+        assert_eq!(focused(&host), Some(one), "RT from row 15 is ONE");
+        press(&mut host, MenuNav::PreviousPanel, false, false, true);
+        assert_eq!(focused(&host), Some(rows[15]), "LT from ONE is row 15");
+        assert!(whole(&host, rows[15]), "row 15 shown whole");
+        press(&mut host, MenuNav::NextPanel, false, false, true);
+        press(&mut host, MenuNav::Down, false, false, true);
+        assert_eq!(focused(&host), Some(two));
+        press(&mut host, MenuNav::PreviousPanel, false, false, true);
+        assert_eq!(focused(&host), Some(rows[15]), "LT from TWO is row 15");
+        press(&mut host, MenuNav::NextPanel, false, false, true);
+        assert_eq!(
+            focused(&host),
+            Some(two),
+            "RT back to TWO, the panel's memory"
+        );
+        press(&mut host, MenuNav::NextPanel, false, false, true);
+        assert_eq!(
+            focused(&host),
+            Some(rows[15]),
+            "RT from the last panel goes round"
+        );
+        // **A list scrolled away from the remembered row** (the wheel, the
+        // right stick): the jump back brings it into view.
+        press(&mut host, MenuNav::NextPanel, false, false, true);
+        host.push_event(egui::Event::PointerMoved(egui::pos2(100.0, 100.0)));
+        host.push_event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 2000.0),
+            modifiers: egui::Modifiers::NONE,
+        });
+        // The wheel eases by the host's clock: let it come to rest by it.
+        let until = Instant::now() + std::time::Duration::from_millis(1500);
+        while Instant::now() < until {
+            two_panels(&mut host, 30, false, false, true);
+        }
+        assert!(!whole(&host, rows[15]), "the wheel scrolled row 15 away");
+        press(&mut host, MenuNav::PreviousPanel, false, false, true);
+        assert_eq!(
+            focused(&host),
+            Some(rows[15]),
+            "LT from TWO is row 15 again"
+        );
+        assert!(whole(&host, rows[15]), "and brought it back into view");
+        // A window up holds the pad.
+        two_panels(&mut host, 30, false, true, true);
+        press(&mut host, MenuNav::NextPanel, false, true, true);
+        assert_eq!(focused(&host), Some(rows[15]), "no jump behind a window");
+        // A covered control is passed over, on a fresh host.
+        let mut host = UiHost::new();
+        let (rows, _, two, _) = two_panels(&mut host, 30, true, false, true);
+        host.context.memory_mut(|m| m.request_focus(rows[0]));
+        two_panels(&mut host, 30, true, false, true);
+        press(&mut host, MenuNav::NextPanel, true, false, true);
+        assert_eq!(
+            focused(&host),
+            Some(two),
+            "ONE is covered: the jump takes TWO"
+        );
+        // No panels declared: no jump.
+        let mut host = UiHost::new();
+        let (rows, ..) = two_panels(&mut host, 30, false, false, false);
+        host.context.memory_mut(|m| m.request_focus(rows[0]));
+        two_panels(&mut host, 30, false, false, false);
+        press(&mut host, MenuNav::NextPanel, false, false, false);
+        assert_eq!(focused(&host), Some(rows[0]), "no panels, no jump");
     }
 
     /// A greyed button's reason is reached by the focus, which the button

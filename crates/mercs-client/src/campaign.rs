@@ -10275,6 +10275,8 @@ fn pad_script() -> Vec<(u64, crate::pad_bindings::MenuNav)> {
                 "Accept" => MenuNav::Accept,
                 "Back" => MenuNav::Back,
                 "Menu" => MenuNav::Menu,
+                "PreviousPanel" => MenuNav::PreviousPanel,
+                "NextPanel" => MenuNav::NextPanel,
                 other => {
                     println!("pad-script: no step called {other:?}");
                     return None;
@@ -11426,6 +11428,12 @@ struct ShellApp<'a> {
 /// **The shell's menu steps this frame** from the pad's state now and
 /// before, `seconds` apart, and the flight devices' (`MenuRepeat`). A held
 /// repeats on a ringed value (`ui::pad_value`), as a held direction does.
+///
+/// **LT and RT jump between the screen's panels** (`ui::pad_panel`), a pull
+/// a jump, in the shell alone: the mission menu and the flight devices read
+/// their steps elsewhere. **Not the VR hand controllers' triggers**
+/// (`PadState::hands`): each is its hand's laser click in the VR shell, and
+/// the laser reaches any panel by itself.
 fn shell_menu_steps(
     repeat: &mut crate::pad_bindings::MenuRepeat,
     ui: &ui::UiHost,
@@ -11434,8 +11442,21 @@ fn shell_menu_steps(
     seconds: f32,
     devices: &crate::devices::nav::MenuInput,
 ) -> Vec<crate::pad_bindings::MenuNav> {
+    use crate::pad::PadButton;
+    use crate::pad_bindings::MenuNav;
     repeat.repeat_accept(ui.focus_on_value());
-    repeat.steps_with(now, before, seconds, devices)
+    let mut steps = repeat.steps_with(now, before, seconds, devices);
+    if now.connected && !now.hands {
+        for (trigger, step) in [
+            (PadButton::LeftTrigger, MenuNav::PreviousPanel),
+            (PadButton::RightTrigger, MenuNav::NextPanel),
+        ] {
+            if now.pressed(before, trigger) {
+                steps.push(step);
+            }
+        }
+    }
+    steps
 }
 
 /// **One frame's pad steps through the shell** (`ShellApp::read_pad`'s

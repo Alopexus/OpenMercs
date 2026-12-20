@@ -1053,6 +1053,10 @@ impl Picker {
                     }
                 }
             });
+        // **The pad's panels** (LT and RT): the results, back to the last
+        // row, and the footer, from USE FOR while it can be used.
+        ui::pad_panel(ui, "selector-results", list);
+        ui::pad_panel_from(ui, "selector-foot", foot, id.with("use"));
 
         // SELECTED and its reason.
         let text_right = cancel_rect.left() - b.px(8.0);

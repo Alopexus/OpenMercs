@@ -1495,7 +1495,9 @@ pub(super) fn draw(
                 }
             });
             context.data_mut(|d| d.insert_temp(filter_id, filter));
-            egui::ScrollArea::vertical()
+            // **The pad's panels** (LT and RT): this list, the section
+            // cards, the right column; each comes back to its last row.
+            let stock = egui::ScrollArea::vertical()
                 .id_salt("lab-stock")
                 .max_height(
                     theme::mechlab::INVENTORY_SCROLL_HEIGHT.min(ui.available_height().max(96.0)),
@@ -1635,6 +1637,7 @@ pub(super) fn draw(
                         }
                     }
                 });
+            ui::pad_panel(ui, "lab-stock", stock.inner_rect);
         });
     });
     // Centre x624..1296 is reserved for the renderer. Section cards dock on
@@ -1713,6 +1716,8 @@ pub(super) fn draw(
                         ui.add_space(8.0);
                     }
                 }
+                // Both columns of cards are the one panel.
+                ui::pad_panel(ui, "lab-sections", ui.min_rect());
             },
         );
     }
@@ -1990,10 +1995,9 @@ pub(super) fn draw(
                     label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, reason);
                 }
             });
+        ui::pad_panel(ui, "lab-right", scroll.inner_rect);
         #[cfg(test)]
         context.data_mut(|d| d.insert_temp(egui::Id::new("lab-right-column"), scroll.inner_rect));
-        #[cfg(not(test))]
-        let _ = scroll;
     });
     discard_question(context, shell, view);
 }

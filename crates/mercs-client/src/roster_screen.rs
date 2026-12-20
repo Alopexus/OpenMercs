@@ -253,7 +253,10 @@ pub(super) fn draw(
                 ui,
                 "Release returns the person to this contract's hiring hall.",
             );
-        })
+        });
+        // **The pad's panels** (LT and RT): the three columns, each
+        // coming back to its last row.
+        ui::pad_panel(ui, "roster-owned", ui.min_rect());
     });
     store_screen::region(
         context,
@@ -346,7 +349,8 @@ ui::pad_scroll(ui);
                         &format!("Settlement expenses  {}", money(roster.settlement_expenses)),
                     );
                 },
-            )
+            );
+            ui::pad_panel(ui, "roster-seats", ui.min_rect());
         },
     );
     if roster.can_hire {
@@ -403,7 +407,8 @@ ui::pad_scroll(ui);
                             "No signing fee. Salaries are included at settlement."
                         },
                     );
-                })
+                });
+                ui::pad_panel(ui, "roster-offered", ui.min_rect());
             },
         );
     }
