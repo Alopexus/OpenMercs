@@ -20183,8 +20183,14 @@ fn build_mission(
     // ADR 0305, `MERCS_OUT4_NIGHT`; `environment::BORROWED_LOOKS`): rog1's
     // record under mcc2's night light, fog and sky by default, out4's under
     // out3's, before anything reads it; drawing only. `off` flies a scene by
-    // day; no other scene moves.
-    for line in environment::lay_borrowed_from_env(&mut parameters, &scene) {
+    // day; no other scene moves. **SIG1CAM1's proposed twilights** (item 88,
+    // `MERCS_SIG1_TWILIGHT`): off by default, Enhanced's only; under
+    // Classic's look the lever lays nothing and says so.
+    for line in environment::lay_borrowed_from_env(
+        &mut parameters,
+        &scene,
+        hardware::image_look::classic_images(),
+    ) {
         println!("{line}");
     }
     let background = environment::background_for(&parameters, sky_scene);
