@@ -1647,6 +1647,21 @@ impl UiPaint {
             })
     }
 
+    /// **How many lanes the pages marked** ([`mark_studio_lane`]): the
+    /// studio draws one Mech, in the first; a page with two previews would
+    /// want a second studio. For the pages' tests.
+    #[cfg(test)]
+    #[must_use]
+    pub fn studio_marks(&self) -> usize {
+        self.primitives
+            .iter()
+            .filter(|p| {
+                matches!(&p.primitive, egui::epaint::Primitive::Mesh(mesh)
+                    if mesh.texture_id == STUDIO_LANE && !mesh.vertices.is_empty())
+            })
+            .count()
+    }
+
     /// **The preview studio's lane in the layer's pixels**, `[x, y, width,
     /// height]`, where a page marked one: where the device draws the Mech,
     /// and the size of [`Self::paint_underlay`]'s picture.

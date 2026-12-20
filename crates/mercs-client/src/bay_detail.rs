@@ -1080,13 +1080,68 @@ fn trace_preview(rect: egui::Rect, scale: f32, made: &PreviewImage) {
     );
 }
 
+/// Each section's wear on `entry`, 0 as authored to 255 destroyed.
+fn section_wear(entry: &HangarRow) -> [u8; 8] {
+    std::array::from_fn(|i| {
+        entry
+            .mech
+            .sections
+            .get(i)
+            .map_or(0, mercs_shell::shell::SectionLine::wear)
+    })
+}
+
+/// **Whether a preview of the bay hands its Mech to the preview studio**:
+/// the studio stands (`crate::preview_studio::active`) and no room does. A
+/// room draws its own Mech, so the two never draw one page's Mech.
+fn studio_stands(ui: &Ui) -> bool {
+    crate::preview_studio::active(ui.ctx()) && !crate::shell_environment::active(ui.ctx())
+}
+
+/// **`entry`'s Mech handed to the preview studio** (ADR 0310) to draw into
+/// `rect` from `clock`'s turn, and the lane marked where the page would
+/// have painted its picture, in that order of the page's shapes.
+fn hand_to_studio(
+    ui: &Ui,
+    entry: &HangarRow,
+    model: std::sync::Arc<crate::hangar::MechPreview>,
+    rect: egui::Rect,
+    clock: &PreviewClock,
+) {
+    crate::preview_studio::submit(
+        ui.ctx(),
+        crate::preview_studio::Request {
+            model,
+            wear: section_wear(entry),
+            rect,
+            scale: ui.ctx().pixels_per_point(),
+            turn: crate::preview_studio::Turn {
+                angle: clock.turn,
+                speed: ROTATION_SPEED,
+                paused: clock.paused,
+                hold_until: clock.hold_until,
+                time: clock.last_time,
+                at: std::time::Instant::now(),
+            },
+            selected: None,
+            click: None,
+        },
+    );
+    crate::ui::mark_studio_lane(ui.painter(), rect);
+}
+
+/// **The desktop's preview of the bay's Mech** (the Hangar's and
+/// Repair's): drawn by the shell's room where one stands; else by the
+/// preview studio where it stands (its Mech the room's, remade where the
+/// package has it, turning on the device); else the software picture.
 pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>, size: egui::Vec2) {
     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Center), |ui| {
         let Some(entry) = entry else {
             ui.allocate_space(size);
             return;
         };
-        let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, None, false);
+        let studio = studio_stands(ui);
+        let (chassis, crest_key, model, remade) = bay_model(ui, archive, entry, None, studio);
         let Some(model) = model else {
             muted(ui, "Preview unavailable");
             return;
@@ -1103,18 +1158,22 @@ pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>,
             480,
             (480.0 * (size.y - 66.0) / size.x.max(1.0)).clamp(320.0, 880.0) as u32,
         );
-        let mut clock = turn_clock(ui, &response, DESKTOP_HOLD, true);
-        draw_model(
-            ui,
-            entry,
-            &chassis,
-            crest_key,
-            model,
-            remade,
-            rect,
-            clock.turn as f32,
-            render_size,
-        );
+        let mut clock = turn_clock(ui, &response, DESKTOP_HOLD, !studio);
+        if studio {
+            hand_to_studio(ui, entry, model, rect, &clock);
+        } else {
+            draw_model(
+                ui,
+                entry,
+                &chassis,
+                crest_key,
+                model,
+                remade,
+                rect,
+                clock.turn as f32,
+                render_size,
+            );
+        }
         muted(ui, "Drag to rotate");
         let pause = ui.small_button(if clock.paused {
             "RESUME ROTATION"
@@ -1126,6 +1185,11 @@ pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>,
             .data_mut(|d| d.insert_temp(egui::Id::new("bay-pause-rect"), pause.rect));
         if pause.clicked() {
             clock.paused = !clock.paused;
+            // The studio's Mech holds or turns again from the next pass's
+            // Mech, which this asks for.
+            if studio {
+                ui.ctx().request_repaint();
+            }
         }
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(CLOCK), clock));
     });
@@ -1139,22 +1203,23 @@ pub(super) fn preview(ui: &mut Ui, archive: &Archive, entry: Option<&HangarRow>,
 /// drag turns it, and it turns by itself again
 /// [`crate::ui::touch::kit::TURN_RESUME_AFTER`] seconds after the last
 /// touch or stick ends (the owner, 2026-12-09: no PAUSE ROTATION on the
-/// phone). Answers whether a model was drawn.
+/// phone). Where no room stands and the preview studio does, the studio
+/// draws it (ADR 0310). Answers whether a model was drawn.
 pub(super) fn turn_lane(
     ui: &mut Ui,
     archive: Option<&Archive>,
     entry: Option<&HangarRow>,
     rect: egui::Rect,
 ) -> bool {
-    turn_lane_dressed(ui, archive, entry, rect, None, false)
+    turn_lane_dressed(ui, archive, entry, rect, None, true)
 }
 
 /// **[`turn_lane`] with the Mech in `dressed`** (ADR 0287): a design's own
 /// scheme, number and coating, the defaults filled in, where it wears any.
 /// A page that may hand its lane to the preview studio says so (`studio`):
-/// where the studio stands (`crate::preview_studio::active`), the Mech is
-/// the device's, drawn under the interface where the lane is marked, and
-/// it turns there with no pass of the toolkit (ADR 0310).
+/// where the studio stands (`crate::preview_studio::active`) and no room
+/// does, the Mech is the device's, drawn under the interface where the lane
+/// is marked, and it turns there with no pass of the toolkit (ADR 0310).
 pub(super) fn turn_lane_dressed(
     ui: &mut Ui,
     archive: Option<&Archive>,
@@ -1167,7 +1232,7 @@ pub(super) fn turn_lane_dressed(
     let Some(entry) = entry else {
         return false;
     };
-    let studio = studio && crate::preview_studio::active(ui.ctx());
+    let studio = studio && studio_stands(ui);
     let clock = turn_clock(
         ui,
         &response,
@@ -1184,31 +1249,7 @@ pub(super) fn turn_lane_dressed(
         return false;
     };
     if studio {
-        let wear: [u8; 8] = std::array::from_fn(|i| {
-            entry
-                .mech
-                .sections
-                .get(i)
-                .map_or(0, mercs_shell::shell::SectionLine::wear)
-        });
-        crate::preview_studio::submit(
-            ui.ctx(),
-            crate::preview_studio::Request {
-                model,
-                wear,
-                rect,
-                scale: ui.ctx().pixels_per_point(),
-                turn: crate::preview_studio::Turn {
-                    angle: clock.turn,
-                    speed: ROTATION_SPEED,
-                    paused: clock.paused,
-                    hold_until: clock.hold_until,
-                    time: clock.last_time,
-                    at: std::time::Instant::now(),
-                },
-            },
-        );
-        crate::ui::mark_studio_lane(ui.painter(), rect);
+        hand_to_studio(ui, entry, model, rect, &clock);
         return true;
     }
     // The software frame is kept by its look: the livery is part of it.

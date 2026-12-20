@@ -35,7 +35,7 @@
 use crate::hangar::MechPreview;
 use crate::hardware::{
     Hardware,
-    shell_world::{CameraLight, World, gpu_projection, scene::RoomLight},
+    shell_world::{CameraLight, Pick, World, gpu_projection, scene::RoomLight},
 };
 use crate::shell_model::Model;
 use mercs_render::math::{Mat4, Vec3};
@@ -130,7 +130,11 @@ pub fn take(ctx: &egui::Context) -> Option<Request> {
 
 /// **What a page hands the studio**: its Mech, built as the room builds it,
 /// each section's wear, its lane in points (as the page reserves it, which
-/// may run past the screen) at the display's `scale`, and its turn.
+/// may run past the screen) at the display's `scale`, and its turn. The
+/// Mechlab's lane also hands the section it has chosen (`selected`, marked
+/// as the room marks it) and a click on its Mech this pass (`click`, points
+/// on the screen), for the studio to read the section under it
+/// ([`Studio::pick`]).
 #[derive(Clone)]
 pub struct Request {
     pub model: Arc<MechPreview>,
@@ -138,6 +142,8 @@ pub struct Request {
     pub rect: egui::Rect,
     pub scale: f32,
     pub turn: Turn,
+    pub selected: Option<u8>,
+    pub click: Option<egui::Pos2>,
 }
 
 /// **The preview's turn as the page last left it**, its clock's own state
@@ -376,6 +382,17 @@ fn room_light() -> Result<&'static RoomLight, String> {
         .map_err(Clone::clone)
 }
 
+/// **A click on the lane as a pixel of the studio's own targets**: `click`
+/// in points on the screen at the display's `scale`, `lane` the part of the
+/// lane drawn (frame pixels, `ui::UiPaint::studio_lane`), whose size the
+/// studio's targets take. `None` off the lane.
+#[must_use]
+pub fn lane_pixel(click: egui::Pos2, scale: f32, lane: [u32; 4]) -> Option<(u32, u32)> {
+    let x = click.x * scale - lane[0] as f32;
+    let y = click.y * scale - lane[1] as f32;
+    (x >= 0. && y >= 0. && x < lane[2] as f32 && y < lane[3] as f32).then_some((x as u32, y as u32))
+}
+
 /// **The studio's state on the device**, and the page's last Mech.
 #[derive(Default)]
 pub struct Studio {
@@ -384,6 +401,14 @@ pub struct Studio {
     request: Option<Request>,
     failed: Option<String>,
     look: Option<Look>,
+    /// A click the page handed over, waiting for the next draw to read the
+    /// section under it (points on the screen).
+    click: Option<egui::Pos2>,
+    /// The section read in flight, for the Mech it was read on.
+    pick: Option<(Arc<MechPreview>, Pick)>,
+    /// The section a click read, for the host to hand the page
+    /// ([`Self::take_picked`]), as the room's `picked`.
+    picked: Option<u8>,
     /// Frames the studio has drawn, for the instruments.
     pub drawn: u64,
 }
@@ -407,9 +432,54 @@ impl Studio {
         self.failed.as_deref()
     }
 
-    /// **After the pages' pass**: the Mech a page submitted, or none.
+    /// **After the pages' pass**: the Mech a page submitted, or none. A
+    /// click it carried waits for the next draw ([`Self::draw`]).
     pub fn after_ui(&mut self, ctx: &egui::Context) {
         self.request = take(ctx);
+        if let Some(click) = self.request.as_mut().and_then(|r| r.click.take()) {
+            self.click = Some(click);
+        }
+    }
+
+    /// **Read the section at `x`, `y` of the lane** (lane pixels: the
+    /// studio's targets are at the lane's size) from the picture last
+    /// drawn, without waiting: the answer comes by a later draw, to
+    /// [`Self::take_picked`]. Answers whether the read was asked.
+    pub fn pick(&mut self, h: &Hardware, x: u32, y: u32) -> bool {
+        let (Some(world), Some((model, _))) = (self.world.as_ref(), self.model.as_ref()) else {
+            return false;
+        };
+        let Some(pick) = world.pick(h, x, y) else {
+            return false;
+        };
+        self.pick = Some((model.clone(), pick));
+        true
+    }
+
+    /// The section a click read, once: for the page to choose, as a click
+    /// on the room's Mech chooses it.
+    pub fn take_picked(&mut self) -> Option<u8> {
+        self.picked.take()
+    }
+
+    /// A read in flight, answered: kept where it was read on the Mech still
+    /// shown, a miss (no section there) kept as nothing.
+    fn poll(&mut self, h: &Hardware) {
+        let Some((model, pick)) = &self.pick else {
+            return;
+        };
+        let Some(result) = pick.poll(h) else {
+            return;
+        };
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|(m, _)| Arc::ptr_eq(m, model))
+            && let Some(section) = result
+        {
+            self.picked = Some(section);
+        }
+        self.pick = None;
     }
 
     /// The page's Mech, as it last submitted it.
@@ -418,10 +488,13 @@ impl Studio {
         self.request.as_ref()
     }
 
-    /// Whether the Mech is turning, so the host wants frames.
+    /// Whether the Mech is turning, or a click waits to be read, so the
+    /// host wants frames.
     #[must_use]
     pub fn turning(&self) -> bool {
         self.request.as_ref().is_some_and(|r| !r.turn.paused)
+            || self.click.is_some()
+            || self.pick.is_some()
     }
 
     /// **The device went**: everything held on it is let go, to be made
@@ -429,6 +502,14 @@ impl Studio {
     pub fn reset_device(&mut self) {
         self.world = None;
         self.model = None;
+        self.pick = None;
+        self.click = None;
+    }
+
+    /// The studio's picking target as it stands, lane pixels, for a test.
+    #[cfg(test)]
+    pub fn read_ids(&self, h: &Hardware) -> Option<Vec<u32>> {
+        self.world.as_ref().and_then(|w| w.read_ids(h).ok())
     }
 
     /// The studio's device memory, bytes (its targets and shadow map).
@@ -452,9 +533,18 @@ impl Studio {
         let Some(request) = self.request.clone() else {
             return false;
         };
+        self.poll(h);
         match self.try_draw(h, &request, lane, underlay, revision) {
             Ok(()) => {
                 self.drawn += 1;
+                // A click waiting is read off the picture just drawn, once
+                // the last read is in.
+                if self.pick.is_none()
+                    && let Some(click) = self.click.take()
+                    && let Some((x, y)) = lane_pixel(click, request.scale, lane)
+                {
+                    self.pick(h, x, y);
+                }
                 true
             }
             Err(error) => {
@@ -492,9 +582,11 @@ impl Studio {
             .as_ref()
             .is_some_and(|(m, _)| Arc::ptr_eq(m, &request.model))
         {
+            // Its sections tagged, as the room's Mech is: the wear is drawn
+            // by section, the Mechlab's chosen one marked and a click read.
             self.model = Some((
                 request.model.clone(),
-                Model::upload(world, h, &request.model, false)?,
+                Model::upload(world, h, &request.model, true)?,
             ));
         }
         let Some((_, model)) = self.model.as_ref() else {
@@ -519,8 +611,10 @@ impl Studio {
             room,
             &rig,
         );
+        // The Mechlab's chosen section marked as the room marks it.
+        let selected = request.selected.filter(|s| *s < 8);
         for mesh in &model.meshes {
-            mesh.pose(h, stage.pose, None)?;
+            mesh.pose(h, stage.pose, selected)?;
             mesh.wear(h, request.wear);
         }
         world.set_lights(h, &stage.lights)?;
@@ -585,6 +679,28 @@ mod tests {
             ..turn
         };
         assert!(wraps.angle_at(11.0) < 1.0, "the turn wraps");
+    }
+
+    /// **A click is read at the lane's own pixel**: the studio's targets
+    /// are at the lane's size, so a click in points on the screen is its
+    /// frame pixel less the lane's corner; one off the lane reads nothing.
+    #[test]
+    fn a_click_is_read_at_the_lanes_own_pixel() {
+        let lane = [624, 96, 672, 880];
+        assert_eq!(lane_pixel(egui::pos2(624.0, 96.0), 1.0, lane), Some((0, 0)));
+        assert_eq!(
+            lane_pixel(egui::pos2(960.0, 536.0), 1.0, lane),
+            Some((336, 440))
+        );
+        // At 1440 lines the toolkit's points are 4/3 of a pixel.
+        let wide = [832, 128, 896, 1173];
+        assert_eq!(
+            lane_pixel(egui::pos2(960.0, 536.0), 4.0 / 3.0, wide),
+            Some((448, 586))
+        );
+        assert_eq!(lane_pixel(egui::pos2(623.0, 300.0), 1.0, lane), None);
+        assert_eq!(lane_pixel(egui::pos2(1296.0, 300.0), 1.0, lane), None);
+        assert_eq!(lane_pixel(egui::pos2(700.0, 976.0), 1.0, lane), None);
     }
 
     /// **A lost device lets the studio's device state go and keeps the

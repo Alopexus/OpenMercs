@@ -1465,6 +1465,68 @@ pub(super) fn touch_lane(
     None
 }
 
+/// **The desktop Mechlab's Mech in the preview studio** where no room
+/// stands (ADR 0310): the room's lane and the room's Mech (remade where the
+/// package has it), the chosen section (`selected`) marked as the room
+/// marks it, and a click read off the studio's own picture
+/// (`preview_studio::Studio::pick`), which the host hands the shell as it
+/// hands the room's. It turns only by a drag or the stick (`turn`, kept as
+/// `lab-turn`), as the software's does.
+fn studio_view(
+    context: &egui::Context,
+    model: &std::sync::Arc<crate::hangar::MechPreview>,
+    wear: [u8; 8],
+    selected: usize,
+    turn: &mut f32,
+) {
+    let turn_id = egui::Id::new("lab-turn");
+    let scale = context.screen_rect().width() / 1920.0;
+    egui::Area::new(egui::Id::new("lab-chassis-view"))
+        .fade_in(false)
+        .fixed_pos(egui::pos2(624.0 * scale, 96.0))
+        .constrain(false)
+        .order(egui::Order::Background)
+        .sense(ui::POINTER_ONLY)
+        .show(context, |ui| {
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(672.0 * scale, 880.0), ui::POINTER_ONLY);
+            if response.dragged() {
+                *turn -= response.drag_delta().x * 0.006;
+                context.data_mut(|data| data.insert_temp(turn_id, *turn));
+            }
+            let look = ui::pad_look(context).x;
+            if look != 0.0 {
+                *turn -= look * ui::PAD_TURN_PER_SECOND;
+                context.data_mut(|data| data.insert_temp(turn_id, *turn));
+            }
+            let now = ui.input(|i| i.time);
+            crate::preview_studio::submit(
+                context,
+                crate::preview_studio::Request {
+                    model: model.clone(),
+                    wear,
+                    rect,
+                    scale: context.pixels_per_point(),
+                    turn: crate::preview_studio::Turn {
+                        angle: f64::from(*turn),
+                        speed: 0.0,
+                        paused: true,
+                        hold_until: now,
+                        time: now,
+                        at: std::time::Instant::now(),
+                    },
+                    selected: u8::try_from(selected).ok().filter(|s| *s < 8),
+                    click: if response.clicked() {
+                        response.interact_pointer_pos()
+                    } else {
+                        None
+                    },
+                },
+            );
+            crate::ui::mark_studio_lane(ui.painter(), rect);
+        });
+}
+
 pub(super) fn draw(
     context: &egui::Context,
     shell: &mut Shell,
@@ -1614,7 +1676,7 @@ pub(super) fn draw(
                         let look=ui::pad_look(context).x;if look!=0.0{turn-=look*ui::PAD_TURN_PER_SECOND;context.data_mut(|d|d.insert_temp(turn_id,turn));}
                         crate::shell_environment::submit(context,crate::shell_environment::Request {model:model.clone(),turn,selected:u8::try_from(view.selected_section).ok().filter(|s|*s<8),wear,rect,click:if response.clicked(){response.interact_pointer_pos()}else{None},scale:context.pixels_per_point()});
                     });
-            } else {
+            } else if crate::preview_studio::active(context) { studio_view(context,&model,wear,view.selected_section,&mut turn); } else {
             let key = format!(
                 "{chassis}:{crest_key:?}:{}:{angle}:{wear:?}",
                 view.selected_section

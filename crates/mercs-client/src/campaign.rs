@@ -12166,6 +12166,14 @@ impl<'a> ShellApp<'a> {
                 self.repaint_due = true;
             }
         }
+        // The section a click on the preview studio's Mech read (ADR 0310),
+        // handed to the Mechlab as the room's is; elsewhere let go.
+        if let Some(section) = self.studio.take_picked()
+            && self.shell.screen == mercs_shell::Screen::MechLab
+        {
+            self.shell.select_lab_section(usize::from(section));
+            self.repaint_due = true;
+        }
         let request = self.environment.media_request(self.shell);
         // Both layers follow the room transition's curtain, so a bed
         // and a track leave as the picture darkens and arrive as it
@@ -17949,13 +17957,20 @@ pub fn selftest_shell_world(bytes: Vec<u8>) {
         let mut video = motion.as_ref().map(|_| {
             std::io::BufWriter::new(std::fs::File::create(out.join("clip.rgba")).unwrap())
         });
+        // The preview studio stands as the host stands it (ADR 0310): with
+        // the room standing, no page hands it a Mech or marks a lane.
+        let studio = crate::preview_studio::wanted();
+        let mut handed = (0usize, 0usize);
         for frame in 0..80 {
             let start = std::time::Instant::now();
             let (paint, _) = host.run((width, height), |ctx| {
                 environment.begin_ui(ctx, true);
+                crate::preview_studio::set_active(ctx, studio);
                 screens::draw(ctx, &mut shell, &archive, &mut None, &mut None);
                 environment.end_ui(ctx);
             });
+            handed.0 += usize::from(crate::preview_studio::take(host.context()).is_some());
+            handed.1 += usize::from(paint.studio_lane().is_some());
             paint.paint_changed(old.as_ref(), &mut layer);
             old = Some(paint);
             h.begin_frame([0, 0, 0, 255]).unwrap();
@@ -17994,6 +18009,13 @@ pub fn selftest_shell_world(bytes: Vec<u8>) {
         }
         let scene = environment.scene.as_mut().unwrap();
         assert!(scene.last_error.is_none(), "{:?}", scene.last_error);
+        println!(
+            "selftest: {sid} {screen:?}: the preview studio {}, handed a Mech on {} of 80 passes, a lane marked on {}",
+            if studio { "stands" } else { "is off" },
+            handed.0,
+            handed.1
+        );
+        assert_eq!(handed, (0, 0), "a page handed the studio a Mech in a room");
         if video.is_some() {
             continue;
         }

@@ -78,8 +78,9 @@ Mech bay's room draws the same Mech on the GTX 960 for about 3 ms of GPU a frame
 
 ## What stays in software
 
-The software preview of these two pages (the fallback above), the Hangar's, Repair's and Mechlab's software
-previews and the touch Hangar's lane (step 2, item 94), the Store's displays, and the whole interface (ADR 0021's
+The software previews as the fallback with no device or with the lever off (these two pages', and since the dated
+section below the Hangar's, Repair's, the desktop Mechlab's and the touch Hangar's lane), the touch Mechlab's lane
+(`mechlab_screen::touch_lane`, not yet brought to the studio), the Store's displays, and the whole interface (ADR 0021's
 processor painter; the launcher builds `ui.rs` by path, and the new code there is the toolkit's and the
 rasteriser's alone).
 
@@ -108,3 +109,71 @@ change against this one, beside two runs of each: under temporal anti-aliasing t
 rooms' movies and clock-driven turns, and new against base differs inside those masks; under `MERCS_SHELL_AA=msaa`
 the Bridge's and the MechLab's stills are byte-equal base against new, and the rest differ only where two runs of
 one build do, but for at most 129 pixels by one level.
+
+## 20 December 2026, later: the bay's fallbacks (step 2)
+
+The same studio, under the same lever (still off by default), now draws the Mech of the bay's three software
+fallbacks. Presentation only, as above; Classic and Enhanced alike.
+
+**When each is drawn at all** (read in `shell_environment::route` and `begin_ui`, and proved by the tests below):
+the desktop Hangar's and Repair's preview (`bay_detail::preview`, one function), the desktop Mechlab's
+(`mechlab_screen::draw`) and the touch Hangar's lane (`shell_touch` through `bay_detail::turn_lane`) are drawn by
+the Mech bay's room wherever it stands (`shell_environment::active`: the packages installed, `MERCS_SHELL_SCENES`
+not `off`, the room loaded, or a room being waited for). The route does not depend on the frame, so the touch
+Hangar's lane is the room's on the touch frame too, and on a phone that carries the rooms in its bundled folder
+(`tools/android/push-bundled.sh` pushes `shell-environments`); its software rig draws only where no room stands.
+Measured with the rooms off, at 1920x1080 and 2560x1440 (pixels): the Hangar's lane 640x569 and 853x759 with an owned
+Mech, 640x717 and 853x956 with one on the market; Repair's 640x717 and 853x956; the Mechlab's 672x880 and 896x1173;
+the touch Hangar's lane 589x609 on the 2400x1080 touch frame. Today's software: the Hangar and Repair a 480-wide
+one-sample picture made on the frame under the hall's light, a new one for every turn of the clock, the owned Mech
+the archive's (with the crest), one on the market remade where `remade_soft` has it, the wear drawn; the Mechlab a
+672x880 one-sample picture on the frame, always the archive's geometry, its chosen section tinted, a section map for
+the click, its turn quantised to 1/24 radian and moved only by a drag or the stick; the touch lane item 35's
+worker picture at the lane's pixels under the three-light rig.
+
+**The rule, added to the above.**
+
+8. **The bay's fallbacks.** Where the studio stands and no room does (`bay_detail::studio_stands`), the Hangar's and
+   Repair's preview, the touch Hangar's lane and the Mechlab hand their Mech to the studio and mark their lane, as
+   Instant Action does. A lane offered to the studio where a room stands goes to the room (`turn_lane_dressed` now
+   asks too), so a room and the studio never draw one page's Mech. The Mech is the room's for the page
+   (`MechPreview::build`): **the owned Mech on the Hangar, Repair and the touch lane, and the Mechlab's Mech, are
+   remade where the package has them in Enhanced**, where the software preview drew the archive's; in Classic the
+   archive's, as the bay draws. The wear is the page's, by section. The Hangar's turn is its clock's, PAUSE ROTATION
+   asking the one pass that hands the paused clock over; the Mechlab's Mech holds still but for a drag or the stick.
+9. **The Mechlab's section.** The request carries the chosen section, marked as the room marks it, and a click on
+   the Mech. The studio reads the section under a click from its own picking target after it draws
+   (`Studio::pick`, lane pixels: the targets are at the lane's size), without waiting; the answer, kept only if the
+   same Mech is still shown and the click was on it, is handed by the host to the shell as the room's is
+   (`select_lab_section`). The studio keeps asking for frames while a click waits.
+10. **The studio's Mech carries its sections**, uploaded as the room's (`Model::upload(.., true)`). Before, every
+   vertex carried no section: the wear and the chosen section would not have been drawn, nor a click read (the
+   studio's picking target held 0 section pixels). Instant Action's and the multiplayer page's pictures are unmoved
+   by it: they hand no wear and no section.
+11. **One studio, one lane.** Each of these pages shows one preview: one lane marked a pass (a test counts them).
+   The studio's targets follow the lane's size from page to page.
+
+**Measured on this PC (RTX 3090)**, `--selftest-preview-cost` with `MERCS_PREVIEW_COST_PAGE`, 600 frames after the
+page settled, the archive's Mechs; main-thread means in milliseconds; the Mechlab turned as a slow drag (0.02 radians
+a frame) would turn it:
+
+| Page | Frame | Off: new pictures | Off: layout | Off: repaint | Off: hand-over | On: pictures, repaints, uploads | On: repaint | On: GPU, the Mech | On: GPU, placing | On: GPU, uploads | On: device memory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Hangar | 1920x1080 | 600 of 600 | 1.28 | 2.05 | 0.43 | 0, 0, 0 | 0.012 | 0.068 | 0.023 | 0.017 | 42.1 MB |
+| Hangar | 2560x1440 | 600 of 600 | 1.39 | 3.73 | 0.81 | 0, 0, 0 | 0.012 | 0.081 | 0.027 | 0.017 | 61.8 MB |
+| Repair | 1920x1080 | 600 of 600 | 2.47 | 3.38 | 0.46 | 0, 0, 0 | 0.014 | 0.078 | 0.025 | 0.017 | 48.7 MB |
+| Repair | 2560x1440 | 600 of 600 | 3.16 | 6.94 | 0.91 | 0, 0, 0 | 0.013 | 0.103 | 0.031 | 0.017 | 73.5 MB |
+| Mechlab | 1920x1080 | 288 of 600 | 7.07 | 19.21 | 0.49 | 0, 0, 0 | 0.027 | 0.091 | 0.026 | 0.022 | 57.9 MB |
+| Mechlab | 2560x1440 | 288 of 600 | 7.32 | 34.27 | 0.90 | 0, 0, 0 | 0.022 | 0.108 | 0.036 | 0.016 | 89.8 MB |
+| Touch Hangar | 2400x1080 | 556 of 600 | 0.75 | 2.47 | 0.80 | 0, 0, 0 | 0.014 | 0.068 | 0.022 | 0.017 | 41.7 MB |
+
+The off columns are frames with a new picture (the Mechlab's layout holds its picture's rasterising, the Hangar's
+and Repair's theirs). With the lever on no page asked for a pass of the toolkit on any frame (off: the Hangar, Repair
+and the touch lane on all 600; the Mechlab, which turns only by a drag, on none). Remade Mechs under the lever cost
+the same to within 0.01 ms (the Mech's passes 0.066 to 0.104 ms, the placing 0.022 to 0.034).
+
+**Unchanged where a room stands**: with the lever on, `--selftest-shell-world` (which now stands the studio as the
+host does) shows no page handing the studio a Mech or marking a lane on any of 80 passes in any of the five rooms,
+the room drawing its own Mech; under `MERCS_SHELL_AA=msaa` the MechLab's stills are byte-equal against the build
+before, the lever on and off, and the other rooms' differ from it only where two runs of one build do (at most 73
+pixels by one level outside those masks; the Hangar's, whose Mech turns by the clock, by up to 780).
