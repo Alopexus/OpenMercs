@@ -6316,6 +6316,17 @@ pub fn selftest_screens(bytes: &[u8]) {
             touch_keys.set(None);
             screens::design_bay::review_leave(&mut shell);
         }
+        // A saved design reached by the page's next button, from the Timber
+        // Wolf's last variant; painted, so shot again once its remade
+        // preview is ready.
+        if let Some(page) = &mut shell.instant_action
+            && screens::ia_page::review_saved_next(page, &bound)
+        {
+            shoot("saved-next", &mut shell);
+            std::thread::sleep(std::time::Duration::from_millis(1_500));
+            shoot("saved-next", &mut shell);
+        }
+        screens::design_bay::forget(0);
         // An enemy point's selector, which also lists RANDOM and EMPTY.
         if let Some(page) = &mut shell.instant_action {
             page.select(4);

@@ -44,7 +44,18 @@ fn choose(page: &mut SetupPage, index: usize, archive: &Archive) {
         .into_iter()
         .flat_map(|chassis| page.roster[chassis].variants.iter().cloned())
         .collect();
-    design_bay::open(index, code(page, index), codes.into_iter(), archive);
+    let unlisted: Vec<String> = page
+        .roster
+        .iter()
+        .flat_map(|c| c.unlisted.iter().cloned())
+        .collect();
+    design_bay::open_on(
+        index,
+        code(page, index),
+        codes.into_iter(),
+        &unlisted,
+        archive,
+    );
 }
 
 /// **The roster's chassis in the selector's order**: by tonnage, the Inner
@@ -65,12 +76,9 @@ fn accept(page: &mut SetupPage, index: usize, selection: &str) {
         "-" => Point::Empty,
         "?" => Point::Random,
         _ => {
-            let Some(point) = page.roster.iter().enumerate().find_map(|(chassis, c)| {
-                c.variants
-                    .iter()
-                    .position(|v| v.eq_ignore_ascii_case(selection))
-                    .map(|variant| Point::Mech { chassis, variant })
-            }) else {
+            // A saved design's base may be a configuration the lists leave
+            // out (`SetupPage::point_of`).
+            let Some(point) = page.point_of(selection) else {
                 page.refusal = Some("That design is not available in this roster.".into());
                 return;
             };
@@ -80,36 +88,100 @@ fn accept(page: &mut SetupPage, index: usize, selection: &str) {
     page.set_point(index, point);
 }
 
+/// One stop of a slot's previous and next: a point, and the player's saved
+/// design it flies when it is one.
+type Choice = (Point, Option<design_bay::Design>);
+
 /// **Every design a slot can hold, in the selector's order**: what the slot
 /// may hold that is no Mech (RANDOM for the enemy, EMPTY for all but YOU and
-/// the first enemy), then every chassis's every variant in the roster's
-/// order. The page's previous and next buttons step through it.
-fn choices(page: &SetupPage, slot: usize) -> Vec<Point> {
+/// the first enemy), then every chassis in the roster's order, each with
+/// its offered variants and then the player's designs saved on it (`saved`,
+/// [`design_bay::cycled`], in the selector's order). The page's previous and
+/// next buttons step through it.
+fn choices(page: &SetupPage, slot: usize, saved: &[design_bay::Design]) -> Vec<Choice> {
     let mut all = Vec::new();
     if (3..6).contains(&slot) {
-        all.push(Point::Random);
+        all.push((Point::Random, None));
     }
     if matches!(slot, 1 | 2 | 4 | 5) {
-        all.push(Point::Empty);
+        all.push((Point::Empty, None));
     }
     for chassis in ordered(page) {
         let variants = page.roster[chassis].variants.len();
-        all.extend((0..variants).map(|variant| Point::Mech { chassis, variant }));
+        all.extend((0..variants).map(|variant| (Point::Mech { chassis, variant }, None)));
+        for design in saved {
+            if let Some(point @ Point::Mech { chassis: on, .. }) = page.point_of(design.code())
+                && on == chassis
+            {
+                all.push((point, Some(design.clone())));
+            }
+        }
     }
     all
 }
 
-/// The previous or next design for a slot, wrapping at the list's ends.
-fn step(page: &mut SetupPage, slot: usize, by: isize) {
-    let all = choices(page, slot);
+/// The previous or next design for a slot, wrapping at the list's ends. A
+/// saved design is put in the slot as the selector's USE FOR puts it; any
+/// other stop leaves the slot stock.
+fn step(page: &mut SetupPage, slot: usize, by: isize, saved: &[design_bay::Design]) {
+    let all = choices(page, slot, saved);
     if all.is_empty() {
         return;
     }
-    let at = all.iter().position(|p| *p == page.point(slot)).unwrap_or(0) as isize;
+    let point = page.point(slot);
+    let held = design_bay::design(slot, code(page, slot));
+    // Where the slot stands: its saved design, else its variant, else (a
+    // design deleted since, on a base the lists leave out) its chassis.
+    let at = all
+        .iter()
+        .position(|(p, d)| *p == point && d.as_ref().is_some_and(|d| d.same(&held)))
+        .or_else(|| all.iter().position(|(p, d)| *p == point && d.is_none()))
+        .or_else(|| match point {
+            Point::Mech { chassis, .. } => all
+                .iter()
+                .position(|(p, _)| matches!(p, Point::Mech { chassis: c, .. } if *c == chassis)),
+            _ => None,
+        })
+        .unwrap_or(0) as isize;
     let next = (at + by).rem_euclid(all.len() as isize) as usize;
-    design_bay::forget(slot);
-    page.set_point(slot, all[next]);
+    let (point, design) = all[next].clone();
+    match design {
+        Some(design) => design_bay::put(slot, design),
+        None => design_bay::forget(slot),
+    }
+    page.set_point(slot, point);
     page.select(slot);
+}
+
+/// **The shell harness's still of a saved design reached by the next
+/// button**: a painted Timber Wolf saved in a scratch folder (never the
+/// player's), YOU on the Timber Wolf's last variant, and one press of next.
+/// `false` where the roster has no Timber Wolf or the design cannot be made.
+pub(crate) fn review_saved_next(page: &mut SetupPage, source: &Archive) -> bool {
+    let folder = std::env::temp_dir().join(format!("mercs-review-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let made = (|| {
+        std::fs::create_dir_all(&folder).ok()?;
+        let mut draft = mercs_coop::loadout::Draft::new(source, "tbr00std").ok()?;
+        draft.modes[1] = true;
+        draft
+            .set_livery(mercs_campaign::livery::Livery {
+                scheme: Some("tiger desert".into()),
+                number: Some(42),
+                visor: Some("gold".into()),
+            })
+            .ok()?;
+        draft
+            .save(&folder.join("review.omd"), "Desert Wolf", false)
+            .ok()?;
+        let saved = design_bay::cycled_in(source, &folder);
+        page.set_point(0, page.point_of("tbr04std")?);
+        page.select(0);
+        step(page, 0, 1, &saved);
+        Some(design_bay::design(0, code(page, 0)).is_saved())
+    })();
+    let _ = std::fs::remove_dir_all(&folder);
+    made == Some(true)
 }
 
 /// The panel's places, in points: its heading, its body between the heading
@@ -290,7 +362,7 @@ pub(super) fn page(
         }
         let by = pressed(egui::Key::ArrowRight) as isize - pressed(egui::Key::ArrowLeft) as isize;
         if by != 0 {
-            step(page, slot, by);
+            step(page, slot, by, &design_bay::cycled(archive));
         }
         if pressed(egui::Key::Enter) {
             choose(page, slot, archive);
@@ -562,7 +634,7 @@ pub(super) fn page(
         if picking {
             design_bay::step_highlight(by_step);
         } else {
-            step(page, slot, by_step);
+            step(page, slot, by_step, &design_bay::cycled(archive));
         }
     }
     if lb::button(
@@ -1233,8 +1305,7 @@ fn empty_setup() -> SetupPage {
 /// hold**, variants included, in the selector's order, and wrap. The first
 /// build stepped chassis with one pair of buttons and variants with another.
 #[cfg(test)]
-#[test]
-fn previous_and_next_step_every_variant_and_what_the_slot_allows() {
+fn two_chassis() -> SetupPage {
     let mut page = empty_setup();
     for (key, variants) in [("abc", 2), ("xyz", 1)] {
         page.roster
@@ -1243,34 +1314,262 @@ fn previous_and_next_step_every_variant_and_what_the_slot_allows() {
                 name: key.to_uppercase(),
                 tonnage: 50,
                 variants: (0..variants).map(|v| format!("{key}0{v}std")).collect(),
+                unlisted: vec![format!("{key}50std")],
             });
     }
+    page
+}
+
+#[cfg(test)]
+fn points(page: &SetupPage, slot: usize, saved: &[design_bay::Design]) -> Vec<Point> {
+    choices(page, slot, saved)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn previous_and_next_step_every_variant_and_what_the_slot_allows() {
+    let mut page = two_chassis();
     let mech = |chassis, variant| Point::Mech { chassis, variant };
-    // YOU: Mechs only.
-    assert_eq!(choices(&page, 0), [mech(0, 0), mech(0, 1), mech(1, 0)]);
+    // YOU: Mechs only, and never a configuration the lists leave out.
+    assert_eq!(points(&page, 0, &[]), [mech(0, 0), mech(0, 1), mech(1, 0)]);
     // A friend may be EMPTY; the first enemy RANDOM; the others either.
-    assert_eq!(choices(&page, 1)[0], Point::Empty);
-    assert_eq!(choices(&page, 3)[..1], [Point::Random]);
-    assert_eq!(choices(&page, 4)[..2], [Point::Random, Point::Empty]);
+    assert_eq!(points(&page, 1, &[])[0], Point::Empty);
+    assert_eq!(points(&page, 3, &[])[..1], [Point::Random]);
+    assert_eq!(points(&page, 4, &[])[..2], [Point::Random, Point::Empty]);
     page.player[0] = mech(0, 0);
-    step(&mut page, 0, 1);
+    step(&mut page, 0, 1, &[]);
     assert_eq!(
         page.player[0],
         mech(0, 1),
         "the next variant of the chassis"
     );
-    step(&mut page, 0, 1);
+    step(&mut page, 0, 1, &[]);
     assert_eq!(page.player[0], mech(1, 0), "then the next chassis");
-    step(&mut page, 0, 1);
+    step(&mut page, 0, 1, &[]);
     assert_eq!(page.player[0], mech(0, 0), "and round to the first");
-    step(&mut page, 0, -1);
+    step(&mut page, 0, -1, &[]);
     assert_eq!(page.player[0], mech(1, 0));
-    step(&mut page, 4, -1);
+    step(&mut page, 4, -1, &[]);
     assert_eq!(
         page.enemy[1],
         mech(1, 0),
         "back from RANDOM wraps to the last Mech"
     );
+}
+
+/// **A player's saved designs follow their chassis's variants** on the
+/// previous and next buttons, in the order given (the selector's), a design
+/// on a base the lists leave out among them; one on a chassis the roster
+/// lacks is not reached. A step onto a saved design puts it in the slot;
+/// a step off it leaves the slot stock.
+#[cfg(test)]
+#[test]
+fn previous_and_next_reach_the_players_saved_designs_after_their_chassis() {
+    let mut page = two_chassis();
+    let mech = |chassis, variant| Point::Mech { chassis, variant };
+    let saved = [
+        design_bay::saved_for_test("abc01std", "Alpha"),
+        design_bay::saved_for_test("qqq00std", "Elsewhere"),
+        design_bay::saved_for_test("xyz00std", "Mid"),
+        design_bay::saved_for_test("abc50std", "Zulu"),
+    ];
+    assert_eq!(
+        points(&page, 0, &saved),
+        [
+            mech(0, 0),
+            mech(0, 1),
+            mech(0, 1),
+            mech(0, 2),
+            mech(1, 0),
+            mech(1, 0)
+        ]
+    );
+    let titles: Vec<Option<String>> = choices(&page, 4, &saved)
+        .into_iter()
+        .map(|(_, d)| d.map(|d| d.title().to_owned()))
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            None,
+            None,
+            None,
+            None,
+            Some("Alpha".into()),
+            Some("Zulu".into()),
+            None,
+            Some("Mid".into())
+        ],
+        "an enemy point too, after RANDOM and EMPTY"
+    );
+    page.player[0] = mech(0, 1);
+    step(&mut page, 0, 1, &saved);
+    assert_eq!(page.player[0], mech(0, 1));
+    assert!(design_bay::design(0, "abc01std").same(&saved[0]), "Alpha");
+    step(&mut page, 0, 1, &saved);
+    assert_eq!(page.player[0], mech(0, 2));
+    assert!(design_bay::design(0, "abc50std").same(&saved[3]), "Zulu");
+    step(&mut page, 0, 1, &saved);
+    assert_eq!(page.player[0], mech(1, 0));
+    assert!(!design_bay::design(0, "xyz00std").is_saved(), "stock again");
+    step(&mut page, 0, -1, &saved);
+    assert!(
+        design_bay::design(0, "abc50std").same(&saved[3]),
+        "back to Zulu"
+    );
+    step(&mut page, 0, -1, &saved);
+    step(&mut page, 0, -1, &saved);
+    assert_eq!(page.player[0], mech(0, 1));
+    assert!(!design_bay::design(0, "abc01std").is_saved(), "ABC01STD");
+    // Both ends wrap: before the first variant, the last chassis's last
+    // saved design; after it, the first variant.
+    page.player[0] = mech(0, 0);
+    step(&mut page, 0, -1, &saved);
+    assert!(design_bay::design(0, "xyz00std").same(&saved[2]), "Mid");
+    step(&mut page, 0, 1, &saved);
+    assert_eq!(page.player[0], mech(0, 0));
+    design_bay::forget(0);
+}
+
+/// **On the archive, YOU's next from the Timber Wolf's last variant is the
+/// player's saved Timber Wolf**, then his other one (built on `tbr50std`,
+/// which the lists leave out), then the next chassis; an unreadable file is
+/// not reached and the Atlas's saved design follows the Atlas. LAUNCH on the
+/// saved design flies it as the selector's USE FOR would: its armour, its
+/// fire modes and its paint, and the preview shows it.
+#[cfg(test)]
+#[test]
+#[ignore = "needs MERCS_PRJ"]
+fn a_seat_steps_onto_a_saved_design_and_flies_it() {
+    use mercs_campaign::{coop::LabEdit, lab::ArmourSide, livery::Livery};
+    use mercs_coop::loadout::Draft;
+    let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+    let archive = Archive::open(std::fs::read(&path).unwrap())
+        .unwrap()
+        .with_random_catalog(&std::fs::read(path.with_file_name("MW2SHELL.DLL")).unwrap())
+        .unwrap();
+    let folder = std::env::temp_dir().join(format!("ia-saved-cycle-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut brawler = Draft::new(&archive, "tbr00std").unwrap();
+    brawler
+        .edit(LabEdit::Armour {
+            section: 1,
+            side: ArmourSide::Front,
+            delta: -1,
+        })
+        .unwrap();
+    brawler.modes[2] = true;
+    brawler
+        .set_livery(Livery {
+            scheme: Some("tiger desert".into()),
+            number: Some(42),
+            visor: Some("gold".into()),
+        })
+        .unwrap();
+    brawler
+        .save(&folder.join("brawler.omd"), "Wolf Brawler", false)
+        .unwrap();
+    Draft::new(&archive, "tbr50std")
+        .unwrap()
+        .save(&folder.join("fifty.omd"), "Wolf On Fifty", false)
+        .unwrap();
+    Draft::new(&archive, "atl00std")
+        .unwrap()
+        .save(&folder.join("atlas.omd"), "Atlas Saved", false)
+        .unwrap();
+    std::fs::write(folder.join("broken.omd"), b"not a design").unwrap();
+    let saved = design_bay::cycled_in(&archive, &folder);
+    let titles: Vec<&str> = saved.iter().map(design_bay::Design::title).collect();
+    assert_eq!(
+        titles,
+        ["Atlas Saved", "Wolf Brawler", "Wolf On Fifty"],
+        "by name, the unreadable one left out"
+    );
+
+    let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+        std::env::temp_dir().join("ia-saved-cycle-saves"),
+    ));
+    shell.open_instant_action_setup(&archive, 32202);
+    let page = shell.instant_action.as_mut().unwrap();
+    let all = choices(page, 0, &saved);
+    let named: Vec<String> = all
+        .iter()
+        .map(|(p, d)| match d {
+            Some(d) => format!("saved {}", d.title()),
+            None => page.configuration(*p).unwrap_or("-").to_owned(),
+        })
+        .collect();
+    let after = |code: &str| named[named.iter().position(|n| n == code).unwrap() + 1].clone();
+    assert_eq!(after("tbr04std"), "saved Wolf Brawler");
+    assert_eq!(after("saved Wolf Brawler"), "saved Wolf On Fifty");
+    assert!(!after("saved Wolf On Fifty").starts_with("tbr"));
+    assert_eq!(after("atl01std"), "saved Atlas Saved");
+    assert_eq!(
+        named.iter().filter(|n| n.starts_with("saved")).count(),
+        3,
+        "each saved design once, after its own chassis"
+    );
+    // The Timber Wolf's stops, by the buttons.
+    page.set_point(0, page.point_of("tbr04std").unwrap());
+    let mut walked = Vec::new();
+    for _ in 0..3 {
+        step(page, 0, 1, &saved);
+        let held = design_bay::design(0, code(page, 0));
+        walked.push(held.label(&archive));
+    }
+    assert_eq!(walked[..2], ["Wolf Brawler", "Wolf On Fifty"]);
+    for _ in 0..3 {
+        step(page, 0, -1, &saved);
+    }
+    assert_eq!(page.configuration(page.player[0]), Some("tbr04std"));
+    assert!(!design_bay::design(0, "tbr04std").is_saved());
+    // Both ends of the whole list wrap.
+    page.set_point(0, all[0].0);
+    step(page, 0, -1, &saved);
+    assert_eq!(page.player[0], all[all.len() - 1].0);
+    step(page, 0, 1, &saved);
+    assert_eq!(page.player[0], all[0].0);
+    // Onto the saved Timber Wolf, and LAUNCH.
+    page.set_point(0, page.point_of("tbr04std").unwrap());
+    step(page, 0, 1, &saved);
+    assert_eq!(page.configuration(page.player[0]), Some("tbr00std"));
+    let shown = design_bay::shown(0, "tbr00std", &archive);
+    assert!(shown.design.same(&saved[1]) && !shown.previewing);
+    assert_eq!(shown.design.origin(), design_bay::Origin::Saved);
+    let Effect::InstantActionMission(flight) = design_bay::launch(&mut shell, &archive) else {
+        panic!(
+            "no launch: {:?}",
+            shell.instant_action.and_then(|p| p.refusal)
+        );
+    };
+    assert_eq!(flight.player.mech.config, brawler.preview().mech.config);
+    assert_ne!(
+        flight.player.mech.config,
+        Draft::new(&archive, "tbr00std")
+            .unwrap()
+            .preview()
+            .mech
+            .config,
+        "not the stock Timber Wolf"
+    );
+    assert_eq!(
+        flight.player.livery,
+        Some(("tiger desert".into(), 42, Some("gold".into())))
+    );
+    assert!(
+        flight
+            .generated
+            .as_ref()
+            .unwrap()
+            .resources
+            .contains_key("@openmercs/player-modes")
+    );
+    design_bay::reset_ia();
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 #[cfg(test)]

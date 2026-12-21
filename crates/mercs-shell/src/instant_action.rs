@@ -112,6 +112,29 @@ pub fn enemy_skill(game_difficulty: Difficulty) -> EnemySkill {
 /// What the page says under the seed.
 pub const SEED_NOTE: &str = "Reuse the seed and settings to replay. Roll for a new mission.";
 
+/// **Whether Instant Action's lists offer a configuration** (ADR 0274,
+/// amended 2026-12-21): every configuration of a chassis but three kinds the
+/// archive holds for its own missions, by the shape of the name after the
+/// chassis's three letters: the training configurations (`NNtrn`, such as
+/// `tbr00trn`, "TRAINING CONFIG 1", no weapons), the `fastd` configurations
+/// (`tbrfastd`: the standard Mech again, or one heat sink or slot apart) and
+/// the `50std` configurations (`tbr50std`: a campaign opponent's lighter
+/// load). The same rule for every chassis; an add-on's variant is offered.
+/// The census of 2026-12-21 found four more kinds of the sort (`51std` to
+/// `53std`, `fbstd` to `fdstd`, `01afu`, `00spc`: 21 configurations on six
+/// chassis), left in pending a decision; the original's own list
+/// (`%s%02dstd`, `00` to `49`) offered none of them.
+#[must_use]
+pub fn offered(configuration: &str) -> bool {
+    let Some(tail) = configuration.get(3..) else {
+        return true;
+    };
+    let training = tail.len() == 5
+        && tail.as_bytes()[..2].iter().all(u8::is_ascii_digit)
+        && tail[2..].eq_ignore_ascii_case("trn");
+    !(training || tail.eq_ignore_ascii_case("fastd") || tail.eq_ignore_ascii_case("50std"))
+}
+
 /// A chassis the page offers, with the configurations the source holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChassisChoice {
@@ -121,8 +144,27 @@ pub struct ChassisChoice {
     /// table (a configuration's own name is its variant's, "Primary Config").
     pub name: String,
     pub tonnage: i32,
-    /// Its configurations, the standard one first.
+    /// The configurations the lists offer ([`offered`]), the standard one
+    /// first: what the cycles and the selector step through.
     pub variants: Vec<String>,
+    /// The configurations the source holds that the lists leave out. No
+    /// cycle or list reaches one; a point holds one only as the base of a
+    /// player's saved design ([`SetupPage::point_of`]), and its index in a
+    /// [`Point::Mech`] follows [`Self::variants`].
+    pub unlisted: Vec<String>,
+}
+
+impl ChassisChoice {
+    /// The configuration at a [`Point::Mech`]'s index: an offered one, then
+    /// an unlisted one.
+    #[must_use]
+    pub fn configuration(&self, variant: usize) -> Option<&str> {
+        self.variants
+            .iter()
+            .chain(&self.unlisted)
+            .nth(variant)
+            .map(String::as_str)
+    }
 }
 
 /// One point of a lance.
@@ -187,20 +229,23 @@ impl SetupPage {
         let roster: Vec<ChassisChoice> = CHASSIS[..engine::CHASSIS_COUNT]
             .iter()
             .filter_map(|row| {
-                let mut variants: Vec<String> = configurations
+                let mut held: Vec<String> = configurations
                     .iter()
                     .filter(|c| c.len() == 8 && c.starts_with(row.key) && source.mek(c).is_some())
                     .cloned()
                     .collect();
+                held.sort_by_key(|c| (!c.ends_with("00std"), c.clone()));
+                let (variants, unlisted): (Vec<String>, Vec<String>) =
+                    held.into_iter().partition(|c| offered(c));
                 if variants.is_empty() {
                     return None;
                 }
-                variants.sort_by_key(|c| (!c.ends_with("00std"), c.clone()));
                 Some(ChassisChoice {
                     key: row.key.to_owned(),
                     name: row.stem.to_owned(),
                     tonnage: row.tonnage,
                     variants,
+                    unlisted,
                 })
             })
             .collect();
@@ -256,14 +301,23 @@ impl SetupPage {
     #[must_use]
     pub fn configuration(&self, point: Point) -> Option<&str> {
         match point {
-            Point::Mech { chassis, variant } => self
-                .roster
-                .get(chassis)?
-                .variants
-                .get(variant)
-                .map(String::as_str),
+            Point::Mech { chassis, variant } => self.roster.get(chassis)?.configuration(variant),
             _ => None,
         }
+    }
+
+    /// **The point that flies a configuration**, offered or unlisted (the
+    /// base of a player's saved design); `None` for one the roster does
+    /// not hold.
+    #[must_use]
+    pub fn point_of(&self, configuration: &str) -> Option<Point> {
+        self.roster.iter().enumerate().find_map(|(chassis, c)| {
+            c.variants
+                .iter()
+                .chain(&c.unlisted)
+                .position(|v| v.eq_ignore_ascii_case(configuration))
+                .map(|variant| Point::Mech { chassis, variant })
+        })
     }
 
     /// What a point's row says: the Mech's name (by `name`, given the
@@ -321,24 +375,30 @@ impl SetupPage {
         self.set_point(index, point);
     }
 
-    /// The variant cycle of a Mech point, through its chassis's
-    /// configurations.
+    /// The variant cycle of a Mech point, through its chassis's offered
+    /// configurations. From an unlisted one (a saved design's base) the
+    /// next is the first and the previous the last.
     pub fn cycle_variant(&mut self, index: usize, step: i32) {
         if let Point::Mech { chassis, variant } = self.point(index) {
             let count = self.roster[chassis].variants.len() as i64;
-            let variant = (variant as i64 + i64::from(step)).rem_euclid(count) as usize;
+            let at = match variant as i64 {
+                at if at < count => at,
+                _ if step > 0 => count - 1,
+                _ => 0,
+            };
+            let variant = (at + i64::from(step)).rem_euclid(count) as usize;
             self.set_point(index, Point::Mech { chassis, variant });
         }
     }
 
-    /// Set a point outright (a list's pick); refused where the cycle would
-    /// not reach it.
+    /// Set a point outright (a list's pick, or a saved design's base);
+    /// refused where neither would reach it.
     pub fn set_point(&mut self, index: usize, point: Point) {
         let allowed = match (index, point) {
             (_, Point::Mech { chassis, variant }) => self
                 .roster
                 .get(chassis)
-                .is_some_and(|c| variant < c.variants.len()),
+                .is_some_and(|c| c.configuration(variant).is_some()),
             (1 | 2 | 4 | 5, Point::Empty) => true,
             (3..=5, Point::Random) => true,
             _ => false,

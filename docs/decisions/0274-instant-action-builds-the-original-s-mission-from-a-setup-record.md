@@ -4,6 +4,8 @@ Status: built, unflown (2026-12-10, lane wr12-ia1); amended 2026-12-11 by lane w
 lever (section "The setup page"); **amended 2026-12-11 by lane wr13-ia2 on the owner's answers to checklist 10
 (section "His answers, and what was built"): the page is what INSTANT ACTION opens by default in both presets, the
 page's difficulty sets the enemy's pilots, and a generated world draws the remade sheets by default in Enhanced.**
+Amended 2026-12-21: the variant lists offer no training, `fastd` or `50std` configuration, and end each chassis
+with the player's saved designs (the last section).
 No rule, no ruleset version: a career's random contract builds what it built, to the byte.
 
 ## Why
@@ -114,7 +116,8 @@ turning preview (`bay_detail::preview`).
 - **The chassis offered** are the 62 rows the original's screen cycles (Battle Suit to Kodiak) that the archive
   holds a configuration for, each with every configuration of its key in the archive's `MEK` group, the standard
   `xxx00std` first. Lab designs are not offered: outside a career there are none, and the original's Instant
-  Action MechLab is not built (below).
+  Action MechLab is not built (below). (Since 2026-12-21 the lists leave three kinds out and end with the player's
+  saved designs: the last section.)
 - **The default Mech is the Timber Wolf, `tbr00std`**, not the original's default, chassis row 0, the Battle Suit,
   which no player would pick to fly a lance: the Mech of the game's box and of the series, and a heavy that can
   carry a random lance alone. It is the Mech the title's INSTANT ACTION flies today on `bet1scn1` too (lane
@@ -514,3 +517,50 @@ remade 28.9 (34.4); 1440p 30.5 (32.2) and 44.8 (51.6); multiplayer 1080p 16.0 (2
 to 43.7 (44.6) and 43.0 to 66.0 (67.5); touch 13.1 to 18.7 (21.6) and 23.6 to 34.9 (41.7). The page pays none of
 it. A CPU about half as quick (a Ryzen 5 1600, an i7-6700T) turns the 1080p and 1440p lanes at one sample a side
 (about 15 to 35 ms a picture) and makes the two-sample picture, about 50 to 120 ms, when the turn stops.
+
+## The variant lists: standard configurations, then the player's saved designs (2026-12-21)
+
+A presentation choice of ours about what the page's lists offer; nothing that flies, saves or crosses the wire
+changes, and both presets are the same. Seen in Instant Action: the Timber Wolf's variants included `tbr00trn`,
+`tbr01trn`, `tbr50std` and `tbrfastd`, and the player's saved designs could be reached only through CHANGE MECH.
+
+**What the original's list held** (the read `ia-read.md`, line 41, and the shell's strings): a chassis's archive
+configurations formatted `%s%02dstd`, `00` to `49`, then the Instant Action MechLab's own designs
+(`mek\%s??usr.mek`). So it never offered a training, `fastd` or `50std` configuration, and it did list the
+player's designs among the variants.
+
+**The census** (every `MEK` configuration of the 62 chassis, compared field by field with its chassis's `00std`,
+and searched for by name in every `BWD` resource and every file of the install tree): 219 configurations, of
+which 148 are `00std` to `49std`.
+
+| Kind | Chassis | What it is | Where the game names it |
+| --- | --- | --- | --- |
+| `NNtrn` (11) | Fire Moth (3), Kit Fox (2), the Clan Jenner (`jnr`), Mad Dog (3), Timber Wolf (2) | "TRAINING CONFIG" (two read "PRIMARY CONFIG"): five carry no weapon, the rest a training load | nowhere by name |
+| `fastd` (30) | 30 Inner Sphere and Clan chassis | the `00std` again: 5 identical in every field, 18 apart only in the record's trailer or slot layout, 6 in their heat sinks; the Assassin's is an ASN-101 with three more weapons | nowhere by name |
+| `50std` (30) | the same 30 | a campaign opponent's lighter load (the Timber Wolf's 10 t of armour, 22 t of weapons; the UrbanMech's weighs 1 t) | 27 campaign definitions (`mas6cam1` for the Timber Wolf) |
+| `51std` to `53std` (9) | Commando, Jenner, Panther | stripped loads, as `50std` (the Jenner's `51std` has no armour and no weapons) | 4 campaign definitions |
+| `fbstd` to `fdstd` (9) | Commando, Jenner, Panther | the `00std` again, as `fastd` | nowhere by name |
+| `01afu` (2) | Fire Moth, Kit Fox | movement 0: unfinished records | nowhere by name |
+| `00spc` (1) | Elemental | two weapons to the `00std`'s three, "PRIMARY CONFIG" | nowhere by name |
+
+**Built**: `mercs_shell::instant_action::offered(configuration)`, one rule on the name after the chassis's three
+letters, for every chassis: not `NNtrn`, not `fastd`, not `50std`. The page's lists (the previous and next buttons
+on desktop and touch, the arrow keys, the pad's steps to the same buttons, the selector's stock rows and
+`cycle_variant`) offer what it accepts; 71 configurations on 33 chassis go (the Timber Wolf's four; the Fire
+Moth's five; the Kit Fox's, Jenner IIC's and Mad Dog's training ones; each of the other 28 its `50std` and
+`fastd`), and the Timber Wolf's list is `tbr00std` to `tbr04std`. A random enemy point is the generator's `xxx00std`
+as before; an add-on's variant is still offered. The kinds the census found and the owner did not name
+(`51std` to `53std`, `fbstd` to `fdstd`, `01afu`, `00spc`: 21 configurations on six chassis) **stay offered, for his
+word**; the original offered none of them, and the rule's one line would take them out. A configuration left out
+stays a point's base when a saved design was built on it (`ChassisChoice::unlisted`, `SetupPage::point_of`): the
+lab could copy one before today.
+
+**The player's saved designs** (`design_bay::cycled`): after each chassis's offered variants, every design saved
+on that chassis that flies (read with the lab's rules done again, within its tonnage, no refit unfinished), by
+name as the selector lists them, named as the selector names them. A step onto one puts it in the seat as the
+selector's USE FOR does: the preview shows it, LAUNCH flies its configuration, fire modes and paint. One that
+does not fly is not reached and stays in the selector, marked why. The folder is read at each press, so a design
+saved or deleted while the page is open is reached, or passed over, on the next press. The page's previous and
+next step through every chassis in turn (item 31's single cycle), so left from a chassis's first variant is the
+previous chassis's last saved design, and the whole list wraps at its two ends. Career lists, multiplayer lists
+(ADR 0298) and a scene's own seats are unchanged.

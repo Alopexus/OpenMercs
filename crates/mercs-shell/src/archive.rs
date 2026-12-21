@@ -285,6 +285,124 @@ fn addon_variant_cycles_in_instant_action_and_preserves_lab_mass() {
     assert!(source.mek("tbrzkeel").is_none());
 }
 
+/// **Instant Action's lists leave out the training, `fastd` and `50std`
+/// configurations** of every chassis, by their names: an archive of five
+/// Timber Wolf configurations offers the standard two, in the cycle and the
+/// list alike, and keeps the other three for a saved design built on one.
+#[cfg(test)]
+#[test]
+fn instant_action_offers_standard_configurations_alone() {
+    use crate::instant_action::{Point, SetupPage, offered};
+    let mut bytes = vec![0; mek::FIXED_LEN + mek::VARIABLE_RECORD_LEN + mek::TRAILER_LEN];
+    bytes[0] = 75;
+    bytes[4] = 3;
+    bytes[16] = 1;
+    let entry = PrjResourceEntry {
+        id: 1,
+        stored_offset: 0,
+        stored_size: bytes.len() as u32,
+        content_offset: 0,
+        content_size: bytes.len() as u32,
+        legacy_read_size: bytes.len() as u32,
+    };
+    let names = ["tbr00std", "tbr01std", "tbr00trn", "tbrfastd", "tbr50std"];
+    let source = Archive {
+        random_catalog: None,
+        variants: BTreeMap::new(),
+        bytes,
+        bwd: BTreeMap::new(),
+        mek: names.iter().map(|n| ((*n).into(), entry.clone())).collect(),
+    };
+    let mut page = SetupPage::new(&source, source.configurations(), 1);
+    let wolf = &page.roster[0];
+    assert_eq!(wolf.variants, ["tbr00std", "tbr01std"]);
+    assert_eq!(wolf.unlisted, ["tbr00trn", "tbr50std", "tbrfastd"]);
+    page.cycle_variant(0, 1);
+    page.cycle_variant(0, 1);
+    assert_eq!(page.setup().player, ["tbr00std"], "two steps round");
+    page.cycle_variant(0, -1);
+    assert_eq!(page.setup().player, ["tbr01std"], "and back to the last");
+    // A saved design's base still has a point, which the cycle leaves.
+    let base = page.point_of("TBR50STD").expect("held");
+    assert_eq!(
+        base,
+        Point::Mech {
+            chassis: 0,
+            variant: 3
+        }
+    );
+    page.set_point(0, base);
+    assert_eq!(page.setup().player, ["tbr50std"]);
+    page.cycle_variant(0, 1);
+    assert_eq!(page.setup().player, ["tbr00std"]);
+    // The rule, by the name alone.
+    for name in [
+        "tbr00std", "tbr49std", "cmd51std", "jenfbstd", "frm01afu", "tbrzkeel",
+    ] {
+        assert!(offered(name), "{name}");
+    }
+    for name in ["tbr00trn", "frm02trn", "TBRFASTD", "atl50std", "jnr00TRN"] {
+        assert!(!offered(name), "{name}");
+    }
+}
+
+/// **The archive's lists, chassis by chassis** (the census of 2026-12-21):
+/// the Timber Wolf offers `tbr00std` to `tbr04std` and nothing else; no
+/// chassis offers a training, `fastd` or `50std` configuration (71 of the
+/// 219 its 62 chassis held), and the other kinds the census found stay
+/// offered.
+#[test]
+#[ignore = "needs MERCS_PRJ"]
+fn instant_action_lists_of_the_archive() {
+    use crate::instant_action::SetupPage;
+    let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+    let archive = Archive::open(std::fs::read(&path).unwrap()).unwrap();
+    let mut page = SetupPage::new(&archive, archive.configurations(), 1);
+    let wolf = page.roster.iter().find(|c| c.key == "tbr").unwrap();
+    assert_eq!(
+        wolf.variants,
+        ["tbr00std", "tbr01std", "tbr02std", "tbr03std", "tbr04std"]
+    );
+    let mut cycle = Vec::new();
+    for _ in 0..6 {
+        cycle.extend(page.setup().player);
+        page.cycle_variant(0, 1);
+    }
+    assert_eq!(
+        cycle,
+        [
+            "tbr00std", "tbr01std", "tbr02std", "tbr03std", "tbr04std", "tbr00std"
+        ]
+    );
+    page.cycle_variant(0, -1);
+    assert_eq!(page.setup().player, ["tbr00std"]);
+    page.cycle_variant(0, -1);
+    assert_eq!(page.setup().player, ["tbr04std"], "left from the first");
+    let offered: Vec<&String> = page.roster.iter().flat_map(|c| &c.variants).collect();
+    let unlisted: Vec<&String> = page.roster.iter().flat_map(|c| &c.unlisted).collect();
+    println!(
+        "Instant Action: {} chassis, {} configurations offered, {} unlisted",
+        page.roster.len(),
+        offered.len(),
+        unlisted.len()
+    );
+    for name in &offered {
+        assert!(
+            !(name.ends_with("trn") || name.ends_with("fastd") || name.ends_with("50std")),
+            "{name} is offered"
+        );
+    }
+    assert_eq!(
+        (page.roster.len(), offered.len(), unlisted.len()),
+        (62, 148, 71)
+    );
+    for kept in [
+        "cmd51std", "jen53std", "pntfdstd", "frm01afu", "ktf01afu", "ele00spc",
+    ] {
+        assert!(offered.iter().any(|o| *o == kept), "{kept}");
+    }
+}
+
 #[test]
 #[ignore = "requires an isolated local game folder"]
 fn verified_disc_launch() {

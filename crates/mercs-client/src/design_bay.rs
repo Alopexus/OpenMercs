@@ -250,8 +250,30 @@ impl Design {
     fn row(&self) -> Option<&'static mercs_campaign::catalog::Chassis> {
         mercs_campaign::catalog::chassis_by_key(self.code.get(..3)?)
     }
+    /// The configuration it is built on (`tbr00std`), or RANDOM's and
+    /// EMPTY's marks.
+    pub(super) fn code(&self) -> &str {
+        &self.code
+    }
+    /// A saved design's own name; empty for any other.
+    #[cfg(test)]
+    pub(super) fn title(&self) -> &str {
+        &self.title
+    }
+    /// Whether it is one of the player's saved designs.
+    pub(super) fn is_saved(&self) -> bool {
+        self.saved
+    }
+    /// **A saved design a seat can fly**: read (the lab's rules done again
+    /// on its edits as it loaded), and within its tonnage with no refit
+    /// unfinished, as APPLY and LAUNCH require.
+    fn flies(&self) -> bool {
+        self.saved
+            && self.error.is_none()
+            && self.draft.as_ref().is_some_and(|d| d.validate().is_ok())
+    }
     /// The same entry: the same configuration under the same saved name.
-    fn same(&self, other: &Self) -> bool {
+    pub(super) fn same(&self, other: &Self) -> bool {
         self.code == other.code
             && self.title == other.title
             && self.saved == other.saved
@@ -446,7 +468,36 @@ fn read_design(source: &Archive, path: &std::path::Path) -> Result<Design, Strin
     })
 }
 fn saved(source: &Archive) -> Result<Vec<(PathBuf, Design)>, String> {
-    let root = folder()?;
+    saved_in(source, &folder()?)
+}
+/// **The player's saved designs a seat's previous and next reach**, read
+/// from the designs folder at each press: every one that flies
+/// ([`Design::flies`]), in the selector's order (by name). One that does not
+/// stays in the selector, marked why.
+pub(super) fn cycled(source: &Archive) -> Vec<Design> {
+    folder().map_or_else(|_| Vec::new(), |root| cycled_in(source, &root))
+}
+/// [`cycled`] from the designs folder `root`.
+pub(super) fn cycled_in(source: &Archive, root: &std::path::Path) -> Vec<Design> {
+    saved_in(source, root)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, d)| d)
+        .filter(Design::flies)
+        .collect()
+}
+/// A saved design as the cycle holds it, with no copy behind it, for the
+/// page's tests.
+#[cfg(test)]
+pub(super) fn saved_for_test(code: &str, title: &str) -> Design {
+    Design {
+        code: code.into(),
+        title: title.into(),
+        saved: true,
+        ..Default::default()
+    }
+}
+fn saved_in(source: &Archive, root: &std::path::Path) -> Result<Vec<(PathBuf, Design)>, String> {
     if !root.exists() {
         return Ok(Vec::new());
     }
@@ -1362,6 +1413,15 @@ pub(crate) fn forget(slot: usize) {
         b.notice.clear();
     });
 }
+/// **A slot set to a saved design** by the page's previous and next, as
+/// the selector's USE FOR leaves one ([`take`]): LAUNCH flies its copy and
+/// the preview shows it.
+pub(super) fn put(slot: usize, design: Design) {
+    BAY.with_borrow_mut(|b| {
+        b.slots[slot] = Some(design);
+        b.notice.clear();
+    });
+}
 impl Bay {
     fn current(&self, slot: usize, code: &str) -> Design {
         self.slots[slot]
@@ -1409,6 +1469,18 @@ pub(super) fn open(
     codes: impl Iterator<Item = String>,
     archive: &Archive,
 ) {
+    open_on(slot, code, codes, &[], archive);
+}
+/// [`open`], where a saved design may also be built on one of `bases`, the
+/// configurations the page holds and does not list (Instant Action's
+/// training, `fastd` and `50std`).
+pub(super) fn open_on(
+    slot: usize,
+    code: &str,
+    codes: impl Iterator<Item = String>,
+    bases: &[String],
+    archive: &Archive,
+) {
     BAY.with_borrow_mut(|b| {
         let current = b.current(slot, code);
         b.slot = slot;
@@ -1441,7 +1513,10 @@ pub(super) fn open(
         match saved(archive) {
             Ok(files) => {
                 for (_, mut d) in files {
-                    if !stock.iter().any(|s| s.code == d.code) && d.error.is_none() {
+                    if !stock.iter().any(|s| s.code == d.code)
+                        && !bases.contains(&d.code)
+                        && d.error.is_none()
+                    {
                         d.error = Some("Its base variant is not in this roster.".into());
                     }
                     choices.push(d);
@@ -2036,11 +2111,17 @@ pub(crate) fn review(
             SPECIAL_EMPTY
         },
     );
+    let unlisted: Vec<String> = page
+        .roster
+        .iter()
+        .flat_map(|c| c.unlisted.iter().cloned())
+        .collect();
     let picker = |edit: &dyn Fn(&mut Picker)| {
-        open(
+        open_on(
             slot,
             code,
             page.roster.iter().flat_map(|c| c.variants.iter().cloned()),
+            &unlisted,
             source,
         );
         BAY.with_borrow_mut(|b| {
