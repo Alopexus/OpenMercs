@@ -2233,14 +2233,15 @@ impl ActorObstacles<'_> {
     }
 }
 
+mod probe_axes;
+
 impl ObstacleWorld for ActorObstacles<'_> {
     fn probe(&mut self, probe: ProbeRequest) -> Option<BlockingObject> {
         let prober = match self.index {
             Who::Ai(index) => &self.runtime.ai.get(index)?.mech,
             Who::Pilot(p) => &self.runtime.pilots[p].mech,
         };
-        let heading = prober.heading_degrees.to_radians();
-        let (sin, cos) = (heading.sin(), heading.cos());
+        let (sin, cos) = probe_axes::of(prober.heading_degrees);
         // The probe arrives in the actor's own frame — lateral across its forward
         // axis, forward along it — and the caller rotates it, as the recovered
         // helper does.
