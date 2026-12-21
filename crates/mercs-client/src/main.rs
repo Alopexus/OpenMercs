@@ -23396,6 +23396,7 @@ fn main() {
         if std::env::var("MERCS_SELFTEST_OBJECTIVES").is_ok_and(|v| v.trim() == "1") {
             client.show_objectives = true;
         }
+        client.selftest_touch((frame_width(), frame_height()));
         println!("selftest: audio {}", client.sound.description());
         println!("selftest: audio {}", client.sound.bank_description());
         // **The hardware probe, with no window.** Whether `wgpu` reaches an

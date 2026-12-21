@@ -34,6 +34,16 @@ impl Switch {
         self.lit = self.key.is_some() && !self.lit;
     }
 
+    /// Whether this flight has the switch at all (a key is bound).
+    pub fn available(&self) -> bool {
+        self.key.is_some()
+    }
+
+    /// Whether it is switched on; it shines only while the Mech runs.
+    pub fn lit(&self) -> bool {
+        self.lit
+    }
+
     fn active(&self, running: bool, watching: bool) -> bool {
         self.lit && running && !watching
     }

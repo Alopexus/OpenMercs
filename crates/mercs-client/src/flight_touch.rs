@@ -10,6 +10,9 @@ fn limited(v: Vec2, max: f32) -> Vec2 {
 }
 
 const HOLD: Duration = Duration::from_millis(300);
+/// How long a tap of OPTICS waits for the palette's step to take it before
+/// the line says the thermal view is unavailable.
+const THERMAL_WAIT: Duration = Duration::from_secs(1);
 const SPEED: [f32; 5] = [0.5, 0.75, 1., 1.5, 2.];
 const OPACITY: [u8; 4] = [55, 70, 85, 100];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +136,10 @@ pub(super) struct Deck {
     group: usize,
     hover: Option<usize>,
     note: Option<(String, Instant)>,
+    /// **A tap of OPTICS waiting to be told**: whether light amplification
+    /// was engaged before it, and when it was sent. The palette's step takes
+    /// the press on the next frame; [`Self::thermal_said`] reads the result.
+    thermal: Option<(bool, Instant)>,
 }
 #[derive(Default, Clone, Copy)]
 struct Mode {
@@ -194,6 +201,37 @@ impl Deck {
     }
     fn message(&mut self, text: impl Into<String>) {
         self.note = Some((text.into(), Instant::now() + Duration::from_secs(2)));
+    }
+    /// **What a hold of OPTICS did**, from the searchlight's switch read
+    /// after the command. It is there only where the key is (Enhanced,
+    /// with `MERCS_SEARCHLIGHT` set); elsewhere the command changes nothing,
+    /// as the key and the pad's binding do, and the line says so.
+    fn searchlight_said(&mut self, available: bool, lit: bool) {
+        self.message(match (available, lit) {
+            (false, _) => "SEARCHLIGHT UNAVAILABLE",
+            (true, true) => "SEARCHLIGHT ON",
+            (true, false) => "SEARCHLIGHT OFF",
+        });
+    }
+    /// **What a tap of OPTICS did**, once the palette's step has taken the
+    /// press (`pending` false): engaged, or switched off, or refused, which
+    /// the sensors' damage does silently; and refused too when no palette
+    /// took it within [`THERMAL_WAIT`]. `on` is light amplification's state
+    /// now, `None` with no palette. Switching off leaves the flag set until
+    /// the fade back clears it, so a press from on is told as off.
+    fn thermal_said(&mut self, pending: bool, on: Option<bool>, now: Instant) {
+        let Some((before, since)) = self.thermal else {
+            return;
+        };
+        if pending && on.is_some() && now.saturating_duration_since(since) < THERMAL_WAIT {
+            return;
+        }
+        self.thermal = None;
+        self.message(match (pending, before, on) {
+            (false, true, Some(_)) => "THERMAL OFF",
+            (false, false, Some(true)) => "THERMAL ON",
+            _ => "THERMAL UNAVAILABLE",
+        });
     }
     fn tick(&self) {
         #[cfg(target_os = "android")]
@@ -381,6 +419,20 @@ impl Deck {
                         48.,
                     );
                 }
+                // **OPTICS**, the ninth: a tap the thermal view (`L`), a hold
+                // the searchlight. Under the second row's third slot, where
+                // it moves none of the eight, keeps clear of FIRE (22.5 dp
+                // at the largest size), of the drive disc's reach and of the
+                // HUD's readouts beside it; under the first slot it would
+                // cover FIRE, and a fifth column meets the drive disc.
+                button(
+                    Command(Cmd::LightAmplification),
+                    "OPTICS",
+                    x + 2. * 88.,
+                    z + 4. + 2. * 56.,
+                    80.,
+                    48.,
+                );
             }
             Panel::Orders => {
                 for (i, (key, label)) in [
@@ -421,7 +473,7 @@ impl Deck {
         key
     }
     fn holds(&mut self, now: Instant) -> Option<Cmd> {
-        let mut target = false;
+        let mut command = None;
         let mut hide = false;
         let mut buzz = false;
         for c in &mut self.held {
@@ -430,7 +482,13 @@ impl Deck {
             }
             match c.key {
                 Key::Command(Cmd::MissionMenu) => hide = true,
-                Key::Command(Cmd::TargetNext) => target = true,
+                // One command a call: a second hold that matured with it
+                // acts on the next frame's call.
+                Key::Command(Cmd::TargetNext | Cmd::LightAmplification) if command.is_some() => {
+                    continue;
+                }
+                Key::Command(Cmd::TargetNext) => command = Some(Cmd::TargetAtReticle),
+                Key::Command(Cmd::LightAmplification) => command = Some(Cmd::Searchlight),
                 Key::Chip => {}
                 _ => continue,
             }
@@ -446,7 +504,7 @@ impl Deck {
             self.message("CONTROLS HIDDEN  /  TAP TO SHOW");
             return None;
         }
-        target.then_some(Cmd::TargetAtReticle)
+        command
     }
     fn notch(&self, c: Contact, unit: f32) -> bool {
         let v = (c.last - c.origin) / (unit * 67.2 * self.scale());
@@ -492,6 +550,7 @@ impl Deck {
                             | Chat(_)
                             | Command(
                                 Cmd::Inspect
+                                    | Cmd::LightAmplification
                                     | Cmd::Objectives
                                     | Cmd::NextNavPoint
                                     | Cmd::ToggleView
@@ -840,7 +899,10 @@ impl Deck {
                 radius,
                 if alert { white } else { ink },
             );
-            if matches!(b.key, Chip | Command(Cmd::MissionMenu | Cmd::TargetNext)) {
+            if matches!(
+                b.key,
+                Chip | Command(Cmd::MissionMenu | Cmd::TargetNext | Cmd::LightAmplification)
+            ) {
                 c.line(
                     [r.right() - 12. * u, r.top() + 5. * u],
                     [r.right() - 5. * u, r.top() + 12. * u],
@@ -864,6 +926,7 @@ impl Deck {
                 Fire => Some(format!("G{}", self.group + 1)),
                 Jump => Some("STEER".into()),
                 Command(Cmd::TargetNext) => Some("TARGET".into()),
+                Command(Cmd::LightAmplification) => Some("SEARCHLIGHT".into()),
                 Command(Cmd::ShutdownOverride) => Some("SHUTDOWN COMING".into()),
                 _ => None,
             };
@@ -874,7 +937,13 @@ impl Deck {
             };
             c.text_centred([center.x, y], px * fit.min(1.), &text, ink);
             if let Some(sub) = sub {
-                c.text_centred([center.x, center.y + 11. * u], 10. * u, &sub, white);
+                let fit = (r.width() - 6. * u) / c.atlas.width(10. * u, &sub).max(1.);
+                c.text_centred(
+                    [center.x, center.y + 11. * u],
+                    10. * u * fit.min(1.),
+                    &sub,
+                    white,
+                );
             }
             if b.key == Chip {
                 for (i, used) in mode.groups.iter().enumerate() {
@@ -941,13 +1010,86 @@ impl crate::Client {
     pub fn paint_touch(&self, c: &mut Canvas<'_>) {
         self.deck.paint(c, self.touch_mode());
     }
+    /// Light amplification's state (the thermal view), `None` with no
+    /// palette to hold it.
+    fn thermal_engaged(&self) -> Option<bool> {
+        self.palette
+            .as_ref()
+            .map(mercs_app::palette_flash::PaletteState::light_amplification)
+    }
+    /// **`MERCS_SELFTEST_TOUCH=<press>,...`**: a self-test's presses on the
+    /// overlay before its frames, through the deck's own input path, for
+    /// stills: `tray` taps the tray's button, `optics` taps OPTICS and
+    /// `optics-hold` holds it. The two commands they can send are carried
+    /// out as `App::command` carries them out.
+    pub fn selftest_touch(&mut self, size: (u32, u32)) {
+        let Ok(words) = std::env::var("MERCS_SELFTEST_TOUCH") else {
+            return;
+        };
+        for (id, word) in (1000..).zip(words.split(',').map(str::trim)) {
+            let optics = Key::Command(Cmd::LightAmplification);
+            let (key, hold) = match word {
+                "tray" => (Key::Tray, false),
+                "optics" => (optics, false),
+                "optics-hold" => (optics, true),
+                _ => {
+                    println!("selftest: touch: {word:?} is not tray, optics or optics-hold");
+                    continue;
+                }
+            };
+            let mode = self.touch_mode();
+            let mut at = None;
+            self.deck.layout(size, mode, |b| {
+                if b.key == key {
+                    at = Some(b.rect.center());
+                }
+            });
+            let Some(at) = at else {
+                println!("selftest: touch: {word}: its button is not on the screen");
+                continue;
+            };
+            self.deck.event(size, mode, id, TouchPhase::Started, at);
+            let held = if hold {
+                self.deck.holds(Instant::now() + HOLD)
+            } else {
+                None
+            };
+            let tapped = match self.deck.event(size, mode, id, TouchPhase::Ended, at) {
+                Some(Key::Command(cmd)) => Some(cmd),
+                _ => None,
+            };
+            for cmd in held.into_iter().chain(tapped) {
+                match cmd {
+                    Cmd::LightAmplification => {
+                        self.image_enhancement = false;
+                        self.light_amplification_pressed = true;
+                    }
+                    Cmd::Searchlight => self.searchlight.toggle(),
+                    _ => {}
+                }
+                println!(
+                    "selftest: touch: {word} sent {cmd:?} (searchlight available {}, lit {})",
+                    self.searchlight.available(),
+                    self.searchlight.lit()
+                );
+            }
+        }
+    }
 }
 
 impl crate::App {
     pub fn touch_holds(&mut self) {
         if let Some(cmd) = self.client.deck.holds(Instant::now()) {
             self.command(cmd);
+            if cmd == Cmd::Searchlight {
+                let switch = &self.client.searchlight;
+                let (available, lit) = (switch.available(), switch.lit());
+                self.client.deck.searchlight_said(available, lit);
+            }
         }
+        let pending = self.client.light_amplification_pressed;
+        let on = self.client.thermal_engaged();
+        self.client.deck.thermal_said(pending, on, Instant::now());
     }
     pub fn touch_flight(&mut self, t: &winit::event::Touch) {
         self.touch_holds();
@@ -977,7 +1119,13 @@ impl crate::App {
             }
         }
         match key {
-            Some(Key::Command(cmd)) => self.command(cmd),
+            Some(Key::Command(cmd)) => {
+                if cmd == Cmd::LightAmplification {
+                    let before = self.client.thermal_engaged() == Some(true);
+                    self.client.deck.thermal = Some((before, Instant::now()));
+                }
+                self.command(cmd);
+            }
             Some(Key::Address(slot)) => {
                 self.client.addressed = crate::AddressedPoint(slot);
                 self.client.sim_input(crate::SimInput::AddressPoint(slot));
@@ -1262,6 +1410,220 @@ mod tests {
                             });
                         }
                     }
+                }
+            }
+        }
+    }
+    /// **OPTICS**, the tray's ninth button: a tap switches the thermal view
+    /// (light amplification, the `L` key), a hold the searchlight.
+    const OPTICS: Key = Key::Command(Cmd::LightAmplification);
+    fn tray() -> Deck {
+        Deck {
+            panel: Panel::Tray,
+            ..Default::default()
+        }
+    }
+    fn tray_centre(d: &Deck, k: Key) -> Pos2 {
+        assert!(d.panel == Panel::Tray);
+        let mut p = None;
+        d.layout(SIZE, Mode::default(), |b| {
+            if b.key == k {
+                p = Some(b.rect.center())
+            }
+        });
+        p.unwrap_or_else(|| panic!("{k:?} is not in the open tray"))
+    }
+    /// A tap sends the thermal view's command once, on release, and closes
+    /// the tray as its other entries do; nothing more follows it.
+    #[test]
+    fn flight_touch_optics_tap_switches_the_thermal_view_once() {
+        let m = Mode::default();
+        let mut d = tray();
+        let p = tray_centre(&d, OPTICS);
+        assert_eq!(d.event(SIZE, m, 1, Started, p), None);
+        assert_eq!(d.holds(Instant::now()), None);
+        assert_eq!(d.event(SIZE, m, 1, Ended, p), Some(OPTICS));
+        assert!(d.panel == Panel::Closed && d.held.is_empty());
+        assert_eq!(d.holds(Instant::now() + HOLD * 4), None);
+    }
+    /// A hold sends the searchlight's command once, at `HOLD`, and its
+    /// release sends nothing (not the tap's command).
+    #[test]
+    fn flight_touch_optics_hold_switches_the_searchlight_once() {
+        let m = Mode::default();
+        let mut d = tray();
+        let p = tray_centre(&d, OPTICS);
+        d.event(SIZE, m, 1, Started, p);
+        let now = Instant::now();
+        assert_eq!(d.holds(now + HOLD - Duration::from_millis(20)), None);
+        assert_eq!(d.holds(now + HOLD), Some(Cmd::Searchlight));
+        assert_eq!(d.holds(now + HOLD * 3), None);
+        assert_eq!(d.event(SIZE, m, 1, Ended, p), None);
+        assert_eq!(d.holds(now + HOLD * 4), None);
+        // Held with NEXT, both holds act, one a call: neither is lost.
+        let mut d = tray();
+        let next = tray_centre(&d, Key::Command(Cmd::TargetNext));
+        d.event(SIZE, m, 1, Started, p);
+        d.event(SIZE, m, 2, Started, next);
+        let now = Instant::now() + HOLD;
+        let mut sent = [d.holds(now), d.holds(now), d.holds(now)];
+        sent.sort_by_key(|c| format!("{c:?}"));
+        assert_eq!(
+            sent,
+            [None, Some(Cmd::Searchlight), Some(Cmd::TargetAtReticle)]
+        );
+        assert_eq!(d.event(SIZE, m, 1, Ended, p), None);
+        assert_eq!(d.event(SIZE, m, 2, Ended, next), None);
+    }
+    /// A touch that leaves the button sends neither command, wherever it
+    /// is let go: on the look area or on another tray button.
+    #[test]
+    fn flight_touch_optics_drag_off_sends_nothing() {
+        let m = Mode::default();
+        for off in [vec2(0., -112.), vec2(-176., 0.), vec2(180., 60.)] {
+            let mut d = tray();
+            let p = tray_centre(&d, OPTICS);
+            d.event(SIZE, m, 1, Started, p);
+            d.event(SIZE, m, 1, Moved, p + off);
+            assert_eq!(d.holds(Instant::now() + HOLD * 2), None, "{off:?}");
+            assert_eq!(d.event(SIZE, m, 1, Ended, p + off), None, "{off:?}");
+        }
+    }
+    /// The line says which of the two switched and to what, from the state
+    /// read after the command; and says so when the mode is not there.
+    #[test]
+    fn flight_touch_optics_says_what_switched() {
+        let said = |d: &Deck| d.note.as_ref().map(|(text, _)| text.clone());
+        let mut d = Deck::default();
+        d.searchlight_said(true, true);
+        assert_eq!(said(&d).as_deref(), Some("SEARCHLIGHT ON"));
+        d.searchlight_said(true, false);
+        assert_eq!(said(&d).as_deref(), Some("SEARCHLIGHT OFF"));
+        d.searchlight_said(false, false);
+        assert_eq!(said(&d).as_deref(), Some("SEARCHLIGHT UNAVAILABLE"));
+        let t = Instant::now();
+        for (before, pending, on, at, expected) in [
+            // The palette's step has not run yet: nothing is said.
+            (false, true, Some(false), t, None),
+            // It engaged.
+            (false, false, Some(true), t, Some("THERMAL ON")),
+            // Refused (the sensors are damaged): it stayed off.
+            (false, false, Some(false), t, Some("THERMAL UNAVAILABLE")),
+            // Switched off; the flag clears with the fade back.
+            (true, false, Some(true), t, Some("THERMAL OFF")),
+            // No palette to take it, or none took it in time.
+            (false, true, None, t, Some("THERMAL UNAVAILABLE")),
+            (
+                false,
+                true,
+                Some(false),
+                t + THERMAL_WAIT,
+                Some("THERMAL UNAVAILABLE"),
+            ),
+        ] {
+            let mut d = Deck {
+                thermal: Some((before, t)),
+                ..Default::default()
+            };
+            d.thermal_said(pending, on, at);
+            assert_eq!(said(&d).as_deref(), expected, "{before} {pending} {on:?}");
+            assert_eq!(d.thermal.is_some(), expected.is_none());
+        }
+        // Nothing sent, nothing said.
+        let mut d = Deck::default();
+        d.thermal_said(false, Some(true), t);
+        assert_eq!(said(&d), None);
+    }
+    /// **Where the ninth goes** (measured at the overlay's smallest frame,
+    /// 960 x 440 dp, and at 1280 x 720): under the second row's third slot.
+    /// The tray's nine are each the approved 80 x 48 dp, inside the frame,
+    /// apart from every other control and clear of the drive disc's reach;
+    /// a tap at each one's centre is that button's; and the eight approved
+    /// slots have not moved.
+    #[test]
+    fn flight_touch_tray_holds_nine_whole_buttons_and_moves_none() {
+        let eight = [
+            Key::Command(Cmd::Objectives),
+            Key::Command(Cmd::NextNavPoint),
+            Key::Command(Cmd::ToggleView),
+            Key::Command(Cmd::RecentreTorso),
+            Key::Settings,
+            Key::Chat(KeyCode::Enter),
+            Key::Orders,
+            Key::Command(Cmd::Inspect),
+        ];
+        for size in [(960, 440), (1280, 720)] {
+            for scale in 0..3 {
+                for left in [false, true] {
+                    let d = Deck {
+                        panel: Panel::Tray,
+                        prefs: Preferences {
+                            scale,
+                            left,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    };
+                    let m = Mode {
+                        chat: true,
+                        ..Default::default()
+                    };
+                    let u = d.unit(size);
+                    let (w, h) = (size.0 as f32 / u, size.1 as f32 / u);
+                    let (r, z) = (w - 44., h - 28. - 236.);
+                    let mut all = Vec::<Button>::new();
+                    d.layout(size, m, |b| all.push(b));
+                    let tray: Vec<Button> = all
+                        .iter()
+                        .copied()
+                        .filter(|b| eight.contains(&b.key) || b.key == OPTICS)
+                        .collect();
+                    assert_eq!(tray.len(), 9, "{size:?} {scale} {left}");
+                    let mirror = |x: f32, width: f32| if left { w - x - width } else { x };
+                    let reach = 84. * d.scale();
+                    for b in &tray {
+                        let rect = b.rect;
+                        let case = format!("{:?} {size:?} {scale} {left}", b.key);
+                        assert!((rect.width() / u - 80.).abs() < 0.01, "{case}");
+                        assert!((rect.height() / u - 48.).abs() < 0.01, "{case}");
+                        assert!(
+                            rect.left() >= 24. * u
+                                && rect.right() <= size.0 as f32 - 24. * u
+                                && rect.top() >= 0.
+                                && rect.bottom() <= size.1 as f32 - 20. * u,
+                            "{case}"
+                        );
+                        for other in &all {
+                            if other.key == b.key {
+                                continue;
+                            }
+                            let reach = if other.key == Key::Drive {
+                                reach * u
+                            } else if other.key == Key::Look {
+                                continue;
+                            } else {
+                                0.
+                            };
+                            assert!(
+                                !rect.shrink(0.1).intersects(other.rect.expand(reach)),
+                                "{case} meets {:?}",
+                                other.key
+                            );
+                        }
+                        assert_eq!(d.hit(size, m, rect.center()), Some(b.key), "{case}");
+                    }
+                    for (i, key) in eight.iter().enumerate() {
+                        let b = tray.iter().find(|b| b.key == *key).unwrap();
+                        let x = mirror(r - 352. + (i % 4) as f32 * 88., 80.);
+                        let y = z + 4. + (i / 4) as f32 * 56.;
+                        assert!(
+                            (b.rect.min - pos2(x, y) * u).length() < 0.01,
+                            "{key:?} moved {size:?} {scale} {left}"
+                        );
+                    }
+                    let optics = tray.iter().find(|b| b.key == OPTICS).unwrap();
+                    let at = pos2(mirror(r - 176., 80.), z + 116.) * u;
+                    assert!((optics.rect.min - at).length() < 0.01);
                 }
             }
         }
