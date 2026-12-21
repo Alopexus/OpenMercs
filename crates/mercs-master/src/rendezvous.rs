@@ -676,6 +676,21 @@ fn serve_server(
     if !signed_ok(shared, id, "GET", path, header, b"") {
         return refuse(&mut conn, 401, "bad_signature");
     }
+    // The socket is counted and kept before the upgrade is answered. A
+    // caller that has seen the answer may at once count the sockets or ask
+    // for them to be dropped, and must find this one: kept afterwards, a
+    // `drop_sockets` that came between found nothing and the socket lived.
+    shared.opened.fetch_add(1, Ordering::Relaxed);
+    let known = {
+        let mut entries = shared.entries.lock().expect("entries");
+        entries.get_mut(id).map(|e| {
+            if let Some(mut old) = e.socket.take() {
+                let _ = ws::write_frame(&mut old, ws::OP_TEXT, br#"{"type":"replaced"}"#);
+                let _ = old.shutdown(std::net::Shutdown::Both);
+            }
+            e.socket = conn.try_clone().ok();
+        })
+    };
     // The upgrade's head was read already: answer it as `accept` would.
     let key = header("sec-websocket-key").unwrap_or_default();
     let _ = write!(
@@ -683,20 +698,13 @@ fn serve_server(
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
         ws::accept_value(&key)
     );
-    shared.opened.fetch_add(1, Ordering::Relaxed);
     let _ = ws::write_frame(
         &mut conn,
         ws::OP_TEXT,
         br#"{"type":"ready","role":"server"}"#,
     );
-    {
-        let mut entries = shared.entries.lock().expect("entries");
-        let Some(e) = entries.get_mut(id) else { return };
-        if let Some(mut old) = e.socket.take() {
-            let _ = ws::write_frame(&mut old, ws::OP_TEXT, br#"{"type":"replaced"}"#);
-            let _ = old.shutdown(std::net::Shutdown::Both);
-        }
-        e.socket = conn.try_clone().ok();
+    if known.is_none() {
+        return;
     }
     // The server says only "ping"; answer it until the socket ends.
     let mut buf = Vec::new();
