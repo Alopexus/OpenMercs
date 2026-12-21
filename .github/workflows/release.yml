@@ -181,7 +181,7 @@ jobs:
         run: |
           set -eu
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git binutils cmake make g++ pkg-config libasound2-dev libudev-dev python3 python3-venv
+          apt-get install -y --no-install-recommends ca-certificates curl git binutils cmake make g++ pkg-config libasound2-dev libudev-dev python3 python3-venv util-linux
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.95.0 --no-modify-path
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -220,7 +220,19 @@ jobs:
           cp "$RUNNER_TEMP/packed/"* deliver/
           cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" tools/release/bom.py > "deliver/$TARGET-bom.json"
           "$PYTHON" tools/release/rehearsal.py deliver
-          bash tools/release/linux-rehearsal.sh deliver "$RUNNER_TEMP/install"
+      - name: Rehearse per-user setup without container privileges
+        run: |
+          set -euo pipefail
+          # The build container starts as root. Test a writable download
+          # in a fresh directory, preserving the files for artifact upload.
+          trial=$(mktemp -d /tmp/openmercs-rehearsal.XXXXXXXX)
+          cp -R --reflink=auto deliver "$trial/deliver"
+          install -Dm644 tools/release/linux-rehearsal.sh "$trial/tools/release/linux-rehearsal.sh"
+          install -Dm644 assets/OpenMercs_Icon.svg "$trial/assets/OpenMercs_Icon.svg"
+          chown -R nobody:nogroup "$trial"
+          cd "$trial"
+          setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+            bash tools/release/linux-rehearsal.sh deliver "$trial/install"
       - name: Verify update consent and failure recovery with matching ephemeral trust
         run: '"$PYTHON" tools/release/pair.py "$RUNNER_TEMP"'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
