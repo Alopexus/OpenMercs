@@ -1,6 +1,7 @@
 """Create or acquire the locked desktop asset tree on an offline trusted host."""
 import argparse
 import json
+import ntpath
 from pathlib import Path, PureWindowsPath
 import re
 import sys
@@ -16,9 +17,16 @@ SOURCES = {'world-packages': 'ordered desktop models and detail pairs',
            SC15: 'SC15 file inventory'}
 
 
+def reserved(name):
+    """Whether Windows reserves the name. Python 3.13 gave the test to
+    ntpath.isreserved and 3.15 took PureWindowsPath.is_reserved away."""
+    check = getattr(ntpath, 'isreserved', None)
+    return check(name) if check else PureWindowsPath(name).is_reserved()
+
+
 def checked_name(name):
     require(re.fullmatch(r'[A-Za-z0-9_.-]+', name) and not name.endswith('.')
-            and not PureWindowsPath(name).is_reserved(), 'unsafe asset name')
+            and not reserved(name), 'unsafe asset name')
 
 
 def inventory(folder):
