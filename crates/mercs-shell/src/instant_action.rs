@@ -113,26 +113,31 @@ pub fn enemy_skill(game_difficulty: Difficulty) -> EnemySkill {
 pub const SEED_NOTE: &str = "Reuse the seed and settings to replay. Roll for a new mission.";
 
 /// **Whether Instant Action's lists offer a configuration** (ADR 0274,
-/// amended 2026-12-21): every configuration of a chassis but three kinds the
-/// archive holds for its own missions, by the shape of the name after the
-/// chassis's three letters: the training configurations (`NNtrn`, such as
-/// `tbr00trn`, "TRAINING CONFIG 1", no weapons), the `fastd` configurations
-/// (`tbrfastd`: the standard Mech again, or one heat sink or slot apart) and
-/// the `50std` configurations (`tbr50std`: a campaign opponent's lighter
-/// load). The same rule for every chassis; an add-on's variant is offered.
-/// The census of 2026-12-21 found four more kinds of the sort (`51std` to
-/// `53std`, `fbstd` to `fdstd`, `01afu`, `00spc`: 21 configurations on six
-/// chassis), left in pending a decision; the original's own list
-/// (`%s%02dstd`, `00` to `49`) offered none of them.
+/// amended 2026-12-21): what the original's own list offered, by the name
+/// after the chassis's three letters: `NNstd` with `NN` from `00` to `49`
+/// (its `%s%02dstd`), and an add-on's variant (`z` and the add-on's
+/// four-character code, as `tbrzkeel`). The same rule for every chassis.
+/// The census of 2026-12-21 found every other configuration the 62 chassis
+/// hold to be one the archive keeps for its own missions or never finished,
+/// and the lists leave all of them out (92 of 219): the training ones
+/// (`NNtrn`, such as `tbr00trn`, "TRAINING CONFIG 1", no weapons), `fastd`
+/// and `fbstd` to `fdstd` (the standard Mech again, or one heat sink or slot
+/// apart), `50std` to `53std` (campaign opponents' lighter loads;
+/// `jen51std` has no armour or weapons), `01afu` (movement 0) and `00spc`
+/// (the Elemental's two-weapon load). No chassis is left without one: each
+/// holds its `00std`.
 #[must_use]
 pub fn offered(configuration: &str) -> bool {
     let Some(tail) = configuration.get(3..) else {
-        return true;
+        return false;
     };
-    let training = tail.len() == 5
-        && tail.as_bytes()[..2].iter().all(u8::is_ascii_digit)
-        && tail[2..].eq_ignore_ascii_case("trn");
-    !(training || tail.eq_ignore_ascii_case("fastd") || tail.eq_ignore_ascii_case("50std"))
+    let bytes = tail.as_bytes();
+    let standard = tail.len() == 5
+        && bytes[..2].iter().all(u8::is_ascii_digit)
+        && bytes[0] <= b'4'
+        && tail[2..].eq_ignore_ascii_case("std");
+    let add_on = tail.len() == 5 && bytes[0].eq_ignore_ascii_case(&b'z');
+    standard || add_on
 }
 
 /// A chassis the page offers, with the configurations the source holds.

@@ -4,8 +4,8 @@ Status: built, unflown (2026-12-10, lane wr12-ia1); amended 2026-12-11 by lane w
 lever (section "The setup page"); **amended 2026-12-11 by lane wr13-ia2 on the owner's answers to checklist 10
 (section "His answers, and what was built"): the page is what INSTANT ACTION opens by default in both presets, the
 page's difficulty sets the enemy's pilots, and a generated world draws the remade sheets by default in Enhanced.**
-Amended 2026-12-21: the variant lists offer no training, `fastd` or `50std` configuration, and end each chassis
-with the player's saved designs (the last section).
+Amended 2026-12-21: the variant lists offer what the original's offered, `00std` to `49std` (and an add-on's
+variants), and end each chassis with the player's saved designs (the last section).
 No rule, no ruleset version: a career's random contract builds what it built, to the byte.
 
 ## Why
@@ -116,7 +116,7 @@ turning preview (`bay_detail::preview`).
 - **The chassis offered** are the 62 rows the original's screen cycles (Battle Suit to Kodiak) that the archive
   holds a configuration for, each with every configuration of its key in the archive's `MEK` group, the standard
   `xxx00std` first. Lab designs are not offered: outside a career there are none, and the original's Instant
-  Action MechLab is not built (below). (Since 2026-12-21 the lists leave three kinds out and end with the player's
+  Action MechLab is not built (below). (Since 2026-12-21 the lists offer `00std` to `49std` alone and end with the player's
   saved designs: the last section.)
 - **The default Mech is the Timber Wolf, `tbr00std`**, not the original's default, chassis row 0, the Battle Suit,
   which no player would pick to fly a lance: the Mech of the game's box and of the series, and a heavy that can
@@ -531,7 +531,7 @@ player's designs among the variants.
 
 **The census** (every `MEK` configuration of the 62 chassis, compared field by field with its chassis's `00std`,
 and searched for by name in every `BWD` resource and every file of the install tree): 219 configurations, of
-which 148 are `00std` to `49std`.
+which 127 are `00std` to `49std` (148 was printed here first: the count the lists offered after the first rule).
 
 | Kind | Chassis | What it is | Where the game names it |
 | --- | --- | --- | --- |
@@ -554,6 +554,18 @@ as before; an add-on's variant is still offered. The kinds the census found and 
 word**; the original offered none of them, and the rule's one line would take them out. A configuration left out
 stays a point's base when a saved design was built on it (`ChassisChoice::unlisted`, `SetupPage::point_of`): the
 lab could copy one before today.
+
+**The owner's decision on the other four kinds** (2026-12-21, later): leave them out. The rule is now stated as
+what the original's own list offered: a configuration is offered when the name after the chassis's three letters
+is `NNstd` with `NN` from `00` to `49`, or `z` and four characters (an add-on's variant, `mercs_addons`' alias).
+On the archive this is exactly the first rule less the 21 configurations of the four kinds; nothing else changes
+state, since every configuration the 62 chassis hold is either `00std` to `49std` or one of the seven kinds above.
+Left out by this change: `cmd51std`, `cmd52std`, `cmd53std`, `cmdfbstd`, `cmdfcstd`, `cmdfdstd`, the same six of
+`jen` and `pnt`, `frm01afu`, `ktf01afu` and `ele00spc`. No chassis goes: the Commando, Jenner and Panther keep
+their `00std` alone, the Fire Moth and Kit Fox `00std` to `04std`, the Elemental `ele00std` to `ele02std`, so no
+configuration was kept as a chassis's only entry. **Final counts**: 62 chassis, 127 configurations offered, 92
+left out (on 34 chassis), of the 219 held. A configuration left out is still a saved design's base, and a random
+enemy point is still the generator's `xxx00std`; an enemy point set by hand steps through the same list.
 
 **The player's saved designs** (`design_bay::cycled`): after each chassis's offered variants, every design saved
 on that chassis that flies (read with the lab's rules done again, within its tonnage, no refit unfinished), by

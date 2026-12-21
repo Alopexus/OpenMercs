@@ -285,8 +285,8 @@ fn addon_variant_cycles_in_instant_action_and_preserves_lab_mass() {
     assert!(source.mek("tbrzkeel").is_none());
 }
 
-/// **Instant Action's lists leave out the training, `fastd` and `50std`
-/// configurations** of every chassis, by their names: an archive of five
+/// **Instant Action's lists offer the original's `00std` to `49std`** of
+/// every chassis, and an add-on's variants, by their names: an archive of five
 /// Timber Wolf configurations offers the standard two, in the cycle and the
 /// list alike, and keeps the other three for a saved design built on one.
 #[cfg(test)]
@@ -335,22 +335,25 @@ fn instant_action_offers_standard_configurations_alone() {
     assert_eq!(page.setup().player, ["tbr50std"]);
     page.cycle_variant(0, 1);
     assert_eq!(page.setup().player, ["tbr00std"]);
-    // The rule, by the name alone.
-    for name in [
-        "tbr00std", "tbr49std", "cmd51std", "jenfbstd", "frm01afu", "tbrzkeel",
-    ] {
+    // The rule, by the name alone: the original's `00std` to `49std`, and
+    // an add-on's variant (`xxxz` and its four-character code).
+    for name in ["tbr00std", "tbr49std", "ELE02STD", "tbrzkeel", "atlz0001"] {
         assert!(offered(name), "{name}");
     }
-    for name in ["tbr00trn", "frm02trn", "TBRFASTD", "atl50std", "jnr00TRN"] {
+    for name in [
+        "tbr00trn", "frm02trn", "TBRFASTD", "atl50std", "jnr00TRN", "cmd51std", "jen53std",
+        "jenfbstd", "pntfdstd", "frm01afu", "ele00spc",
+    ] {
         assert!(!offered(name), "{name}");
     }
 }
 
 /// **The archive's lists, chassis by chassis** (the census of 2026-12-21):
 /// the Timber Wolf offers `tbr00std` to `tbr04std` and nothing else; no
-/// chassis offers a training, `fastd` or `50std` configuration (71 of the
-/// 219 its 62 chassis held), and the other kinds the census found stay
-/// offered.
+/// chassis offers a training, `fastd`, `50std` to `53std`, `fbstd` to
+/// `fdstd`, `01afu` or `00spc` configuration (92 of the 219 its 62 chassis
+/// hold), and every one of the 62 is still offered: the six that held the
+/// last four kinds keep their `00std` to `49std`.
 #[test]
 #[ignore = "needs MERCS_PRJ"]
 fn instant_action_lists_of_the_archive() {
@@ -358,6 +361,55 @@ fn instant_action_lists_of_the_archive() {
     let path = std::path::PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
     let archive = Archive::open(std::fs::read(&path).unwrap()).unwrap();
     let mut page = SetupPage::new(&archive, archive.configurations(), 1);
+    // The census of the four kinds left out last: each configuration, its
+    // chassis, and how many configurations that chassis offers without it.
+    let later = |name: &str| {
+        matches!(
+            &name[3..],
+            "51std" | "52std" | "53std" | "fbstd" | "fcstd" | "fdstd" | "01afu" | "00spc"
+        )
+    };
+    let mut census = 0;
+    for chassis in &page.roster {
+        let without: Vec<&String> = chassis.variants.iter().filter(|v| !later(v)).collect();
+        for name in chassis.variants.iter().chain(&chassis.unlisted) {
+            if later(name) {
+                census += 1;
+                println!(
+                    "CENSUS {name} chassis {}: {} offered without it {:?}",
+                    chassis.key,
+                    without.len(),
+                    without
+                );
+            }
+        }
+    }
+    println!("CENSUS {census} configurations of the four kinds");
+    assert_eq!(census, 21);
+    let lists: Vec<(&str, Vec<&str>)> = ["cmd", "jen", "pnt", "frm", "ktf", "ele"]
+        .into_iter()
+        .map(|key| {
+            let chassis = page.roster.iter().find(|c| c.key == key).expect(key);
+            (key, chassis.variants.iter().map(String::as_str).collect())
+        })
+        .collect();
+    assert_eq!(
+        lists,
+        [
+            ("cmd", vec!["cmd00std"]),
+            ("jen", vec!["jen00std"]),
+            ("pnt", vec!["pnt00std"]),
+            (
+                "frm",
+                vec!["frm00std", "frm01std", "frm02std", "frm03std", "frm04std"]
+            ),
+            (
+                "ktf",
+                vec!["ktf00std", "ktf01std", "ktf02std", "ktf03std", "ktf04std"]
+            ),
+            ("ele", vec!["ele00std", "ele01std", "ele02std"]),
+        ]
+    );
     let wolf = page.roster.iter().find(|c| c.key == "tbr").unwrap();
     assert_eq!(
         wolf.variants,
@@ -387,20 +439,23 @@ fn instant_action_lists_of_the_archive() {
         unlisted.len()
     );
     for name in &offered {
+        let tail = name.as_bytes();
         assert!(
-            !(name.ends_with("trn") || name.ends_with("fastd") || name.ends_with("50std")),
+            tail[3..5].iter().all(u8::is_ascii_digit) && tail[3] <= b'4' && name.ends_with("std"),
             "{name} is offered"
         );
     }
-    assert_eq!(
-        (page.roster.len(), offered.len(), unlisted.len()),
-        (62, 148, 71)
-    );
-    for kept in [
+    for left in [
         "cmd51std", "jen53std", "pntfdstd", "frm01afu", "ktf01afu", "ele00spc",
     ] {
-        assert!(offered.iter().any(|o| *o == kept), "{kept}");
+        assert!(!offered.iter().any(|o| *o == left), "{left} is offered");
+        assert!(unlisted.iter().any(|u| *u == left), "{left} is held");
     }
+    // 21 more leave the lists than item 109's 71, and no chassis goes.
+    assert_eq!(
+        (page.roster.len(), offered.len(), unlisted.len()),
+        (62, 127, 92)
+    );
 }
 
 #[test]
