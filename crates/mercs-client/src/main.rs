@@ -16932,6 +16932,10 @@ impl ApplicationHandler for App {
         #[cfg(not(target_os = "linux"))]
         let ahead = false;
         if !ahead {
+            // On Android this callback precedes winit's first input pass.
+            // Finish loading touches between uploads and shader compiles.
+            #[cfg(target_os = "android")]
+            let _input = flight_loading::android_input::LoadingInput::new();
             self.open_device(&window, handed);
         }
         self.settle_eight_bit();

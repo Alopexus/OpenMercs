@@ -212,35 +212,41 @@ pub(crate) mod breathing;
 #[cfg(target_os = "linux")]
 pub(crate) use breathing::{Breathing, breathe};
 
-/// A load's lease on the event loop, which only Linux takes (see
-/// [`breathing`]): nothing here.
+#[cfg(any(target_os = "android", test))]
+pub(crate) mod android_input;
+#[cfg(target_os = "android")]
+pub(crate) use android_input::breathe;
+
+/// During mission assembly Android drains input between load steps.
+/// The other non-Linux platforms need no work here.
 #[cfg(not(target_os = "linux"))]
 pub(crate) struct Breathing<'a> {
+    #[cfg(target_os = "android")]
+    _input: android_input::LoadingInput,
     _loop: std::marker::PhantomData<&'a mut winit::event_loop::EventLoop<()>>,
 }
 #[cfg(not(target_os = "linux"))]
 impl<'a> Breathing<'a> {
     pub(crate) fn new(_event_loop: &'a mut winit::event_loop::EventLoop<()>) -> Self {
         Self {
+            #[cfg(target_os = "android")]
+            _input: android_input::LoadingInput::new(),
             _loop: std::marker::PhantomData,
         }
     }
 
-    /// End the lease where the load ends: nothing to end here.
+    /// Release the input reader before returning to the window loop.
     pub(crate) fn end(self) {}
 }
-/// Where the event loop is turned during a load, on Linux: nothing here.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 #[inline]
 pub(crate) fn breathe() {}
 
 #[cfg_attr(target_os = "linux", track_caller)]
 pub(crate) fn stage(next: Stage) {
+    breathe();
     #[cfg(target_os = "linux")]
-    {
-        breathe();
-        breathing::at_stage(next as usize);
-    }
+    breathing::at_stage(next as usize);
     crate::vr_frames::loading_stage(next);
     #[cfg(target_os = "windows")]
     presenter::stage(next);
