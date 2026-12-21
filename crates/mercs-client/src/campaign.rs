@@ -13977,55 +13977,6 @@ mod screens {
         }
     }
 
-    /// **The Starport columns' type** (2026-12-21): each kind of line at the
-    /// step the shell's dense list pages give it. A row's title
-    /// (`LIST_TITLE`), its badge (`STATUS_BADGE`) and a section label
-    /// (`SECTION_LABEL`) are the same in both candidates and named where
-    /// they are drawn.
-    #[derive(Clone, Copy)]
-    struct ColumnType {
-        /// A sentence or a name: a line needing attention, the company's
-        /// name, a dispatch's headline (the store's and the repair page's
-        /// details: `BODY_SMALL`, where the page had `BODY`).
-        sentence: &'static theme::TypeStyle,
-        /// A figure (the repair page's: `DATA_SMALL`, where the page had
-        /// `DATA`).
-        figure: &'static theme::TypeStyle,
-        /// The muted line under a title (every list's: `LIST_SUB`).
-        detail: &'static theme::TypeStyle,
-    }
-
-    impl ColumnType {
-        /// What the page draws: the dense list pages' steps.
-        const DENSE: Self = Self {
-            sentence: &type_ramp::BODY_SMALL,
-            figure: &type_ramp::DATA_SMALL,
-            detail: &type_ramp::LIST_SUB,
-        };
-        /// The second candidate, a step under for the figures and the
-        /// details (the ramp's proposed `DATA_DENSE` and `LIST_SUB_DENSE`),
-        /// drawn only in the stills that put both to the owner.
-        #[cfg(test)]
-        const SMALLER: Self = Self {
-            sentence: &type_ramp::BODY_SMALL,
-            figure: &type_ramp::DATA_DENSE,
-            detail: &type_ramp::LIST_SUB_DENSE,
-        };
-
-        fn of(context: &egui::Context) -> Self {
-            #[cfg(test)]
-            if context
-                .data(|d| d.get_temp::<bool>(egui::Id::new("starport-type-smaller")))
-                .unwrap_or(false)
-            {
-                return Self::SMALLER;
-            }
-            #[cfg(not(test))]
-            let _ = context;
-            Self::DENSE
-        }
-    }
-
     /// The reading register: amber body on the darker glass, the measure
     /// held by the panel's width.
     fn reading(ui: &mut Ui, text: &str) {
@@ -15295,13 +15246,6 @@ mod screens {
         context.data_mut(|d| d.insert_temp(egui::Id::new(("starport-column", index)), drawn));
     }
 
-    /// **The second candidate's type on the Starport page**, for the
-    /// stills that put both before the owner.
-    #[cfg(test)]
-    pub(super) fn starport_type_for_stills(context: &egui::Context, smaller: bool) {
-        context.data_mut(|d| d.insert_temp(egui::Id::new("starport-type-smaller"), smaller));
-    }
-
     /// What the Starport page's column `index` drew in the last pass.
     #[cfg(test)]
     pub(super) fn column_drawn(context: &egui::Context, index: usize) -> Option<ColumnDrawn> {
@@ -15829,27 +15773,31 @@ mod screens {
                     }
                 });
                 egui::CentralPanel::default().show(context, |ui| {
-                    // **Each column scrolls by itself under its heading**,
-                    // its type the dense list pages' steps (2026-12-21):
-                    // the company's figures, a line needing attention and
-                    // the latest headline had the page's larger steps, and
-                    // a full hangar or a long list ran off the screen with
-                    // no way to reach it.
-                    let kind = ColumnType::of(ui.ctx());
+                    // **Each column scrolls by itself under its heading**
+                    // (2026-12-21): a full hangar or a long list ran off the
+                    // screen with no way to reach it. Its type is the dense
+                    // steps chosen that day: a figure `DATA_DENSE`, a
+                    // detail `LIST_SUB_DENSE`, a sentence or a name
+                    // `BODY_SMALL`.
                     let muted_in = |ui: &mut Ui, text: &str| {
-                        label(ui, kind.detail, palette::TEXT_MUTED, text);
+                        label(ui, &type_ramp::LIST_SUB_DENSE, palette::TEXT_MUTED, text);
                     };
                     let figure = |ui: &mut Ui, text: &str| {
-                        label(ui, kind.figure, palette::TEXT, text);
+                        label(ui, &type_ramp::DATA_DENSE, palette::TEXT, text);
                     };
                     let sentence = |ui: &mut Ui, text: &str| {
-                        label(ui, kind.sentence, palette::TEXT, text);
+                        label(ui, &type_ramp::BODY_SMALL, palette::TEXT, text);
                     };
                     ui.columns(3, |columns| {
                         scrolled_panel(&mut columns[0], "Company", 0, |ui| {
                             sentence(ui, &bridge.unit_name);
                             muted_in(ui, &format!("Commander {}", bridge.commander));
-                            calendar_block_in(ui, &bridge.calendar, kind.figure, kind.detail);
+                            calendar_block_in(
+                                ui,
+                                &bridge.calendar,
+                                &type_ramp::DATA_DENSE,
+                                &type_ramp::LIST_SUB_DENSE,
+                            );
                             if !bridge.history_from_founding {
                                 muted_in(ui, "Earlier career totals are not recorded.");
                             }

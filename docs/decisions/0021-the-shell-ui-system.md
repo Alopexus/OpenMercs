@@ -130,9 +130,11 @@ path, dependency or simulation change.
   their content scrolls by itself when it is the taller (the wheel or a
   trackpad over the column, a finger's drag, the pad's walk through the
   picks and its right stick), with the touch kit's scroll cue at an edge
-  with more. Their type is the dense list pages' steps: a figure
-  `DATA_SMALL` (was `DATA`), a sentence or a name `BODY_SMALL` (was
-  `BODY`), rows, badges and section labels as before. A second candidate,
-  figures and details a step smaller, uses two proposed ramp steps
-  (`DATA_DENSE` 14, `LIST_SUB_DENSE` 12) and is drawn only in review
-  stills until the owner chooses. The touch shell draws this same page.
+  with more. Their type, chosen by the owner from two candidates the same
+  day: a figure `DATA_DENSE` 14 (was `DATA` 18), a detail line
+  `LIST_SUB_DENSE` 12 (was `LIST_SUB` 13), a sentence or a name
+  `BODY_SMALL` 15 (was `BODY` 17); headings, row titles, badges and
+  section labels as before. The two dense steps were added to the ramp for
+  it. The touch shell draws this same page. No screen writes
+  "(estimated)" after a date any more (`docs/behavior/campaign-calendar.md`,
+  rule 4); a month-precision date is still an estimate in the model.

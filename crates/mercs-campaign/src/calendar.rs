@@ -161,13 +161,15 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    /// What a screen writes: `15 August 3044`, `August 3044 (estimated)` or
-    /// `3044 (month not on record)`.
+    /// What a screen writes: `15 August 3044`, `August 3044` or
+    /// `3044 (month not on record)`. A month written plainly is still an
+    /// estimate here ([`Precision::Month`]); since 2026-12-21 no screen
+    /// says so beside it.
     #[must_use]
     pub fn label(self) -> String {
         match self.precision {
             Precision::Day => self.date.label(),
-            Precision::Month => format!("{} (estimated)", self.date.month_label()),
+            Precision::Month => self.date.month_label(),
             Precision::Year => format!("{} (month not on record)", self.date.year),
         }
     }
@@ -813,11 +815,14 @@ mod tests {
     #[test]
     fn an_estimated_month_stays_an_estimate_through_generated_missions() {
         let mut calendar = Calendar::estimated(3044, 6);
-        assert_eq!(calendar.stamp().label(), "June 3044 (estimated)");
+        // A screen writes the month plainly; the model keeps it an estimate.
+        assert_eq!(calendar.stamp().label(), "June 3044");
         fly_generated(&mut calendar, 1);
-        assert_eq!(calendar.stamp().label(), "July 3044 (estimated)");
+        assert_eq!(calendar.stamp().label(), "July 3044");
+        assert_eq!(calendar.stamp().precision, Precision::Month);
         let returns = calendar.project(Job::Generated).returns.unwrap();
-        assert_eq!(returns.label(), "August 3044 (estimated)");
+        assert_eq!(returns.label(), "August 3044");
+        assert_eq!(returns.precision, Precision::Month);
         assert_eq!(timing(returns, date(3044, 8, 1)), Timing::Uncertain);
         assert_eq!(timing(returns, date(3044, 9, 1)), Timing::InTime);
         assert_eq!(timing(returns, date(3044, 7, 20)), Timing::After);
@@ -841,7 +846,7 @@ mod tests {
         // Signed and not flown, then cancelled: no time has passed.
         calendar.sign(1, tra1);
         assert!(!calendar.complete(1));
-        assert_eq!(calendar.stamp().label(), "June 3044 (estimated)");
+        assert_eq!(calendar.stamp().label(), "June 3044");
         // The first flown mission reaches the start, later ones nothing.
         calendar.sign(2, tra1);
         calendar.settle_flown(2);
@@ -889,14 +894,15 @@ mod tests {
     #[test]
     fn a_career_opens_on_its_earliest_listed_start_as_an_estimate() {
         let starts = [date(3044, 8, 1), date(3044, 6, 1)];
+        assert_eq!(opening(3044, &starts, None).stamp().label(), "June 3044");
         assert_eq!(
-            opening(3044, &starts, None).stamp().label(),
-            "June 3044 (estimated)"
+            opening(3044, &starts, None).stamp().precision,
+            Precision::Month
         );
         let current = window_of((3045, 6, 1), (3045, 10, 15));
         assert_eq!(
             opening(3045, &[], Some(current)).stamp().label(),
-            "June 3045 (estimated)"
+            "June 3045"
         );
         assert_eq!(
             opening(3039, &[], None).stamp().label(),
@@ -913,10 +919,10 @@ mod tests {
         assert_eq!(scene_start("ran0scn1"), None);
         let mut calendar = Calendar::year_only(3039);
         calendar.estimate_forward(3044, 6);
-        assert_eq!(calendar.stamp().label(), "June 3044 (estimated)");
+        assert_eq!(calendar.stamp().label(), "June 3044");
         calendar.estimate_forward(3044, 6);
         calendar.estimate_forward(3043, 1);
-        assert_eq!(calendar.stamp().label(), "June 3044 (estimated)");
+        assert_eq!(calendar.stamp().label(), "June 3044");
         let mut known = Calendar::known(date(3044, 7, 15));
         known.estimate_forward(3050, 1);
         assert_eq!(known.stamp().label(), "15 July 3044");

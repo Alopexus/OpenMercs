@@ -2007,13 +2007,12 @@ impl Shell {
             balance: career.map_or(0, |c| c.balance),
             shows_balance: career.is_some_and(|c| c.mode == Mode::MercenaryCommander),
             // The company's date where it has one; a career not yet given
-            // its calendar shows the contract's declared year as before. An
-            // estimated month is written plainly here (`top_line_date`).
+            // its calendar shows the contract's declared year as before.
             place: self
                 .contract
                 .as_ref()
                 .map(|c| {
-                    let date = self.top_line_date();
+                    let date = self.date_label();
                     if date.is_empty() {
                         format!("{} · {}", c.faction_name(), c.campaign_year)
                     } else {
@@ -2021,7 +2020,7 @@ impl Shell {
                     }
                 })
                 .unwrap_or_default(),
-            date: self.top_line_date(),
+            date: self.date_label(),
             tabs: Tab::ALL
                 .iter()
                 .map(|tab| TabView {
@@ -2951,10 +2950,9 @@ pub struct TabView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TopBar {
-    /// The career's date as the top line writes it (item 17;
-    /// `Shell::top_line_date`): `15 July 3044`, an estimated month plainly
-    /// (`August 3044`), or `3039 (month not on record)`. Empty with no
-    /// career.
+    /// The career's date as written (item 17): `15 July 3044`, an
+    /// estimated month plainly (`August 3044`), or `3039 (month not on
+    /// record)`. Empty with no career.
     pub date: String,
     pub unit_name: String,
     pub balance: i32,

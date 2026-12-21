@@ -232,12 +232,11 @@ pub mod type_ramp {
     pub const LIST_SUB: TypeStyle = style(Face::Mono, 400, 13.0, 16.0, 0.0);
     pub const DATA: TypeStyle = style(Face::Mono, 500, 18.0, 24.0, 0.0);
     pub const DATA_SMALL: TypeStyle = style(Face::Mono, 500, 16.0, 22.0, 0.0);
-    /// **Proposed 2026-12-21**: a dense column's figure, a step under
-    /// `DATA_SMALL`. Drawn only in the second candidate of the Starport
-    /// page's columns, put to the owner in stills; nothing ships it yet.
+    /// A dense column's figure, a step under `DATA_SMALL` (the Starport
+    /// page's columns, chosen 2026-12-21).
     pub const DATA_DENSE: TypeStyle = style(Face::Mono, 500, 14.0, 19.0, 0.0);
-    /// **Proposed 2026-12-21**: a dense column's detail line, a step under
-    /// `LIST_SUB`, in text muted; as `DATA_DENSE`.
+    /// A dense column's detail line, a step under `LIST_SUB`, in text
+    /// muted; as `DATA_DENSE`.
     pub const LIST_SUB_DENSE: TypeStyle = style(Face::Mono, 400, 12.0, 15.0, 0.0);
     /// Amber, or money negative.
     pub const READOUT: TypeStyle = style(Face::Mono, 500, 26.0, 26.0, 0.0);

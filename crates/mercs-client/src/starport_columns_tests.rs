@@ -13,8 +13,7 @@
 //
 // `starport_columns_review` prints each column's place, the height its
 // content wants and the type steps it uses, and with
-// `MERCS_STARPORT_STILLS` set to a folder writes the page's stills there;
-// `MERCS_STARPORT_TYPE=b` draws them in the second candidate's type.
+// `MERCS_STARPORT_STILLS` set to a folder writes the page's stills there.
 
 /// The columns' headings as drawn.
 const STARPORT_TITLES: [&str; 3] = ["COMPANY", "THE LANCE", "NEEDS ATTENTION"];
@@ -180,16 +179,12 @@ fn page_look(rig: &mut Rig) -> PageLook {
         screen: egui::Rect::NOTHING,
         paint: None,
     };
-    let kind = std::env::var("MERCS_STARPORT_TYPE").ok();
     for _ in 0..2 {
         let mut effect = None;
         let mut notice = None;
         let (shell, archive) = (&mut rig.shell, rig.archive);
         let (mut typed, mut screen) = (Vec::new(), egui::Rect::NOTHING);
         let (paint, _) = rig.host.run(rig.size, |context| {
-            if kind.as_deref() == Some("b") {
-                screens::starport_type_for_stills(context, true);
-            }
             screens::draw(context, shell, archive, &mut notice, &mut effect);
             typed = typed_texts(context);
             screen = context.screen_rect();
@@ -346,14 +341,43 @@ fn page_wheel(rig: &mut Rig, at: egui::Pos2, by: f32) -> PageLook {
 #[ignore = "needs original MW2.PRJ"]
 fn starport_columns_review() {
     let archive = archive();
-    let kind = std::env::var("MERCS_STARPORT_TYPE").unwrap_or_else(|_| "a".into());
     for display in STARPORT_DISPLAYS {
         let mut rig = starport_rig(&archive, display, &format!("review-{}", display.name()));
+        // The other pages that write the date: the Contracts tab and the
+        // departure review, each with the date as it writes it.
+        if display == MACBOOK || display == Display::Touch {
+            rig.shell.select_tab(mercs_shell::Tab::Contracts);
+            let board = page_rest(&mut rig, 300);
+            write_still(
+                board.paint.as_ref(),
+                rig.size,
+                &format!("contracts-{}", display.name()),
+            );
+            let _ = rig.shell.accept_offer(&archive);
+            let departure = page_rest(&mut rig, 300);
+            write_still(
+                departure.paint.as_ref(),
+                rig.size,
+                &format!("departure-{}", display.name()),
+            );
+            for seen in [&board, &departure] {
+                let dated = |t: &&Typed| {
+                    ["Current date", "return", "Runs ", "waits"]
+                        .iter()
+                        .any(|w| t.text.contains(w))
+                };
+                for typed in seen.typed.iter().filter(dated) {
+                    println!("starport-columns: {} dated: {}", display.name(), typed.text);
+                }
+            }
+            let _ = rig.shell.stand_down();
+            rig.shell.select_tab(mercs_shell::Tab::Bridge);
+        }
         let seen = page_rest(&mut rig, 300);
         write_still(
             seen.paint.as_ref(),
             rig.size,
-            &format!("starport-{kind}-{}", display.name()),
+            &format!("starport-{}", display.name()),
         );
         for (index, title) in STARPORT_TITLES.iter().enumerate() {
             let drawn = seen.columns[index].expect("the column's record");
@@ -393,7 +417,7 @@ fn starport_columns_review() {
             write_still(
                 ended.paint.as_ref(),
                 rig.size,
-                &format!("starport-{kind}-{}-end-{index}", display.name()),
+                &format!("starport-{}-end-{index}", display.name()),
             );
             let _ = page_wheel(&mut rig, drawn.view.center(), 10_000.0);
         }
@@ -615,12 +639,12 @@ fn starport_columns_pad_reaches_the_last_pick() {
     }
 }
 
-/// **The columns' type is the ramp's dense-list steps** (the first
-/// candidate, the default): the headings as every panel's, a row's title,
-/// detail and badge as the Mech bay's list draws them, a section label as
-/// the store's, a figure as the repair page's (`DATA_SMALL`, was `DATA`)
-/// and a sentence or a name as the store's details (`BODY_SMALL`, was
-/// `BODY`). The ramp names each step it says; the section label and a
+/// **The columns' type is the ramp's dense steps** (chosen 2026-12-21):
+/// the headings as every panel's, a row's title and badge as the Mech
+/// bay's list draws them, a section label as the store's, a sentence or a
+/// name as the store's details (`BODY_SMALL`, was `BODY`), a figure
+/// `DATA_DENSE` (was `DATA`) and a detail line `LIST_SUB_DENSE` (was
+/// `LIST_SUB`). The ramp names each step it says; the section label and a
 /// row's title share their face and size, so are named together.
 #[test]
 #[ignore = "needs original MW2.PRJ"]
@@ -635,20 +659,20 @@ fn starport_columns_use_the_dense_list_steps() {
         &[
             "PANEL_TITLE 28",
             "BODY_SMALL 15",
-            "LIST_SUB/FOOTNOTE 13",
-            "DATA_SMALL 16",
+            "LIST_SUB_DENSE 12",
+            "DATA_DENSE 14",
             title,
         ],
         &[
             "PANEL_TITLE 28",
             title,
-            "LIST_SUB/FOOTNOTE 13",
+            "LIST_SUB_DENSE 12",
             "STATUS_BADGE 12",
         ],
         &[
             "PANEL_TITLE 28",
             "BODY_SMALL 15",
-            "LIST_SUB/FOOTNOTE 13",
+            "LIST_SUB_DENSE 12",
             title,
         ],
     ];

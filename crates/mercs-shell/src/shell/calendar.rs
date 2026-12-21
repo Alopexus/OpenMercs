@@ -22,7 +22,7 @@ pub struct CalendarLine {
 /// The date and the selected job's consequences, ready to draw.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CalendarView {
-    /// `15 July 3044`, `June 3044 (estimated)`; empty with no career.
+    /// `15 July 3044`, `June 3044`; empty with no career.
     pub date: String,
     pub lines: Vec<CalendarLine>,
 }
@@ -208,24 +208,6 @@ impl Shell {
             .as_ref()
             .and_then(|career| career.calendar)
             .map_or_else(String::new, |calendar| calendar.stamp().label())
-    }
-
-    /// **The career's date as the line at the top of the screen writes it**
-    /// (2026-12-21): an estimated month plainly, `August 3044`; a known day
-    /// and a year alone as [`Shell::date_label`] writes them. Every other
-    /// place the date is shown still says it is an estimate.
-    #[must_use]
-    pub fn top_line_date(&self) -> String {
-        self.career
-            .as_ref()
-            .and_then(|career| career.calendar)
-            .map_or_else(String::new, |calendar| {
-                let stamp = calendar.stamp();
-                match stamp.precision {
-                    Precision::Month => stamp.date.month_label(),
-                    Precision::Day | Precision::Year => stamp.label(),
-                }
-            })
     }
 
     /// The date, and for a deployed company what its contract's dates mean.

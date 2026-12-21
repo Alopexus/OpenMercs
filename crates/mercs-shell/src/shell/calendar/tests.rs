@@ -375,13 +375,13 @@ fn board_view_of(state: &(Option<Career>, Option<Contract>), source: &Source) ->
     board_view(&shell, source)
 }
 
-/// **The line at the top of the screen writes an estimated month plainly**:
-/// `August 3044`, not `August 3044 (estimated)`, in its date and after the
-/// employer. A known day and a year alone read as before, and every other
-/// place the date is written (the board's, the company column's) still
-/// says it is an estimate.
+/// **An estimated month is written plainly wherever the date is shown**
+/// (2026-12-21): `August 3044`, not `August 3044 (estimated)`, on the top
+/// line (its date and after the employer), the board's current date and
+/// its projected return. The date is still an estimate underneath. A known
+/// day and a year alone read as before.
 #[test]
-fn the_top_line_writes_an_estimated_month_without_the_word() {
+fn an_estimated_month_is_written_without_the_word() {
     let source = Source::story();
     let mut shell = board(
         Calendar::estimated(3044, 8),
@@ -391,15 +391,25 @@ fn the_top_line_writes_an_estimated_month_without_the_word() {
     let bar = shell.top_bar();
     assert_eq!(bar.date, "August 3044");
     assert_eq!(bar.place, format!("{faction} · August 3044"));
-    assert_eq!(label(&shell), "August 3044 (estimated)");
-    assert_eq!(
-        board_view(&shell, &source).calendar.date,
-        "August 3044 (estimated)"
+    assert_eq!(label(&shell), "August 3044");
+    let view = board_view(&shell, &source);
+    assert_eq!(view.calendar.date, "August 3044");
+    let shown = lines(&view.calendar);
+    assert!(
+        shown.contains(&"Projected return: September 3044."),
+        "{shown:?}"
     );
+    assert!(
+        shown.iter().all(|line| !line.contains("(estimated)")),
+        "{shown:?}"
+    );
+    let calendar = shell.career.as_ref().unwrap().calendar.unwrap();
+    assert_eq!(calendar.stamp().precision, Precision::Month);
     shell.career.as_mut().unwrap().calendar = Some(Calendar::known(date(3044, 8, 15)));
     assert_eq!(shell.top_bar().date, "15 August 3044");
     shell.career.as_mut().unwrap().calendar = Some(Calendar::year_only(3039));
     assert_eq!(shell.top_bar().date, "3039 (month not on record)");
+    assert_eq!(label(&shell), "3039 (month not on record)");
 }
 
 #[test]
@@ -429,7 +439,7 @@ fn a_safe_gap_an_equal_boundary_and_a_later_start_read_differently() {
     // An estimated month that lands in the start's own month cannot tell.
     let estimate = board(Calendar::estimated(3044, 7), offers());
     let view = board_view(&estimate, &source);
-    assert_eq!(view.calendar.date, "July 3044 (estimated)");
+    assert_eq!(view.calendar.date, "July 3044");
     assert_eq!(
         warnings(&view.calendar),
         [
@@ -711,7 +721,7 @@ fn a_career_from_before_the_calendar_gets_an_estimate_and_keeps_its_offers() {
         );
         loaded.prepare_calendar(&source);
         loaded.prepare_calendar(&source);
-        assert_eq!(label(&loaded), "December 3044 (estimated)");
+        assert_eq!(label(&loaded), "December 3044");
         assert_eq!(loaded.contract.as_ref().unwrap().offers, offers);
         let view = board_view(&loaded, &source);
         assert!(view.offers.iter().all(|offer| offer.launchable));
@@ -766,21 +776,17 @@ fn the_linear_campaign_follows_its_scenes_as_an_estimate() {
     contract.campaign_year = 3039;
     contract.last_mission_success = true;
     shell.prepare_calendar(&source);
-    assert_eq!(
-        label(&shell),
-        "June 3044 (estimated)",
-        "the first flight's scene"
-    );
+    assert_eq!(label(&shell), "June 3044", "the first flight's scene");
     sign_and_depart(&mut shell, &source);
     assert_eq!(shell.contract.as_ref().unwrap().definition, "Novice1");
     assert!(matches!(fly(&mut shell, SUCCESS), Effect::Saved(_)));
     assert!(matches!(proceed(&mut shell, &source), Effect::Saved(_)));
     assert_eq!(shell.contract.as_ref().unwrap().definition, "Novice2");
-    assert_eq!(label(&shell), "June 3044 (estimated)", "an undated scene");
+    assert_eq!(label(&shell), "June 3044", "an undated scene");
     assert!(matches!(fly(&mut shell, SUCCESS), Effect::Saved(_)));
     assert!(matches!(proceed(&mut shell, &source), Effect::Saved(_)));
     assert_eq!(shell.contract.as_ref().unwrap().definition, "Novice5");
-    assert_eq!(label(&shell), "August 3044 (estimated)");
+    assert_eq!(label(&shell), "August 3044");
     assert_eq!(
         shell
             .career
