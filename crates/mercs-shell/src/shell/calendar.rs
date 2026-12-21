@@ -348,7 +348,7 @@ impl Shell {
                 Some((Timing::Uncertain, window, _)) => Some((
                     true,
                     format!(
-                        "the company may be back after its listed start of {}: the current month is an estimate",
+                        "the company may be back after its listed start of {}",
                         window.begin.label()
                     ),
                 )),
@@ -447,9 +447,9 @@ impl Shell {
                     window.begin.label(),
                     window.end.label()
                 ))),
-                (false, None) if career.mode == Mode::Mercenary => view.lines.push(info(
-                    "This campaign's contracts carry no dates. The date follows its scenes as an estimate.",
-                )),
+                (false, None) if career.mode == Mode::Mercenary => view
+                    .lines
+                    .push(info("This campaign's contracts carry no dates.")),
                 (false, None) => view.lines.push(info(
                     "No dates are on record for this contract. The date would not move.",
                 )),

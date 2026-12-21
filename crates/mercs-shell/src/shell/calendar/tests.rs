@@ -443,7 +443,7 @@ fn a_safe_gap_an_equal_boundary_and_a_later_start_read_differently() {
     assert_eq!(
         warnings(&view.calendar),
         [
-            "COUNTER-INSURGENCY CAMPAIGN is offered again afterwards, but the company may be back after its listed start of 1 August 3044: the current month is an estimate."
+            "COUNTER-INSURGENCY CAMPAIGN is offered again afterwards, but the company may be back after its listed start of 1 August 3044."
         ]
     );
 }
@@ -777,6 +777,10 @@ fn the_linear_campaign_follows_its_scenes_as_an_estimate() {
     contract.last_mission_success = true;
     shell.prepare_calendar(&source);
     assert_eq!(label(&shell), "June 3044", "the first flight's scene");
+    assert_eq!(
+        lines(&shell.departure_calendar(&source)),
+        ["This campaign's contracts carry no dates."]
+    );
     sign_and_depart(&mut shell, &source);
     assert_eq!(shell.contract.as_ref().unwrap().definition, "Novice1");
     assert!(matches!(fly(&mut shell, SUCCESS), Effect::Saved(_)));
