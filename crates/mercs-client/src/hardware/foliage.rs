@@ -977,6 +977,30 @@ pub(super) mod tests {
         }
     }
 
+    /// **The plants take the searchlight** (the trees and rocks do): the
+    /// plants' vertex stage adds the searchlight's term to the light it
+    /// hands the fragment, at the plant's middle by the ground's normal, as
+    /// it reads the key light's shadow; and the module validates with it.
+    #[test]
+    fn searchlight_reaches_the_foliage() {
+        let source = source_with(true, 0.0, Depth::Off, false);
+        let vertex = &source[source
+            .find("fn vs_foliage(")
+            .expect("the plants' vertex stage")..];
+        let vertex = &vertex[..vertex.find("\n}\n").expect("its end")];
+        assert!(
+            vertex.contains("fixed += searchlight(frame.shadow, middle, n);"),
+            "the plants' light takes the searchlight"
+        );
+        let module = wgpu::naga::front::wgsl::parse_str(&source).expect("parses");
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .expect("validates");
+    }
+
     #[test]
     fn the_depth_levers_words() {
         assert_eq!(depth_from(None), Depth::Off);

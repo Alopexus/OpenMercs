@@ -14677,6 +14677,17 @@ fn compose_world_view(
             &lenses,
             dressing::street_light::LENS_SIDES,
         );
+        // **The searchlight's lamp** (ADR 0314) where its beam leaves the
+        // player's own Mech, while it shines; from outside alone.
+        let (lenses, glows) = client.searchlight.lamp(view == ViewMode::Cockpit);
+        stage.halos(&mut DrawStats::default(), mvp, eye, &glows);
+        stage.halos_sided(
+            &mut DrawStats::default(),
+            mvp,
+            eye,
+            &lenses,
+            dressing::street_light::LENS_SIDES,
+        );
         stage
             .device
             .glow_effects(mercs_render::device::EffectGlow::Off);
@@ -17253,7 +17264,6 @@ impl ApplicationHandler for App {
                                     | KeyCode::Digit5
                                     | KeyCode::Digit6
                             ))
-                            || self.client.searchlight.bound(code)
                         {
                             system = Some((
                                 Command::Key(code, self.keys.shift, self.keys.alt),
@@ -17828,9 +17838,10 @@ impl ApplicationHandler for App {
                     // before it draws. It hides the cockpit structure and
                     // not the cockpit view, which is `V` here.
                     KeyCode::KeyU if down => self.command(FlightCommand::CockpitStructure),
-                    key if down && self.client.searchlight.bound(key) => {
-                        self.command(FlightCommand::Searchlight);
-                    }
+                    // **The searchlight is `Shift+L`** (ADR 0314), beside light
+                    // amplification's `L`: this project's key, a default the
+                    // Controls page rebinds (the original has no searchlight).
+                    KeyCode::KeyL if down && shift => self.command(FlightCommand::Searchlight),
                     // **`INFRARED` is `l`**, the shipped `GAMEKEY.MAP`'s
                     // binding, and the computer calls it *Light
                     // amplification*: `0x100272F7` toggles it through

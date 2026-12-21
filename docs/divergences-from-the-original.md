@@ -8,6 +8,18 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A searchlight on the player's Mech, Enhanced, 2026-12-21 — built, unflown
+
+[ADR 0314](decisions/0314-the-searchlight-is-standard-in-enhanced.md), drawing only, no `RULE`. **The original
+has no searchlight.** **Here**, in Enhanced, `Shift+L` (this project's key, a default the Controls page rebinds;
+the touch overlay's OPTICS button held; a pad button only where the player binds one) switches a light on the
+player's own Mech that shines where its torso points: a cone of about 10 to 18 degrees out to 60 m from the
+cockpit's eye, lighting the world's faces, the ground, the trees, rocks, grass and plants and the Mechs in it,
+shadowed by what stands in the way. From outside, a lamp shows where the beam leaves the hull. It goes dark while
+the Mech is shut down or destroyed. Only the pilot who switched it sees it: a net game's other seats, a recording
+and a save know nothing of it. It needs the sun's shadow map (every level but Low). Classic never has it. **To put
+the original's behaviour back**: `MERCS_SEARCHLIGHT=off` (no switch, and its term left out of the shaders).
+
 ## lut1's trap goes off on its bait, its short blast only, both presets, 2026-12-20 — built, unflown
 
 [ADR 0309](decisions/0309-lut1s-trap-goes-off-on-its-bait.md), `RULE` version 146, both columns. The owner, 20

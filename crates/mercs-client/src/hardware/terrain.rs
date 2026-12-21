@@ -2772,6 +2772,40 @@ pub(super) mod tests {
         }
     }
 
+    /// **The ground takes the searchlight with or without a material**: its
+    /// material's path added it before; the path that draws the floor's own
+    /// image (a grassland's ground under its plants at night) adds it to
+    /// the light the image is lit by, by the face's plane; once each, and
+    /// the module validates either way.
+    #[test]
+    fn searchlight_reaches_the_ground_with_no_material() {
+        for materials in [true, false] {
+            let ground = ground_source("enhanced", materials, true, true);
+            let shade = &ground[ground
+                .find("fn shade_enhanced(")
+                .expect("the Enhanced look")..];
+            let plain = &shade[shade.find("    if !done {").expect("the image's path")..];
+            let plain = &plain[..plain.find("\n    }\n").expect("its end")];
+            assert_eq!(
+                plain
+                    .matches(
+                        "light += searchlight(frame.shadow, in.from_anchor - frame.eye.xyz, plane);"
+                    )
+                    .count(),
+                1,
+                "materials {materials}"
+            );
+            let module = wgpu::naga::front::wgsl::parse_str(&ground)
+                .unwrap_or_else(|e| panic!("parses: {}", e.emit_to_string(&ground)));
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("validates: {e:?}"));
+        }
+    }
+
     /// **Every variant of the ground's shader compiles on a device**: the
     /// nearest fetch, the linear filter, and the `enhanced` variant with
     /// and without the materials' groups, with mips and linear light each

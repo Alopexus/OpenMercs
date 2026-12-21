@@ -327,6 +327,12 @@ fn vs_foliage(@builtin(vertex_index) index: u32, plant: FoliagePlant) -> Foliage
             fixed = max(fixed - key_share(n) * (1.0 - lit), vec3<f32>(0.0));
         }
     }
+    // **The searchlight** (ADR 0314), as the trees and rocks take it: at the
+    // plant's middle, where its key light's shadow is read, by the ground's
+    // normal its light is made by, so a plant in the pool is as bright as
+    // the ground it stands on, darker toward its root.
+    let middle = placed.foot + n * (plant.height * 0.5);
+    fixed += searchlight(frame.shadow, middle, n);
     if LINEAR_LIGHT && EXPOSURE != 0.0 {
         if EXPOSURE < 0.0 { fixed = pow(max(fixed, vec3<f32>(0.0)), vec3<f32>(2.2)); }
         else { fixed *= EXPOSURE; }

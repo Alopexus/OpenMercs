@@ -203,9 +203,10 @@ impl Deck {
         self.note = Some((text.into(), Instant::now() + Duration::from_secs(2)));
     }
     /// **What a hold of OPTICS did**, from the searchlight's switch read
-    /// after the command. It is there only where the key is (Enhanced,
-    /// with `MERCS_SEARCHLIGHT` set); elsewhere the command changes nothing,
-    /// as the key and the pad's binding do, and the line says so.
+    /// after the command. Every Enhanced flight has it (ADR 0314) on a
+    /// device that draws the shadow map it rides on; elsewhere (Classic, the
+    /// Low level, `MERCS_SEARCHLIGHT=off`) the command changes nothing, as
+    /// the key and the pad's binding do, and the line says so.
     fn searchlight_said(&mut self, available: bool, lit: bool) {
         self.message(match (available, lit) {
             (false, _) => "SEARCHLIGHT UNAVAILABLE",
@@ -1474,6 +1475,31 @@ mod tests {
         );
         assert_eq!(d.event(SIZE, m, 1, Ended, p), None);
         assert_eq!(d.event(SIZE, m, 2, Ended, next), None);
+    }
+    /// **A hold of OPTICS turns the searchlight on with no variable set**
+    /// (standard in Enhanced): the hold's command, through an Enhanced
+    /// flight's switch as it starts, says `SEARCHLIGHT ON`, then `OFF`; a
+    /// Classic flight's says `UNAVAILABLE`.
+    #[test]
+    fn flight_touch_optics_hold_lights_the_searchlight_with_no_variable() {
+        let said = |d: &Deck| d.note.as_ref().map(|(text, _)| text.clone());
+        let m = Mode::default();
+        for (classic, words) in [
+            (false, ["SEARCHLIGHT ON", "SEARCHLIGHT OFF"]),
+            (true, ["SEARCHLIGHT UNAVAILABLE", "SEARCHLIGHT UNAVAILABLE"]),
+        ] {
+            let mut switch = crate::searchlight::Switch::new(classic, None);
+            let mut d = tray();
+            for word in words {
+                let p = tray_centre(&d, OPTICS);
+                d.event(SIZE, m, 1, Started, p);
+                assert_eq!(d.holds(Instant::now() + HOLD), Some(Cmd::Searchlight));
+                switch.toggle();
+                d.searchlight_said(switch.available(), switch.lit());
+                assert_eq!(said(&d).as_deref(), Some(word), "classic {classic}");
+                d.event(SIZE, m, 1, Ended, p);
+            }
+        }
     }
     /// A touch that leaves the button sends neither command, wherever it
     /// is let go: on the look area or on another tray button.

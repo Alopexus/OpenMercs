@@ -50,6 +50,10 @@ fn chord(key: &str, shift: bool, alt: bool) -> String {
 
 /// The alignment action's name, which is also its key in a saved profile.
 const ALIGN_LEGS: &str = "Align legs to torso";
+/// **The searchlight's row** (ADR 0314) and its default input: `Shift+L`,
+/// beside light amplification's `L`, free in the original's maps and ours.
+const SEARCHLIGHT: &str = "Searchlight";
+const SEARCHLIGHT_DEFAULT: &str = "Shift+KeyL";
 /// Its default input.
 const ALIGN_LEGS_DEFAULT: &str = "KeyF";
 
@@ -135,6 +139,9 @@ fn catalogue() -> &'static [Action] {
             add("Systems and view", name, key, "", "", false);
         }
         add("Systems and view", "Reset zoom", KeyZ, "Shift", "", false);
+        // The searchlight (ADR 0314): its place in the flight's key table is
+        // its default, `Shift+L`.
+        add("Systems and view", SEARCHLIGHT, KeyL, "Shift", "", false);
         add("Systems and view", "Free camera", KeyV, "Shift", "", false);
         // Left Ctrl alone since item 29: Right Ctrl is the grid's toggle.
         add(
@@ -384,8 +391,12 @@ impl Profile {
     /// default, or anywhere else) keeps that binding, and the action whose
     /// default it is comes unbound.
     fn migrated(mut self) -> Self {
-        let defaults = std::iter::once((ALIGN_LEGS, ALIGN_LEGS_DEFAULT))
-            .chain(GRID_ACTIONS.iter().map(|(name, input, _)| (*name, *input)));
+        let defaults = [
+            (ALIGN_LEGS, ALIGN_LEGS_DEFAULT),
+            (SEARCHLIGHT, SEARCHLIGHT_DEFAULT),
+        ]
+        .into_iter()
+        .chain(GRID_ACTIONS.iter().map(|(name, input, _)| (*name, *input)));
         for (name, input) in defaults {
             if self.assignments.contains_key(name) {
                 continue;
@@ -554,6 +565,8 @@ pub const HOVER_STRAFE_NOTE: &str = "In a hovercraft (the Pegasus on Freedom Fig
 fn note(action: &str) -> Option<&'static str> {
     match action {
         "Image enhancement" => Some("Clan Mechs only"),
+        // ADR 0314: it rides the sun's shadow map.
+        SEARCHLIGHT => Some("Enhanced only; needs shadows (Medium and up)"),
         // The hovercraft seat (item 30).
         "Turn left" | "Turn right" => Some("Strafes in a hovercraft (Enhanced)"),
         "Pan left" | "Pan right" => Some("Turns the hull in a hovercraft (Enhanced)"),
@@ -998,6 +1011,50 @@ mod tests {
         assert_eq!(
             f.change("KeyF".into(), true, false, false),
             Some((ALIGN, true))
+        );
+    }
+
+    /// **The searchlight is `Shift+L`**, beside light amplification's `L`
+    /// (the touch overlay's OPTICS button holds both): its own row under
+    /// *Systems and view*, rebindable like any other, a press a press; `L`
+    /// alone still light amplification; the row says what it needs. A
+    /// profile that had put `Shift+L` to another use keeps it, and the
+    /// searchlight comes unbound there.
+    #[test]
+    fn searchlight_is_shift_l_beside_light_amplification() {
+        const SEARCHLIGHT: Command = Command::Key(KeyCode::KeyL, true, false);
+        const AMPLIFICATION: Command = Command::Key(KeyCode::KeyL, false, false);
+        let searchlight = row("Searchlight");
+        assert_eq!(catalogue()[searchlight].command, SEARCHLIGHT);
+        assert_eq!(catalogue()[searchlight].category, "Systems and view");
+        assert!(!catalogue()[searchlight].continuous);
+        assert!(
+            note("Searchlight").is_some_and(|n| n.contains("Enhanced") && n.contains("shadows"))
+        );
+        let mut f = Flight::default();
+        assert_eq!(
+            f.change("KeyL".into(), true, true, false),
+            Some((SEARCHLIGHT, true))
+        );
+        assert_eq!(
+            f.change("KeyL".into(), false, true, false),
+            Some((SEARCHLIGHT, false))
+        );
+        assert_eq!(
+            f.change("KeyL".into(), true, false, false),
+            Some((AMPLIFICATION, true))
+        );
+        f.change("KeyL".into(), false, false, false);
+        let mut older = Profile::default();
+        older
+            .assignments
+            .insert("Zoom".to_owned(), [binding("Shift+KeyL"), binding("KeyZ")]);
+        let older = older.migrated();
+        assert_eq!(older.find("Shift+KeyL"), Some((row("Zoom"), 0)));
+        assert_eq!(older.slots(&catalogue()[searchlight]), &[None, None]);
+        assert_eq!(
+            Profile::default().migrated().find("Shift+KeyL"),
+            Some((searchlight, 0))
         );
     }
 

@@ -125,11 +125,8 @@ pub fn receiving(receives: bool) -> String {
     if receives {
         format!(
             "{TERMS}const SEARCHLIGHT: bool = {};\nconst SHADOW_GATHER: bool = {};\n{RECEIVE}",
-            // Compile out the extra term on normal runs. The synthetic
-            // render test exercises it without changing global settings.
-            cfg!(test)
-                || std::env::var("MERCS_SEARCHLIGHT")
-                    .is_ok_and(|value| !matches!(value.trim(), "" | "off")),
+            // The tests exercise it whatever the process's variable says.
+            cfg!(test) || searchlight_compiled(std::env::var(SEARCHLIGHT_LEVER).ok().as_deref()),
             gathers(&|name| std::env::var(name).ok())
         )
     } else {
@@ -137,6 +134,18 @@ pub fn receiving(receives: bool) -> String {
         // light: the blast's cube says nothing there.
         format!("{TERMS}{BLAST_UNSHADOWED}")
     }
+}
+
+/// `MERCS_SEARCHLIGHT`: the searchlight's switch (`searchlight.rs`), and
+/// whether its term is in the receivers' text.
+pub const SEARCHLIGHT_LEVER: &str = "MERCS_SEARCHLIGHT";
+
+/// **Whether the receivers carry the searchlight's term**, by
+/// [`SEARCHLIGHT_LEVER`]'s word: standard in Enhanced (ADR 0314), so unless
+/// it says `off`, the way back to a build without it.
+#[must_use]
+pub fn searchlight_compiled(word: Option<&str>) -> bool {
+    !word.is_some_and(|value| value.trim().eq_ignore_ascii_case("off"))
 }
 
 /// `blast_lit` for the variants that draw no shadows: every light whole.
@@ -1604,6 +1613,246 @@ mod tests {
         assert!(levels[0].0 < levels[4].0 && levels[4].0 < levels[1].0);
     }
 
+    /// **A plant in the searchlight's cone is lit by it, one outside it is
+    /// not**: two plants of the ground dressing's foliage on a night's
+    /// ground, seen from above, one where the beam falls and one beside it
+    /// out of the cone, drawn with the beam off and lit. The plant in the
+    /// cone is brighter lit; the one outside is the same to the bit; and
+    /// with the beam off twice the frames are the same (the control).
+    #[test]
+    #[ignore = "needs a GPU or a fallback adapter"]
+    fn searchlight_lights_a_plant_in_its_cone_and_none_outside() {
+        use super::super::TextureFilter;
+        use super::super::instanced::InstancedMesh;
+        use mercs_render::device::{
+            Device, FOLIAGE_CORNER_FLOATS, FOLIAGE_PLANT_BYTES, FoliageCell, FoliageLibrary,
+            FoliageTerms, ResidentWorldFrame, Wind,
+        };
+        use mercs_render::raster::Lighting;
+        use mercs_render::shadow::{KeyLight, ShadowFit, ViewCone};
+        use mercs_render::texture::SkyAnimation;
+        let _watchdog = watchdog("searchlight_lights_a_plant_in_its_cone_and_none_outside");
+        let (width, height) = (256u32, 256u32);
+        let mut device =
+            Hardware::headless_filtered(width, height, TextureFilter::Linear).expect("an adapter");
+        device.upload_images(&[]);
+        // A world held (one floor square, never drawn here), which the map
+        // is made for.
+        let mut floor = mercs_render::raster::Face::triangle(
+            [
+                Vec3::new(-4_000.0, -10.0, 4_000.0),
+                Vec3::new(4_000.0, -10.0, 4_000.0),
+                Vec3::new(4_000.0, -10.0, -4_000.0),
+            ],
+            [180, 180, 180],
+        );
+        floor.positions[3] = Vec3::new(-4_000.0, -10.0, -4_000.0);
+        floor.corners = 4;
+        let held = device
+            .upload_world(&super::super::world::Upload {
+                sheets: &[],
+                sheet_bands: &[],
+                sheet_cover: None,
+                sheet_roads: &[],
+                morph_target: None,
+                smooth_normals: None,
+                faces: &[floor],
+                images: &[],
+                keys: &[],
+                chunks: &[super::super::world::Chunk {
+                    faces: 0..1,
+                    origin: [0.0; 3],
+                }],
+                drawn: &[true],
+                floor: None,
+                lighting: Lighting::default(),
+                fan: super::super::world::WorldFan::Faces,
+                meshes: &[],
+            })
+            .expect("the world held");
+        assert_eq!(held, 1);
+        // The dressing's set the foliage rides: one small quad.
+        let quad_positions = [
+            [-50.0, -50.0, 0.0],
+            [50.0, -50.0, 0.0],
+            [50.0, 50.0, 0.0],
+            [-50.0, 50.0, 0.0],
+        ];
+        let quad_normals = [[0.0, 0.0, 1.0]; 4];
+        let quad_uvs = [[0.0, 0.0]; 4];
+        let quad_sway = [0.0; 4];
+        let quad_indices = [0, 1, 2, 0, 2, 3];
+        device
+            .upload_instanced(&[InstancedMesh {
+                positions: &quad_positions,
+                normals: &quad_normals,
+                uvs: &quad_uvs,
+                sway: &quad_sway,
+                indices: &quad_indices,
+                material: 0,
+                morph: None,
+                ground: 0.0,
+            }])
+            .expect("the dressing's set");
+        // One kind: a flat square a unit across, half a unit up, both
+        // levels the same, no sway.
+        let square = [
+            [-0.5, -0.5],
+            [0.5, -0.5],
+            [0.5, 0.5],
+            [-0.5, -0.5],
+            [0.5, 0.5],
+            [-0.5, 0.5],
+        ];
+        let mut corners = Vec::new();
+        for [x, z] in square {
+            corners.extend([x, 0.5, z, 0.0, x, 0.5, z, 0.0, 0.5, 0.5, 0.5, 0.5]);
+        }
+        assert_eq!(corners.len(), 6 * FOLIAGE_CORNER_FLOATS);
+        assert!(Device::upload_foliage(
+            &mut device,
+            &FoliageLibrary {
+                corners: &corners,
+                material: 0,
+            }
+        ));
+        // Two plants 4 m tall on the ground: one at the origin, where the
+        // beam falls, and one 10 m to -x, out of its cone.
+        let mut plants = Vec::new();
+        for at in [[0.0f32, 0.0, 0.0], [-1_000.0, 0.0, 0.0]] {
+            let mut record = Vec::with_capacity(FOLIAGE_PLANT_BYTES);
+            for v in at {
+                record.extend(v.to_le_bytes());
+            }
+            record.extend(400.0f32.to_le_bytes());
+            record.extend([0u8, 0, 0, 32]);
+            record.extend([0u8; 4]);
+            record.extend([255u8, 255, 255, 0]);
+            record.resize(FOLIAGE_PLANT_BYTES, 0);
+            plants.extend(record);
+        }
+        let Some(settings) = device.shadow_map_settings() else {
+            panic!("the map is drawn under the linear filter's Enhanced variant");
+        };
+        let eye = Vec3::new(0.0, 3_000.0, 0.0);
+        let eye64 = [0.0, 3_000.0, 0.0];
+        let forward = Vec3::new(0.0, -1.0, 0.0);
+        let up = Vec3::new(0.0, 0.0, -1.0);
+        let fov = 1.0f32;
+        let lighting = Lighting {
+            ambient: 0.08,
+            directional: 0.0,
+            ..Lighting::default()
+        };
+        let key = KeyLight {
+            travel: Vec3::new(-1.0, -1.0, 0.0).normalised(),
+            colour: [0.0; 3],
+            abs_law: true,
+            ambient: [lighting.ambient; 3],
+            fill_travel: Vec3::new(0.0, -1.0, 0.0),
+            fill_colour: [0.0; 3],
+        };
+        let k = 1.0 / (fov / 2.0).tan();
+        let mut fit = ShadowFit::new(
+            settings,
+            key,
+            eye64,
+            &ViewCone {
+                forward,
+                k_side: k,
+                k_up: k,
+            },
+        );
+        let layer = u32::try_from(fit.cascades.len()).unwrap();
+        // From 15 m up and 15 m back along -z, down at 45 degrees onto the
+        // first plant.
+        let direction = Vec3::new(0.0, -1.0, 1.0).normalised();
+        let beam = mercs_render::shadow::BlastShadow::searchlight(
+            [0.0, 1_500.0, -1_500.0],
+            [direction.x, direction.y, direction.z],
+            layer,
+        );
+        let frame = ResidentWorldFrame {
+            view_projection: Mat4::perspective(fov, 1.0, 1.0, 4_000_000.0)
+                .multiply(Mat4::look_along(Vec3::new(0.0, 0.0, 0.0), forward, up)),
+            eye,
+            lighting,
+            fog: None,
+            far: f32::INFINITY,
+            backface: false,
+            sky: SkyAnimation::STILL,
+            floor_texels: None,
+        };
+        let terms = FoliageTerms {
+            pixels: [-2.0, -1.0],
+            morph: [1.0e8, 2.0e8],
+            ground: [0.2; 3],
+            root: 0.0,
+            shadow: 0.0,
+            sway: 0.0,
+            wear: [0.0; 4],
+        };
+        let cell = FoliageCell {
+            key: 1,
+            plants: &plants,
+            count: 2,
+            first: 0,
+            stride: 6,
+            per_height: [1.0e8, 2.0e8],
+            grown: 1.0,
+            origin: [0.0, -3_000.0, 0.0],
+            level: 1,
+            reach: [1.0e8, 2.0e8],
+            shadows: false,
+            window: [0.0, 0.0],
+        };
+        let mut frames = Vec::new();
+        for on in [false, true, false] {
+            assert_eq!(device.begin_frame([0, 0, 0, 255]), Ok(true));
+            fit.blast = on.then_some(beam);
+            for cascade in 0..fit.cascades.len() {
+                assert!(device.begin_shadow_casters(cascade as u32));
+                device.end_shadow_casters();
+            }
+            if on {
+                assert!(device.begin_shadow_casters(layer));
+                for k in 0..mercs_render::shadow::BLAST_FACES {
+                    device.shadow_tile(u32::try_from(k).unwrap());
+                }
+                device.end_shadow_casters();
+            }
+            device.set_shadow_terms(Some(&fit.terms(eye64)));
+            assert!(Device::draw_foliage(
+                &mut device,
+                &frame,
+                Wind::default(),
+                &terms,
+                &[cell]
+            ));
+            device.set_shadow_terms(None);
+            device.frame_boundary();
+            frames.push(device.read_back().expect("a read-back"));
+        }
+        // From 30 m up with a field of one radian, 10 m to -x is 78
+        // pixels left of the middle; each plant is about 31 pixels across.
+        let level = |frame: &mercs_render::raster::Framebuffer, x: u32| {
+            let p = frame.colour[(128 * width + x) as usize];
+            u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])
+        };
+        let (cone_off, aside_off) = (level(&frames[0], 128), level(&frames[0], 50));
+        let (cone_on, aside_on) = (level(&frames[1], 128), level(&frames[1], 50));
+        println!(
+            "searchlight on a plant (in its cone, beside it), off: ({cone_off}, {aside_off}); lit: ({cone_on}, {aside_on})"
+        );
+        assert!(cone_off > 0 && aside_off > 0, "both plants drawn");
+        assert!(
+            cone_on > cone_off + 60,
+            "the plant in the cone is lit: {cone_off} to {cone_on}"
+        );
+        assert_eq!(aside_on, aside_off, "the plant beside it is not");
+        assert_eq!(frames[2].colour, frames[0].colour, "off twice the same");
+    }
+
     /// **A turned view changes no shadow on the ground** (N19, the owner's
     /// popping shadows): a roof 100 m from a still camera shadows the floor;
     /// the map is fitted to the views' cone turned in yaw and pitch, the
@@ -1809,6 +2058,19 @@ mod tests {
         assert!(!gathers(&with(&[("MERCS_SHADOW_SOFTNESS", "2")])));
         assert!(receiving(true).contains("const SHADOW_GATHER: bool = "));
         assert!(!receiving(false).contains("SHADOW_GATHER"));
+    }
+
+    /// **The searchlight's term is in the receivers by default** (Enhanced's
+    /// standard): unset, empty or any word but `off`; `off` the way back to
+    /// a build without it.
+    #[test]
+    fn searchlight_term_is_compiled_unless_switched_off() {
+        assert!(searchlight_compiled(None), "unset: compiled in");
+        assert!(searchlight_compiled(Some("")));
+        assert!(searchlight_compiled(Some("lit")));
+        assert!(searchlight_compiled(Some("on")));
+        assert!(!searchlight_compiled(Some("off")));
+        assert!(!searchlight_compiled(Some(" off ")));
     }
 
     /// **The terms read in place** (`MERCS_SHADOW_TERMS=inplace`): every

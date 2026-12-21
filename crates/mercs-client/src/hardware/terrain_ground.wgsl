@@ -909,6 +909,9 @@ fn shade_enhanced(in: Varyings, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, px:
     }
 //[[done]]
     if !done {
+        // **The searchlight** (ADR 0314) on the floor's own image, by the
+        // face's plane; the material's path adds its own.
+        light += searchlight(frame.shadow, in.from_anchor - frame.eye.xyz, plane);
         if frame.texels.w > 0.5 {
             let texel = sample_image(uv, gx, gy);
             let full = f32(1u << MODULATION_SHIFT);

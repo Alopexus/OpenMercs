@@ -1558,6 +1558,31 @@ impl Mission {
             .reduce(f64::max)
     }
 
+    /// **A chassis's body at rest in its eye's frame** (the archive's
+    /// `eye_origin`'s, the package's axes turned as [`body_profile`] turns
+    /// them): every triangle of its parts but the cockpit's variants, for
+    /// the searchlight's lamp (ADR 0314). `None` for a chassis this mission
+    /// does not draw remade.
+    #[must_use]
+    pub fn rest_triangles(&self, name: &str) -> Option<Vec<[[f32; 3]; 3]>> {
+        let chassis = self.chassis.get(&name.to_ascii_lowercase())?;
+        let turned = |p: [f32; 3]| [-p[0], p[1], -p[2]];
+        Some(
+            chassis
+                .package
+                .parts
+                .iter()
+                .filter(|part| !part.cockpit)
+                .flat_map(|part| {
+                    part.indices.chunks_exact(3).filter_map(|t| {
+                        let at = |i: u32| part.positions.get(i as usize).copied().map(turned);
+                        Some([at(t[0])?, at(t[1])?, at(t[2])?])
+                    })
+                })
+                .collect(),
+        )
+    }
+
     /// **Where a point of one part lands in the chassis's own frame**,
     /// posed as [`Self::draw`] poses it (the remade pivots, the lift onto
     /// the soles) before the body's pitch and heading: [`Self::anchor`]'s
