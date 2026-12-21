@@ -16873,8 +16873,6 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         // The shell must release the window before another surface opens.
         flight_loading::finish();
-        // Filling the device is the longer half of a load, on this thread.
-        let _loading = flight_loading::Loading::begin();
         if self.attached {
             // **Back on the screen** after `suspended` (Android): a new
             // surface on the window, the frames asked for again. The
@@ -20196,9 +20194,6 @@ fn build_mission(
     launch: Option<&mercs_campaign::career::Launch>,
     sound: audio::SoundHost,
 ) -> Option<MissionBuild> {
-    // Every way into a flight comes through here: a restart from the
-    // mission's menu and a command line's launch as well as the shell's.
-    flight_loading::busy();
     // **The bloom and the Mechs' heat glow, settled for the flight** (ADR
     // 0230, 0233): their levers over the Options rows the run plays under,
     // held until the next flight is built (the remade Mechs' shader and the

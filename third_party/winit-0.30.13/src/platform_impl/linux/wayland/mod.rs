@@ -14,8 +14,6 @@ pub use event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 pub use output::{MonitorHandle, VideoModeHandle};
 pub use window::Window;
 
-// OpenMercs: pings answered during a load (see OPENMERCS_PATCH.md).
-pub(crate) mod alive;
 mod event_loop;
 mod output;
 mod seat;

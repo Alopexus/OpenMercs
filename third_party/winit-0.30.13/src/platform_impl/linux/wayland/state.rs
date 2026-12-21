@@ -121,8 +121,6 @@ impl WinitState {
     pub fn new(
         globals: &GlobalList,
         queue_handle: &QueueHandle<Self>,
-        // OpenMercs: the queue the shell global and its pings go to.
-        alive: &QueueHandle<crate::platform_impl::wayland::alive::Alive>,
         loop_handle: LoopHandle<'static, WinitState>,
     ) -> Result<Self, OsError> {
         let registry_state = RegistryState::new(globals);
@@ -169,8 +167,7 @@ impl WinitState {
             shm,
             custom_cursor_pool,
 
-            // OpenMercs: on its own queue, so a ping can be answered off this thread.
-            xdg_shell: XdgShell::bind(globals, alive).map_err(WaylandError::Bind)?,
+            xdg_shell: XdgShell::bind(globals, queue_handle).map_err(WaylandError::Bind)?,
             xdg_activation: XdgActivationState::bind(globals, queue_handle).ok(),
 
             windows: Default::default(),

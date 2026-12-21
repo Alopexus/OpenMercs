@@ -49,8 +49,6 @@ A release build sets `MERCS_BUILD_ID`, `OPENMERCS_CHANNEL` and `OPENMERCS_UPDATE
 
 `linux-rehearsal.sh <deliver> <scratch>` installs a delivered folder into a scratch home, starts the launcher without a window through the bootstrap, refuses a second install, repairs a damaged file, removes, and installs again, then has a setup of different bytes install over what removal left, refused by the live installation and by a removed folder that kept a changed file. It needs no display and touches nothing outside the scratch folder.
 
-`linux-ping.py -- program arguments...` sits between a program and a Wayland desktop, asks the program "are you alive" twice a second and times each answer. A desktop offers to end a program as not responding when an answer takes about five seconds, and a mission loads for longer than that on the window's own thread. `mercs-client --selftest-campaign` run through it shows whether a load leaves the question open; `MERCS_LOADING_LEASE=0` gives the unanswered load to compare with. X11 is not covered: there the window's thread still answers alone.
-
 `pair.py <work>` is the update's proof, the one Windows has: with `TARGET=linux-x64` it packs a predecessor from the same runtime, installs it, and serves the newer package from a loopback feed. A bad signature, a bad pack and a cut download are each refused; the update is offered, taken through the launcher, rolled back, and refused as a replay; then repair, removal and a second install, with a career file kept throughout.
 
 ## Not qualified

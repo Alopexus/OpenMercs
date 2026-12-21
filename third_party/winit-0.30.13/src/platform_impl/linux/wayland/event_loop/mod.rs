@@ -95,11 +95,8 @@ impl<T: 'static> EventLoop<T> {
         let event_loop =
             map_err!(calloop::EventLoop::<WinitState>::try_new(), WaylandError::Calloop)?;
 
-        // OpenMercs: the shell global's own queue (`alive`).
-        let alive_queue = connection.new_event_queue::<super::alive::Alive>();
-        let mut winit_state =
-            WinitState::new(&globals, &queue_handle, &alive_queue.handle(), event_loop.handle())
-                .map_err(|error| os_error!(error))?;
+        let mut winit_state = WinitState::new(&globals, &queue_handle, event_loop.handle())
+            .map_err(|error| os_error!(error))?;
 
         // NOTE: do a roundtrip after binding the globals to prevent potential
         // races with the server.
@@ -110,8 +107,6 @@ impl<T: 'static> EventLoop<T> {
         let wayland_dispatcher =
             calloop::Dispatcher::new(wayland_source, |_, queue, winit_state: &mut WinitState| {
                 let result = queue.dispatch_pending(winit_state);
-                // OpenMercs: a ping just read is answered now.
-                super::alive::on_loop();
                 if result.is_ok()
                     && (!winit_state.events_sink.is_empty()
                         || !winit_state.window_compositor_updates.is_empty())
@@ -156,14 +151,6 @@ impl<T: 'static> EventLoop<T> {
             })
             .map_err(|error| error.error);
         map_err!(result, WaylandError::Calloop)?;
-
-        // OpenMercs: from here the shell's pings are answered through `alive`.
-        super::alive::watch(
-            connection.clone(),
-            alive_queue,
-            winit_state.xdg_shell.xdg_wm_base().clone(),
-            event_loop_awakener.clone(),
-        );
 
         let window_target = ActiveEventLoop {
             connection: connection.clone(),
@@ -566,10 +553,6 @@ impl<T: 'static> EventLoop<T> {
         std::mem::swap(&mut self.compositor_updates, &mut compositor_updates);
         std::mem::swap(&mut self.buffer_sink, &mut buffer_sink);
         std::mem::swap(&mut self.window_ids, &mut window_ids);
-
-        // OpenMercs: a ping a handler's own round trip read is answered
-        // before the loop sleeps.
-        super::alive::on_loop();
     }
 
     #[inline]
