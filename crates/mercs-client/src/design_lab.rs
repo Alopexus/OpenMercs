@@ -281,17 +281,27 @@ impl Editor {
         archive: &Archive,
         overwrite: Option<PathBuf>,
     ) -> Result<(), String> {
+        self.save_in(lab, archive, overwrite, &folder()?)
+    }
+
+    /// [`Self::save`] into the designs folder `root`.
+    fn save_in(
+        &mut self,
+        lab: &Shell,
+        archive: &Archive,
+        overwrite: Option<PathBuf>,
+        root: &std::path::Path,
+    ) -> Result<(), String> {
         let title = self.title.trim().to_owned();
         if title.is_empty() {
             return Err("Give the design a name.".into());
         }
-        let root = folder()?;
-        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(root).map_err(|e| unwritten(&title, root, &e))?;
         let replace = overwrite.is_some();
         let path = if let Some(path) = overwrite {
             path
         } else {
-            if let Some((path, _)) = saved(archive)?
+            if let Some((path, _)) = saved_in(archive, root)?
                 .into_iter()
                 .find(|(_, d)| d.title.to_lowercase() == title.to_lowercase())
             {
@@ -302,7 +312,8 @@ impl Editor {
             let id = mercs_net::identity::hex(&mercs_net::identity::sha256(title.as_bytes()));
             root.join(format!("{}.omd", &id[..24]))
         };
-        self.current(lab, archive)?.save(&path, &title, replace)?;
+        let bytes = self.current(lab, archive)?.to_bytes(&title)?;
+        loadout::write_file(&path, &bytes, replace).map_err(|e| unwritten(&title, root, &e))?;
         self.kept = lab.lab_edits().len();
         self.kept_livery = lab.design_livery();
         self.title = title;
@@ -337,6 +348,31 @@ impl Editor {
             }
         }
     }
+}
+
+/// **Why a design was not saved**, the dialog's one sentence: which design,
+/// the folder, and the reason, in the game's words where the player can act
+/// on it (the storage full, a folder the game may not write), else the
+/// system's kind of error. The system's whole error goes to the console
+/// (on Android, the log).
+fn unwritten(title: &str, folder: &std::path::Path, error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    println!(
+        "design: \"{title}\" not saved in {}: {error}",
+        folder.display()
+    );
+    let why = match error.kind() {
+        ErrorKind::StorageFull => "the storage is full".to_owned(),
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+            "the game may not write there".to_owned()
+        }
+        ErrorKind::AlreadyExists => "a file is in the way".to_owned(),
+        kind => kind.to_string(),
+    };
+    format!(
+        "The design \u{201c}{title}\u{201d} could not be saved in {}: {why}.",
+        folder.display()
+    )
 }
 
 pub(crate) fn edit(slot: usize, code: &str, archive: &Archive) {

@@ -437,24 +437,10 @@ impl Draft {
         mech
     }
 
-    /// Save as a new file by default. An explicit confirmed replacement
-    /// writes a complete sibling first so a failed edit keeps the old file.
+    /// Save as a new file by default; see [`write_file`].
     pub fn save(&self, path: &Path, title: &str, overwrite: bool) -> Result<(), String> {
         let bytes = self.encode(title)?;
-        let tmp = path.with_extension(format!("{}.pending", std::process::id()));
-        let mut file = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
-        let result = (|| {
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
-            if overwrite {
-                fs::rename(&tmp, path)
-            } else {
-                fs::hard_link(&tmp, path)
-            }
-        })();
-        let _ = fs::remove_file(tmp);
-        result.map_err(|e| e.to_string())
+        write_file(path, &bytes, overwrite).map_err(|e| e.to_string())
     }
 
     pub fn load(source: &impl ResourceSource, path: &Path) -> Result<(String, Self), String> {
@@ -550,6 +536,44 @@ impl Draft {
         }
         Ok((title, draft))
     }
+}
+
+/// **A design file's bytes written at `path`**, with nothing but what an
+/// Android app may do in its own storage: create, write, rename, remove.
+///
+/// A new design (`overwrite` false) never replaces a file: the name is
+/// created only if nothing has it, and the bytes go straight into it; a
+/// write that fails removes what it made. (It once wrote a sibling and
+/// hard-linked it into place. Android's SELinux policy refuses every
+/// untrusted app a hard link, "Permission denied", so no design could be
+/// saved on a phone.) Cut short by a crash, the file is incomplete, which
+/// its digest makes read as damaged, never as another design.
+///
+/// A confirmed replacement (`overwrite` true) writes a complete sibling
+/// first and renames it over the old file, as a career is saved, so a
+/// failed write keeps the old design.
+pub fn write_file(path: &Path, bytes: &[u8], overwrite: bool) -> std::io::Result<()> {
+    if !overwrite {
+        let mut file = fs::File::create_new(path)?;
+        let result = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        if result.is_err() {
+            let _ = fs::remove_file(path);
+        }
+        return result;
+    }
+    let tmp = path.with_extension(format!("{}.pending", std::process::id()));
+    let result = (|| {
+        let mut file = fs::File::create_new(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// **A joiner's design judged by the server** (protocol 30): the design
@@ -717,6 +741,36 @@ mod tests {
         assert!(matches("WOLF tbr", "Timber Wolf", "TBR00STD", ""));
         assert!(matches("blue", "Timber Wolf", "TBR00STD", "Blue Bay"));
         assert!(!matches("blue", "Timber Wolf", "TBR00STD", ""));
+    }
+
+    /// **A design file is written whole, a new one never over another**,
+    /// with no file left beside it: a new name is made and filled; the same
+    /// name again is refused and the first file kept; a confirmed
+    /// replacement replaces it; nothing else is left in the folder.
+    #[test]
+    fn a_design_file_is_written_whole_and_a_new_one_never_replaces_another() {
+        let folder = std::env::temp_dir().join(format!("omd-write-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("brawler.omd");
+        write_file(&path, b"first", false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"first");
+        let again = write_file(&path, b"second", false).unwrap_err();
+        assert_eq!(again.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&path).unwrap(), b"first", "the first is kept");
+        write_file(&path, b"third", true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"third");
+        let names: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["brawler.omd"], "no sibling left");
+        // Into a folder that is not there: refused, and nothing made.
+        let missing = folder.join("missing").join("x.omd");
+        assert!(write_file(&missing, b"x", false).is_err());
+        assert!(write_file(&missing, b"x", true).is_err());
+        assert!(!folder.join("missing").exists());
+        let _ = fs::remove_dir_all(&folder);
     }
 
     /// The catalogue's order is the version 2 file's: every weapon but the

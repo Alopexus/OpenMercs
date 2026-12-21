@@ -219,11 +219,7 @@ fn set_paths(app: &AndroidApp) {
         if let Err(error) = std::env::set_current_dir(dir) {
             println!("android: could not work in {}: {error}", dir.display());
         }
-        for (name, value) in [
-            ("HOME", dir.clone()),
-            ("XDG_DATA_HOME", dir.join("data")),
-            ("TMPDIR", dir.join("tmp")),
-        ] {
+        for (name, value) in crate::machine::paths::android_defaults(dir) {
             let _ = std::fs::create_dir_all(&value);
             set_default(name, &value);
         }

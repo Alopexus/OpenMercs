@@ -882,10 +882,16 @@ struct SettingsFile {
 /// Where the controls are kept: `MERCS_CONTROLS`, or beside the saves.
 #[must_use]
 pub fn path() -> Option<PathBuf> {
-    if let Some(path) = crate::campaign::env_path("MERCS_CONTROLS") {
+    path_in(&crate::campaign::env_path)
+}
+
+/// [`path`] from the variables `var` gives (a test's own, not the
+/// process's).
+pub(crate) fn path_in(var: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(path) = var("MERCS_CONTROLS") {
         return Some(path);
     }
-    crate::campaign::data_dir().map(|dir| dir.join("Mercs").join("controls.json"))
+    crate::machine::paths::data_dir_in(var).map(|dir| dir.join("Mercs").join("controls.json"))
 }
 
 /// Top rates, matching the keyboard's held aim keys and a one-second lever.

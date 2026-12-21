@@ -564,3 +564,16 @@ saved or deleted while the page is open is reached, or passed over, on the next 
 next step through every chassis in turn (item 31's single cycle), so left from a chassis's first variant is the
 previous chassis's last saved design, and the whole list wraps at its two ends. Career lists, multiplayer lists
 (ADR 0298) and a scene's own seats are unchanged.
+
+## Where a saved design is kept, and Android (2026-12-21)
+
+A saved design is a `.omd` file in the designs folder, `designs` beside the controls file: in the folder of
+`MERCS_CONTROLS` where that is set, else `Mercs/designs` in the data folder (`APPDATA` on Windows,
+`XDG_DATA_HOME` or `~/.local/share` elsewhere), beside `Mercs/saves`. The desktop's folder is as it was. On
+Android the start-up sets `XDG_DATA_HOME` to `files/data` in the app's private storage, so the folder is
+`/data/user/0/<package>/files/data/Mercs/designs` for both the review and the released app. Until this date
+SAVE AS failed there with "Permission denied (os error 13)": a new design was written beside its name and
+hard-linked into place, and Android refuses every app a hard link. A new design is now created under its own
+name, which is never taken from another file, and written in place (a failed write removes it); a confirmed
+replacement is still written beside and renamed over the old file. No design could be saved on a phone before,
+so none is moved. A design that cannot be written says which, where and why in the dialog's one sentence.

@@ -452,7 +452,15 @@ impl Design {
     }
 }
 fn folder() -> Result<PathBuf, String> {
-    crate::pad_bindings::path()
+    folder_in(&crate::campaign::env_path)
+}
+/// **The designs folder**, beside the controls file, from the variables
+/// `var` gives (a test's own, not the process's): `designs` in the folder
+/// of `MERCS_CONTROLS`, else in the data folder's `Mercs` (`APPDATA`,
+/// `XDG_DATA_HOME`, `HOME/.local/share`). On Android that is the app's
+/// private `files/data/Mercs/designs` (`machine::paths::android_defaults`).
+fn folder_in(var: &dyn Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, String> {
+    crate::pad_bindings::path_in(var)
         .and_then(|p| p.parent().map(|p| p.join("designs")))
         .ok_or_else(|| "No controls folder available.".into())
 }
@@ -2600,5 +2608,226 @@ mod tests {
             assert!(p.rows[0].sub.starts_with("A random Mech"));
         });
         review_close();
+    }
+
+    /// **On Android a design is kept in the app's private data**, for both
+    /// identities: with only what Android's start-up sets
+    /// (`machine::paths::android_defaults`; the launcher's game sets no
+    /// `MERCS_CONTROLS`, `APPDATA` or `XDG_DATA_HOME`, and a managed game
+    /// reads no `env.txt`), the designs folder is `files/data/Mercs/designs`,
+    /// beside the saves and the controls, never the external files folder.
+    /// The desktop's folders are as they were.
+    #[test]
+    fn on_android_a_design_is_kept_in_the_apps_private_data() {
+        use std::path::Path;
+        for package in ["com.openmercs.review.remade", "com.openmercs.game"] {
+            let internal = Path::new("/data/user/0").join(package).join("files");
+            let external = Path::new("/storage/emulated/0/Android/data")
+                .join(package)
+                .join("files");
+            let set = crate::machine::paths::android_defaults(&internal);
+            let var = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone());
+            let designs = folder_in(&var).unwrap();
+            assert_eq!(
+                designs,
+                internal.join("data").join("Mercs").join("designs"),
+                "{package}"
+            );
+            assert!(designs.starts_with(&internal) && !designs.starts_with(&external));
+            assert_eq!(
+                crate::pad_bindings::path_in(&var).unwrap().parent(),
+                designs.parent(),
+                "beside the controls"
+            );
+            assert_eq!(
+                mercs_shell::saves::SaveStore::root_from(
+                    None,
+                    crate::machine::paths::data_dir_in(&var)
+                )
+                .parent(),
+                designs.parent(),
+                "and the saves"
+            );
+        }
+        // The desktop: unchanged.
+        let only = |name: &'static str, value: &'static str| {
+            move |n: &str| (n == name).then(|| PathBuf::from(value))
+        };
+        assert_eq!(
+            folder_in(&only("APPDATA", r"C:\Users\p\AppData\Roaming")).unwrap(),
+            Path::new(r"C:\Users\p\AppData\Roaming")
+                .join("Mercs")
+                .join("designs")
+        );
+        assert_eq!(
+            folder_in(&only("XDG_DATA_HOME", "/home/p/.local/share")).unwrap(),
+            Path::new("/home/p/.local/share/Mercs/designs")
+        );
+        assert_eq!(
+            folder_in(&only("HOME", "/home/p")).unwrap(),
+            Path::new("/home/p/.local/share/Mercs/designs")
+        );
+        assert_eq!(
+            folder_in(&only("MERCS_CONTROLS", "/srv/p/controls.json")).unwrap(),
+            Path::new("/srv/p/designs")
+        );
+        assert!(folder_in(&|_: &str| None).is_err());
+    }
+
+    /// **No writer of the game makes a hard link.** Android refuses an app
+    /// the `link` call (its SELinux policy forbids every untrusted app to
+    /// hard-link a file), so a write that ends in one fails there with
+    /// "Permission denied (os error 13)" though the folder is the app's own:
+    /// a design's SAVE AS did. Every crate's source is read.
+    #[test]
+    fn no_writer_of_the_game_makes_a_hard_link() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let needle = concat!("hard", "_link(");
+        let mut found = Vec::new();
+        let mut read = 0;
+        let mut stack: Vec<PathBuf> = std::fs::read_dir(crates)
+            .unwrap()
+            .map(|e| e.unwrap().path().join("src"))
+            .filter(|p| p.is_dir())
+            .collect();
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    read += 1;
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    for (n, line) in text.lines().enumerate() {
+                        // A call, not a name that ends in the words (this
+                        // test's own).
+                        let call = line.match_indices(needle).any(|(at, _)| {
+                            !line[..at]
+                                .chars()
+                                .next_back()
+                                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                        });
+                        if call {
+                            found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
+                        }
+                    }
+                }
+            }
+        }
+        println!("{read} source files read");
+        assert!(read > 500, "the crates' sources are read ({read})");
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    fn lab_for_test(archive: &Archive, title: &str) -> (Editor, Shell) {
+        let draft = Draft::new(archive, "tbr00std").unwrap();
+        let editor = Editor::new(draft, title.into());
+        let lab = editor
+            .lab_shell(0, mercs_campaign::ruleset::Ruleset::default(), archive)
+            .unwrap();
+        (editor, lab)
+    }
+
+    fn archive_for_test() -> Archive {
+        let path = PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+        Archive::open(std::fs::read(&path).unwrap())
+            .unwrap()
+            .with_random_catalog(&std::fs::read(path.with_file_name("MW2SHELL.DLL")).unwrap())
+            .unwrap()
+    }
+
+    /// **SAVE AS into a designs folder not there yet** makes the folder and
+    /// a design that reads back under its name, leaves no other file, and
+    /// a second SAVE AS of the name asks before replacing it; the
+    /// replacement keeps one file.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn save_as_makes_the_designs_folder_and_the_design_reads_back() {
+        let archive = archive_for_test();
+        let scratch = std::env::temp_dir().join(format!("mercs-save-as-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let root = scratch
+            .join("files")
+            .join("data")
+            .join("Mercs")
+            .join("designs");
+        let (mut editor, lab) = lab_for_test(&archive, "Night Raider");
+        editor.save_in(&lab, &archive, None, &root).unwrap();
+        assert!(root.is_dir(), "the folder is made");
+        let files = || {
+            std::fs::read_dir(&root)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let first = files();
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert!(first[0].ends_with(".omd"), "{first:?}");
+        let saved = saved_in(&archive, &root).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].1.title, "Night Raider");
+        assert!(saved[0].1.error.is_none() && saved[0].1.draft.is_some());
+        assert_eq!(saved[0].1.code, "tbr00std");
+        // The same name again asks first; the answer replaces the one file.
+        editor.save_in(&lab, &archive, None, &root).unwrap();
+        assert!(editor.dialog == Dialog::Replace(saved[0].0.clone()));
+        editor
+            .save_in(&lab, &archive, Some(saved[0].0.clone()), &root)
+            .unwrap();
+        assert!(editor.dialog == Dialog::None);
+        assert_eq!(files(), first);
+        assert_eq!(
+            saved_in(&archive, &root).unwrap()[0].1.title,
+            "Night Raider"
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// **A design that cannot be written says which and where**, in one
+    /// sentence of the game's, not the system's bare error.
+    #[test]
+    #[ignore = "needs MERCS_PRJ"]
+    fn a_design_that_cannot_be_written_says_which_and_where() {
+        let archive = archive_for_test();
+        let scratch = std::env::temp_dir().join(format!("mercs-unwritten-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).unwrap();
+        // A file where the folder's parent would be: no folder can be made.
+        std::fs::write(scratch.join("Mercs"), b"in the way").unwrap();
+        let root = scratch.join("Mercs").join("designs");
+        let (mut editor, lab) = lab_for_test(&archive, "Night Raider");
+        let why = editor.save_in(&lab, &archive, None, &root).unwrap_err();
+        println!("{why}");
+        let _ = std::fs::remove_dir_all(&scratch);
+        assert!(
+            why.starts_with(&format!(
+                "The design \u{201c}Night Raider\u{201d} could not be saved in {}: ",
+                root.display()
+            )),
+            "{why}"
+        );
+        assert!(
+            why.ends_with('.') && why.matches(". ").count() == 0,
+            "{why}"
+        );
+    }
+
+    /// The reasons a player can act on are said in the game's words.
+    #[test]
+    fn a_full_disk_is_said_in_the_games_words() {
+        use std::io::{Error, ErrorKind};
+        let at = std::path::Path::new("/data/user/0/com.openmercs.game/files/data/Mercs/designs");
+        assert_eq!(
+            unwritten("Brawler", at, &Error::from(ErrorKind::StorageFull)),
+            "The design \u{201c}Brawler\u{201d} could not be saved in \
+             /data/user/0/com.openmercs.game/files/data/Mercs/designs: the storage is full."
+        );
+        assert_eq!(
+            unwritten("Brawler", at, &Error::from(ErrorKind::PermissionDenied)),
+            "The design \u{201c}Brawler\u{201d} could not be saved in \
+             /data/user/0/com.openmercs.game/files/data/Mercs/designs: the game may not write there."
+        );
     }
 }
