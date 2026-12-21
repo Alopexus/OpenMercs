@@ -7751,8 +7751,14 @@ mod tests {
         assert!(said(&drawn, "FIRE MODE"), "the modes are offered");
         assert!(said(&drawn, "modes go to the commander"));
         assert!(said(&drawn, "Medium Laser #1"));
+        // No Strip stands over a co-op player's lab: its rows stand the
+        // Strip's height, less the no-press edge, higher.
         assert_eq!(
-            tapped(&mut on_groups(&coop, Some(None)), 652.0, 188.0),
+            tapped(
+                &mut on_groups(&coop, Some(None)),
+                652.0,
+                188.0 - (kit::PAGE_TOP - kit::EDGE)
+            ),
             [Act::LabGroupFire(1, false)]
         );
 
@@ -7764,6 +7770,369 @@ mod tests {
         assert_eq!(tapped(&mut on_groups(&closed, None), 572.0, 188.0), []);
         let drawn = drawn_of(&mut on_groups(&closed, None));
         assert!(said(&drawn, "Customising needs a repair bay."));
+    }
+
+    /// [`lab_fixture`] with three weapons in their groups, so the GROUPS
+    /// step has its rows.
+    fn lab_fixture_armed() -> MechLabView {
+        let mut view = lab_fixture();
+        view.weapons = (0..3)
+            .map(|index| mercs_shell::shell::LabWeaponLine {
+                index,
+                label: format!("Medium Laser #{}", index + 1),
+                category: LabCategory::Energy,
+                group: index % 2,
+                groups: 1 << (index % 2),
+            })
+            .collect();
+        view
+    }
+
+    /// A working copy's PAINT rows, as `mechlab_screen::touch_paint` gives
+    /// them.
+    fn lab_paint_rows() -> mechlab_screen::TouchPaint {
+        use mechlab_screen::PaintRow;
+        mechlab_screen::TouchPaint {
+            rows: vec![
+                (PaintRow::Scheme, "COMPANY".into(), true, [true, true]),
+                (PaintRow::Number, "07".into(), false, [true, true]),
+                (PaintRow::Visor, "GOLD".into(), true, [true, true]),
+            ],
+        }
+    }
+
+    /// The working copy's line at the lab's head (`Shell::design_lab`).
+    const WORKING_COPY: &str = "Working copy for YOU \u{00b7} the stock TBR00STD is kept";
+
+    /// **The touch lab on a step** (COST DETAILS open with `costs`): a
+    /// working copy's where `design` is its line (empty for none), with
+    /// `paint`'s rows, a co-op player's with `coop`.
+    fn lab_on(
+        view: &MechLabView,
+        step: usize,
+        costs: bool,
+        design: &str,
+        paint: Option<mechlab_screen::TouchPaint>,
+        coop: Option<Option<i32>>,
+    ) -> impl FnMut(&egui::Context) -> Option<Act> {
+        let view = view.clone();
+        let design = design.to_owned();
+        move |context| {
+            context.data_mut(|d| {
+                d.insert_temp(egui::Id::new(LAB_STEP), step);
+                d.insert_temp(egui::Id::new(LAB_COSTS), costs);
+                d.insert_temp(egui::Id::new(DESIGN_LAB), design.clone());
+                d.insert_temp(egui::Id::new(mechlab_screen::TOUCH_PAINT), paint.clone());
+            });
+            mechlab(context, &view, None, coop, &None)
+        }
+    }
+
+    /// The touch lab's steps for the height tests: the name, the step,
+    /// whether COST DETAILS is open, the cue of the step's scroll region
+    /// (by its own name, as `scroll_region` records it) and its rows'
+    /// pitch. PAINT where a working copy paints, COST DETAILS where the bar
+    /// offers it.
+    fn lab_steps(paint: bool, costs: bool) -> Vec<(&'static str, usize, bool, egui::Id, f32)> {
+        let cue = egui::Id::new(SCROLL_CUE);
+        let mut steps = vec![
+            (
+                "LOADOUT",
+                0,
+                false,
+                cue.with(("touch-lab-slots", 2usize)),
+                kit::ROW_TWO,
+            ),
+            (
+                "ADD EQUIPMENT",
+                1,
+                false,
+                cue.with("touch-lab-stock"),
+                kit::ROW_TWO,
+            ),
+            (
+                "ARMOUR",
+                2,
+                false,
+                cue.with("touch-lab-armour"),
+                kit::ROW_TWO,
+            ),
+            (
+                "ENGINE",
+                3,
+                false,
+                cue.with("touch-lab-engine"),
+                ENGINE_PITCH,
+            ),
+            (
+                "GROUPS",
+                4,
+                false,
+                cue.with("touch-lab-groups"),
+                kit::ROW_TWO,
+            ),
+        ];
+        if paint {
+            steps.push(("PAINT", 5, false, cue.with("touch-lab-paint"), ENGINE_PITCH));
+        }
+        if costs {
+            steps.push((
+                "COST DETAILS",
+                0,
+                true,
+                cue.with("touch-lab-costs"),
+                kit::ROW_TWO,
+            ));
+        }
+        steps
+    }
+
+    /// The frames the height tests lay the lab out on: the owner's phone
+    /// and a 20:9 one at their densities, a 19.5:9 one, and 16:9 at the
+    /// shell self-test's density (its stills' frame).
+    const LAB_FRAMES: [((u32, u32), f64); 4] = [
+        ((2772, 1272), 3.0),
+        ((2400, 1080), 2.625),
+        ((2340, 1080), 2.625),
+        ((1920, 1080), 1.0),
+    ];
+
+    /// **Where the touch lab's content stands**, by the page's own
+    /// recorded rectangles: on a screen of `size` at `density`, the union
+    /// of its pressables above the bottom bar, its step's scroll region
+    /// (`cue`'s view) and the words above that; the height left above it
+    /// (from the Strip's foot where the shell draws the Strip, `strip`,
+    /// else from the screen's top) and between it and the bar. Prints the
+    /// line.
+    fn lab_span(
+        name: &str,
+        (size, density): ((u32, u32), f64),
+        strip: bool,
+        cue: egui::Id,
+        page: &mut dyn FnMut(&egui::Context) -> Option<Act>,
+    ) -> (f32, f32) {
+        let mut host = kit::test_host(720.0, density);
+        pass(&mut host, size, Vec::new(), page);
+        pass(&mut host, size, Vec::new(), page);
+        let mut drawn = Vec::new();
+        let mut pressables = Vec::new();
+        host.run(size, |context| {
+            pressables = kit::pressables(context);
+            let _ = page(context);
+            drawn = texts(context);
+        });
+        let context = host.context();
+        let frame = Frame::of(context);
+        let bar = frame.bottom_rect(0.0, kit::BOTTOM_BAR_TOP, 0.0, 0.0).top();
+        let view = context
+            .data(|d| d.get_temp::<egui::Rect>(cue.with("view")))
+            .unwrap_or_else(|| panic!("{name} {size:?}: the step's scroll region"));
+        // The words over the region count too (a title row is no
+        // pressable); those inside it may lie past its fold.
+        let content = pressables
+            .iter()
+            .map(|(_, rect)| *rect)
+            .filter(|rect| rect.bottom() <= bar)
+            .chain(
+                drawn
+                    .iter()
+                    .map(|(.., rect)| *rect)
+                    .filter(|rect| rect.bottom() <= view.top()),
+            )
+            .fold(view, |all, rect| all.union(rect));
+        let from = if strip {
+            frame.at(0.0, kit::TAB_ROW_BOTTOM).y
+        } else {
+            frame.screen.top()
+        };
+        let (above, below) = (content.top() - from, bar - content.bottom());
+        println!(
+            "lab-span\t{name}\t{}x{}\tscreen {:.1} x {:.1}\tcontent y {:.1}..{:.1}\tlist y {:.1}..{:.1}\tbar {bar:.1}\tunused above {above:.1}\tbelow {below:.1}",
+            size.0,
+            size.1,
+            frame.screen.width(),
+            frame.screen.height(),
+            content.top(),
+            content.bottom(),
+            view.top(),
+            view.bottom(),
+        );
+        (above, below)
+    }
+
+    /// **A working copy's touch lab uses the screen's height** (Instant
+    /// Action's and multiplayer's EDIT A COPY IN MECHLAB), and so does a
+    /// co-op player's: the shell draws no Strip over either, so on every
+    /// frame of [`LAB_FRAMES`] no step leaves more than one of its rows
+    /// unused above its content, nor between its content and the bottom
+    /// bar beyond the kit's gap of 8 over the bar.
+    #[test]
+    fn a_working_copys_lab_uses_the_screens_height() {
+        let view = lab_fixture_armed();
+        let mut wide = Vec::new();
+        for frame in LAB_FRAMES {
+            for (lab, design, paint, coop) in [
+                ("working copy", WORKING_COPY, Some(lab_paint_rows()), None),
+                ("co-op", "", None, Some(Some(25_000))),
+            ] {
+                for (name, step, costs, cue, pitch) in lab_steps(paint.is_some(), false) {
+                    let name = format!("{lab} {name}");
+                    let mut page = lab_on(&view, step, costs, design, paint.clone(), coop);
+                    let (above, below) = lab_span(&name, frame, false, cue, &mut page);
+                    if above > pitch || below > pitch + kit::GAP {
+                        wide.push(format!(
+                            "{name} {:?}: {above:.1} unused above, {below:.1} below (a row {pitch})",
+                            frame.0
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(wide.is_empty(), "{wide:#?}");
+    }
+
+    /// The control: **the career's touch lab fills its page under the
+    /// Strip** on the same frames, every step, COST DETAILS and the owned
+    /// Mechs: no more than one of its rows unused under the Strip's foot or
+    /// over the bar (beyond its gap of 8).
+    #[test]
+    fn the_careers_lab_fills_its_page_under_the_strip() {
+        let view = lab_fixture_armed();
+        let mut choosing = view.clone();
+        choosing.choosing = true;
+        choosing.mechs = vec![view.mechs[0].clone(); 6];
+        let mut wide = Vec::new();
+        for frame in LAB_FRAMES {
+            let mut cases: Vec<(String, MechLabView, usize, bool, egui::Id, f32)> =
+                lab_steps(false, true)
+                    .into_iter()
+                    .map(|(name, step, costs, cue, pitch)| {
+                        (name.to_owned(), view.clone(), step, costs, cue, pitch)
+                    })
+                    .collect();
+            cases.push((
+                "OWNED MECHS".to_owned(),
+                choosing.clone(),
+                0,
+                false,
+                egui::Id::new(SCROLL_CUE).with("touch-lab-mechs"),
+                kit::ROW_TWO,
+            ));
+            for (name, view, step, costs, cue, pitch) in cases {
+                let name = format!("career {name}");
+                let mut page = lab_on(&view, step, costs, "", None, None);
+                let (above, below) = lab_span(&name, frame, true, cue, &mut page);
+                if above > pitch || below > pitch + kit::GAP {
+                    wide.push(format!(
+                        "{name} {:?}: {above:.1} unused above, {below:.1} below (a row {pitch})",
+                        frame.0
+                    ));
+                }
+            }
+        }
+        assert!(wide.is_empty(), "{wide:#?}");
+    }
+
+    /// **A working copy's lab keeps the kit's rules where it stands**: on
+    /// every display each pressable of each step lies inside the no-press
+    /// edge and is 48 or more, the pad starts on the step's start and its
+    /// walk reaches every stop; ADD EQUIPMENT, CANCEL, DESIGN FILE and
+    /// APPLY answer a tap where they are drawn, a lane's height under the
+    /// screen's top (the Strip's 104 less the no-press edge's 16).
+    #[test]
+    fn a_working_copys_lab_keeps_its_targets_and_the_pads_walk() {
+        use mercs_shell::shell::DesignAsk;
+        let view = lab_fixture_armed();
+        let paint = Some(lab_paint_rows());
+        let up = kit::PAGE_TOP - kit::EDGE;
+        for (name, step, start, taps) in [
+            (
+                "working copy loadout",
+                0,
+                egui::Id::new(("touch-lab-section", 2usize)),
+                vec![
+                    ((852.0, 184.0 - up), Act::LabStep(1)),
+                    ((100.0, 396.0), Act::LabDesign(DesignAsk::Cancel)),
+                    ((288.0, 396.0), Act::LabDesign(DesignAsk::SaveAs)),
+                    ((850.0, 396.0), Act::LabAccept),
+                ],
+            ),
+            (
+                "working copy stock",
+                1,
+                egui::Id::new(("touch-lab-fit", 0usize)),
+                vec![((108.0, 128.0 - up), Act::LabStep(0))],
+            ),
+            (
+                "working copy armour",
+                2,
+                egui::Id::new(("touch-lab-armour", 0usize, false)),
+                Vec::new(),
+            ),
+            (
+                "working copy engine",
+                3,
+                egui::Id::new(("touch-lab-engine", 0usize)),
+                Vec::new(),
+            ),
+            (
+                "working copy groups",
+                4,
+                egui::Id::new(("touch-lab-group", 0usize, 0usize)),
+                vec![((300.0, 128.0 - up), Act::LabStep(3))],
+            ),
+            (
+                "working copy paint",
+                5,
+                egui::Id::new(("touch-lab-paint", "SCHEME")),
+                Vec::new(),
+            ),
+        ] {
+            check(
+                name,
+                &mut lab_on(&view, step, false, WORKING_COPY, paint.clone(), None),
+                start,
+                &taps,
+            );
+        }
+        // With no name row, the shell's notice stands in the readout's
+        // place in the bar while it is up, inside the screen.
+        let words =
+            "Accept the MechLab work or discard it before leaving. Your edits are still here.";
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            host.run(phone, |context| {
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(LAB_STEP), 0usize);
+                    d.insert_temp(egui::Id::new(LAB_COSTS), false);
+                    d.insert_temp(egui::Id::new(DESIGN_LAB), WORKING_COPY.to_owned());
+                });
+                let _ = mechlab(context, &view, None, None, &Some(words.to_owned()));
+                drawn = texts(context);
+            });
+        }
+        let frame = Frame::of(host.context());
+        let place = frame.bottom_rect(416.0, kit::BAR_BUTTON_TOP, 328.0, 48.0);
+        let notice = drawn
+            .iter()
+            .find(|(text, ..)| text == words)
+            .map(|(.., rect)| *rect)
+            .expect("the notice is drawn");
+        assert!(
+            notice.top() >= frame.bottom_rect(0.0, kit::BOTTOM_BAR_TOP, 0.0, 0.0).top()
+                && notice.bottom() <= frame.screen.bottom()
+                && notice.left() >= place.left() - 0.5
+                && notice.right() <= place.right() + 0.5,
+            "{notice:?} in the readout's place {place:?}"
+        );
+        assert!(
+            !drawn
+                .iter()
+                .any(|(text, ..)| text == "MASS" || text == "FUNDS"),
+            "the readout gives way"
+        );
     }
 
     /// **Options** (board 4): on every display each pressable lies inside

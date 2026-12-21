@@ -6313,6 +6313,20 @@ pub fn selftest_screens(bytes: &[u8]) {
             if screen == "lab-paint" && touch_frame {
                 touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
             }
+            // The working copy's other steps on the touch frame, as the
+            // career's are shot below (`touch-lab-*`).
+            if screen == "lab" && touch_frame {
+                for (step, name) in [
+                    (1, "lab-stock"),
+                    (2, "lab-armour"),
+                    (3, "lab-engine"),
+                    (4, "lab-groups"),
+                ] {
+                    touch_mode.set(Some((screens::TOUCH_LAB_STEP, step)));
+                    shoot(name, &mut shell);
+                }
+                touch_mode.set(Some((screens::TOUCH_LAB_STEP, 0)));
+            }
             touch_keys.set(None);
             screens::design_bay::review_leave(&mut shell);
         }

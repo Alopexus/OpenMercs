@@ -452,7 +452,9 @@ fn lab_loadout(
         *act = Some(Act::LabSection(section));
     }
     kit::viewport_ticks(&painter, lane, 16.0, 8.0);
-    // The section grid: 2 x 4 cells of 156 x 48.
+    // The section grid: 2 x 4 cells of 156 x 48, taller (to 72) where the
+    // page is, so the grid stands as tall as the Mech's lane beside it.
+    let pitch = ((192.0 + extra) / 4.0).floor().clamp(48.0, 72.0);
     let mut start = None;
     for (row, pair) in LAB_GRID.iter().enumerate() {
         for (column, &index) in pair.iter().enumerate() {
@@ -461,9 +463,9 @@ fn lab_loadout(
             };
             let rect = frame.rect(
                 232.0 + 164.0 * column as f32,
-                160.0 + 48.0 * row as f32,
+                160.0 + pitch * row as f32,
                 156.0,
-                48.0,
+                pitch,
             );
             let (active, free) = slot_counts(section);
             let armour = if (1..=3).contains(&section.index) {
@@ -508,7 +510,7 @@ fn lab_loadout(
     // **The pad's panels** (LT and RT, ADR 0301, here for the Mechlab's
     // buttons, ADR 0302): the grid, from the chosen section, and the slots,
     // from the first part that comes off, which the slots' clip may hide.
-    let grid = frame.rect(232.0, 160.0, 320.0, 192.0);
+    let grid = frame.rect(232.0, 160.0, 320.0, 4.0 * pitch);
     match start {
         Some(card) => ui::pad_panel_from(ui, "touch-lab-grid", grid, card),
         None => ui::pad_panel(ui, "touch-lab-grid", grid),
@@ -1822,6 +1824,50 @@ fn design_lab(context: &egui::Context) -> Option<String> {
         .filter(|line| !line.is_empty())
 }
 
+/// **How much higher a lab with no Strip over it stands**: the shell
+/// shows no tabs over a design's working copy (Instant Action's and
+/// multiplayer's EDIT A COPY IN MECHLAB) or a co-op player's lab
+/// (`TopBar::shows_tabs`), so nothing is drawn in the name row's and the
+/// tabs' 104. The lab's head rises to the no-press edge and its lists
+/// take the height.
+const STRIPLESS_LIFT: f32 = kit::PAGE_TOP - kit::EDGE;
+
+/// The frame a lab with no Strip over it lays out on: the column begun
+/// [`STRIPLESS_LIFT`] above the screen's top, so all the page places from
+/// the board's top stands that much higher and its [`Frame::extra`] grows
+/// by as much; the bottom bar, placed from the bottom, stays.
+fn stripless(frame: &Frame) -> Frame {
+    let mut column = frame.column;
+    column.min.y -= STRIPLESS_LIFT;
+    Frame {
+        screen: frame.screen,
+        column,
+    }
+}
+
+/// **The notice in a place of its own**, for a lab with no name row to
+/// hold it: wrapped to the place's width and centred on it, on the
+/// foreground, as [`notice_at`] draws it.
+fn notice_in(context: &egui::Context, place: egui::Rect, words: &str) {
+    let painter = context.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("touch-notice"),
+    ));
+    let galley = kit::text(
+        &painter,
+        words,
+        kit::size::BODY,
+        Face::Body,
+        0.0,
+        Some(place.width()),
+    );
+    painter.galley(
+        place.center() - galley.size() * 0.5,
+        galley,
+        kit::colour(palette::AMBER_BRIGHT),
+    );
+}
+
 /// **The MechLab** (board 3): see the section's head. `coop` is the
 /// player's allowance left in a co-op lab (`Some(None)` unlimited); `None`
 /// outside one. The pad starts on the chosen section (LOADOUT), the first
@@ -1881,12 +1927,17 @@ fn mechlab_page(
     notice: &Option<String>,
 ) -> Option<Act> {
     let mut act = None;
+    // The Strip stands over a career's lab alone (`TopBar::shows_tabs`):
+    // without it the page takes its height (`stripless`).
+    let strip = design_lab(context).is_none() && coop.is_none();
     page(context, |ui, frame| {
+        let frame = &if strip { *frame } else { stripless(frame) };
         let painter = ui.painter().clone();
         if view.choosing {
             act = lab_chooser(ui, frame, view);
             kit::bottom_bar(ui, *frame, None);
-            notice_at(ui.ctx(), frame, notice, false);
+            // With no name row, the notice is the bar's.
+            notice_at(ui.ctx(), frame, notice, !strip);
             return;
         }
         let mut step = ui
@@ -2072,11 +2123,13 @@ fn mechlab_page(
                 ),
             ],
         };
-        kit::readout(
-            &painter,
-            frame.bottom_rect(416.0, kit::BAR_BUTTON_TOP, 328.0, 48.0),
-            &columns,
-        );
+        // With no name row over the lab, a notice stands in the readout's
+        // place while it is up (the bar's centre is the readout's).
+        let readout = frame.bottom_rect(416.0, kit::BAR_BUTTON_TOP, 328.0, 48.0);
+        match notice {
+            Some(words) if !strip => notice_in(ui.ctx(), readout, words),
+            _ => kit::readout(&painter, readout, &columns),
+        }
         let accept = kit::button(
             ui,
             egui::Id::new("touch-lab-accept"),
@@ -2103,7 +2156,9 @@ fn mechlab_page(
         }
         // Why ACCEPT is dark is the head's line, in red (the name row's
         // centre is the shell's notice's).
-        notice_at(ui.ctx(), frame, notice, false);
+        if strip {
+            notice_at(ui.ctx(), frame, notice, false);
+        }
         mechlab_screen::settle_ring(ui.ctx(), view.selected_section, start);
     });
     act
