@@ -159,6 +159,25 @@ EOF
     fi
 }
 
+# What a removal leaves, and nothing more: its marker, and no entry but the
+# marker, the setup, the verifier and a writer lock, each a plain file. No
+# current.json and no version folder: no installation lives there.
+removed_state() {
+    local item
+    [ -d "$dest" ] && [ ! -L "$dest" ] || return 1
+    [ -f "$dest/.openmercs-removed" ] && [ ! -L "$dest/.openmercs-removed" ] || return 1
+    # The marker's exact bytes: the x keeps a trailing newline from being dropped.
+    [ "$(cat -- "$dest/.openmercs-removed"; printf x)" = 'OpenMercs review 1x' ] || return 1
+    for item in "$dest"/* "$dest"/.[!.]* "$dest"/..?*; do
+        [ -e "$item" ] || [ -L "$item" ] || continue
+        case ${item##*/} in
+            .openmercs-removed | mercs-update | "$setup" | writer.lock) ;;
+            *) return 1 ;;
+        esac
+        [ -f "$item" ] && [ ! -L "$item" ] || return 1
+    done
+}
+
 # Only the entry this installation wrote: another installation's stays.
 forget_menu_entry() {
     if [ -f "$apps/$entry.desktop" ] && grep -qxF "X-OpenMercs-Root=$dest" "$apps/$entry.desktop"; then
@@ -172,6 +191,16 @@ case $action in
         [ ! -e "$dest/current.json" ] ||
             fail "$product is already in $dest. Its Updates page installs new versions; --repair restores it and --remove takes it away."
         bootstrap
+        # Removal leaves its setup and verifier behind. A setup of another
+        # build puts its own in their place; the verifier writes the new one.
+        # While a writer lock stands nothing changes, and the verifier refuses.
+        if [ -e "$dest/mercs-update" ] && ! cmp -s -- "$work/mercs-update" "$dest/mercs-update"; then
+            if removed_state; then
+                [ -e "$dest/writer.lock" ] || rm -f -- "$dest/mercs-update"
+            elif [ -e "$dest/.openmercs-removed" ]; then
+                fail "$dest holds files the removal kept: move out what you want to keep and delete the folder, or install into another with --dest"
+            fi
+        fi
         mkdir -p -- "$(dirname -- "$dest")"
         say "Verifying the signed package and installing into $dest"
         "$work/mercs-update" install "$package" "$dest"

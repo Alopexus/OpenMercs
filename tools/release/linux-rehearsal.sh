@@ -68,4 +68,40 @@ bash "$setup" --dest "$dest" --no-menu
 [[ -f $dest/current.json && ! -e $entry ]]
 "$dest/mercs-update" verify
 
+step "A setup of another build installs over what removal left"
+# Build B: a setup of different bytes for the same signed package. Build A's
+# leftovers differ from B's by one byte each, as another build's do.
+other=$scratch/other
+mkdir -p -- "$other"
+{ cat "$setup"; printf '# another build\n'; } >"$other/OpenMercs-Setup-linux-x64.sh"
+bash "$installed" --dest "$dest" --remove
+printf A >>"$dest/mercs-update"
+printf '# build A\n' >>"$installed"
+# The player deletes what the first removal kept (the damaged file's folder).
+rm -rf -- "$slot"
+(cd -- "$dest" && find . -mindepth 1 -printf '%y %p\n' | sort)
+bash "$other/OpenMercs-Setup-linux-x64.sh" --dest "$dest" --package "$deliver" --no-menu
+[[ -f $dest/current.json ]]
+cmp "$other/OpenMercs-Setup-linux-x64.sh" "$installed"
+cmp "$deliver/mercs-update-linux-x64" "$dest/mercs-update"
+"$dest/mercs-update" verify
+
+step "A live installation refuses another build's setup"
+refused bash "$setup" --dest "$dest"
+cat "$scratch/refused.log"
+grep -q 'Its Updates page installs new versions' "$scratch/refused.log"
+cmp "$other/OpenMercs-Setup-linux-x64.sh" "$installed"
+
+step "Another build's setup refuses a removed folder that holds a kept file"
+slot=$(find "$dest" -mindepth 1 -maxdepth 1 -type d -name 'slot-*')
+echo damage >>"$slot/licences/COPYING"
+bash "$installed" --dest "$dest" --remove
+printf A >>"$dest/mercs-update"
+refused bash "$setup" --dest "$dest" --no-menu
+cat "$scratch/refused.log"
+grep -q 'files the removal kept' "$scratch/refused.log"
+[[ ! -e $dest/current.json && -f $dest/.openmercs-removed ]]
+grep -qx damage "$slot/licences/COPYING"
+cmp "$other/OpenMercs-Setup-linux-x64.sh" "$installed"
+
 printf '\nLinux setup rehearsal passed\n'

@@ -61,10 +61,16 @@ if($TestPolicy){
         [IO.File]::WriteAllText((Join-Path $dir $name),'')
     }
     Assert-SetupDestination install
+    # A directory where removal leaves a file is not the removed state.
+    $leftSetup=Join-Path $dir 'OpenMercs-Setup.exe'
+    [IO.File]::Delete($leftSetup);[void][IO.Directory]::CreateDirectory($leftSetup)
+    Assert-SetupDestination reject
+    [IO.Directory]::Delete($leftSetup);[IO.File]::WriteAllText($leftSetup,'')
+    Assert-SetupDestination install
     [IO.File]::WriteAllText((Join-Path $dir 'career.sav'),'keep')
     Assert-SetupDestination reject
     [IO.File]::WriteAllText((Join-Path $dir 'current.json'),'{}')
     Assert-SetupDestination resume
     if([IO.File]::ReadAllText((Join-Path $dir 'career.sav')) -ne 'keep'){throw 'User file changed'}
-    "8 destination checks passed in $dir"
+    "10 destination checks passed in $dir"
 }

@@ -32,6 +32,8 @@ A player puts them in one folder and runs `bash OpenMercs-Setup-linux-x64.sh`. T
 
 `XDG_DATA_HOME` and `XDG_CACHE_HOME` move these as usual.
 
+`--remove` takes away every program file it can prove it installed and the menu entry. In the program's folder it leaves the marker `.openmercs-removed`, the copy of the setup, the bootstrap `mercs-update` (it ran the removal) and any program file the player changed. A setup refuses a folder with a live installation (`current.json`) whatever build it comes from: the launcher's Updates page moves an installation between versions. A setup of another build installs over a removed folder when it holds only what removal leaves (the marker, the setup, the bootstrap, a writer lock, each a plain file): it removes the old bootstrap and the verifier writes its own. If removal kept a changed file there, a setup of another build refuses and says to move out what to keep and delete the folder. See [decision 0313](../../docs/decisions/0313-a-setup-installs-over-what-removal-left.md).
+
 ## Building it
 
 Build on the baseline, not on a newer system: a program built against a newer glibc will not start on an older one. The release workflow builds inside an `ubuntu:22.04` container. `linux.sh` then holds every program to glibc 2.35 and to the libraries listed above, and stops if one asks for more.
@@ -45,7 +47,7 @@ bash tools/release/linux.sh "$RUNTIME" "$OUT"
 
 A release build sets `MERCS_BUILD_ID`, `OPENMERCS_CHANNEL` and `OPENMERCS_UPDATE_KEYS` as the other desktop targets do, maps the build machine's paths out of the programs with `RUSTFLAGS` and `CFLAGS` as the workflow does, and prepares its runtime from the reviewed desktop assets, which are the same files on every desktop system.
 
-`linux-rehearsal.sh <deliver> <scratch>` installs a delivered folder into a scratch home, starts the launcher without a window through the bootstrap, refuses a second install, repairs a damaged file, removes, and installs again. It needs no display and touches nothing outside the scratch folder.
+`linux-rehearsal.sh <deliver> <scratch>` installs a delivered folder into a scratch home, starts the launcher without a window through the bootstrap, refuses a second install, repairs a damaged file, removes, and installs again, then has a setup of different bytes install over what removal left, refused by the live installation and by a removed folder that kept a changed file. It needs no display and touches nothing outside the scratch folder.
 
 `linux-ping.py -- program arguments...` sits between a program and a Wayland desktop, asks the program "are you alive" twice a second and times each answer. A desktop offers to end a program as not responding when an answer takes about five seconds, and a mission loads for longer than that on the window's own thread. `mercs-client --selftest-campaign` run through it shows whether a load leaves the question open; `MERCS_LOADING_LEASE=0` gives the unanswered load to compare with. X11 is not covered: there the window's thread still answers alone.
 

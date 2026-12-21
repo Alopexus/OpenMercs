@@ -168,8 +168,50 @@ internal sealed partial class Setup {
         removing=false;existing=false;await Execute();
         Expect(page==Page.Done,"clean reinstall");
         RunHelper(root,"verify");
+        await AnotherBuild();
         launch.Select();Space(launch);
         Expect(!launch.Checked,"Space clears start choice");
+    }
+    string Said(){
+        var text=new List<string>();
+        Action<Control> walk=null;
+        walk=c=>{foreach(Control x in c.Controls){text.Add(x.Text);walk(x);}};
+        walk(body);
+        return String.Join(" | ",text.Where(s=>s.Length>0));
+    }
+    // Another build's setup against this folder. This fixture is setup B; the
+    // files of build A are stood in for by bytes that differ from B's: the
+    // setup built beside the fixture by test-setup.ps1, and the bootstrap with
+    // one byte added. Neither leftover is run again after removal.
+    async Task AnotherBuild(){
+        string installed=Path.Combine(root,InstalledName),helper=Path.Combine(root,Bootstrap);
+        string other=Path.Combine(Here,"Setup.exe"),marker=Path.Combine(root,Marker);
+        Expect(Plain(other)&&!Matches(other,Application.ExecutablePath),"another build's setup differs from this one");
+        removing=true;await Execute();
+        Expect(page==Page.Removed&&Removed(root)&&Registry.CurrentUser.ValueCount==0,"build A removed");
+        File.Copy(other,installed,true);
+        File.AppendAllText(helper,"A");
+        var left=File.ReadAllBytes(helper);
+        removing=false;existing=false;
+        File.Delete(installed);Directory.CreateDirectory(installed);
+        await Execute();
+        Expect(page==Page.Failed&&Directory.Exists(installed)&&File.ReadAllBytes(helper).SequenceEqual(left)&&File.Exists(marker)
+            &&Registry.CurrentUser.ValueCount==0,"a directory named like the setup still refuses another build ("+Said()+")");
+        Directory.Delete(installed);File.Copy(other,installed);
+        existing=false;await Execute();
+        Expect(page==Page.Done&&Matches(installed,Application.ExecutablePath)&&Matches(helper,Path.Combine(Here,Bootstrap))
+            &&File.Exists(Path.Combine(root,"current.json"))&&!File.Exists(marker),"setup B installs over what removal of A left ("+Said()+")");
+        Expect(Registry.CurrentUser.ValueCount==4&&(string)Registry.CurrentUser.GetValue("InstallLocation")==root
+            &&(string)Registry.CurrentUser.GetValue("UninstallString")=="\""+installed+"\" --remove","B registered");
+        RunHelper(root,"verify");
+        var state=File.ReadAllBytes(Path.Combine(root,"current.json"));
+        File.Copy(other,installed,true);
+        await Execute();
+        Expect(page==Page.Failed&&File.ReadAllBytes(Path.Combine(root,"current.json")).SequenceEqual(state)&&Matches(installed,other)
+            &&Said().IndexOf("update it from the launcher",StringComparison.OrdinalIgnoreCase)>=0,"another build's setup is refused by a live installation ("+Said()+")");
+        File.Copy(Application.ExecutablePath,installed,true);
+        await Execute();
+        Expect(page==Page.Done,"the installation's own setup resumes after the refusal");
     }
     internal static int RunTest(){
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);

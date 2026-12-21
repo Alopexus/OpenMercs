@@ -453,10 +453,27 @@ internal sealed partial class Setup : Form {
         if(!Directory.Exists(dir))return false;
         if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new IOException("Choose a local folder without links.");
         if(Plain(Path.Combine(dir,"current.json"))&&Plain(Path.Combine(dir,Bootstrap)))return true;
-        var allowed=new[]{Marker,Bootstrap,InstalledName,"writer.lock"};
-        if(!Removed(dir)||Directory.EnumerateFileSystemEntries(dir).Any(f=>!Plain(f)||!allowed.Contains(Path.GetFileName(f),StringComparer.OrdinalIgnoreCase)))
-            throw new IOException("Use a new folder. Setup leaves added files in place.");
+        if(!Leftover(dir))throw new IOException("Use a new folder. Setup leaves added files in place.");
         return false;
+    }
+    // The removed state, exactly: a plain folder holding the removal marker and
+    // nothing but what removal leaves (the marker, the setup, the bootstrap and
+    // a writer lock), each a plain file. With no current.json and no slot there
+    // is no installation left for the old setup or bootstrap to protect.
+    static bool Leftover(string dir){
+        var allowed=new[]{Marker,Bootstrap,InstalledName,"writer.lock"};
+        return Directory.Exists(dir)&&(File.GetAttributes(dir)&FileAttributes.ReparsePoint)==0&&Removed(dir)
+            &&Directory.EnumerateFileSystemEntries(dir).All(f=>Plain(f)&&allowed.Contains(Path.GetFileName(f),StringComparer.OrdinalIgnoreCase));
+    }
+    // A setup of another build puts its own setup and bootstrap in place of the
+    // ones removal left, then installs as into a new folder. While a writer
+    // lock stands it changes nothing, and the helper's own lock check refuses.
+    void ClearLeftovers(){
+        if(existing||!Leftover(root)||File.Exists(Path.Combine(root,"writer.lock")))return;
+        foreach(var pair in new[]{new[]{InstalledName,Application.ExecutablePath},new[]{Bootstrap,Path.Combine(Here,Bootstrap)}}){
+            var file=Path.Combine(root,pair[0]);
+            if(File.Exists(file)&&!Matches(file,pair[1]))File.Delete(file);
+        }
     }
     static string Link(Environment.SpecialFolder f){
         var dir=Environment.GetFolderPath(f);
@@ -507,10 +524,12 @@ internal sealed partial class Setup : Form {
         if(!Plain(Path.Combine(package,"windows-x64.json"))||!Plain(Path.Combine(package,"windows-x64.sig"))
             || !Directory.EnumerateFiles(package,"windows-x64-*.pack").Any(Plain))throw new IOException("Choose a complete signed package.");
         var installed=Path.Combine(root,InstalledName);
-        if(Directory.Exists(installed)||(File.Exists(installed)&&!Matches(installed,Application.ExecutablePath)))
-            throw new IOException("Setup file differs. Use the installed repair option or the original setup.");
+        // In a removed folder the old setup and bootstrap guard nothing; ClearLeftovers replaces them.
+        bool left=!existing&&Leftover(root);
+        if(Directory.Exists(installed)||(!left&&File.Exists(installed)&&!Matches(installed,Application.ExecutablePath)))
+            throw new IOException("Another version of OpenMercs is installed here: update it from the launcher, or remove it before running this setup.");
         var helper=Path.Combine(root,Bootstrap);
-        if((existing||File.Exists(helper))&&!Matches(helper,Path.Combine(Here,Bootstrap)))throw new IOException("Use the setup matching the installed bootstrap.");
+        if(!left&&(existing||File.Exists(helper))&&!Matches(helper,Path.Combine(Here,Bootstrap)))throw new IOException("Use the setup matching the installed bootstrap.");
         if(desk)Shortcut(Environment.SpecialFolder.DesktopDirectory,LinkAction.Check);
         if(start)Shortcut(Environment.SpecialFolder.Programs,LinkAction.Check);
     }
@@ -613,7 +632,7 @@ internal sealed partial class Setup : Form {
                         }
                     }else{
                         BeginWrite("Verifying and installing the signed package…");
-                        await Task.Run(()=>RunHelper(Here,"install "+Quote(Here)+" "+Quote(root)));
+                        await Task.Run(()=>{ClearLeftovers();RunHelper(Here,"install "+Quote(Here)+" "+Quote(root));});
                         existing=true;
                     }
                     BeginWrite(removing?"Removing shortcuts…":"Finishing setup…");
