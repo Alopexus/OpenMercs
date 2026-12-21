@@ -1098,8 +1098,11 @@ fn controller_traps_a_pad_walks_the_lab_column_to_cost_details() {
         rig.shell.select_lab_section(section);
         let seen = rig.look();
         let name = format!("{} section {section}", rig.name);
-        // The column stands right of 1328 points, above the bar.
+        // The column stands right of 1328 points, above the bar and under
+        // the tabs (whose last can reach past 1320 when the top line is
+        // short enough to leave them their full width).
         let (left, bottom) = (1320.0, seen.screen.bottom() - theme::frame::BOTTOM_BAR);
+        let top = seen.screen.top() + theme::frame::TOP_BAR;
         let under_fold = !seen.texts.iter().any(|t| {
             t.text == "COST DETAILS"
                 && t.clip.contains_rect(t.rect)
@@ -1118,6 +1121,7 @@ fn controller_traps_a_pad_walks_the_lab_column_to_cost_details() {
                         || !r.is_positive()
                         || r.width().min(r.height()) < 8.0
                         || r.left() < left
+                        || r.top() < top
                         || r.top() >= bottom
                     {
                         continue;

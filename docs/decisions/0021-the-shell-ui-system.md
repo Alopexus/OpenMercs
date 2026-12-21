@@ -125,3 +125,14 @@ path, dependency or simulation change.
 - What it costs: roughly forty transitive crates, a clean-build lengthening
   the spike measures, and a UI whose look is the design's rather than a
   recovered one. The last is the point.
+- **2026-12-21, the Starport page's columns.** Company, The lance and Needs
+  attention each take the height the page gives them; under a fixed heading
+  their content scrolls by itself when it is the taller (the wheel or a
+  trackpad over the column, a finger's drag, the pad's walk through the
+  picks and its right stick), with the touch kit's scroll cue at an edge
+  with more. Their type is the dense list pages' steps: a figure
+  `DATA_SMALL` (was `DATA`), a sentence or a name `BODY_SMALL` (was
+  `BODY`), rows, badges and section labels as before. A second candidate,
+  figures and details a step smaller, uses two proposed ramp steps
+  (`DATA_DENSE` 14, `LIST_SUB_DENSE` 12) and is drawn only in review
+  stills until the owner chooses. The touch shell draws this same page.

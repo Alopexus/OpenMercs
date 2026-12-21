@@ -89,7 +89,11 @@ every job, so no offer is lost to another.
 4. **A date is as good as its evidence.** A date read from a contract is a known day. A career
    opens on the earliest listed start among its first offers as an *estimated* month
    (`CAMP`: June 3044), and stays an estimate until a contract's own date replaces it. A career
-   with no dated offer in sight has only its year. A screen always says which.
+   with no dated offer in sight has only its year. A screen always says which, but for the line
+   at the top of the screen: since 2026-12-21 it writes an estimated month plainly (`August
+   3044`, `Shell::top_line_date`); the company column, the contract board, the departure review
+   and the board's projected returns still write `(estimated)`, and a year alone still reads
+   `3039 (month not on record)` everywhere. Nothing saved changes.
 5. **A listed start is a planning date.** A projected return after another offer's start is a
    warning. Nothing is refused, removed or rerolled by date.
 

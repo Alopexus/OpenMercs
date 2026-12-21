@@ -375,6 +375,33 @@ fn board_view_of(state: &(Option<Career>, Option<Contract>), source: &Source) ->
     board_view(&shell, source)
 }
 
+/// **The line at the top of the screen writes an estimated month plainly**:
+/// `August 3044`, not `August 3044 (estimated)`, in its date and after the
+/// employer. A known day and a year alone read as before, and every other
+/// place the date is written (the board's, the company column's) still
+/// says it is an estimate.
+#[test]
+fn the_top_line_writes_an_estimated_month_without_the_word() {
+    let source = Source::story();
+    let mut shell = board(
+        Calendar::estimated(3044, 8),
+        vec![generated_offer("ran3cam1")],
+    );
+    let faction = shell.contract.as_ref().unwrap().faction_name().to_owned();
+    let bar = shell.top_bar();
+    assert_eq!(bar.date, "August 3044");
+    assert_eq!(bar.place, format!("{faction} · August 3044"));
+    assert_eq!(label(&shell), "August 3044 (estimated)");
+    assert_eq!(
+        board_view(&shell, &source).calendar.date,
+        "August 3044 (estimated)"
+    );
+    shell.career.as_mut().unwrap().calendar = Some(Calendar::known(date(3044, 8, 15)));
+    assert_eq!(shell.top_bar().date, "15 August 3044");
+    shell.career.as_mut().unwrap().calendar = Some(Calendar::year_only(3039));
+    assert_eq!(shell.top_bar().date, "3039 (month not on record)");
+}
+
 #[test]
 fn a_safe_gap_an_equal_boundary_and_a_later_start_read_differently() {
     let source = Source::story();

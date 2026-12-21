@@ -13923,16 +13923,81 @@ mod screens {
     /// 17): the date as a figure, then each line, a warning in the ink a
     /// figure that needs weighing takes.
     fn calendar_block(ui: &mut Ui, calendar: &mercs_shell::shell::CalendarView) {
+        calendar_block_in(ui, calendar, &type_ramp::DATA, &type_ramp::LIST_SUB);
+    }
+
+    /// [`calendar_block`] with the date in `figure` and its lines in
+    /// `detail` (the Starport page's company column).
+    fn calendar_block_in(
+        ui: &mut Ui,
+        calendar: &mercs_shell::shell::CalendarView,
+        figure: &theme::TypeStyle,
+        detail: &theme::TypeStyle,
+    ) {
         if calendar.date.is_empty() {
             return;
         }
-        data(ui, &format!("Current date  {}", calendar.date));
+        label(
+            ui,
+            figure,
+            palette::TEXT,
+            &format!("Current date  {}", calendar.date),
+        );
         for line in &calendar.lines {
             if line.warning {
-                label(ui, &type_ramp::LIST_SUB, palette::AMBER_BRIGHT, &line.text);
+                label(ui, detail, palette::AMBER_BRIGHT, &line.text);
             } else {
-                muted(ui, &line.text);
+                label(ui, detail, palette::TEXT_MUTED, &line.text);
             }
+        }
+    }
+
+    /// **The Starport columns' type** (2026-12-21): each kind of line at the
+    /// step the shell's dense list pages give it. A row's title
+    /// (`LIST_TITLE`), its badge (`STATUS_BADGE`) and a section label
+    /// (`SECTION_LABEL`) are the same in both candidates and named where
+    /// they are drawn.
+    #[derive(Clone, Copy)]
+    struct ColumnType {
+        /// A sentence or a name: a line needing attention, the company's
+        /// name, a dispatch's headline (the store's and the repair page's
+        /// details: `BODY_SMALL`, where the page had `BODY`).
+        sentence: &'static theme::TypeStyle,
+        /// A figure (the repair page's: `DATA_SMALL`, where the page had
+        /// `DATA`).
+        figure: &'static theme::TypeStyle,
+        /// The muted line under a title (every list's: `LIST_SUB`).
+        detail: &'static theme::TypeStyle,
+    }
+
+    impl ColumnType {
+        /// What the page draws: the dense list pages' steps.
+        const DENSE: Self = Self {
+            sentence: &type_ramp::BODY_SMALL,
+            figure: &type_ramp::DATA_SMALL,
+            detail: &type_ramp::LIST_SUB,
+        };
+        /// The second candidate, a step under for the figures and the
+        /// details (the ramp's proposed `DATA_DENSE` and `LIST_SUB_DENSE`),
+        /// drawn only in the stills that put both to the owner.
+        #[cfg(test)]
+        const SMALLER: Self = Self {
+            sentence: &type_ramp::BODY_SMALL,
+            figure: &type_ramp::DATA_DENSE,
+            detail: &type_ramp::LIST_SUB_DENSE,
+        };
+
+        fn of(context: &egui::Context) -> Self {
+            #[cfg(test)]
+            if context
+                .data(|d| d.get_temp::<bool>(egui::Id::new("starport-type-smaller")))
+                .unwrap_or(false)
+            {
+                return Self::SMALLER;
+            }
+            #[cfg(not(test))]
+            let _ = context;
+            Self::DENSE
         }
     }
 
@@ -15187,6 +15252,92 @@ mod screens {
         }
     }
 
+    /// **What a Starport column drew** (for the tests): the panel's place,
+    /// the part its content shows in, the height that content takes, how far
+    /// it is scrolled, and whether it scrolls at all.
+    #[cfg(test)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub(super) struct ColumnDrawn {
+        pub(super) panel: egui::Rect,
+        pub(super) view: egui::Rect,
+        pub(super) content: f32,
+        pub(super) offset: f32,
+        pub(super) scrolls: bool,
+    }
+
+    #[cfg(test)]
+    fn record_column(context: &egui::Context, index: usize, drawn: ColumnDrawn) {
+        context.data_mut(|d| d.insert_temp(egui::Id::new(("starport-column", index)), drawn));
+    }
+
+    /// **The second candidate's type on the Starport page**, for the
+    /// stills that put both before the owner.
+    #[cfg(test)]
+    pub(super) fn starport_type_for_stills(context: &egui::Context, smaller: bool) {
+        context.data_mut(|d| d.insert_temp(egui::Id::new("starport-type-smaller"), smaller));
+    }
+
+    /// What the Starport page's column `index` drew in the last pass.
+    #[cfg(test)]
+    pub(super) fn column_drawn(context: &egui::Context, index: usize) -> Option<ColumnDrawn> {
+        context.data(|d| d.get_temp(egui::Id::new(("starport-column", index))))
+    }
+
+    /// **A panel whose content scrolls under its heading** (the Starport
+    /// page's columns, 2026-12-21): the panel takes the height it is given
+    /// and its heading stays; what is under the heading scrolls by itself
+    /// when it is the taller, and only then: by the wheel or a trackpad over
+    /// it, a finger's drag, the pad's walk (a pick follows the focus) and its
+    /// right stick (`ui::pad_scroll`). The kit's scroll cue fades an edge
+    /// with more beyond it; on the touch frame egui's own bar is hidden, as
+    /// `shell_touch`'s scroll regions hide it.
+    fn scrolled_panel(ui: &mut Ui, title: &str, index: usize, add: impl FnOnce(&mut Ui)) {
+        let shown = egui::Frame::new()
+            .fill(colour(palette::PANEL_GLASS))
+            .stroke(egui::Stroke::new(1.0, colour(palette::STROKE_GLASS)))
+            .inner_margin(theme::frame::PANEL_PADDING)
+            .show(ui, |ui| {
+                panel_title(ui, title);
+                ui.add_space(8.0);
+                let mut area = egui::ScrollArea::vertical()
+                    .id_salt(("starport-column", index))
+                    .auto_shrink([false, false]);
+                if crate::ui::touch::kit::fitted(ui.ctx()) {
+                    area = area.scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                    );
+                }
+                let output = area.show(ui, |ui| {
+                    ui::pad_scroll(ui);
+                    // Words a finger drags, never a target.
+                    ui.style_mut().interaction.selectable_labels = false;
+                    add(ui);
+                });
+                crate::ui::touch::kit::scroll_cue(
+                    ui,
+                    output.id,
+                    output.inner_rect,
+                    output.content_size.y,
+                    output.state.offset.y,
+                );
+                output
+            });
+        #[cfg(test)]
+        record_column(
+            ui.ctx(),
+            index,
+            ColumnDrawn {
+                panel: shown.response.rect,
+                view: shown.inner.inner_rect,
+                content: shown.inner.content_size.y,
+                offset: shown.inner.state.offset.y,
+                scrolls: true,
+            },
+        );
+        #[cfg(not(test))]
+        let _ = (shown, index);
+    }
+
     fn panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
         egui::Frame::new()
             .fill(colour(palette::PANEL_GLASS))
@@ -15653,32 +15804,48 @@ mod screens {
                     }
                 });
                 egui::CentralPanel::default().show(context, |ui| {
+                    // **Each column scrolls by itself under its heading**,
+                    // its type the dense list pages' steps (2026-12-21):
+                    // the company's figures, a line needing attention and
+                    // the latest headline had the page's larger steps, and
+                    // a full hangar or a long list ran off the screen with
+                    // no way to reach it.
+                    let kind = ColumnType::of(ui.ctx());
+                    let muted_in = |ui: &mut Ui, text: &str| {
+                        label(ui, kind.detail, palette::TEXT_MUTED, text);
+                    };
+                    let figure = |ui: &mut Ui, text: &str| {
+                        label(ui, kind.figure, palette::TEXT, text);
+                    };
+                    let sentence = |ui: &mut Ui, text: &str| {
+                        label(ui, kind.sentence, palette::TEXT, text);
+                    };
                     ui.columns(3, |columns| {
-                        panel(&mut columns[0], "Company", |ui| {
-                            body(ui, &bridge.unit_name);
-                            muted(ui, &format!("Commander {}", bridge.commander));
-                            calendar_block(ui, &bridge.calendar);
+                        scrolled_panel(&mut columns[0], "Company", 0, |ui| {
+                            sentence(ui, &bridge.unit_name);
+                            muted_in(ui, &format!("Commander {}", bridge.commander));
+                            calendar_block_in(ui, &bridge.calendar, kind.figure, kind.detail);
                             if !bridge.history_from_founding {
-                                muted(ui, "Earlier career totals are not recorded.");
+                                muted_in(ui, "Earlier career totals are not recorded.");
                             }
                             ui.add_space(8.0);
-                            data(
+                            figure(
                                 ui,
                                 &format!("Contracts completed  {}", bridge.contracts_completed),
                             );
-                            data(
+                            figure(
                                 ui,
                                 &format!("Missions flown       {}", bridge.missions_flown),
                             );
-                            data(
+                            figure(
                                 ui,
                                 &format!(
                                     "Pilots               {} · {} unseated",
                                     bridge.pilots, bridge.pilots_unseated
                                 ),
                             );
-                            data(ui, &format!("Support              {}", bridge.support));
-                            data(
+                            figure(ui, &format!("Support              {}", bridge.support));
+                            figure(
                                 ui,
                                 &format!(
                                     "Mechs                {} · {} damaged",
@@ -15686,7 +15853,7 @@ mod screens {
                                     bridge.mechs_damaged
                                 ),
                             );
-                            data(
+                            figure(
                                 ui,
                                 &format!(
                                     "Storage              {} / {}",
@@ -15695,9 +15862,9 @@ mod screens {
                             );
                             ui.add_space(12.0);
                             section_label(ui, "Career");
-                            data(ui, &format!("Mode      {:?}", bridge.mode));
-                            data(ui, &format!("Ruleset   {:?}", bridge.rules_preset));
-                            data(
+                            figure(ui, &format!("Mode      {:?}", bridge.mode));
+                            figure(ui, &format!("Ruleset   {:?}", bridge.rules_preset));
+                            figure(
                                 ui,
                                 &format!(
                                     "Contract  {} · {}",
@@ -15705,10 +15872,10 @@ mod screens {
                                 ),
                             );
                             if !bridge.faction.is_empty() {
-                                data(ui, &format!("Employer  {}", bridge.faction));
+                                figure(ui, &format!("Employer  {}", bridge.faction));
                             }
                         });
-                        panel(&mut columns[1], "The lance", |ui| {
+                        scrolled_panel(&mut columns[1], "The lance", 1, |ui| {
                             for (index, mech) in bridge.mechs.iter().enumerate() {
                                 row(ui, false, |ui| {
                                     label(
@@ -15717,7 +15884,7 @@ mod screens {
                                         palette::TEXT_TITLE,
                                         &format!("Bay {} · {}", index + 1, mech.display_name),
                                     );
-                                    muted(
+                                    muted_in(
                                         ui,
                                         &format!(
                                             "{}{} · {} t · {}",
@@ -15752,33 +15919,36 @@ mod screens {
                                 ui.add_space(4.0);
                             }
                             if bridge.mechs.is_empty() {
-                                muted(ui, "No Mechs.");
+                                muted_in(ui, "No Mechs.");
                             }
                         });
-                        panel(&mut columns[2], "Needs attention", |ui| {
+                        scrolled_panel(&mut columns[2], "Needs attention", 2, |ui| {
                             for item in &bridge.attention {
                                 if row_pick(ui, false, |ui| {
-                                    body(ui, &item.line);
-                                    muted(ui, &format!("{} → {}", item.detail, item.tab.label()));
+                                    sentence(ui, &item.line);
+                                    muted_in(
+                                        ui,
+                                        &format!("{} → {}", item.detail, item.tab.label()),
+                                    );
                                 }) {
                                     shell.select_tab(item.tab);
                                 }
                                 ui.add_space(4.0);
                             }
                             if bridge.attention.is_empty() {
-                                muted(ui, "Nothing.");
+                                muted_in(ui, "Nothing.");
                             }
                             ui.add_space(16.0);
                             section_label(ui, "MercNet · latest");
                             match &bridge.latest {
                                 Some(latest) => {
-                                    muted(
+                                    muted_in(
                                         ui,
                                         &format!("{} · {}", latest.campaign_year, latest.faction),
                                     );
-                                    body(ui, &latest.headline);
+                                    sentence(ui, &latest.headline);
                                 }
-                                None => muted(ui, "No dispatches."),
+                                None => muted_in(ui, "No dispatches."),
                             }
                         });
                     });
@@ -18017,6 +18187,7 @@ mod store_screen_tests {
     include!("store_five_tests.rs");
     include!("controller_traps_tests.rs");
     include!("pad_badges_tests.rs");
+    include!("starport_columns_tests.rs");
 }
 
 /// Actual screen functions + actual live model + shared native compositor.

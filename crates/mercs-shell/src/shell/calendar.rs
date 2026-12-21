@@ -210,6 +210,24 @@ impl Shell {
             .map_or_else(String::new, |calendar| calendar.stamp().label())
     }
 
+    /// **The career's date as the line at the top of the screen writes it**
+    /// (2026-12-21): an estimated month plainly, `August 3044`; a known day
+    /// and a year alone as [`Shell::date_label`] writes them. Every other
+    /// place the date is shown still says it is an estimate.
+    #[must_use]
+    pub fn top_line_date(&self) -> String {
+        self.career
+            .as_ref()
+            .and_then(|career| career.calendar)
+            .map_or_else(String::new, |calendar| {
+                let stamp = calendar.stamp();
+                match stamp.precision {
+                    Precision::Month => stamp.date.month_label(),
+                    Precision::Day | Precision::Year => stamp.label(),
+                }
+            })
+    }
+
     /// The date, and for a deployed company what its contract's dates mean.
     pub(super) fn contract_calendar(&self) -> CalendarView {
         let mut view = CalendarView {
