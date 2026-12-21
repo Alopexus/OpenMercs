@@ -5,7 +5,9 @@
   recording format. Windows, macOS and Android compile an empty `breathe` and a lease that does nothing.
 - Related: `crates/mercs-client/src/flight_loading.rs`, `flight_loading/breathing.rs`, `App::fill_ahead` and
   `App::open_device` in `main.rs`, `campaign.rs` (`run`, `fly_restarting`, `selftest_flight`), `net_play.rs`
-  (`enter_match`), `tools/release/LINUX.md`.
+  (`enter_match`), `reporting.rs` (`note_loading`), `mercs-session`'s `WorldHooks::between`,
+  `tools/release/LINUX.md`.
+- Amended the same day after the first trial (below, "Cold loads").
 
 ## Context
 
@@ -50,7 +52,36 @@ second.
    request are held and given to the flight at its first turn, as they would have arrived before.
 
 The flight's log says how the load went: `loading: the window's loop turned N times in T s, the longest stay away
-M ms (Mission a, Terrain b, Mechs c, Renderer d)`.
+M ms (Mission a, Terrain b, Mechs c, Renderer d), from <file:line> to <file:line>`, the places in the code where the
+longest stay began and ended (`breathe` is `#[track_caller]`). The same line is written as a `report:` line into the
+game's own log file, where a game the launcher started keeps it; it rides along in a crash or problem report.
+
+## Cold loads (amendment)
+
+The first trial still raised GNOME's prompt on an Instant Action launch. Every warm load had been measured; the
+cold ones had not. With a cache folder of its own (`XDG_CACHE_HOME`, which also holds NVIDIA's shader disk cache)
+the Instant Action launch left one ping unanswered for 28.1 s: the world's upload compiles some 25 pipelines of a
+shader variant the driver had never compiled (0.5 to 1.9 s each), all inside one stay, and the indexed meshes'
+another 8.2 s. The dressing's library for a new biome (`burnt_forest`, 5.2 s) is built on its own thread while the
+flight starts and never held the window's thread.
+
+So `breathe` is now also called before each of the world's pipelines and each indexed-mesh pipeline, between the
+remade Mechs' pipelines, in the props' upload (meshes, pipelines, materials), between the warm-up's terrain and
+ground pipelines, per sample of the flight's sound library, and at three new points of the session's assembly
+(`WorldHooks::between`, a default method that does nothing for the server). The census, on the same machine, every
+cache cold and then warm (longest unanswered ping; longest stay and where):
+
+| Load | Cold before | Cold after | Warm after |
+| --- | --- | --- | --- |
+| Career launch (`--selftest-campaign`) | not measured cold with the first build | 1.92 s; ground pipeline 1.93 s | 0.33 s |
+| Instant Action, `ran0scn1` | 28.1 s; the world's pipelines, one stay of 28.2 s | 1.82 s; ground pipeline 1.95 s | 0.56 s |
+| Multiplayer join | not measured cold with the first build | load: ground pipeline 2.42 s; 4.3 s in the flight's first frame (below) | 0.83 s |
+
+What is left cold is one pipeline compiled by the driver for the first time, which no loop can cut: up to about two
+seconds on this machine, once per shader variant per machine, until the driver's cache holds it. And the flight's
+first frame makes the pipelines it draws with (the plumes, the sky, the spires and the rest) inside the frame's own
+callback, outside any load: cold, about 1.5 s (Instant Action), 1.8 s (career) and 4.3 to 4.6 s (join) on this machine, once; the window still shows the loading card meanwhile.
+Making those at load as well is the next step if a slower machine shows the prompt there.
 
 ## Why not the earlier way
 
@@ -71,9 +102,9 @@ on Linux the card stays as the shell left it, as before.
 
 - Each turn costs a dispatch and a round trip to the compositor, about a millisecond; at one a tenth of a second the
   load is about 1% longer.
-- A single call that is not cut keeps the loop waiting for its whole length: the mission's assembly in
-  `mercs-session` and a net game's sandbox in `mercs-server` (other crates, which know nothing of the window), a
-  shader compiled for the first time, and the device's open.
+- A single call that is not cut keeps the loop waiting for its whole length: a pipeline compiled for the first time
+  (up to about 2.4 s cold here), a net game's sandbox pieces in `mercs-server` (about 0.6 s each), a remade
+  chassis's package (about 0.5 s), and the device's open.
 - A flight named on the command line (a scene or a replay) still opens its window and fills the device inside
   `resumed`; its restarts are covered.
 - The network is not read during a load, as before: a joining client's server sees the same silence, about as long.

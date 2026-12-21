@@ -3099,6 +3099,7 @@ impl Hardware {
         // **Built after the materials are up**, so the meshes' 963 MB (a
         // remade world's) is not held beside the materials' maps while
         // they go to the device.
+        crate::flight_loading::breathe();
         let mut built = build_measured(upload, measured);
         if let Some(reason) = built.mesh.refused_by(limits) {
             block_on(device.pop_error_scope());
@@ -3107,6 +3108,7 @@ impl Hardware {
         // **Each corner's steepness** (T6, [`slope_seams`]), where the
         // materials are drawn and the lever leaves the seams blended; one
         // word that keeps every face's own otherwise.
+        crate::flight_loading::breathe();
         let mut steepness: Vec<f32> = if materials.is_some() && slope_seams::smooth_in_force() {
             steepness_of(upload)
         } else {
@@ -3374,6 +3376,7 @@ impl Hardware {
             };
             Some(text)
         };
+        crate::flight_loading::breathe();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("world.wgsl"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -3385,7 +3388,10 @@ impl Hardware {
             bind_group_layouts: &groups,
             push_constant_ranges: &[],
         });
+        // A load turns the window's loop between pipelines (ADR 0315): a
+        // pipeline's first compile on a machine is the longest single piece.
         let pipeline_lit = |keyed: bool, offset: bool, faces: u32, horizon: bool, lit: bool| {
+            crate::flight_loading::breathe();
             let constants = [
                 ("POINT_LIGHTS", if lit { 1.0 } else { 0.0 }),
                 (
@@ -3499,6 +3505,7 @@ impl Hardware {
         // **The opaque faces' depth first** (lane city-gpu): the shaded
         // pipelines' vertex stage and primitive, the depth written and tested
         // as theirs, no colour.
+        crate::flight_loading::breathe();
         let prepass = prepassing.then(|| {
             device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some("world prepass"),
@@ -3545,6 +3552,7 @@ impl Hardware {
         // morph, nothing lit), and a keyed face through its own vertex stage
         // with its cut-out (`fs_shadow_keyed`). Only under the Enhanced
         // variant with the map drawn.
+        crate::flight_loading::breathe();
         let casters = (self.gpu.shadow.live()
             && self.gpu.look.world_variant_enhanced(materials.is_some()))
         .then(|| {
@@ -3586,6 +3594,7 @@ impl Hardware {
         // between: a remade world's vertices are 963 MB. The vertices are
         // let go as soon as they are written.
         let queue = &self.gpu.queue;
+        crate::flight_loading::breathe();
         let vertices = streamed_buffer(
             device,
             queue,
@@ -3601,6 +3610,7 @@ impl Hardware {
             encode_vertex,
         );
         built.vertices = Vec::new();
+        crate::flight_loading::breathe();
         let indices = streamed_buffer(
             device,
             queue,
@@ -3617,6 +3627,7 @@ impl Hardware {
         built.indices = Vec::new();
         // **The indexed meshes** ([`mesh`], ADR 0223): their streams, their
         // module, and the builds Enhanced's own pass draws with.
+        crate::flight_loading::breathe();
         let meshes = mesh_source.map(|source| {
             let bytes = built.mesh.bytes();
             println!(
@@ -3656,6 +3667,7 @@ impl Hardware {
             built.mesh = mesh::Built::default();
             held
         });
+        crate::flight_loading::breathe();
         let frames = World::buffer(
             device,
             "world frames",

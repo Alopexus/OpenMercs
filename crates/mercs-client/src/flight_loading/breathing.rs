@@ -22,6 +22,7 @@
 use std::{
     cell::RefCell,
     marker::PhantomData,
+    panic::Location,
     time::{Duration, Instant},
 };
 use winit::{
@@ -116,15 +117,64 @@ impl ApplicationHandler for OneTurn<'_> {
 
 type Turn = Box<dyn FnMut(&mut Held)>;
 
+/// Where in the code a stay began or ended: a call of [`breathe`], a
+/// stage's change, the lease's start; `None` for the lease's end.
+type Place = Option<&'static Location<'static>>;
+
 /// The lent loop and the load's account.
 struct Lent {
     turn: Turn,
     every: Duration,
     began: Instant,
     last: Instant,
+    /// Where the last turn was taken.
+    last_at: Place,
     turns: u32,
     stage: usize,
     longest: [Duration; STAGES],
+    /// The longest stay of all, and where it began and ended.
+    worst: (Duration, Place, Place),
+}
+
+impl Lent {
+    /// A stay of `stay` that ends at `at`, counted in the stage it ends in.
+    fn stayed(&mut self, stay: Duration, at: Place) {
+        let stage = self.stage;
+        self.longest[stage] = self.longest[stage].max(stay);
+        if stay > self.worst.0 {
+            self.worst = (stay, self.last_at, at);
+        }
+    }
+
+    /// **The load's account in one line**: how often the loop turned, the
+    /// longest stay away from it by stage, and where in the code the longest
+    /// of all began and ended.
+    fn account(&self) -> String {
+        let place = |at: Place| {
+            at.map_or_else(
+                || "the lease's end".to_owned(),
+                |at| {
+                    let file = at.file().rsplit(['/', '\\']).next().unwrap_or(at.file());
+                    format!("{file}:{}", at.line())
+                },
+            )
+        };
+        format!(
+            "loading: the window's loop turned {} times in {:.1} s, the longest stay away {:.0} ms ({}), from {} to {}; every {:.0} ms",
+            self.turns,
+            self.began.elapsed().as_secs_f64(),
+            self.worst.0.as_secs_f64() * 1e3,
+            STAGE_NAMES
+                .iter()
+                .zip(self.longest)
+                .map(|(name, stay)| format!("{name} {:.0}", stay.as_secs_f64() * 1e3))
+                .collect::<Vec<_>>()
+                .join(", "),
+            place(self.worst.1),
+            place(self.worst.2),
+            self.every.as_secs_f64() * 1e3
+        )
+    }
 }
 
 /// The stays are counted by the stage they ended in: the build's three, and
@@ -145,6 +195,7 @@ pub(crate) struct Breathing<'a> {
 }
 
 impl<'a> Breathing<'a> {
+    #[track_caller]
     pub(crate) fn new(event_loop: &'a mut EventLoop<()>) -> Self {
         let event_loop: *mut EventLoop<()> = event_loop;
         Self::with_turn(
@@ -173,6 +224,7 @@ impl<'a> Breathing<'a> {
     /// the loop waiting before the lease ends there) and then once `every`
     /// has passed: the real loop's in [`Breathing::new`], a counter in the
     /// tests.
+    #[track_caller]
     fn with_turn(turn: Turn, every: Duration) -> Self {
         let now = Instant::now();
         HELD.with(|held| *held.borrow_mut() = Held::default());
@@ -182,12 +234,14 @@ impl<'a> Breathing<'a> {
                 every,
                 began: now,
                 last: now,
+                last_at: Some(Location::caller()),
                 turns: 0,
                 stage: 0,
                 longest: [Duration::ZERO; STAGES],
+                worst: (Duration::ZERO, None, None),
             });
         });
-        turn_if(true);
+        turn_if(true, Location::caller());
         Self { _loop: PhantomData }
     }
 }
@@ -198,22 +252,12 @@ impl Drop for Breathing<'_> {
             return;
         };
         let stay = lent.last.elapsed();
-        let stage = lent.stage;
-        lent.longest[stage] = lent.longest[stage].max(stay);
-        let longest = lent.longest.iter().max().copied().unwrap_or_default();
-        println!(
-            "loading: the window's loop turned {} times in {:.1} s, the longest stay away {:.0} ms ({}); every {:.0} ms",
-            lent.turns,
-            lent.began.elapsed().as_secs_f64(),
-            longest.as_secs_f64() * 1e3,
-            STAGE_NAMES
-                .iter()
-                .zip(lent.longest)
-                .map(|(name, stay)| format!("{name} {:.0}", stay.as_secs_f64() * 1e3))
-                .collect::<Vec<_>>()
-                .join(", "),
-            lent.every.as_secs_f64() * 1e3
-        );
+        lent.stayed(stay, None);
+        let account = lent.account();
+        println!("{account}");
+        // In the game's own log too, where a game the launcher started
+        // keeps it (its console is not kept).
+        crate::reporting::note_loading(&account);
     }
 }
 
@@ -224,22 +268,23 @@ pub(crate) fn lent() -> bool {
 
 /// **Turn the loop if the load has kept it waiting** [`EVERY`]: nothing
 /// without a lease, on another thread, or inside a turn.
+#[track_caller]
 pub(crate) fn breathe() {
-    turn_if(false);
+    turn_if(false, Location::caller());
 }
 
-/// A turn if the lease's time is up, or `now`.
-fn turn_if(now: bool) {
+/// A turn if the lease's time is up, or `now`; `at` is the caller's place.
+fn turn_if(now: bool, at: &'static Location<'static>) {
     let Some(mut lent) = LENT.with(|lent| lent.borrow_mut().take()) else {
         return;
     };
     let stay = lent.last.elapsed();
     if now || stay >= lent.every {
-        let stage = lent.stage;
-        lent.longest[stage] = lent.longest[stage].max(stay);
+        lent.stayed(stay, Some(at));
         HELD.with(|held| (lent.turn)(&mut held.borrow_mut()));
         lent.turns += 1;
         lent.last = Instant::now();
+        lent.last_at = Some(at);
     }
     LENT.with(|slot| *slot.borrow_mut() = Some(lent));
 }
@@ -325,6 +370,31 @@ mod tests {
         assert_eq!(turns.get(), 1);
         breathe();
         assert_eq!(turns.get(), 2, "the turn's own call did nothing");
+        drop(lease);
+    }
+
+    /// **The account names where the longest stay was**: the call that
+    /// began it and the call that ended it, by file and line.
+    #[test]
+    fn the_account_names_the_longest_stays_place() {
+        let (lease, _) = counting(Duration::ZERO);
+        let began = line!() + 1;
+        crate::flight_loading::breathe();
+        std::thread::sleep(Duration::from_millis(30));
+        let ended = line!() + 1;
+        crate::flight_loading::breathe();
+        let account = LENT.with(|lent| lent.borrow().as_ref().map(Lent::account));
+        let account = account.expect("a lease");
+        assert!(
+            account.contains(&format!(
+                "from breathing.rs:{began} to breathing.rs:{ended}"
+            )),
+            "{account}"
+        );
+        assert!(
+            account.starts_with("loading: the window's loop turned 3 times"),
+            "{account}"
+        );
         drop(lease);
     }
 

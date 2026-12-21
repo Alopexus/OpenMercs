@@ -1939,6 +1939,8 @@ impl Hardware {
     /// ground's pipeline alone cost frame 0 about 170 ms.
     pub(super) fn warm_terrain(&mut self) {
         if self.terrain_store() {
+            // A load turns the window's loop between them (ADR 0315).
+            crate::flight_loading::breathe();
             self.ground_pipeline();
         }
     }

@@ -691,6 +691,8 @@ impl Library {
             };
             let mut samples = Vec::new();
             for sample in &entry.samples {
+                // A load turns the window's loop between samples (ADR 0315).
+                crate::flight_loading::breathe();
                 samples.push(load_sample(sample)?);
             }
             let tail = match entry.held.as_ref().and_then(|held| held.tail.as_ref()) {

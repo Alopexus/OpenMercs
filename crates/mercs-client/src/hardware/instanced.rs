@@ -848,6 +848,8 @@ impl Hardware {
         let mut vertex_count = 0u32;
         let mut index_count = 0u32;
         for (k, mesh) in meshes.iter().enumerate() {
+            // A load turns the window's loop between pieces (ADR 0315).
+            crate::flight_loading::breathe();
             let count = mesh.positions.len();
             if mesh.normals.len() != count
                 || mesh.uvs.len() != count
@@ -934,6 +936,7 @@ impl Hardware {
                 compare_entry,
             ],
         });
+        crate::flight_loading::breathe();
         let source = shader_source(self.gpu.look.linear_light(), image_look::exposure());
         super::world::module_out("instanced", &source);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -955,6 +958,7 @@ impl Hardware {
             bind_group_layouts: &[&layout, &material_layout],
             push_constant_ranges: &[],
         });
+        crate::flight_loading::breathe();
         let pipeline = device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("instanced"),
             layout: Some(&pipeline_layout),
@@ -1005,6 +1009,7 @@ impl Hardware {
         // sway and a card's turn included, into a cascade's depth; its
         // fragment stage only cuts where the copy draws nothing.
         let caster_with = |label: &str, fragment: Option<wgpu::FragmentState<'_>>| {
+            crate::flight_loading::breathe();
             device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -1076,6 +1081,7 @@ impl Hardware {
         let mut material_bytes = 0;
         let mut groups = Vec::with_capacity(materials.len() + 1);
         for material in materials.iter().map(Some).chain([None]) {
+            crate::flight_loading::breathe();
             let (made, bytes) = material_group(
                 device,
                 &self.gpu.queue,

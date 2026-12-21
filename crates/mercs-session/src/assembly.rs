@@ -432,6 +432,10 @@ pub trait WorldHooks {
     fn assembled(&mut self, _world: &MissionWorld, _repairs: AssembleOptions) {}
     /// The world after the corner marks, before anything binds an image.
     fn prepare(&mut self, _world: &mut MissionWorld, _rules: &FlightRules) {}
+    /// Between the assembly's long pieces: the client's window may answer
+    /// its desktop here during a load (ADR 0315). Nothing of the assembly
+    /// is read or changed.
+    fn between(&mut self) {}
 }
 
 impl WorldHooks for () {}
@@ -551,7 +555,9 @@ pub fn start_on(
         if closure.is_empty() {
             continue;
         }
+        hooks.between();
         let mut group_assembly = mercs_assets::groups::assemble(&closure, |_| None);
+        hooks.between();
         // **Every formation member where both builds put it** (R14, both
         // presets, `RULE` 64 placeholder; an older recording and
         // `MERCS_FORMATION_FRAME=before` keep the slot unconverted).
@@ -607,7 +613,9 @@ pub fn start_on(
             // `mercs_app::world` for which resources in a closure are the world.
             // The world's corrections (N02, A5) ride on the flight's rules:
             // the realigned hull's volumes are a rule; see `world_repair`.
+            hooks.between();
             let mut world = world::assemble_with(bytes, &closure, repairs);
+            hooks.between();
             // **A standing turned box collides as it is drawn** (`RULE` 102,
             // ADR 0203): its own frame's box in both columns; an older
             // recording and `MERCS_TURNED_BOXES=world` keep both builds'

@@ -231,6 +231,7 @@ impl<'a> Breathing<'a> {
 #[inline]
 pub(crate) fn breathe() {}
 
+#[cfg_attr(target_os = "linux", track_caller)]
 pub(crate) fn stage(next: Stage) {
     #[cfg(target_os = "linux")]
     {

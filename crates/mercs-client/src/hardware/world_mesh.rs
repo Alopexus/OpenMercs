@@ -541,6 +541,8 @@ impl Held {
     }
 
     fn make(&self, device: &wgpu::Device, build: Build) -> wgpu::RenderPipeline {
+        // A load turns the window's loop between pipelines (ADR 0315).
+        crate::flight_loading::breathe();
         let place = wgpu::VertexBufferLayout {
             array_stride: PLACE_STRIDE,
             step_mode: wgpu::VertexStepMode::Vertex,

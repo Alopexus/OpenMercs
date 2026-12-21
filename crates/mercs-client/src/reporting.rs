@@ -308,6 +308,16 @@ fn note(line: String) {
     started.lines.push(line);
 }
 
+/// **A mission load's account** (`flight_loading::breathing`, Linux, ADR
+/// 0315), one `report:` line a load in the log, so a load that kept the
+/// desktop waiting can be read after the fact.
+#[cfg(target_os = "linux")]
+pub(crate) fn note_loading(account: &str) {
+    if logging() {
+        note(format!("report: {account}"));
+    }
+}
+
 fn logging() -> bool {
     STARTED.lock().is_ok_and(|started| started.is_some())
 }

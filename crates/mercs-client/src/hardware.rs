@@ -3560,14 +3560,18 @@ impl Hardware {
     /// And the thermal view's glass pipes where the flight looks through
     /// the glass, which its first light-amplified frame would make.
     pub fn warm_up(&mut self, relief_ground: bool, horizon_band: bool, thermal_glass: bool) {
+        // A load turns the window's loop between the pipelines (ADR 0315).
         if relief_ground {
             self.warm_terrain();
+            crate::flight_loading::breathe();
         }
         if horizon_band {
             self.band_store();
+            crate::flight_loading::breathe();
         }
         if thermal_glass {
             self.thermal_glass_pipes();
+            crate::flight_loading::breathe();
         }
         if let Err(reason) = self.instruments_store() {
             println!("renderer: the instruments are not ready at load ({reason})");

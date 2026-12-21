@@ -12859,6 +12859,7 @@ fn settle_load(device: &mut hardware::Hardware, client: &Client) {
                 .is_some_and(|w| dressing.supported_by(w)),
         );
     }
+    flight_loading::breathe();
     // Item 13: the debris pieces' meshes, with the props' or alone.
     client.debris.adopt(
         device,
@@ -12869,6 +12870,7 @@ fn settle_load(device: &mut hardware::Hardware, client: &Client) {
         .remade_sky
         .as_ref()
         .is_some_and(sky_remade::RemadeSky::is_modern);
+    flight_loading::breathe();
     device.warm_up(
         client.relief_ground.is_some(),
         sky_remade::band::on() && !modern,
@@ -20205,6 +20207,10 @@ impl mercs_session::assembly::WorldHooks for BuildHooks {
             "sky source images: {}",
             sky_images.into_iter().collect::<Vec<_>>().join(", ")
         );
+    }
+
+    fn between(&mut self) {
+        flight_loading::breathe();
     }
 
     fn prepare(&mut self, world: &mut MissionWorld, rules: &campaign::FlightRules) {
