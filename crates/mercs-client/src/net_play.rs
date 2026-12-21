@@ -1312,7 +1312,7 @@ fn enter_match(
     println!("net: Space asks to be seated again when the server offers it; Esc then quit leaves");
     #[cfg(target_os = "linux")]
     app.fill_ahead();
-    drop(breathing);
+    breathing.end();
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
     {
         use crate::RunOnScreen;

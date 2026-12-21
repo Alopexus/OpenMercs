@@ -10794,7 +10794,7 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         println!("selftest-campaign: the scene did not assemble");
         return;
     };
-    drop(breathing);
+    breathing.end();
     // Optional visual review of a generated objective area, without changing
     // any saved mission or the ordinary deployment path.
     if let Ok(name) = std::env::var("MERCS_SELFTEST_NAV") {
@@ -11239,7 +11239,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     }
                     continue;
                 };
-                drop(breathing);
+                breathing.end();
                 let launch = *launch;
                 let flight = Flight {
                     launch: launch.clone(),
@@ -11339,7 +11339,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     shell.notice = Some(refusal);
                     continue;
                 };
-                drop(breathing);
+                breathing.end();
                 if let Some(launch) = &launch {
                     let typed = shell.instant_action.as_ref().map_or(0, |page| page.seed);
                     println!("{}", instant_action_seated(launch, typed, &scene, &client));

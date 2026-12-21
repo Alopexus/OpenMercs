@@ -244,6 +244,12 @@ impl<'a> Breathing<'a> {
         turn_if(true, Location::caller());
         Self { _loop: PhantomData }
     }
+
+    /// End the lease where the load ends, before the scope that took it
+    /// does: dropping it gives the loop back and prints the load's account.
+    /// A named end, because the lease of every other platform is an empty
+    /// value with nothing to drop.
+    pub(crate) fn end(self) {}
 }
 
 impl Drop for Breathing<'_> {

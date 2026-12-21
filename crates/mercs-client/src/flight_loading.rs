@@ -225,6 +225,9 @@ impl<'a> Breathing<'a> {
             _loop: std::marker::PhantomData,
         }
     }
+
+    /// End the lease where the load ends: nothing to end here.
+    pub(crate) fn end(self) {}
 }
 /// Where the event loop is turned during a load, on Linux: nothing here.
 #[cfg(not(target_os = "linux"))]
