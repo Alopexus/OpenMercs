@@ -144,6 +144,8 @@ fn scan_sheets(
     let mut sheets: Vec<SheetTriangles> = Vec::new();
     let mut report = Vec::new();
     for dir in world_assets::package_dirs(&world_assets::roots()) {
+        // A load turns the window's loop between packages (ADR 0315).
+        crate::flight_loading::breathe();
         match world_assets::read_package(&dir) {
             Ok(package) if package.sheet => {
                 // Visual policy also applies to a later copy of the same

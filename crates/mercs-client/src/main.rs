@@ -16840,6 +16840,10 @@ struct App {
     voice_quiet_since: Option<Instant>,
     /// Whether `resumed` has attached the devices to the window.
     attached: bool,
+    /// Whether the device was opened and filled before the loop ran
+    /// ([`App::fill_ahead`], Linux), for `resumed` to take as it is.
+    #[cfg(target_os = "linux")]
+    filled_ahead: bool,
     /// Whether the hold's line has been said; the loop turns again after
     /// `exit` and would say it twice.
     handed_back: bool,
@@ -16918,110 +16922,15 @@ impl ApplicationHandler for App {
         // The fit frame's 44 dp floor reads the display's density.
         self.ui.set_display_density(window.scale_factor());
         self.menu_ui.set_display_density(window.scale_factor());
-        // **The renderer's arbitration.** The hardware device is a probe
-        // that can refuse; a refusal is printed with its reason and the
-        // software rasteriser presents the frame instead, so a GPU that
-        // fails to initialise never fails to start the game. The probe runs
-        // whichever renderer the lever asked for, and under the software
-        // rasteriser the device presents its frame; the lever or the
-        // Graphics page picks the one that flies, for the whole flight. See
-        // `hardware`.
-        // **Under VR, the session's device** (V3): the session starts here,
-        // before the window's device, and the window draws on its device so
-        // the eyes can take the frame. A refusal opens the window's own and
-        // the eyes show the horizon; with VR off nothing of this runs.
-        let mut on_session = false;
-        let opened = if let Some(mut device) = handed {
-            // The frame the shell left set to the flight's, the surface to
-            // the window as it is.
-            on_session = self.vr.eye_frame().is_some();
-            device.resize_frame(frame_width(), frame_height());
-            let size = window.inner_size();
-            device.resize_surface(size.width, size.height);
-            println!(
-                "renderer: the window and device the shell left, taken up ({})",
-                device.report
-            );
-            Ok(device)
-        } else {
-            match self.vr.window_device() {
-                Some(adopted) => {
-                    match hardware::Hardware::open_on(
-                        window.clone(),
-                        frame_width(),
-                        frame_height(),
-                        adopted,
-                    ) {
-                        Ok(device) => {
-                            on_session = true;
-                            Ok(device)
-                        }
-                        Err(reason) => {
-                            println!(
-                                "vr: the window cannot draw on the session's device ({reason}); it opens its own"
-                            );
-                            hardware::Hardware::open(window.clone(), frame_width(), frame_height())
-                        }
-                    }
-                }
-                None => hardware::Hardware::open(window.clone(), frame_width(), frame_height()),
-            }
-        };
-        self.vr.set_adopted(on_session && opened.is_ok());
-        match opened {
-            Ok(mut device) => {
-                // **Every image resident from load**, by the index the
-                // stage uses as its handle. See `mercs_render::device`,
-                // the third departure.
-                device.upload_images(&self.client.world.images);
-                if let Some(remade) = &self.client.remade
-                    && let Err(reason) = remade.upload(&mut device)
-                {
-                    println!("remake: the device could not hold the remade Mechs ({reason})");
-                }
-                self.client.resident_world = resident_world::upload(
-                    &self.client.world,
-                    &self.client.reach,
-                    self.client.ground.face(0.0, 0.0, GROUND_ALBEDO).as_ref(),
-                    self.client.world_assets.as_ref(),
-                    &resident_world::actor_images::ActorImages::of(&self.client),
-                    &mut device,
-                );
-                // The HUD's atlas and pipeline now, at load, rather than on
-                // the first frame that draws the HUD: building them there
-                // cost one frame about 100 ms.
-                if let Some(art) = &self.client.hud_art
-                    && hud_on_device()
-                    && let Err(reason) = device.upload_hud_art(art)
-                {
-                    println!("hud: the device could not take the HUD's art ({reason})");
-                }
-                settle_load(&mut device, &self.client);
-                println!(
-                    "renderer: {}, {}, {} of {} images resident ({}=software for the period rasteriser)",
-                    match self.renderer {
-                        hardware::Renderer::Hardware => "hardware",
-                        hardware::Renderer::Software => "software, with the hardware device up",
-                    },
-                    device.report,
-                    device.resident_images(),
-                    self.client.world.images.len(),
-                    hardware::RENDERER_ENV
-                );
-                self.hardware = Some(device);
-            }
-            Err(reason) => {
-                println!("renderer: software (hardware refused: {reason})");
-                if self.renderer == hardware::Renderer::Hardware {
-                    // **On screen as well as on the console**, so a flight
-                    // report can say which backend it flew.
-                    post_renderer_fallback(
-                        &mut self.client.sim.runtime.message_bar,
-                        self.client.sim.runtime.tick,
-                    );
-                }
-                self.renderer = hardware::Renderer::Software;
-            }
+        // **Opened and filled before the loop ran** (Linux, ADR 0315): the
+        // device is taken as `fill_ahead` left it; a size the window took
+        // meanwhile reaches it as a held resize at the first turn.
+        #[cfg(target_os = "linux")]
+        let ahead = std::mem::take(&mut self.filled_ahead);
+        #[cfg(not(target_os = "linux"))]
+        let ahead = false;
+        if !ahead {
+            self.open_device(&window, handed);
         }
         self.settle_eight_bit();
         if self.client.hitboxes {
@@ -17977,6 +17886,16 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // **What came while the mission loaded** (Linux, ADR 0315): the
+        // loop turned during the load and dropped the input; the window's
+        // focus, modifiers and size as they last were, and a close, are the
+        // flight's, read now as if they had come at its first turn.
+        #[cfg(target_os = "linux")]
+        if let Some(window) = self.window.clone() {
+            for event in flight_loading::breathing::take_held().events(window.inner_size()) {
+                self.window_event(event_loop, window.id(), event);
+            }
+        }
         let _busy = vr_stall::busy(vr_stall::Part::AboutToWait);
         // **A campaign mission over hands the loop back**, after the ending's
         // moment on screen; the shell reads the result.
@@ -18029,6 +17948,147 @@ impl ApplicationHandler for App {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
+    }
+}
+
+impl App {
+    /// **The flight's device opened on `window` and filled**, or the one
+    /// the shell `handed` on taken up: what `resumed` does on every
+    /// platform, and on Linux what [`App::fill_ahead`] does before the loop.
+    fn open_device(&mut self, window: &Arc<Window>, handed: Option<hardware::Hardware>) {
+        // **The renderer's arbitration.** The hardware device is a probe
+        // that can refuse; a refusal is printed with its reason and the
+        // software rasteriser presents the frame instead, so a GPU that
+        // fails to initialise never fails to start the game. The probe runs
+        // whichever renderer the lever asked for, and under the software
+        // rasteriser the device presents its frame; the lever or the
+        // Graphics page picks the one that flies, for the whole flight. See
+        // `hardware`.
+        // **Under VR, the session's device** (V3): the session starts here,
+        // before the window's device, and the window draws on its device so
+        // the eyes can take the frame. A refusal opens the window's own and
+        // the eyes show the horizon; with VR off nothing of this runs.
+        let mut on_session = false;
+        let opened = if let Some(mut device) = handed {
+            // The frame the shell left set to the flight's, the surface to
+            // the window as it is.
+            on_session = self.vr.eye_frame().is_some();
+            device.resize_frame(frame_width(), frame_height());
+            let size = window.inner_size();
+            device.resize_surface(size.width, size.height);
+            println!(
+                "renderer: the window and device the shell left, taken up ({})",
+                device.report
+            );
+            Ok(device)
+        } else {
+            match self.vr.window_device() {
+                Some(adopted) => {
+                    match hardware::Hardware::open_on(
+                        window.clone(),
+                        frame_width(),
+                        frame_height(),
+                        adopted,
+                    ) {
+                        Ok(device) => {
+                            on_session = true;
+                            Ok(device)
+                        }
+                        Err(reason) => {
+                            println!(
+                                "vr: the window cannot draw on the session's device ({reason}); it opens its own"
+                            );
+                            hardware::Hardware::open(window.clone(), frame_width(), frame_height())
+                        }
+                    }
+                }
+                None => hardware::Hardware::open(window.clone(), frame_width(), frame_height()),
+            }
+        };
+        self.vr.set_adopted(on_session && opened.is_ok());
+        match opened {
+            Ok(mut device) => {
+                // **Every image resident from load**, by the index the
+                // stage uses as its handle. See `mercs_render::device`,
+                // the third departure.
+                device.upload_images(&self.client.world.images);
+                flight_loading::breathe();
+                if let Some(remade) = &self.client.remade
+                    && let Err(reason) = remade.upload(&mut device)
+                {
+                    println!("remake: the device could not hold the remade Mechs ({reason})");
+                }
+                flight_loading::breathe();
+                self.client.resident_world = resident_world::upload(
+                    &self.client.world,
+                    &self.client.reach,
+                    self.client.ground.face(0.0, 0.0, GROUND_ALBEDO).as_ref(),
+                    self.client.world_assets.as_ref(),
+                    &resident_world::actor_images::ActorImages::of(&self.client),
+                    &mut device,
+                );
+                // The HUD's atlas and pipeline now, at load, rather than on
+                // the first frame that draws the HUD: building them there
+                // cost one frame about 100 ms.
+                if let Some(art) = &self.client.hud_art
+                    && hud_on_device()
+                    && let Err(reason) = device.upload_hud_art(art)
+                {
+                    println!("hud: the device could not take the HUD's art ({reason})");
+                }
+                flight_loading::breathe();
+                settle_load(&mut device, &self.client);
+                println!(
+                    "renderer: {}, {}, {} of {} images resident ({}=software for the period rasteriser)",
+                    match self.renderer {
+                        hardware::Renderer::Hardware => "hardware",
+                        hardware::Renderer::Software => "software, with the hardware device up",
+                    },
+                    device.report,
+                    device.resident_images(),
+                    self.client.world.images.len(),
+                    hardware::RENDERER_ENV
+                );
+                self.hardware = Some(device);
+            }
+            Err(reason) => {
+                println!("renderer: software (hardware refused: {reason})");
+                if self.renderer == hardware::Renderer::Hardware {
+                    // **On screen as well as on the console**, so a flight
+                    // report can say which backend it flew.
+                    post_renderer_fallback(
+                        &mut self.client.sim.runtime.message_bar,
+                        self.client.sim.runtime.tick,
+                    );
+                }
+                self.renderer = hardware::Renderer::Software;
+            }
+        }
+    }
+
+    /// **The flight's device opened and filled before its loop runs**
+    /// (Linux, ADR 0315): what `resumed` did inside the loop's callback, where
+    /// the loop cannot turn, done under the load's lease
+    /// ([`flight_loading::Breathing`]) so the window's thread turns it
+    /// between the pieces. `resumed` then takes the device as it is. Not
+    /// under VR, not without the shell's window (a flight from the command
+    /// line opens its own in `resumed`), not twice.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn fill_ahead(&mut self) {
+        if self.attached
+            || self.filled_ahead
+            || self.hardware.is_some()
+            || self.vr.wanted()
+            || !flight_loading::breathing::lent()
+        {
+            return;
+        }
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        flight_loading::breathing::at_stage(flight_loading::Stage::Renderer as usize);
+        self.open_device(&window, None);
+        self.filled_ahead = true;
     }
 }
 
@@ -20110,6 +20170,9 @@ impl mercs_session::assembly::WorldHooks for BuildHooks {
         world: &MissionWorld,
         repairs: mercs_app::world_repairs::AssembleOptions,
     ) {
+        // The session's assembly is cut here and at `prepare`, where the
+        // window's loop may turn during a load (ADR 0315).
+        flight_loading::breathe();
         for line in world_repair::report(world, repairs) {
             println!("{line}");
         }
@@ -20145,6 +20208,7 @@ impl mercs_session::assembly::WorldHooks for BuildHooks {
     }
 
     fn prepare(&mut self, world: &mut MissionWorld, rules: &campaign::FlightRules) {
+        flight_loading::breathe();
         // **A sheet laid over the ground as a marking keeps its own
         // image** where the slope materials reach (W13: buz1's runway).
         if resident_world::markings::applies(dressing::classic_look(&rules.presentation)) {
@@ -20189,6 +20253,7 @@ impl mercs_session::assembly::WorldHooks for BuildHooks {
         // **Classic's look keeps the archive's images, the original sky
         // and fog** (K6), whatever the filter samples them with.
         hardware::image_look::set_classic_images(dressing::classic_look(&rules.presentation));
+        flight_loading::breathe();
     }
 }
 
@@ -20206,6 +20271,7 @@ fn build_mission(
     launch: Option<&mercs_campaign::career::Launch>,
     sound: audio::SoundHost,
 ) -> Option<MissionBuild> {
+    flight_loading::breathe();
     // **The bloom and the Mechs' heat glow, settled for the flight** (ADR
     // 0230, 0233): their levers over the Options rows the run plays under,
     // held until the next flight is built (the remade Mechs' shader and the
@@ -20237,6 +20303,7 @@ fn build_mission(
         println!("audio: {line}");
         sound.set_library(library);
     }
+    flight_loading::breathe();
     // What a recording of this flight needs to build it again.
     let recorded_mech = requested_mech.clone();
     // Choosing which mission is a caller's business, which is why the assembler
@@ -20255,6 +20322,10 @@ fn build_mission(
         lance_actors,
         resources,
     } = net_play::start(bytes, arguments, launch, &rules, repairs, &mut BuildHooks)?;
+    // **The window's loop turns between the pieces of the load** (Linux,
+    // ADR 0315; `flight_loading::breathe`): nothing elsewhere, nothing
+    // outside a load, and nothing of the mission changes.
+    flight_loading::breathe();
     // **The remade world by default** on the scenes it is flown on, for a
     // game played (item 1 of the next ten): set before anything of the
     // flight reads it.
@@ -20502,6 +20573,7 @@ fn build_mission(
     let view_record = closure
         .iter()
         .find_map(|(_, resource)| mercs_formats::bwd::parse_view(resource));
+    flight_loading::breathe();
     let mut reach = DrawReach::from_world(
         &world,
         view_record,
@@ -20654,6 +20726,7 @@ fn build_mission(
     // runtime's pool took its slots from `effect_library(closure)` in
     // `mercs_assets::mission_runtime`, so the same walk here yields the same
     // slot order, and slot `n` of the pool is slot `n` of this table.
+    flight_loading::breathe();
     let effects = mercs_session::assembly::bind_effects(bytes, &closure, &world);
     let effect_animation = mercs_app::effects::EffectAnimation::new(&world.registry, &effects);
     // **The projectile models, from the same closure the projectile pool was
@@ -20814,6 +20887,7 @@ fn build_mission(
             stall.as_millis()
         ))
     );
+    flight_loading::breathe();
     let hud_art = match mercs_assets::hud_art::HudArt::load(bytes, frame_width(), frame_height()) {
         Ok(art) => {
             println!(
@@ -20837,6 +20911,7 @@ fn build_mission(
     // **The flight's rules into the runtime** (ADR 0111): the Mech asked
     // for, the lance seated, every rule's switch, each chassis's throws,
     // pivots and landing nodes, by the session.
+    flight_loading::breathe();
     let mercs_session::assembly::Configured {
         controller,
         mut models,
@@ -20945,6 +21020,7 @@ fn build_mission(
     // **The rotor discs** (V11, `rotor`): every class 2 face of a chassis
     // drawn by the flight's rotor look, the 8-bit build's flipbook under
     // Classic and the spun blades under Enhanced; never the flat disc.
+    flight_loading::breathe();
     let (mut rotors, rotor_census) = rotor::Rotors::bind(
         rules.presentation.rotor,
         &models,
@@ -21201,6 +21277,7 @@ fn build_mission(
             }
         })
     };
+    flight_loading::breathe();
     let mut cockpit = make_cockpit(&report.player_chassis);
     // **Every other co-op pilot's 3D cockpit** (ADR 0222 §11; the owner's
     // pass 5: a downed player watched the living one through the cockpit of
@@ -21326,6 +21403,7 @@ fn build_mission(
     );
     // **The world and the relief installed** (ADR 0111): what a shot
     // stops on and what a Mech stands on, by the session.
+    flight_loading::breathe();
     let mercs_session::assembly::Relief {
         relief,
         relief_row,
@@ -21348,6 +21426,7 @@ fn build_mission(
     resident_world::terrain_variety::for_flight(&scene, at, relief.clone());
     // P9: the sky ice's sheen reflects.
     resident_world::textures::ice_sheen::for_flight(background);
+    flight_loading::breathe();
     let relief_view = relief_view::ReliefView::when_requested(relief.clone());
     let relief_ground = relief_ground::ReliefGround::when_on(
         relief.clone(),
@@ -21368,6 +21447,7 @@ fn build_mission(
     let relief_on = rules.ground_relief.is_some();
     let classic_look = dressing::classic_look(&rules.presentation);
     let mut validated_sheets = world_assets::ValidatedSheets::default();
+    flight_loading::breathe();
     let sheets = match sheet_collision::for_flight_with_index(
         bytes,
         &closure,
@@ -21415,6 +21495,7 @@ fn build_mission(
     // **The world's remade assets** (W4, ADR 0049), drawn only by the GPU
     // world and only under `MERCS_WORLD_ASSETS=remade`, a sheet where the
     // flight collides with it; nothing here otherwise.
+    flight_loading::breathe();
     let sheet_draw =
         world_assets::SheetDraw::of_flight(relief_on, classic_look, sheets.colliding());
     let world_assets =
@@ -21442,6 +21523,7 @@ fn build_mission(
     // tiers made solid above are drawn by it whatever its option says,
     // alone where it is off (round twelve, ADR 0173), and where they are
     // not it says why ("roof tiers: solid but undrawn: ...").
+    flight_loading::breathe();
     let dressing = dressing::prepare(
         &scene,
         planet
@@ -21467,12 +21549,14 @@ fn build_mission(
         roof_tiers.clone(),
     );
     // Item 13: Enhanced's debris pieces, in the floor's colour.
+    flight_loading::breathe();
     let debris = debris::Debris::new(debris::chosen(&rules.presentation))
         .with_ground(ground.image.and_then(|i| world.images.get(i)));
     // ADR 0206 section 6: the low cover drawn into the floor's colour.
     let dressing = dressing.map(|d| d.with_ground(ground.image.and_then(|i| world.images.get(i))));
     // ADR 0200: the Mechs' footprints, by the floor's class.
     let footprints = footprints::Footprints::new(footprints::chosen(&rules.presentation), &scene);
+    flight_loading::breathe();
     let static_faces = static_faces_of(&world, &report.statics, &runtime.wreck_throws);
     let enhancement_marks = enhancement_marks(&world, &static_faces);
     // **The review levers on the player's Mech and the HUD** (ADR 0111),
@@ -21545,6 +21629,7 @@ fn build_mission(
         }
         mission.with_statics(statics);
     }
+    flight_loading::breathe();
     let silhouettes = if enhanced_hud::enabled() {
         models
             .iter()
@@ -21624,6 +21709,7 @@ fn build_mission(
     // **The mission's music** (`music::mission`): the scene's `MUSI`, as the
     // original reads it, and the recording the presentation names. Said here
     // for every flight, self-test and probe alike.
+    flight_loading::breathe();
     let music_plan =
         music::mission::Plan::for_mission(bytes, &scene, &closure, &rules.presentation);
     println!("{}", music_plan.describe());
@@ -21705,6 +21791,7 @@ fn build_mission(
             factions::true_line(&scene, label, pilot)
         })
         .collect();
+    flight_loading::breathe();
     let mut client = Client {
         remade,
         silhouettes,
@@ -22356,6 +22443,8 @@ impl App {
             ui_seconds: (0.0, 0.0, 0.0, 0.0),
             campaign,
             attached: false,
+            #[cfg(target_os = "linux")]
+            filled_ahead: false,
             handed_back: false,
             instant_over_since: None,
             voice_quiet_since: None,
@@ -25709,6 +25798,13 @@ fn main() {
     let mut event_loop = crate::new_event_loop().expect("an event loop");
     event_loop.set_control_flow(ControlFlow::Poll);
     loop {
+        // A restart's device filled before its loop runs (Linux, ADR 0315);
+        // the first flight opens its window in `resumed`, so not that one.
+        #[cfg(target_os = "linux")]
+        {
+            let _breathing = flight_loading::Breathing::new(&mut event_loop);
+            app.fill_ahead();
+        }
         if let Err(error) = event_loop.run_app_on_screen(&mut app) {
             eprintln!("the event loop stopped: {error}");
             break;
@@ -25716,7 +25812,11 @@ fn main() {
         let Some(target) = app.restart.requested() else {
             break;
         };
-        match preset_restart::restart(app, &relaunch, target) {
+        let restarted = {
+            let _breathing = flight_loading::Breathing::new(&mut event_loop);
+            preset_restart::restart(app, &relaunch, target)
+        };
+        match restarted {
             Ok(restarted) => app = restarted.app,
             Err(_) => return,
         }

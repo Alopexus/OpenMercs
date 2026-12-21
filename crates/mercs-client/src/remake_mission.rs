@@ -576,6 +576,8 @@ impl Mission {
             .collect();
         names.sort();
         for name in names {
+            // A load turns the window's loop between chassis (ADR 0315).
+            crate::flight_loading::breathe();
             // Keyed without case, as the package is: `Catapult` and
             // `catapult` are one chassis, resident once.
             let key = name.to_ascii_lowercase();
@@ -1185,6 +1187,7 @@ impl Mission {
         })?;
         // The cockpit's interior after the Mechs: a refusal keeps the shell
         // and costs the remade Mechs nothing.
+        crate::flight_loading::breathe();
         self.upload_cockpit(hardware);
         Ok(())
     }

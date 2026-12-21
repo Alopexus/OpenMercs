@@ -505,6 +505,8 @@ impl ReliefGround {
             .map(|s| s.id)
             .chain(self.ahead_of(eye))
         {
+            // A load turns the window's loop between tiles (ADR 0315).
+            crate::flight_loading::breathe();
             self.make(&mut tiles, id);
         }
         let made = self.made.get() - before;

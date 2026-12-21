@@ -51,6 +51,10 @@ A release build sets `MERCS_BUILD_ID`, `OPENMERCS_CHANNEL` and `OPENMERCS_UPDATE
 
 `pair.py <work>` is the update's proof, the one Windows has: with `TARGET=linux-x64` it packs a predecessor from the same runtime, installs it, and serves the newer package from a loopback feed. A bad signature, a bad pack and a cut download are each refused; the update is offered, taken through the launcher, rolled back, and refused as a replay; then repair, removal and a second install, with a career file kept throughout.
 
+## While a mission loads
+
+A desktop asks each window's program whether it is alive (Wayland's ping, X11's `_NET_WM_PING`) and offers to close one that has not answered in about five seconds (GNOME: `org.gnome.mutter check-alive-timeout`). A mission is assembled and the graphics device filled on the window's own thread, which used to read nothing from the desktop for the whole load: 10 to 14 seconds for a career's mission, an Instant Action launch or a net game's join on a GTX 1050 Ti, and over 30 the first time a scene's world was built, long enough for GNOME to offer to force the game closed. The window's thread now turns its event loop between the pieces of the load, at most a tenth of a second apart where the load is cut, so it answers the desktop itself, as it does on every other screen ([decision 0315](../../docs/decisions/0315-a-linux-load-turns-the-window-loop.md)). On the same machine the slowest answer during those loads is now under one second. Nothing in winit or in how the connection is read changed. Each load ends with a `loading:` line in the client's log: how often the loop turned and the longest stay away from it, by stage. A piece that is not cut still holds the loop for its whole length, and a flight named on the command line (a scene or a replay) fills its device inside the loop's first callback, as before.
+
 ## Not qualified
 
 - ARM, and any 32-bit system.

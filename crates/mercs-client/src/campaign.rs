@@ -10776,6 +10776,9 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
     }
     println!("selftest-campaign: the shell's loop returned; the window is carried across");
 
+    // The window's loop turns while the mission is assembled (Linux, ADR
+    // 0315), as in a career's launch.
+    let breathing = crate::flight_loading::Breathing::new(&mut event_loop);
     // **The device the player has, not the null one.** The mixer runs on the
     // output thread and is dropped with the mission's client when the window
     // goes back to the shell, so a harness for that handover has to open it.
@@ -10791,6 +10794,7 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         println!("selftest-campaign: the scene did not assemble");
         return;
     };
+    drop(breathing);
     // Optional visual review of a generated objective area, without changing
     // any saved mission or the ordinary deployment path.
     if let Ok(name) = std::env::var("MERCS_SELFTEST_NAV") {
@@ -10845,6 +10849,11 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         over_since: (ending.trim() == "hold").then(Instant::now),
     };
     let mut app = App::new(client, window.take(), Some(flight));
+    #[cfg(target_os = "linux")]
+    {
+        let _breathing = crate::flight_loading::Breathing::new(&mut event_loop);
+        app.fill_ahead();
+    }
     let entered = Instant::now();
     if let Err(error) = event_loop.run_app_on_screen(&mut app) {
         println!("selftest-campaign: the mission's loop stopped: {error}");
@@ -11026,6 +11035,12 @@ fn fly_restarting(
 ) -> Flown {
     app.restart.offered = true;
     let flown = loop {
+        // The device filled before the flight's loop runs (Linux, ADR 0315).
+        #[cfg(target_os = "linux")]
+        {
+            let _breathing = crate::flight_loading::Breathing::new(event_loop);
+            app.fill_ahead();
+        }
         if let Err(error) = event_loop.run_app_on_screen(&mut app) {
             eprintln!("the mission's event loop stopped: {error}");
             break Flown::Stopped;
@@ -11033,7 +11048,11 @@ fn fly_restarting(
         let Some(target) = app.restart.requested() else {
             break Flown::Done(Box::new(app), closure);
         };
-        match crate::preset_restart::restart(app, relaunch, target) {
+        let restarted = {
+            let _breathing = crate::flight_loading::Breathing::new(event_loop);
+            crate::preset_restart::restart(app, relaunch, target)
+        };
+        match restarted {
             Ok(restarted) => {
                 app = restarted.app;
                 closure = restarted.closure;
@@ -11199,6 +11218,9 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     }
                     continue;
                 }
+                // The window's loop turns while the mission is assembled
+                // (Linux, ADR 0315), so the desktop finds the game answering.
+                let breathing = crate::flight_loading::Breathing::new(&mut event_loop);
                 crate::resident_world::textures::traced::stop();
                 let sound = crate::audio::SoundHost::open(archive.bytes());
                 println!("audio: {}", sound.description());
@@ -11217,6 +11239,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     }
                     continue;
                 };
+                drop(breathing);
                 let launch = *launch;
                 let flight = Flight {
                     launch: launch.clone(),
@@ -11300,6 +11323,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                         mission.ruleset.rules.durability_scale = scale;
                     }
                 }
+                let breathing = crate::flight_loading::Breathing::new(&mut event_loop);
                 crate::resident_world::textures::traced::stop();
                 let sound = crate::audio::SoundHost::open(archive.bytes());
                 let Some(MissionBuild { client, scene, .. }) =
@@ -11315,6 +11339,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     shell.notice = Some(refusal);
                     continue;
                 };
+                drop(breathing);
                 if let Some(launch) = &launch {
                     let typed = shell.instant_action.as_ref().map_or(0, |page| page.seed);
                     println!("{}", instant_action_seated(launch, typed, &scene, &client));

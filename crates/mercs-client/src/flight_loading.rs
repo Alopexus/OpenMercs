@@ -1,6 +1,8 @@
 //! The shell's last frame stays visible while the flight is assembled.
 //! Only the game thread owns the mission. On Windows the outgoing presenter
-//! can keep the activity light moving while that thread loads assets.
+//! can keep the activity light moving while that thread loads assets. On
+//! Linux that thread turns its event loop between pieces of the load, so the
+//! desktop finds the game answering ([`breathing`], ADR 0315).
 use crate::ui;
 use egui::{Align2, Color32, Rect, pos2, vec2};
 use mercs_render::raster::Framebuffer;
@@ -204,7 +206,37 @@ mod presenter {
 
 #[cfg(target_os = "windows")]
 pub(crate) use presenter::finish;
+
+#[cfg(target_os = "linux")]
+pub(crate) mod breathing;
+#[cfg(target_os = "linux")]
+pub(crate) use breathing::{Breathing, breathe};
+
+/// A load's lease on the event loop, which only Linux takes (see
+/// [`breathing`]): nothing here.
+#[cfg(not(target_os = "linux"))]
+pub(crate) struct Breathing<'a> {
+    _loop: std::marker::PhantomData<&'a mut winit::event_loop::EventLoop<()>>,
+}
+#[cfg(not(target_os = "linux"))]
+impl<'a> Breathing<'a> {
+    pub(crate) fn new(_event_loop: &'a mut winit::event_loop::EventLoop<()>) -> Self {
+        Self {
+            _loop: std::marker::PhantomData,
+        }
+    }
+}
+/// Where the event loop is turned during a load, on Linux: nothing here.
+#[cfg(not(target_os = "linux"))]
+#[inline]
+pub(crate) fn breathe() {}
+
 pub(crate) fn stage(next: Stage) {
+    #[cfg(target_os = "linux")]
+    {
+        breathe();
+        breathing::at_stage(next as usize);
+    }
     crate::vr_frames::loading_stage(next);
     #[cfg(target_os = "windows")]
     presenter::stage(next);

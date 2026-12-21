@@ -680,6 +680,10 @@ pub fn measure(upload: &Upload<'_>) -> Measured {
     let origin_of = chunk_origins(upload);
     let mut measured = Measured::default();
     for (index, face) in upload.faces.iter().enumerate() {
+        // A load turns the window's loop between faces (ADR 0315).
+        if index % 1024 == 0 {
+            crate::flight_loading::breathe();
+        }
         let corners = face.live_positions().len();
         if adds(upload, index, corners, origin_of[index]) {
             measured.faces += 1;
@@ -740,6 +744,10 @@ fn build_measured(upload: &Upload<'_>, measured: Measured) -> Built {
     // faces may share.
     let mut open_mesh: Option<u32> = None;
     for (index, face) in faces.iter().enumerate() {
+        // A load turns the window's loop between faces (ADR 0315).
+        if index % 256 == 0 {
+            crate::flight_loading::breathe();
+        }
         let positions = face.live_positions();
         let origin = origin_of[index];
         let image = bound_image(face, upload.images);

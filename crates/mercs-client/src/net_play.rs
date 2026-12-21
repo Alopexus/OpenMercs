@@ -1114,6 +1114,10 @@ fn enter_match(
     let settings =
         MatchSettings::decode(&welcome.launch).map_err(|e| format!("the welcome's match: {e}"))?;
     let slot = usize::from(welcome.slot);
+    // The window's loop turns while the match is assembled (Linux, ADR
+    // 0315), so the desktop finds the game answering; nothing of the
+    // connection to the server is read or sent by it.
+    let breathing = crate::flight_loading::Breathing::new(event_loop);
     // The prediction's sandbox, as the bot builds it.
     let started = Instant::now();
     let map = if welcome.seats.is_empty() {
@@ -1135,6 +1139,7 @@ fn enter_match(
         Some(map)
     };
     let seats = seats_of(&welcome);
+    crate::flight_loading::breathe();
     let mut sandbox = {
         let _seal = mercs_session::levers::Seal::new();
         match &map {
@@ -1144,6 +1149,7 @@ fn enter_match(
         }
     }
     .ok_or("the match does not assemble here")?;
+    crate::flight_loading::breathe();
     // **Every slot's design, as the server seated it** (protocol 30), the
     // player's own among them, before the prediction starts.
     let durability = settings.rules().durability;
@@ -1155,6 +1161,7 @@ fn enter_match(
         |p| p,
         "the prediction",
     );
+    crate::flight_loading::breathe();
     // **The welcome's remade terrain sheets** (ADR 0251): read from this
     // client's own folders and installed in the prediction's copy as the
     // server installed them; the ready names what was installed. None
@@ -1177,8 +1184,11 @@ fn enter_match(
                 .because(Phase::Content, Reason::PackagesDiffer));
         }
     }
+    crate::flight_loading::breathe();
     let mut predictor = Predictor::new(sandbox.session, slot, Smoothing::default());
+    crate::flight_loading::breathe();
     predictor.build_relief_ahead(RELIEF_AHEAD_METRES);
+    crate::flight_loading::breathe();
     println!(
         "net: the prediction's sandbox in {:.2} s",
         started.elapsed().as_secs_f64()
@@ -1300,6 +1310,9 @@ fn enter_match(
     // From the title's page, *Abort mission* leaves for it (ADR 0141).
     app.shell_behind = shell;
     println!("net: Space asks to be seated again when the server offers it; Esc then quit leaves");
+    #[cfg(target_os = "linux")]
+    app.fill_ahead();
+    drop(breathing);
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
     {
         use crate::RunOnScreen;

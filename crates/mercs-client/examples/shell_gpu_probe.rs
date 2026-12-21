@@ -23,6 +23,12 @@ mod title_scene;
 mod reporting {
     pub fn note_adapter(_: &wgpu::AdapterInfo) {}
 }
+/// The one item of `flight_loading` the device's `hardware/remade.rs` and
+/// `hardware/world.rs` call (ADR 0315: where a mission's load turns the
+/// window's loop on Linux); a probe loads no mission.
+mod flight_loading {
+    pub fn breathe() {}
+}
 /// The one item of `resident_world` the device's `hardware/ground_noise.rs`
 /// reads (the ground's variety cell, since `2bbb442a`): the shell's rooms
 /// draw no ground, so the variety reads as off, its noise baked for no cell.

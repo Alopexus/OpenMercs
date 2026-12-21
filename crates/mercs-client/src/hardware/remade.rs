@@ -899,6 +899,7 @@ impl Hardware {
             })
         };
         let pipeline = mesh_pipeline("remade", "vs_main", "fs_main");
+        crate::flight_loading::breathe();
         // ADR 0265: a second pipeline only where an upload asks for it; the
         // blend's stages under its word.
         let archive = (!upload.archive.is_empty()).then(|| {
@@ -911,6 +912,7 @@ impl Hardware {
         });
         // **The modern shadows' caster** (N18): the same vertex stage, its
         // parts placed by the draw, into a cascade's depth alone.
+        crate::flight_loading::breathe();
         let caster = self.gpu.shadow.live().then(|| {
             device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some("remade caster"),
@@ -947,6 +949,7 @@ impl Hardware {
                 cache: None,
             })
         });
+        crate::flight_loading::breathe();
         let effects = device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
             label: Some("remade effects"),
             layout: Some(&layout),
@@ -999,6 +1002,7 @@ impl Hardware {
         // **The Mech's own light drawn again for the bloom's glow** (ADR
         // 0233): the same corners, the emissive alone, added, against the
         // glow's depth and not written to it.
+        crate::flight_loading::breathe();
         let glow = glowing.then(|| {
             device.render_pipeline_cached(&wgpu::RenderPipelineDescriptor {
                 label: Some("remade glow"),
@@ -1051,6 +1055,7 @@ impl Hardware {
                 cache: None,
             })
         });
+        crate::flight_loading::breathe();
         let maps_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("remade maps"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -1074,6 +1079,8 @@ impl Hardware {
         };
         let mut models = Vec::new();
         for model in &upload.models {
+            // A load turns the window's loop between models (ADR 0315).
+            crate::flight_loading::breathe();
             if model
                 .vertices
                 .iter()
@@ -1118,12 +1125,18 @@ impl Hardware {
                 .maps
                 .iter()
                 .enumerate()
-                .map(|(i, map)| fitted(map, i == 0, most))
+                .map(|(i, map)| {
+                    crate::flight_loading::breathe();
+                    fitted(map, i == 0, most)
+                })
                 .collect();
             let size = (levels[0].width, levels[0].height);
             let views: Vec<wgpu::TextureView> = levels
                 .iter()
-                .map(|pixels| view(&pixels.upload(self, "remade map")))
+                .map(|pixels| {
+                    crate::flight_loading::breathe();
+                    view(&pixels.upload(self, "remade map"))
+                })
                 .collect();
             let maps = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("remade model"),
@@ -1193,6 +1206,7 @@ impl Hardware {
         // Each variant: its model's buffers and maps, its own albedo.
         let own = models.len();
         for &(of, albedo) in &upload.variants {
+            crate::flight_loading::breathe();
             let base: &Held = models
                 .get(of as usize)
                 .filter(|_| (of as usize) < own)
