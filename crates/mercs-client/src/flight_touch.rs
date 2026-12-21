@@ -823,21 +823,14 @@ impl Deck {
             };
             if matches!(b.key, Drive | Look) {
                 if b.key == Drive {
-                    let at = held.map_or(center, |a| a.origin);
-                    let radius = 84. * u * self.scale();
-                    c.disc(point(at), radius, tone(10, 15, 19, 65));
-                    c.circle(
-                        point(at),
-                        radius,
-                        1.5 * u,
-                        if held.is_some() || self.cruise {
-                            gold
-                        } else {
-                            muted
-                        },
-                    );
-                    c.circle(point(at), radius * 0.12, u, muted);
+                    // The drive area still captures a press anywhere in it.
+                    // Only the driving thumb supplies a centre for the stick.
                     if let Some(a) = held {
+                        let at = a.origin;
+                        let radius = 84. * u * self.scale();
+                        c.disc(point(at), radius, tone(10, 15, 19, 65));
+                        c.circle(point(at), radius, 1.5 * u, gold);
+                        c.circle(point(at), radius * 0.12, u, muted);
                         let displacement = limited(a.last - at, radius * 0.8);
                         c.disc(point(at + displacement), 19. * u, tone(247, 178, 55, 196));
                         c.text_centred(
@@ -846,16 +839,12 @@ impl Deck {
                             "CRUISE",
                             if self.notch(*a, u) { gold } else { muted },
                         );
-                    } else {
+                    } else if self.cruise {
                         c.text_centred(
-                            [at.x, at.y + 32. * u],
+                            [center.x, center.y + 32. * u],
                             13. * u,
-                            if self.cruise {
-                                "CRUISE  /  TAP TO END"
-                            } else {
-                                "DRIVE"
-                            },
-                            if self.cruise { gold } else { muted },
+                            "CRUISE  /  TAP TO END",
+                            gold,
                         );
                     }
                 } else if self.look_hint() {
@@ -1264,6 +1253,39 @@ mod tests {
             }
         });
         p.unwrap()
+    }
+
+    #[test]
+    fn flight_touch_drive_disc_needs_its_own_finger() {
+        use crate::instrument::{DISC, GlyphAtlas};
+        let mut atlas = GlyphAtlas::new();
+        let mode = Mode::default();
+        let mut visible = |deck: &Deck| {
+            let mut canvas = Canvas::new(SIZE, &mut atlas);
+            deck.paint(&mut canvas, mode);
+            canvas.instances.iter().any(|i| {
+                i.kind == DISC && (i.p[2] - 84.0 * deck.unit(SIZE) * deck.scale()).abs() < 0.01
+            })
+        };
+        for left in [false, true] {
+            let mut d = Deck::default();
+            d.prefs.left = left;
+            let at = center(&d, Key::Drive);
+            assert_eq!(d.hit(SIZE, mode, at), Some(Key::Drive));
+            assert!(!visible(&d), "no idle stick");
+            d.event(SIZE, mode, 1, Started, center(&d, Key::Fire));
+            assert!(!visible(&d), "another button cannot reveal it");
+            for end in [Ended, Cancelled] {
+                d.event(SIZE, mode, 2, Started, at);
+                assert!(visible(&d));
+                d.event(SIZE, mode, 2, Moved, at + vec2(50., 0.));
+                assert!(visible(&d));
+                d.event(SIZE, mode, 2, end, at);
+                assert!(!visible(&d));
+            }
+            d.cruise = true;
+            assert!(!visible(&d), "cruise keeps its label alone");
+        }
     }
 
     #[test]
