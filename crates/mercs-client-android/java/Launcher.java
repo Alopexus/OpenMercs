@@ -446,6 +446,9 @@ public final class Launcher extends Activity {
         line(p,"Configure bindings in the game's Controls menu.",14,MUTED);
         button(p,"Bluetooth settings",false,()->external(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         button(p,"Refresh devices",false,this::render);
+        line(p,"TYPING",16,AMBER);
+        line(p,"Text fields use the phone's own keyboard. Choose Built-in keyboard to type with the game's keys instead. A gamepad always uses the game's keys.",14,MUTED);
+        choices(p,"keyboard",new String[]{"",TextEntryRules.OWN_KEYBOARD},new String[]{"Phone keyboard","Built-in keyboard"});
     }
 
     private void external(Intent intent) {
@@ -580,13 +583,18 @@ public final class Launcher extends Activity {
     }
 
     private void choices(LinearLayout p,String key,String[] values) {
+        choices(p,key,values,null);
+    }
+
+    private void choices(LinearLayout p,String key,String[] values,String[] labels) {
         int columns=layout.columns(values.length-1,getResources().getConfiguration().fontScale);
         LinearLayout row=p;
         for (int i=0;i<values.length;i++) {
             String value=values[i];
             boolean current=value.equals(get(key));
             if (i>0&&(i-1)%columns==0) row=stack(p,true);
-            Button b=button(row,value.isEmpty()?"Game settings":value,false,()->{
+            String label=labels!=null?labels[i]:value.isEmpty()?"Game settings":value;
+            Button b=button(row,label,false,()->{
                 if (!value.equals(get(key))) prefs.edit().putString(key,value).apply();
                 render();
             });
@@ -634,6 +642,8 @@ public final class Launcher extends Activity {
         if (compatibleData(bundle)) game.putExtra("MERCS_ANDROID_BUNDLE",bundle);
         if (!get("quality").isEmpty()) game.putExtra("MERCS_QUALITY",get("quality"));
         if (!get("volume").isEmpty()) game.putExtra("MERCS_MUSIC_VOLUME",get("volume"));
+        String keyboard=TextEntryRules.keyboardExtra(get("keyboard"));
+        if (keyboard!=null) game.putExtra(TextEntryRules.KEYBOARD_EXTRA,keyboard);
         prefs.edit().putString("started","yes").commit();
         playing=true;
         try { startActivityForResult(game,PLAY); }

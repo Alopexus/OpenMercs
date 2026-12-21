@@ -25,6 +25,10 @@
 //! name field opened them on arrival). A key takes no focus: a press
 //! anywhere drops a field's focus in the toolkit, so the keyboard hands it
 //! back in the same pass. The pad drives it as on the desktop.
+//!
+//! **On Android a finger's tap opens the phone's own keyboard instead**
+//! ([`crate::osk_system`], ADR 0316); these keys stay for the pad's A, for
+//! an entry that cannot be had, and for a player who chooses them.
 
 use crate::pad_bindings::MenuNav;
 use crate::ui::touch::kit;
@@ -347,6 +351,9 @@ pub enum Typed {
 pub enum Out {
     Text(String),
     Key(egui::Key),
+    /// The field's whole text, from the phone's own keyboard
+    /// ([`crate::osk_system::replacement`]'s events).
+    Replace(String),
 }
 
 /// The keyboard's state: the chosen key, by row and column; shift; and on
@@ -741,7 +748,14 @@ pub fn offer_with(
         list.1.push(offered);
     });
     if response.clicked() {
-        open(context, response.id);
+        // **A finger's tap: the phone's own keyboard** where there is one
+        // (ADR 0316); otherwise, and for a click that is not a pointer's,
+        // the game's own keys. The pad's A never clicks a field: it opens
+        // these keys by `Keyboard::press_accept`.
+        let finger = response.clicked_by(egui::PointerButton::Primary);
+        if !(finger && crate::osk_system::ask(context, response.id, false)) {
+            open(context, response.id);
+        }
     }
 }
 
@@ -789,6 +803,11 @@ pub fn open(context: &egui::Context, id: egui::Id) {
 /// 8: a stepper's value typed): the symbols layer, whose top row is the
 /// figures and whose last has the point.
 pub fn open_numbers(context: &egui::Context, id: egui::Id) {
+    // A finger's tap on a stepper's value: the phone's own keyboard, on
+    // its figures, where there is one (ADR 0316).
+    if crate::osk_system::ask(context, id, true) {
+        return;
+    }
     open(context, id);
     context.data_mut(|d| d.insert_temp(egui::Id::new(NUMBERS), Some(id)));
 }
@@ -905,6 +924,23 @@ impl Keyboard {
             return out;
         }
         let offered = offered(context);
+        // **The phone's own keyboard first** (ADR 0316): while it has a
+        // field these keys stay down; where it could not be had they open
+        // on the field instead, on the figures for a stepper's value.
+        let system = crate::osk_system::pass(context, &offered);
+        out.extend(system.out);
+        if let Some((id, numbers)) = system.fallback {
+            open(context, id);
+            if numbers {
+                context.data_mut(|d| d.insert_temp(egui::Id::new(NUMBERS), Some(id)));
+            }
+        } else if crate::osk_system::active(context) {
+            self.menu_due = false;
+            self.accept_due = false;
+            self.last_len = None;
+            set_target(context, None);
+            return out;
+        }
         let offered_id = |id: egui::Id| offered.iter().find(|o| o.id == id);
         let mut target = target(context);
         let focused = context.memory(egui::Memory::focused);
@@ -1569,6 +1605,11 @@ mod tests {
             match typed {
                 Out::Text(text) => host.push_text(&text),
                 Out::Key(key) => host.push_key(key),
+                Out::Replace(text) => {
+                    for event in crate::osk_system::replacement(&text) {
+                        host.push_event(event);
+                    }
+                }
             }
         }
         host.context().memory(egui::Memory::focused)

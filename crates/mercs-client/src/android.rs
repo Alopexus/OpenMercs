@@ -873,6 +873,134 @@ pub fn open_credits_site() {
     }
 }
 
+/// **`MERCS_ANDROID_KEYBOARD`**: `own` types the touch shell's fields with
+/// the game's own keys rather than the phone's keyboard (ADR 0316). The
+/// launcher's *Built-in keyboard* sets it; a developer's `env.txt` may.
+pub const KEYBOARD_LEVER: &str = "MERCS_ANDROID_KEYBOARD";
+
+/// **The phone's own keyboard** for the touch shell's fields
+/// ([`crate::osk_system`]), unless [`KEYBOARD_LEVER`] chose the game's.
+pub fn system_entry() -> Option<crate::osk_system::Shared> {
+    if std::env::var(KEYBOARD_LEVER).as_deref() == Ok("own") {
+        return None;
+    }
+    APP.get()?;
+    Some(crate::osk_system::Shared::new(SystemEntry::default()))
+}
+
+/// **The game activity's text entry** (`Game.java`'s `textEntryOpen`,
+/// `textEntryTake` and `textEntryClose`, which hand over to
+/// `TextEntry.java`), called by name on the activity from the client's own
+/// thread. The activity never calls back: in the game's process the library
+/// is NativeActivity's, not `System.loadLibrary`'s, so a Java `native`
+/// method there would have no binding. An activity without the methods (a
+/// developer's APK on plain NativeActivity) refuses the first open, and the
+/// game's own keys open from then on.
+#[derive(Default)]
+struct SystemEntry {
+    /// Why the activity cannot give an entry, once it has failed to.
+    broken: Option<String>,
+}
+
+impl crate::osk_system::Entry for SystemEntry {
+    fn open(&mut self, request: &crate::osk_system::Request) -> Result<(), String> {
+        use jni::objects::JValue;
+        if let Some(why) = &self.broken {
+            return Err(why.clone());
+        }
+        let limit = request
+            .limit
+            .and_then(|n| i32::try_from(n).ok())
+            .unwrap_or(0);
+        let shown = with_activity(|env, activity| {
+            let label = env.new_string(&request.label)?;
+            let text = env.new_string(&request.text)?;
+            env.call_method(
+                activity,
+                "textEntryOpen",
+                "(ILjava/lang/String;Ljava/lang/String;III)Z",
+                &[
+                    JValue::Int(i32::try_from(request.serial).unwrap_or(i32::MAX)),
+                    JValue::Object(&label),
+                    JValue::Object(&text),
+                    JValue::Int(request.kind.code()),
+                    JValue::Int(crate::osk_system::action_code(request.action)),
+                    JValue::Int(limit),
+                ],
+            )?
+            .z()
+        });
+        match shown {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("the activity's thread did not take the entry".into()),
+            Err(why) => {
+                self.broken = Some(why.clone());
+                Err(why)
+            }
+        }
+    }
+
+    fn take(&mut self) -> Result<Vec<crate::osk_system::Note>, String> {
+        use jni::objects::{JObjectArray, JString};
+        let words = with_activity(|env, activity| {
+            let array: JObjectArray = env
+                .call_method(activity, "textEntryTake", "()[Ljava/lang/String;", &[])?
+                .l()?
+                .into();
+            let length = env.get_array_length(&array)?;
+            let mut words = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
+            for index in 0..length {
+                let word = env.get_object_array_element(&array, index)?;
+                if word.is_null() {
+                    words.push(String::new());
+                } else {
+                    let word = JString::from(word);
+                    words.push(env.get_string(&word)?.into());
+                    env.delete_local_ref(word)?;
+                }
+            }
+            Ok(words)
+        })?;
+        crate::osk_system::notes_from(&words)
+    }
+
+    fn close(&mut self, serial: u32) {
+        use jni::objects::JValue;
+        let _ = with_activity(|env, activity| {
+            env.call_method(
+                activity,
+                "textEntryClose",
+                "(I)V",
+                &[JValue::Int(i32::try_from(serial).unwrap_or(i32::MAX))],
+            )?;
+            Ok(())
+        });
+    }
+}
+
+/// `f` with the activity, on this thread (attached to the VM for good: the
+/// shell asks every frame while an entry is up), in a local frame of its
+/// own; a Java exception is described to logcat (no text of a field's is in
+/// one) and cleared, and becomes the error.
+fn with_activity<T>(
+    f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> jni::errors::Result<T>,
+) -> Result<T, String> {
+    let app = APP.get().ok_or_else(|| "no activity".to_owned())?;
+    // SAFETY: the pointers are the activity's JavaVM and its Activity
+    // object (android-activity's global reference), valid while it lives.
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.map_err(|e| e.to_string())?;
+    let mut env = vm
+        .attach_current_thread_permanently()
+        .map_err(|e| e.to_string())?;
+    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr().cast()) };
+    let result = env.with_local_frame(16, |env| f(env, &activity));
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result.map_err(|e| e.to_string())
+}
+
 /// A short tick for group changes, cruise and holds. A tablet may have no motor.
 pub fn touch_tick() {
     use jni::objects::{JObject, JValue};

@@ -12446,6 +12446,12 @@ impl<'a> ShellApp<'a> {
                 match out {
                     crate::osk::Out::Text(text) => self.ui.push_text(&text),
                     crate::osk::Out::Key(key) => self.ui.push_key(key),
+                    // The phone's own keyboard: the field's whole text.
+                    crate::osk::Out::Replace(text) => {
+                        for event in crate::osk_system::replacement(&text) {
+                            self.ui.push_event(event);
+                        }
+                    }
                 }
             }
             self.repaint_due = run.repaint_now

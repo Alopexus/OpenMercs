@@ -177,6 +177,26 @@ than the desktop's 256 MiB `RLIMIT_AS` allows, and the helper aborted at its fir
 says `resumed` only when the activity's window arrives, so the shell after the title's, and a flight after
 the shell, never attached to the window until `android::ResumeAtStart` gave them their `resumed`.
 
+**The phone's own keyboard** (ADR 0316, 2026-12-21): a finger's tap on a text field of the touch shell opens
+a text entry of the game's activity, so the phone's keyboard types it; the game's own keyboard (`osk.rs`) stays
+for the pad's A and whenever the entry cannot be had. The Java beside `Game.java`:
+
+| File | What |
+|---|---|
+| `java/TextEntry.java` | The entry: a `Dialog` docked at the top with the field's label, one `EditText` and the field's last key; its changes and its end wait in an inbox. Dismissed in `Game.onPause` and `onDestroy`, and by itself when the client stops taking the inbox for 3 s |
+| `java/TextEntryRules.java` | What needs no device: each kind's input type and IME options, the last key, the inbox, the launcher's setting as an extra |
+| `java/Game.java` | `textEntryOpen`, `textEntryTake`, `textEntryClose`: the client calls them by name through JNI (`android.rs`, `SystemEntry`); nothing in the game's process calls the client |
+
+`MERCS_ANDROID_KEYBOARD=own` (the launcher's Controllers page, *Built-in keyboard*, or `env.txt`) keeps the game's
+own keyboard. The log says `osk: the phone's keyboard on <FIELD> (<kind>, <last key>)` at each entry and
+`osk: the phone's keyboard did not open on <FIELD> (<why>); the game's own keys instead` when it falls back; a
+field's text is never logged. The rules' host test, against the SDK's `android.jar`:
+
+```powershell
+javac -encoding UTF-8 --release 8 -classpath $env:ANDROID_HOME/platforms/android-36/android.jar -d <out> crates/mercs-client-android/java/TextEntryRules.java tools/android/TextEntryTests.java
+java -cp <out> com.openmercs.review.gl1.TextEntryTests
+```
+
 **Driving the shell by keys**: a first arrow focuses the first control; `adb shell input text <word>` types
 into a field; Tab follows egui's order (the top bar, then the bottom bar, then the page). `input
 keycombination` with Shift and Tab moved forward, not back. Touch is not read yet (phase E).

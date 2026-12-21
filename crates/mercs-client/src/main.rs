@@ -150,6 +150,7 @@ mod opening;
 #[cfg(test)]
 mod opening_fade_tests;
 mod osk;
+mod osk_system;
 mod pad;
 mod pad_android;
 mod pad_art;

@@ -30,6 +30,10 @@ recovered rule changes, and nothing in the simulation learns what a pad is.
   snapshot from the activity's input events.
 - **Bindings are the player's, not the career's**: `controls.json` beside the
   saves, overridden by `MERCS_CONTROLS`.
+- **The on-screen keyboard** (`crate::osk`) types the shell's text fields with
+  a pad. 2026-12-21: on Android a finger's tap on a field types with the
+  phone's own keyboard instead (ADR 0316); the on-screen keyboard stays for
+  the pad's A and whenever the phone's cannot be had.
 - **The pad drawings on the Controls page are the owner's own**, from the
   Phaethon project, drawn from their SVG paths by a small reader in the client
   rather than through an SVG library.

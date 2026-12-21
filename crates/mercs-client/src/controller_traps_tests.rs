@@ -115,6 +115,11 @@ impl<'a> Rig<'a> {
                 match typed {
                     crate::osk::Out::Text(text) => self.host.push_text(&text),
                     crate::osk::Out::Key(key) => self.host.push_key(key),
+                    crate::osk::Out::Replace(text) => {
+                        for event in crate::osk_system::replacement(&text) {
+                            self.host.push_event(event);
+                        }
+                    }
                 }
             }
             out.paint = Some(paint);
