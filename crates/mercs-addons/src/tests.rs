@@ -24,6 +24,16 @@ fn variant(name: &str, needs: Option<&str>) -> Package {
     });
     Package::validate(files).unwrap()
 }
+/// The engine is the add-on compatibility line, not the release: the first
+/// Community Preview's SDK pinned its add-ons and samples to `=1.0.0`, and
+/// a later 1.0.x release still opens them.
+#[test]
+fn the_engine_is_the_addon_line_not_the_release() {
+    assert_eq!(ENGINE, "1.0.0");
+    for name in ["aurora", "crosswind", "wordmark"] {
+        assert!(Package::validate(source(name)).is_ok(), "{name}");
+    }
+}
 #[test]
 fn dependency_order_overrides_requested_priority() {
     let r = Resolved::resolve(vec![

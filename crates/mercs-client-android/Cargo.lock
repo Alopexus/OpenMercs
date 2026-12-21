@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "mercs-addons"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "mercs-net"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "quinn",
  "quinn-proto",

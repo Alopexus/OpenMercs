@@ -20,7 +20,12 @@ use std::{
 pub use store::{Store, active};
 
 pub type Result<T> = std::result::Result<T, String>;
-pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
+/// The add-on compatibility line an `engine` range is checked against, not
+/// the release version (ADR 0312). The first Community Preview's SDK pinned
+/// every add-on it made to `=1.0.0`, so 1.0.x releases keep it; it rises only
+/// when add-ons must be repacked. The launcher's catalogue writes the same
+/// number out (`pages/addons/browse.rs`), and a test there holds the two together.
+pub const ENGINE: &str = "1.0.0";
 pub const MAX_PACKAGES: usize = 12;
 const MANIFEST: &str = "addon.json";
 fn err(e: impl std::fmt::Display) -> String {

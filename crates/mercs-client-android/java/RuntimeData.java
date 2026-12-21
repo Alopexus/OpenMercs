@@ -27,8 +27,10 @@ final class RuntimeData {
         if (!valid) throw new IOException("Remade data is incomplete or incompatible");
     }
 
+    // The tree's own protocol (mercs-net) and ruleset (mercs-campaign); the
+    // release gate (tools/release/gate.py) holds this line to them.
     static void compatibility(int protocol, int rules, String rollback) throws IOException {
-        require(protocol == 28 && rules == 140 && "previous-healthy".equals(rollback));
+        require(protocol == 31 && rules == 146 && "previous-healthy".equals(rollback));
     }
 
     // Called for regular files already checked for safe names by Media.destination.

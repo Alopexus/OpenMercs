@@ -9,8 +9,8 @@ param(
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/apk-common.ps1"
-$codes=@{'1.0.0-rc.0'=1000000; '1.0.0-rc.1'=1000001; '1.0.0'=1000002}
-if ($VersionName -cnotmatch '^1\.0\.0(-rc\.[01])?$' -or
+$codes=@{'1.0.0-rc.0'=1000000; '1.0.0-rc.1'=1000001; '1.0.0'=1000002; '1.0.1'=1000004}
+if ($VersionName -cnotmatch '^1\.0\.(0(-rc\.[01])?|1)$' -or
     $VersionCode -ne $codes[$VersionName] -or
     $env:OPENMERCS_ANDROID_KEYSTORE -or $env:OPENMERCS_ANDROID_STORE_PASSWORD -or $env:OPENMERCS_ANDROID_KEY_PASSWORD -or
     !$env:MERCS_REVIEW_KEYSTORE -or !$env:MERCS_REVIEW_PASSWORD -or

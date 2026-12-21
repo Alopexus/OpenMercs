@@ -1103,6 +1103,62 @@ mod tests {
         assert_eq!(found["tag_name"], "v1.0.0-rc.10");
     }
 
+    /// A stable manifest as `tools/release/pack.py` writes one, signed with a
+    /// fixture key. `newer` reads the version, sequence, content and revision.
+    fn signed(version: &str, sequence: u64, content: char) -> Manifest {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let public = pair.public_key().as_ref();
+        let key: String = public.iter().map(|b| format!("{b:02x}")).collect();
+        let revision = content.to_string().repeat(40);
+        let data = serde_json::to_vec(&serde_json::json!({
+            "schema":1, "channel":"stable", "version":version, "revision":revision,
+            "build":&revision[..10], "target":"windows-x64", "minimum_launcher":"1.0.0-rc.0",
+            "rules":146, "protocol":31, "master":1, "sdk":1,
+            "content":content.to_string().repeat(64), "sequence":sequence,
+            "key_id":&hash(public)[..16], "rollback":"previous-healthy", "files":[], "parts":[]
+        }))
+        .unwrap();
+        verify_signature(&data, pair.sign(&data).as_ref(), &key).unwrap()
+    }
+
+    /// The release this tree builds must reach the copies of the first
+    /// Community Preview already installed: stable 1.0.0 at sequence
+    /// 1000003, whose updater is 1.0.0 and whose rules cannot change now.
+    #[test]
+    fn this_release_updates_an_installed_first_community_preview() {
+        let installed = signed("1.0.0", 1_000_003, 'a');
+        let next = signed(env!("CARGO_PKG_VERSION"), 1_000_004, 'b');
+        assert_eq!(
+            newer(&next, &installed, 1_000_003).ok(),
+            Some(true),
+            "{} at 1000004 over 1.0.0 at 1000003",
+            next.version
+        );
+        // The same new content numbered as the installed release, or
+        // versioned as it, is a replay or a downgrade.
+        let replayed = signed(env!("CARGO_PKG_VERSION"), 1_000_003, 'b');
+        assert!(newer(&replayed, &installed, 1_000_003).is_err());
+        let same_version = signed("1.0.0", 1_000_004, 'b');
+        assert!(newer(&same_version, &installed, 1_000_003).is_err());
+        // A plain version (no prerelease on the stable feed), a minimum
+        // launcher the installed 1.0.0 updater meets, and a stable release
+        // tagged `v` + version.
+        let version = Version::parse(&next.version).unwrap();
+        assert!(version.pre.is_empty() && version.build.is_empty());
+        assert!(
+            Version::parse(&next.minimum_launcher).unwrap() <= Version::parse("1.0.0").unwrap()
+        );
+        let tag = format!("v{}", next.version);
+        let release = serde_json::json!({
+            "draft":false, "prerelease":false, "tag_name":tag, "assets":[]
+        });
+        let Feed::Assets(found) = Feed::select(release, "stable").unwrap() else {
+            panic!("expected GitHub release metadata");
+        };
+        assert_eq!(found["tag_name"], tag);
+    }
+
     #[test]
     fn refuses_unsafe_paths_and_unsigned_channels() {
         for path in [

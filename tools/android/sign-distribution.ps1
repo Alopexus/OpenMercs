@@ -61,7 +61,7 @@ function Invoke-AndroidTool([string]$Program,[string[]]$Arguments,[switch]$Needs
 
 function Assert-DistributionApk([string]$File) {
     $badging=Invoke-AndroidTool "$tools/aapt2.exe" @('dump','badging',$File)
-    foreach ($token in @("package: name='com.openmercs.game' versionCode='1000003' versionName='1.0.0'",
+    foreach ($token in @("package: name='com.openmercs.game' versionCode='1000004' versionName='1.0.1'",
         "application: label='OpenMercs'","launchable-activity: name='com.openmercs.review.gl1.Launcher'",
         "minSdkVersion:'26'","targetSdkVersion:'36'")) {
         if (!$badging.Contains($token)) { throw 'Wrong Android distribution identity' }

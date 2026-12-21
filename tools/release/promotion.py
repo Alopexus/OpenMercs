@@ -15,9 +15,9 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 import zipfile
 
 REPOSITORY = 'Alopexus/OpenMercs'
-TAG = 'v1.0.0'
+TAG = 'v1.0.1'
 API = 'https://api.github.com/repos/' + REPOSITORY
-SOURCE = 'OpenMercs-1.0.0-source.zip'
+SOURCE = 'OpenMercs-1.0.1-source.zip'
 
 
 def require(ok):
@@ -65,7 +65,7 @@ def source_zip(path, revision):
         wanted[name.decode('utf8')] = oid.decode('ascii')
     require(wanted)
     directories = {parent.as_posix()+'/' for name in wanted for parent in Path(name).parents}
-    prefix = 'OpenMercs-1.0.0/'
+    prefix = 'OpenMercs-1.0.1/'
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         base = prefix if all(info.filename.startswith(prefix) for info in entries) else ''

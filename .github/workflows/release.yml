@@ -5,7 +5,7 @@ on:
       version:
         type: string
         required: true
-        default: v1.0.0
+        default: v1.0.1
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - id: identity
         run: |
-          test "$TAG" = v1.0.0
+          test "$TAG" = v1.0.1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "MERCS_BUILD_ID=${GITHUB_SHA:0:10}" >> "$GITHUB_ENV"
           python3 -m pip install cryptography==46.0.3
@@ -146,7 +146,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000002 --rules 143 --protocol 30 --target "$TARGET"
+          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000004 --rules 146 --protocol 31 --target "$TARGET"
           cp "$RUNNER_TEMP/packed/"* deliver/
           if test "$TARGET" = android-arm64; then cd crates/mercs-client-android; fi
           cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" "$GITHUB_WORKSPACE/tools/release/bom.py" > "$GITHUB_WORKSPACE/deliver/$TARGET-bom.json"
@@ -216,7 +216,7 @@ jobs:
           "$PYTHON" tools/addons/bundle.py "$RUNNER_TEMP/runtime/mercs-addons" "deliver/OpenMercs-SDK-$TARGET.zip"
           bash tools/release/linux.sh "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/linux"
           cp "$RUNNER_TEMP/linux/"* deliver/
-          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000002 --rules 143 --protocol 30 --target "$TARGET"
+          "$PYTHON" tools/release/pack.py --fixture-only --runtime "$RUNNER_TEMP/runtime" --out "$RUNNER_TEMP/packed" --key "$RUNNER_TEMP/test.key" --revision "$SHA" --version "${TAG#v}" --sequence 1000004 --rules 146 --protocol 31 --target "$TARGET"
           cp "$RUNNER_TEMP/packed/"* deliver/
           cargo metadata --locked --offline --no-deps --format-version=1 | "$PYTHON" tools/release/bom.py > "deliver/$TARGET-bom.json"
           "$PYTHON" tools/release/rehearsal.py deliver

@@ -42,10 +42,10 @@ public final class RuntimeDataTests {
     }
 
     public static void main(String[] args) throws Exception {
-        RuntimeData.compatibility(28,140,"previous-healthy");
-        rejects(()->RuntimeData.compatibility(27,140,"previous-healthy"));
-        rejects(()->RuntimeData.compatibility(28,139,"previous-healthy"));
-        rejects(()->RuntimeData.compatibility(28,140,"none"));
+        RuntimeData.compatibility(31,146,"previous-healthy");
+        rejects(()->RuntimeData.compatibility(30,146,"previous-healthy"));
+        rejects(()->RuntimeData.compatibility(31,145,"previous-healthy"));
+        rejects(()->RuntimeData.compatibility(31,146,"none"));
         File files = Files.createTempDirectory("test-app").toFile();
         try {
             File root = Files.createTempDirectory(files.toPath(),"media-").toFile();

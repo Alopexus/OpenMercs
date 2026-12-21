@@ -38,10 +38,10 @@ Push-Location crates/mercs-client-android
 cargo ndk -t arm64-v8a -P 26 --link-libcxx-shared build --release --locked --offline -j 2
 if ($LASTEXITCODE) {throw 'native'}
 Pop-Location
-& "$kit/review-apk.ps1" -OutputDir "$PWD/out-rc1" -VersionName 1.0.0-rc.1 -VersionCode 1000001
+& "$kit/review-apk.ps1" -OutputDir "$PWD/out-1.0.1" -VersionName 1.0.1 -VersionCode 1000004
 ```
 
-For the predecessor use its exact revision and clean target, 1.0.0-rc.0, 1000000 and a fresh
+For the predecessor use its exact revision and clean target, 1.0.0, 1000002 and a fresh
 output path. Keep the same package signing certificate and trusted public keys. Only
 `OpenMercs.apk` from the output goes into the reviewed runtime. Inspect the script's final
 SHA-256, v2/v3 signatures, launch activity, API 26–36 and arm64 checks. It checks 16 KiB ELF
@@ -83,7 +83,7 @@ Never include originals, player tracks, saves, keys or unreviewed files. For exa
 with the raw Ed25519 test signing key matching a pinned public key available to the operator only:
 
 ```powershell
-python tools/release/pack.py --runtime runtime --out signed --revision $env:REVISION --version 1.0.0-rc.1 --sequence 1000001 --fixture-only --rules 143 --protocol 30 --target android-arm64 --channel local --key $env:FIXTURE_KEY
+python tools/release/pack.py --runtime runtime --out signed --revision $env:REVISION --version 1.0.1 --sequence 1000004 --fixture-only --rules 146 --protocol 31 --target android-arm64 --channel local --key $env:FIXTURE_KEY
 if ($LASTEXITCODE) {throw 'pack'}
 ```
 
@@ -93,7 +93,7 @@ The app checks the signature, target, compatibility, part lengths and hashes, co
 file hashes, package name, signing certificate and versions. Part cache resumes after reselecting
 the folder. Budget space for both cached parts and extracted files plus Android staging and
 previous data. The verifier uses Android Ed25519 or the existing native verifier on older devices.
-Local rehearsal has no remote feed. The review script also accepts 1.0.0 with code 1000002, using the same isolated application ID.
+Local rehearsal has no remote feed. The review script also accepts the earlier 1.0.0-rc.0, 1.0.0-rc.1 and 1.0.0 with codes 1000000, 1000001 and 1000002, using the same isolated application ID. From 1.0.1 a version has one number in every channel: 1.0.1 is 1000004.
 
 After importing the original game, open Updates and choose the folder containing
 `android-arm64.json`, `android-arm64.sig` and every numbered `.pack` file. The app selects

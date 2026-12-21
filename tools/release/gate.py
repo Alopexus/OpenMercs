@@ -28,6 +28,9 @@ def version(tag):
         ('campaign/src/save.rs', r'const RULESET_VERSION: u16 = 146;'),
         ('master/src/protocol.rs', r'pub const PROTOCOL: u32 = 1;'),
         ('update/src/main.rs', r'\s*&& m\.sdk == 1'),
+        # The Android app's own check of a data pack's numbers.
+        ('client-android/java/RuntimeData.java',
+         r'\s*require\(protocol == 31 && rules == 146 && "previous-healthy"\.equals\(rollback\)\);'),
     ):
         if not re.search('^'+pattern+'$',Path('crates/mercs-'+source).read_text(encoding='utf8'),re.M):
             raise ValueError('unexpected compatibility identifier in '+source)

@@ -1,4 +1,4 @@
-use mercs_addons::{ENGINE, Package, Result, Store};
+use mercs_addons::{Package, Result, Store};
 use std::path::{Path, PathBuf};
 
 fn run(args: &[String]) -> Result<()> {
@@ -12,7 +12,7 @@ fn run(args: &[String]) -> Result<()> {
     let store = |root: &str| Store::new(Path::new(root));
     let open = |source: &str| Package::open(Path::new(source));
     let value=match args{
- [cmd] if cmd=="--version"=>{println!("mercs-addons {ENGINE}"); return Ok(())},
+ [cmd] if cmd=="--version"=>{println!("mercs-addons {}",env!("CARGO_PKG_VERSION")); return Ok(())},
  [cmd,id,path] if cmd=="scaffold"=>{Package::scaffold(Path::new(path),id)?;open(path)?.inspect()}
  [cmd,source] if cmd=="inspect"||cmd=="validate"=>open(source)?.inspect(),
  [cmd,source,dest] if cmd=="pack"=>{

@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "mercs-addons"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "mercs-launcher"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "egui",
  "image",
@@ -1561,7 +1561,7 @@ dependencies = [
 
 [[package]]
 name = "mercs-net"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "quinn",
  "quinn-proto",
@@ -1686,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "mercs-update"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "ring",
  "semver",

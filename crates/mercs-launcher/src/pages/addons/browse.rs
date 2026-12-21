@@ -118,13 +118,17 @@ fn snapshot() -> Result<Snapshot, String> {
     Ok(snap)
 }
 
+/// The add-on compatibility line, `mercs_addons::ENGINE` written out: the
+/// launcher does not link that crate. Not the release version (ADR 0312).
+const ADDON_ENGINE: &str = "1.0.0";
+
 impl Listing {
     fn compatible(&self) -> bool {
         let m = &self.info.manifest;
         let accepts = |req: &str, v: &str| {
             VersionReq::parse(req).is_ok_and(|r| Version::parse(v).is_ok_and(|v| r.matches(&v)))
         };
-        accepts(&m.engine, env!("CARGO_PKG_VERSION")) && accepts(&m.api, "1.0.0")
+        accepts(&m.engine, ADDON_ENGINE) && accepts(&m.api, "1.0.0")
     }
     fn install(&self, install: &Install, root: &str) -> Result<String, String> {
         let row = &self.row;
@@ -430,6 +434,34 @@ impl Browse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn listing(engine: &str) -> Listing {
+        serde_json::from_value(serde_json::json!({
+            "row": {"id":"demo.harbor.lagoon", "version":"1.0.0", "digest":"0".repeat(64),
+                    "sha256":"1".repeat(64), "size":1},
+            "info": {"class":"cosmetic", "manifest": {"author":"Example studio",
+                     "engine":engine, "api":"^1", "dependencies":[], "conflicts":[],
+                     "capabilities":["visual"]}},
+            "source":"https://example.invalid/lagoon", "license":"CC0-1.0"
+        }))
+        .unwrap()
+    }
+
+    /// The first Community Preview's SDK pinned every add-on it made to
+    /// `=1.0.0`. The catalogue keeps offering them after the update.
+    #[test]
+    fn an_addon_made_for_the_first_preview_stays_compatible() {
+        assert!(listing("=1.0.0").compatible());
+        assert!(!listing("=2.0.0").compatible());
+    }
+
+    /// The catalogue and the add-on tool check against one engine number.
+    #[test]
+    fn the_catalogue_engine_is_the_addon_engine() {
+        let source = include_str!("../../../../mercs-addons/src/lib.rs");
+        let line = format!("pub const ENGINE: &str = \"{ADDON_ENGINE}\";");
+        assert!(source.contains(&line), "{line}");
+    }
+
     #[test]
     #[ignore = "requires a local signed rehearsal snapshot and the release SDK helper"]
     fn reviewed_versions_with_real_store() {

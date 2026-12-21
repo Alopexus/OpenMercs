@@ -1,4 +1,6 @@
 """Isolated fixtures, no production keys, releases, receipts or network."""
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -6,8 +8,57 @@ import unittest
 from cryptography.exceptions import InvalidSignature
 
 from check_updater import verify
+import gate
 from pack import fixture_key, pack
 from rehearsal import report
+
+# The release this tree builds, and the installed one it must update: the
+# first Community Preview, stable 1.0.0 at sequence 1000003, whose updater
+# is 1.0.0. One sequence a version from 1.0.1 on, in every channel.
+RELEASE, SEQUENCE = '1.0.1', 1000004
+INSTALLED_UPDATER = (1, 0, 0)
+
+
+class ReleaseVersionTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.key = self.root / 'fixture.key'
+        fixture_key(self.key)
+        here = os.getcwd()
+        os.chdir(Path(__file__).resolve().parents[2])
+        self.addCleanup(os.chdir, here)
+
+    def test_the_tree_names_the_release(self):
+        self.assertEqual(gate.version('v' + RELEASE), RELEASE)
+
+    def test_the_release_packs_and_rehearses_at_its_sequence(self):
+        runtime = self.root / 'runtime'
+        runtime.mkdir()
+        for name in ('client', 'launcher', 'update', 'server', 'bot'):
+            (runtime / ('mercs-' + name + '.exe')).write_bytes(b'fixture')
+        dest = self.root / 'deliver'
+        sha = 'e' * 40
+        pack(runtime, dest, RELEASE, sha, self.key, 'windows-x64', SEQUENCE, 146, 31,
+             'local', 8, fixture_only=True)
+        manifest = json.loads((dest / 'windows-x64.json').read_bytes())
+        self.assertEqual((manifest['version'], manifest['sequence']), (RELEASE, SEQUENCE))
+        # The installed 1.0.0 updater refuses a manifest whose minimum
+        # launcher is newer than itself.
+        core = tuple(int(n) for n in manifest['minimum_launcher'].split('-')[0].split('.'))
+        self.assertLessEqual(core, INSTALLED_UPDATER)
+        for name in ('OpenMercs-Setup.exe', 'mercs-update.exe', 'OpenMercs-SDK-windows-x64.zip',
+                     'windows-x64-bom.json'):
+            (dest / name).write_bytes(b'fixture')
+        public = self.key.with_suffix('.pub').read_text()
+        self.assertEqual(report(dest, 'windows-x64', sha, RELEASE, public)['sequence'], SEQUENCE)
+
+    def test_the_update_pair_starts_from_the_installed_version(self):
+        from pair import PREDECESSORS
+        previous, sequence = PREDECESSORS[RELEASE]
+        self.assertEqual(previous, '1.0.0')
+        self.assertLess(sequence, SEQUENCE)
 
 
 class RehearsalTests(unittest.TestCase):
@@ -23,7 +74,7 @@ class RehearsalTests(unittest.TestCase):
         self.runtime.mkdir()
         (self.runtime / 'OpenMercs.apk').write_bytes(b'fixture')
         self.dest = self.root / 'deliver'
-        self.args = (self.runtime, self.dest, '1.0.0', self.sha, self.key, 'android-arm64', 1000002, 146, 31)
+        self.args = (self.runtime, self.dest, RELEASE, self.sha, self.key, 'android-arm64', SEQUENCE, 146, 31)
 
     def test_review_apk_cannot_be_signed_as_distribution(self):
         for fixture in (True, False):
@@ -35,12 +86,12 @@ class RehearsalTests(unittest.TestCase):
         pack(*self.args, 'local', 8, fixture_only=True)
         (self.dest / 'OpenMercs.apk').write_bytes(b'fixture')
         (self.dest / 'android-arm64-bom.json').write_bytes(b'{}')
-        args = (self.dest, 'android-arm64', self.sha, '1.0.0', self.public)
+        args = (self.dest, 'android-arm64', self.sha, RELEASE, self.public)
         row = report(*args)
         self.assertTrue(row['fixture_only'])
         self.assertIsNone(row['production_bundle'])
         with self.assertRaisesRegex(ValueError, 'identity'):
-            report(self.dest, 'android-arm64', 'd' * 40, '1.0.0', self.public)
+            report(self.dest, 'android-arm64', 'd' * 40, RELEASE, self.public)
         extra = self.dest / 'undeclared'
         extra.touch()
         with self.assertRaisesRegex(ValueError, 'deliverables'):
@@ -59,13 +110,13 @@ class RehearsalTests(unittest.TestCase):
         for name in ('client', 'launcher', 'update', 'server', 'bot'):
             (runtime / ('mercs-' + name)).write_bytes(b'fixture')
         dest = self.root / 'linux-deliver'
-        pack(runtime, dest, '1.0.0', self.sha, self.key, 'linux-x64', 1000002, 146, 31,
+        pack(runtime, dest, RELEASE, self.sha, self.key, 'linux-x64', SEQUENCE, 146, 31,
              'local', 8, fixture_only=True)
         names = ('OpenMercs-Setup-linux-x64.sh', 'mercs-update-linux-x64',
                  'OpenMercs-SDK-linux-x64.zip', 'linux-x64-bom.json')
         for name in names:
             (dest / name).write_bytes(b'fixture')
-        args = (dest, 'linux-x64', self.sha, '1.0.0', self.public)
+        args = (dest, 'linux-x64', self.sha, RELEASE, self.public)
         self.assertEqual(report(*args)['native_signature'], 'none')
         for name in names[:3]:
             (dest / name).unlink()

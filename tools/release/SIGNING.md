@@ -3,7 +3,7 @@
 ## Hosted rehearsal
 
 After approval, select **Release rehearsal** on the reviewed default branch with version
-`v1.0.0`. Confirm the checked-out SHA against the approved revision before using results.
+`v1.0.1`. Confirm the checked-out SHA against the approved revision before using results.
 Keep `ENABLE_RELEASE_PROMOTION` unset or false. The workflow has no tag trigger, production
 credentials or publishing job. It uses pinned actions, local update trust and disposable keys.
 [Manual dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
@@ -60,10 +60,10 @@ Use only a separate disposable pair in an offline rehearsal.
    checksums and test results per target. Serialize sequence allocation per update channel.
    Keep the first ten SHA characters in `MERCS_BUILD_ID`. Build client, launcher, server,
    bot, helper, updater and SDK together. Set `OPENMERCS_PACKAGED=1` on desktop.
-2. For v1.0.0 compile with `OPENMERCS_CHANNEL=stable`,
+2. For v1.0.1 compile with `OPENMERCS_CHANNEL=stable`,
    `OPENMERCS_REPOSITORY=Alopexus/OpenMercs` and only independently approved public
    verification keys in `OPENMERCS_UPDATE_KEYS`. Check the actual desktop updater with
-   `python tools/release/check_updater.py UPDATER --revision SHA --version 1.0.0 --channel stable --key-id IDS`.
+   `python tools/release/check_updater.py UPDATER --revision SHA --version 1.0.1 --channel stable --key-id IDS`.
    Supply the full comma-separated set of approved IDs from the trust register.
    Repeat with a wrong ID, channel and changed SHA prefix and require failure.
 3. On each desktop run `python tools/release/asset_bundle.py acquire STORE NEW_DIRECTORY`
@@ -98,7 +98,7 @@ The evidence owner signs the reviewed receipt independently of update signing.
 Its body includes revision, tag, integer sequence, every gate and exact asset digest map.
 Keep logs and the receipt private.
 
-Run `python tools/release/gate.py v1.0.0 DRAFT` on a clean trusted checkout with
+Run `python tools/release/gate.py v1.0.1 DRAFT` on a clean trusted checkout with
 `PREVIOUS_RELEASE_SEQUENCE` from the protected stream ledger (zero only for an empty
 stream), `EVIDENCE_PUBLIC_KEY`, `OPENMERCS_UPDATE_KEYS` and `PRIVATE_RUN_RECEIPT` supplied
 privately. Without DRAFT this checks only source identifiers. Fail on any changed bytes,
@@ -110,7 +110,7 @@ the tested healthy slot. A corrective distribution must advance the sequence.
 ## Local candidate builds
 
 Run the existing Mac script on Apple Silicon with a fresh disposable full-content runtime,
-a new output folder, 1.0.0, the full revision and --local-candidate. This checks the locked
+a new output folder, 1.0.1, the full revision and --local-candidate. This checks the locked
 rooms and terrain, uses com.openmercs.game, and copies the final ad-hoc signed executable
 bytes back into this staging folder for packing. Use only a staging copy for that operation.
 The resulting DMG is for local verification. It has no Developer ID signature or notarisation.
@@ -126,7 +126,7 @@ OPENMERCS_ANDROID_KEYSTORE and OPENMERCS_ANDROID_ALIAS. Provision the store and 
 passwords to the signer process only, using OPENMERCS_ANDROID_STORE_PASSWORD and
 OPENMERCS_ANDROID_KEY_PASSWORD. Do not place these values in command lines, logs or source.
 Verify the output with the independent signer certificate, then pack the complete Android
-content plus OpenMercs.apk at version 1.0.0 and sequence 1000003. Previous review apps
+content plus OpenMercs.apk at version 1.0.1 and sequence 1000004. Previous review apps
 have independent storage and cannot update in place to this app.
 
 A candidate signature alone does not qualify an artifact for promotion. The manual
