@@ -12,7 +12,7 @@
 //!
 //! The band's three parts each show a page from their own ring: the band
 //! **chooses** one (the large MFD's TAC; on the lance's wing the lance while
-//! the pilot has a lancemate, the systems or the target otherwise), and the
+//! the pilot has a lancemate, systems and weapons otherwise), and the
 //! pilot **pins** another by stepping it (`F9` to `F11`, the dash's page
 //! keys, as the Inner Sphere's), the page keys lit full for a pinned page,
 //! dimmer for a chosen one.
@@ -262,7 +262,7 @@ pub fn in_a_lance(hud: &HudState) -> bool {
 
 /// **The page the band chooses** for a part, the pilot not having pinned
 /// one: the lance on its wing while the pilot has a lancemate, else the
-/// wing's own first.
+/// systems on the left and weapons on the right. The target stays on TAC.
 #[must_use]
 pub fn chosen(part: Part, hud: &HudState, look: Look) -> Page {
     let lance_here = look.lance_on_right == (part == Part::Right);
@@ -270,7 +270,7 @@ pub fn chosen(part: Part, hud: &HudState, look: Look) -> Page {
         Part::Centre => Page::Tac,
         _ if lance_here && in_a_lance(hud) => Page::Lance,
         Part::Left => Page::Sys,
-        Part::Right => Page::Tgt,
+        Part::Right => Page::Wpn,
     }
 }
 
@@ -4136,19 +4136,36 @@ mod tests {
         canvas.instances.len()
     }
 
+    #[test]
+    fn the_solo_band_starts_with_weapons_and_the_target_on_tac() {
+        let mut r = readings();
+        r.hud.target = Some(target(whole()));
+        let pages = band_pages(&r, LOOK);
+        assert_eq!(pages[2].page, Page::Wpn);
+        assert!(!pages[2].pinned);
+        assert_eq!(with_wings(&pages), [false, false]);
+        let dolls = band_dolls_in(Part::Centre, &r, (1024, 438), MfdLayout::CardsTop);
+        assert!(dolls.iter().any(|(card, _)| *card == 1));
+        r.band_steps[2] = 3;
+        let right = band_pages(&r, LOOK)[2];
+        assert_eq!(right.page, Page::Tgt);
+        assert!(right.pinned);
+        assert!(with_wings(&band_pages(&r, LOOK))[1]);
+    }
+
     /// **The band chooses the lance's page while the pilot has a lancemate
-    /// standing**, the target's (or the systems') alone; a step pins the
+    /// standing**, weapons (or systems) alone; a step pins the
     /// next page round its ring, and the key of a pinned page is full, a
     /// chosen one's dimmer, a command's as authored.
     #[test]
     fn the_band_chooses_the_lance_with_a_lancemate_and_a_step_pins() {
         let mut r = readings();
-        assert_eq!(chosen(Part::Right, &r.hud, LOOK), Page::Tgt);
+        assert_eq!(chosen(Part::Right, &r.hud, LOOK), Page::Wpn);
         assert_eq!(chosen(Part::Left, &r.hud, LOOK), Page::Sys);
         r.hud.lance[0] = Some(mate(2, true));
         assert_eq!(
             chosen(Part::Right, &r.hud, LOOK),
-            Page::Tgt,
+            Page::Wpn,
             "a lost lancemate is no lance"
         );
         r.hud.lance[1] = Some(mate(3, false));
@@ -4158,7 +4175,7 @@ mod tests {
             ..LOOK
         };
         assert_eq!(chosen(Part::Left, &r.hud, left), Page::Lance);
-        assert_eq!(chosen(Part::Right, &r.hud, left), Page::Tgt);
+        assert_eq!(chosen(Part::Right, &r.hud, left), Page::Wpn);
         let pages = band_pages(&r, LOOK);
         assert_eq!(pages.map(|s| s.page), [Page::Sys, Page::Tac, Page::Lance]);
         assert!(pages.iter().all(|s| !s.pinned));
@@ -4802,14 +4819,13 @@ mod tests {
     /// at once.
     #[test]
     fn a_card_slides_across_in_its_time() {
-        // DMG on the left, WPN on the right (no lancemate: TGT the band's
-        // choice, one step on).
+        // DMG on the left, the default WPN on the right.
         let mut r = readings();
-        r.band_steps = [2, 0, 1];
+        r.band_steps = [2, 0, 0];
         let pages = band_pages(&r, LOOK);
         let mut sweep = Sweep::default();
         assert_eq!(sweep.step(&pages, 1_000), [1.0, 0.0], "settled at once");
-        r.band_steps = [3, 0, 1];
+        r.band_steps = [3, 0, 0];
         let pages = band_pages(&r, LOOK);
         let ticks = (SWEEP_SECONDS * TICKS_PER_SECOND).round() as i32;
         let half = sweep.step(&pages, 1_000 + ticks / 2);
@@ -4866,7 +4882,7 @@ mod tests {
         let mechs = Mechs::default();
         let mut r = readings();
         r.hud.target = Some(target(whole()));
-        r.band_steps = [0, 0, 1];
+        r.band_steps = [0, 0, 0];
         let at = |share: f32| {
             let mut r = r.clone();
             r.band_sweep = Some([0.0, share]);
