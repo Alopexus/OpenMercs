@@ -39,7 +39,7 @@ final class TextEntry {
     // The client takes the inbox every frame while an entry is up. If it
     // stops (its screen ended under the entry), the entry puts itself away.
     private static final long WATCHDOG_MS=3000;
-    private static final int PANEL=0xf20c0d10, AMBER=0xfff2b233, INK=0xff07080a, WHITE=0xffede6d8;
+    private static final int PANEL=0xf20c0d10, AMBER=0xfff2b233, INK=0xff07080a;
 
     private final Activity activity;
     private final TextEntryRules.Inbox inbox=new TextEntryRules.Inbox();
@@ -152,7 +152,13 @@ final class TextEntry {
         field.setInputType(TextEntryRules.inputType(kind));
         field.setImeOptions(TextEntryRules.imeOptions(kind,action));
         if (limit>0) field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
-        field.setTextColor(WHITE);
+        // The activity theme can supply a white EditText background.
+        // Own both colours, including when the IME selects a suggestion.
+        field.setBackgroundColor(TextEntryRules.FIELD_BACKGROUND);
+        field.setTextColor(TextEntryRules.FIELD_TEXT);
+        field.setHighlightColor(0xff654819);
+        field.setPadding(dp(12),dp(6),dp(12),dp(6));
+        field.setMinHeight(dp(48));
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP,18);
         field.setText(text==null?"":text);
         field.setSelection(field.length());

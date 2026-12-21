@@ -15,7 +15,23 @@ public final class TextEntryTests {
         if (!value) throw new AssertionError("Text entry check "+(passed+1));
         passed++;
     }
+    private static double channel(int value) {
+        double c=(value&255)/255.0;
+        return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);
+    }
+    private static double luminance(int rgb) {
+        return 0.2126*channel(rgb>>16)+0.7152*channel(rgb>>8)+0.0722*channel(rgb);
+    }
     public static void main(String[] args) {
+        // The activity may supply a white edit box. Require an opaque,
+        // dark field and readable text even over that background.
+        int background=TextEntryRules.FIELD_BACKGROUND;
+        double light=luminance(TextEntryRules.FIELD_TEXT), dark=luminance(background);
+        double contrast=(Math.max(light,dark)+0.05)/(Math.min(light,dark)+0.05);
+        if ((background>>>24)!=255 || dark>=light || contrast<4.5)
+            throw new AssertionError("Phone entry text contrast "+contrast);
+        passed++;
+
         // Every value is Android's.
         check(TextEntryRules.CLASS_TEXT==InputType.TYPE_CLASS_TEXT);
         check(TextEntryRules.CLASS_NUMBER==InputType.TYPE_CLASS_NUMBER);

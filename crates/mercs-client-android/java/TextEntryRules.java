@@ -8,6 +8,8 @@ import java.util.ArrayList;
 final class TextEntryRules {
     private TextEntryRules() {}
 
+    static final int FIELD_BACKGROUND=0xff202329, FIELD_TEXT=0xffede6d8;
+
     // A field's kind, as the client's osk_system::Kind::code numbers it.
     static final int PLAIN=0, NAME=1, SEARCH=2, PASSWORD=3, ADDRESS=4, NUMBER=5, CHAT=6;
     // A field's last key, as the client's osk_system::action_code numbers it.
