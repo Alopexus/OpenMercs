@@ -12871,6 +12871,19 @@ fn settle_load(device: &mut hardware::Hardware, client: &Client) {
         .as_ref()
         .is_some_and(sky_remade::RemadeSky::is_modern);
     flight_loading::breathe();
+    #[cfg(target_os = "linux")]
+    if client.net.is_some() && flight_loading::breathing::lent() {
+        // Moving units can produce exhaust on a resident world even
+        // where the map has no fixed smoke emitters.
+        device.warm_join(
+            plumes::on() && (client.resident_world.is_some() || !client.plumes.emitters.is_empty()),
+            modern,
+            client
+                .remade_sky
+                .as_ref()
+                .is_some_and(|sky| sky.assets.spires.is_some()),
+        );
+    }
     device.warm_up(
         client.relief_ground.is_some(),
         sky_remade::band::on() && !modern,

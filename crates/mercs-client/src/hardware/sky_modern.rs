@@ -731,11 +731,7 @@ fn make_pipeline(
 }
 
 impl Hardware {
-    /// **Record one view's modern sky**: the skyline taken up when the
-    /// sky's revision is new, the view's block, one command. `false` when
-    /// the device could not make the pipeline, which it then does not try
-    /// again.
-    pub(super) fn record_modern_sky(&mut self, frame: &SkyFrame<'_>, sky: &ModernSky) -> bool {
+    pub(in crate::hardware) fn prepare_modern_sky(&mut self) -> bool {
         if self.sky.modern.refused {
             return false;
         }
@@ -749,6 +745,17 @@ impl Hardware {
                 return false;
             }
             self.sky.modern.store = Some(made);
+        }
+        true
+    }
+
+    /// **Record one view's modern sky**: the skyline taken up when the
+    /// sky's revision is new, the view's block, one command. `false` when
+    /// the device could not make the pipeline, which it then does not try
+    /// again.
+    pub(super) fn record_modern_sky(&mut self, frame: &SkyFrame<'_>, sky: &ModernSky) -> bool {
+        if !self.prepare_modern_sky() {
+            return false;
         }
         let Some(store) = self.sky.modern.store.as_mut() else {
             return false;

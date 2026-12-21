@@ -1956,11 +1956,8 @@ impl Half {
 }
 
 impl Hardware {
-    /// **Record one view's plumes**: the view's block, its plumes after
-    /// the pass's others, one command. `false` with none, or when the
-    /// device refused the pipeline.
-    pub(super) fn record_plumes(&mut self, frame: &PlumeFrame, plumes: &[Plume]) -> bool {
-        if self.plumes.refused || plumes.is_empty() || probe_none() {
+    pub(in crate::hardware) fn prepare_plumes(&mut self) -> bool {
+        if self.plumes.refused || probe_none() {
             return false;
         }
         if self.plumes.store.is_none() {
@@ -1973,6 +1970,16 @@ impl Hardware {
                 return false;
             }
             self.plumes.store = Some(made);
+        }
+        true
+    }
+
+    /// **Record one view's plumes**: the view's block, its plumes after
+    /// the pass's others, one command. `false` with none, or when the
+    /// device refused the pipeline.
+    pub(super) fn record_plumes(&mut self, frame: &PlumeFrame, plumes: &[Plume]) -> bool {
+        if plumes.is_empty() || !self.prepare_plumes() {
+            return false;
         }
         let floats = block(
             frame,
@@ -2066,21 +2073,36 @@ impl Hardware {
     /// once.
     pub(super) fn plumes_at_half(&mut self) -> bool {
         let resolution = plumes_dynamic::resolution();
-        if resolution == Resolution::Full
-            || census_requested()
-            || super::gpu_counts::requested()
-            // A mark inside the world's pass is lost where the half path
-            // breaks it; drawn after the pass, it breaks nothing.
-            || (plumes_dynamic::half_form() == plumes_dynamic::HalfForm::Split
-                && self.gpu.timer.marks_inside_passes(&self.gpu.device))
-            || self.plumes.store.is_none()
-        {
+        if !self.can_draw_half(resolution) {
             return false;
         }
         let dynamic_half = resolution == Resolution::Dynamic && {
             let puffs = puffs_of(&self.pass.commands);
             self.dynamic_half(puffs)
         };
+        self.prepare_half(resolution) && (resolution == Resolution::Half || dynamic_half)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn warm_half_plumes(&mut self) {
+        let resolution = plumes_dynamic::resolution();
+        if self.can_draw_half(resolution) {
+            self.prepare_half(resolution);
+        }
+    }
+
+    fn can_draw_half(&self, resolution: Resolution) -> bool {
+        !(resolution == Resolution::Full
+            || census_requested()
+            || super::gpu_counts::requested()
+            // A mark inside the world's pass is lost where the half path
+            // breaks it; drawn after the pass, it breaks nothing.
+            || (plumes_dynamic::half_form() == plumes_dynamic::HalfForm::Split
+                && self.gpu.timer.marks_inside_passes(&self.gpu.device))
+            || self.plumes.store.is_none())
+    }
+
+    fn prepare_half(&mut self, resolution: Resolution) -> bool {
         let Some(store) = &mut self.plumes.store else {
             return false;
         };
@@ -2110,7 +2132,7 @@ impl Hardware {
             };
             store.half = Some(made);
         }
-        matches!(store.half, Some(Ok(_))) && (resolution == Resolution::Half || dynamic_half)
+        matches!(store.half, Some(Ok(_)))
     }
 
     /// **Dynamic's choice for the frame being drawn**
@@ -2936,4 +2958,18 @@ pub(super) mod tests {
             }
         }
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "needs a GPU and default graphics settings"]
+fn join_prepares_plumes_before_the_first_draw() {
+    let mut device = Hardware::headless(128, 72).expect("an adapter");
+    device.warm_join(false, false, false);
+    assert!(device.plumes.store.is_none());
+    device.warm_join(true, false, false);
+    let store = device.plumes.store.as_ref().expect("full plumes at load");
+    assert!(matches!(store.half, Some(Ok(_))), "half plumes at load");
+    assert!(device.plumes.dynamic.state.is_none());
+    assert!(device.pass.commands.is_empty());
 }

@@ -3578,6 +3578,26 @@ impl Hardware {
         }
     }
 
+    /// Compile the join's first effects between turns of the loading loop.
+    /// Use the draw paths' stores, without recording a draw or deciding the
+    /// dynamic particle resolution for a frame that has not started.
+    #[cfg(target_os = "linux")]
+    pub fn warm_join(&mut self, plumes: bool, modern: bool, spires: bool) {
+        crate::flight_loading::breathe();
+        if plumes && self.prepare_plumes() {
+            crate::flight_loading::breathe();
+            self.warm_half_plumes();
+            crate::flight_loading::breathe();
+        }
+        if modern && self.prepare_modern_sky() {
+            crate::flight_loading::breathe();
+            if spires {
+                self.prepare_spires();
+                crate::flight_loading::breathe();
+            }
+        }
+    }
+
     /// The headless frame as a framebuffer, colour only; the depth stays
     /// cleared. Copies the frame out and waits for the device.
     pub fn read_back(&mut self) -> Result<Framebuffer, String> {

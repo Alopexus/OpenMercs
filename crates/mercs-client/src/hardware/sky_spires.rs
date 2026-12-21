@@ -626,19 +626,8 @@ impl Spires {
 }
 
 impl Hardware {
-    /// **Record one view's spires**, after its modern sky: the mesh taken up
-    /// when the sky's revision is new, the view's block, one command.
-    /// `false` when there is no mesh or the device refused the pipeline.
-    /// `in_volume`: the view's sky took the clouds' volume, so with
-    /// `MERCS_SKY_VOLUME_PEAKS=on` the spires keep the cloud in front of
-    /// them ([`shader_in_cloud`]).
-    pub(super) fn record_spires(
-        &mut self,
-        frame: &SkyFrame<'_>,
-        spires: &SpireFrame,
-        in_volume: bool,
-    ) -> bool {
-        if self.sky.spires.refused || frame.assets.spires.is_none() {
+    pub(in crate::hardware) fn prepare_spires(&mut self) -> bool {
+        if self.sky.spires.refused {
             return false;
         }
         if self.sky.spires.store.is_none() {
@@ -651,6 +640,24 @@ impl Hardware {
                 return false;
             }
             self.sky.spires.store = Some(made);
+        }
+        true
+    }
+
+    /// **Record one view's spires**, after its modern sky: the mesh taken up
+    /// when the sky's revision is new, the view's block, one command.
+    /// `false` when there is no mesh or the device refused the pipeline.
+    /// `in_volume`: the view's sky took the clouds' volume, so with
+    /// `MERCS_SKY_VOLUME_PEAKS=on` the spires keep the cloud in front of
+    /// them ([`shader_in_cloud`]).
+    pub(super) fn record_spires(
+        &mut self,
+        frame: &SkyFrame<'_>,
+        spires: &SpireFrame,
+        in_volume: bool,
+    ) -> bool {
+        if frame.assets.spires.is_none() || !self.prepare_spires() {
+            return false;
         }
         let Some(store) = self.sky.spires.store.as_mut() else {
             return false;
@@ -1201,4 +1208,17 @@ pub(crate) mod tests {
         let (declined, _) = draw(TextureFilter::Nearest, Some(spires), false);
         assert!(!declined);
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "needs a GPU and default graphics settings"]
+fn join_prepares_sky_before_the_first_draw() {
+    let mut device = Hardware::headless(128, 72).expect("an adapter");
+    device.warm_join(false, true, false);
+    assert!(device.sky.modern.store.is_some(), "modern sky at load");
+    assert!(device.sky.spires.store.is_none());
+    device.warm_join(false, true, true);
+    assert!(device.sky.spires.store.is_some(), "spires at load");
+    assert!(device.pass.commands.is_empty());
 }
