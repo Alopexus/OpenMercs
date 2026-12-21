@@ -539,10 +539,45 @@ fn mix(a: Colour, b: Colour, t: f32) -> Colour {
 
 /// **Whether a self-test waits for each map it asks for**
 /// (`MERCS_RADAR_MAP_WAIT=1`), so its frames show the map and not the lines
-/// drawn while it was made.
+/// drawn while it was made; or a test that asked for it on its thread
+/// ([`wait_on_this_thread`]).
 fn waits() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("MERCS_RADAR_MAP_WAIT").is_ok_and(|v| v.trim() == "1"))
+        || waits_on_this_thread()
+}
+
+#[cfg(test)]
+thread_local! {
+    static WAITS_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn waits_on_this_thread() -> bool {
+    WAITS_HERE.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+const fn waits_on_this_thread() -> bool {
+    false
+}
+
+/// **A test's maps, waited for on its thread** until the guard is dropped,
+/// whatever `MERCS_RADAR_MAP_WAIT` says. The map being drawn is the
+/// process's one ([`PENDING`]), taken up by the next canvas to ask: a test
+/// that draws two atlases side by side would otherwise see the map land in
+/// one of them frames before the other, at a frame set by how long the bake
+/// took on the machine that day.
+#[cfg(test)]
+#[must_use = "the wait lasts while the guard is held"]
+pub fn wait_on_this_thread() -> impl Drop {
+    struct Held(bool);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            WAITS_HERE.with(|cell| cell.set(self.0));
+        }
+    }
+    Held(WAITS_HERE.with(|cell| cell.replace(true)))
 }
 
 /// **How far the player stands from the map's middle**, pixels, the larger

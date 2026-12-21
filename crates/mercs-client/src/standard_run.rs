@@ -1363,6 +1363,14 @@ mod tests {
                 .expect("it has one"),
         );
         let turn = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        // **Each radar map waited for as it is asked** (as the archive
+        // suites' `MERCS_RADAR_MAP_WAIT=1` does): the map being drawn is the
+        // process's one, taken up by the first atlas to ask once it is
+        // ready, so without this the two sets' atlases took theirs frames
+        // apart (at a tick set by how long the bake took: 436, or 342) and
+        // every screen of one set was handed over again on a frame the
+        // other's was not.
+        let _maps = crate::radar_map::wait_on_this_thread();
         for preset in ["enhanced", "classic"] {
             let flight = flight_record::Flight::load(&folder.join(format!("{preset}.flight.json")))
                 .expect("the recording");
