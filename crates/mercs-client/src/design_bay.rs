@@ -2654,8 +2654,8 @@ mod tests {
             move |n: &str| (n == name).then(|| PathBuf::from(value))
         };
         assert_eq!(
-            folder_in(&only("APPDATA", r"C:\Users\p\AppData\Roaming")).unwrap(),
-            Path::new(r"C:\Users\p\AppData\Roaming")
+            folder_in(&only("APPDATA", r"C:\Profiles\Pilot\Roaming")).unwrap(),
+            Path::new(r"C:\Profiles\Pilot\Roaming")
                 .join("Mercs")
                 .join("designs")
         );

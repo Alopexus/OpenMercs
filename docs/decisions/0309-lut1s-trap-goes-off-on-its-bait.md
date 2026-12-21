@@ -115,8 +115,7 @@ Masakari, the Gladiator and the Loki, whole, come for him and destroy him at 175
 `med1scn1`'s scripted nuke fires at 176 s, 230 m from the idle player, and its fire destroys him at 183.7 s under
 146, under the Windows markers and under `DosFull` alike, to the point.
 
-The seconds-apart traces of the Windows and the first 146 build are the first two measuring agents' probe runs
-(`lanes/sim/logs/99-probe-before.log`, `99-probe-after.log` in the batch's records).
+The timing tests above compare the Windows markers with the first implementation of rule 146.
 
 ## Not done
 
