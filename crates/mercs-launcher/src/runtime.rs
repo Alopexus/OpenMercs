@@ -586,7 +586,11 @@ mod tests {
             seen[0],
             seen.last()
         );
-        assert!(seen.windows(2).all(|p| p[0].done <= p[1].done), "went back");
+        assert!(
+            seen.windows(2)
+                .all(|p| p[0].stage != p[1].stage || p[0].done <= p[1].done),
+            "went back"
+        );
         assert!(seen.iter().filter(|p| p.stage == "download").count() > 10);
         assert_eq!(seen.last().unwrap().done, offer.bytes);
         let (sender, reports) = std::sync::mpsc::channel();

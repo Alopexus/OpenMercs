@@ -10,7 +10,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::{Command, ExitCode, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -40,14 +40,13 @@ impl Progress {
         Self::default()
     }
     fn begin(&mut self, stage: &'static str, version: &str, total: u64) {
+        self.carry_on(stage, version, 0, total);
+    }
+    /// A stage that starts with some of it already done.
+    fn carry_on(&mut self, stage: &'static str, version: &str, done: u64, total: u64) {
         self.stage = stage;
         version.clone_into(&mut self.version);
-        (self.done, self.total) = (0, total);
-        self.say(true);
-    }
-    /// The same count, now doing something else with it.
-    fn turn(&mut self, stage: &'static str) {
-        self.stage = stage;
+        (self.done, self.total) = (done, total);
         self.say(true);
     }
     fn reach(&mut self, done: u64) {
@@ -329,31 +328,33 @@ const NO_CURL: &str = "updates are fetched with curl, which is not installed (th
 fn fetcher(curl: &Path) -> Result<()> {
     require(cfg!(windows) || curl.is_file(), NO_CURL)
 }
-fn network(file: &Path, url: &str, max: u64, arrived: &mut dyn FnMut(u64)) -> Result<()> {
+/// Why curl ended without the whole file.
+struct Stopped {
+    code: Option<i32>,
+    why: String,
+}
+/// Fetch one address into one file, telling how much of the file is there.
+fn curl(
+    file: &Path,
+    url: &str,
+    max: u64,
+    limits: &[&str],
+    arrived: &mut dyn FnMut(u64),
+) -> Result<std::result::Result<(), Stopped>> {
     let local = channel() == "local" && url.starts_with("http://127.0.0.1:");
     require(local || url.starts_with("https://"), "HTTPS required")?;
-    let curl = if cfg!(windows) {
+    let program = if cfg!(windows) {
         PathBuf::from(env::var_os("SystemRoot").ok_or("SystemRoot")?).join("System32/curl.exe")
     } else {
         PathBuf::from("/usr/bin/curl")
     };
     // A fresh Ubuntu desktop carries no curl. Say so, not "No such file".
-    fetcher(&curl)?;
-    let mut cmd = Command::new(curl);
-    cmd.args([
-        "-q",
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--connect-timeout",
-        "5",
-        "--max-time",
-        "300",
-        "--max-filesize",
-        &max.to_string(),
-        "--proto",
-        if local { "=http" } else { "=https" },
-    ]);
+    fetcher(&program)?;
+    let mut cmd = Command::new(program);
+    cmd.args(["-q", "--fail", "--silent", "--show-error"])
+        .args(limits)
+        .args(["--max-filesize", &max.to_string()])
+        .args(["--proto", if local { "=http" } else { "=https" }]);
     if !local {
         cmd.args(["--location", "--max-redirs", "4", "--proto-redir", "=https"]);
     } else {
@@ -364,19 +365,207 @@ fn network(file: &Path, url: &str, max: u64, arrived: &mut dyn FnMut(u64)) -> Re
         .arg(file)
         .arg("--url")
         .arg(url)
+        .stderr(Stdio::piped())
         .spawn()?;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        // Nothing is there until the first bytes are.
-        arrived(fs::metadata(file).map_or(0, |m| m.len()).min(max));
+        arrived(length(file));
         std::thread::sleep(Duration::from_millis(100));
     };
-    require(
-        status.success() && fs::metadata(file)?.len() <= max,
-        "download failed or oversized",
-    )
+    if status.success() {
+        return Ok(Ok(()));
+    }
+    // One short line, so it cannot fill the pipe while curl runs.
+    let mut why = String::new();
+    if let Some(mut said) = child.stderr.take() {
+        let _ = said.read_to_string(&mut why);
+    }
+    Ok(Err(Stopped {
+        code: status.code(),
+        why: spoken(&why),
+    }))
+}
+/// curl's message without its name and number: "curl: (28) Too slow" says
+/// "Too slow".
+fn spoken(message: &str) -> String {
+    let m = message.trim().trim_start_matches("curl: ");
+    m.strip_prefix('(')
+        .and_then(|m| m.split_once(") "))
+        .map_or(m, |(_, words)| words)
+        .to_owned()
+}
+/// Nothing is there until the first bytes are.
+fn length(file: &Path) -> u64 {
+    fs::metadata(file).map_or(0, |m| m.len())
+}
+/// The release's description: small, so its time is bounded and it starts anew.
+fn network(file: &Path, url: &str, max: u64) -> Result<()> {
+    let limits = ["--connect-timeout", "5", "--max-time", "300"];
+    if let Err(stopped) = curl(file, url, max, &limits, &mut |_| ())? {
+        return Err(format!("download failed ({})", stopped.why).into());
+    }
+    require(length(file) <= max, "download failed or oversized")
+}
+/// A pack has no time limit. A slow connection is not a broken one: only 30
+/// seconds with next to nothing arriving ends an attempt.
+const PACK_LIMITS: [&str; 8] = [
+    "--connect-timeout",
+    "15",
+    "--speed-limit",
+    "1024",
+    "--speed-time",
+    "30",
+    "--continue-at",
+    "-",
+];
+/// Attempts in a row that bring next to nothing before the download gives up.
+const TRIES: u32 = 5;
+/// What an attempt, or several together, must bring to count as going on.
+const HEADWAY: u64 = 64 << 10;
+/// The first pause between them. Each one after is twice as long.
+const PAUSE: Duration = Duration::from_secs(1);
+/// curl's own codes: the server cannot resume, and the disk took no more.
+const CANNOT_RESUME: i32 = 33;
+const CANNOT_WRITE: i32 = 23;
+fn whole(file: &Path, p: &Part) -> bool {
+    length(file) == p.size
+        && File::open(file).is_ok_and(|mut f| {
+            transfer(
+                &mut f,
+                &mut io::sink(),
+                p.size,
+                &p.sha256,
+                &mut Sha256::new(),
+            )
+            .is_ok()
+        })
+}
+/// Bring one pack to its full length and digest, from wherever it stands.
+fn fetch_pack(file: &Path, url: &str, p: &Part, arrived: &mut dyn FnMut(u64)) -> Result<()> {
+    let mut best = length(file);
+    let mut tries = 0;
+    let mut spoiled = false;
+    loop {
+        if length(file) >= p.size {
+            if whole(file, p) {
+                return Ok(());
+            }
+            // What was kept, or what came, is not this pack. Fetch it once more.
+            remove_if_present(file)?;
+            require(!spoiled, "a downloaded part does not match the release")?;
+            (spoiled, best) = (true, 0);
+        }
+        let Err(stopped) = curl(file, url, p.size, &PACK_LIMITS, arrived)? else {
+            require(length(file) >= p.size, "a downloaded part is short")?;
+            continue;
+        };
+        if stopped.code == Some(CANNOT_RESUME) {
+            remove_if_present(file)?;
+        }
+        if length(file) >= best + HEADWAY {
+            (best, tries) = (length(file), 0);
+        } else {
+            tries += 1;
+        }
+        if tries == TRIES || stopped.code == Some(CANNOT_WRITE) {
+            return Err(format!(
+                "The download stopped: {}. What has arrived is kept. Check again to carry on.",
+                stopped.why
+            )
+            .into());
+        }
+        let resume = Instant::now() + PAUSE * 2u32.pow(tries.saturating_sub(1));
+        while Instant::now() < resume {
+            arrived(length(file));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+/// Where the packs of an update wait until all of it is unpacked, so that a
+/// download can be carried on after the launcher, or the computer, has closed.
+///
+/// It stands beside the installation, on the same disk, and not in it: a copy
+/// installed by an earlier version keeps that version's uninstaller, which
+/// would leave these files behind, and a setup refuses a folder that holds any.
+struct Packs(PathBuf);
+impl Packs {
+    fn home(root: &Path) -> Result<PathBuf> {
+        let name = root.file_name().and_then(|n| n.to_str()).ok_or("folder")?;
+        Ok(root.with_file_name(format!(".{name}-download")))
+    }
+    /// The folder for one signed release. Packs of any other are thrown away.
+    fn open(root: &Path, work: &Path, digest: &str) -> Result<Self> {
+        let release = &digest[..16];
+        let home = Self::home(root)?;
+        Self::discard(root, Some(release));
+        let made = fs::create_dir_all(home.join(release)).is_ok()
+            && clean(&home).is_ok()
+            && clean(&home.join(release)).is_ok();
+        if made {
+            return Ok(Self(home.join(release)));
+        }
+        // Beside it nothing can be written. The download then lasts as long
+        // as this attempt does.
+        let dir = work.join(".packs");
+        fs::create_dir(&dir)?;
+        Ok(Self(dir))
+    }
+    /// Take away what [`Self::open`] makes, and nothing else.
+    fn discard(root: &Path, except: Option<&str>) {
+        let Ok(home) = Self::home(root) else { return };
+        if clean(&home).is_err() {
+            return;
+        }
+        for release in fs::read_dir(&home).into_iter().flatten().flatten() {
+            let name = release.file_name();
+            let Some(name) = name.to_str().filter(|n| valid_hex(n, 16)) else {
+                continue;
+            };
+            if Some(name) == except || clean(&release.path()).is_err() {
+                continue;
+            }
+            for pack in fs::read_dir(release.path()).into_iter().flatten().flatten() {
+                if pack.path().extension().is_some_and(|e| e == "pack") {
+                    let _ = fs::remove_file(pack.path());
+                }
+            }
+            let _ = fs::remove_dir(release.path());
+        }
+        let _ = fs::remove_dir(home);
+    }
+    fn path(&self, p: &Part) -> Result<PathBuf> {
+        let file = self.0.join(&p.name);
+        if fs::symlink_metadata(&file).is_ok() {
+            clean(&file)?;
+        }
+        Ok(file)
+    }
+    /// Every pack, whole and checked. What an earlier attempt left is used.
+    fn fill(&self, feed: &Feed, m: &Manifest, progress: &mut Progress) -> Result<()> {
+        let mut here = Vec::new();
+        for p in &m.parts {
+            let file = self.path(p)?;
+            if length(&file) >= p.size && !whole(&file, p) {
+                fs::remove_file(&file)?;
+            }
+            here.push(length(&file));
+        }
+        let total = m.parts.iter().map(|p| p.size).sum();
+        progress.carry_on("download", &m.version, here.iter().sum(), total);
+        for (i, p) in m.parts.iter().enumerate() {
+            if here[i] < p.size {
+                let others = here.iter().sum::<u64>() - here[i];
+                fetch_pack(&self.path(p)?, feed.address(&p.name)?, p, &mut |n| {
+                    progress.reach(others + n);
+                })?;
+                here[i] = p.size;
+                progress.reach(others + p.size);
+            }
+        }
+        Ok(())
+    }
 }
 enum Feed {
     Folder(PathBuf),
@@ -411,7 +600,7 @@ impl Feed {
             }
         };
         let path = dir.join("discovery.json");
-        network(&path, &endpoint, 2 << 20, &mut |_| ())?;
+        network(&path, &endpoint, 2 << 20)?;
         let json: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
         Self::select(json, channel())
     }
@@ -440,49 +629,45 @@ impl Feed {
         )?;
         Ok(Self::Assets(json))
     }
-    fn get(&self, name: &str, to: &Path, max: u64, arrived: &mut dyn FnMut(u64)) -> Result<()> {
-        require(safe_path(name) && !name.contains('/'), "bad asset")?;
-        match self {
-            Self::Folder(root) => {
-                let file = checked(root, name)?;
-                require(fs::metadata(&file)?.len() <= max, "oversized asset")?;
-                fs::copy(file, to)?;
-            }
-            Self::Assets(j) => {
-                let mut found = j["assets"]
-                    .as_array()
-                    .ok_or("assets")?
-                    .iter()
-                    .filter(|a| a["name"] == name);
-                let url = found
-                    .next()
-                    .and_then(|a| a["browser_download_url"].as_str())
-                    .ok_or("missing release asset")?;
-                require(found.next().is_none(), "duplicate asset")?;
-                if channel() == "local" {
-                    require(
-                        url.starts_with(&(env::var("OPENMERCS_FIXTURE")? + "/")),
-                        "fixture escaped loopback",
-                    )?;
-                }
-                network(to, url, max, arrived)?;
-            }
+    fn address(&self, name: &str) -> Result<&str> {
+        let Self::Assets(j) = self else {
+            return Err("a folder has no address".into());
+        };
+        let mut found = j["assets"]
+            .as_array()
+            .ok_or("assets")?
+            .iter()
+            .filter(|a| a["name"] == name);
+        let url = found
+            .next()
+            .and_then(|a| a["browser_download_url"].as_str())
+            .ok_or("missing release asset")?;
+        require(found.next().is_none(), "duplicate asset")?;
+        if channel() == "local" {
+            require(
+                url.starts_with(&(env::var("OPENMERCS_FIXTURE")? + "/")),
+                "fixture escaped loopback",
+            )?;
         }
-        Ok(())
+        Ok(url)
+    }
+    fn get(&self, name: &str, to: &Path, max: u64) -> Result<()> {
+        require(safe_path(name) && !name.contains('/'), "bad asset")?;
+        if let Self::Folder(root) = self {
+            let file = checked(root, name)?;
+            require(fs::metadata(&file)?.len() <= max, "oversized asset")?;
+            fs::copy(file, to)?;
+            return Ok(());
+        }
+        network(to, self.address(name)?, max)
     }
     fn fetch(&self, dir: &Path) -> Result<Manifest> {
         self.get(
             &format!("{}.json", target()?),
             &dir.join("release.json"),
             16 << 20,
-            &mut |_| (),
         )?;
-        self.get(
-            &format!("{}.sig", target()?),
-            &dir.join("release.sig"),
-            64,
-            &mut |_| (),
-        )?;
+        self.get(&format!("{}.sig", target()?), &dir.join("release.sig"), 64)?;
         let m = manifest(dir)?;
         if let Self::Assets(json) = self {
             require(
@@ -493,33 +678,30 @@ impl Feed {
         Ok(m)
     }
 }
-fn expand(feed: &Feed, dir: &Path, m: &Manifest, progress: &mut Progress) -> Result<()> {
+/// Unpack a release into `dir`, one pack at a time, each gone before the next.
+/// The packs come from `packs`, already checked, or are copied from a folder.
+fn expand(
+    feed: &Feed,
+    packs: Option<&Packs>,
+    dir: &Path,
+    m: &Manifest,
+    progress: &mut Progress,
+) -> Result<()> {
     let mut index = 0;
     let mut offset = 0;
-    let mut whole = Sha256::new();
+    let mut whole_release = Sha256::new();
     let mut input = None;
-    let mut fetched = 0;
-    progress.begin("download", &m.version, m.parts.iter().map(|p| p.size).sum());
+    let mut unpacked = 0;
+    progress.begin("unpack", &m.version, m.files.iter().map(|e| e.size).sum());
     for (i, p) in m.parts.iter().enumerate() {
-        let file = dir.join(format!(".part-{i}"));
-        progress.turn("download");
-        feed.get(&p.name, &file, p.size, &mut |here| {
-            progress.reach(fetched + here)
-        })?;
-        fetched += p.size;
-        progress.reach(fetched);
-        // Each part is checked and unpacked before the next is fetched.
-        progress.turn("unpack");
-        let mut src = File::open(&file)?;
-        require(src.metadata()?.len() == p.size, "part length")?;
-        transfer(
-            &mut src,
-            &mut io::sink(),
-            p.size,
-            &p.sha256,
-            &mut Sha256::new(),
-        )?;
-        drop(src);
+        let file = if let Some(packs) = packs {
+            packs.path(p)?
+        } else {
+            let copy = dir.join(format!(".part-{i}"));
+            feed.get(&p.name, &copy, p.size)?;
+            require(whole(&copy, p), "a part does not match the release")?;
+            copy
+        };
         let mut src = File::open(&file)?;
         let mut left = p.size;
         while index < m.files.len() && (left > 0 || m.files[index].size == 0) {
@@ -539,10 +721,18 @@ fn expand(feed: &Feed, dir: &Path, m: &Manifest, progress: &mut Progress) -> Res
             )?;
             offset += n;
             left -= n;
+            unpacked += n;
+            progress.reach(unpacked);
             if offset == e.size {
                 input.take().ok_or("output")?.sync_all()?;
                 let mut f = File::open(&path)?;
-                transfer(&mut f, &mut io::sink(), e.size, &e.sha256, &mut whole)?;
+                transfer(
+                    &mut f,
+                    &mut io::sink(),
+                    e.size,
+                    &e.sha256,
+                    &mut whole_release,
+                )?;
                 #[cfg(unix)]
                 if e.path.starts_with("mercs-") && !e.path.contains('/') {
                     use std::os::unix::fs::PermissionsExt;
@@ -557,7 +747,7 @@ fn expand(feed: &Feed, dir: &Path, m: &Manifest, progress: &mut Progress) -> Res
     }
     require(
         index == m.files.len()
-            && format!("{:x}", whole.finalize()) == m.content
+            && format!("{:x}", whole_release.finalize()) == m.content
             && fs::read_to_string(dir.join("version.txt"))? == m.version,
         "assembled content mismatch",
     )
@@ -795,7 +985,7 @@ fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
     let feed = Feed::Folder(source.canonicalize()?);
     let dir = Pending::create(&work.0)?;
     let m = feed.fetch(&dir.0)?;
-    expand(&feed, &dir.0, &m, &mut Progress::quiet())?;
+    expand(&feed, None, &dir.0, &m, &mut Progress::quiet())?;
     let name = dir
         .0
         .file_name()
@@ -961,6 +1151,7 @@ fn run() -> Result<u8> {
         require(fs::read(checked(root, REMOVED)?)? == MARK, "unknown marker")?;
         remove_if_present(&root.join(JOURNAL))?;
         fs::remove_file(root.join("current.json"))?;
+        Packs::discard(root, None);
         println!("Removed verified program files. User changes, setup and bootstrap retained.");
         return Ok(0);
     }
@@ -1083,6 +1274,7 @@ fn run() -> Result<u8> {
         )?;
     } else {
         if !newer(&m, &current, state.high)? {
+            Packs::discard(root, None);
             println!("{} installed", m.version);
             return Ok(0);
         }
@@ -1099,7 +1291,20 @@ fn run() -> Result<u8> {
             }
         }
     }
-    expand(&feed, dir, &m, &mut progress)?;
+    let packs = match feed {
+        Feed::Assets(_) => {
+            let packs = Packs::open(root, dir, &digest)?;
+            packs.fill(&feed, &m, &mut progress)?;
+            Some(packs)
+        }
+        Feed::Folder(_) => None,
+    };
+    expand(&feed, packs.as_ref(), dir, &m, &mut progress)?;
+    if let Some(Packs(own)) = &packs
+        && own.starts_with(dir)
+    {
+        fs::remove_dir(own)?;
+    }
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
@@ -1110,6 +1315,7 @@ fn run() -> Result<u8> {
         journal.staged = Some((state.active, name, digest.clone()));
         write_record(root, JOURNAL, &journal)?;
         work.1 = false;
+        Packs::discard(root, None);
         return ready(&m, &digest);
     }
     if let Feed::Folder(src) = feed {
@@ -1122,6 +1328,7 @@ fn run() -> Result<u8> {
     write_record(root, JOURNAL, &journal)?;
     work.1 = false;
     save(root, &state)?;
+    Packs::discard(root, None);
     println!("Repaired {}", m.version);
     Ok(0)
 }
@@ -1317,8 +1524,8 @@ mod tests {
             "nothing new arrived, and no report said so"
         );
         let before = p.said;
-        p.turn("unpack");
-        assert!(p.said >= before && p.done == 1, "the count went back");
+        p.carry_on("download", "1.0.2", 600, 1000);
+        assert!(p.said >= before && p.done == 600, "lost what was kept");
         p.said = Some(first);
         p.reach(1000);
         assert!(p.said >= Some(first) && p.done == p.total);
@@ -1339,12 +1546,54 @@ mod tests {
             fs::write(source.join(&p.name), b).unwrap();
         }
         let mut progress = Progress::quiet();
-        expand(&Feed::Folder(source), &dest, &m, &mut progress).unwrap();
+        expand(&Feed::Folder(source), None, &dest, &m, &mut progress).unwrap();
         assert_eq!((progress.stage, &*progress.version), ("unpack", "1.0.2"));
         assert_eq!((progress.done, progress.total), (1205, 1205));
         verify(&dest, &m, &mut progress).unwrap();
         assert_eq!((progress.stage, progress.done), ("verify", 1205));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn kept_packs_are_of_one_release_and_nothing_else_is_taken_away() {
+        let parent = env::temp_dir().join(unique().unwrap());
+        let root = parent.join("OpenMercs");
+        fs::create_dir_all(&root).unwrap();
+        let (one, two) = ("a".repeat(64), "b".repeat(64));
+        let packs = Packs::open(&root, &root, &one).unwrap();
+        assert!(!packs.0.starts_with(&root), "kept inside the installation");
+        fs::write(packs.0.join("x-0000.pack"), b"kept").unwrap();
+        let again = Packs::open(&root, &root, &one).unwrap();
+        assert_eq!(fs::read(again.0.join("x-0000.pack")).unwrap(), b"kept");
+        // Another release takes its place. A stranger's files stay.
+        let home = Packs::home(&root).unwrap();
+        fs::write(home.join("note.txt"), b"mine").unwrap();
+        fs::write(again.0.join("note.txt"), b"mine").unwrap();
+        let next = Packs::open(&root, &root, &two).unwrap();
+        assert!(!again.0.join("x-0000.pack").exists() && again.0.join("note.txt").exists());
+        fs::write(next.0.join("x-0000.pack"), b"kept").unwrap();
+        Packs::discard(&root, None);
+        assert!(!next.0.exists() && home.join("note.txt").exists());
+        fs::remove_dir_all(&home).unwrap();
+        Packs::open(&root, &root, &two).unwrap();
+        Packs::discard(&root, None);
+        assert!(!home.exists(), "an empty folder was left behind");
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn a_stopped_download_is_told_in_words() {
+        assert_eq!(
+            spoken("curl: (28) Operation too slow\n"),
+            "Operation too slow"
+        );
+        assert_eq!(spoken("no route"), "no route");
+    }
+
+    #[test]
+    fn a_pack_has_no_time_limit_and_the_small_files_do() {
+        assert!(!PACK_LIMITS.contains(&"--max-time"));
+        assert!(PACK_LIMITS.contains(&"--speed-time"));
     }
 
     #[test]

@@ -43,8 +43,7 @@ impl Transfer {
 
     fn note(&mut self, at: Instant, report: Progress) {
         if report.stage == "download" {
-            // The connection rests while a pack is unpacked. That time is not
-            // part of its speed.
+            // Time spent on another stage is not part of the speed.
             if self.now.as_ref().is_some_and(|p| p.stage != "download") {
                 self.arrived.clear();
             }
@@ -227,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn unpacking_between_packs_does_not_slow_the_connection() {
+    fn another_stage_does_not_slow_the_connection() {
         let start = Instant::now();
         let at = |s: f64| start + Duration::from_secs_f64(s);
         let mut t = Transfer::default();

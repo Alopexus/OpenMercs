@@ -602,7 +602,7 @@ impl Pages {
         {
             let action = *action;
             self.update = None;
-            self.transfer = Default::default();
+            let downloading = std::mem::take(&mut self.transfer).percent().is_some();
             match result {
                 Ok(output) => {
                     self.status = if action == "check" && output.code == 10 {
@@ -617,6 +617,14 @@ impl Pages {
                     } else {
                         output.text
                     };
+                    // A download that stops part of the way is told on every
+                    // page. Being offline at start-up is not worth one.
+                    if downloading && !matches!(output.code, 0 | 10) {
+                        self.notice = self
+                            .status
+                            .trim_start_matches("OpenMercs setup: ")
+                            .to_owned();
+                    }
                     if self.status.is_empty() {
                         self.status = match output.code {
                             0 => "Complete".into(),
@@ -1673,6 +1681,28 @@ mod tests {
             pages.transfer.fixture("verify", 2_100_000_000, TOTAL, 0);
             draw(&mut host, &mut pages, "update-installing");
             assert!(pages.busy());
+        }
+    }
+
+    #[test]
+    fn a_download_that_stops_is_told_and_being_offline_is_not() {
+        for started in [false, true] {
+            let mut pages = Pages::new(Install::here().unwrap(), &egui::Context::default());
+            let (sender, receiver) = mpsc::channel();
+            pages.update = Some(("check", receiver));
+            if started {
+                pages.transfer.fixture("download", 5, 500, 100);
+            }
+            let text = "OpenMercs setup: The download stopped: too slow.".into();
+            sender.send(Ok(Output { code: 1, text })).unwrap();
+            assert!(pages.poll());
+            assert!(pages.status.contains("too slow") && pages.offer.is_none());
+            let told = if started {
+                "The download stopped: too slow."
+            } else {
+                ""
+            };
+            assert_eq!(pages.notice, told);
         }
     }
 
