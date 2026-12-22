@@ -115,7 +115,7 @@ def main():
     # Decals have no full detail: they are plates the insignia is drawn on.
     if high is not None:
         for name in sorted(seen - seen_high):
-            if "DECL" not in name:
+            if "DEC" not in name:
                 print(f"note: {name} has no full-detail part in high, so it cannot be baked")
 
     for problem in problems:

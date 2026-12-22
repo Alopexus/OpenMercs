@@ -490,6 +490,7 @@ def main():
     comms_level = bpy.context.scene.get("cockpit_comms_level")
     hidden_from_seat = json.loads(bpy.context.scene.get("cockpit_hidden_from_seat", "[]"))
     display = bpy.context.scene.get("cockpit_display")
+    overhead = bpy.context.scene.get("cockpit_overhead")
     drop_no_area = bool(bpy.context.scene.get("cockpit_drop_no_area", False))
     style = str(bpy.context.scene.get("cockpit_style", ""))
     pivots = {name: bpy.data.objects[name].matrix_world.copy() for name in MOVERS if name in bpy.data.objects}
@@ -676,6 +677,11 @@ def main():
         # **A Clan cockpit's display** (the layout's `display`, the Kit Fox's
         # `"brow"`). Written only where the layout names it.
         **({"display": display} if display else {}),
+        # **The displays over the window** (the layout's `overhead`, one of
+        # `cockpit_kit.OVERHEAD`'s designs; the Warhawk's `"keystone"`), by
+        # which the runtime lays their pages out. Written only where the
+        # layout names it.
+        **({"overhead": overhead} if overhead else {}),
         # **The cockpit's family** (the layout's `style`, the Timber Wolf's
         # `"clan"`): the runtime's pages chosen by it. Written only where
         # the layout names one, so the Inner Sphere packages stay as they

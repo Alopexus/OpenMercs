@@ -2864,6 +2864,368 @@ def clan_brow(part="all", radius=None):
           f"up the view (the view's top is 30)")
 
 
+# ----------------------------------------------- the overhead displays
+#
+# The Warhawk's (the owner, 2026-12-22, of its option C, the band below the
+# window: "I would like to have a few displays present in the section above
+# where the slim strip was previously placed. You're welcome to design and
+# add a few new clan display elements"). They stand between the window's top
+# and the HUD's heading box and compass strip, where the Mech's own roof hides
+# the world, and show what no page of the band does: the heat the next salvo
+# brings, what stands all round the Mech, each arm's barrels charging, the
+# way to the next nav point. Drawn on a sheet as the brow is (`_brow_at`), each
+# design with its own curve; every shape an outline of knots along it.
+
+FACE_INK["yellow"] = (255, 222, 70)   # the runtime's heat from half (`clan_pages::YELLOW`)
+OVER_PX = 40   # the mock faces' pixels a unit
+
+# **They end 31 degrees out.** With the band below the window, Active draws the
+# HUD's weapons table at the view's top right, from 31.4 degrees out and 15 to
+# 28 up (measured on a still of the Timber Wolf's, 2026-12-22): the table
+# stands beside them on the dark roof.
+OVERHEAD = {
+    # Three hoods, each its own glass and housing, turned in to the pilot.
+    "hoods": {"middle": 60.0, "tilt": 18.0, "radius": 105.0,
+              "glasses": [{"at": (-30.0, -14.6), "foot": [(0, -4.4)], "top": [(-30.0, 1.6), (-27.0, 4.6)]},
+                          {"at": (-11.6, 11.6), "foot": [(0, -4.4)], "top": [(-11.6, 2.8), (-9.8, 4.6), (9.8, 4.6), (11.6, 2.8)]},
+                          {"at": (14.6, 30.0), "foot": [(0, -4.4)], "top": [(27.0, 4.6), (30.0, 1.6)]}],
+              "screens": {"left": (-30.0, -14.6), "centre": (-11.6, 11.6), "right": (14.6, 30.0)}},
+    # One ribbon, half as high as the Kit Fox's strip.
+    "ribbon": {"middle": 60.0, "tilt": 16.4, "radius": 150.0,
+               "glasses": [{"at": (-30.0, 30.0), "foot": [(0, -2.7)], "top": [(-30.0, -0.6), (-26.7, 2.7), (26.7, 2.7), (30.0, -0.6)]}],
+               "screens": {"left": (-30.0, -13.2), "centre": (-13.2, 13.2), "right": (13.2, 30.0)}},
+    # The band's step turned over: shallow wings, the middle a keystone down
+    # between the HUD's speed and heat boxes.
+    "keystone": {"middle": 60.0, "tilt": 18.25, "radius": 125.0,
+                 "glasses": [{"at": (-30.0, 30.0), "foot": [(-12.4, -1.7), (-9.6, -7.6), (9.6, -7.6), (12.4, -1.7)],
+                              "top": [(-30.0, 1.4), (-26.7, 4.7), (26.7, 4.7), (30.0, 1.4)]}],
+                 "screens": {"left": (-30.0, -12.4), "centre": (-12.4, 12.4), "right": (12.4, 30.0)}},
+}
+
+
+def _over_at(spec, s, t, back=0.0):
+    """A point of an overhead's sheet, as `_brow_at`."""
+    d, r, tilt = spec["middle"], spec["radius"], math.radians(spec["tilt"])
+    a = s / r
+    x, y = (r + back) * math.sin(a), d - r + (r + back) * math.cos(a)
+    return Vector((x, y * math.cos(tilt) - t * math.sin(tilt), y * math.sin(tilt) + t * math.cos(tilt)))
+
+
+def _knots(knots, off=0.0):
+    xs, ys = zip(*knots)
+    return lambda s: float(np.interp(s, xs, ys)) + off
+
+
+def _over_columns(s0, s1, *edges):
+    cols = set(np.round(np.linspace(s0, s1, int(round((s1 - s0) / 1.5)) + 1), 4))
+    cols.update(round(x, 4) for knots in edges for x, _ in knots if s0 < x < s1)
+    return sorted(float(c) for c in cols)
+
+
+def _over_sheet(spec, name, columns, lo, hi, mat, back=0.0, up=8, v_span=None):
+    """A sheet over `columns`, as `_brow_sheet`."""
+    n = up + 1
+    verts = [tuple(_over_at(spec, s, lo(s) + (hi(s) - lo(s)) * j / up, back)) for s in columns for j in range(n)]
+    faces = [(i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1, i * n + j + 1)
+             for i in range(len(columns) - 1) for j in range(up)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    uv = mesh.uv_layers.new(name="screen")
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+        for li in poly.loop_indices:
+            i, j = divmod(mesh.loops[li].vertex_index, n)
+            s = columns[i]
+            t = lo(s) + (hi(s) - lo(s)) * j / up
+            v = j / up if v_span is None else (t - v_span[0]) / (v_span[1] - v_span[0])
+            uv.data[li].uv = ((s - columns[0]) / (columns[-1] - columns[0]), v)
+    return _object(name, mesh, (0, 0, 0), mat)
+
+
+# The readouts, each drawn in a box of a face, in units of the sheet (`u`
+# pixels to one). Placeholders, of the Prime's own numbers: four ER PPCs at
+# 7.5 heat each, 690 m and 2.6 s, two LRM 10s, an ER small laser and a small
+# pulse; the sinks shed 4.7 a second; the heat's lines are the simulation's
+# (40, 65, 80, 100).
+
+def _over_bar(f, u, x0, y0, x1, y1, frac, colour, ghost=None, ghost_colour="yellow"):
+    f.rrect((x0, y0, x1, y1), 0.12 * u, fill=face_ink("faint"), line=face_ink("dim"), width=0.07 * u)
+    span = x1 - x0
+    if ghost:
+        c = face_ink(ghost_colour)
+        f.rrect((x0 + span * frac, y0, x0 + span * ghost, y1), 0.08 * u, fill=c * 0.22, line=c, width=0.09 * u, bloom=0.5)
+    if frac > 0:
+        f.rrect((x0 + 0.1 * u, y0 + 0.1 * u, x0 + span * frac, y1 - 0.1 * u), 0.08 * u, fill=face_ink(colour), bloom=0.6)
+
+
+def over_heat(f, u, box, heat=34, salvo=30, cut=2.2):
+    """HEAT MARGIN: the heat now, and in outline what the selected group's
+    next salvo adds, against the lines where the game reacts. Its title stands
+    `cut` in from the left, clear of the glass's cut corner."""
+    x0, y0, x1, y1 = box
+    h = (y1 - y0) / u
+    tall = h > 7
+    a, b = x0 + 0.8 * u, x1 - 0.8 * u
+    top = y0 + (2.0 if tall else 1.45) * u
+    f.text(a + cut * u, top, "HEAT", 0.95 * u, face_ink("ink"))
+    f.text(a + (cut + 2.7) * u, top, f"{heat}", (1.5 if tall else 1.15) * u, face_ink("white"))
+    after = heat + salvo
+    f.text(b, top, f"SALVO  {after}", (1.15 if tall else 0.95) * u, face_ink("yellow"), "right")
+    by0 = y0 + (3.1 if tall else 2.0) * u
+    by1 = by0 + (1.9 if tall else 1.15) * u
+    _over_bar(f, u, a, by0, b, by1, heat / 100, "blue", after / 100)
+    for line, colour in ((40, "line"), (65, "amber"), (80, "red")):
+        x = a + (b - a) * line / 100
+        f.line([(x, by0 - 0.25 * u), (x, by1 + 0.25 * u)], 0.12 * u, face_ink(colour), 0.5 if line == 80 else 0.0)
+        f.text(x, by1 + 1.05 * u, f"{line}", 0.68 * u, face_ink(colour), "centre", SEMIBOLD)
+    if tall:
+        f.text(a, by1 + 2.65 * u, "MARGIN  16", 0.9 * u, face_ink("white"))
+        f.text(b, by1 + 2.65 * u, "COLD IN  7 S", 0.85 * u, face_ink("ink"), "right", SEMIBOLD)
+
+
+def _over_contact(f, u, x, y, colour, name="", size=0.62):
+    c = face_ink(colour)
+    s = size * u
+    f.line([(x, y - s), (x - s * 0.9, y + s * 0.75), (x + s * 0.9, y + s * 0.75), (x, y - s)], 0.16 * u, c, 1.0)
+    if name:
+        f.text(x + 1.0 * u, y + 0.35 * u, name, 0.75 * u, c)
+
+
+def over_threat(f, u, box):
+    """THREAT: everything round the Mech on one line, by its bearing from the
+    torso (ahead in the middle, behind at both ends), nearer standing lower;
+    the target bracketed, missiles on their way and who holds a lock."""
+    x0, y0, x1, y1 = box
+    w, h = (x1 - x0) / u, (y1 - y0) / u
+    tall = h > 7
+    a, b = x0 + 0.8 * u, x1 - 0.8 * u
+    at = lambda bearing: (a + b) / 2 + (b - a) / 2 * bearing / 180
+    foot = y1 - 1.45 * u
+    head = y0 + (2.2 if tall else 0.6) * u
+    # What the window shows, and what it does not.
+    f.rrect((at(-45), head, at(45), foot), 0.1 * u, fill=face_ink("dim", 0.75))
+    for bearing in range(-180, 181, 15):
+        long = bearing % 90 == 0
+        f.line([(at(bearing), foot), (at(bearing), foot - (0.8 if long else 0.4) * u)], 0.08 * u, face_ink("line", 1.0 if long else 0.5))
+    f.line([(a, foot), (b, foot)], 0.1 * u, face_ink("line"))
+    for k in (1, 2):
+        y = foot - (foot - head) * k / 3
+        f.line([(a, y), (b, y)], 0.04 * u, face_ink("dim"))
+    for bearing, word, anchor in ((-180, "REAR", "left"), (-90, "L 90", "centre"), (0, "AHEAD", "centre"), (90, "R 90", "centre"), (180, "REAR", "right")):
+        f.text(at(bearing), foot + 1.05 * u, word, 0.72 * u, face_ink("ink"), anchor, SEMIBOLD)
+    deep = foot - head
+    _over_contact(f, u, at(12), head + deep * 0.42, "red")
+    f.text(at(12) + 1.45 * u, head + deep * 0.42 + 0.35 * u, "T1", 0.75 * u, face_ink("red"))
+    tx, ty, s = at(12), head + deep * 0.42, 1.05 * u
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            f.line([(tx + s * sx, ty + 0.45 * s * sy), (tx + s * sx, ty + s * sy), (tx + 0.45 * s * sx, ty + s * sy)], 0.14 * u, face_ink("amber"), 1.0)
+    _over_contact(f, u, at(-38), head + deep * 0.22, "red")
+    _over_contact(f, u, at(-104), head + deep * 0.5, "blue", "LM2")
+    _over_contact(f, u, at(138), head + deep * (0.66 if tall else 0.62), "red")
+    for k in range(2 if tall else 1):   # missiles, closing from there
+        y = head + deep * (0.12 + 0.2 * k)
+        x = at(138)
+        f.line([(x - 0.7 * u, y), (x, y + 0.5 * u), (x + 0.7 * u, y)], 0.2 * u, face_ink("red"), 1.0)
+    if tall:
+        f.text(a + 1.2 * u, y0 + 1.75 * u, "THREAT", 0.95 * u, face_ink("ink"))
+        chip = (b - 10.6 * u, y0 + 0.6 * u, b - 1.1 * u, y0 + 2.05 * u)
+        f.rrect(chip, 0.15 * u, fill=face_ink("red", 0.22), line=face_ink("red"), width=0.1 * u, bloom=0.8)
+        f.centred(chip, "2 MISSILES  R 138", 0.8 * u, face_ink("white"))
+        f.text(a + 5.2 * u, y0 + 1.75 * u, "3 HOSTILE", 0.8 * u, face_ink("white"), font=SEMIBOLD)
+    else:
+        f.text(at(138) - 1.2 * u, head + 0.85 * u, "2 MISSILES", 0.72 * u, face_ink("white"), "right")
+
+
+def _over_barrel(f, u, box, charge, word=None):
+    """One barrel charging: full and ready, or filling with its seconds."""
+    x0, y0, x1, y1 = box
+    ready = charge >= 1.0
+    c = face_ink("blue" if ready else "amber")
+    f.rrect(box, 0.18 * u, fill=face_ink("faint"), line=c * (1.0 if ready else 0.7), width=0.1 * u, bloom=0.5 if ready else 0.0)
+    f.rrect((x0 + 0.16 * u, y0 + 0.16 * u, x0 + 0.16 * u + (x1 - x0 - 0.32 * u) * charge, y1 - 0.16 * u), 0.1 * u,
+            fill=c * (0.55 if ready else 0.45))
+    f.centred(box, word or ("READY" if ready else f"{2.6 * (1 - charge):.1f} S"), min(0.8 * u, (y1 - y0) * 0.6), face_ink("white"))
+
+
+def over_arm(f, u, box, side):
+    """An arm's two barrels charging, in the arm's own place (upper outer,
+    lower inner, as they stand on the Mech), over how far they reach and how
+    far the target stands."""
+    x0, y0, x1, y1 = box
+    a, b = x0 + 0.8 * u, x1 - 0.8 * u
+    left = side == "left"
+    outer = 2.8 * u   # the glass's cut corner
+    f.text(b if left else a, y0 + 1.45 * u, "LEFT ARM" if left else "RIGHT ARM", 0.9 * u, face_ink("ink"), "right" if left else "left")
+    f.text(a + outer if left else b - outer, y0 + 1.45 * u, "ER PPC", 0.85 * u, face_ink("white"), "left" if left else "right", SEMIBOLD)
+    hi, lean, wide = 1.3 * u, 1.5 * u, b - a - 1.5 * u
+    for k, charge in enumerate((1.0, 0.45) if left else (1.0, 1.0)):
+        y = y0 + 1.85 * u + k * (hi + 0.2 * u)
+        x = a + lean * k if left else a + lean * (1 - k)
+        _over_barrel(f, u, (x, y, x + wide, y + hi), charge)
+    f.text(b if left else a, y1 - 0.45 * u, "T1  412 / 690 M", 0.78 * u, face_ink("green"), "right" if left else "left", SEMIBOLD)
+
+
+def over_guns(f, u, box):
+    """GUNS: both arms' barrels each in its own place, the body's weapons
+    between, and whether the target stands in their reach."""
+    x0, y0, x1, y1 = box
+    a, b = x0 + 0.8 * u, x1 - 0.8 * u
+    f.text(a, y0 + 1.9 * u, "GUNS", 0.95 * u, face_ink("ink"))
+    f.text(b - 2.0 * u, y0 + 1.9 * u, "T1  412 / 690 M", 0.85 * u, face_ink("green"), "right", SEMIBOLD)
+    wide = 4.3 * u
+    y = y0 + 2.8 * u
+    for k, (l, r) in enumerate(((1.0, 1.0), (0.45, 1.0))):
+        row = (y + k * 1.95 * u, y + k * 1.95 * u + 1.6 * u)
+        _over_barrel(f, u, (a, row[0], a + wide, row[1]), l)
+        _over_barrel(f, u, (b - wide, row[0], b, row[1]), r)
+    f.text(a, y1 - 0.7 * u, "L ARM", 0.72 * u, face_ink("ink"), font=SEMIBOLD)
+    f.text(b, y1 - 0.7 * u, "R ARM", 0.72 * u, face_ink("ink"), "right", SEMIBOLD)
+    mx = (a + b) / 2
+    for k, (name, value, colour) in enumerate((("LRM", "240", "blue"), ("LRM", "240", "blue"), ("ER S", "FAR", "dim"), ("S PLS", "FAR", "dim"))):
+        yy = y + 0.75 * u + k * 1.18 * u
+        ink = face_ink("ink" if colour == "blue" else "dim", 1.0 if colour == "blue" else 2.2)
+        f.text(mx - 2.1 * u, yy, name, 0.74 * u, ink, font=SEMIBOLD)
+        f.text(mx + 2.1 * u, yy, value, 0.74 * u, ink, "right", SEMIBOLD)
+
+
+def over_route(f, u, box):
+    """ROUTE: the next nav point, how far, which way to turn and how long at
+    this speed, and the mission's clock."""
+    x0, y0, x1, y1 = box
+    a, b = x0 + 0.8 * u, x1 - 0.8 * u
+    dx, dy, s = a + 0.7 * u, y0 + 1.1 * u, 0.6 * u
+    f.line([(dx, dy - s), (dx + s, dy), (dx, dy + s), (dx - s, dy), (dx, dy - s)], 0.14 * u, face_ink("ink"))
+    f.text(a + 1.9 * u, y0 + 1.5 * u, "NAV BETA", 0.95 * u, face_ink("white"))
+    f.text(b, y0 + 1.5 * u, "02:14", 0.8 * u, face_ink("ink"), "right", SEMIBOLD)
+    # The turn to it: a short scale, the pointer 12 to the right.
+    y = y0 + (y1 - y0) * 0.5
+    mid, reach = (a + b) / 2, (b - a) / 2
+    f.line([(a, y), (b, y)], 0.08 * u, face_ink("line", 0.7))
+    for k in range(-4, 5):
+        f.line([(mid + reach * k / 4.2, y - (0.45 if k == 0 else 0.25) * u), (mid + reach * k / 4.2, y)], 0.08 * u, face_ink("line"))
+    px = mid + reach * 0.28
+    f.polygon([(px, y + 0.1 * u), (px + 0.5 * u, y + 0.95 * u), (px - 0.5 * u, y + 0.95 * u)], face_ink("white"), 0.6)
+    f.text(a, y1 - 0.6 * u, "1.2 KM", 0.95 * u, face_ink("white"))
+    f.text(b, y1 - 0.6 * u, "0:57", 0.95 * u, face_ink("white"), "right")
+    f.text(px + 0.8 * u, y + 0.95 * u, "R 12", 0.72 * u, face_ink("ink"), font=SEMIBOLD)
+
+
+def over_scope(f, u, box, twist=24, heat=34, salvo=30):
+    """ALL ROUND: the Mech from above, its torso up the page and its legs
+    where they point under it; round it what stands on every side by bearing
+    and range, missiles on the rim, and the torso's turn off the legs. Up its
+    left the heat, and in outline what the next salvo adds."""
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2 + 0.15 * u
+    r = (y1 - y0) / 2 - 0.75 * u
+    for k, v in ((1.0, 1.0), (0.62, 0.6)):
+        f.sector(cx, cy, r * k, 0.08 * u, -180, 180, face_ink("line", v))
+    for a in range(0, 360, 30):
+        t = math.radians(a)
+        f.line([(cx + (r - 0.45 * u) * math.sin(t), cy - (r - 0.45 * u) * math.cos(t)), (cx + r * math.sin(t), cy - r * math.cos(t))], 0.08 * u, face_ink("line"))
+    for s in (-1, 1):   # what the window shows
+        t = math.radians(45 * s)
+        f.line([(cx, cy), (cx + r * math.sin(t), cy - r * math.cos(t))], 0.09 * u, face_ink("line", 0.7))
+    place = lambda bearing, share: (cx + r * share * math.sin(math.radians(bearing)), cy - r * share * math.cos(math.radians(bearing)))
+    # The legs, 24 to the right of a torso turned 24 left; the torso over them.
+    t = math.radians(twist)
+    turn = lambda x, y: (cx + (x * math.cos(t) + y * math.sin(t)) * u, cy + (x * math.sin(t) - y * math.cos(t)) * u)
+    f.line([turn(-0.75, -1.2), turn(-0.75, 1.2)], 0.42 * u, face_ink("line"))
+    f.line([turn(0.75, -1.2), turn(0.75, 1.2)], 0.42 * u, face_ink("line"))
+    f.line([turn(0, 1.2), turn(0, 2.6)], 0.12 * u, face_ink("ink"))
+    f.polygon([turn(-0.4, 2.4), turn(0.4, 2.4), turn(0, 3.1)], face_ink("ink"))
+    f.rrect((cx - 1.15 * u, cy - 0.6 * u, cx + 1.15 * u, cy + 0.6 * u), 0.25 * u, fill=face_ink("white"), bloom=0.4)
+    for s in (-1, 1):
+        f.line([(cx + 1.45 * u * s, cy + 0.4 * u), (cx + 1.45 * u * s, cy - 1.5 * u)], 0.32 * u, face_ink("white"))
+    for bearing, share, colour, name in ((12, 0.8, "red", "T1"), (-38, 0.86, "red", ""), (-104, 0.76, "blue", "LM2"), (138, 0.7, "red", "")):
+        x, y = place(bearing, share)
+        _over_contact(f, u, x, y, colour, size=0.5)
+        f.text(x, y + 1.25 * u if bearing < 0 else y - 0.8 * u, name, 0.68 * u, face_ink(colour), "centre")
+    f.sector(cx, cy, r + 0.02 * u, 0.42 * u, 124, 152, face_ink("red"), 1.0)
+    up = lambda v: -148 + 116 * v / 100   # the heat's arc, from its foot to its top
+    f.sector(cx, cy, r + 1.0 * u, 0.75 * u, up(0), up(100), face_ink("dim", 0.8))
+    f.sector(cx, cy, r + 1.0 * u, 0.55 * u, up(0), up(heat), face_ink("blue"), 0.6)
+    f.sector(cx, cy, r + 1.0 * u, 0.55 * u, up(heat) + 1, up(heat + salvo), face_ink("yellow", 0.45), 0.3)
+    for line, colour in ((40, "ink"), (65, "amber"), (80, "red")):
+        f.sector(cx, cy, r + 1.0 * u, 1.1 * u, up(line) - 0.8, up(line) + 0.8, face_ink(colour), 0.4)
+    f.text(x0 + 0.8 * u, y0 + 1.5 * u, "HEAT", 0.8 * u, face_ink("ink"), font=SEMIBOLD)
+    f.text(x0 + 0.8 * u, y0 + 2.9 * u, f"{heat}", 1.1 * u, face_ink("white"))
+    f.text(x0 + 0.8 * u, y0 + 4.3 * u, f"+{salvo}", 1.0 * u, face_ink("yellow"))
+    f.text(x1 - 0.8 * u, y0 + 1.5 * u, "TORSO", 0.8 * u, face_ink("ink"), "right", SEMIBOLD)
+    f.text(x1 - 0.8 * u, y0 + 2.9 * u, f"L {twist}", 1.1 * u, face_ink("white"), "right")
+
+
+def over_face(design, side, w, h, px=OVER_PX):
+    """A screen's face, `w` by `h` units."""
+    f = Face(int(w * px), int(h * px))
+    u = px
+    _brow_grid(f, u / 40, 60)
+    whole = (0, 0, f.w, f.h)
+    if design == "hoods":
+        {"left": over_heat, "centre": over_threat, "right": over_guns}[side](f, u, whole)
+    elif design == "ribbon":
+        {"left": lambda *a: over_heat(f, u, (0.6 * u, 0, f.w, f.h)), "centre": over_threat,
+         "right": lambda *a: over_route(f, u, (0, 0, f.w - 2.4 * u, f.h))}[side](f, u, whole)
+    elif side == "centre":
+        over_scope(f, u, whole)
+    else:
+        over_arm(f, u, whole, side)
+    m, n = 0.3 * u, 0.7 * u
+    for cx, cy, sx, sy in ((m, m, 1, 1), (f.w - m, m, -1, 1), (m, f.h - m, 1, -1), (f.w - m, f.h - m, -1, -1)):
+        f.line([(cx + n * sx, cy), (cx, cy), (cx, cy + n * sy)], 0.09 * u, face_ink("line"))
+    return f.done(int(0.15 * u))
+
+
+@piece("clan overhead")
+def clan_overhead(design="hoods", part="all"):
+    """**The Warhawk's displays over its window**, one of three designs
+    (`OVERHEAD`): `hoods` (three, each its own glass), `ribbon` (one slim
+    glass over three screens) and `keystone` (the band's step turned over).
+    As the brow: dark glass over the screens, a gloss housing behind, a
+    brushed rail along the top, a line of edge light along the foot, and a
+    satin mount from each housing back into the wall. Built about the eye, in
+    parts: `centre` (its screen, every glass, housing, rail, light and
+    mount), `left` and `right` (that screen alone); `all` for review."""
+    spec = OVERHEAD[design]
+    whole = part in ("all", "centre")
+    for side, (s0, s1) in spec["screens"].items():
+        if part not in ("all", side):
+            continue
+        g = next(g for g in spec["glasses"] if g["at"][0] <= s0 and s1 <= g["at"][1])
+        cols = _over_columns(s0, s1, g["foot"], g["top"])
+        lo, hi = _knots(g["foot"]), _knots(g["top"])
+        span = (min(lo(s) for s in cols), max(hi(s) for s in cols))
+        face = over_face(design, side, s1 - s0, span[1] - span[0])
+        screen = _over_sheet(spec, "SCREEN_overhead", cols, lo, hi,
+                             textured_glow(f"screen clan overhead {design} {side}",
+                                           image(f"clan overhead {design} {side}", face), 1.8), v_span=span)
+        channel(screen, "overhead")
+    if not whole:
+        return
+    edge, rim = 0.45, 1.0
+    for g in spec["glasses"]:
+        s0, s1 = g["at"]
+        def sheet(name, off, mat, back, up=6, inset=0.0):
+            return _over_sheet(spec, name, _over_columns(s0 - off + inset, s1 + off - inset, g["foot"], g["top"]),
+                               _knots(g["foot"], -off + inset), _knots(g["top"], off - inset), mat, back, up)
+        sheet("overhead glass", edge, glass(), -0.35)
+        housing = sheet("overhead housing", rim, "gloss", 0.7)
+        deep = housing.modifiers.new("deep", "SOLIDIFY")
+        deep.thickness, deep.offset = 2.2, -1.0
+        # The mount: back from the housing into the wall, clear of the window's top.
+        inner = [s for s in _over_columns(s0 + 2.5, s1 - 2.5, g["foot"], g["top"])]
+        low = lambda s: max(_knots(g["foot"])(s) + 1.6, -2.0)
+        mount = _over_sheet(spec, "overhead mount", inner, low, lambda s: max(_knots(g["top"])(s) - 0.8, low(s) + 0.6), "satin", 2.6, 4)
+        deep = mount.modifiers.new("deep", "SOLIDIFY")
+        deep.thickness, deep.offset = 15.0, -1.0
+        crest, sole = _knots(g["top"], rim + 0.15), _knots(g["foot"], -0.75)
+        cols = _over_columns(s0 - 0.8, s1 + 0.8, g["foot"], g["top"])
+        curve("overhead rail", [tuple(_over_at(spec, s, crest(s), 0.2)) for s in cols], 0.35, "brushed", smooth=False)
+        curve("overhead light", [tuple(_over_at(spec, s, sole(s), 0.9)) for s in _over_columns(s0, s1, g["foot"], g["top"])],
+              0.24, glow("edge blue", EDGE_LIGHT), smooth=False)
+
+
 @piece("clan blade")
 def clan_blade(span=35.0):
     """The blade under the band's middle: a slim satin form round the pilot,

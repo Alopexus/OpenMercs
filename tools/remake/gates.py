@@ -212,13 +212,16 @@ On a cockpit layout's `cockpit.blend` (`cockpit_layout.py`'s):
         the window's foot (0.15 square degrees); the Catapult's 20 turned
         away are all behind something nearer.
 
-    hud-clear
+    hud-clear [<layout.json>]
         **The HUD draws over no display.** Rays through the Enhanced HUD's
         compass strip, heading box and speed and heat boxes in the level
         view (16:9, 60 degrees high; their places measured off a still of
         the client, `HUD` below: measured, not derived from its code) must
         meet no screen, display glass or housing first. The Timber Wolf's
-        band lifted over the Kit Fox's window stood under all four.
+        band lifted over the Kit Fox's window stood under all four. With the
+        layout, the weapons table's corner too, where the layout does not
+        move it (`weapons_low_left`): the Warhawk's first overhead displays
+        reached under it.
 
     mounts <layout.json> [--margin 3]
         **A piece built about the eye does not run past what it stands
@@ -543,16 +546,17 @@ def bore_mouth(obj, x, z, radius):
 
 def drawn_muzzles_given(args, nodes):
     """The drawn muzzles to judge the bores against, by fire origin node: a package's `remake.json`
-    (`--drawn`), and `--drawn-muzzle <authored key>=<x>,<y>,<z>` as `export.py` takes it (archive axes)."""
+    (`--drawn`), and `--drawn-muzzle <authored key>=<x>,<y>,<z>` as `export.py` takes it (archive axes). An origin
+    may have several, a barrel each."""
     given = {}
     package = take(args, "--drawn")
     if package:
         for key, entry in json.loads(Path(package).read_text()).get("drawn_muzzles", {}).items():
-            given[int(key)] = entry["position"]
+            given[int(key)] = [entry["position"], *entry.get("more", [])]
     while "--drawn-muzzle" in args:
         key, xyz = take(args, "--drawn-muzzle").split("=")
         node = next(k for k, n in nodes.items() if n["authored_key"] == int(key))
-        given[node] = [float(c) for c in xyz.split(",")]
+        given.setdefault(node, []).append([float(c) for c in xyz.split(",")])
     return given
 
 
@@ -610,8 +614,7 @@ def gate_muzzles(args):
                    "lengthened where its section is a plain prism (`crab\\session-scripts\\stretch_arm.py`: the "
                    "Crab's claw stood 284 off)")
         elif fire["node"] in given:
-            drawn = from_archive(given[fire["node"]])
-            miss = (drawn - mouth).length
+            miss = min((from_archive(tip) - mouth).length for tip in given[fire["node"]])
             report(f"muzzles {label}", miss <= off, f"{what}; the drawn muzzle {miss:.1f} from the mouth",
                    f"the drawn muzzle is not the bore's mouth: export with `{flag}`")
         else:
@@ -865,7 +868,7 @@ def gate_walk(args):
                "run it on a fitted chassis (`fitted.blend`, with its `node_<key>` empties) and the archive's ticks")
         return
     solids = [o for o in bpy.data.objects if o.type == "MESH" and not o.name.endswith("_high")
-              and "DECL" not in o.name and not o.name.upper().endswith("WINSH") and len(o.data.vertices) > 8]
+              and "DEC" not in o.name and not o.name.upper().endswith("WINSH") and len(o.data.vertices) > 8]
     trees = {o.name: BVHTree.FromPolygons([v.co.copy() for v in o.data.vertices],
                                           [tuple(f.vertices) for f in o.data.polygons]) for o in solids}
 
@@ -1077,16 +1080,23 @@ HUD = {
     "speed box": (-0.340, -0.228, 0.174, 0.208),
     "heat box": (0.227, 0.345, 0.174, 0.208),
 }
+# Active's weapons table, ten rows, at the view's top right: a still of the
+# Timber Wolf, 2026-12-22 (1920 by 1080). A layout with `weapons_low_left`
+# moves it to the bottom left.
+HUD_TABLE = (0.61, 1.0, 0.27, 0.535)
 
 
 def gate_hud_clear(args):
     eye = eye_of_cockpit()
+    places = dict(HUD)
+    if args and not json.loads(Path(args[0]).read_text()).get("weapons_low_left"):
+        places["weapons table"] = HUD_TABLE
 
     def display(name):
         low = name.lower()
         return name.startswith("SCREEN_") or "housing" in low or (" glass" in low and not low.startswith("inner glass"))
 
-    for element, (x0, x1, y0, y1) in HUD.items():
+    for element, (x0, x1, y0, y1) in places.items():
         met = {}
         for a in range(13):
             for b in range(4):

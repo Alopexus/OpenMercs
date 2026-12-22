@@ -408,13 +408,13 @@ def main():
     # place straddles a fold of the new model (the Catapult's nose, 60 units:
     # the owner's call, 2026-09-27). Everything below reads the moved plates.
     for ob in low:
-        if ob.type == "MESH" and "DECL" in ob.name and o["insignia-forward"]:
+        if ob.type == "MESH" and "DEC" in ob.name and o["insignia-forward"]:
             moved = ob.matrix_world.copy()
             moved.translation.y -= o["insignia-forward"]
             ob.matrix_world = moved
     bpy.context.view_layer.update()
     parts = [ob for ob in low if ob.type == "MESH" and ob.data.uv_layers
-             and not ob.name.endswith("WINSH") and "DECL" not in ob.name]
+             and not ob.name.endswith("WINSH") and "DEC" not in ob.name]
     height = max((ob.matrix_world @ v.co).z for ob in parts for v in ob.data.vertices)
     labels, _ = plates(parts)
     size = bpy.data.images.load(str(o["baked"] / "ao.png")).size[0]
@@ -456,13 +456,13 @@ def main():
     # are never drawn.
     solid = bmesh.new()
     for ob in low:
-        if ob.type == "MESH" and "DECL" not in ob.name:
+        if ob.type == "MESH" and "DEC" not in ob.name:
             mesh = ob.data.copy()
             mesh.transform(ob.matrix_world)
             solid.from_mesh(mesh)
             bpy.data.meshes.remove(mesh)
     tree = BVHTree.FromBMesh(solid)
-    decls = [ob for ob in low if ob.type == "MESH" and "DECL" in ob.name]
+    decls = [ob for ob in low if ob.type == "MESH" and "DEC" in ob.name]
     depths = {ob.name: card_depth(ob, tree, height) for ob in decls}
     print("markings: the armour under the insignia plates",
           ", ".join(f"{k} {v:+.0f} units" for k, v in depths.items()))

@@ -102,7 +102,7 @@ def main():
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(commando / "model.glb"))
     model = [o for o in bpy.data.objects if o not in before and o.type == "MESH" and o.data.uv_layers
-             and not o.name.endswith(camo.GLASS) and "DECL" not in o.name]
+             and not o.name.endswith(camo.GLASS) and "DEC" not in o.name]
     cover = bpy.data.images.new("cover", size, size, alpha=True)
     cover.generated_color = (0, 0, 0, 0)
     white = bpy.data.materials.new("white")

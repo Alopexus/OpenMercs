@@ -391,7 +391,7 @@ def main():
         lc.exclude = lc.name == "high"
     bpy.context.view_layer.update()
     low = [ob for ob in bpy.data.collections["low"].objects if ob.type == "MESH"]
-    parts = [ob for ob in low if ob.data.uv_layers and not ob.name.endswith("WINSH") and "DECL" not in ob.name]
+    parts = [ob for ob in low if ob.data.uv_layers and not ob.name.endswith("WINSH") and "DEC" not in ob.name]
 
     # Every triangle of the game mesh, in the world, for depth and silhouette.
     triangles = []
