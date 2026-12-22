@@ -80,6 +80,11 @@ const RIGHT_ARM: u8 = 5;
 /// **Each side torso's share of the torso's width**: a third, as
 /// BattleTech's paper doll divides a torso.
 const SIDE_TORSO: f32 = 1.0 / 3.0;
+/// The legs' tags: every other section stands on the torso.
+pub const LEGS: [usize; 2] = [6, 7];
+/// **The view from above's units** ([`Silhouette::plan_at`]): the Mech's
+/// furthest point from the upright it turns about stands this far from it.
+pub const PLAN_REACH: f32 = 100.0;
 /// The densities a view is built at, to a 64th of a texel a unit.
 const DENSITY_STEP: f32 = 64.0;
 
@@ -110,6 +115,20 @@ pub struct Views {
     pub views: [View; 2],
 }
 
+/// **The Mech from above, built at one density**: how many of its units
+/// ([`PLAN_REACH`]) a texel spans and the density's key, the upright the
+/// torso turns about in texels from the view's top left, and two views, the
+/// torso with all it carries and the legs, so each can be turned on the
+/// other. The way it faces is up, its left on the left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    pub texel: f32,
+    pub density: u32,
+    pub origin: [f32; 2],
+    pub torso: View,
+    pub legs: View,
+}
+
 /// **A chassis's silhouettes**: the key its masks are cached under in the
 /// glyph atlas, both views' extent in view units, each view's triangles
 /// projected into them with the section each is drawn as, whether the
@@ -121,6 +140,11 @@ pub struct Silhouette {
     projected: [Vec<([[f32; 3]; 3], u8)>; 2],
     split: bool,
     built: Mutex<HashMap<u32, Arc<Views>>>,
+    /// The views from above built so far, by density ([`Self::plan_at`]).
+    plans: Mutex<HashMap<u32, Arc<Plan>>>,
+    /// **What the view from above is cut from where the Mech is drawn
+    /// remade** ([`Self::seen_from_above_as`]), else the doll.
+    above: Vec<([[f32; 3]; 3], u8)>,
     /// **The same model for the dash's 3D doll** (E5): its triangles in
     /// world axes, three corners each with its face's normal and its tag's
     /// section; its bounds; and, where the torso is split, the model `x` of
@@ -315,6 +339,8 @@ pub fn build(triangles: &[([[f32; 3]; 3], u8)], key: u64) -> Option<Silhouette> 
         projected,
         split,
         built: Mutex::new(HashMap::new()),
+        plans: Mutex::new(HashMap::new()),
+        above: Vec::new(),
         doll,
         low,
         high,
@@ -382,6 +408,73 @@ impl Silhouette {
         });
         built.insert(key, Arc::clone(&views));
         views
+    }
+
+    /// **Cut the view from above from `triangles`**, the remade Mech's own
+    /// (`remake_mission::Mission::faces_of`) in the model's axes, each with
+    /// its section's tag: the pilot of a remade Warhawk sees its rounded
+    /// nose there, not the original's square one.
+    pub fn seen_from_above_as(&mut self, triangles: Vec<([[f32; 3]; 3], u8)>) {
+        self.above = triangles;
+        self.plans = Mutex::new(HashMap::new());
+    }
+
+    /// **The Mech from above at `density` texels a unit** ([`PLAN_REACH`];
+    /// to a 64th), built the first time it is asked for: the display over
+    /// the Warhawk's window (`clan_pages::overhead`; the owner, 2026-12-23:
+    /// a figure that looks "like a warhawk from above"). At rest, and the
+    /// side torsos not drawn apart: it says which way the Mech stands, not
+    /// where it is hurt.
+    pub fn plan_at(&self, density: f32) -> Arc<Plan> {
+        let key = (density * DENSITY_STEP).round().max(1.0) as u32;
+        let mut plans = self.plans.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(plan) = plans.get(&key) {
+            return Arc::clone(plan);
+        }
+        let density = key as f32 / DENSITY_STEP;
+        let doll: Vec<([[f32; 3]; 3], u8)>;
+        let faces = if self.above.is_empty() {
+            doll = self
+                .doll
+                .chunks_exact(3)
+                .map(|t| {
+                    let corners = [t[0].position, t[1].position, t[2].position];
+                    (corners, t[0].section as u8)
+                })
+                .collect();
+            &doll
+        } else {
+            &self.above
+        };
+        let mut furthest = 1.0f32;
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for [x, _, z] in faces.iter().flat_map(|(t, _)| *t) {
+            furthest = furthest.max(x.hypot(z));
+            low = [low[0].min(x), low[1].min(z)];
+            high = [high[0].max(x), high[1].max(z)];
+        }
+        let scale = PLAN_REACH / furthest;
+        let size = [(high[0] - low[0]) * scale, (high[1] - low[1]) * scale];
+        let view = |legs: bool| {
+            let seen: Vec<([[f32; 3]; 3], u8)> = faces
+                .iter()
+                .filter(|(_, section)| LEGS.contains(&usize::from(*section)) == legs)
+                .map(|(t, section)| {
+                    let seen = t.map(|[x, y, z]| [(high[0] - x) * scale, (high[1] - z) * scale, y]);
+                    (seen, *section)
+                })
+                .collect();
+            masks(rasterise(&seen, size, density))
+        };
+        let plan = Arc::new(Plan {
+            texel: 1.0 / density,
+            density: key,
+            origin: high.map(|v| v * scale * density),
+            torso: view(false),
+            legs: view(true),
+        });
+        plans.insert(key, Arc::clone(&plan));
+        plan
     }
 }
 
@@ -661,7 +754,7 @@ fn masks(mut grid: Grid) -> View {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     /// **The names follow the body on a mirrored chassis**: each side's
     /// pair swaps (torsos, arms, legs), the head and the centre torso stay,
     /// and an unmirrored chassis keeps every name.
@@ -853,6 +946,47 @@ mod tests {
             assert_eq!((p.section, p.across, p.back), (r.section, r.across, r.back));
         }
         assert!(s.doll.iter().any(|v| v.back), "the torso has a back");
+    }
+
+    /// A torso, a gun on its left (+X) reaching ahead (+Z), and two legs.
+    pub(crate) fn walker() -> Silhouette {
+        let mut triangles = cuboid([-1.0, 2.0, -1.0], [1.0, 4.0, 1.0], 2);
+        triangles.extend(cuboid([1.4, 2.0, -1.0], [2.0, 3.0, 4.0], 4));
+        triangles.extend(cuboid([0.2, 0.0, -0.5], [1.0, 2.0, 0.5], 6));
+        triangles.extend(cuboid([-1.0, 0.0, -0.5], [-0.2, 2.0, 0.5], 7));
+        build(&triangles, 9).expect("a silhouette")
+    }
+
+    /// **The view from above faces up the page, its left on the left**, the
+    /// legs on their own so the torso can turn on them, its furthest point
+    /// [`PLAN_REACH`] from the upright it turns about.
+    #[test]
+    fn the_view_from_above_faces_up_the_page() {
+        let s = walker();
+        let plan = s.plan_at(1.0);
+        // The gun's front corner, 2 across and 4 ahead, is the furthest.
+        let unit = PLAN_REACH / 2.0f32.hypot(4.0);
+        let at_model = |mask: &Option<Mask>, x: f32, z: f32| {
+            at(
+                mask,
+                (plan.origin[0] - x * unit) as i32,
+                (plan.origin[1] - z * unit) as i32,
+            )
+        };
+        assert_eq!(at_model(&plan.torso.fill[4], 1.7, 3.0), 255);
+        assert_eq!(at_model(&plan.torso.fill[4], -1.7, 3.0), 0);
+        assert_eq!(at_model(&plan.torso.fill[2], 0.0, 0.0), 255);
+        assert!(LEGS.iter().all(|&leg| plan.torso.fill[leg].is_none()));
+        assert_eq!(at_model(&plan.legs.fill[6], 0.6, 0.0), 255);
+        assert_eq!(at_model(&plan.legs.fill[7], -0.6, 0.0), 255);
+        assert!(plan.legs.fill[2].is_none() && plan.legs.fill[4].is_none());
+        assert!(Arc::ptr_eq(&plan, &s.plan_at(1.0)));
+        // Drawn remade, it is cut from the remade Mech's faces: a longer gun.
+        let mut remade = walker();
+        remade.seen_from_above_as(cuboid([1.4, 2.0, -1.0], [2.0, 3.0, 8.0], 4));
+        let plan = remade.plan_at(1.0);
+        assert!(plan.torso.fill[4].is_some() && plan.torso.fill[2].is_none());
+        assert!((plan.origin[1] - PLAN_REACH * 8.0 / 2.0f32.hypot(8.0)).abs() < 1e-3);
     }
 
     #[test]

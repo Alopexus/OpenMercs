@@ -216,6 +216,8 @@ pub fn along(p: &Projectile, point: Vector3) -> (f32, f32) {
 #[derive(Debug, Clone, Copy)]
 struct Flying {
     projectile: Projectile,
+    /// The weapon slot it left from, for the barrel it is drawn from.
+    slot: usize,
     shooter: ActorId,
     /// The kind of impact it ends with (its weapon's impact effect).
     kind: u8,
@@ -392,6 +394,7 @@ impl OthersShots {
         }
         self.flying.push(Flying {
             projectile,
+            slot,
             shooter: fire.shooter,
             kind: kind_of(class.impact_effect),
             ends_in: None,
@@ -511,7 +514,7 @@ impl OthersShots {
     /// own, each in a free entry of its type; what found none is counted.
     pub fn draw_into(&mut self, pool: &mut ProjectilePool) {
         for f in &self.flying {
-            if pool.place(f.projectile) == SpawnOutcome::PoolFull {
+            if pool.place_from(f.projectile, f.slot) == SpawnOutcome::PoolFull {
                 self.counts.refused += 1;
             }
         }
@@ -836,6 +839,7 @@ mod tests {
         for count in [0, 1, 3, 2, 1, 0, 2, 0] {
             shots.flying.resize_with(count, || Flying {
                 projectile: bolt(v(0.0, 0.0, 500.0), v(0.0, 0.0, -100.0)),
+                slot: 0,
                 shooter: 7,
                 kind: 4,
                 ends_in: None,
@@ -1008,6 +1012,7 @@ mod tests {
         let mut shots = OthersShots::default();
         let start = |x: f32, shooter: ActorId, kind: u8| Flying {
             projectile: bolt(v(x, 0.0, 0.0), v(0.0, 0.0, 100.0)),
+            slot: 0,
             shooter,
             kind,
             ends_in: None,
@@ -1079,6 +1084,7 @@ mod tests {
                 projectile.target = Some(9);
                 Flying {
                     projectile,
+                    slot: 0,
                     shooter: 7,
                     kind: 3,
                     ends_in: None,

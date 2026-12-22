@@ -356,6 +356,30 @@ fn part_spheres(package: &remake::Package) -> Vec<Option<([f32; 3], f32)>> {
         .collect()
 }
 
+/// **A package's faces at rest in the archive model's axes** (`+Y` up,
+/// facing `+Z`, `+X` its left), each with its archive part's section, the
+/// centre torso's where the part has none. The package's points are held
+/// turned half round from those, so each is turned back, as [`part_spheres`]
+/// turns them. The cockpit's own cut of a part is left out.
+pub(crate) fn faces(package: &remake::Package) -> Vec<([[f32; 3]; 3], u8)> {
+    const CENTRE_TORSO: u8 = 2;
+    package
+        .parts
+        .iter()
+        .filter(|part| !part.cockpit)
+        .flat_map(|part| {
+            let section = part.section.unwrap_or(CENTRE_TORSO);
+            part.indices.chunks_exact(3).map(move |t| {
+                let corner = |i: u32| {
+                    let [x, y, z] = part.positions[i as usize];
+                    [-x, y, -z]
+                };
+                ([corner(t[0]), corner(t[1]), corner(t[2])], section)
+            })
+        })
+        .collect()
+}
+
 /// The steps the body's profile about the eye is kept in, world units.
 const REACH_STEP: f32 = 10.0;
 
@@ -431,6 +455,9 @@ pub struct Draw {
     /// **How hot it looks** (ADR 0233, `hardware::mech_glow::heat_ramp`),
     /// 0 to 1, for its shimmer; 0 unless a lever reads the heat.
     pub heat: f32,
+    /// **Its hot gun barrels' tips** in the world, each with its heat
+    /// ([`Mission::move_barrels`]), for the haze round them.
+    pub muzzles: Vec<([f64; 3], f32)>,
 }
 
 impl Draw {
@@ -446,8 +473,8 @@ impl Draw {
     /// **Its own light's row** (ADR 0233, `hardware::mech_glow::row`): the
     /// constants' last.
     pub fn glow(&mut self, row: [f32; 4]) {
-        if let Some(last) = self.constants.last_mut() {
-            *last = row;
+        if let Some(glow) = self.constants.get_mut(device::GLOW) {
+            *glow = row;
         }
     }
 }
@@ -553,7 +580,11 @@ fn plate_image(model: &ChassisModel, faces: &[Face]) -> Option<usize> {
         .part_names
         .iter()
         .zip(&model.part_nodes)
-        .filter(|(name, _)| name.to_ascii_uppercase().contains("DECL"))
+        .filter(|(name, _)| {
+            // The Warhawk's plate alone is named in full.
+            let name = name.to_ascii_uppercase();
+            name.contains("DECL") || name.contains("DECAL")
+        })
         .find_map(|(_, part)| faces.get(part.faces.clone())?.iter().find_map(|f| f.image))
 }
 
@@ -902,6 +933,17 @@ impl Mission {
         self.chassis.contains_key(&chassis.to_ascii_lowercase())
     }
 
+    /// **The faces of `chassis`** ([`faces`]) where it is drawn from a remade
+    /// package of its own: what the scope's figure is cut from
+    /// (`mech_silhouette::Silhouette::seen_from_above_as`).
+    #[must_use]
+    pub fn faces_of(&self, chassis: &str) -> Option<Vec<([[f32; 3]; 3], u8)>> {
+        self.chassis
+            .get(&chassis.to_ascii_lowercase())
+            .filter(|c| !c.archive)
+            .map(|c| faces(&c.package))
+    }
+
     /// Whether `chassis` is an archive chassis drawn here in the remade paint
     /// (ADR 0265): drawn, but from no remade package of its own.
     pub fn draws_archive_paint(&self, chassis: &str) -> bool {
@@ -931,10 +973,14 @@ impl Mission {
 
     /// **A remade chassis's drawn muzzles** by fire location
     /// (`remake::Package::muzzles`), where it is drawn remade: the barrels'
-    /// tips the shots from those origins are drawn from. `None` where it is
+    /// tips the shots from those origins are drawn from, an origin's several
+    /// in the order its weapons take them. `None` where it is
     /// not drawn remade or its package names none.
     #[must_use]
-    pub fn drawn_muzzles(&self, chassis: &str) -> Option<&BTreeMap<usize, remake::DrawnMuzzle>> {
+    pub fn drawn_muzzles(
+        &self,
+        chassis: &str,
+    ) -> Option<&BTreeMap<usize, Vec<remake::DrawnMuzzle>>> {
         let chassis = self.chassis.get(&chassis.to_ascii_lowercase())?;
         Some(&chassis.package.muzzles).filter(|m| !m.is_empty())
     }
@@ -1413,6 +1459,7 @@ impl Mission {
             cockpit,
             reach: crate::modern_shadows::MECH_REACH,
             heat: 0.0,
+            muzzles: Vec::new(),
         })
     }
 
@@ -1431,6 +1478,53 @@ impl Mission {
                 *slot = Some(rows);
             }
         }
+    }
+
+    /// **The gun barrels a chassis has here** (`remake::Package::barrels`).
+    #[must_use]
+    pub fn barrels(&self, chassis: &str) -> &[remake::Barrel] {
+        self.chassis
+            .get(&chassis.to_ascii_lowercase())
+            .map_or(&[], |c| &c.package.barrels)
+    }
+
+    /// **The gun barrels where they stand now** (`crate::barrels`): `now`
+    /// gives each one's slide back along itself, units, and its heat, 0 to
+    /// 1. Moves their parts in `draw`, hands the shader the heat and the
+    /// tips, and returns each hot barrel's tip in the world, and its heat,
+    /// for the haze round it.
+    pub fn move_barrels(
+        &self,
+        name: &str,
+        draw: &mut Draw,
+        now: impl Fn(usize) -> (f32, f32),
+    ) -> Vec<([f64; 3], f32)> {
+        let Some(chassis) = self.chassis.get(&name.to_ascii_lowercase()) else {
+            return Vec::new();
+        };
+        let mut hot = Vec::new();
+        for (part, rows) in chassis.package.parts.iter().zip(draw.parts.iter_mut()) {
+            let (Some(n), Some(rows)) = (part.barrel, rows.as_mut()) else {
+                continue;
+            };
+            let (slide, heat) = now(n);
+            for row in rows.iter_mut() {
+                // The vertex space is the archive model's: ahead is +z.
+                row[3] -= row[2] * f64::from(slide);
+            }
+            let tip = chassis.package.barrels[n].tip;
+            draw.constants[device::BARRELS][n] = heat;
+            draw.constants[device::BARRELS + 1 + n] = [tip[0], tip[1], tip[2], 1.0];
+            if heat > 0.0 {
+                let at = std::array::from_fn(|r| {
+                    (0..3).map(|k| rows[r][k] * f64::from(tip[k])).sum::<f64>()
+                        + rows[r][3]
+                        + draw.position[r]
+                });
+                hot.push((at, heat));
+            }
+        }
+        hot
     }
 
     /// **How many triangles a draw hands the device, and how many of them
@@ -1662,7 +1756,18 @@ impl Mission {
         seconds: f32,
     ) -> Option<Draw> {
         let chassis = self.chassis.get(&name.to_ascii_lowercase())?;
-        let slot = chassis.package.parts.iter().position(|p| p.index == part)?;
+        // The part, and the gun barrels cut from it.
+        let slots: Vec<usize> = chassis
+            .package
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.index == part && !p.cockpit)
+            .map(|(slot, _)| slot)
+            .collect();
+        if slots.is_empty() {
+            return None;
+        }
         let (s, c) = f64::from(heading_degrees).to_radians().sin_cos();
         let heading = [[c, 0., s], [0., 1., 0.], [-s, 0., c]];
         let turn: [[f64; 3]; 3] = std::array::from_fn(|r| {
@@ -1681,7 +1786,9 @@ impl Mission {
             row
         });
         let mut parts = vec![None; chassis.package.parts.len()];
-        parts[slot] = Some(rows);
+        for slot in slots {
+            parts[slot] = Some(rows);
+        }
         Some(Draw {
             model: model_for(chassis, dress),
             image: dress.insignia,
@@ -1691,6 +1798,7 @@ impl Mission {
             cockpit: Vec::new(),
             reach: crate::modern_shadows::MECH_REACH,
             heat: 0.0,
+            muzzles: Vec::new(),
         })
     }
 
@@ -1736,12 +1844,18 @@ impl Mission {
 
 /// The battle wear's constants, after the livery's: the eight sections'
 /// wear, then the hull's offset and the clock; then the Mech's own light's
-/// row (ADR 0233), none until the client sets it ([`Draw::glow`]).
-fn wear_constants(wear: [f32; 8], hull: [f32; 3], seconds: f32) -> [[f32; 4]; 4] {
+/// row (ADR 0233), none until the client sets it ([`Draw::glow`]), and its
+/// gun barrels' ([`Mission::move_barrels`]).
+fn wear_constants(wear: [f32; 8], hull: [f32; 3], seconds: f32) -> [[f32; 4]; 9] {
     [
         [wear[0], wear[1], wear[2], wear[3]],
         [wear[4], wear[5], wear[6], wear[7]],
         [hull[0], hull[1], hull[2], seconds],
+        [0.0; 4],
+        [0.0; 4],
+        [0.0; 4],
+        [0.0; 4],
+        [0.0; 4],
         [0.0; 4],
     ]
 }
@@ -2011,6 +2125,7 @@ mod tests {
             cockpit: Vec::new(),
             reach: 0.0,
             heat: 0.0,
+            muzzles: Vec::new(),
         };
         assert_eq!(draw.height(), 1234.0);
     }

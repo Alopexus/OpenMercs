@@ -46,8 +46,9 @@ const CALM_STUTTER_DIM: f32 = 0.4;
 /// gauge's segment or screen; nor the Clan band's light bar, the master
 /// warning (`crate::clan_pages::BAR_CHANNEL`), which neither dies nor
 /// flickers with the wear; nor the Clan cockpit's screens, which the kit
-/// names for their piece, not as displays (the band's `dash_*/band` and the
-/// standby's `standby/standby`): a whole screen would otherwise die or
+/// names for their piece, not as displays (the band's `dash_*/band`, the
+/// displays' over the window `over_*/overhead` and the standby's
+/// `standby/standby`): a whole screen would otherwise die or
 /// flicker as a lamp (found 2026-11-01).
 #[must_use]
 pub fn is_panel(name: &str) -> bool {
@@ -55,6 +56,7 @@ pub fn is_panel(name: &str) -> bool {
         && !name.contains("gauge")
         && name != crate::clan_pages::BAR_CHANNEL
         && !name.ends_with("/band")
+        && !name.ends_with("/overhead")
         && name != "standby/standby"
 }
 

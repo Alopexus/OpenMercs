@@ -452,7 +452,7 @@ def smooth_glass(ob):
 
 
 def insignia_frame(ob):
-    """An insignia plate's (a `DECL` part's) layout, in the world: its centre,
+    """An insignia plate's (a `DECL` part's; the Warhawk's is named `DECAL`, so the tools look for `DEC`) layout, in the world: its centre,
     the directions across and up it as seen from outside, its outward normal,
     and its size.
 

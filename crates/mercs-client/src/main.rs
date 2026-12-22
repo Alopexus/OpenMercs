@@ -28,6 +28,7 @@ mod arena_glow;
 mod atmospherics;
 mod audio;
 mod audio_landings;
+mod barrels;
 mod battle_wear;
 mod bolts;
 mod boot;
@@ -2666,6 +2667,9 @@ struct Client {
     /// **A Mech's reactor going up, as a shockwave** (ADR 0289): the rings
     /// its deaths threw. Presentation only. See [`shockwave`].
     shockwaves: shockwave::Shockwaves,
+    /// **The remade Mechs' gun barrels**, as the shots left them: how far
+    /// each stands back and how hot it is. Presentation only. See [`barrels`].
+    barrels: barrels::Barrels,
     /// How many scripted nukes the runtime had fired the last time the
     /// palette was asked to jump for one; see `MissionRuntime::nukes_fired`.
     nukes_seen: u64,
@@ -3174,6 +3178,7 @@ impl Simulation for Client {
             // The pieces of it the clearings throw aside.
             self.debris.throw_cover(&self.sim.runtime, &thrown);
         }
+        self.observe_barrels();
         // A Mech's reactor going up throws a ring (ADR 0289; presentation
         // only): the step's deaths, as a replay and a net game's copy see
         // them too.
@@ -3218,7 +3223,11 @@ impl Simulation for Client {
         // **The missiles' smoke trails** (the bolts' rule, as below).
         if bolts::lever_on() && self.debris.replaces_cards(true) {
             let mut trails = std::mem::take(&mut self.missile_trails);
-            trails.step(&self.sim.runtime, &|slot| self.missile_rear(slot));
+            trails.step(
+                &self.sim.runtime,
+                &|slot| self.missile_rear(slot),
+                &|entry, shot| self.drawn_muzzle_shift(entry, shot),
+            );
             self.missile_trails = trails;
         }
         // **The HUD's panels under a PPC**: its hit, or its ball passing
@@ -7104,6 +7113,64 @@ impl Client {
         steps * mercs_app::SIMULATION_STEP_MICROSECONDS as f32 * 1e-6
     }
 
+    /// **This step's shots from the remade Mechs' gun barrels**
+    /// ([`barrels`]), read off the projectile pool, so an AI pilot's and
+    /// another pilot's count as the player's do: each new projectile whose
+    /// weapon slot is noted, out of the barrel it is drawn from
+    /// ([`Self::drawn_muzzle_shift`]'s).
+    fn observe_barrels(&mut self) {
+        let mut seen = std::mem::take(&mut self.barrels);
+        let tick = self.runtime.tick;
+        if let Some(mission) = self.remade.as_ref() {
+            for (entry, shot) in self.runtime.projectiles.live_entries() {
+                let at = tick - shot.elapsed_ticks.max(0);
+                if !seen.is_new(entry, at) {
+                    continue;
+                }
+                let Some((index, barrel, class)) = self.barrel_fired(mission, entry, shot) else {
+                    continue;
+                };
+                // A shot heard of late (a net game's) kicks as it is seen.
+                let at = at.max(tick - 8);
+                let throw = barrels::throw_of(&class, None);
+                seen.fired(index, barrel, at, throw, barrels::heat_of(&class));
+            }
+        }
+        seen.looked(tick, |entry| {
+            self.runtime.projectiles.entry_type(entry).is_some()
+        });
+        self.barrels = seen;
+    }
+
+    /// The actor whose gun barrel pool entry `entry`'s `shot` left, the
+    /// barrel's place in its package, and the weapon's class.
+    fn barrel_fired(
+        &self,
+        mission: &remake_mission::Mission,
+        entry: usize,
+        shot: &mercs_sim::projectiles::Projectile,
+    ) -> Option<(usize, usize, mercs_sim::weapons::WeaponClass)> {
+        let index = self.actor_of_handle(shot.source)??;
+        let name = self.actor_chassis.get(index)?;
+        let cut = mission.barrels(name);
+        if cut.is_empty() {
+            return None;
+        }
+        let slot = usize::from(self.runtime.projectiles.launcher(entry)?);
+        let weapons = &self.mech_of_actor(index)?.spec.weapons;
+        let locations: Vec<_> = weapons
+            .iter()
+            .map(|w| w.location_under(self.runtime.mek_join))
+            .collect();
+        let location = usize::from((*locations.get(slot)?)?);
+        let drawn = mission.drawn_muzzles(name)?.get(&location)?.len();
+        let nth = remake::barrel_of(&locations, slot, drawn);
+        let barrel = cut
+            .iter()
+            .position(|b| b.location == location && b.nth == nth)?;
+        Some((index, barrel, weapons[slot].class))
+    }
+
     /// The actor a handle names, as [`Self::chassis_of_handle`] resolves it:
     /// `Some(None)` for the player drawn outside the actor list.
     fn actor_of_handle(&self, owner: u32) -> Option<Option<usize>> {
@@ -7674,12 +7741,22 @@ impl Client {
     /// barrel's tip as drawn now (the remade pivots, the planted walk, the
     /// drawn placement; `RemadeMission::anchor`) less that slot's origin as
     /// the simulation poses it now (`MissionRuntime::posed_muzzle`), both
-    /// carried by the Mech alike. The slot is the one whose origin lies
-    /// nearest where the shot started. A ground vehicle carries that posed
+    /// carried by the Mech alike. The slot is the one the pool noted the
+    /// shot left from (`ProjectilePool::launcher`), else the one whose origin
+    /// lies nearest where the shot started. A ground vehicle carries that posed
     /// origin through its hull inclination instead. `None` for every other shot, under
     /// `MERCS_DRAWN_MUZZLES=off`, and for the player drawn outside the actor
     /// list. The simulation's shot is untouched (ADR 0043).
-    fn drawn_muzzle_shift(&self, shot: &mercs_sim::projectiles::Projectile) -> Option<[f32; 3]> {
+    ///
+    /// **An arm of several barrels** (the Warhawk's two) gives each of its
+    /// weapons one, in turn (`remake::barrel_of`), and there every weapon is
+    /// drawn from its barrel. A single barrel is a PPC's or a Gauss rifle's
+    /// alone, as it was.
+    fn drawn_muzzle_shift(
+        &self,
+        entry: usize,
+        shot: &mercs_sim::projectiles::Projectile,
+    ) -> Option<[f32; 3]> {
         if !bolts::drawn_muzzles_on() {
             return None;
         }
@@ -7695,28 +7772,52 @@ impl Client {
         if incline.is_none() && muzzles.is_none() {
             return None;
         }
+        let single = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
+        if !single && !muzzles.is_some_and(|m| m.values().any(|barrels| barrels.len() > 1)) {
+            return None;
+        }
         let model = self.models.get(name)?;
         let (p, v, t) = (shot.position, shot.velocity, shot.elapsed_ticks.max(0));
         #[allow(clippy::cast_precision_loss)]
         let t = t as f32;
         let start = [p.x - v.x * t, p.y - v.y * t, p.z - v.z * t];
-        let (slot, sim) = (0..mech.spec.weapons.len())
-            .filter_map(|slot| {
-                let m = self.runtime.posed_muzzle(shot.source, slot)?;
-                let d =
-                    (m.x - start[0]).powi(2) + (m.y - start[1]).powi(2) + (m.z - start[2]).powi(2);
-                Some((d, slot, m))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, slot, m)| (slot, m))?;
+        let noted = self
+            .runtime
+            .projectiles
+            .launcher(entry)
+            .map(usize::from)
+            .and_then(|slot| Some((slot, self.runtime.posed_muzzle(shot.source, slot)?)));
+        let nearest = || {
+            (0..mech.spec.weapons.len())
+                .filter_map(|slot| {
+                    let m = self.runtime.posed_muzzle(shot.source, slot)?;
+                    let d = (m.x - start[0]).powi(2)
+                        + (m.y - start[1]).powi(2)
+                        + (m.z - start[2]).powi(2);
+                    Some((d, slot, m))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, slot, m)| (slot, m))
+        };
+        let (slot, sim) = noted.or_else(nearest)?;
         if let Some(frame) = incline {
             let at = mech.position;
             let delta = Vec3::new(sim.x - at.x, sim.y - at.y, sim.z - at.z);
             return Some(frame.shift(delta, mech.heading_degrees));
         }
-        let location = mech.spec.weapons[slot].location_under(self.runtime.mek_join)?;
+        let locations: Vec<_> = mech
+            .spec
+            .weapons
+            .iter()
+            .map(|w| w.location_under(self.runtime.mek_join))
+            .collect();
+        let location = (*locations.get(slot)?)?;
         let mission = self.remade.as_ref()?;
-        let muzzle = muzzles?.get(&usize::from(location))?;
+        let barrels = muzzles?.get(&usize::from(location))?;
+        if barrels.len() < 2 && !single {
+            return None;
+        }
+        let muzzle = barrels.get(remake::barrel_of(&locations, slot, barrels.len()))?;
         let channels = if self.is_local_pilot(index) {
             self.player_channels(model)
         } else {
@@ -7879,6 +7980,16 @@ impl Client {
             draw.glow(row);
             draw.heat = ramp;
         }
+        // **Its gun barrels**, slid back by their last shots and hot from
+        // them ([`barrels`]): the slide with the seat's recoil's look, the
+        // glow with the Mech's own light.
+        let slides = recoil::in_force(enhanced_hud::enabled(), false, false, barrels::strength());
+        let glows = self.mech_glow_on() && hardware::mech_glow::levers().barrels > 0.0;
+        let tick = self.runtime.tick;
+        draw.muzzles = mission.move_barrels(name, &mut draw, |barrel| {
+            let (slide, heat) = self.barrels.now(index, barrel, tick);
+            (slide * slides, if glows { heat } else { 0.0 })
+        });
         // **From the cockpit the body bounces with the cockpit**, about the
         // smooth eye: its eye is put where the camera's is plus the bob
         // (`Client::eye_bob`), which at the full bob is where this pose
@@ -9344,13 +9455,17 @@ impl Client {
                 continue;
             };
             let first = faces.len();
+            let at = if beams {
+                bolts::drawn_head(slot, projectile, &|entry, shot| {
+                    self.drawn_muzzle_shift(entry, shot)
+                })
+            } else {
+                let p = projectile.position;
+                [p.x, p.y, p.z]
+            };
             self.projectiles.models.push_placed(
                 model,
-                Vec3::new(
-                    projectile.position.x,
-                    projectile.position.y,
-                    projectile.position.z,
-                ),
+                Vec3::new(at[0], at[1], at[2]),
                 &mercs_app::projectiles::orientation(projectile.velocity),
                 Some(self.effect_animation.clock()),
                 &mut faces,
@@ -10941,15 +11056,12 @@ impl Client {
         if beams {
             let p = self.runtime.pilots[0].mech.position;
             lights.extend(bolts::lights(
-                self.runtime
-                    .projectiles
-                    .live_entries()
-                    .map(|(_, shot)| shot),
+                self.runtime.projectiles.live_entries(),
                 self.laser_colours(),
                 [p.x, p.y, p.z],
                 falloff,
                 own,
-                &|shot| self.drawn_muzzle_shift(shot),
+                &|entry, shot| self.drawn_muzzle_shift(entry, shot),
             ));
         }
         lights
@@ -14259,6 +14371,11 @@ fn compose_world_view(
     let shimmer = hardware::mech_glow::levers().shimmer;
     if shimmer > 0.0 && client.mech_glow_on() {
         let eye64 = each.eye_f64(placement.eye);
+        let about = |at: [f64; 3]| [0, 1, 2].map(|r| (at[r] - eye64[r]) as f32);
+        let barrels = remade.iter().flat_map(|draw| {
+            let tips: Vec<_> = draw.muzzles.iter().map(|&(at, h)| (about(at), h)).collect();
+            hardware::mech_glow::barrel_hazes(&tips, shimmer)
+        });
         let hazes: Vec<mercs_render::device::Haze> = remade
             .iter()
             .enumerate()
@@ -14267,6 +14384,7 @@ fn compose_world_view(
                 let at = [0, 1, 2].map(|r| (draw.position[r] - eye64[r]) as f32);
                 hardware::mech_glow::haze_of(at, draw.height(), shimmer * draw.heat)
             })
+            .chain(barrels)
             .collect();
         if !hazes.is_empty() {
             stage
@@ -14477,7 +14595,7 @@ fn compose_world_view(
             client.laser_colours(),
             plume_eye,
             &|slot| client.missile_rear(slot),
-            &|shot| client.drawn_muzzle_shift(shot),
+            &|entry, shot| client.drawn_muzzle_shift(entry, shot),
         ));
     }
     // Item 13: the debris's blast marks under everything on the pass, the
@@ -15690,7 +15808,12 @@ fn card_of<'a>(
 /// **The own Mech's weapons' figures** for the cockpit's HEAT AND WEAPONS
 /// page, by chassis slot: a volley's heat and damage, and its cycle, from
 /// the game's weapon records (`WeaponClass`).
-fn weapon_figures(mech: &mercs_sim::mech::MechState) -> Vec<enhanced_hud::WeaponFigures> {
+/// `model` is its chassis's, for the arm each weapon's shots leave from.
+fn weapon_figures(
+    mech: &mercs_sim::mech::MechState,
+    join: mercs_sim::mek_join::MekJoin,
+    model: Option<&ChassisModel>,
+) -> Vec<enhanced_hud::WeaponFigures> {
     mech.slots
         .iter()
         .enumerate()
@@ -15698,9 +15821,30 @@ fn weapon_figures(mech: &mercs_sim::mech::MechState) -> Vec<enhanced_hud::Weapon
             // The class as mounted, with the weapon pace laid over it.
             let class = weapon.mount.class;
             weapon.mount.catalog_index?;
-            Some(figures_of(u8::try_from(slot).ok()?, &class))
+            Some(enhanced_hud::WeaponFigures {
+                arm: weapon
+                    .mount
+                    .location_under(join)
+                    .and_then(|location| arm_of(location, model?)),
+                ..figures_of(u8::try_from(slot).ok()?, &class)
+            })
         })
         .collect()
+}
+
+/// **The arm a location is, by the side its shots leave the Mech from**:
+/// the fourth and fifth of the `MEK` record's locations are the arms, and
+/// the model's axes have the Mech's left at `+X`. `None` for the body and
+/// the legs, and for an arm the chassis authors no fire origin for.
+fn arm_of(location: u8, model: &ChassisModel) -> Option<enhanced_hud::Arm> {
+    let origin = matches!(location, 4 | 5)
+        .then(|| model.fire_origins[usize::from(location)])
+        .flatten()?;
+    Some(if origin[0] > 0.0 {
+        enhanced_hud::Arm::Left
+    } else {
+        enhanced_hud::Arm::Right
+    })
 }
 
 /// **One weapon's figures** for the page: a volley's heat and damage and
@@ -15714,6 +15858,7 @@ fn figures_of(slot: u8, class: &mercs_sim::weapons::WeaponClass) -> enhanced_hud
         heat: class.heat_per_shot * volley,
         damage: class.damage_per_projectile * volley,
         cycle_s: class.period_ticks() as f32 / 181.0,
+        arm: None,
     }
 }
 
@@ -15843,7 +15988,11 @@ fn cards_for(client: &Client, pose_dolls: bool) -> enhanced_hud::Mechs<'_> {
         target,
         lance,
         ground: client.radar_ground(),
-        own_weapons: weapon_figures(&runtime.pilots[0].mech),
+        own_weapons: weapon_figures(
+            &runtime.pilots[0].mech,
+            runtime.mek_join,
+            client.models.get(&client.player_chassis),
+        ),
     }
 }
 
@@ -21659,7 +21808,14 @@ fn build_mission(
             .filter(|(name, _)| !name.ends_with("@wreck"))
             .filter_map(|(name, model)| {
                 let key = mech_silhouette::key_of(name);
-                Some((name.clone(), mech_silhouette::of(model, key)?))
+                let mut shape = mech_silhouette::of(model, key)?;
+                // The pilot's own from above, as it is drawn.
+                if name.eq_ignore_ascii_case(&report.player_chassis)
+                    && let Some(faces) = remade.as_ref().and_then(|m| m.faces_of(name))
+                {
+                    shape.seen_from_above_as(faces);
+                }
+                Some((name.clone(), shape))
             })
             .collect()
     } else {
@@ -22049,6 +22205,7 @@ fn build_mission(
         wading: wading::Wading::load(),
         water_marks: water_marks::WaterMarks::from_env(),
         shockwaves: shockwave::Shockwaves::default(),
+        barrels: barrels::Barrels::default(),
         world,
         static_faces,
         nukes_seen: 0,

@@ -57,7 +57,20 @@ the client draws that shot from the drawn tip, easing it onto the
 simulation's line (`bolts::DRAWN_MUZZLE_EASE`; the client refuses a tip
 more than 150 from its origin). The Panther's PPC barrel ends 87.9 from its
 origin, 61.5 behind it and 63 outboard, after the owner shortened the
-forearm.
+forearm. **Given again for the same node** (the Warhawk's arms, two barrels
+each and one fire origin, 2026-12-22), it names the next barrel: the first is
+the entry's `position`, the others its `more`, and the arm's weapons take them
+in turn (`remake::barrel_of`).
+
+**Barrels that recoil** (`--barrels <part>=<z>`, the Warhawk, 2026-12-23;
+the owner: "Could we have each of the weapon (PPC) barrels recoil on each
+shot before resetting to their correct position half a second later?"): the
+part is cut across at that `z` (the archive's axes, about the Mech), what
+stands ahead of it parted among the part's drawn muzzles by the nearest, and
+each barrel written as a mesh of its own, `<part>@barrel<n>`, in the order the
+arm's weapons take them. The housing is capped where they stood, so none of
+its inside shows as one slides back into it. `barrels` in `remake.json` says
+which is which; the client slides and heats them (`barrels.rs`).
 
 **A chassis's own walk** (`--gait <field>=<value>`, the Crab, 2026-12-02):
 the walk's tuning fields this chassis walks on over the game's defaults, by
@@ -133,8 +146,10 @@ def cut_for_cockpit(ob, cabin):
     its flat faces' planes). Cut cleanly: every face meeting a flat face's
     bounds is split along its plane, then each face whose centre the cabin
     holds (a ray straight up crosses its surface an odd number of times) is
-    left out. What stands within the walls' thickness is hidden by them. A
-    new mesh in the part's own frame."""
+    left out. What stands within the walls' thickness is hidden by them.
+    Where the layout asks (`behind_glass`, the Warhawk's), the hull lying
+    just behind the glass and along it goes too. A new mesh in the part's
+    own frame."""
     from mathutils.bvhtree import BVHTree
     bm = bmesh.new()
     bm.from_mesh(ob.data)
@@ -162,12 +177,83 @@ def cut_for_cockpit(ob, cabin):
             at = hit[0] + up * 0.01
 
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if held(f.calc_center_median())], context="FACES")
+    behind = cabin.get("behind_glass")
+    if behind:
+        # The hull Meshy left whole just behind the glass, where the pane leans out past the cabin's front.
+        glass = BVHTree.FromPolygons([Vector(p) for tri in behind["glass"] for p in tri],
+                                     [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(behind["glass"]))])
+        doomed = []
+        for f in bm.faces:
+            near = glass.find_nearest(f.calc_center_median(), behind["within"])
+            if near[0] is not None and abs(near[1].dot(f.normal)) > behind["agree"]:
+                doomed.append(f)
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     bm.transform(ob.matrix_world.inverted())
     mesh = bpy.data.meshes.new(f"{ob.name}-cockpit")
     bm.to_mesh(mesh)
     bm.free()
     return mesh
+
+
+def hangs_on(key, part, report):
+    """Whether the node of authored key `key` is `part`'s or stands under it."""
+    nodes = {n["key"]: n for n in report["nodes"]}
+    at = next((k for k, n in nodes.items() if n["authored_key"] == key), None)
+    seen = set()
+    while at in nodes and at not in seen:
+        if part in nodes[at]["parts"]:
+            return True
+        seen.add(at)
+        at = nodes[at].get("parent")
+    return False
+
+
+def cut_barrels(mesh, origin, z, tips):
+    """`mesh` (a part in its own frame, `origin` its node's place, archive
+    axes) cut across at the archive's `z`: returns the housing, capped, and a
+    mesh for each of `tips` (archive points), the pieces ahead of the cut
+    nearest to it."""
+    # The archive's (x, y, z) is Blender's (x, -z, y): ahead is -y.
+    plane = Vector((0.0, -(z - origin[2]), 0.0))
+    axes = [Vector((t[0] - origin[0], t[1] - origin[1])) for t in tips]
+    def nearest(f):
+        c = f.calc_center_median()
+        return min(range(len(axes)), key=lambda n: (Vector((c.x, c.z)) - axes[n]).length)
+    made = []
+    for keep in [None, *range(len(tips))]:
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=plane,
+                               plane_no=Vector((0.0, 1.0, 0.0)))
+        ahead = [f for f in bm.faces if f.calc_center_median().y < plane.y]
+        if keep is None:
+            bmesh.ops.delete(bm, geom=ahead, context="FACES")
+            rim = [e for e in bm.edges if e.is_boundary and all(abs(v.co.y - plane.y) < 0.01 for v in e.verts)]
+            caps = bmesh.ops.triangulate(bm, faces=bmesh.ops.holes_fill(bm, edges=rim, sides=0)["faces"])["faces"]
+            uv = bm.loops.layers.uv.active
+            for f in caps:
+                f.smooth = False
+                if f.normal.y > 0:
+                    f.normal_flip()
+                if uv:   # one texel of the housing beside it
+                    beside = next(lp for v in f.verts for lp in v.link_loops if lp.face not in caps)
+                    for lp in f.loops:
+                        lp[uv].uv = beside[uv].uv
+            print(f"export: {len(caps)} faces cap the housing over {len(rim)} rim edges")
+            if not caps:
+                raise SystemExit("--barrels: the housing was not capped; nothing packaged")
+        else:
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y >= plane.y or nearest(f) != keep],
+                             context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        if not bm.faces:
+            raise SystemExit(f"--barrels: nothing stands ahead of {z} by muzzle {keep}; nothing packaged")
+        out = mesh.copy()
+        bm.to_mesh(out)
+        bm.free()
+        made.append(out)
+    return made[0], made[1:]
 
 
 def main():
@@ -183,8 +269,15 @@ def main():
     while "--drawn-muzzle" in args:
         at = args.index("--drawn-muzzle")
         key, xyz = args[at + 1].split("=")
-        drawn_tips[int(key)] = [float(c) for c in xyz.split(",")]
-        assert len(drawn_tips[int(key)]) == 3, f"--drawn-muzzle {args[at + 1]}: three numbers"
+        tip = [float(c) for c in xyz.split(",")]
+        assert len(tip) == 3, f"--drawn-muzzle {args[at + 1]}: three numbers"
+        drawn_tips.setdefault(int(key), []).append(tip)
+        del args[at:at + 2]
+    recoiling = {}
+    while "--barrels" in args:
+        at = args.index("--barrels")
+        part, z = args[at + 1].split("=")
+        recoiling[part] = float(z)
         del args[at:at + 2]
     gait = {}
     while "--gait" in args:
@@ -263,13 +356,15 @@ def main():
     # The drawn muzzles: each on a fire origin's node, by its authored key.
     origins = {origin["node"]: origin["position"] for origin in report["fire_origins"].values()}
     drawn_muzzles = {}
-    for authored, tip in sorted(drawn_tips.items()):
+    for authored, tips in sorted(drawn_tips.items()):
         node = next((k for k, n in nodes.items() if n["authored_key"] == authored), None)
         if node not in origins:
             raise SystemExit(f"--drawn-muzzle {authored}: no fire origin on that node; nothing packaged")
-        reach = (Vector(tip) - Vector(origins[node])).length
-        print(f"rig: the fire origin on node {authored} drawn from its barrel's tip, {reach:.1f} from it (--drawn-muzzle)")
-        drawn_muzzles[str(node)] = {"authored_key": authored, "position": [round(c, 3) for c in tip]}
+        for tip in tips:
+            reach = (Vector(tip) - Vector(origins[node])).length
+            print(f"rig: the fire origin on node {authored} drawn from its barrel's tip, {reach:.1f} from it (--drawn-muzzle)")
+        tips = [[round(c, 3) for c in tip] for tip in tips]
+        drawn_muzzles[str(node)] = {"authored_key": authored, "position": tips[0], **({"more": tips[1:]} if tips[1:] else {})}
     for key, (node, _, shift) in sorted(moved.items(), key=lambda m: -m[1][2]):
         print(f"rig: node {node['authored_key']} ({', '.join(node['parts']) or 'no part'}) moved {shift:.1f}")
     print("rig: fire origins and eye moved at most {:.1f}; the hinges they turn about at most {:.1f}".format(
@@ -284,14 +379,14 @@ def main():
     part_node = {p["name"]: p["node"] for p in report["parts"]}
     package = bpy.data.collections.new("package")
     bpy.context.scene.collection.children.link(package)
-    parts, triangles = {}, 0
+    parts, triangles, barrels = {}, 0, []
     for ob in sorted(low.objects, key=lambda o: o.name):
         if ob.type != "MESH":
             continue
         name = ob.name
         if name not in part_node:
             raise SystemExit(f"{name} is not a part of the original")
-        if "DECL" in name:
+        if "DEC" in name:
             parts[name] = {"node": part_node[name], "triangles": 0, "drawn": False}
             continue
         if name.endswith(GLASS):
@@ -305,17 +400,35 @@ def main():
         count = sum(len(p.vertices) - 2 for p in mesh.polygons)
         triangles += count
         parts[name] = {"node": part_node[name], "triangles": count, "drawn": True}
+        fitted_mesh = mesh
         # Rebuilt from the package and the archive, the part must land where
         # it was fitted.
         key = part_node[name]
         origin = Vector(moved[key][1] if key in moved else (nodes[key]["pivot"] or (0, 0, 0)))
         worst = 0.0
-        for v, w in zip(mesh.vertices, ob.data.vertices):
+        for v, w in zip(fitted_mesh.vertices, ob.data.vertices):
             rebuilt = origin + Vector(to_archive(v.co))
             fitted = Vector(to_archive(ob.matrix_world @ w.co))
             worst = max(worst, (rebuilt - fitted).length)
         if worst > REBUILT:
             raise SystemExit(f"{name}: rebuilt from the package it lands {worst:.2f} from the fit")
+        if name in recoiling:
+            muzzles = [m for m in drawn_muzzles.values() if hangs_on(m["authored_key"], name, report)]
+            if len(muzzles) != 1:
+                raise SystemExit(f"--barrels {name}: {len(muzzles)} drawn muzzles hang on it; nothing packaged")
+            tips = [muzzles[0]["position"], *muzzles[0].get("more", [])]
+            housing, made = cut_barrels(mesh, origin, recoiling[name], tips)
+            copy.data = housing
+            triangles -= count
+            parts[name]["triangles"] = sum(len(p.vertices) - 2 for p in housing.polygons)
+            triangles += parts[name]["triangles"]
+            for n, (barrel, tip) in enumerate(zip(made, tips)):
+                package.objects.link(bpy.data.objects.new(f"{name}@barrel{n}", barrel))
+                size = sum(len(p.vertices) - 2 for p in barrel.polygons)
+                triangles += size
+                barrels.append({"part": name, "mesh": f"{name}@barrel{n}", "muzzle": muzzles[0]["authored_key"],
+                                "tip": tip, "root": recoiling[name], "triangles": size})
+                print(f"export: {name}'s barrel {n}, {size} triangles from {recoiling[name]:.0f} to its tip at {tip[2]:.0f}")
     missing = sorted(set(part_node) - set(parts))
     if missing:
         raise SystemExit(f"parts missing from the model: {', '.join(missing)}")
@@ -363,6 +476,7 @@ def main():
         "moved_nodes": {str(key): {"authored_key": node["authored_key"], "position": position}
                         for key, (node, position, _) in sorted(moved.items())},
         **({"drawn_muzzles": drawn_muzzles} if drawn_muzzles else {}),
+        **({"barrels": barrels} if barrels else {}),
         **({"gait": dict(sorted(gait.items()))} if gait else {}),
         "maps": maps,
         "rig_check": {"watched": rig, "limit": RIG_LIMIT, "forced": bool(problems),

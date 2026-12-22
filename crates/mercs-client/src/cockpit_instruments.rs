@@ -919,6 +919,11 @@ enum Show {
     /// `brow_pane`).
     BrowScope,
     BrowPane(crate::clan_pages::Part),
+    /// **The keystone over the Warhawk's window**
+    /// (`remake_cockpit::ClanOverhead::Keystone`): an arm's page either side
+    /// and the scope in its middle (`clan_pages::overhead`).
+    OverArm(crate::clan_pages::Part),
+    OverScope,
     ClanStandby,
     ClanStack,
     ClanPad,
@@ -1397,8 +1402,21 @@ impl CockpitInstruments {
                 ("SCREEN_comms", Show::Comms),
             ]
         };
+        // The displays over the window, where the package names their design.
+        let over: &[(&str, Show)] = match interior.overhead {
+            Some(crate::remake_cockpit::ClanOverhead::Keystone) => {
+                use crate::clan_pages::Part;
+                &[
+                    ("SCREEN_over_left", Show::OverArm(Part::Left)),
+                    ("SCREEN_over_centre", Show::OverScope),
+                    ("SCREEN_over_right", Show::OverArm(Part::Right)),
+                ]
+            }
+            None => &[],
+        };
         let screens = shows
             .iter()
+            .chain(over)
             .map(|&(name, show)| (interior.screens.get(name), show))
             .chain((0..8).map(|i| {
                 let rect = interior.legends.get(&format!("dash/annunciator_{i}"));
@@ -3285,6 +3303,9 @@ fn boot_screen(show: Show) -> Option<crate::boot::Screen> {
         Show::BrowScope => Screen::DashCentre,
         Show::BrowPane(crate::clan_pages::Part::Right) => Screen::DashRight,
         Show::BrowPane(_) => Screen::DashLeft,
+        Show::OverScope => Screen::DashCentre,
+        Show::OverArm(crate::clan_pages::Part::Right) => Screen::DashRight,
+        Show::OverArm(_) => Screen::DashLeft,
         Show::ClanStandby => Screen::SpeedGauge,
         Show::ClanStack => Screen::Stack,
         Show::ClanPad => Screen::Pad,
@@ -3465,6 +3486,12 @@ fn page_key(
         Show::BrowPane(part) => {
             key.tag(37)
                 .debug(&clan::brow_pane_view(part, r, mechs, clan::LOOK));
+        }
+        Show::OverArm(part) => {
+            key.tag(38).debug(&clan::overhead::arm_view(part, r, mechs));
+        }
+        Show::OverScope => {
+            key.tag(39).debug(&clan::overhead::scope_view(r, mechs));
         }
         Show::ClanStandby => {
             key.tag(32).debug(&clan::standby_view(r));
@@ -3724,6 +3751,15 @@ fn draw(show: Show, c: &mut Canvas<'_>, r: &Readings, mechs: &crate::enhanced_hu
         Show::BrowPane(part) => crate::clan_pages::brow_pane(
             c,
             &crate::clan_pages::brow_pane_view(part, r, mechs, crate::clan_pages::LOOK),
+        ),
+        Show::OverArm(part) => crate::clan_pages::overhead::arm(
+            c,
+            &crate::clan_pages::overhead::arm_view(part, r, mechs),
+        ),
+        Show::OverScope => crate::clan_pages::overhead::scope(
+            c,
+            &crate::clan_pages::overhead::scope_view(r, mechs),
+            crate::clan_pages::overhead::own_outline(mechs),
         ),
         Show::ClanStandby => crate::clan_pages::standby(c, &crate::clan_pages::standby_view(r)),
         Show::ClanStack => crate::clan_pages::stack(c, &crate::clan_pages::stack_view(r, mechs)),
@@ -5127,6 +5163,7 @@ mod tests {
                         heat: 4.0,
                         damage: 7.5,
                         cycle_s: 2.0,
+                        arm: Some(crate::enhanced_hud::Arm::Left),
                     }],
                     _ => Vec::new(),
                 }
@@ -5257,6 +5294,36 @@ mod tests {
         for interior in [load(), status] {
             cache_matches_redraw(Arc::new(interior));
         }
+    }
+
+    /// **And every reading the keystone's pages draw** (the Warhawk's, over
+    /// its window: `clan_pages::overhead`), its cockpit's other screens left
+    /// out.
+    #[test]
+    fn every_reading_the_keystone_draws_is_in_its_key() {
+        let mut interior = crate::remake_cockpit::load(&crate::remake::root().join("warhawk"))
+            .expect("it validates")
+            .expect("it has one");
+        interior
+            .screens
+            .retain(|name, _| name.starts_with("SCREEN_over_"));
+        interior.legends.clear();
+        let interior = Arc::new(interior);
+        let shows: Vec<Show> = CockpitInstruments::new(interior.clone())
+            .screens
+            .iter()
+            .map(|s| s.show)
+            .collect();
+        use crate::clan_pages::Part;
+        assert_eq!(
+            shows,
+            [
+                Show::OverArm(Part::Left),
+                Show::OverScope,
+                Show::OverArm(Part::Right)
+            ]
+        );
+        cache_matches_redraw(interior);
     }
 
     fn cache_matches_redraw(interior: Arc<crate::remake_cockpit::Interior>) {

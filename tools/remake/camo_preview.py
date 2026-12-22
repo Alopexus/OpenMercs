@@ -427,7 +427,7 @@ def main():
     bpy.data.collections["high"].hide_render = True
     low = list(bpy.data.collections["low"].objects)
     parts = [ob for ob in low if ob.type == "MESH" and ob.data.uv_layers
-             and not ob.name.endswith("WINSH") and "DECL" not in ob.name]
+             and not ob.name.endswith("WINSH") and "DEC" not in ob.name]
 
     textures = {}
     for name in ("albedo", "paint_mask", "camo", "orm"):
@@ -448,7 +448,7 @@ def main():
         textures["insignia_slots"].colorspace_settings.name = "Non-Color"
         textures["insignia_slots"].alpha_mode = "CHANNEL_PACKED"
     for ob in low:
-        if "DECL" in ob.name:
+        if "DEC" in ob.name:
             ob.hide_render = True
     height = max((ob.matrix_world @ v.co).z for ob in parts for v in ob.data.vertices)
     sky = load_sky(o)

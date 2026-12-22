@@ -243,6 +243,10 @@ pub struct Part {
     /// cockpit view hides (the Timber Wolf's torso, so its pods show past
     /// the canopy's glass to a leaning head). After every ordinary part.
     pub cockpit: bool,
+    /// **A gun barrel of its own** ([`Package::barrels`]' place): cut from
+    /// its arm so it can slide back into it (`crate::barrels`); its `index`
+    /// and section are the arm's, so it is hidden, lost and thrown with it.
+    pub barrel: Option<usize>,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
@@ -258,9 +262,13 @@ pub struct Package {
     /// **Where the drawn barrels' tips are**, by fire location (an index
     /// into the archive's `fire_origins`): the shots the simulation fires
     /// from that location's origin are drawn from here, easing onto the
-    /// simulation's line (`bolts::DRAWN_MUZZLE_EASE`). Empty for a package
-    /// whose barrels stand on the archive's origins.
-    pub muzzles: BTreeMap<usize, DrawnMuzzle>,
+    /// simulation's line (`bolts::DRAWN_MUZZLE_EASE`). One location may name
+    /// several (the Warhawk's arms, two barrels each): its weapons take them
+    /// in turn ([`barrel_of`]). Empty for a package whose barrels stand on
+    /// the archive's origins.
+    pub muzzles: BTreeMap<usize, Vec<DrawnMuzzle>>,
+    /// **The gun barrels cut from its arms** ([`Barrel`]), none for most.
+    pub barrels: Vec<Barrel>,
     /// **Its own walk** (`remake.json`'s `gait`, written by `export.py
     /// --gait`): `Tuning`'s fields by name over the game's defaults, for this
     /// chassis alone (the Crab's, tuned in the IK lab with the owner,
@@ -336,15 +344,81 @@ fn gait_settings(manifest: &Value) -> Result<BTreeMap<String, f32>, String> {
     Ok(gait)
 }
 
+/// **A gun barrel that slides and glows** (`remake.json`'s `barrels`;
+/// `crate::barrels`): the fire location whose weapons it carries and its
+/// place among that location's drawn muzzles ([`barrel_of`]), and its tip at
+/// rest in the archive model's axes. It lies along the Mech's way ahead.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Barrel {
+    pub location: usize,
+    pub nth: usize,
+    pub tip: [f32; 3],
+}
+
+/// The most barrels a package may have: the shader's row holds four.
+pub const MAX_BARRELS: usize = 4;
+
+/// A manifest's barrel and the name of the part it is cut from: its tip must
+/// be the drawn muzzle's it stands for, to a tenth of a unit.
+fn barrel_of_entry<'a>(
+    entry: &'a Value,
+    manifest: &Value,
+    model: &ChassisModel,
+) -> Result<(Barrel, &'a str), String> {
+    let name = entry["part"].as_str().ok_or("a barrel names no part")?;
+    let muzzle = entry["muzzle"].as_i64().ok_or("a barrel names no muzzle")?;
+    let tip: Vec<f32> = entry["tip"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_f64().map(|v| v as f32))
+        .collect();
+    let [x, y, z] = tip[..] else {
+        return Err(format!("{name}: a barrel's tip is not three numbers"));
+    };
+    let (key, named) = manifest["drawn_muzzles"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find(|(_, m)| m["authored_key"].as_i64() == Some(muzzle))
+        .ok_or_else(|| format!("{name}: a barrel's muzzle {muzzle} is not a drawn one"))?;
+    let location = key
+        .parse::<i32>()
+        .ok()
+        .and_then(|node| {
+            model
+                .fire_origin_nodes
+                .iter()
+                .position(|n| *n == Some(node))
+        })
+        .ok_or_else(|| format!("{name}: a barrel's muzzle is no fire origin's"))?;
+    let near = |p: &Value| {
+        p.as_array().is_some_and(|p| {
+            p.len() == 3
+                && p.iter()
+                    .zip([x, y, z])
+                    .all(|(a, b)| a.as_f64().is_some_and(|a| (a as f32 - b).abs() < 0.1))
+        })
+    };
+    let nth = std::iter::once(&named["position"])
+        .chain(named["more"].as_array().into_iter().flatten())
+        .position(near)
+        .ok_or_else(|| format!("{name}: a barrel's tip is none of its muzzle's"))?;
+    let tip = [x, y, z];
+    Ok((Barrel { location, nth, tip }, name))
+}
+
 /// **The drawn muzzles a package names**, each checked against the archive:
 /// its node one of the chassis's fire origins, within
 /// [`DRAWN_MUZZLE_REACH`] of it, and on a part the package draws (the first
-/// up the origin's chain). None named is none drawn.
+/// up the origin's chain). An entry's `position` is its first barrel's tip
+/// and its `more` the others', in the order the weapons take them. None
+/// named is none drawn.
 fn drawn_muzzles(
     manifest: &Value,
     model: &ChassisModel,
     drawn: &BTreeSet<usize>,
-) -> Result<BTreeMap<usize, DrawnMuzzle>, String> {
+) -> Result<BTreeMap<usize, Vec<DrawnMuzzle>>, String> {
     let mut muzzles = BTreeMap::new();
     for (key, entry) in manifest["drawn_muzzles"].as_object().into_iter().flatten() {
         let node: i32 = key
@@ -355,41 +429,67 @@ fn drawn_muzzles(
             .iter()
             .position(|n| *n == Some(node))
             .ok_or_else(|| format!("drawn muzzle {node} is no fire origin's node"))?;
-        let at: Vec<f32> = entry["position"]
-            .as_array()
-            .ok_or("a drawn muzzle has no position")?
-            .iter()
-            .filter_map(|v| v.as_f64().map(|v| v as f32))
-            .collect();
-        let [x, y, z] = at[..] else {
-            return Err("a drawn muzzle's position is not three numbers".into());
-        };
         let origin = model
             .node_origin(node)
             .ok_or("a drawn muzzle's origin has no place in the archive")?;
-        let reach =
-            ((x - origin[0]).powi(2) + (y - origin[1]).powi(2) + (z - origin[2]).powi(2)).sqrt();
-        if !reach.is_finite() || reach > DRAWN_MUZZLE_REACH {
-            return Err(format!(
-                "drawn muzzle {node} stands {reach:.1} from its fire origin, past {DRAWN_MUZZLE_REACH}"
-            ));
-        }
         let part = model
             .fire_origin_chain(location)
             .iter()
             .find_map(|(k, _)| model.part_nodes.iter().position(|p| p.node_key == *k))
             .filter(|part| drawn.contains(part))
             .ok_or_else(|| format!("drawn muzzle {node} rides on no part the package draws"))?;
-        muzzles.insert(
-            location,
-            DrawnMuzzle {
+        let more = match &entry["more"] {
+            Value::Null => &[][..],
+            more => more
+                .as_array()
+                .ok_or("a drawn muzzle's other barrels are not a list")?,
+        };
+        let mut barrels = Vec::with_capacity(1 + more.len());
+        for position in std::iter::once(&entry["position"]).chain(more) {
+            let at: Vec<f32> = position
+                .as_array()
+                .ok_or("a drawn muzzle has no position")?
+                .iter()
+                .filter_map(|v| v.as_f64().map(|v| v as f32))
+                .collect();
+            let [x, y, z] = at[..] else {
+                return Err("a drawn muzzle's position is not three numbers".into());
+            };
+            let reach =
+                ((x - origin[0]).powi(2) + (y - origin[1]).powi(2) + (z - origin[2]).powi(2))
+                    .sqrt();
+            if !reach.is_finite() || reach > DRAWN_MUZZLE_REACH {
+                return Err(format!(
+                    "drawn muzzle {node} stands {reach:.1} from its fire origin, past {DRAWN_MUZZLE_REACH}"
+                ));
+            }
+            barrels.push(DrawnMuzzle {
                 node,
                 part,
                 at: [x, y, z],
-            },
-        );
+            });
+        }
+        muzzles.insert(location, barrels);
     }
     Ok(muzzles)
+}
+
+/// **Which of an arm's `barrels` weapon `slot` fires from** (the owner,
+/// 2026-12-22, of the Warhawk's two in each arm: "one should fire from each
+/// barrel ... and otherwise split any other weapons placed in the arms
+/// between the two barrels"): the weapons at one fire location take its
+/// barrels in turn, in the order the Mech carries them, whatever they are
+/// and whether or not they still work. `locations` is each weapon's, by slot.
+#[must_use]
+pub fn barrel_of<L: PartialEq>(locations: &[Option<L>], slot: usize, barrels: usize) -> usize {
+    let Some(Some(mine)) = locations.get(slot) else {
+        return 0;
+    };
+    let before = locations[..slot]
+        .iter()
+        .filter(|l| l.as_ref() == Some(mine))
+        .count();
+    before % barrels.max(1)
 }
 
 /// **What a remade Mech wears**: a scheme by name, a unit number, an
@@ -779,6 +879,7 @@ pub fn load(dir: &Path, chassis: &str, model: &ChassisModel) -> Result<Package, 
             section,
             glass: name.ends_with("WINSH"),
             cockpit: false,
+            barrel: None,
             positions: mesh
                 .positions
                 .iter()
@@ -821,6 +922,7 @@ pub fn load(dir: &Path, chassis: &str, model: &ChassisModel) -> Result<Package, 
             section,
             glass: false,
             cockpit: true,
+            barrel: None,
             positions: mesh
                 .positions
                 .iter()
@@ -830,6 +932,51 @@ pub fn load(dir: &Path, chassis: &str, model: &ChassisModel) -> Result<Package, 
             uvs: mesh.uvs.clone(),
             indices: mesh.indices.clone(),
         });
+    }
+    // **The gun barrels** (`barrels`), each on its arm's node as its own mesh,
+    // the arm's housing drawn without it.
+    let mut barrels = Vec::new();
+    for entry in manifest["barrels"].as_array().into_iter().flatten() {
+        let (barrel, name) = barrel_of_entry(entry, &manifest, model)?;
+        let &(node, section) = archive
+            .get(name)
+            .ok_or_else(|| format!("{name}: a barrel of no archive part"))?;
+        let mesh = entry["mesh"]
+            .as_str()
+            .and_then(|mesh| meshes.get(mesh))
+            .ok_or_else(|| format!("{name}: a barrel is not in the model"))?;
+        let index = parts
+            .iter()
+            .find(|p| !p.cockpit && model.part_names[p.index] == name)
+            .map(|p| p.index)
+            .ok_or_else(|| format!("{name}: a barrel of a part not drawn"))?;
+        let at = match origin.get(&node) {
+            Some(p) => *p,
+            None => model
+                .node_origin(node)
+                .ok_or_else(|| format!("{name}: its node has no place in the archive"))?,
+        };
+        triangles += mesh.indices.len() / 3;
+        let world = |p: [f32; 3]| [-p[0], p[1], -p[2]];
+        parts.push(Part {
+            index,
+            section,
+            glass: false,
+            cockpit: false,
+            barrel: Some(barrels.len()),
+            positions: mesh
+                .positions
+                .iter()
+                .map(|p| world([p[0] + at[0], p[1] + at[1], p[2] + at[2]]))
+                .collect(),
+            normals: mesh.normals.iter().map(|n| world(*n)).collect(),
+            uvs: mesh.uvs.clone(),
+            indices: mesh.indices.clone(),
+        });
+        barrels.push(barrel);
+    }
+    if barrels.len() > MAX_BARRELS {
+        return Err(format!("{} barrels, past {MAX_BARRELS}", barrels.len()));
     }
     if triangles > MAX_TRIANGLES {
         return Err(format!("{triangles} triangles, past {MAX_TRIANGLES}"));
@@ -858,6 +1005,7 @@ pub fn load(dir: &Path, chassis: &str, model: &ChassisModel) -> Result<Package, 
         parts,
         moved: origin,
         muzzles,
+        barrels,
         gait,
         albedo: take("albedo.png"),
         albedo_dark,
@@ -1667,6 +1815,21 @@ mod tests {
         root().join("crab")
     }
 
+    /// **An arm's weapons take its barrels in turn** (the Warhawk's: a PPC a
+    /// barrel): the count is within the arm, a third weapon starts again at
+    /// the first barrel, a single barrel is everyone's, and a weapon with no
+    /// location has the first.
+    #[test]
+    fn an_arms_weapons_take_its_barrels_in_turn() {
+        // Right arm, left arm, right, left, torso, right, nowhere.
+        let at = [Some(4), Some(3), Some(4), Some(3), Some(1), Some(4), None];
+        let of =
+            |barrels| -> Vec<usize> { (0..at.len()).map(|s| barrel_of(&at, s, barrels)).collect() };
+        assert_eq!(of(2), [0, 0, 1, 1, 0, 0, 0]);
+        assert_eq!(of(1), [0; 7]);
+        assert_eq!(barrel_of(&at, 99, 2), 0);
+    }
+
     /// **A drawn muzzle is taken only on the archive's terms**: on a fire
     /// origin's node, within the reach of it, riding on a drawn part (the
     /// first up its chain, here the arm), by fire location; a package that
@@ -1702,13 +1865,30 @@ mod tests {
         let found = drawn_muzzles(&named("65561", tip), &model, &both).unwrap();
         assert_eq!(
             found.get(&3),
-            Some(&DrawnMuzzle {
+            Some(&vec![DrawnMuzzle {
                 node: 65561,
                 part: 1,
                 at: tip
-            })
+            }])
         );
         assert_eq!(found.len(), 1);
+        // A second barrel on the same origin, held to the same terms.
+        let second = [-240.0, 600.0, 470.0];
+        let pair = |more: Value| serde_json::json!({ "drawn_muzzles": { "65561": { "authored_key": 25, "position": tip, "more": more } } });
+        let found = drawn_muzzles(&pair(serde_json::json!([second])), &model, &both).unwrap();
+        assert_eq!(
+            found[&3].iter().map(|m| m.at).collect::<Vec<_>>(),
+            [tip, second]
+        );
+        assert!(
+            drawn_muzzles(
+                &pair(serde_json::json!([[-258.0, 638.0, 300.0]])),
+                &model,
+                &both
+            )
+            .is_err()
+        );
+        assert!(drawn_muzzles(&pair(serde_json::json!(7)), &model, &both).is_err());
         // Past the reach of its origin; on no fire origin; its arm not drawn.
         assert!(drawn_muzzles(&named("65561", [-258.0, 638.0, 300.0]), &model, &both).is_err());
         assert!(drawn_muzzles(&named("65560", tip), &model, &both).is_err());
@@ -1923,6 +2103,7 @@ mod tests {
             parts: Vec::new(),
             moved: BTreeMap::new(),
             muzzles: BTreeMap::new(),
+            barrels: Vec::new(),
             gait: BTreeMap::new(),
             albedo: flat(200),
             albedo_dark: Some(flat(30)),
@@ -2296,6 +2477,126 @@ mod tests {
                 "the_crab_package_validates_against_the_archive"
             );
         }
+        // the_warhawk_package_validates_against_the_archive
+        // **The Warhawk's package validates against the archive's `warhawk`**
+        // (2026-12-23): thirteen drawn parts and the four gun barrels cut from its
+        // arms, its pane the glass and the emblem card (`DECAL`) not drawn; eight moved hinges, the hips past the fit's
+        // cap on the owner's word and the front toes past it on no point that is
+        // watched, so the export was forced. **Two barrels to each arm**, the
+        // upper outer one first (`barrel_of`), on each arm's own side. From its
+        // seat the head part, which is the whole torso, is drawn less its cabin.
+        {
+            let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+            let model = mercs_assets::chassis_model::geometry(&bytes, "warhawk", 1);
+            let package = load(&root().join("warhawk"), "warhawk", &model).unwrap();
+            let drawn: Vec<&Part> = package.parts.iter().filter(|p| !p.cockpit).collect();
+            let triangles: usize = drawn.iter().map(|p| p.indices.len() / 3).sum();
+            assert_eq!(
+                (drawn.len(), triangles),
+                (17, 41025),
+                "the_warhawk_package_validates_against_the_archive"
+            );
+            let cut: Vec<usize> = package
+                .parts
+                .iter()
+                .filter(|p| p.cockpit)
+                .map(|p| p.indices.len() / 3)
+                .collect();
+            assert_eq!(
+                cut,
+                [7328],
+                "the_warhawk_package_validates_against_the_archive: the head from the seat, less the cabin"
+            );
+            assert_eq!(
+                package.parts.iter().filter(|p| p.glass).count(),
+                1,
+                "the_warhawk_package_validates_against_the_archive"
+            );
+            assert_eq!(
+                package.moved.len(),
+                8,
+                "the_warhawk_package_validates_against_the_archive"
+            );
+            let barrels: Vec<usize> = package.muzzles.values().map(Vec::len).collect();
+            assert_eq!(
+                barrels,
+                [2, 2],
+                "the_warhawk_package_validates_against_the_archive: two to each arm"
+            );
+            // **Its four barrels are parts of their own** (`crate::barrels`; the
+            // owner, 2026-12-23), each standing wholly ahead of its housing,
+            // out to the tip of the muzzle it stands for, in the order its
+            // arm's weapons take them, and hidden and lost with the arm.
+            assert_eq!(
+                package
+                    .barrels
+                    .iter()
+                    .map(|b| (b.location, b.nth))
+                    .collect::<Vec<_>>(),
+                [(5, 0), (5, 1), (4, 0), (4, 1)]
+            );
+            for part in &package.parts {
+                let Some(barrel) = part.barrel.map(|n| package.barrels[n]) else {
+                    continue;
+                };
+                assert_eq!(
+                    part.index, package.muzzles[&barrel.location][barrel.nth].part,
+                    "on its muzzle's arm"
+                );
+                // The package's points are held turned half round.
+                for [x, y, z] in &part.positions {
+                    let off = (-x - barrel.tip[0]).hypot(y - barrel.tip[1]);
+                    assert!(off < 45.0 && (351.0..=861.0).contains(&-z), "{off} {z}");
+                }
+            }
+            // Its own walk, from the owner's first flight (2026-12-23: "over
+            // extending a little bit and several of the leg movements have
+            // sections clipping"): a stride its legs can reach, led forward,
+            // and a run that throws the body no higher than they follow.
+            let want = [
+                ("bob", 0.6),
+                ("lead", 0.65),
+                ("run_compress", 0.08),
+                ("run_duty", 0.36),
+                ("run_lift", 0.6),
+                ("run_rise", 0.03),
+                ("run_stride", 1.5),
+                ("stride", 0.75),
+            ];
+            assert_eq!(
+                package
+                    .gait
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), *v))
+                    .collect::<Vec<_>>(),
+                want,
+                "the_warhawk_package_validates_against_the_archive"
+            );
+            // **The scope's figure faces the way the Mech does**: its faces, in
+            // the archive model's axes, reach furthest ahead at the barrels'
+            // tips, and each arm lies on the side its shots leave from. (The
+            // first build drew it backwards.)
+            let faces = crate::remake_mission::faces(&package);
+            assert_eq!(faces.len(), 41025);
+            let corners = |section: u8| {
+                faces
+                    .iter()
+                    .filter(move |(_, s)| *s == section)
+                    .flat_map(|(t, _)| *t)
+            };
+            for arm in [4u8, 5] {
+                let ahead = corners(arm).map(|p| p[2]).fold(f32::MIN, f32::max);
+                let behind = corners(arm).map(|p| p[2]).fold(f32::MAX, f32::min);
+                assert!(ahead > 800.0 && behind > -600.0, "{ahead} {behind}");
+            }
+            for origin in [4usize, 5].map(|at| model.fire_origins[at].expect("an arm's")) {
+                let near = [4u8, 5]
+                    .into_iter()
+                    .filter(|&arm| corners(arm).all(|p| p[0] * origin[0] > 0.0))
+                    .count();
+                assert_eq!(near, 1, "one arm on that side, wholly");
+            }
+        }
         // the_centurion_package_validates_against_the_archive
         // **The Centurion's package validates against the archive's**: thirteen
         // drawn parts and the glass its own. Ten hinges moved,
@@ -2425,7 +2726,7 @@ mod tests {
                 .iter()
                 .position(|n| *n == Some(65561))
                 .unwrap();
-            let muzzle = package.muzzles.get(&ppc).unwrap();
+            let muzzle = package.muzzles.get(&ppc).unwrap()[0];
             assert_eq!(
                 model.part_names[muzzle.part], "PR1_RARM",
                 "the_panther_package_validates_against_the_archive"

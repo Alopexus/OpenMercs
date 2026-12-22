@@ -323,7 +323,7 @@ def main():
 
     parts = [ob for ob in bpy.data.collections["low"].objects
              if ob.type == "MESH" and ob.data.uv_layers and not ob.name.endswith("WINSH")
-             and "DECL" not in ob.name]
+             and "DEC" not in ob.name]
     height = max((ob.matrix_world @ v.co).z for ob in parts for v in ob.data.vertices)
     # The largest extent, for what a vehicle sizes by its whole hull (the bands):
     # a flat hull's height made the 23 m tall, 87 m long shuttle's bands small and busy.

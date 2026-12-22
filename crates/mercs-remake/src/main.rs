@@ -736,7 +736,11 @@ fn parts_report(
                 .node_parents
                 .get(&key)
                 .or_else(|| model.node_named_parents.get(&key))
-                .copied();
+                .copied()
+                // `WARHAWK`'s node 0 is attached to itself, the only record in the
+                // archive that is. It is the root; written as its own parent, it hangs
+                // every tool that walks up to the root.
+                .filter(|&parent| parent != key);
             json!({
                 "key": key,
                 "authored_key": key - model.node_namespace_base,

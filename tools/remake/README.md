@@ -256,6 +256,19 @@ origin and the rig check stay as they were. Under Enhanced the PPC's bolt
 and a Gauss slug are then drawn from the tip, easing onto the simulation's
 shot over 30 m; the client refuses a tip more than 150 from its origin.
 
+**A barrel that recoils is cut from its arm by the export** (the owner, of
+the Warhawk, 2026-12-23): `--barrels <part>=<z>`, once for each arm, `z` the
+plane across the barrels where they leave their housing (`parts.json`'s
+axes; the Warhawk's 352). Everything ahead of the plane becomes a mesh for
+each of that arm's drawn muzzles (`<part>@barrel<n>`), the housing is capped
+behind them, and `remake.json`'s `barrels` names each one's part, mesh,
+muzzle, tip and root. The client slides each back on its own shots and heats
+its end (`crates/mercs-client/src/barrels.rs`); a package without them draws
+as before. The barrels need `--drawn-muzzle` for their tips. Look at one
+fully back (`cockpit_in_game.sh`'s `recoil`), from the seat and from outside:
+the throw must stay short of the barrel's own length ahead of the housing,
+and the housing must show no hole.
+
 **Every bore the chain cuts gets one when its mouth stands over 10 from
 its origin** (the owner, flying the Crab, 2026-12-01: "Remade crab will
 need to have muzzle positions adjusted"). The `muzzles` gate measures each
@@ -427,6 +440,28 @@ from the seat with it drawn as the game draws it
 in-game still from the last flight build (`seat_still.sh`,
 `MERCS_SELFTEST_STILLS_AT`).
 
+**A pane that leans out past the cabin** (the Warhawk, 2026-12-22): Meshy's
+surface lies whole behind its glass, ahead of any cabin's front, so the cut
+takes it too (`fit.clear_behind_glass`, how near the pane, 9 there). It takes
+only what lies within 42 degrees of the pane: at 45 it took two triangles of
+the roof's underside with it, and the pilot looked through the hole at the
+inside of the roof (the owner: "an odd polygon visible towards the top of the
+windshield"). Every gate passed. `warhawk\session-scripts\hull_holes.py`
+casts a ray each half degree from the seat and counts those that meet the hull
+from behind: 138 before, 7 after. **A layout's coverage says PASS with its
+window uncut**: read its `glass` count, where 0 is a failure.
+
+**Displays over the window** (the kit's `clan overhead`; the owner,
+2026-12-23): three designs, `hoods`, `ribbon` and `keystone` (`OVERHEAD`), for
+a cockpit whose own roof hides the world above its window. The Warhawk has the
+keystone; he keeps the other two for other Mechs, so they stay in the kit. The
+layout names its design (`"overhead"`), the bake writes it into
+`cockpit.json`, and the client lays its pages out by it
+(`clan_pages::overhead`), refusing a design that has none: only the keystone
+has them so far. They end 31 degrees out, beside the HUD's weapons table,
+which stands at the top right where the band is below the window. The scope's
+figure is cut from the Mech's own model, so another chassis shows its own.
+
 ## Gates and standing rules
 
 The Kit Fox (2026-11-30 and 12-01) was the first chassis taken through the
@@ -452,8 +487,8 @@ the mended one:
 | `cabin-sweep <parts.json> <layout.json>` | the painted chassis | the layout before `hidden_from_seat`: each hip housing in the cabin from 20 degrees of twist | the layout that hides them |
 | `window-trim` | the layout's `cockpit.blend` | layout round 22: 84 directions of glass past the trim at the two rear tips | round 24 (`fit.smoothing` 0) |
 | `window-fold [--limit 1]` | the same | the Centurion's rounds 1, 3, 5 and 8: 60 to 80 seen faces of the inner glass turned from the eye, in diagonals to the window's corners (`flat_front` 40 over `flat_blend` 12 and the like) | round 9 on (36/16); every flown cockpit, the Kit Fox's a LOOK (4 faces, 0.15 square degrees) |
-| `hud-clear` | the same | the Timber Wolf's band over the window: under the compass strip, the heading box and the speed and heat boxes | the brow strip |
-| `mounts <layout.json>` | the same | round 22: the key rail to 50 degrees on a blade of 35 | round 24 |
+| `hud-clear [<layout.json>]` | the same | the Timber Wolf's band over the window: under the compass strip, the heading box and the speed and heat boxes; with the layout, the Warhawk's first displays, 36 degrees out, under the weapons table | the brow strip; the Warhawk's at 31 |
+| `mounts <layout.json>` | the same | round 22: the key rail to 50 degrees on a blade of 35 | round 24; the Warhawk's, its rail's ends on the Timber Wolf's `clan band fin`s |
 
 **The runner** (`run_gates.py`) runs the gates as a step of the stages:
 `python run_gates.py <parts.json> <fresh dir> [--meshy <glb> <map>] [--fitted ..] [--walk .. ..]
@@ -558,7 +593,14 @@ without asking on the next chassis:
   lead=0.65 drift_step=0.6`). Trace each fault in the lab before tuning
   (`crab\session-scripts\rest_trace.mjs`, `walk_trace.mjs`, `turn_trace.mjs`,
   `flap_clear.mjs`, `pelvis_by_speed.mjs`), and check every other package
-  walks as before (`tools/ik-lab/check.mjs --remade`).
+  walks as before (`tools/ik-lab/check.mjs --remade`). The Warhawk's
+  (2026-12-23, after the owner's flight: "over extending a little bit", and
+  legs clipping) shortens the stride and the run's lift and rise until the
+  leg stays under 97 percent of its length on the flat: `stride=0.75
+  lead=0.65 bob=0.6 run_lift=0.6 run_rise=0.03 run_compress=0.08
+  run_stride=1.5 run_duty=0.36`. **Look at a new chassis's walk in the lab
+  before its first flight**: add it to `lab.js`'s `REMADE` and step a cycle
+  from the side and the front.
 - **A cockpit's window is symmetric about the eye's own plane and smooth,
   its front's top and foot straight**, whatever the Mech's glass is (the
   Crab, 2026-12-02: "symmetrical smooth and flat along the top and bottom of

@@ -761,7 +761,7 @@ pub fn strength_from(word: Option<&str>) -> f32 {
 /// A lever's word as a factor: unset or empty [`DEFAULT_STRENGTH`], `off`
 /// none, a number held inside `0..=MAX_STRENGTH`; any other word the
 /// default, said.
-fn factor_from(lever: &str, word: Option<&str>) -> f32 {
+pub(crate) fn factor_from(lever: &str, word: Option<&str>) -> f32 {
     let Some(word) = word.map(str::trim).filter(|w| !w.is_empty()) else {
         return DEFAULT_STRENGTH;
     };

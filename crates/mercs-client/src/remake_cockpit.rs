@@ -257,6 +257,21 @@ pub struct Interior {
     /// (`cockpit.json`'s `display`, the Timber Wolf's band where it names
     /// none): their pages are laid out for it (`clan_pages`).
     pub display: ClanDisplay,
+    /// **The displays over a Clan cockpit's window** (`cockpit.json`'s
+    /// `overhead`, none where it names none), by their design in the kit
+    /// (`cockpit_kit.OVERHEAD`): their pages are laid out for it
+    /// (`clan_pages::overhead`).
+    pub overhead: Option<ClanOverhead>,
+}
+
+/// **A design of the displays over a Clan cockpit's window.** The kit holds
+/// two more, `hoods` and `ribbon`, kept for other Mechs (the owner,
+/// 2026-12-23: "They may well be handy in future"); they have no pages yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClanOverhead {
+    /// The Warhawk's (`"overhead": "keystone"`): a wing for each arm and the
+    /// scope between them, reaching down between the HUD's boxes.
+    Keystone,
 }
 
 /// **A Clan cockpit's display**, for the pages its three dash screens show.
@@ -929,6 +944,7 @@ pub fn load(dir: &Path) -> Result<Option<Interior>, String> {
     let comms_level = comms_level_of(&manifest)?;
     let hidden_from_seat = hidden_from_seat_of(&manifest)?;
     let display = display_of(&manifest)?;
+    let overhead = overhead_of(&manifest)?;
     let glows = if style == Style::Clan && !wing_glow_kept() {
         without_wing_glows(glows, &screens)
     } else {
@@ -948,6 +964,7 @@ pub fn load(dir: &Path) -> Result<Option<Interior>, String> {
         comms_level,
         hidden_from_seat,
         display,
+        overhead,
         vertices,
         indices,
         glass_from,
@@ -1084,6 +1101,17 @@ fn display_of(manifest: &Value) -> Result<ClanDisplay, String> {
         Value::Null => Ok(ClanDisplay::Band),
         Value::String(s) if s == "brow" => Ok(ClanDisplay::Brow),
         v => Err(format!("cockpit.json's display {v} is not \"brow\"")),
+    }
+}
+
+/// A package's displays over the window (`Interior::overhead`): none where
+/// it names none, else `"keystone"`; any other word is refused, one of the
+/// kit's designs that has no pages among them.
+fn overhead_of(manifest: &Value) -> Result<Option<ClanOverhead>, String> {
+    match &manifest["overhead"] {
+        Value::Null => Ok(None),
+        Value::String(s) if s == "keystone" => Ok(Some(ClanOverhead::Keystone)),
+        v => Err(format!("cockpit.json's overhead {v} is not \"keystone\"")),
     }
 }
 
@@ -1970,6 +1998,50 @@ mod tests {
                 .iter()
                 .any(|c| c == crate::clan_pages::BAR_CHANNEL)
         );
+    }
+
+    /// **The Warhawk's cockpit carries the band and the keystone over it**
+    /// (the owner, 2026-12-23: "Go with the keystone"): a Clan cockpit on the
+    /// Timber Wolf's band, so the HUD's weapons table keeps the view's top
+    /// right, beside the displays; its three screens over the window shaped as
+    /// their pages are (`clan_pages::overhead`), so a page fills its screen,
+    /// and none of them a lamp that could die alone.
+    #[test]
+    fn the_warhawks_cockpit_carries_the_keystone() {
+        use crate::clan_pages::overhead::{ARM_PAGE, SCOPE_PAGE};
+        let interior = load(&remake::root().join("warhawk")).unwrap().unwrap();
+        assert_eq!(interior.style, Style::Clan);
+        assert_eq!(interior.display, ClanDisplay::Band);
+        assert_eq!(interior.overhead, Some(ClanOverhead::Keystone));
+        assert_eq!(interior.eye_offset, [0.0, -25.0, -55.0]);
+        assert!(!interior.weapons_low_left);
+        let (w, h) = interior.decals.dimensions();
+        for (name, page) in [
+            ("SCREEN_over_left", ARM_PAGE),
+            ("SCREEN_over_centre", SCOPE_PAGE),
+            ("SCREEN_over_right", ARM_PAGE),
+        ] {
+            let r = interior.screens[name];
+            let (wide, high) = ((r[2] - r[0]) * w as f32, (r[3] - r[1]) * h as f32);
+            assert!(
+                (wide / high - page[0] / page[1]).abs() < 0.01,
+                "{name}: {wide} by {high}"
+            );
+        }
+        let over: Vec<_> = interior
+            .channels
+            .iter()
+            .filter(|c| c.starts_with("over_"))
+            .collect();
+        assert_eq!(over.len(), 3, "{over:?}");
+        assert!(over.iter().all(|c| !crate::lamp_damage::is_panel(c)));
+        // The other packages name none, and a design with no pages is refused.
+        let kit_fox = load(&remake::root().join("kitfox")).unwrap().unwrap();
+        assert_eq!(kit_fox.overhead, None);
+        for word in ["\"hoods\"", "\"ribbon\"", "1"] {
+            let manifest = serde_json::from_str(&format!("{{\"overhead\": {word}}}")).unwrap();
+            assert!(overhead_of(&manifest).is_err(), "{word}");
+        }
     }
 
     /// **The Timber Wolf's wings give no glow card** ([`without_wing_glows`],

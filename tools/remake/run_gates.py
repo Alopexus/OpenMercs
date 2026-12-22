@@ -90,7 +90,7 @@ def main():
          [flag for flag, given in (("--painted", painted), ("--layout", layout)) if not given]),
         ("window-trim", cockpit, [], [] if cockpit else ["--cockpit"]),
         ("window-fold", cockpit, [], [] if cockpit else ["--cockpit"]),
-        ("hud-clear", cockpit, [], [] if cockpit else ["--cockpit"]),
+        ("hud-clear", cockpit, [layout] if layout else [], [] if cockpit else ["--cockpit"]),
         ("mounts", cockpit, [layout or ""],
          [flag for flag, given in (("--cockpit", cockpit), ("--layout", layout)) if not given]),
     ]

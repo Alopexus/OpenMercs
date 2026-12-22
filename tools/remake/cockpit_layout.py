@@ -419,12 +419,16 @@ def outline_window(meets, eye, name, points=240, smoothing=6, rings=12, radius=3
         # one height, the lowest of the top's or the highest of the foot's
         # (so the window stays inside the glass), and eased back to its own
         # over the blend. A level line on a wall ahead is straight in view.
-        front, blend = flat
+        front, blend, most = flat
         heading = lambda d: math.degrees(math.atan2(d.x, -d.y))
         upper = lambda d: d.z / max(-d.y, 1e-6) > middle.z / max(-middle.y, 1e-6)
         ahead = [d for d in edge if -d.y > 0 and abs(heading(d)) <= front]
         if ahead:
             top = min(d.z / -d.y for d in ahead if upper(d))
+            if most is not None:
+                # `flat_top` (the Warhawk's, 2026-12-22): no higher than this, for a display over the window where
+                # the Mech's own roof hides what the pilot would see there.
+                top = min(top, math.tan(math.radians(most)))
             foot = max(d.z / -d.y for d in ahead if not upper(d))
             eased = []
             for d in edge:
@@ -504,7 +508,7 @@ def clean_window(glass, shown, eye, spec):
     spec = spec if isinstance(spec, dict) else {}
     return outline_window(lambda d: tree.ray_cast(eye, d, 5000.0)[0] is not None, eye, "the clean window",
                           points=spec.get("points", 240), smoothing=spec.get("smoothing", 6), mirror=_mirror is not None,
-                          flat=(spec["flat_front"], spec.get("flat_blend", 12.0)) if "flat_front" in spec else None,
+                          flat=(spec["flat_front"], spec.get("flat_blend", 12.0), spec.get("flat_top")) if "flat_front" in spec else None,
                           median=spec.get("median", 0))
 
 
@@ -2274,6 +2278,11 @@ def main():
     # Fox's `"brow"`): the package says so, for the runtime's pages.
     if layout.get("display"):
         bpy.context.scene["cockpit_display"] = str(layout["display"])
+    # **The displays over the window** (`overhead`, a design of the kit's
+    # `clan overhead`; the Warhawk's `"keystone"`), for the runtime's pages.
+    if layout.get("overhead"):
+        assert layout["overhead"] in kit.OVERHEAD, layout["overhead"]
+        bpy.context.scene["cockpit_overhead"] = str(layout["overhead"])
     # **Faces of no area left out of the bake** (`drop_no_area`; the
     # Panther's): only where the layout names it, so the others bake as they
     # did.
@@ -2291,6 +2300,17 @@ def main():
     glass = next(o for o in low.objects if o.type == "MESH" and o.name.endswith(layout["glass"]))
     fit = layout["fit"]
     shown = exposed_faces(glass, head, eye, fit.get("lip"), fit.get("over_hull", False))
+    # **The hull behind the glass** (`fit.clear_behind_glass`, archive units; the Warhawk's, 2026-12-22): its pane
+    # leans out from 45 ahead of the eye at its foot to 160 at its top, past any cabin's front, and Meshy's surface
+    # 3.5 behind it, whole, stood across the pilot's view. The export's cut takes what lies that near it, along it.
+    behind = {}
+    if fit.get("clear_behind_glass"):
+        glass.data.calc_loop_triangles()
+        # Along it: within 42 degrees. At 45 (0.707) it took the roof's underside with it, two triangles meeting the
+        # pane's top edge at 0.707 and 0.715, and the pilot looked through the hole at the inside of the roof's top,
+        # a dark wedge under the ceiling (the owner, 2026-12-22: "an odd polygon"). What follows the pane starts at 0.747.
+        behind = {"behind_glass": {"within": float(fit["clear_behind_glass"]), "agree": round(math.cos(math.radians(42)), 4), "glass": [
+            [list(glass.matrix_world @ glass.data.vertices[i].co) for i in t.vertices] for t in glass.data.loop_triangles]}}
     if "pane" in fit:
         # The window the whole of one pane (`whole_pane`), whatever of it
         # the head stands beyond, as the eye sees it (`pane_window`).
@@ -2348,7 +2368,7 @@ def main():
         print("cockpit: the clean rim:", roughness(rim))
         _, floor_at, loop, cabin = vault(fit["vault"], eye, glass, shown, rim)
         walled = True   # its own inner glass, cut to the rim
-        (out / "cabin.json").write_text(json.dumps({"head": layout["head"], **cabin}))
+        (out / "cabin.json").write_text(json.dumps({"head": layout["head"], **cabin, **behind}))
         global _to_the_glass
         _to_the_glass = window_cutter(glass, shown, eye, 0.98, 3.0)
         if coaming["width"] > 0:
@@ -2360,7 +2380,7 @@ def main():
             wall_light(spec, eye)
     elif enclosed:
         _, floor_at, loop = room(fit["room"], eye, glass, shown)
-        (out / "cabin.json").write_text(json.dumps({"head": layout["head"], **_cabin["cut"]}))
+        (out / "cabin.json").write_text(json.dumps({"head": layout["head"], **_cabin["cut"], **behind}))
         _to_the_glass = window_cutter(glass, shown, eye, 0.98, 3.0)
         print("cockpit: the walls' tops, (x, y, z) from the eye:",
               " ".join(f"({q.x:.0f},{q.y:.0f},{q.z:.0f})" for q in (p - eye for p in loop[::3])))
