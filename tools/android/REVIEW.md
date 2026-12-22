@@ -83,7 +83,7 @@ Never include originals, player tracks, saves, keys or unreviewed files. For exa
 with the raw Ed25519 test signing key matching a pinned public key available to the operator only:
 
 ```powershell
-python tools/release/pack.py --runtime runtime --out signed --revision $env:REVISION --version 1.0.1 --sequence 1000004 --fixture-only --rules 146 --protocol 31 --target android-arm64 --channel local --key $env:FIXTURE_KEY
+python tools/release/pack.py --runtime runtime --out signed --revision $env:REVISION --version 1.0.1 --fixture-only --target android-arm64 --channel local --key $env:FIXTURE_KEY
 if ($LASTEXITCODE) {throw 'pack'}
 ```
 

@@ -9,6 +9,7 @@ import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from gate import digest
+import settings
 
 
 def report(folder, target, sha, version, public):
@@ -16,8 +17,10 @@ def report(folder, target, sha, version, public):
     key = bytes.fromhex(public)
     Ed25519PublicKey.from_public_bytes(key).verify((folder / (target + '.sig')).read_bytes(), data)
     manifest = json.loads(data)
+    release = settings.load()
     identity = dict(channel='local', target=target, revision=sha, build=sha[:10],
-                    version=version, sequence=1000004, protocol=31, rules=146, sdk=1, master=1,
+                    version=version, sequence=release.sequence, protocol=release.protocol,
+                    rules=release.rules, sdk=1, master=1,
                     key_id=hashlib.sha256(key).hexdigest()[:16])
     if any(manifest[k] != v for k, v in identity.items()):
         raise ValueError('unexpected fixture identity')

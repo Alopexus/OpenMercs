@@ -8,5 +8,6 @@ if ($env:OPENMERCS_CHANNEL -cne 'stable' -or $env:OPENMERCS_ANDROID_ID -cne 'com
     throw 'Unsigned stable build requires production application ID and no signing credentials'
 }
 . "$PSScriptRoot/apk-common.ps1"
-New-UnsignedApk -Mode Stable -VersionName '1.0.1' -VersionCode 1000004 -OutputDir $OutputDir
+$release=Get-Content -Raw "$PSScriptRoot/../release/release.json" | ConvertFrom-Json
+New-UnsignedApk -Mode Stable -VersionName $release.version -VersionCode $release.sequence -OutputDir $OutputDir
 (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $OutputDir 'aligned.apk')).Hash.ToLowerInvariant()

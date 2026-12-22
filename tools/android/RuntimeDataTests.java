@@ -6,6 +6,8 @@ import java.util.*;
 import java.util.stream.Stream;
 
 public final class RuntimeDataTests {
+    // Written by tools/release/settings.py.
+    private static final int PROTOCOL = 31, RULES = 146;
     private interface Check { void run() throws IOException; }
     private static int passed;
     private static void ok(boolean condition) {
@@ -42,10 +44,10 @@ public final class RuntimeDataTests {
     }
 
     public static void main(String[] args) throws Exception {
-        RuntimeData.compatibility(31,146,"previous-healthy");
-        rejects(()->RuntimeData.compatibility(30,146,"previous-healthy"));
-        rejects(()->RuntimeData.compatibility(31,145,"previous-healthy"));
-        rejects(()->RuntimeData.compatibility(31,146,"none"));
+        RuntimeData.compatibility(PROTOCOL,RULES,"previous-healthy");
+        rejects(()->RuntimeData.compatibility(PROTOCOL-1,RULES,"previous-healthy"));
+        rejects(()->RuntimeData.compatibility(PROTOCOL,RULES-1,"previous-healthy"));
+        rejects(()->RuntimeData.compatibility(PROTOCOL,RULES,"none"));
         File files = Files.createTempDirectory("test-app").toFile();
         try {
             File root = Files.createTempDirectory(files.toPath(),"media-").toFile();

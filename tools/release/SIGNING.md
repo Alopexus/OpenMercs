@@ -1,5 +1,20 @@
 # Release rehearsal and signing handoff
 
+## The release's numbers
+
+`release.json` holds the version, the sequence, the network protocol and the ruleset. The release
+tools, the packaging scripts and the rehearsal read it. `settings.py` writes the files that cannot:
+the crates, their lock files, the Android app's own check and two workflow lines.
+
+~~~sh
+python tools/release/settings.py set 1.0.2   # the next version, at the next sequence
+python tools/release/settings.py sync        # after the game's protocol or ruleset changes
+python tools/release/settings.py check
+~~~
+
+`gate.py` and the release tool tests refuse a tree where any of them disagree. The version examples
+in these documents are written by hand.
+
 ## Hosted rehearsal
 
 After approval, select **Release rehearsal** on the reviewed default branch with version
@@ -121,7 +136,9 @@ com.openmercs.game. Provide only the approved public update verifier at build ti
 Run tools/android/distribution-apk.ps1 with -OutputDir set to a new path. Verify aligned.apk
 independently and record its SHA-256. On the isolated signing host, supply the reviewed
 digest as OPENMERCS_ANDROID_UNSIGNED_SHA256, and use tools/android/sign-distribution.ps1
-with -InputDir and a fresh -OutputDir. Supply the protected keystore and alias via
+with -InputDir and a fresh -OutputDir. Set OPENMERCS_ANDROID_VERSION and
+OPENMERCS_ANDROID_VERSION_CODE to the reviewed version and sequence. The script refuses an APK
+that names others. Supply the protected keystore and alias via
 OPENMERCS_ANDROID_KEYSTORE and OPENMERCS_ANDROID_ALIAS. Provision the store and key
 passwords to the signer process only, using OPENMERCS_ANDROID_STORE_PASSWORD and
 OPENMERCS_ANDROID_KEY_PASSWORD. Do not place these values in command lines, logs or source.

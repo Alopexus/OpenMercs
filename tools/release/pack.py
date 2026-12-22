@@ -4,6 +4,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import os
+import settings
 def sha(blob):
     return hashlib.sha256(blob).hexdigest()
 def public(key):
@@ -36,7 +37,8 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
         raise ValueError("expected major.minor.patch or major.minor.patch-rc.N")
     if not re.fullmatch('[a-f0-9]{40}',revision) or not 0 < part_size <= 1_900_000_000:
         raise ValueError("revision or part size")
-    if (rules, protocol) != (146, 31):
+    release = settings.load()
+    if (rules, protocol) != (release.rules, release.protocol):
         raise ValueError('unexpected rules or protocol')
     if fixture_only and channel != 'local':
         raise ValueError('fixtures must stay on the local channel')
@@ -136,6 +138,7 @@ def pack(source, dest, version, revision, keyfile, platform, sequence, rules, pr
     (dest/f'{platform}.sig').write_bytes(key.sign(data))
     print(version,revision,platform,len(files),'files',len(parts),'parts',sha(data))
 if __name__=='__main__':
+    release=settings.load()
     p=argparse.ArgumentParser()
     p.add_argument('--fixture-key',type=Path)
     p.add_argument('--runtime',type=Path)
@@ -143,9 +146,9 @@ if __name__=='__main__':
     p.add_argument('--key',type=Path,help='private raw Ed25519 seed or absolute Windows .dpapi key path')
     p.add_argument('--revision')
     p.add_argument('--version')
-    p.add_argument('--sequence',type=int)
-    p.add_argument('--rules',type=int)
-    p.add_argument('--protocol',type=int)
+    p.add_argument('--sequence',type=int,default=release.sequence)
+    p.add_argument('--rules',type=int,default=release.rules)
+    p.add_argument('--protocol',type=int,default=release.protocol)
     p.add_argument('--channel',default='local')
     p.add_argument('--part-size',type=int,default=512*1024**2)
     p.add_argument('--target',default='windows-x64')
@@ -154,6 +157,6 @@ if __name__=='__main__':
     if a.fixture_key:
         fixture_key(a.fixture_key)
     else:
-        if None in (a.rules,a.protocol,a.runtime,a.out,a.key,a.revision,a.version,a.sequence):
-            p.error('provide runtime, out, key, revision, version, sequence, rules and protocol')
+        if None in (a.runtime,a.out,a.key,a.revision,a.version):
+            p.error('provide runtime, out, key, revision and version')
         pack(a.runtime,a.out,a.version,a.revision,a.key,a.target,a.sequence,a.rules,a.protocol,a.channel,a.part_size,fixture_only=a.fixture_only)

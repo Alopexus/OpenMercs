@@ -10,13 +10,13 @@ revision=$4
 # Review CI keeps its original isolated identifier. The optional local
 # candidate path is ad-hoc only and requires the complete desktop inputs.
 identity=com.openmercs.review
-sequence=1000004
+sequence=$(python3 tools/release/settings.py get sequence)
+[[ $version == "$(python3 tools/release/settings.py get version)" ]]
 case "${5:-}" in
     '') ;;
     --local-candidate)
-        [[ "$version" == 1.0.1 && "$#" == 5 ]]
+        [[ "$#" == 5 ]]
         identity=com.openmercs.game
-        sequence=1000004
         python3 - "$runtime" <<'PY'
 import hashlib,pathlib,sys
 sys.path.insert(0,'tools/release')

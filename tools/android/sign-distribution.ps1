@@ -9,6 +9,8 @@ if ($env:OPENMERCS_CHANNEL -cne 'stable' -or $env:OPENMERCS_ANDROID_ID -cne 'com
     $env:OPENMERCS_UPDATE_KEYS -cnotmatch '^[a-f0-9]{64}(,[a-f0-9]{64})*$' -or
     $env:OPENMERCS_ANDROID_CERT_SHA256 -notmatch '^[a-f0-9]{64}$' -or
     $env:OPENMERCS_ANDROID_UNSIGNED_SHA256 -notmatch '^[a-f0-9]{64}$' -or
+    $env:OPENMERCS_ANDROID_VERSION -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or
+    $env:OPENMERCS_ANDROID_VERSION_CODE -cnotmatch '^[1-9][0-9]{6}$' -or
     $env:OPENMERCS_ANDROID_ALIAS -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$' -or
     !$env:OPENMERCS_ANDROID_STORE_PASSWORD -or !$env:OPENMERCS_ANDROID_KEY_PASSWORD -or
     $env:MERCS_REVIEW_KEYSTORE -or $env:MERCS_REVIEW_PASSWORD -or (Test-Path -LiteralPath $OutputDir)) {
@@ -61,7 +63,7 @@ function Invoke-AndroidTool([string]$Program,[string[]]$Arguments,[switch]$Needs
 
 function Assert-DistributionApk([string]$File) {
     $badging=Invoke-AndroidTool "$tools/aapt2.exe" @('dump','badging',$File)
-    foreach ($token in @("package: name='com.openmercs.game' versionCode='1000004' versionName='1.0.1'",
+    foreach ($token in @("package: name='com.openmercs.game' versionCode='$env:OPENMERCS_ANDROID_VERSION_CODE' versionName='$env:OPENMERCS_ANDROID_VERSION'",
         "application: label='OpenMercs'","launchable-activity: name='com.openmercs.review.gl1.Launcher'",
         "minSdkVersion:'26'","targetSdkVersion:'36'")) {
         if (!$badging.Contains($token)) { throw 'Wrong Android distribution identity' }

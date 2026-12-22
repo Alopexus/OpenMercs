@@ -125,7 +125,7 @@ class DraftChecks(unittest.TestCase):
             tree = f'100644 blob {blob}\tCOPYING\0'.encode()
             with patch.object(p.subprocess, 'check_output', return_value=tree):
                 for name, data in [('COPYING',b'bad'),('../COPYING',b'test'),
-                                   ('OpenMercs-1.0.1/COPYING',b'test')]:
+                                   (f'OpenMercs-{p.VERSION}/COPYING',b'test')]:
                     with zipfile.ZipFile(root/p.SOURCE, 'w') as archive:
                         archive.writestr(name, data)
                     if name.startswith('OpenMercs-'):

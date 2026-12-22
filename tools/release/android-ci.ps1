@@ -28,7 +28,8 @@ if($LASTEXITCODE){throw 'Android dependencies'}
 cargo ndk -t arm64-v8a -P 26 --link-libcxx-shared build --release --locked --offline -j 2
 if($LASTEXITCODE){throw 'Android build'}
 Pop-Location
-& ./tools/android/review-apk.ps1 -OutputDir "$env:RUNNER_TEMP/package" -VersionCode 1000004 -VersionName $env:TAG.Substring(1)
+$release=Get-Content -Raw tools/release/release.json | ConvertFrom-Json
+& ./tools/android/review-apk.ps1 -OutputDir "$env:RUNNER_TEMP/package" -VersionCode $release.sequence -VersionName $env:TAG.Substring(1)
 if($LASTEXITCODE){throw 'APK packaging'}
 $apk=@(Get-ChildItem "$env:RUNNER_TEMP/package" -File -Filter '*.apk' | Where-Object {$_.Name -notmatch 'unsigned|aligned'})
 if($apk.Count -ne 1){throw 'expected one signed APK'}

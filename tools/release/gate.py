@@ -9,7 +9,15 @@ import subprocess
 import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+import settings
+
 def version(tag):
+    release=settings.load(Path())
+    problems=settings.disagreements(Path())
+    if problems:
+        raise ValueError('release settings disagree: '+'; '.join(problems))
+    if tag != release.tag:
+        raise ValueError('expected '+release.tag)
     if not re.fullmatch(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc\.(?:0|[1-9]\d*))?',tag):
         raise ValueError('expected a v-prefixed release or rc tag')
     name=tag[1:]
@@ -24,13 +32,13 @@ def version(tag):
     if not re.search('^version = "'+re.escape(core)+'"$',net,re.M):
         raise ValueError('release version does not match shared network build stamp')
     for source, pattern in (
-        ('net/src/msg.rs', r'pub const PROTOCOL_VERSION: u16 = 31;'),
-        ('campaign/src/save.rs', r'const RULESET_VERSION: u16 = 146;'),
+        ('net/src/msg.rs', rf'pub const PROTOCOL_VERSION: u16 = {release.protocol};'),
+        ('campaign/src/save.rs', rf'const RULESET_VERSION: u16 = {release.rules};'),
         ('master/src/protocol.rs', r'pub const PROTOCOL: u32 = 1;'),
         ('update/src/main.rs', r'\s*&& m\.sdk == 1'),
         # The Android app's own check of a data pack's numbers.
         ('client-android/java/RuntimeData.java',
-         r'\s*require\(protocol == 31 && rules == 146 && "previous-healthy"\.equals\(rollback\)\);'),
+         rf'\s*require\(protocol == {release.protocol} && rules == {release.rules} && "previous-healthy"\.equals\(rollback\)\);'),
     ):
         if not re.search('^'+pattern+'$',Path('crates/mercs-'+source).read_text(encoding='utf8'),re.M):
             raise ValueError('unexpected compatibility identifier in '+source)
@@ -63,6 +71,7 @@ def check(root,revision,tag,public,receipt):
     assets={p.name:digest(p) for p in paths}
     if not paths or len(assets)!=len(paths) or assets!=evidence['assets']:
         raise ValueError('assets differ from reviewed signed payloads')
+    release=settings.load()
     expected_channel = 'preview' if '-rc.' in tag else 'stable'
     sequence=evidence['sequence']
     floor=int(os.environ['PREVIOUS_RELEASE_SEQUENCE'])
@@ -73,7 +82,7 @@ def check(root,revision,tag,public,receipt):
         meta=json.loads(file.read_bytes())
         if meta['revision']!=revision or meta['version']!=tag[1:] or meta['target']!=target or meta['channel']!=expected_channel:
             raise ValueError('wrong release identity')
-        if meta['build']!=revision[:10] or meta['schema']!=1 or meta['protocol']!=31 or meta['rules']!=146 or meta['sdk']!=1 or meta['master']!=1:
+        if meta['build']!=revision[:10] or meta['schema']!=1 or meta['protocol']!=release.protocol or meta['rules']!=release.rules or meta['sdk']!=1 or meta['master']!=1:
             raise ValueError('bad compatibility identifiers')
         if type(meta['sequence']) is not int or meta['sequence']!=sequence or meta['rollback']!='previous-healthy':
             raise ValueError('wrong sequence or rollback policy')

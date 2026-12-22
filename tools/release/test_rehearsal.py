@@ -11,11 +11,13 @@ from check_updater import verify
 import gate
 from pack import fixture_key, pack
 from rehearsal import report
+import settings
 
-# The release this tree builds, and the installed one it must update: the
-# first Community Preview, stable 1.0.0 at sequence 1000003, whose updater
-# is 1.0.0. One sequence a version from 1.0.1 on, in every channel.
-RELEASE, SEQUENCE = '1.0.1', 1000004
+# The release this tree builds, and the oldest updater it must reach: the first
+# Community Preview's, 1.0.0. One sequence a version from 1.0.1 on, in every channel.
+SETTINGS = settings.load()
+RELEASE, SEQUENCE = SETTINGS.version, SETTINGS.sequence
+RULES, PROTOCOL = SETTINGS.rules, SETTINGS.protocol
 INSTALLED_UPDATER = (1, 0, 0)
 
 
@@ -40,7 +42,7 @@ class ReleaseVersionTests(unittest.TestCase):
             (runtime / ('mercs-' + name + '.exe')).write_bytes(b'fixture')
         dest = self.root / 'deliver'
         sha = 'e' * 40
-        pack(runtime, dest, RELEASE, sha, self.key, 'windows-x64', SEQUENCE, 146, 31,
+        pack(runtime, dest, RELEASE, sha, self.key, 'windows-x64', SEQUENCE, RULES, PROTOCOL,
              'local', 8, fixture_only=True)
         manifest = json.loads((dest / 'windows-x64.json').read_bytes())
         self.assertEqual((manifest['version'], manifest['sequence']), (RELEASE, SEQUENCE))
@@ -55,9 +57,8 @@ class ReleaseVersionTests(unittest.TestCase):
         self.assertEqual(report(dest, 'windows-x64', sha, RELEASE, public)['sequence'], SEQUENCE)
 
     def test_the_update_pair_starts_from_the_installed_version(self):
-        from pair import PREDECESSORS
-        previous, sequence = PREDECESSORS[RELEASE]
-        self.assertEqual(previous, '1.0.0')
+        previous, sequence = SETTINGS.rehearse_from
+        self.assertLess(settings.order(previous), settings.order(RELEASE))
         self.assertLess(sequence, SEQUENCE)
 
 
@@ -74,7 +75,7 @@ class RehearsalTests(unittest.TestCase):
         self.runtime.mkdir()
         (self.runtime / 'OpenMercs.apk').write_bytes(b'fixture')
         self.dest = self.root / 'deliver'
-        self.args = (self.runtime, self.dest, RELEASE, self.sha, self.key, 'android-arm64', SEQUENCE, 146, 31)
+        self.args = (self.runtime, self.dest, RELEASE, self.sha, self.key, 'android-arm64', SEQUENCE, RULES, PROTOCOL)
 
     def test_review_apk_cannot_be_signed_as_distribution(self):
         for fixture in (True, False):
@@ -110,7 +111,7 @@ class RehearsalTests(unittest.TestCase):
         for name in ('client', 'launcher', 'update', 'server', 'bot'):
             (runtime / ('mercs-' + name)).write_bytes(b'fixture')
         dest = self.root / 'linux-deliver'
-        pack(runtime, dest, RELEASE, self.sha, self.key, 'linux-x64', SEQUENCE, 146, 31,
+        pack(runtime, dest, RELEASE, self.sha, self.key, 'linux-x64', SEQUENCE, RULES, PROTOCOL,
              'local', 8, fixture_only=True)
         names = ('OpenMercs-Setup-linux-x64.sh', 'mercs-update-linux-x64',
                  'OpenMercs-SDK-linux-x64.zip', 'linux-x64-bom.json')
