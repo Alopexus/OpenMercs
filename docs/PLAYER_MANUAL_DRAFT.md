@@ -11,7 +11,7 @@ It adds a second way to play. **Classic** plays by the original's rules and keep
 What it is not:
 
 - It is not the original game, and it does not contain the original game. You bring your own copy; OpenMercs reads it and never writes into it.
-- It is not finished. Section 14 and the release page say what is still open.
+- It is not finished. Section 14 and the releases page say what is still open.
 
 ---
 
@@ -44,9 +44,9 @@ Where the program looks, in this order:
 
 ### 2.2 Your computer
 
-- Windows and macOS are the systems the project is flown on. Linux on x86_64 has a package of its own (glibc 2.35 or later and a Vulkan graphics driver; `tools/release/LINUX.md`); it is new and has been flown far less.
-- Graphics: the game has a graphics-card path and a software path beside it; Options, GRAPHICS, ADVANCED, has the renderer rows. The slowest machine the project measures on is a PC with a GTX 960 at 1920 by 1080; the settings in section 10 (quality levels, render scale) exist for machines like it.
-- Memory, disk space and the operating-system versions are not stated anywhere I could find.
+- **Windows x64**, **macOS on Apple silicon**, **Android arm64** (Android 8 or later) or **Linux x64** (glibc 2.35 or later: Ubuntu 22.04, Debian 12 and newer). Linux is the newest and has been flown the least. [Linux package](../tools/release/LINUX.md) has its details.
+- Graphics: a Vulkan driver on Linux and Android. The desktop game also has a software renderer in Options, GRAPHICS, ADVANCED. The slowest PC the project measures on has a GTX 960 at 1920 by 1080. The quality level and render scale in section 10 are for machines like it.
+- Disk space: a desktop download is about 3.1 GB, and the Windows setup asks for twice that while it installs.
 
 ### 2.3 Optional
 
@@ -57,17 +57,22 @@ Where the program looks, in this order:
 
 ## 3. Installing, and the first run
 
-There is no installer yet, and no launcher.
+Download every file listed for your system on the [releases page](https://github.com/Alopexus/OpenMercs/releases) into one folder, and keep their names.
 
-With the folder unpacked anywhere you like:
+- **Windows.** Run `OpenMercs-Setup.exe` and choose an installation folder. The setup needs all of the downloaded files beside it. The programs have no publisher signature, so Windows may warn you.
+- **macOS.** Open the `.dmg` with its `.dmgpart` beside it, and start **OpenMercs**. The app is not notarised, so macOS may refuse to open it. Leave your Mac's protections on.
+- **Linux.** Run `bash OpenMercs-Setup-linux-x64.sh` as your normal user. It adds a menu entry.
+- **Android.** Install `OpenMercs.apk`, then see section 5.5.
 
-1. Start `mercs-client.exe`.
-2. If it finds your copy of the original (section 2.1), it starts. If not, a small window opens that says what OpenMercs needs and why, and lists the places it looked.
-3. Give the window your game's folder: press **BROWSE** and pick it, or paste the path, or drop the folder on the window. A folder means the `MW2.PRJ` inside it.
-4. Press **CHECK**. One row for each file in the table of section 2.1 turns green where it is found, amber where something is lost (the row says what), and red where the game cannot start. The first row also says whether the archive is the tested edition.
-5. Press **CONTINUE**. It lights once the archive is usable. The game remembers the folder and starts. **QUIT** leaves without remembering.
+**The first run.** The launcher opens and asks for the original game.
 
-You are asked once. Later starts go straight to the title.
+1. Press **BROWSE** and pick the folder that holds `MW2.PRJ`, or paste its path, or drop the folder on the window. A disc image of the Titanium edition works too: the launcher copies out what the game needs.
+2. The launcher checks each file in the table of section 2.1 and says what is missing and what that costs you. It also says whether the archive is the tested edition.
+3. Choose **Use this copy**, then **PLAY**.
+
+The launcher remembers the folder. Its other pages set the display, soundtrack, game rules, controls, add-ons and multiplayer, and **PLAY IN STEAMVR** starts the game in a headset. **GAME FILES** changes the folder later.
+
+**Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. Do not run a new setup over an installed copy.
 
 On Linux, **BROWSE** needs `zenity` or `kdialog` installed. Without one the window says so, and pasting or dropping still works.
 
@@ -75,7 +80,7 @@ When you plug in a stick, a throttle or pedals for the first time, the game asks
 
 **Where your files are kept.** Saves, `graphics.json`, `controls.json`, `install.json`, the sound settings and the logs are in a folder called `Mercs`. On Windows it is `%APPDATA%\Mercs`. Elsewhere the code uses `$XDG_DATA_HOME`, or `~/.local/share`.
 
-**Removing it.** Delete the program's folder, and the `Mercs` folder if you want your saves and settings gone too. Nothing is written into your copy of the original.
+**Removing it.** Use Windows' installed apps list, or run the Linux setup again with `--remove`. Your saves and settings stay. Delete the `Mercs` folder yourself if you want them gone too. Nothing is written into your copy of the original.
 
 ---
 
@@ -150,7 +155,7 @@ Nine of the original's Mech chassis have remade models: Atlas, Catapult, Centuri
 
 ### 5.1 Keyboard and mouse
 
-These are the defaults. Everything below is read from the program's key table. The keys are fixed in this build: the Controls page rebinds a controller and flight devices, not the keyboard (see 5.4).
+These are the defaults. You can change every one of them (see 5.4).
 
 **Mouse.**
 
@@ -166,7 +171,7 @@ These are the defaults. Everything below is read from the program's key table. T
 
 <!-- /BLOCK -->
 
-The left button is not the trigger. The trigger is `Ctrl`.
+The left button is not the trigger. The trigger is `Left Ctrl`.
 
 **Keyboard.** A `;` joins two keys of one row that do two things. "Classic HUD" and "Enhanced HUD" name the HUD you have chosen in section 4.
 
@@ -199,7 +204,9 @@ The left button is not the trigger. The trigger is `Ctrl`.
 | Weapons | Select weapon 1 to 9; none | 1 to 9; 0 |
 | Weapons | Next weapon | Tab |
 | Weapons | Put the selected weapon in group 1 to 5 | Shift+1 to Shift+5 |
-| Weapons | The trigger: fire the selected weapon (held) | Ctrl |
+| Weapons | The trigger: fire the selected weapon (held) | Left Ctrl |
+| Weapons | Move over the weapon grid (Enhanced) | Arrow keys |
+| Weapons | Put the weapon in the group, or take it out (Enhanced) | Right Ctrl |
 | Weapons | Fire group 1, group 2 (held) | [ and ] |
 | Weapons | Fire the current group (held) | ; |
 | Weapons | Fire the current group and move on to the next group (held) | Shift+; |
@@ -213,6 +220,7 @@ The left button is not the trigger. The trigger is `Ctrl`.
 | Views | Cockpit zoom; reset it | Z; Shift+Z |
 | Views | Show or hide the cockpit's structure | U |
 | Views | Light amplification | L |
+| Views | Searchlight (Enhanced; it needs shadows, so not on Low quality) | Shift+L |
 | Views | Image enhancement (Clan Mechs only) | Y |
 | Views | Hide, show the HUD | Page Up |
 | Views | Fullscreen on, off | Alt+Enter |
@@ -240,7 +248,7 @@ Notes on the table:
 
 - **Throttle.** `W` holds full throttle while it is down; let go and the throttle is the level `=` and `-` left. `S` held is full-speed reverse and wins over `W`; let go and the Mech stops. `=` and `-` move the lever; two seconds takes it from stop to full. `Backspace` latches reverse on and off.
 - **Jump jets.** `Space` held fires them straight up. With `Space` held, `W`, `S`, `A` and `D` steer the jets forward, back, left and right, and neither turn the legs nor move the throttle.
-- **Weapon groups.** There are five groups. A weapon goes in a group with `Shift` and a number key, 1 to 5. The five mouse buttons fire groups 1 to 5. In a career you can also set a Mech's groups in the **MECHLAB**, where they are kept with the Mech.
+- **Weapon groups.** There are five groups. A weapon goes in a group with `Shift` and a number key, 1 to 5. Under Enhanced a weapon can be in several groups or none: the arrow keys move a cursor over the weapon grid, and `Right Ctrl` puts the weapon in that group or takes it out. The five mouse buttons fire groups 1 to 5. In a career you can also set a Mech's groups in the **MECHLAB**, where they are kept with the Mech.
 - **The F-keys differ by HUD.** In Classic, `F5` to `F9` toggle the panes (damage wireframe, heat bars, rear view, down view, weapon display) and `F10` is the ordnance view. Under the Enhanced HUD, `F9`, `F10` and `F11` step the dash's left, centre and right displays through their pages, and the ordnance view moves to `Shift+F10`. The Enhanced HUD's radar is always on, so `F2` does nothing there.
 - **The Command Computer.** In Classic, `B` opens a list that you pick by number. Under Enhanced, hold `B` for a radial menu: point at an order with the mouse and let go to send it. A quick tap leaves it open for a click.
 - **After a mission ends,** `Space` walks the camera over the mission's actors, and `Ctrl+Q` leaves.
@@ -248,7 +256,7 @@ Notes on the table:
 
 ### 5.2 A controller
 
-An Xbox, PlayStation or other standard controller works beside the keyboard and mouse, on Windows and macOS. Linux builds need the `libudev` headers.
+An Xbox, PlayStation or other standard controller works beside the keyboard and mouse, on Windows, macOS, Linux and Android.
 
 **Sticks.** The left stick turns the legs (left and right) and sets the throttle: up and down move a lever that stays where you set it. The right stick aims the torso. Options, **CONTROLS**, has sensitivity, dead zone, trigger threshold, inverted aim, swapped sticks and rumble settings.
 
@@ -276,7 +284,7 @@ An Xbox, PlayStation or other standard controller works beside the keyboard and 
 
 <!-- /BLOCK -->
 
-In menus, the D-pad or the left stick moves, **A** (**Cross**) takes and **B** (**Circle**) goes back.
+In menus, the D-pad or the left stick moves, **A** (**Cross**) takes and **B** (**Circle**) goes back. **LT** and **RT** jump between a page's panels, and **A** on a store item sets how many to buy or sell. In the MechLab, **LB** and **RB** change the section, **X** strips a part, **Y** fits one, **Menu** applies the work and **View** discards it. Pictures of the buttons appear on the controls they press. Options, **CONTROLS**, chooses the kind or turns them off.
 
 ### 5.3 A stick and a throttle
 
@@ -334,7 +342,27 @@ A stick's hat looks around the cockpit: it pans under Enhanced and glances under
 
 Options, **CONTROLS**, rebinds every button of a controller, and each axis and button of a flight device, and saves the bindings in `controls.json`. It also loads, saves and exports a device's profile.
 
-The keyboard and mouse are not rebindable in this build.
+**The keyboard and mouse** are on the launcher's **CONTROLS** page and in Options, **CONTROLS**. Pick a binding, then press the key or button. `Shift` and `Alt` can be part of it, and the wheel can drive an action that is one press. `Esc` stops waiting. **Toggle** makes a held action stay on until you press again. The sliders set the mouse's sensitivity. The launcher and the game share these settings.
+
+### 5.5 Android and touch
+
+**The first run.** Under **Game files**, choose your Titanium folder or a ZIP of it. The app copies what it needs into its own storage, about 170 MB, and leaves your files alone. Then open **Updates**, press **Choose release folder** and pick the folder with the manifest, signature and numbered packs. An update is the same two steps: the new APK first, then its data.
+
+**In a flight.** The game is played in landscape.
+
+| Control | Does |
+| --- | --- |
+| Press the drive area | The drive stick appears under your thumb: it turns the legs and sets the throttle |
+| Drag on the look area | Aims the torso |
+| FIRE, JUMP | Press; drag to keep aiming, or to steer the jets |
+| NEXT | Tap for the next target, hold for the target at the reticle |
+| OPTICS | Tap for the thermal view, hold for the searchlight |
+| PAUSE | The mission menu |
+| The tray | Nav points, objectives, view, recentre, lance orders, inspect, chat and the touch settings |
+
+The touch settings change the hand, size, opacity and look speed.
+
+**Typing.** A tap on a text field opens your phone's own keyboard. **Controllers**, **Typing** in the app switches to the game's built-in one. A controller or a flight stick works as on a computer.
 
 ---
 
@@ -347,7 +375,7 @@ The keyboard and mouse are not rebindable in this build.
 ### 6.2 Weapons and fire modes
 
 - Select a weapon with `1` to `9`, or step with `Tab`. `0` selects none. Put the selected weapon in a group with `Shift+1` to `Shift+5`.
-- **The trigger** (`Ctrl`) fires the selected weapon.
+- **The trigger** (`Left Ctrl`) fires the selected weapon.
 - **A group key** fires its group. `[` and `]` are groups 1 and 2; the five mouse buttons are groups 1 to 5. `;` fires the current group.
 - **Chain fire and group fire.** Under chain fire a press fires one weapon of the group, then the next press fires the next. Under group fire a press fires every ready weapon of the group together. `\` toggles between them.
 - **Alpha strike** (`G`) fires every weapon.
@@ -413,9 +441,13 @@ Mission payment, salary, repairs and parts follow the original's rules; the proj
 
 ## 8. Instant Action
 
-The title's **INSTANT ACTION** starts a single mission, outside any career. There is no setup page: no choice of Mech, mission, difficulty or lance, and no seed. The button flies the first scene that assembles.
+The title's **INSTANT ACTION** sets up a single mission, outside any career.
 
-If no scene can be assembled, the game says "No scene in the archive assembled."
+- **Your lance** and the **enemy lance** have three places each. The arrows step through a chassis's variants and then your saved designs, and **CHANGE MECH** opens the list to search. Any enemy can be random. Your lancemates' places and the second and third enemies' can be left empty.
+- **EDIT A COPY IN MECHLAB** opens the MechLab on a copy: the loadout, armour, engine, heat sinks, weapon groups and paint. **SAVE AS** keeps it as a design you can pick here and in multiplayer.
+- **The mission** is random, search and destroy, defend or recon, on a random or chosen planet, at EASY, MEDIUM or HARD, which sets the enemy pilots' skill.
+- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one.
+- **LAUNCH** flies it. You come back to this page when it ends.
 
 ---
 
@@ -437,7 +469,7 @@ Games on your network answer within a few seconds. You must share the host's bui
 
 ### 9.2 Hosting a net game
 
-The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on every network the computer is on (`--bind 0.0.0.0`), so players on your network or the internet can join with no setting changed. It says the addresses to give your friends: the dedicated server prints them as it starts and under `status`, and its window shows them on the running page. The first time it starts, Windows asks whether to let it through the firewall: allow it, on private networks at least, or nobody else can join. To keep a server to this computer alone, give `--bind 127.0.0.1`; to one network adapter, its address. Its window has a settings page, a running page and an end report. The Mechs it offers (`--mech`, the window's chips) are Mechs alone; a server given one of the archive's configurations that is no Mech will not start and says which. A campaign scene's own seats fly what the scene fields (sig2scn1's first pilot flies its Pegasus). Both programs read the same options; run `mercs-server --help` for the list.
+The dedicated server is a program of its own, `mercs-server`, or a window of the client: `mercs-client --server-window`. It takes the original's archive, a map, the rules (`--rules enhanced` or `classic`), a name, a password, and a number of pilots. By default it plays on UDP port 47100, answers LAN searches on 47199, and listens on every network the computer is on (`--bind 0.0.0.0`), so players on your network or the internet can join with no setting changed. It says the addresses to give your friends: the dedicated server prints them as it starts and under `status`, and its window shows them on the running page. The first time it starts, Windows asks whether to let it through the firewall: allow it, on private networks at least, or nobody else can join. To keep a server to this computer alone, give `--bind 127.0.0.1`; to one network adapter, its address. Its window has a settings page, a running page and an end report. The Mechs it offers (`--mech`, the window's chips) are Mechs alone; a server given one of the archive's configurations that is no Mech will not start and says which. A campaign scene's own seats fly what the scene fields (sig2scn1's first pilot flies its Pegasus). Both programs read the same options; run `mercs-server --help` for the list. `--custom-designs` lets players bring their own MechLab designs, `--no-clan` keeps Clan Mechs and weapons out, and `--master on` puts the server on the internet list.
 
 ### 9.3 Co-op
 
@@ -488,7 +520,7 @@ Each mission plays the CD track its scene names, as the original did; training i
 
 Every start keeps a log of what the program printed, in the `Mercs\logs` folder; the newest ten are kept. A crash leaves a `crash-<time>.txt` there that says what happened.
 
-To send a problem, press **REPORT A PROBLEM** at the foot of Options (any tab), or run `mercs-client --report`, which works even when the game will not start. Either makes one `report-<time>.zip` in the logs folder and opens it.
+To make a report, use the launcher's **REPORT A PROBLEM** page, press **REPORT A PROBLEM** at the foot of Options (any tab), or run `mercs-client --report`, which works even when the game will not start. Either makes one `report-<time>.zip` in the logs folder and opens it.
 
 **What the zip holds:**
 
@@ -498,7 +530,7 @@ To send a problem, press **REPORT A PROBLEM** at the foot of Options (any tab), 
 
 Your Windows user name and your computer's name are replaced by `<user>` and `<computer>` in every file of the zip. The files on your disk are left as they are.
 
-**What the game sends: nothing.** The report is made on your disk. You attach the zip to your message yourself.
+**What the game sends: nothing.** The report is made on your disk. You send it yourself, for example with an [issue on GitHub](https://github.com/Alopexus/OpenMercs/issues). Issues are public, so look through the zip first.
 
 ---
 
@@ -508,7 +540,9 @@ Each fault below is one the project's own documents or messages name.
 
 | What you see | Why, and what to do |
 | --- | --- |
-| A small window asks where the game is installed | The search found no usable copy. Section 3. |
+| The launcher asks where the original game is | The search found no usable copy. Section 3. |
+| The setup says to choose the setup beside the complete signed package | Some of the downloaded files are missing from its folder. Download them all, then run it again. |
+| An update stops with "download failed or oversized" | In 1.0.0 and 1.0.1 each part of an update has five minutes to arrive, which needs about 15 Mbit/s. On a slower connection, download the files from the releases page, uninstall the old version and run the new setup. Your saves stay. |
 | Every sky is black | `SKYGND.PAR` is not beside `MW2.PRJ`. |
 | A career offers no random contracts | `MW2SHELL.DLL` is not beside `MW2.PRJ`. |
 | The menus are silent | `DATABASE.MW2` is not beside `MW2.PRJ`. |
@@ -516,20 +550,29 @@ Each fault below is one the project's own documents or messages name.
 | Multiplayer offers only the campaign's scenes | the `Missions` folder is missing. |
 | The training instructor is silent | the `KEATING` folder is not beside `MW2.PRJ`. |
 | The setup window says the archive is "not the edition this is tested with" | It may play, and it may not. The window still lets you continue. |
-| The game says "No scene in the archive assembled." | Instant Action found nothing to fly. Report it (section 12). |
+| The game says "No scene in the archive assembled." | The mission could not be built from your copy of the original. Report it (section 12). |
 | Classic's missions play the remade soundtrack | No original-soundtrack folder is set, or its numbering was refused. Section 11. |
 | A row in Options is greyed under Classic | Classic's look keeps the original's, whatever is chosen. |
 | A row in Options names a setting and says it decides the row | A developer's setting is set in the environment. Remove it. |
 | The game closes at the start | Run `mercs-client --report` and send the zip (section 12). |
-| Another player cannot join your co-op lobby | Check **LISTEN ON** on the CO-OP page: **EVERY ADDRESS** takes players from any network, **THIS COMPUTER ONLY** none. Give them an address the page says, and allow the game through the firewall. See [M22]. |
+| Another player cannot join your co-op lobby | Check **LISTEN ON** on the CO-OP page: **EVERY ADDRESS** takes players from any network, **THIS COMPUTER ONLY** none. Give them an address the page says, and allow the game through the firewall. Section 9.3. |
 | A join is refused "Another build" or "Another protocol" | The host and you run different builds. |
-| A saved career from an older build | See [M25] below. |
+| A saved career from an older version | It loads in a newer one. The other way may not work, so keep a copy of your saves before you update. |
 
 ---
 
 ## 14. What is not finished
 
-What the project's own documents say is not done: the installer and the launcher; a setup page for Instant Action; a keyboard binding utility; the master server's deployment; co-op tested over a network; the Mech lights; touch controls in a flight; and a licence.
+OpenMercs is in community preview. What is still open:
+
+- Nine of the original's Mech chassis are remade. The others fly with the original's models in both presets.
+- Play over the internet has had few real matches. Everyone needs the same version.
+- Some recorded flights still play differently on Linux than on Windows. In a net game or co-op the host decides, so everyone sees the same result.
+- VR has not been tried on Linux.
+- The Windows programs have no publisher signature, and the Mac app is not notarised.
+- Nine missions play the original's own "NO DATA AVAILABLE" briefing clip, because no other exists.
+
+The [releases page](https://github.com/Alopexus/OpenMercs/releases) lists each version's known limitations.
 
 ---
 
