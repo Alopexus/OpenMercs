@@ -520,7 +520,11 @@ Each mission plays the CD track its scene names, as the original did; training i
 
 Every start keeps a log of what the program printed, in the `Mercs\logs` folder; the newest ten are kept. A crash leaves a `crash-<time>.txt` there that says what happened.
 
-To make a report, use the launcher's **REPORT A PROBLEM** page, press **REPORT A PROBLEM** at the foot of Options (any tab), or run `mercs-client --report`, which works even when the game will not start. Either makes one `report-<time>.zip` in the logs folder and opens it.
+To send a report, use the launcher's **REPORT A PROBLEM** page and its **REVIEW AND SEND**, or press **REPORT A PROBLEM** at the foot of Options (any tab). Either makes one `report-<time>.zip` in the logs folder and opens a form over it: a title, what happened, a preview, and **SEND**. You need no account.
+
+**Your title and text become public.** They open an issue at [github.com/Alopexus/OpenMercs](https://github.com/Alopexus/OpenMercs/issues), with the game's build and where you sent it from. Your user name, your computer's name, home folders, e-mail addresses and IP addresses are taken out first. The preview shows exactly what everyone will read, so leave out anything else you want kept private. **The zip is not public:** it goes to the project's server, and only the developers can open it.
+
+To keep the report to yourself, use **EXPORT LOCALLY** in the launcher, or run `mercs-client --report`, which works even when the game will not start. Nothing is sent then.
 
 **What the zip holds:**
 
@@ -530,7 +534,9 @@ To make a report, use the launcher's **REPORT A PROBLEM** page, press **REPORT A
 
 Your Windows user name and your computer's name are replaced by `<user>` and `<computer>` in every file of the zip. The files on your disk are left as they are.
 
-**What the game sends: nothing.** The report is made on your disk. You send it yourself, for example with an [issue on GitHub](https://github.com/Alopexus/OpenMercs/issues). Issues are public, so look through the zip first.
+**Nothing is sent before you press SEND**, and a crash sends nothing by itself. If a report cannot be sent, the form says why, and the zip stays in the logs folder. If you attach it to an issue yourself, look through it first: whatever you attach there is public.
+
+To turn sending off, set `MERCS_REPORT_RELAY=off`. **REPORT A PROBLEM** then only makes the zip.
 
 ---
 
@@ -554,7 +560,7 @@ Each fault below is one the project's own documents or messages name.
 | Classic's missions play the remade soundtrack | No original-soundtrack folder is set, or its numbering was refused. Section 11. |
 | A row in Options is greyed under Classic | Classic's look keeps the original's, whatever is chosen. |
 | A row in Options names a setting and says it decides the row | A developer's setting is set in the environment. Remove it. |
-| The game closes at the start | Run `mercs-client --report` and send the zip (section 12). |
+| The game closes at the start | Send a report from the launcher (section 12). |
 | Another player cannot join your co-op lobby | Check **LISTEN ON** on the CO-OP page: **EVERY ADDRESS** takes players from any network, **THIS COMPUTER ONLY** none. Give them an address the page says, and allow the game through the firewall. Section 9.3. |
 | A join is refused "Another build" or "Another protocol" | The host and you run different builds. |
 | A saved career from an older version | It loads in a newer one. The other way may not work, so keep a copy of your saves before you update. |

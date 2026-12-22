@@ -1,9 +1,12 @@
 //! **The game's side of the bug-report relay** (`tools/master-server/
 //! PROTOCOL.md`, *Reports*; go-live plan, section 16): the title, the
 //! player's text, the build, the scene and the scrubbed zip, posted as one
-//! `multipart/form-data` request to a relay whose address the owner
-//! configures. The game holds no token and no default address: the caller
-//! has an address or does not send ([`crate::report::post`] takes it).
+//! `multipart/form-data` request. The game holds no token. [`form`] is the
+//! form the game and its launcher share, [`names`] what takes a player's and
+//! a computer's name out of it.
+
+pub mod form;
+pub mod names;
 
 use std::time::Duration;
 
@@ -57,13 +60,7 @@ impl Report {
                 "The text may be at most {TEXT_MAX_CHARS} characters."
             ));
         }
-        if self.zip.len() > ZIP_MAX_BYTES {
-            return Some(format!(
-                "The report's zip is over the relay's {} MB; it stays on this computer.",
-                ZIP_MAX_BYTES / (1024 * 1024)
-            ));
-        }
-        None
+        zip_problem(self.zip.len())
     }
 
     /// The request's body, the parts in the order the relay documents.
@@ -92,6 +89,16 @@ impl Report {
         out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         out
     }
+}
+
+/// Why a zip of `bytes` would be refused; none when it may go.
+fn zip_problem(bytes: usize) -> Option<String> {
+    (bytes > ZIP_MAX_BYTES).then(|| {
+        format!(
+            "The report's zip is over the relay's {} MB; it stays on this computer.",
+            ZIP_MAX_BYTES / (1024 * 1024)
+        )
+    })
 }
 
 /// **Post a report** to the relay at `relay` (its base address, as the
@@ -133,7 +140,7 @@ pub fn post_options() -> HttpOptions {
 pub fn plain(error: &MasterError) -> String {
     match error.code() {
         Some(ErrorCode::NotFound) => {
-            "This relay is not taking reports (it is not set up for them). The zip stays on this computer.".to_owned()
+            "Reports are not being taken at the moment. Nothing was sent; the zip stays on this computer.".to_owned()
         }
         Some(ErrorCode::RateLimited) => {
             let wait = error
@@ -143,8 +150,14 @@ pub fn plain(error: &MasterError) -> String {
         }
         Some(ErrorCode::BodyTooLarge) => "The report is too large for the relay.".to_owned(),
         Some(ErrorCode::IssueFailed) => {
-            "The relay kept the report but could not open its issue; the developers can still read it."
+            "The developers have your report, though its public issue could not be opened. There is no need to send it again."
                 .to_owned()
+        }
+        Some(ErrorCode::ReportsFull) => {
+            "No more reports are being taken today. Nothing was sent; try again tomorrow.".to_owned()
+        }
+        None if matches!(error, MasterError::Http(_)) => {
+            format!("The report was not sent. Check your connection and press SEND again. ({error})")
         }
         _ => format!("The report was not sent: {error}"),
     }

@@ -260,7 +260,7 @@ fn handle(request: Request) -> Result<Reply, String> {
         Request::Report(description) => {
             let folder = reporting::folder(true).ok_or("Logging is disabled.")?;
             let made = reporting::make_report_here(&folder)?;
-            let text = reporting::names::Names::of_this_machine().redact(&description);
+            let text = mercs_master::report::names::Names::of_this_machine().redact(&description);
             if !text.trim().is_empty() {
                 let mut output = std::fs::File::create_new(made.zip.with_extension("txt"))
                     .map_err(|e| e.to_string())?;

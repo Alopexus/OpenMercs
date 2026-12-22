@@ -2699,17 +2699,26 @@ pub(super) fn report_problem(ui: &mut Ui) {
     report_form(ui.ctx());
 }
 
-/// **The report form** (go-live plan, section 16), open only when a relay
-/// is configured and REPORT A PROBLEM has made the zip: a title and the
-/// player's text, the consent line that says exactly what SEND posts and
-/// where, a preview of the issue's text, and SEND or CANCEL. Nothing is sent
-/// before SEND (`crate::reporting::relay`).
+/// **The report form** (ADR 0195's amendments), open once REPORT A PROBLEM
+/// has made the zip, unless the relay is off: that the words will be public,
+/// a title and the player's text, the consent line that says exactly what
+/// SEND posts and where, a preview of the issue, and SEND or CANCEL. Nothing
+/// is sent before SEND (`mercs_master::report::form`). The middle scrolls
+/// where the screen is short; that the words will be public, how the send
+/// stands and the buttons are always in view.
 pub(super) fn report_form(context: &egui::Context) {
     use crate::reporting::relay::{self, Stage};
     if !relay::is_open() {
         return;
     }
-    let width = (context.screen_rect().width() * 0.6).clamp(520.0, 980.0);
+    let screen = context.screen_rect().size();
+    let (width, margin) = if ui::touch::kit::fitted(context) {
+        (screen.x * 0.9 - 56.0, 12)
+    } else {
+        ((screen.x * 0.6).clamp(520.0, 980.0), 22)
+    };
+    // What is left of the screen for the middle, the rest at its tallest.
+    let middle = (screen.y - 256.0).max(120.0);
     egui::Window::new("report-form")
         .title_bar(false)
         .collapsible(false)
@@ -2720,7 +2729,7 @@ pub(super) fn report_form(context: &egui::Context) {
             egui::Frame::new()
                 .fill(egui::Color32::from_black_alpha(238))
                 .stroke(egui::Stroke::new(1.0, ink(palette::AMBER_DIM, 0.7)))
-                .inner_margin(egui::Margin::symmetric(28, 22)),
+                .inner_margin(egui::Margin::symmetric(28, margin)),
         )
         .show(context, |ui| {
             let mut done = false;
@@ -2730,61 +2739,32 @@ pub(super) fn report_form(context: &egui::Context) {
                         .font(ui::font_id(&type_ramp::LIST_TITLE))
                         .color(colour(palette::AMBER_BRIGHT)),
                 );
-                ui.add_space(10.0);
-                let wide = ui.available_width();
-                let title = ui.add(
-                    egui::TextEdit::singleline(&mut form.title)
-                        .font(ui::font_id(&type_ramp::BODY))
-                        .desired_width(wide)
-                        .hint_text("A short title"),
-                );
-                crate::osk::offer(ui.ctx(), &title, "Title", &form.title, false);
-                ui.add_space(8.0);
-                let text = ui.add(
-                    egui::TextEdit::multiline(&mut form.text)
-                        .font(ui::font_id(&type_ramp::BODY))
-                        .desired_width(wide)
-                        .desired_rows(5)
-                        .hint_text("What happened? (you may leave this empty)"),
-                );
-                crate::osk::offer(ui.ctx(), &text, "What happened", &form.text, false);
-                ui.add_space(12.0);
+                ui.add_space(4.0);
                 ui.label(
-                    RichText::new(form.consent())
-                        .font(ui::font_id(&type_ramp::LIST_SUB))
-                        .color(colour(palette::TEXT)),
+                    RichText::new(form.public_notice())
+                        .font(ui::font_id(&type_ramp::BODY))
+                        .color(colour(palette::AMBER_BRIGHT)),
                 );
                 ui.add_space(10.0);
-                ui.label(
-                    RichText::new("What the issue will say")
-                        .font(ui::font_id(&type_ramp::LIST_SUB))
-                        .color(colour(palette::TEXT_MUTED)),
-                );
-                egui::Frame::new()
-                    .fill(egui::Color32::from_black_alpha(120))
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::ScrollArea::vertical()
-                            .min_scrolled_height(110.0)
-                            .max_height(150.0)
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(form.preview())
-                                        .font(egui::FontId::monospace(15.0))
-                                        .color(colour(palette::TEXT_MUTED)),
-                                );
-                            });
-                    });
+                egui::ScrollArea::vertical()
+                    .id_salt("report-form-middle")
+                    // The window asks for no height, so the area asks for its own.
+                    .min_scrolled_height(middle)
+                    .max_height(middle)
+                    .show(ui, |ui| report_form_middle(ui, form));
                 ui.add_space(12.0);
                 let stage = form.stage();
                 let status = match &stage {
                     Stage::Editing => form.ready().err().map(|why| (why, palette::TEXT_MUTED)),
-                    Stage::Sending => Some(("Sending\u{2026}".to_owned(), palette::AMBER_BRIGHT)),
-                    Stage::Sent { issue, .. } => Some((
-                        format!("Sent: the developers have it as issue {issue}. Thank you."),
+                    Stage::Sending => {
+                        ui.ctx().request_repaint();
+                        Some(("Sending\u{2026}".to_owned(), palette::AMBER_BRIGHT))
+                    }
+                    Stage::Sent { issue, url } => Some((
+                        format!("Sent as issue {issue}. Thank you. You can follow it at {url}"),
                         palette::AMBER_BRIGHT,
                     )),
+                    Stage::Kept(what) => Some((what.clone(), palette::AMBER_BRIGHT)),
                     Stage::Failed(why) => Some((why.clone(), palette::DANGER)),
                 };
                 if let Some((line, ink)) = status {
@@ -2796,9 +2776,18 @@ pub(super) fn report_form(context: &egui::Context) {
                     ui.add_space(8.0);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let sent = matches!(stage, Stage::Sent { .. });
-                    if action(ui, if sent { "DONE" } else { "CANCEL" }, Kind::Secondary) {
+                    if action(
+                        ui,
+                        if form.done() { "DONE" } else { "CANCEL" },
+                        Kind::Secondary,
+                    ) {
                         done = true;
+                    }
+                    // The zip can still be handed over another way.
+                    if matches!(stage, Stage::Failed(_))
+                        && action(ui, "OPEN THE FOLDER", Kind::Secondary)
+                    {
+                        crate::reporting::open_folder(&form.zip);
                     }
                     if form.ready().is_ok() && action(ui, "SEND", Kind::Primary) {
                         form.send();
@@ -2809,6 +2798,50 @@ pub(super) fn report_form(context: &egui::Context) {
                 relay::close();
             }
         });
+}
+
+/// The form's own words and what they become, between its head and its foot.
+fn report_form_middle(ui: &mut Ui, form: &mut crate::reporting::relay::Form) {
+    let wide = ui.available_width();
+    let title = ui.add(
+        egui::TextEdit::singleline(&mut form.title)
+            .font(ui::font_id(&type_ramp::BODY))
+            .desired_width(wide)
+            .hint_text("A short title"),
+    );
+    crate::osk::offer(ui.ctx(), &title, "Title", &form.title, false);
+    ui.add_space(8.0);
+    let text = ui.add(
+        egui::TextEdit::multiline(&mut form.text)
+            .font(ui::font_id(&type_ramp::BODY))
+            .desired_width(wide)
+            .desired_rows(4)
+            .hint_text("What happened? (you may leave this empty)"),
+    );
+    crate::osk::offer(ui.ctx(), &text, "What happened", &form.text, false);
+    ui.add_space(12.0);
+    ui.label(
+        RichText::new("What everyone will read")
+            .font(ui::font_id(&type_ramp::LIST_SUB))
+            .color(colour(palette::TEXT_MUTED)),
+    );
+    egui::Frame::new()
+        .fill(egui::Color32::from_black_alpha(120))
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(form.preview())
+                    .font(egui::FontId::monospace(15.0))
+                    .color(colour(palette::TEXT_MUTED)),
+            );
+        });
+    ui.add_space(10.0);
+    ui.label(
+        RichText::new(form.consent())
+            .font(ui::font_id(&type_ramp::LIST_SUB))
+            .color(colour(palette::TEXT)),
+    );
 }
 
 /// A control's glass: the column button's, at rest darker and with its
@@ -2882,8 +2915,9 @@ pub(super) fn claim_focus(ui: &Ui, response: &egui::Response) {
 mod report_tests {
     use super::*;
 
-    /// **REPORT A PROBLEM, clicked**, makes the problem report in the logs'
-    /// folder and the footer then names the file to attach (ADR 0195). The
+    /// **REPORT A PROBLEM, clicked with the relay off**, makes the problem
+    /// report in the logs' folder and the footer then names the file to
+    /// attach (ADR 0195). The
     /// folder and the three settings files are a scratch folder's, so
     /// nothing of this machine's is read or written, and a test's click
     /// opens no folder.
@@ -2894,6 +2928,7 @@ mod report_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut held = crate::test_switches::Environment::hold();
         held.set(crate::reporting::LOGS_LEVER, dir.join("logs"));
+        held.set(mercs_master::report::form::RELAY_LEVER, "off");
         for (lever, file) in [("MERCS_GRAPHICS", "graphics.json"), ("MERCS_CONTROLS", "controls.json"), ("MERCS_INSTALL", "install.json")] {
             held.set(lever, dir.join(file));
         }
@@ -2933,6 +2968,156 @@ mod report_tests {
         assert!(notice.starts_with(&zips[0]), "{notice}");
         assert!(notice.contains("attach it to your message"), "{notice}");
         crate::reporting::clear_menu_notice();
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **The form stays on its screen with its buttons**, on a small window,
+    /// a full one and the phone's touch frame, with long words and a refusal
+    /// showing. `MERCS_REVIEW_UI` names a folder to draw each into.
+    #[test]
+    fn the_report_form_fits_its_screens() {
+        use crate::reporting::relay;
+        let zip =
+            std::env::temp_dir().join(format!("mercs-report-fits-{}.zip", std::process::id()));
+        std::fs::write(&zip, vec![0x50; 300_000]).unwrap();
+        for (w, h, phone) in [(1280, 720, false), (1920, 1080, false), (2992, 1344, true)] {
+            // Nothing listens at the discard port: the send is refused.
+            relay::open(&zip, "http://127.0.0.1:9".into());
+            relay::with(|form| {
+                form.title = "The game froze when the dropship landed".into();
+                form.text = "Second mission of the career, Enhanced rules.\n".repeat(8);
+                form.send();
+            });
+            while relay::with(|f| f.stage()) == Some(relay::Stage::Sending) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let mut host = crate::ui::UiHost::new();
+            if phone {
+                host.set_touch(true);
+                host.set_display_density(3.0);
+                host.fit_touch_frame();
+            }
+            let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+            for _ in 0..4 {
+                let (paint, _) = host.run((w, h), report_form);
+                frame.clear_transparent();
+                paint.paint(&mut frame);
+            }
+            if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                image::RgbaImage::from_raw(w, h, frame.colour.into_flattened())
+                    .unwrap()
+                    .save(std::path::PathBuf::from(dir).join(format!("game-report-{w}.png")))
+                    .unwrap();
+            }
+            let screen = host.context().screen_rect();
+            let form = host
+                .context()
+                .memory(|m| m.area_rect(egui::Id::new("report-form")))
+                .expect("the form is open");
+            assert!(
+                screen.contains_rect(form),
+                "{w} x {h}: {form:?} on {screen:?}"
+            );
+            // Long words are given the room there is.
+            assert!(
+                form.height() > 0.8 * screen.height().min(720.0),
+                "{w} x {h}: {form:?} on {screen:?}"
+            );
+            relay::close();
+        }
+        let _ = std::fs::remove_file(&zip);
+    }
+
+    /// **The form over a real report, sent with the keyboard**: the zip the
+    /// game makes, the player's words cleaned, SEND, and what the relay got.
+    /// The relay is a stand-in on the loopback, or the one `MERCS_TEST_RELAY`
+    /// names (`tools/master-server/dev/smoke-local.mjs`).
+    #[test]
+    fn a_report_is_sent_from_the_options_page() {
+        use crate::reporting::relay::{self, Stage};
+        use mercs_master::stand_in::{Answer, StandIn};
+        let stand_in = StandIn::start(|_| Answer::json(201, r#"{"id":"0123456789abcdef0123456789abcdef","issue":7,"url":"https://github.com/Alopexus/OpenMercs/issues/7"}"#.into())).unwrap();
+        let named = std::env::var("MERCS_TEST_RELAY").ok();
+        let dir = std::env::temp_dir().join(format!("mercs-report-send-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut held = crate::test_switches::Environment::hold();
+        held.set(crate::reporting::LOGS_LEVER, dir.join("logs"));
+        held.set(
+            mercs_master::report::form::RELAY_LEVER,
+            named.clone().unwrap_or_else(|| stand_in.url()),
+        );
+        for (lever, file) in [
+            ("MERCS_GRAPHICS", "graphics.json"),
+            ("MERCS_CONTROLS", "controls.json"),
+            ("MERCS_INSTALL", "install.json"),
+        ] {
+            held.set(lever, dir.join(file));
+        }
+        crate::reporting::report_from_menu();
+        assert!(relay::is_open(), "{:?}", crate::reporting::menu_notice());
+        let user = std::env::var("USERNAME")
+            .or_else(|_| std::env::var("USER"))
+            .unwrap_or_else(|_| "ann".into());
+        relay::with(|form| {
+            form.title = "Froze when the dropship landed".into();
+            form.text = format!("See C:\\Users\\{user}\\shot.png, mail {user}@example.com.");
+        });
+        let mut host = crate::ui::UiHost::new();
+        let mut frame = |key: Option<egui::Key>, focus: Option<egui::Id>| {
+            if let Some(id) = focus {
+                host.context().memory_mut(|m| m.request_focus(id));
+            }
+            if let Some(key) = key {
+                host.push_key(key);
+            }
+            for _ in 0..2 {
+                let _ = host.run((1920, 1080), report_form);
+            }
+            let id = host.context().memory(|m| m.focused())?;
+            Some((id, host.context().read_response(id)?.rect))
+        };
+        frame(None, None);
+        let mut stops: Vec<(egui::Id, egui::Rect)> = Vec::new();
+        for _ in 0..12 {
+            if let Some(stop) = frame(Some(egui::Key::Tab), None)
+                && !stops.iter().any(|(id, _)| *id == stop.0)
+            {
+                stops.push(stop);
+            }
+        }
+        // SEND is the leftmost of the buttons.
+        let send = stops
+            .iter()
+            .filter(|(_, r)| (r.height() - BUTTON_HEIGHT).abs() < 1.0)
+            .min_by(|a, b| a.1.left().total_cmp(&b.1.left()))
+            .expect("the buttons");
+        let at = frame(None, Some(send.0));
+        assert_eq!(at.map(|(id, _)| id), Some(send.0), "{stops:?}");
+        frame(Some(egui::Key::Enter), None);
+        let start = std::time::Instant::now();
+        let stage = || relay::with(|form| form.stage()).expect("SEND keeps the form open");
+        while stage() == Stage::Sending {
+            assert!(start.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(
+            matches!(stage(), Stage::Sent { .. }),
+            "{:?}, SEND at {send:?} of {stops:?}",
+            stage()
+        );
+        if named.is_none() {
+            let seen = stand_in.requests();
+            assert_eq!(seen.len(), 1);
+            let body = String::from_utf8_lossy(&seen[0].body);
+            assert!(
+                body.contains("See C:\\Users\\<user>\\shot.png, mail <email>."),
+                "{body}"
+            );
+            assert!(body.contains("system.txt"), "the zip the game made");
+        }
+        relay::close();
         drop(held);
         let _ = std::fs::remove_dir_all(&dir);
     }

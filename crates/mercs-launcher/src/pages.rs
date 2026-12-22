@@ -338,6 +338,13 @@ pub struct Pages {
     address: String,
     description: String,
     report: String,
+    /// The report's title, until the zip is made and `form` takes it over.
+    title: String,
+    /// The zip under way is for the form, not for a local export.
+    reviewing: bool,
+    /// The form was sending when last looked at.
+    sending: bool,
+    form: Option<mercs_master::report::form::Form>,
     source: String,
     addons: addons::Panel,
     textures: textures::Panel,
@@ -400,6 +407,10 @@ impl Pages {
             address: String::new(),
             description: String::new(),
             report: String::new(),
+            title: String::new(),
+            reviewing: false,
+            sending: false,
+            form: None,
             source: String::new(),
             addons: addons::Panel::default(),
             textures: Default::default(),
@@ -538,6 +549,9 @@ impl Pages {
                 self.adapters = names;
                 self.notice = format!("{} graphics adapters found.", self.adapters.len());
             }
+            Reply::Report(zip, ..) if std::mem::take(&mut self.reviewing) => {
+                self.review(&zip);
+            }
             Reply::Report(zip, files, text) => {
                 self.report = format!(
                     "Saved locally in {}\n\nFiles\n{}\n\nDescription\n{}",
@@ -554,6 +568,12 @@ impl Pages {
         let mut changed = self.poll_textures();
         changed |= self.poll_packages() || self.setup == Some(Stage::Search);
         changed |= self.transfer.poll();
+        // Drawn while it sends, and once more for what came of it.
+        let sending = self
+            .form
+            .as_ref()
+            .is_some_and(|form| form.stage() == mercs_master::report::form::Stage::Sending);
+        changed |= std::mem::replace(&mut self.sending, sending) || sending;
         if let Some((child, _)) = &mut self.child {
             match child.try_wait() {
                 Ok(Some(code)) => {
@@ -592,6 +612,7 @@ impl Pages {
                     Ok(reply) => self.accept(reply),
                     Err(e) => {
                         self.initial = false;
+                        self.reviewing = false;
                         if self.setup == Some(Stage::Search) {
                             self.setup = Some(Stage::Folder);
                         }

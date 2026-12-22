@@ -21,15 +21,14 @@
 //!   the newest logs and crash reports, `graphics.json`, `controls.json`,
 //!   `install.json` and a system summary, with the user's and the
 //!   computer's names replaced by `<user>` and `<computer>` in every file.
-//!   Nothing is sent anywhere, unless the owner has configured a relay's
-//!   address (`relay`: no default exists), when the Options button also
-//!   offers a form that posts it, after the player has read what is sent.
+//!   The Options button then opens a form (`mercs_master::report::form`, the
+//!   launcher's too) that sends it, after the player has read what becomes
+//!   public and pressed SEND. Nothing is sent otherwise.
 //!
 //! **A run with nobody at it writes nothing here** (a self-test, a review,
 //! a probe, a `--compare`, a `--make`), unless [`LOGS_LEVER`] names a
 //! folder; `MERCS_LOGS=off` turns a game played's log off.
 
-pub mod names;
 pub mod relay;
 pub mod system;
 #[cfg(windows)]
@@ -40,7 +39,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use names::Names;
+use mercs_master::report::names::{self, Names};
 use system::Civil;
 
 /// The logs' folder, or `off`: `MERCS_LOGS=<folder>|off`. A game played
@@ -617,7 +616,7 @@ pub fn make_report(
         }
     }
     summary.push_str(&format!(
-        "\nThe user's name and the computer's name are replaced by {} and {} in every file. Nothing is sent anywhere: attach this zip to your message yourself.\n",
+        "\nThe user's name and the computer's name are replaced by {} and {} in every file. Nothing is sent unless you press SEND in REPORT A PROBLEM; you can also attach this zip to a message yourself.\n",
         names::USER,
         names::COMPUTER
     ));
@@ -667,7 +666,7 @@ pub(crate) fn make_report_here(folder: &Path) -> Result<Made, String> {
 
 /// **The folder holding `zip` opened**, the zip chosen in it where the
 /// system's file manager can.
-fn open_folder(zip: &Path) {
+pub(crate) fn open_folder(zip: &Path) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
@@ -730,9 +729,9 @@ pub fn report_from_menu() {
         Some(folder) => match make_report_here(&folder) {
             Ok(made) => {
                 println!("report: {} made from the Options page", made.zip.display());
-                // With a relay configured the zip is offered to it in a form
-                // (nothing is sent before SEND); with none, as ever, the
-                // folder opens and the page says which file to attach.
+                // The zip is offered to the relay in a form (nothing is sent
+                // before SEND). With the relay off the folder opens and the
+                // page says which file to attach.
                 if let Some(relay) = relay::relay() {
                     relay::open(&made.zip, relay);
                     menu_line(|line| *line = None);
@@ -916,7 +915,10 @@ mod tests {
         assert!(system.contains("GPU: card 4"), "{system}");
         assert!(system.contains("controls.json (none at"), "{system}");
         assert!(system.contains("install.json (no folder"), "{system}");
-        assert!(system.contains("Nothing is sent anywhere"), "{system}");
+        assert!(
+            system.contains("Nothing is sent unless you press SEND"),
+            "{system}"
+        );
         // The newest three reports kept.
         for second in 1..5 {
             make_report(

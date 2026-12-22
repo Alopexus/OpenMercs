@@ -1534,6 +1534,7 @@ version = "1.0.1"
 dependencies = [
  "egui",
  "image",
+ "mercs-master",
  "mercs-net",
  "mercs-render",
  "mercs-shell",

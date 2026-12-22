@@ -172,11 +172,13 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
             ),
         ),
         // A second desktop entry point, sharing the software UI host. A
-        // launcher must still draw when the game cannot create a GPU device.
+        // launcher must still draw when the game cannot create a GPU device,
+        // and still send a report (`mercs-master`, ADR 0195) when the game
+        // cannot open its window.
         (
             "mercs-launcher",
             entry(
-                &["mercs-net", "mercs-render", "mercs-shell"],
+                &["mercs-master", "mercs-net", "mercs-render", "mercs-shell"],
                 &[
                     "egui",
                     "image",

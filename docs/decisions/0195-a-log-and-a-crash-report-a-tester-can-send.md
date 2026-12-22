@@ -344,3 +344,43 @@ a link that needs the project's admin token); whether a crash offers the form
 at the next start (it does not). The deployment, the account, the repository,
 the token and the bucket are his (`tools/master-server/README.md`,
 *Reports*); this was built and run only against a stand-in for the tracker.
+
+## Amendment, 2026-12-22: reports open public issues, from the launcher too
+
+**The owner's word**: the launcher's and the game's reports open an issue on
+the project's own repository, `Alopexus/OpenMercs`, which is public. This
+settles the first question the amendment above left open.
+
+**One form.** The form moved out of the client into `mercs_master::report`
+(`form`, `names`), and the launcher and the game both draw it. The launcher
+gained an edge to `mercs-master` for it and sends by itself, so a report goes
+even where the game cannot open its window; the game still makes the zip
+(`--launcher-json`). The launcher's page is two steps: the player's words, then
+the form over the zip. EXPORT LOCALLY stays.
+
+**What is public is said first and shown.** The form opens with "YOUR TITLE
+AND TEXT WILL BE PUBLIC", the consent line parts what is public (title, text,
+build, scene) from what is not (the zip), and the preview shows the words as
+they will stand. They are cleaned before the preview, so it shows what is
+sent: the user's and the computer's names, as in the zip, and also the folder
+after `Users` or `home` whoever it belongs to, a share's computer, e-mail
+addresses and IP addresses. What a player writes about themselves in words is
+theirs to judge. The scene is one of the program's own words (`title`,
+`launcher`), never read from the machine.
+
+**A default address**: `https://master.openmercs.com`. `MERCS_REPORT_RELAY` or
+`report-relay.json` names another, or says `off`, which leaves the zip and its
+folder as this ADR first built them. `MERCS_MASTER_URL` does not move it: a
+master that lists games is not thereby sent reports.
+
+**When it does not go**: relay off, the day's or the address's allowance used,
+or no connection. The form says which, keeps the text, offers SEND again and
+OPEN THE FOLDER. Where the relay has the report and only the issue failed, it
+says so and does not offer SEND. That was not true before: the relay kept the
+zip and lost the words. It now stores them under `unopened/`.
+
+**After a crash** nothing opens or is sent by itself. The launcher's line after
+a crash has had MAKE A REPORT, which leads to the same page.
+
+**The relay is still off** until the owner stores its token
+(`tools/master-server/README.md`, *Reports*).
