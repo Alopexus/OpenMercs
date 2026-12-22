@@ -134,7 +134,7 @@ pub(super) struct Held {
     fsr: Option<FsrPasses>,
     /// The other set: the scene's while none is open, the frame's own
     /// while one is.
-    set: Option<Set>,
+    set: Kept<Set>,
     /// Whether the scene's set is in the device's place.
     open: bool,
     /// The scale-up's pass, made on the first scene scaled.
@@ -620,13 +620,17 @@ impl FsrPasses {
         true
     }
 
-    /// Whether its form is one pass, which [`FsrPasses::encode_one`] needs.
-    pub(super) fn is_one(&self) -> bool {
-        self.one.is_some()
+    pub(super) fn new(device: &wgpu::Device) -> Self {
+        Self::of_form(device, fsr_form())
     }
 
-    pub(super) fn new(device: &wgpu::Device) -> Self {
-        let form = fsr_form();
+    /// The one pass whatever the flight's form: the shell's rooms
+    /// ([`Self::encode_one`]).
+    pub(super) fn one(device: &wgpu::Device) -> Self {
+        Self::of_form(device, FsrForm::One)
+    }
+
+    fn of_form(device: &wgpu::Device, form: FsrForm) -> Self {
         let source = match form {
             FsrForm::Sharp => format!("{FSR_SOURCE}{SHARP_ENTRY}"),
             FsrForm::One => format!("{FSR_SOURCE}{ONE_ENTRY}"),
@@ -874,6 +878,90 @@ impl FsrPasses {
     }
 }
 
+/// **What is drawn at the scene's size, kept for every scale it steps to.**
+/// A step of the render scale that follows the GPU (`scale_dynamic`) made
+/// the scene's surfaces, the bloom's, the SMAA's and the smoke's again inside
+/// one flown frame: 25 to 80 ms on the owner's phone at each step. They are
+/// made for every scale the rule can choose when the first is
+/// ([`super::Hardware::scale_sizes`]), and a step takes the ones that are there.
+pub(super) struct Kept<T> {
+    /// The ones in use.
+    pub now: Option<T>,
+    others: Vec<((u32, u32), T)>,
+    size: (u32, u32),
+}
+
+impl<T> Default for Kept<T> {
+    fn default() -> Self {
+        Self {
+            now: None,
+            others: Vec::new(),
+            size: (0, 0),
+        }
+    }
+}
+
+impl<T> Kept<T> {
+    /// The ones for `size` put in [`Self::now`], made where there are none,
+    /// with those for each of `all` beside them; those for a size outside
+    /// `all` are let go. `true` where the ones in use changed.
+    pub fn take(
+        &mut self,
+        what: &str,
+        size: (u32, u32),
+        all: &[(u32, u32)],
+        make: impl Fn((u32, u32)) -> T,
+    ) -> bool {
+        let have = |kept: &Self, wanted| {
+            kept.size == wanted || kept.others.iter().any(|(other, _)| *other == wanted)
+        };
+        let same = self.now.is_some() && self.size == size;
+        if same && all.iter().all(|other| have(self, *other)) {
+            return false;
+        }
+        let started = std::time::Instant::now();
+        if let Some(old) = self.now.take() {
+            self.others.push((self.size, old));
+        }
+        self.others
+            .retain(|(kept, _)| *kept == size || all.contains(kept));
+        let found = self.others.iter().position(|(kept, _)| *kept == size);
+        let mut made = usize::from(found.is_none());
+        self.now = Some(match found {
+            Some(at) => self.others.swap_remove(at).1,
+            None => make(size),
+        });
+        self.size = size;
+        for &other in all {
+            if other != size && !self.others.iter().any(|(kept, _)| *kept == other) {
+                self.others.push((other, make(other)));
+                made += 1;
+            }
+        }
+        if made > 0 && !all.is_empty() {
+            println!(
+                "renderer: {what} made for {made} scales in {:.1} ms ({}x{} in use)",
+                started.elapsed().as_secs_f64() * 1000.0,
+                size.0,
+                size.1
+            );
+        }
+        !same
+    }
+
+    /// The ones not in use let go.
+    pub fn forget(&mut self) {
+        self.others.clear();
+    }
+
+    /// Everything let go.
+    pub fn clear(&mut self) {
+        self.others.clear();
+        self.now = None;
+        self.size = (0, 0);
+    }
+}
+
 impl Hardware {
     /// **The frame's own size**, whatever the scene's: what the HUD, its
     /// panes and the menus draw at. [`Hardware::size`] is the scene's while
@@ -882,7 +970,7 @@ impl Hardware {
     #[cfg(test)]
     #[must_use]
     pub fn output_size(&self) -> (u32, u32) {
-        match &self.scene_scale.set {
+        match &self.scene_scale.set.now {
             Some(set) if self.scene_scale.open => (set.width, set.height),
             _ => (self.width, self.height),
         }
@@ -890,7 +978,7 @@ impl Hardware {
 
     /// The two sets change places.
     fn swap_scene_set(&mut self) {
-        let Some(set) = &mut self.scene_scale.set else {
+        let Some(set) = &mut self.scene_scale.set.now else {
             return;
         };
         std::mem::swap(&mut self.frames, &mut set.frames);
@@ -929,23 +1017,14 @@ impl Hardware {
         let frame = (self.width, self.height);
         let scene = scaled(frame, percent);
         if scene == frame {
-            self.scene_scale.set = None;
+            // At the whole again: the rule's scales stay made, a page's go.
+            if self.scale_dynamic.sizes.is_empty() {
+                self.scene_scale.set.clear();
+            }
             self.scene_scale.said = None;
             return false;
         }
-        if self
-            .scene_scale
-            .set
-            .as_ref()
-            .is_none_or(|set| (set.width, set.height) != scene)
-        {
-            self.scene_scale.set = Some(Set {
-                width: scene.0,
-                height: scene.1,
-                depth: self.gpu.create_depth(scene.0, scene.1),
-                frames: Self::frames_of(&self.gpu, scene.0, scene.1),
-            });
-        }
+        self.take_scene_set(scene, frame);
         let said = Said {
             scene,
             frame,
@@ -975,6 +1054,51 @@ impl Hardware {
         true
     }
 
+    /// The scene's set for `scene`, with one for every scale the rule can
+    /// step to (never the frame's own size, which draws in its own).
+    fn take_scene_set(&mut self, scene: (u32, u32), frame: (u32, u32)) {
+        let all: Vec<_> = self
+            .scale_dynamic
+            .sizes
+            .iter()
+            .copied()
+            .filter(|size| *size != frame)
+            .collect();
+        let gpu = &self.gpu;
+        self.scene_scale
+            .set
+            .take("the scene's surfaces", scene, &all, |(width, height)| Set {
+                width,
+                height,
+                depth: gpu.create_depth(width, height),
+                frames: Self::frames_of(gpu, width, height),
+            });
+    }
+
+    /// Whether surfaces are kept for the scales a flight could step to.
+    pub(super) fn scales_kept(&self) -> bool {
+        !self.scale_dynamic.sizes.is_empty()
+    }
+
+    /// **The sizes the rule can step to**, the frame's among them: made
+    /// ready before the flight needs them. `percents` empty, the rule is
+    /// off and what was kept for it goes.
+    pub(super) fn keep_scales(&mut self, percents: &[u8]) {
+        let frame = (self.width, self.height);
+        self.scale_dynamic.sizes = percents.iter().map(|p| scaled(frame, *p)).collect();
+        if percents.is_empty() {
+            self.scene_scale.set.forget();
+            self.bloom.forget_scales();
+            self.smaa.forget_scales();
+            return;
+        }
+        if let Some(least) = self.scale_dynamic.sizes.last().copied()
+            && least != frame
+        {
+            self.take_scene_set(least, frame);
+        }
+    }
+
     /// **The scaled scene ends**: what is recorded goes to its frame, the
     /// frame's own set comes back, and the scene is scaled up into it, its
     /// depth cleared; the next pass loads it, in the whole frame's
@@ -997,7 +1121,8 @@ impl Hardware {
                 if self.scene_scale.pass.is_none() {
                     self.scene_scale.pass = Some(Pass::new(&self.gpu.device));
                 }
-                if let (Some(set), Some(pass)) = (&self.scene_scale.set, &self.scene_scale.pass) {
+                if let (Some(set), Some(pass)) = (&self.scene_scale.set.now, &self.scene_scale.pass)
+                {
                     pass.draw(
                         &self.gpu,
                         &self.frames.views[0],
@@ -1012,7 +1137,7 @@ impl Hardware {
                 if self.scene_scale.fsr.is_none() {
                     self.scene_scale.fsr = Some(FsrPasses::new(&self.gpu.device));
                 }
-                if let (Some(set), Some(fsr)) = (&self.scene_scale.set, &self.scene_scale.fsr) {
+                if let (Some(set), Some(fsr)) = (&self.scene_scale.set.now, &self.scene_scale.fsr) {
                     fsr.draw(
                         &self.gpu,
                         &set.frames.views[from],
@@ -1037,6 +1162,38 @@ impl Hardware {
 
 #[cfg(test)]
 pub(super) mod tests {
+    /// **A step makes nothing**: what is drawn at each scale is made with
+    /// the first, a step takes the ones there, and those for a frame no
+    /// longer drawn go.
+    #[test]
+    fn a_step_takes_what_was_made_with_the_first() {
+        use super::Kept;
+        let made = std::cell::RefCell::new(Vec::new());
+        let make = |size| {
+            made.borrow_mut().push(size);
+            size
+        };
+        let all = [(100, 50), (90, 45), (80, 40)];
+        let mut kept = Kept::default();
+        assert!(kept.take("test", (100, 50), &[], make));
+        assert_eq!(made.borrow().len(), 1);
+        // The rule comes on: the rest are made, the ones in use stay.
+        assert!(!kept.take("test", (100, 50), &all, make));
+        assert_eq!(made.borrow().len(), 3);
+        for size in [(90, 45), (80, 40), (90, 45), (100, 50)] {
+            assert!(kept.take("test", size, &all, make));
+            assert_eq!(kept.now, Some(size));
+        }
+        assert!(!kept.take("test", (100, 50), &all, make));
+        assert_eq!(made.borrow().len(), 3, "no step made any");
+        // Another frame size: all of its own, none of the old.
+        let next = [(200, 100), (180, 90)];
+        assert!(kept.take("test", (180, 90), &next, make));
+        assert_eq!((made.borrow().len(), kept.others.len()), (5, 1));
+        kept.forget();
+        assert_eq!((kept.now, kept.others.len()), (Some((180, 90)), 0));
+    }
+
     use super::{
         FSR_SHARPNESS_DEFAULT, FSR_SOURCE, Filter, RANGE, SOURCE, fsr_constants, fsr_sharpness_of,
         scaled,

@@ -787,9 +787,16 @@ pub struct Graphics {
     /// *Dynamic scale*, `hardware::scale_dynamic`; the Mali lane's third
     /// session): its floor, percent, one of [`DYNAMIC_SCALE_FLOORS`], or 0
     /// for OFF; at once. The platform's by default ([`dynamic_scale_default`]:
-    /// 67 on Android, OFF elsewhere), which a file from before the row
-    /// takes. `MERCS_RENDER_SCALE_DYNAMIC` over it.
+    /// 67, and OFF on macOS), which a file from before the row takes.
+    /// `MERCS_RENDER_SCALE_DYNAMIC` over it.
     pub dynamic_scale: u8,
+    /// **Whether the file was written with *Dynamic scale* on by default.**
+    /// Windows' and Linux's default was OFF until 2026-12-23 and every file
+    /// is written whole, so an OFF in one written before says nothing of the
+    /// player: it takes the default once ([`Self::settled`]), and an OFF
+    /// chosen after that stays.
+    #[serde(default)]
+    pub dynamic_scale_offered: bool,
     /// **The scale-up's filter** ([`Upscaling`]): FSR by default; at once.
     /// A file from before the row takes FSR.
     pub upscaling: Upscaling,
@@ -915,6 +922,7 @@ impl Default for Graphics {
             field_of_view: FIELD_OF_VIEW_DEFAULT,
             render_scale: RENDER_SCALE_DEFAULT,
             dynamic_scale: dynamic_scale_default(),
+            dynamic_scale_offered: true,
             upscaling: Upscaling::Fsr,
             anti_aliasing: AntiAliasing::Smaa,
             display_refresh: DisplayRefresh::Hz60,
@@ -1151,6 +1159,12 @@ impl Graphics {
     /// `migrate` says so, and otherwise keeps both its stage and its version.
     #[must_use]
     pub fn settled(mut self, migrate: bool) -> Self {
+        if !self.dynamic_scale_offered {
+            self.dynamic_scale_offered = true;
+            if self.dynamic_scale == 0 {
+                self.dynamic_scale = dynamic_scale_default();
+            }
+        }
         if self.version >= SETTINGS_VERSION {
             return self;
         }
@@ -1700,7 +1714,7 @@ pub const RENDER_SCALE_LEVER: &str = "MERCS_RENDER_SCALE";
 pub const DYNAMIC_SCALE_FLOORS: [u8; 5] = [0, 90, 80, 67, 50];
 
 /// The *Dynamic scale* row's default: the platform's floor
-/// (`hardware::scale_dynamic::ANDROID_FLOOR` on Android), else OFF.
+/// (`hardware::scale_dynamic::DEFAULT_FLOOR`), OFF on macOS.
 #[must_use]
 pub fn dynamic_scale_default() -> u8 {
     crate::hardware::scale_dynamic::floor_of(None).unwrap_or(0)
@@ -2388,6 +2402,7 @@ mod tests {
             field_of_view: 72,
             render_scale: 80,
             dynamic_scale: 50,
+            dynamic_scale_offered: true,
             upscaling: Upscaling::Linear,
             anti_aliasing: AntiAliasing::Off,
             display_refresh: DisplayRefresh::Hz30,
@@ -2440,6 +2455,7 @@ mod tests {
             partial,
             Graphics {
                 version: 1,
+                dynamic_scale_offered: false,
                 resolution: (1280, 720),
                 ..Graphics::default()
             }
@@ -2479,7 +2495,11 @@ mod tests {
         assert_eq!(inherited.version, 1);
         assert!(inherited.inherits_the_stage());
         let kept = inherited.settled(false);
-        assert_eq!(kept, inherited, "kept, version and all");
+        let offered = Graphics {
+            dynamic_scale_offered: true,
+            ..inherited
+        };
+        assert_eq!(kept, offered, "kept, version and all");
         assert_eq!(world_renderer_of(None, kept), WorldRenderer::Cpu);
         let mut saved = kept;
         saved.cockpit_mode = CockpitMode::Quiet;
@@ -2511,7 +2531,11 @@ mod tests {
             serde_json::from_str(r#"{"version":2,"world_renderer":"cpu"}"#).unwrap();
         assert!(!chose.inherits_the_stage());
         for migrate in [false, true] {
-            assert_eq!(chose.settled(migrate), chose);
+            let offered = Graphics {
+                dynamic_scale_offered: true,
+                ..chose
+            };
+            assert_eq!(chose.settled(migrate), offered);
         }
         // The owner's call (F3b's question): until he says yes, kept.
         const { assert!(!MIGRATE_INHERITED_STAGE) };
@@ -3023,6 +3047,8 @@ mod tests {
                         stamp: 3,
                         ..read.vr_hud
                     },
+                    // From before *Dynamic scale* was on by default.
+                    dynamic_scale_offered: false,
                     ..read
                 },
                 before,
@@ -3112,8 +3138,9 @@ mod tests {
     }
 
     /// **The *Dynamic scale* row** (the Mali lane's third session): a file
-    /// from before it takes the platform's floor (67 on Android, OFF
-    /// elsewhere); OFF is 0 and is written and read back as it is.
+    /// from before it takes the platform's floor (67, OFF on macOS); OFF is
+    /// 0 and is written and read back as it is. A file whose OFF was only the
+    /// old default takes the new one, once.
     #[test]
     fn dynamic_scale_takes_the_platforms_floor() {
         let before: Graphics = serde_json::from_str(r#"{"render_scale":100}"#).unwrap();
@@ -3130,6 +3157,14 @@ mod tests {
         let back: Graphics = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
         assert_eq!(back.dynamic_scale, 0);
         assert!(DYNAMIC_SCALE_FLOORS.contains(&dynamic_scale_default()));
+        // Written while OFF was the default, and chosen since.
+        let old: Graphics = serde_json::from_str(r#"{"dynamic_scale":0}"#).unwrap();
+        let old = old.settled(false);
+        assert_eq!(old.dynamic_scale, dynamic_scale_default());
+        assert!(old.dynamic_scale_offered);
+        assert_eq!(back.settled(false).dynamic_scale, 0, "an OFF chosen stays");
+        let chosen: Graphics = serde_json::from_str(r#"{"dynamic_scale":80}"#).unwrap();
+        assert_eq!(chosen.settled(false).dynamic_scale, 80);
     }
 
     /// **The render scale** (ADR 0186): the whole frame for a fresh profile

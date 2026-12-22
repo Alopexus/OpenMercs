@@ -1150,6 +1150,8 @@ pub struct GpuTimer {
     /// ([`Self::feed_scale`]): each reader takes its own.
     feeding_scale: Cell<bool>,
     fed_scale: RefCell<Vec<Fed>>,
+    feeding_room: Cell<bool>,
+    fed_room: RefCell<Vec<f64>>,
 }
 
 /// **A frame's GPU time for the particles' Dynamic resolution**: the number
@@ -1205,6 +1207,8 @@ impl GpuTimer {
             fed: RefCell::new(Vec::new()),
             feeding_scale: Cell::new(false),
             fed_scale: RefCell::new(Vec::new()),
+            feeding_room: Cell::new(false),
+            fed_room: RefCell::new(Vec::new()),
         }
     }
 
@@ -1348,8 +1352,20 @@ impl GpuTimer {
         std::mem::take(&mut *self.fed_scale.borrow_mut())
     }
 
+    /// **The shell's rooms ask** for the frames' GPU times, or are done with
+    /// them (`shell_world`'s room pace). What was held is let go.
+    pub(super) fn feed_room(&self, on: bool) {
+        self.feeding_room.set(on);
+        self.fed_room.borrow_mut().clear();
+    }
+
+    /// The frames' GPU times since a room last asked, milliseconds.
+    pub(super) fn take_fed_room(&self) -> Vec<f64> {
+        std::mem::take(&mut *self.fed_room.borrow_mut())
+    }
+
     fn feed_record(&self, frame: u64, record: &FrameRecord) {
-        if !self.feeding.get() && !self.feeding_scale.get() {
+        if !self.feeding.get() && !self.feeding_scale.get() && !self.feeding_room.get() {
             return;
         }
         let fed = Fed {
@@ -1362,6 +1378,13 @@ impl GpuTimer {
         }
         if self.feeding_scale.get() {
             self.fed_scale.borrow_mut().push(fed);
+        }
+        if self.feeding_room.get() {
+            let mut held = self.fed_room.borrow_mut();
+            // Nothing takes them while no room is drawn.
+            if held.len() < 64 {
+                held.push(fed.busy);
+            }
         }
     }
 

@@ -28,8 +28,55 @@ pub fn set_display_scale(factor: f64) {
     }
 }
 
-/// The room's render scale on Android by default ([`render_scale`]).
-pub const ANDROID_SCALE: f32 = 0.67;
+/// The room's render scale on Android by default, and on a card that cannot
+/// hold a room at the frame's size ([`render_scale`]).
+pub const REDUCED_SCALE: f32 = 0.67;
+
+/// **Whether this card was too slow for a room at the frame's size**
+/// ([`RoomPace`]): for the rest of the run, so that no room changes twice.
+static REDUCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// **A room's pace at the frame's size** (Windows and Linux; the owner's word,
+/// 2026-12-23): the GPU's time for its frames, once its first second is over.
+/// A GTX 960 takes 40 ms for one at 1920 x 1080 and 20 at [`REDUCED_SCALE`],
+/// FSR's one pass included. A card that holds 60 frames a second at the whole
+/// draws rooms there, as they were approved.
+#[derive(Default)]
+struct RoomPace {
+    started: Option<std::time::Instant>,
+    over: usize,
+    timed: usize,
+}
+
+impl RoomPace {
+    /// The GPU's time for a frame at 60 a second, milliseconds.
+    const BUDGET: f64 = 1000. / 60.;
+    /// A room's first frames upload and settle: not judged.
+    const GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+    /// The timed frames it judges by.
+    const FRAMES: usize = 24;
+    /// The share of them that must be over.
+    const SHARE: f64 = 0.75;
+
+    /// Frames of `busy` ms, `after` the room's first: `true` once they say
+    /// the card is too slow. Judged by [`Self::FRAMES`] at a time.
+    fn observe(&mut self, after: std::time::Duration, busy: &[f64]) -> bool {
+        if after < Self::GRACE {
+            return false;
+        }
+        for ms in busy {
+            self.timed += 1;
+            self.over += usize::from(*ms > Self::BUDGET);
+            if self.timed == Self::FRAMES {
+                if self.over as f64 >= Self::SHARE * Self::FRAMES as f64 {
+                    return true;
+                }
+                (self.timed, self.over) = (0, 0);
+            }
+        }
+        false
+    }
+}
 
 /// **The share of the frame's width and height the room is rendered at.**
 ///
@@ -39,12 +86,13 @@ pub const ANDROID_SCALE: f32 = 0.67;
 /// at 48 ms of GPU time at 3840x2160 and about 14 ms at 1920x1080. So on macOS
 /// the room renders one pixel per point, `1 / scale factor`, and the display
 /// pass scales it to the frame; the UI layer stays at full resolution, so text
-/// is as sharp as before. **On Android it is [`ANDROID_SCALE`]** (the owner's
+/// is as sharp as before. **On Android it is [`REDUCED_SCALE`]** (the owner's
 /// word, 2026-11-29): the rooms were bound by their pixels on the phone (the
 /// starport 40 fps at 2772x1272, 70 at 0.67), and at the shell's 30 frames a
 /// second 0.67 ran the SoC at 52 C against 67 at full size; FSR's one pass
 /// brings the room to the frame (`shell_post`'s `MERCS_SHELL_FSR`).
-/// Elsewhere it is 1, the behaviour the rooms were approved at.
+/// Elsewhere it is 1, the behaviour the rooms were approved at, until a card
+/// proves too slow for that ([`RoomPace`]); then [`REDUCED_SCALE`] there too.
 /// `MERCS_SHELL_RENDER_SCALE=<0.25..2>` overrides them all.
 ///
 /// **2 is supersampling** (2026-09-24): every screen pixel is four fully
@@ -64,8 +112,8 @@ pub fn render_scale() -> f32 {
     if cfg!(target_os = "macos") {
         let display = f32::from_bits(DISPLAY_SCALE.load(std::sync::atomic::Ordering::Relaxed));
         (1. / display).clamp(0.25, 1.)
-    } else if cfg!(target_os = "android") {
-        ANDROID_SCALE
+    } else if cfg!(target_os = "android") || REDUCED.load(std::sync::atomic::Ordering::Relaxed) {
+        REDUCED_SCALE
     } else {
         1.
     }
@@ -241,7 +289,7 @@ fn scale_from(value: Option<&str>) -> Option<f32> {
 /// **The preview studio's render scale** (ADR 0310): the share of its
 /// lane's width and height the studio draws its Mech at, by the rooms' own
 /// rule where that rule was made for the device's pixels. **On Android it is
-/// [`ANDROID_SCALE`]**, as the rooms' (the phone was bound by its pixels and
+/// [`REDUCED_SCALE`]**, as the rooms' (the phone was bound by its pixels and
 /// its heat, the owner's word of 2026-11-29), the placing pass reading the
 /// smaller picture bilinearly across the lane; `MERCS_SHELL_RENDER_SCALE`
 /// overrides it as it overrides the rooms'. Elsewhere 1: the lane's own
@@ -259,7 +307,7 @@ pub fn studio_scale() -> f32 {
 }
 
 fn studio_scale_of(over: Option<f32>, android: bool) -> f32 {
-    over.unwrap_or(if android { ANDROID_SCALE } else { 1. })
+    over.unwrap_or(if android { REDUCED_SCALE } else { 1. })
         .clamp(0.25, 1.)
 }
 
@@ -662,6 +710,8 @@ pub struct World {
     /// This frame's particles, and how many the buffer holds.
     particles: Option<(wgpu::Buffer, u64)>,
     particle_count: u32,
+    /// The room's pace while it draws at the frame's size.
+    pace: RoomPace,
     /// The frame size and the render size the targets were made for.
     size: (u32, u32),
     internal: (u32, u32),
@@ -1386,6 +1436,7 @@ impl World {
             particle_pipeline,
             particles: None,
             particle_count: 0,
+            pace: RoomPace::default(),
             size: if studio { internal } else { h.size() },
             internal,
             studio: studio.then(|| Studio {
@@ -1928,6 +1979,12 @@ impl World {
         if !h.begun || h.passes != 0 {
             return Err("shell world must be first pass after begin_frame".into());
         }
+        // A flight's surfaces for the scales it could step to are not the
+        // menus' to hold.
+        if h.scales_kept() {
+            h.keep_scales(&[]);
+        }
+        self.follow_the_card(h);
         let internal = render_size(h);
         if (self.size, self.internal) != (h.size(), internal) {
             self.resize_targets(h, internal);
@@ -1942,6 +1999,30 @@ impl World {
         h.passes = 1;
         h.pass = Pass::default();
         Ok(())
+    }
+    /// **The room drawn smaller from here on where the card is too slow**
+    /// ([`RoomPace`]). Judged only at the frame's own size, by the GPU's own
+    /// timers; without them the room stays there.
+    fn follow_the_card(&mut self, h: &Hardware) {
+        let judged = cfg!(any(target_os = "windows", target_os = "linux"));
+        if !judged || self.internal != h.size() || render_scale() != 1. {
+            return;
+        }
+        let Some(started) = self.pace.started else {
+            self.pace.started = Some(std::time::Instant::now());
+            h.gpu.timer.feed_room(true);
+            return;
+        };
+        let busy = h.gpu.timer.take_fed_room();
+        if self.pace.observe(started.elapsed(), &busy) {
+            REDUCED.store(true, std::sync::atomic::Ordering::Relaxed);
+            h.gpu.timer.feed_room(false);
+            println!(
+                "shell: rooms at {:.0}% from here on: the GPU takes over {:.1} ms a frame at the whole",
+                REDUCED_SCALE * 100.,
+                RoomPace::BUDGET
+            );
+        }
     }
     /// The render size's targets made again, which starts a temporal
     /// history afresh.
@@ -2540,6 +2621,23 @@ mod tests {
             indices: vec![0, 1, 2, 0, 2, 3],
         }
     }
+    /// **A room is drawn smaller only where the card cannot hold it**: not
+    /// for a slow first second, not for a few long frames, and at a GTX
+    /// 960's 40 ms within its first [`RoomPace::FRAMES`] judged.
+    #[test]
+    fn a_room_gives_way_only_on_a_slow_card() {
+        let (loading, after) = (RoomPace::GRACE / 2, RoomPace::GRACE);
+        let mut pace = RoomPace::default();
+        assert!(!pace.observe(loading, &[90.; 200]));
+        for _ in 0..50 {
+            assert!(!pace.observe(after, &[9., 9., 40., 9.]));
+        }
+        assert!(!RoomPace::default().observe(after, &[16.6; 500]));
+        let mut slow = RoomPace::default();
+        assert!(!slow.observe(after, &[40.; RoomPace::FRAMES - 1]));
+        assert!(slow.observe(after, &[40.]));
+    }
+
     #[test]
     fn cache_rejects_bad_counts_lengths_indices_and_attributes() {
         assert!(Mesh::decode(b"SWM1").is_err());
@@ -3093,13 +3191,13 @@ mod tests {
         let middle = (32 * 64 + 32) as usize;
         assert!(b[middle][0] > 8, "no Mech at the lane's middle");
         assert_eq!(
-            studio_target((962, 962), ANDROID_SCALE),
+            studio_target((962, 962), REDUCED_SCALE),
             (645, 645),
             "the phone's scale"
         );
         assert_eq!(studio_target((962, 880), 1.), (962, 880));
         assert_eq!(studio_scale_of(None, false), 1.);
-        assert_eq!(studio_scale_of(None, true), ANDROID_SCALE);
+        assert_eq!(studio_scale_of(None, true), REDUCED_SCALE);
         assert_eq!(studio_scale_of(Some(2.), false), 1., "never supersampled");
         assert_eq!(studio_scale_of(Some(0.5), true), 0.5);
     }

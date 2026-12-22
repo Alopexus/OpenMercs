@@ -121,7 +121,14 @@ pub(super) struct Held {
     /// The pipelines and the tables, made by the first scene that asks.
     passes: Option<Passes>,
     /// The edges' and the weights' targets, at the scene's size.
-    targets: Option<Targets>,
+    targets: super::scene_scale::Kept<Targets>,
+}
+
+impl Held {
+    /// The targets kept for scales not in use, let go.
+    pub(super) fn forget_scales(&mut self) {
+        self.targets.forget();
+    }
 }
 
 struct Targets {
@@ -459,14 +466,18 @@ impl Hardware {
         if self.smaa.passes.is_none() {
             self.smaa.passes = Some(Passes::new(&self.gpu));
         }
-        if self.smaa.targets.as_ref().is_none_or(|t| t.size != size) {
-            self.smaa.targets = Some(Targets {
+        let device = &self.gpu.device;
+        self.smaa.targets.take(
+            "the SMAA's targets",
+            size,
+            &self.scale_dynamic.sizes,
+            |size| Targets {
                 size,
-                edges: target(&self.gpu.device, "smaa edges", EDGES_FORMAT, size),
-                weights: target(&self.gpu.device, "smaa weights", WEIGHTS_FORMAT, size),
-            });
-        }
-        let (Some(passes), Some(targets)) = (&self.smaa.passes, &self.smaa.targets) else {
+                edges: target(device, "smaa edges", EDGES_FORMAT, size),
+                weights: target(device, "smaa weights", WEIGHTS_FORMAT, size),
+            },
+        );
+        let (Some(passes), Some(targets)) = (&self.smaa.passes, &self.smaa.targets.now) else {
             return false;
         };
         let from = self.frames.current;

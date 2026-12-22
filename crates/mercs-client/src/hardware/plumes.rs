@@ -1040,7 +1040,7 @@ pub(super) struct Half {
     composite: wgpu::RenderPipeline,
     composite_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    target: Option<HalfTarget>,
+    target: super::scene_scale::Kept<HalfTarget>,
 }
 
 struct HalfTarget {
@@ -1909,16 +1909,24 @@ impl Half {
             composite,
             composite_layout,
             sampler,
-            target: None,
+            target: super::scene_scale::Kept::default(),
         }
     }
 
     /// The target for a frame of `width` by `height`, made again when the
     /// frame's size changed.
-    fn ensure_target(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+    /// With those for each of `all`, the sizes the render scale can step to.
+    fn ensure_target(
+        &mut self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        all: &[(u32, u32)],
+    ) {
         let scale = half_scale();
-        let size = (width.div_ceil(scale).max(1), height.div_ceil(scale).max(1));
-        if self.target.as_ref().is_none_or(|t| t.size != size) {
+        let (composite_layout, sampler) = (&self.composite_layout, &self.sampler);
+        let make = |(width, height): (u32, u32)| {
+            let size = (width.div_ceil(scale).max(1), height.div_ceil(scale).max(1));
             let view = device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("plumes half"),
@@ -1938,7 +1946,7 @@ impl Half {
                 .create_view(&wgpu::TextureViewDescriptor::default());
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("plumes half composite"),
-                layout: &self.composite_layout,
+                layout: composite_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -1946,12 +1954,14 @@ impl Half {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        resource: wgpu::BindingResource::Sampler(sampler),
                     },
                 ],
             });
-            self.target = Some(HalfTarget { size, view, group });
-        }
+            HalfTarget { size, view, group }
+        };
+        self.target
+            .take("the half-size smoke's target", (width, height), all, make);
     }
 }
 
@@ -2231,7 +2241,7 @@ impl Hardware {
         if let Some(store) = &mut self.plumes.store
             && let Some(Ok(half)) = &mut store.half
         {
-            half.ensure_target(device, width, height);
+            half.ensure_target(device, width, height, &self.scale_dynamic.sizes);
         }
         let Some(store) = &self.plumes.store else {
             return;
@@ -2239,7 +2249,7 @@ impl Hardware {
         let Some(Ok(half)) = &store.half else {
             return;
         };
-        let Some(target) = &half.target else {
+        let Some(target) = &half.target.now else {
             return;
         };
         let depth_group = device.create_bind_group(&wgpu::BindGroupDescriptor {

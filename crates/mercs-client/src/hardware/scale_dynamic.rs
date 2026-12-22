@@ -35,12 +35,15 @@
 //! frames run long while the maps settle, and stepped it down for the whole
 //! quiet flight after.
 //!
-//! **Android's default, at a floor of [`ANDROID_FLOOR`]** (the owner's word
+//! **Android's default, at a floor of [`DEFAULT_FLOOR`]** (the owner's word
 //! on the stills and the phone's figures, 2026-11-30): his recorded flight's
 //! fight ran 62.7 frames a second against 47.7 (58.7 against 47.9 at the cap
 //! of 60), resting at 70 %, its quiet seconds at the whole as before; a
-//! staged heavy fight 55 against 42, reaching 67 %. Elsewhere it is off
-//! unless asked for.
+//! staged heavy fight 55 against 42, reaching 67 %. **Windows' and Linux's
+//! too** (the owner's word, 2026-12-23): on a GTX 960 at 1920 x 1080 the
+//! staged heavy fight's GPU time fell from 35.0 ms to 22.6, and the frames
+//! over 16.7 ms in a city flight from 13 % to 4 %; a card that holds the
+//! budget draws at the scale asked for. macOS keeps it off.
 //!
 //! **The Display tab's *Dynamic scale*** (the Mali lane's third session;
 //! the owner's wording, 2026-12-01) chooses the floor or OFF at once
@@ -51,10 +54,11 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 /// The lever: the floor, percent (`80`, or `80%`), or `off`; unset, the
-/// platform's ([`ANDROID_FLOOR`] on Android, none elsewhere).
+/// platform's ([`DEFAULT_FLOOR`], none on macOS).
 pub const LEVER: &str = "MERCS_RENDER_SCALE_DYNAMIC";
-/// Android's floor with the lever unset, percent.
-pub const ANDROID_FLOOR: u8 = 67;
+/// The floor with the lever unset, percent: Android's, and Windows' and
+/// Linux's since 2026-12-23. None on macOS.
+pub const DEFAULT_FLOOR: u8 = 67;
 /// Every timed frame's sample printed, for a threshold's evidence.
 pub const TRACE_LEVER: &str = "MERCS_RENDER_SCALE_DYNAMIC_TRACE";
 
@@ -88,7 +92,7 @@ pub const START_GRACE: Duration = Duration::from_secs(3);
 pub fn floor_of(word: Option<&str>) -> Option<u8> {
     let (least, _) = super::scene_scale::RANGE;
     let Some(word) = word else {
-        return cfg!(target_os = "android").then_some(ANDROID_FLOOR);
+        return (!cfg!(target_os = "macos")).then_some(DEFAULT_FLOOR);
     };
     word.trim()
         .trim_end_matches('%')
@@ -210,6 +214,20 @@ pub fn estimated(busy: f64, from: u8, to: u8) -> f64 {
     busy * (1.0 + PIXEL_SHARE * (ratio - 1.0))
 }
 
+/// **The scales the rule steps through**, `top` first and `floor` last: a
+/// [`STEP`] at a time, the same ones down and up, so that what is drawn at a
+/// scale can be made once and kept.
+#[must_use]
+pub fn rungs(top: u8, floor: u8) -> Vec<u8> {
+    let mut rungs = vec![top.max(floor)];
+    while let Some(&last) = rungs.last()
+        && last > floor
+    {
+        rungs.push(last.saturating_sub(STEP).max(floor));
+    }
+    rungs
+}
+
 /// **The rule's state**: the scale it draws at now, since when, the recent
 /// samples.
 #[derive(Debug, Clone)]
@@ -308,7 +326,11 @@ impl Rule {
         }
         // Up: a step up would fit.
         if self.percent < top && held >= HOLD_UP {
-            let to = self.percent.saturating_add(STEP).min(top);
+            let to = rungs(top, self.floor)
+                .into_iter()
+                .rev()
+                .find(|rung| *rung > self.percent)
+                .unwrap_or(top);
             let window = self.window(now, FIT_FOR);
             let fit = self.budget * FIT_MARGIN;
             let costs: Vec<f64> = window
@@ -349,6 +371,9 @@ pub(super) struct Held {
     pub drawn: VecDeque<(u64, Duration, u8)>,
     /// Said once where no timer runs.
     pub said: bool,
+    /// The scene's size at each scale the rule can choose, the frame's
+    /// among them; empty while it is off (`scene_scale::Kept`).
+    pub sizes: Vec<(u32, u32)>,
 }
 
 /// The frames held while their times come back.
@@ -366,11 +391,15 @@ impl super::Hardware {
             // Off (the page's OFF at once), or a scale asked for at the
             // floor: the times fed are let go, and the rule starts again
             // when it is next wanted.
-            if held.rule.take().is_some() {
+            let was_on = held.rule.take().is_some();
+            if was_on {
                 held.drawn.clear();
                 held.decided = None;
             }
             drop(timer.take_fed_scale());
+            if was_on {
+                self.keep_scales(&[]);
+            }
             return top;
         };
         // Another floor on the page: the rule starts again at `top`.
@@ -394,6 +423,18 @@ impl super::Hardware {
         if held.decided == Some(frame) {
             return held.rule.as_ref().map_or(top, Rule::percent);
         }
+        // Everything the rule can step to, made before the flight's first
+        // frame is shown, and again where the frame's size or the page's
+        // scale changes.
+        let percents = rungs(top, floor);
+        let frame_size = (self.width, self.height);
+        if held.sizes.first() != Some(&super::scene_scale::scaled(frame_size, percents[0]))
+            || held.sizes.len() != percents.len()
+        {
+            self.keep_scales(&percents);
+        }
+        let timer = &self.gpu.timer;
+        let held = &mut self.scale_dynamic;
         let hertz = self.plumes.hertz();
         let rule = held.rule.get_or_insert_with(|| {
             timer.feed_scale();
@@ -471,10 +512,10 @@ mod tests {
 
     #[test]
     fn the_lever_gives_a_floor_or_none() {
-        // Unset, the platform's: Android's floor, none elsewhere.
+        // Unset, the platform's: none on macOS, the default elsewhere.
         assert_eq!(
             floor_of(None),
-            cfg!(target_os = "android").then_some(ANDROID_FLOOR)
+            (!cfg!(target_os = "macos")).then_some(DEFAULT_FLOOR)
         );
         assert_eq!(floor_of(Some("off")), None);
         assert_eq!(floor_of(Some("80")), Some(80));
@@ -488,7 +529,7 @@ mod tests {
     /// The lever over the page, the page over the platform's floor.
     #[test]
     fn the_lever_then_the_page_then_the_platform() {
-        let platform = cfg!(target_os = "android").then_some(ANDROID_FLOOR);
+        let platform = (!cfg!(target_os = "macos")).then_some(DEFAULT_FLOOR);
         // Nothing handed over: the platform's.
         assert_eq!(floor_in_force(None, 0), platform);
         // The page's OFF and its floors.
@@ -563,6 +604,26 @@ mod tests {
         let changes = run(&mut rule, 29_000, 34_000, 16, 11.0, 100);
         assert_eq!((changes[0].from, changes[0].to), (90, 100));
         assert!(run(&mut rule, 34_000, 39_000, 16, 12.5, 100).is_empty());
+    }
+
+    /// **It climbs the rungs it came down**, so no size is drawn that was
+    /// not made with the rest: 67 goes to 70, not 77.
+    #[test]
+    fn it_steps_up_by_the_rungs_it_came_down() {
+        assert_eq!(rungs(100, 67), vec![100, 90, 80, 70, 67]);
+        assert_eq!(rungs(85, 67), vec![85, 75, 67]);
+        assert_eq!(rungs(67, 67), vec![67]);
+        let mut rule = Rule::new(16.67, 67, 100);
+        let down = run(&mut rule, 0, 9_000, 20, 30.0, 100);
+        assert_eq!(
+            down.iter().map(|c| c.to).collect::<Vec<_>>(),
+            vec![90, 80, 70, 67]
+        );
+        let up = run(&mut rule, 9_000, 40_000, 16, 5.0, 100);
+        assert_eq!(
+            up.iter().map(|c| c.to).collect::<Vec<_>>(),
+            vec![70, 80, 90, 100]
+        );
     }
 
     /// The scale the frame asks for is its ceiling, taken at once.

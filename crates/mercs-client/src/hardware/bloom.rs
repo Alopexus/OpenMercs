@@ -496,7 +496,7 @@ struct Ask {
 pub struct Held {
     asked: Option<Ask>,
     passes: Option<Passes>,
-    targets: Option<Targets>,
+    targets: super::scene_scale::Kept<Targets>,
     /// **The emissive feed**: a texture of the scene's shape (any size; it
     /// is read through a linear sampler by the scene's coordinates), linear
     /// light added to the bright pass. `None` until a lane feeds it.
@@ -508,7 +508,7 @@ pub struct Held {
     /// effects' own pipelines draw into it), a quarter of the scene's size
     /// with a depth of its own (bloom-3, [`EFFECTS_SIZE_LEVER`]), made on the
     /// first frame that feeds it.
-    glow: Option<Glow>,
+    glow: super::scene_scale::Kept<Glow>,
     /// Whether this frame drew into [`Self::glow`] (cleared at the first).
     glow_drawn: bool,
     /// **The sheen's view this frame** (ADR 0262, `sheen.rs`): noted from
@@ -519,6 +519,12 @@ pub struct Held {
 }
 
 impl Held {
+    /// The targets kept for scales not in use, let go.
+    pub(super) fn forget_scales(&mut self) {
+        self.targets.forget();
+        self.glow.forget();
+    }
+
     /// Whether this frame asked for the bloom.
     pub(super) fn asked_any(&self) -> bool {
         self.asked.is_some()
@@ -630,7 +636,6 @@ pub(super) fn glow_at(marks: &[(usize, EffectGlow)], index: usize) -> EffectGlow
 /// The quarter's and the eighth's two textures each: `[0]` holds a level
 /// as it stands, `[1]` the blur's half-way.
 struct Targets {
-    size: (u32, u32),
     quarter: [wgpu::TextureView; 2],
     eighth: [wgpu::TextureView; 2],
 }
@@ -664,7 +669,6 @@ impl Targets {
         let quarter = part(size, 4);
         let eighth = part(size, 8);
         Self {
-            size,
             quarter: [
                 target(device, "bloom quarter", quarter),
                 target(device, "bloom quarter, across", quarter),
@@ -1151,13 +1155,16 @@ impl Hardware {
         }
         let size = (self.width, self.height);
         let by = effects_by();
-        if self
-            .bloom
-            .glow
-            .as_ref()
-            .is_none_or(|g| g.size != size || g.by != by)
-        {
-            self.bloom.glow = Some(Glow::new(&self.gpu.device, size, by));
+        if self.bloom.glow.now.as_ref().is_some_and(|g| g.by != by) {
+            self.bloom.glow.clear();
+        }
+        let device = &self.gpu.device;
+        if self.bloom.glow.take(
+            "the effects' glow",
+            size,
+            &self.scale_dynamic.sizes,
+            |size| Glow::new(device, size, by),
+        ) {
             self.bloom.glow_drawn = false;
         }
         if self.bloom.passes.is_none() {
@@ -1165,7 +1172,7 @@ impl Hardware {
         }
         let first = !self.bloom.glow_drawn;
         self.bloom.glow_drawn = true;
-        let (Some(glow), Some(passes)) = (&self.bloom.glow, &self.bloom.passes) else {
+        let (Some(glow), Some(passes)) = (&self.bloom.glow.now, &self.bloom.passes) else {
             return;
         };
         if let Some(farthest) = &glow.depth {
@@ -1334,9 +1341,13 @@ impl Hardware {
         if self.bloom.passes.is_none() {
             self.bloom.passes = Some(Passes::new(&self.gpu.device));
         }
-        if self.bloom.targets.as_ref().is_none_or(|t| t.size != size) {
-            self.bloom.targets = Some(Targets::new(&self.gpu.device, size));
-        }
+        let device = &self.gpu.device;
+        self.bloom.targets.take(
+            "the bloom's targets",
+            size,
+            &self.scale_dynamic.sizes,
+            |size| Targets::new(device, size),
+        );
         let masked = self.mask_sheen_plants();
         let sheen = self.sheen_for_frame().map(|(settings, rains, view)| {
             let mut rows = super::sheen::rows(settings, rains, ask.cockpit_depth, ask.strength);
@@ -1345,12 +1356,13 @@ impl Hardware {
             }
             (view, rows)
         });
-        let (Some(passes), Some(targets)) = (&self.bloom.passes, &self.bloom.targets) else {
+        let (Some(passes), Some(targets)) = (&self.bloom.passes, &self.bloom.targets.now) else {
             return false;
         };
         let glow = self
             .bloom
             .glow
+            .now
             .as_ref()
             .filter(|g| self.bloom.glow_drawn && g.size == size)
             .map(|g| (&g.view, ask.settings.effects));

@@ -44,8 +44,14 @@ struct StudioDisplay {
 /// 2026-11-29): the room, rendered smaller than the frame
 /// (`MERCS_SHELL_RENDER_SCALE`), brought to the frame by FSR's one pass
 /// (`scene_scale`'s, the flight's) in place of the display pass's bilinear
-/// read. **On by default on Android**, off elsewhere (as before).
+/// read. **On by default**, off on macOS; it runs only where the room renders
+/// smaller than the frame: always on Android, and on Windows and Linux where
+/// the card is slow ([`super::render_scale`]).
 pub const FSR_LEVER: &str = "MERCS_SHELL_FSR";
+
+/// `MERCS_SHELL_GLOW=frame|room`: what the rooms' bloom is sized by
+/// ([`Post::glow_size`]).
+pub const GLOW_LEVER: &str = "MERCS_SHELL_GLOW";
 
 /// Whether [`FSR_LEVER`] asks for FSR: `on` or `off`, else the default.
 fn fsr_wanted() -> bool {
@@ -56,11 +62,21 @@ fn fsr_wanted_of(lever: Option<&str>) -> bool {
     match lever.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("on" | "1") => true,
         Some("off" | "0") => false,
-        _ => cfg!(target_os = "android"),
+        _ => !cfg!(target_os = "macos"),
     }
 }
 
 impl Post {
+    /// FSR's one pass where a room of `size` is to be brought to a larger
+    /// frame by it.
+    fn fsr_for(h: &Hardware, size: (u32, u32)) -> Option<super::super::scene_scale::FsrPasses> {
+        let wanted = fsr_wanted() && size.0 < h.size().0;
+        wanted.then(|| {
+            println!("shell: the room brought to the frame by FSR's one pass ({FSR_LEVER})");
+            super::super::scene_scale::FsrPasses::one(&h.gpu.device)
+        })
+    }
+
     /// The room's display at its own size, for FSR to scale to the frame.
     fn display_target(h: &Hardware, size: (u32, u32)) -> wgpu::TextureView {
         h.gpu
@@ -82,7 +98,13 @@ impl Post {
             })
             .create_view(&Default::default())
     }
-    fn targets(h: &Hardware, size: (u32, u32)) -> (wgpu::TextureView, [wgpu::TextureView; 3]) {
+    /// The room's own surfaces at `size`, and the bloom's three at a quarter of
+    /// `glow` ([`Self::glow_size`]).
+    fn targets(
+        h: &Hardware,
+        size: (u32, u32),
+        glow: (u32, u32),
+    ) -> (wgpu::TextureView, [wgpu::TextureView; 3]) {
         let make = |w, hh| {
             h.gpu
                 .device
@@ -105,8 +127,22 @@ impl Post {
         };
         (
             make(size.0, size.1),
-            std::array::from_fn(|_| make((size.0 / 4).max(1), (size.1 / 4).max(1))),
+            std::array::from_fn(|_| make((glow.0 / 4).max(1), (glow.1 / 4).max(1))),
         )
+    }
+    /// **What the bloom's size goes by**: the frame where FSR brings a
+    /// smaller room to it, else the room's own size. The blur is so many of
+    /// its texels wide, so a lamp's glow made from a smaller room spread
+    /// wider over the frame and showed the blur's stripes. On every platform
+    /// (Android's by the owner's word, 2026-12-23); [`GLOW_LEVER`] over it.
+    fn glow_size(h: &Hardware, size: (u32, u32), fsr: bool) -> (u32, u32) {
+        let by_frame = std::env::var(GLOW_LEVER).map_or(true, |v| v.trim() != "room");
+        let frame = h.size();
+        if fsr && by_frame && size.0 < frame.0 {
+            frame
+        } else {
+            size
+        }
     }
     /// `size` is the world's render size, which the display pass scales to
     /// the frame: see [`super::render_size`].
@@ -218,20 +254,8 @@ impl Post {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let (hdr, small) = Self::targets(h, size);
-        let fsr = fsr_wanted()
-            .then(|| super::super::scene_scale::FsrPasses::new(d))
-            .filter(super::super::scene_scale::FsrPasses::is_one);
-        if fsr_wanted() {
-            println!(
-                "shell: the room brought to the frame by {} ({FSR_LEVER})",
-                if fsr.is_some() {
-                    "FSR's one pass where it renders smaller"
-                } else {
-                    "the bilinear read: FSR's form here is not one pass"
-                }
-            );
-        }
+        let fsr = Self::fsr_for(h, size);
+        let (hdr, small) = Self::targets(h, size, Self::glow_size(h, size, fsr.is_some()));
         let display = fsr.as_ref().map(|_| Self::display_target(h, size));
         Self {
             hdr,
@@ -256,6 +280,7 @@ impl Post {
         let mut post = Self::new(h, size);
         post.fsr = None;
         post.display = None;
+        (post.hdr, post.small) = Self::targets(h, size, size);
         let d = &h.gpu.device;
         let texture = |binding, dimension| wgpu::BindGroupLayoutEntry {
             binding,
@@ -366,8 +391,12 @@ impl Post {
     }
     pub fn resize(&mut self, h: &Hardware, size: (u32, u32)) {
         if self.size != size {
-            (self.hdr, self.small) = Self::targets(h, size);
-            if self.display.is_some() {
+            if self.fsr.is_none() && self.studio.is_none() {
+                self.fsr = Self::fsr_for(h, size);
+            }
+            let glow = Self::glow_size(h, size, self.fsr.is_some());
+            (self.hdr, self.small) = Self::targets(h, size, glow);
+            if self.fsr.is_some() {
                 self.display = Some(Self::display_target(h, size));
             }
             self.size = size;
@@ -607,14 +636,14 @@ impl Post {
 mod tests {
     use super::fsr_wanted_of;
 
-    /// On and off as said; unset or unread, on Android alone.
+    /// On and off as said; unset or unread, on but for macOS.
     #[test]
     fn the_shell_fsr_lever_reads_on_and_off() {
         assert!(fsr_wanted_of(Some("on")));
         assert!(fsr_wanted_of(Some(" ON ")));
         assert!(!fsr_wanted_of(Some("off")));
         assert!(!fsr_wanted_of(Some("0")));
-        assert_eq!(fsr_wanted_of(None), cfg!(target_os = "android"));
-        assert_eq!(fsr_wanted_of(Some("maybe")), cfg!(target_os = "android"));
+        assert_eq!(fsr_wanted_of(None), !cfg!(target_os = "macos"));
+        assert_eq!(fsr_wanted_of(Some("maybe")), !cfg!(target_os = "macos"));
     }
 }
