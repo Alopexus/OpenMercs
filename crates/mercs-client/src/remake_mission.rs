@@ -1489,10 +1489,10 @@ impl Mission {
     }
 
     /// **The gun barrels where they stand now** (`crate::barrels`): `now`
-    /// gives each one's slide back along itself, units, and its heat, 0 to
-    /// 1. Moves their parts in `draw`, hands the shader the heat and the
-    /// tips, and returns each hot barrel's tip in the world, and its heat,
-    /// for the haze round it.
+    /// gives each one's slide back along itself, units, and its heat, from
+    /// 0 to 1. Moves their parts in `draw`, hands the shader the heat and
+    /// the tips, and returns each hot barrel's tip in the world, and its
+    /// heat, for the haze round it.
     pub fn move_barrels(
         &self,
         name: &str,
