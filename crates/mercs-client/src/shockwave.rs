@@ -10,7 +10,9 @@
 //! a vehicle's, a DropShip's and an emplacement's wrecks throw none, nor does
 //! a building's blast (the death effect with no wreck). A replay steps the
 //! same simulation and a net game's copy ignites the same death
-//! (`presented.rs`), so both see every ring a flight does.
+//! (`presented.rs`), so both see every ring a flight does. **A wreck is one
+//! death however far it moves after it** ([`Known`]): a Mech killed in the
+//! air throws its one ring there, not one a step of its fall.
 //!
 //! **The ring** grows from the blast's middle at [`SPEED_LEVER`]'s speed,
 //! its band [`WIDTH_LEVER`] across either side of its edge, the scene under
@@ -23,7 +25,7 @@
 //! by tick, and nothing is recorded; Classic's look, a headset's eyes and
 //! less flashing draw none (`compose_hardware`).
 
-use mercs_sim::effects::EffectPool;
+use mercs_sim::effects::{EffectPool, Wreck};
 use mercs_sim::movement::Vector3;
 
 /// **`MERCS_SHOCKWAVE=off|on|<scale>`**: the shockwave, off (`0` or `off`)
@@ -152,14 +154,47 @@ pub struct Ring {
     pub size: f32,
 }
 
-/// A wreck as it is known again a step later: its own handle and its place.
-type WreckKey = (Option<u32>, [u32; 3]);
+/// **A wreck as it is known again a step later**: the world handle it burns
+/// on, and its place's bits.
+///
+/// **By its handle, never by its place, while it has one** (2026-12-23; the
+/// owner: "if a mech is killed while airborne (using jumpjets) it's
+/// shockwave effect remains on it's first still frame, looking like a
+/// mini-black hole floating towards the ground"): the simulation carries a
+/// wreck's burn with it as it falls (`EffectPool::burn_at`), so one known by
+/// its place was a new death on every step of the fall, each step's ring
+/// just born, and only the last, where it landed, played through.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Known {
+    of: Option<u32>,
+    at: [u32; 3],
+}
+
+impl Known {
+    fn of(wreck: &Wreck) -> Self {
+        let p = wreck.position;
+        Self {
+            of: wreck.of,
+            at: [p.x, p.y, p.z].map(f32::to_bits),
+        }
+    }
+
+    /// Whether this wreck of the last step is `now`. One with no handle
+    /// never moves, so it is known by its place: a self-test's, or one let
+    /// go since as its pilot is seated again (`EffectPool::release_wreck`).
+    fn is(&self, now: &Self) -> bool {
+        match now.of {
+            Some(_) => self.of == now.of,
+            None => self.at == now.at,
+        }
+    }
+}
 
 /// **The rings of a flight**: the wrecks already answered, and the rings
 /// still growing.
 #[derive(Debug, Default)]
 pub struct Shockwaves {
-    seen: Option<Vec<WreckKey>>,
+    seen: Option<Vec<Known>>,
     rings: Vec<Ring>,
 }
 
@@ -193,22 +228,21 @@ impl Shockwaves {
     /// lying. Rings past the longest life the levers allow are let go.
     pub fn observe(&mut self, effects: &EffectPool, tick: i32, mech_at: impl Fn(Vector3) -> bool) {
         let wrecks = effects.wrecks();
-        let keys: Vec<WreckKey> = wrecks
-            .iter()
-            .map(|w| {
-                (
-                    w.of,
-                    [w.position.x, w.position.y, w.position.z].map(f32::to_bits),
-                )
-            })
-            .collect();
+        let known: Vec<Known> = wrecks.iter().map(Known::of).collect();
         if let Some(seen) = &self.seen {
-            let fresh: Vec<Vector3> = wrecks
-                .iter()
-                .zip(&keys)
-                .filter(|(_, key)| !seen.contains(key))
-                .map(|(w, _)| w.position)
-                .collect();
+            // The pool keeps its wrecks in the order they were laid, so the
+            // last step's are met in turn, each once: a second death under
+            // a handle whose first wreck still burns is a new one.
+            let mut last = seen.iter();
+            let mut fresh: Vec<Vector3> = Vec::new();
+            for (wreck, now) in wrecks.iter().zip(&known) {
+                let mut from = last.clone();
+                if from.any(|old| old.is(now)) {
+                    last = from;
+                } else {
+                    fresh.push(wreck.position);
+                }
+            }
             for p in fresh {
                 if mech_at(p) {
                     self.ring(
@@ -219,7 +253,7 @@ impl Shockwaves {
                 }
             }
         }
-        self.seen = Some(keys);
+        self.seen = Some(known);
         let life = look().map_or(DEFAULT_LIFE, |l| l.life);
         self.rings
             .retain(|r| seconds(tick - r.tick) <= life.max(DEFAULT_LIFE) * 4.0);
@@ -418,6 +452,234 @@ mod tests {
         let mut late = Shockwaves::default();
         late.observe(&effects, 40, mech_at);
         assert!(late.rings().is_empty());
+    }
+
+    /// **A flight as the client steps it**: the simulation's own step, then
+    /// the look `Client::step` takes at it.
+    struct Flight {
+        runtime: mercs_sim::mission_runtime::MissionRuntime,
+        waves: Shockwaves,
+    }
+
+    impl Flight {
+        /// The player and two others, all Mechs, 100 m apart and more, on
+        /// flat ground.
+        fn new() -> Self {
+            let mut runtime = crate::net_puppet::tests::copy();
+            runtime.pilots[0].mech.spec.actor_class = 1;
+            for actor in &mut runtime.ai {
+                actor.mech.spec.actor_class = 1;
+            }
+            let mut flight = Self {
+                runtime,
+                waves: Shockwaves::default(),
+            };
+            // Past the start: the damage gate open, and the spawns set on
+            // their ground, which the first step does.
+            flight.runtime.open_damage_gate();
+            flight.step();
+            flight
+        }
+
+        fn look(&mut self) {
+            let runtime = &self.runtime;
+            self.waves.observe(&runtime.effects, runtime.tick, |at| {
+                mech_wreck_at(runtime, at)
+            });
+        }
+
+        fn step(&mut self) {
+            self.runtime.step(&mercs_sim::mech::MechInput::default());
+            self.look();
+        }
+
+        /// The player for 0, else that AI Mech.
+        fn mech(&mut self, who: usize) -> &mut mercs_sim::mech::MechState {
+            match who {
+                0 => &mut self.runtime.pilots[0].mech,
+                n => &mut self.runtime.ai[n - 1].mech,
+            }
+        }
+
+        /// Up in the air by `up` units, off its support, as a jump has it.
+        fn lift(&mut self, who: usize, up: f32) {
+            let mech = self.mech(who);
+            mech.position.y += up;
+            mech.integrated_position.y = mech.position.y;
+            mech.motion_y.position = mech.position.y;
+            mech.supported = false;
+        }
+
+        /// Its centre torso emptied: the next step's damage pass destroys it
+        /// and lights its death as a hit's does.
+        fn kill(&mut self, who: usize) {
+            let centre = mercs_sim::damage::BodyLocation::CenterTorso.section_index();
+            self.mech(who).sections[centre].internal = 0.0;
+        }
+
+        fn down(&mut self, who: usize) -> bool {
+            let mech = self.mech(who);
+            mech.supported || mech.scattered
+        }
+
+        fn wreck_y(&self, index: usize) -> f64 {
+            f64::from(self.runtime.effects.wrecks()[index].position.y)
+        }
+    }
+
+    /// **A Mech killed in the air throws one full shockwave there** (the
+    /// owner's flight, 2026-12-23: "the full shockwave should trigger in the
+    /// air at the point that a mech dies if it was airborne at the time").
+    /// The player's Mech and an AI's, killed 40 m up through the
+    /// simulation's own step, their wrecks and burns falling to the ground:
+    /// one ring, where and when it died, its age running on through the fall
+    /// and over before a second has passed, and none at the landing.
+    #[test]
+    fn a_mech_killed_in_the_air_throws_one_ring_where_it_died() {
+        for who in [0, 1] {
+            let mut flight = Flight::new();
+            flight.lift(who, 4_000.0);
+            for _ in 0..5 {
+                flight.step();
+            }
+            assert!(!flight.down(who), "{who}: in the air");
+            assert!(flight.waves.rings().is_empty());
+            flight.kill(who);
+            flight.step();
+            assert!(flight.mech(who).destroyed, "{who}: dead");
+            let died = flight.runtime.tick;
+            let born = flight.waves.rings().to_vec();
+            assert_eq!(born.len(), 1, "{who}: a ring at the death: {born:?}");
+            assert_eq!(born[0].tick, died);
+            assert!(born[0].at[1] > 3_500.0, "{who}: in the air: {born:?}");
+            let mut landed = None;
+            for _ in 0..1_500 {
+                flight.step();
+                let tick = flight.runtime.tick;
+                if landed.is_none() && flight.down(who) {
+                    landed = Some(tick);
+                }
+                let live = flight.waves.about([0.0; 3], tick, &LOOK);
+                let age = seconds(tick - died);
+                if age < LOOK.life {
+                    assert_eq!(live.len(), 1, "{who}: one ring at {age} s");
+                    let grown = LOOK.speed * UNITS_PER_METRE * age;
+                    assert!(
+                        (live[0].radius - grown).abs() < 0.01,
+                        "{who}: at {age} s {} across, not {grown}",
+                        live[0].radius
+                    );
+                    #[allow(clippy::cast_possible_truncation)]
+                    let at = born[0].at.map(|c| c as f32);
+                    assert_eq!(live[0].at, at, "{who}: it stays where it died");
+                } else {
+                    assert!(live.is_empty(), "{who}: over by {age} s: {live:?}");
+                }
+            }
+            let landed = landed.expect("it comes down");
+            assert!(landed > died + 30, "{who}: a fall of many steps");
+            // The control: the wreck's burn did come down with it.
+            assert!(
+                flight.wreck_y(0) < born[0].at[1] - 3_000.0,
+                "{who}: the burn fell"
+            );
+        }
+    }
+
+    /// **A Mech killed on the ground is as it was**: one ring at its wreck,
+    /// on its tick, and no more while the wreck burns out.
+    #[test]
+    fn a_mech_killed_on_the_ground_throws_one_ring_as_before() {
+        for who in [0, 1] {
+            let mut flight = Flight::new();
+            for _ in 0..5 {
+                flight.step();
+            }
+            assert!(flight.down(who), "{who}: on the ground");
+            flight.kill(who);
+            flight.step();
+            let origin = flight.mech(who).classic_origin();
+            let ring = Ring {
+                at: [origin.x, origin.y, origin.z].map(f64::from),
+                tick: flight.runtime.tick,
+                size: MECH_SIZE,
+            };
+            assert_eq!(flight.waves.rings(), &[ring], "{who}");
+            for _ in 0..600 {
+                flight.step();
+                assert_eq!(flight.waves.rings(), &[ring], "{who}");
+            }
+        }
+    }
+
+    /// **Mechs dying close together throw a ring each**: two in the air and
+    /// one on the ground, two of them on the same step and the third while
+    /// the first two fall.
+    #[test]
+    fn mechs_dying_close_together_throw_a_ring_each() {
+        let mut flight = Flight::new();
+        flight.lift(0, 4_000.0);
+        flight.lift(1, 3_000.0);
+        flight.step();
+        flight.kill(0);
+        flight.kill(2);
+        flight.step();
+        let first = flight.runtime.tick;
+        for _ in 0..10 {
+            flight.step();
+        }
+        assert!(!flight.down(0) && !flight.down(1), "both in the air");
+        flight.kill(1);
+        flight.step();
+        let second = flight.runtime.tick;
+        let rings = flight.waves.rings().to_vec();
+        let ticks: Vec<i32> = rings.iter().map(|r| r.tick).collect();
+        assert_eq!(ticks, [first, first, second], "{rings:?}");
+        // Kept for four lives: none added by any of the falls or landings.
+        for _ in 0..600 {
+            flight.step();
+            assert_eq!(flight.waves.rings(), rings);
+        }
+        assert!((0..3).all(|who| flight.down(who)), "all down");
+    }
+
+    /// **A net game's copy throws the same one ring** (`presented.rs` lights
+    /// the death and carries the wreck where the server has it), none when
+    /// the pilot is seated again and his old burn let go of, and one more
+    /// when he dies a second time with the first wreck still burning.
+    #[test]
+    fn a_net_games_copy_throws_one_ring_a_death() {
+        use mercs_sim::mission_runtime::presented::{Deaths, Told};
+        let mut flight = Flight::new();
+        let mut deaths = Deaths::default();
+        let actor = flight.runtime.ai[0].actor_index;
+        let id = u32::from(flight.runtime.actor_handles[actor].expect("a handle").0);
+        let mut show = |flight: &mut Flight, y: f32, destroyed: bool| {
+            flight.runtime.tick += 1;
+            let mech = flight.mech(1);
+            mech.position.y = y;
+            mech.destroyed = destroyed;
+            let told = Told {
+                destroyed,
+                descending: destroyed && y > 0.0,
+                ..Told::default()
+            };
+            deaths.present(&mut flight.runtime, id, told);
+            flight.look();
+            flight.waves.rings().len()
+        };
+        assert_eq!(show(&mut flight, 4_000.0, false), 0);
+        for fallen in 0..100_u8 {
+            let y = 4_000.0 - 40.0 * f32::from(fallen);
+            assert_eq!(show(&mut flight, y, true), 1, "fallen {fallen}");
+        }
+        assert_eq!(show(&mut flight, 0.0, true), 1, "landed");
+        assert_eq!(flight.runtime.effects.wrecks()[0].of, Some(id));
+        assert_eq!(show(&mut flight, 0.0, false), 1, "seated again");
+        assert_eq!(flight.runtime.effects.wrecks()[0].of, None);
+        assert_eq!(show(&mut flight, 3_000.0, true), 2, "killed again");
+        assert_eq!(show(&mut flight, 2_900.0, true), 2, "falling again");
+        assert_eq!(flight.runtime.effects.wrecks().len(), 2);
     }
 
     /// **The ring grows at its speed and its push falls to nothing over
