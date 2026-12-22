@@ -382,5 +382,7 @@ zip and lost the words. It now stores them under `unopened/`.
 **After a crash** nothing opens or is sent by itself. The launcher's line after
 a crash has had MAKE A REPORT, which leads to the same page.
 
-**The relay is still off** until the owner stores its token
-(`tools/master-server/README.md`, *Reports*).
+**The relay is on** since that evening, on the owner's word, with his token
+(`tools/master-server/README.md`, *Reports*). One test report went through the
+form to the public issue 2: nothing personal in it, and its zip refused
+without the admin token.
