@@ -303,6 +303,7 @@ impl Install {
         &self,
         args: &[&str],
         progress: &std::sync::mpsc::Sender<Progress>,
+        orders: std::sync::mpsc::Receiver<&'static str>,
     ) -> Result<Output, String> {
         use std::io::{BufRead, BufReader, Read};
         const TOOL: &str = "mercs-update";
@@ -310,11 +311,21 @@ impl Install {
             .command(TOOL)
             .args(args)
             .arg("--progress")
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| tool_failure(TOOL, &e))?;
+        // "pause" and "cancel". Closing this end stops nothing: a download
+        // goes on after the launcher has closed.
+        let mut input = child.stdin.take().expect("piped input");
+        std::thread::spawn(move || {
+            for order in orders {
+                if writeln!(input, "{order}").is_err() {
+                    break;
+                }
+            }
+        });
         // Read beside the reports, so that a long error cannot fill its pipe.
         let mut errors = child.stderr.take().expect("piped errors");
         let errors = std::thread::spawn(move || {
@@ -575,8 +586,21 @@ mod tests {
             root,
             version: "1.0.0".into(),
         };
+        // Pause it as soon as bytes arrive, as the button does.
         let (sender, reports) = std::sync::mpsc::channel();
-        let output = install.update(&["check"], &sender).unwrap();
+        let (orders, heard) = std::sync::mpsc::channel();
+        let first = install.clone();
+        let paused = std::thread::spawn(move || first.update(&["check"], &sender, heard));
+        while reports.recv().unwrap().done == 0 {}
+        orders.send("pause").unwrap();
+        assert_eq!(paused.join().unwrap().unwrap().code, 11);
+        let held = reports.try_iter().last().unwrap();
+        assert_eq!(held.stage, "paused");
+        assert!(held.done > 0 && held.done < held.total);
+        let (sender, reports) = std::sync::mpsc::channel();
+        let output = install
+            .update(&["check"], &sender, std::sync::mpsc::channel().1)
+            .unwrap();
         assert_eq!(output.code, 10, "{}", output.text);
         let offer = Offer::parse(&output.text).unwrap();
         let seen: Vec<_> = reports.try_iter().collect();
@@ -591,10 +615,17 @@ mod tests {
                 .all(|p| p[0].stage != p[1].stage || p[0].done <= p[1].done),
             "went back"
         );
-        assert!(seen.iter().filter(|p| p.stage == "download").count() > 10);
+        assert!(seen.iter().filter(|p| p.stage == "download").count() > 5);
+        assert!(seen[0].done >= held.done, "what was kept was fetched again");
         assert_eq!(seen.last().unwrap().done, offer.bytes);
         let (sender, reports) = std::sync::mpsc::channel();
-        let output = install.update(&["apply", &offer.digest], &sender).unwrap();
+        let output = install
+            .update(
+                &["apply", &offer.digest],
+                &sender,
+                std::sync::mpsc::channel().1,
+            )
+            .unwrap();
         assert_eq!((output.code, &*output.text), (0, "Installed 1.0.1"));
         assert!(reports.try_iter().all(|p| p.stage == "verify"));
     }

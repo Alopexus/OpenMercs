@@ -98,7 +98,8 @@ impl Pages {
     }
 
     pub(super) fn updates(&mut self, ui: &mut Ui) {
-        let idle = self.update.is_none();
+        let free = self.free();
+        let idle = free && self.update.is_none();
         card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -106,34 +107,40 @@ impl Pages {
                 ui.monospace(&self.install.version);
                 ui.monospace(mercs_net::BUILD);
             });
-            if !self.transfer.draw(ui) {
-                ui.label(&self.status);
+            match self.transfer.draw(ui) {
+                Some(pressed) => self.ask(pressed),
+                None => {
+                    ui.label(&self.status);
+                }
             }
             if self.offer.is_some() {
-                ui.horizontal(|ui| {
-                    let apply = ui.add(
-                        egui::Button::new(text("RESTART TO FINISH", 17.).color(INK))
-                            .fill(AMBER)
-                            .min_size(vec2(208., 44.)),
-                    );
-                    entry_focus(&apply);
-                    if apply.clicked() {
-                        self.ask_confirmation("apply", apply.id);
-                    }
-                    if ui.add(secondary("LATER", 84.)).clicked() {
-                        self.page = Page::Home;
-                        self.focus = true;
-                    }
+                ui.add_enabled_ui(free, |ui| {
+                    ui.horizontal(|ui| {
+                        let apply = ui.add(
+                            egui::Button::new(text("RESTART TO FINISH", 17.).color(INK))
+                                .fill(AMBER)
+                                .min_size(vec2(208., 44.)),
+                        );
+                        entry_focus(&apply);
+                        if apply.clicked() {
+                            self.ask_confirmation("apply", apply.id);
+                        }
+                        if ui.add(secondary("LATER", 84.)).clicked() {
+                            self.page = Page::Home;
+                            self.focus = true;
+                        }
+                    });
                 });
             }
-            let detail =
-                "Updates download and verify first, and you can play meanwhile. You choose when to install and restart.";
+            let detail = "Updates download and verify first, and you can play meanwhile. You choose when to install and restart.";
             ui.label(RichText::new(detail).monospace().size(11.).color(MUTED));
         });
         ui.add_space(12.);
         let mut next = self.machine.clone();
-        row(ui, "Download available updates at startup", 56., |ui| {
-            toggle(ui, &mut next.check_updates)
+        ui.add_enabled_ui(free, |ui| {
+            row(ui, "Download available updates at startup", 56., |ui| {
+                toggle(ui, &mut next.check_updates)
+            });
         });
         if next != self.machine {
             self.save(next);
@@ -159,7 +166,7 @@ impl Pages {
         });
     }
 
-    fn ask_confirmation(&mut self, action: &'static str, id: egui::Id) {
+    pub(super) fn ask_confirmation(&mut self, action: &'static str, id: egui::Id) {
         self.confirmation = Some(action);
         self.return_focus = Some(id);
         self.modal_opening = true;
@@ -292,25 +299,46 @@ impl Pages {
                         });
                     });
                 } else if let Some(action) = self.confirmation {
-                    ui.label(text(&action.to_uppercase(), 22.).color(Color::WHITE));
+                    let cancelling = action == "cancel";
+                    let title = if cancelling {
+                        "CANCEL THE DOWNLOAD?".into()
+                    } else {
+                        action.to_uppercase()
+                    };
+                    ui.label(text(&title, 22.).color(Color::WHITE));
+                    let throwing = self.transfer.cancelling();
                     reading(
                         ui,
                         match action {
+                            "cancel" => &throwing,
                             "repair" => "Restore damaged application files from the local package?",
                             "rollback" => "Older builds may not read newer saves. Roll back?",
                             _ => "Apply the verified update and restart OpenMercs?",
                         },
                     );
                     ui.horizontal(|ui| {
-                        let cancel = ui.add(secondary("CANCEL", 108.));
+                        let cancel = ui.add(secondary(
+                            if cancelling { "KEEP IT" } else { "CANCEL" },
+                            108.,
+                        ));
                         if open {
                             cancel.request_focus();
                         }
                         close = cancel.clicked();
                         accept = ui
-                            .add_enabled_ui(!self.busy() && self.lease.is_some(), |ui| {
-                                primary(ui, "CONFIRM")
-                            })
+                            .add_enabled_ui(
+                                cancelling || !self.busy() && self.lease.is_some(),
+                                |ui| {
+                                    primary(
+                                        ui,
+                                        if cancelling {
+                                            "CANCEL DOWNLOAD"
+                                        } else {
+                                            "CONFIRM"
+                                        },
+                                    )
+                                },
+                            )
                             .inner
                             && !open;
                     });
@@ -322,7 +350,10 @@ impl Pages {
             ctx.request_repaint();
         } else if accept && let Some(action) = self.confirmation.take() {
             self.return_focus = None;
-            self.updater(action);
+            // A running download hears it. One that waits has nobody at work.
+            if action != "cancel" || !self.transfer.order(super::Ask::Cancel) {
+                self.updater(action);
+            }
         }
     }
 }

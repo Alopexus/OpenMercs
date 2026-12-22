@@ -11,6 +11,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -69,6 +70,41 @@ impl Progress {
         self.said = Some(Instant::now());
         // The launcher may have closed. The work goes on without a reader.
         let _ = writeln!(io::stdout(), "{}", self.line());
+    }
+}
+/// The exit code of a download that waits for the player: paused, or cancelled.
+const HELD: u8 = 11;
+/// What the launcher asked of a running download: 0 for nothing yet.
+static ASKED: AtomicU8 = AtomicU8::new(0);
+const PAUSE_IT: u8 = 1;
+const CANCEL_IT: u8 = 2;
+/// Hear the launcher on standard input. Its end means only that the launcher
+/// has closed, and the download goes on.
+fn listen() {
+    std::thread::spawn(|| {
+        for line in io::stdin().lines().map_while(io::Result::ok) {
+            match line.trim() {
+                "pause" => ASKED.store(PAUSE_IT, Relaxed),
+                "cancel" => ASKED.store(CANCEL_IT, Relaxed),
+                _ => {}
+            }
+        }
+    });
+}
+/// The player asked for the download to end here. Not a failure.
+#[derive(Debug)]
+struct Asked;
+impl std::fmt::Display for Asked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ended by the player")
+    }
+}
+impl std::error::Error for Asked {}
+fn heed() -> Result<()> {
+    if ASKED.load(Relaxed) == 0 {
+        Ok(())
+    } else {
+        Err(Asked.into())
     }
 }
 #[derive(Deserialize)]
@@ -333,13 +369,14 @@ struct Stopped {
     code: Option<i32>,
     why: String,
 }
-/// Fetch one address into one file, telling how much of the file is there.
+/// Fetch one address into one file, telling how much of the file is there. An
+/// error from `arrived` ends it.
 fn curl(
     file: &Path,
     url: &str,
     max: u64,
     limits: &[&str],
-    arrived: &mut dyn FnMut(u64),
+    arrived: &mut dyn FnMut(u64) -> Result<()>,
 ) -> Result<std::result::Result<(), Stopped>> {
     let local = channel() == "local" && url.starts_with("http://127.0.0.1:");
     require(local || url.starts_with("https://"), "HTTPS required")?;
@@ -371,7 +408,11 @@ fn curl(
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        arrived(length(file));
+        if let Err(asked) = arrived(length(file)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(asked);
+        }
         std::thread::sleep(Duration::from_millis(100));
     };
     if status.success() {
@@ -403,7 +444,7 @@ fn length(file: &Path) -> u64 {
 /// The release's description: small, so its time is bounded and it starts anew.
 fn network(file: &Path, url: &str, max: u64) -> Result<()> {
     let limits = ["--connect-timeout", "5", "--max-time", "300"];
-    if let Err(stopped) = curl(file, url, max, &limits, &mut |_| ())? {
+    if let Err(stopped) = curl(file, url, max, &limits, &mut |_| Ok(()))? {
         return Err(format!("download failed ({})", stopped.why).into());
     }
     require(length(file) <= max, "download failed or oversized")
@@ -443,7 +484,12 @@ fn whole(file: &Path, p: &Part) -> bool {
         })
 }
 /// Bring one pack to its full length and digest, from wherever it stands.
-fn fetch_pack(file: &Path, url: &str, p: &Part, arrived: &mut dyn FnMut(u64)) -> Result<()> {
+fn fetch_pack(
+    file: &Path,
+    url: &str,
+    p: &Part,
+    arrived: &mut dyn FnMut(u64) -> Result<()>,
+) -> Result<()> {
     let mut best = length(file);
     let mut tries = 0;
     let mut spoiled = false;
@@ -471,14 +517,14 @@ fn fetch_pack(file: &Path, url: &str, p: &Part, arrived: &mut dyn FnMut(u64)) ->
         }
         if tries == TRIES || stopped.code == Some(CANNOT_WRITE) {
             return Err(format!(
-                "The download stopped: {}. What has arrived is kept. Check again to carry on.",
+                "The download stopped: {}. What has arrived is kept.",
                 stopped.why
             )
             .into());
         }
         let resume = Instant::now() + PAUSE * 2u32.pow(tries.saturating_sub(1));
         while Instant::now() < resume {
-            arrived(length(file));
+            arrived(length(file))?;
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -490,7 +536,54 @@ fn fetch_pack(file: &Path, url: &str, p: &Part, arrived: &mut dyn FnMut(u64)) ->
 /// installed by an earlier version keeps that version's uninstaller, which
 /// would leave these files behind, and a setup refuses a folder that holds any.
 struct Packs(PathBuf);
+/// What the folder says of itself, so that a pause and a cancel outlast the
+/// launcher. A download that only broke off stays "active": it goes on by
+/// itself at the next check.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    state: String,
+    digest: String,
+    version: String,
+    done: u64,
+    total: u64,
+}
+impl Kept {
+    const FILE: &str = "download.json";
+    fn read(root: &Path) -> Option<Self> {
+        let file = Packs::home(root).ok()?.join(Self::FILE);
+        clean(&file).ok()?;
+        serde_json::from_slice(&fs::read(file).ok()?).ok()
+    }
+    fn held(root: &Path) -> Option<Self> {
+        Self::read(root).filter(|k| matches!(&*k.state, "paused" | "stopped"))
+    }
+    fn write(&self, root: &Path) -> Result<()> {
+        let home = Packs::home(root)?;
+        fs::create_dir_all(&home)?;
+        clean(&home)?;
+        write_record(&home, Self::FILE, self)
+    }
+    /// Answer the launcher with it.
+    fn report(&self, progress: &mut Progress) -> u8 {
+        let stage = if self.state == "paused" {
+            "paused"
+        } else {
+            "stopped"
+        };
+        progress.carry_on(stage, &self.version, self.done, self.total);
+        HELD
+    }
+}
 impl Packs {
+    /// Throw the packs away and remember that the player did not want them.
+    fn cancel(root: &Path, mut kept: Kept) -> Kept {
+        Self::discard(root, None);
+        kept.state = "stopped".into();
+        kept.done = 0;
+        // Without a place to say so, it is only cancelled for now.
+        let _ = kept.write(root);
+        kept
+    }
     fn home(root: &Path) -> Result<PathBuf> {
         let name = root.file_name().and_then(|n| n.to_str()).ok_or("folder")?;
         Ok(root.with_file_name(format!(".{name}-download")))
@@ -533,6 +626,9 @@ impl Packs {
             }
             let _ = fs::remove_dir(release.path());
         }
+        if except.is_none() {
+            let _ = fs::remove_file(home.join(Kept::FILE));
+        }
         let _ = fs::remove_dir(home);
     }
     fn path(&self, p: &Part) -> Result<PathBuf> {
@@ -546,6 +642,7 @@ impl Packs {
     fn fill(&self, feed: &Feed, m: &Manifest, progress: &mut Progress) -> Result<()> {
         let mut here = Vec::new();
         for p in &m.parts {
+            heed()?;
             let file = self.path(p)?;
             if length(&file) >= p.size && !whole(&file, p) {
                 fs::remove_file(&file)?;
@@ -559,6 +656,7 @@ impl Packs {
                 let others = here.iter().sum::<u64>() - here[i];
                 fetch_pack(&self.path(p)?, feed.address(&p.name)?, p, &mut |n| {
                     progress.reach(others + n);
+                    heed()
                 })?;
                 here[i] = p.size;
                 progress.reach(others + p.size);
@@ -1050,7 +1148,7 @@ fn restore(root: &Path, state: &mut State) -> Result<()> {
 }
 fn run() -> Result<u8> {
     let mut args = env::args_os().skip(1);
-    let action=args.next().ok_or("install SOURCE DEST | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove")?;
+    let action=args.next().ok_or("install SOURCE DEST | start | check | apply HASH | repair [SOURCE] | verify | rollback | health | remove | held | cancel")?;
     let op = action.to_str().ok_or("command")?;
     if op == "--release-info" {
         // Only public key IDs are reported, never keys or credentials.
@@ -1087,11 +1185,20 @@ fn run() -> Result<u8> {
     // argument after it to the launcher.
     let mut progress = Progress::quiet();
     let mut args = args.collect::<Vec<_>>();
-    if matches!(op, "check" | "apply" | "verify" | "repair") {
+    // A check made by itself, at start-up, leaves a held download held.
+    let mut by_itself = false;
+    if matches!(
+        op,
+        "check" | "apply" | "verify" | "repair" | "held" | "cancel"
+    ) {
         args.retain(|a| {
             progress.on |= a == "--progress";
-            a != "--progress"
+            by_itself |= a == "--unless-held";
+            a != "--progress" && a != "--unless-held"
         });
+        if progress.on && op == "check" {
+            listen();
+        }
     }
     let mut args = args.into_iter();
     if op == "install" {
@@ -1232,6 +1339,13 @@ fn run() -> Result<u8> {
         println!("Installed {}", m.version);
         return Ok(0);
     }
+    if op == "held" {
+        return Ok(Kept::held(root).map_or(0, |k| k.report(&mut progress)));
+    }
+    if op == "cancel" {
+        let kept = Kept::read(root).ok_or("no download to cancel")?;
+        return Ok(Packs::cancel(root, kept).report(&mut progress));
+    }
     require(matches!(op, "check" | "repair"), "unknown action")?;
     let offline = channel() == "local" && env::var_os("OPENMERCS_FIXTURE").is_none();
     if op == "check" && offline {
@@ -1257,7 +1371,11 @@ fn run() -> Result<u8> {
                 .clone()
                 .ok_or("supply a local package")?,
         ),
-        _ => Feed::discover(dir)?,
+        _ => match (Feed::discover(dir), Kept::held(root)) {
+            // Offline, a held download is still there to be shown.
+            (Err(_), Some(kept)) if by_itself => return Ok(kept.report(&mut progress)),
+            (feed, _) => feed?,
+        },
     };
     let m = feed.fetch(dir)?;
     if channel() == "stable" {
@@ -1291,10 +1409,41 @@ fn run() -> Result<u8> {
             }
         }
     }
+    if by_itself
+        && let Some(kept) = Kept::held(root)
+        && kept.digest == digest
+    {
+        return Ok(kept.report(&mut progress));
+    }
     let packs = match feed {
         Feed::Assets(_) => {
             let packs = Packs::open(root, dir, &digest)?;
-            packs.fill(&feed, &m, &mut progress)?;
+            let mut kept = Kept {
+                state: "active".into(),
+                digest: digest.clone(),
+                version: m.version.clone(),
+                done: 0,
+                total: m.parts.iter().map(|p| p.size).sum(),
+            };
+            // Without a place beside the installation there is nothing to keep.
+            let _ = kept.write(root);
+            match packs.fill(&feed, &m, &mut progress) {
+                Err(e) if e.is::<Asked>() => {
+                    if ASKED.load(Relaxed) == CANCEL_IT {
+                        kept = Packs::cancel(root, kept);
+                    } else {
+                        kept.state = "paused".into();
+                        kept.done = m
+                            .parts
+                            .iter()
+                            .map(|p| packs.path(p).map_or(0, |f| length(&f)))
+                            .sum();
+                        let _ = kept.write(root);
+                    }
+                    return Ok(kept.report(&mut progress));
+                }
+                other => other?,
+            }
             Some(packs)
         }
         Feed::Folder(_) => None,
@@ -1578,6 +1727,38 @@ mod tests {
         Packs::open(&root, &root, &two).unwrap();
         Packs::discard(&root, None);
         assert!(!home.exists(), "an empty folder was left behind");
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn a_pause_and_a_cancel_outlast_the_launcher_and_a_broken_download_does_not_hold() {
+        let parent = env::temp_dir().join(unique().unwrap());
+        let root = parent.join("OpenMercs");
+        fs::create_dir_all(&root).unwrap();
+        let digest = "a".repeat(64);
+        let packs = Packs::open(&root, &root, &digest).unwrap();
+        fs::write(packs.0.join("x-0000.pack"), b"1234").unwrap();
+        let mut kept = Kept {
+            state: "active".into(),
+            digest,
+            version: "1.0.2".into(),
+            done: 4,
+            total: 10,
+        };
+        kept.write(&root).unwrap();
+        assert!(Kept::held(&root).is_none() && Kept::read(&root).is_some());
+        kept.state = "paused".into();
+        kept.write(&root).unwrap();
+        let mut progress = Progress::quiet();
+        assert_eq!(Kept::held(&root).unwrap().report(&mut progress), HELD);
+        assert_eq!((progress.stage, progress.done), ("paused", 4));
+        assert!(packs.0.join("x-0000.pack").exists());
+        Packs::cancel(&root, kept);
+        assert!(!packs.0.exists(), "a cancelled download kept its packs");
+        Kept::held(&root).unwrap().report(&mut progress);
+        assert_eq!((progress.stage, progress.done), ("stopped", 0));
+        Packs::discard(&root, None);
+        assert!(!Packs::home(&root).unwrap().exists());
         fs::remove_dir_all(parent).unwrap();
     }
 

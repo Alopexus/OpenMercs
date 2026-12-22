@@ -6,6 +6,7 @@ mod support;
 mod textures;
 mod transfer;
 use setup::Stage;
+use transfer::Ask;
 
 use crate::{
     folder_dialog::{self, Chosen},
@@ -437,12 +438,13 @@ impl Pages {
         }
         if let Err(e) = self.install.health() {
             self.notice = e;
-        } else if self.machine.check_updates
-            && self.install.installed()
-            && self.update.is_none()
-            && self.offer.is_none()
-        {
-            self.updater("check");
+        } else if self.install.installed() && self.update.is_none() && self.offer.is_none() {
+            // A paused or cancelled download stays so until the player says.
+            self.updater(if self.machine.check_updates {
+                "check at start"
+            } else {
+                "held"
+            });
         }
     }
 
@@ -460,7 +462,15 @@ impl Pages {
             || self.textures.running()
             || self.addons.job.is_some()
             || self.job.is_some()
-            || self.update.as_ref().is_some_and(|(job, _)| *job != "check")
+            || self
+                .update
+                .as_ref()
+                .is_some_and(|(job, _)| !matches!(*job, "check" | "held" | "cancel"))
+    }
+
+    /// Nothing else is at work, so the settings can be used.
+    fn free(&self) -> bool {
+        !self.busy() && self.lease.is_some() && self.dialog.is_none()
     }
 
     fn request(&mut self, request: Request) {
@@ -476,21 +486,29 @@ impl Pages {
             return;
         }
         self.confirmation = None;
+        let by_itself = action == "check at start";
+        let action = if by_itself { "check" } else { action };
+        let before = std::mem::take(&mut self.status);
         let offer = self.offer.take();
         if action == "apply" && offer.is_none() {
             return;
         }
         self.status = match action {
             "check" => "Checking for updates…".into(),
+            "held" => before,
+            "cancel" => "Cancelling the download…".into(),
             "apply" => "Verifying and installing the approved update…".into(),
             _ => format!("Working on {action}..."),
         };
-        let progress = self.transfer.begin(action);
+        let (progress, orders) = self.transfer.begin(action);
         self.update = Some((
             action,
             background(move || match (action, offer) {
-                ("apply", Some(offer)) => install.update(&[action, &offer.digest], &progress),
-                _ => install.update(&[action], &progress),
+                ("apply", Some(offer)) => {
+                    install.update(&[action, &offer.digest], &progress, orders)
+                }
+                _ if by_itself => install.update(&[action, "--unless-held"], &progress, orders),
+                _ => install.update(&[action], &progress, orders),
             }),
         ));
     }
@@ -602,8 +620,14 @@ impl Pages {
         {
             let action = *action;
             self.update = None;
-            let downloading = std::mem::take(&mut self.transfer).percent().is_some();
+            match &result {
+                Ok(output) => self
+                    .transfer
+                    .end(u8::try_from(output.code).unwrap_or(1), &output.text),
+                Err(e) => self.transfer.end(1, e),
+            }
             match result {
+                Ok(output) if action == "held" && output.code != 11 => {}
                 Ok(output) => {
                     self.status = if action == "check" && output.code == 10 {
                         match runtime::Offer::parse(&output.text) {
@@ -617,18 +641,11 @@ impl Pages {
                     } else {
                         output.text
                     };
-                    // A download that stops part of the way is told on every
-                    // page. Being offline at start-up is not worth one.
-                    if downloading && !matches!(output.code, 0 | 10) {
-                        self.notice = self
-                            .status
-                            .trim_start_matches("OpenMercs setup: ")
-                            .to_owned();
-                    }
                     if self.status.is_empty() {
                         self.status = match output.code {
                             0 => "Complete".into(),
                             10 => "Update available".into(),
+                            11 => "The download waits for you".into(),
                             n => format!("Failed ({n})"),
                         }
                     }
@@ -853,9 +870,10 @@ impl Pages {
                                 if page == Page::Home {
                                     ui.add_space(if small { 16. } else { 28. });
                                 }
-                                ui.add_enabled_ui(
-                                    !self.busy() && self.lease.is_some() && self.dialog.is_none(),
-                                    |ui| match page {
+                                // Updates keeps its strip in use while the game
+                                // runs, and rests the remainder itself.
+                                ui.add_enabled_ui(page == Page::Updates || self.free(), |ui| {
+                                    match page {
                                         Page::Home => self.summary(ui, small),
                                         Page::Files => self.files(ui),
                                         Page::Display => self.display(ui),
@@ -867,8 +885,8 @@ impl Pages {
                                         Page::Report => self.reports(ui),
                                         Page::Addons => self.addons(ui),
                                         Page::About => self.about(ui),
-                                    },
-                                );
+                                    }
+                                });
                             });
                     });
             });
@@ -1168,9 +1186,21 @@ impl Pages {
         }
     }
 
-    /// A download under way, on Home. PLAY above it stays available.
+    /// Do what a button on the strip said.
+    fn ask(&mut self, pressed: Option<(Ask, egui::Id)>) {
+        match pressed {
+            Some((Ask::Cancel, id)) => self.ask_confirmation("cancel", id),
+            Some((Ask::Pause, _)) => {
+                self.transfer.order(Ask::Pause);
+            }
+            Some((Ask::Resume, _)) => self.updater("check"),
+            None => {}
+        }
+    }
+
+    /// A download under way or held, on Home. PLAY above it stays available.
     fn update_strip(&mut self, ui: &mut Ui, gap: f32) {
-        if self.update.is_none() || self.transfer.percent().is_none() {
+        if !self.transfer.visible() || self.offer.is_some() {
             return;
         }
         ui.add_space(gap);
@@ -1181,12 +1211,12 @@ impl Pages {
             .inner_margin(egui::Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                self.transfer.draw(ui);
+                self.transfer.draw(ui).flatten()
             });
+        self.ask(strip.inner);
         #[cfg(test)]
         ui.ctx()
             .data_mut(|d| d.insert_temp(egui::Id::new("review-update"), strip.response.rect));
-        let _ = strip;
     }
 
     fn banner(&mut self, ui: &mut Ui, page: Page, gap: f32) {
@@ -1676,11 +1706,76 @@ mod tests {
             assert_eq!(draw(&mut host, &mut pages, "update-page"), None);
             pages.transfer.fixture("download", 1_244_000_000, TOTAL, 0);
             draw(&mut host, &mut pages, "update-stalled");
+            pages.update = None;
+            pages.page = Page::Home;
+            pages.transfer.fixture("paused", 1_244_000_000, TOTAL, 0);
+            assert!(draw(&mut host, &mut pages, "update-paused").is_some());
+            pages.confirmation = Some("cancel");
+            draw(&mut host, &mut pages, "update-cancel-asked");
+            pages.confirmation = None;
+            pages.transfer.fixture("stopped", 0, TOTAL, 0);
+            assert!(draw(&mut host, &mut pages, "update-cancelled").is_some());
+            pages.transfer.fixture("download", 1_244_000_000, TOTAL, 0);
+            let why = "OpenMercs setup: The download stopped: Could not resolve host: api.github.com. What has arrived is kept.";
+            pages.transfer.end(1, why);
+            assert!(draw(&mut host, &mut pages, "update-broken").is_some());
+            pages.page = Page::Updates;
             pages.update = Some(("apply", mpsc::channel().1));
-            pages.transfer.begin("apply");
+            let _ends = pages.transfer.begin("apply");
             pages.transfer.fixture("verify", 2_100_000_000, TOTAL, 0);
             draw(&mut host, &mut pages, "update-installing");
             assert!(pages.busy());
+        }
+    }
+
+    #[test]
+    fn the_download_buttons_work_on_both_pages_and_while_the_launcher_is_busy() {
+        use egui::{Event, Modifiers, PointerButton};
+        for page in [Page::Home, Page::Updates] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(600.);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+            pages.media.usable = true;
+            pages.page = page;
+            // Another worker, as a running game is, rests every other control.
+            let (_worker, job) = mpsc::channel();
+            pages.job = Some(job);
+            assert!(pages.busy());
+            let mut click = |pages: &mut Pages, label: &str| {
+                for _ in 0..3 {
+                    let _ = host.run((960, 600), |ctx| pages.draw(ctx));
+                }
+                let id = egui::Id::new(label.to_owned());
+                let rect = host.context().data(|d| d.get_temp::<egui::Rect>(id));
+                let pos = rect.unwrap_or_else(|| panic!("no {label}")).center();
+                for pressed in [true, false] {
+                    host.push_event(Event::PointerMoved(pos));
+                    host.push_event(Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    });
+                    let _ = host.run((960, 600), |ctx| pages.draw(ctx));
+                }
+            };
+            let (_reports, heard) = pages.transfer.begin("check");
+            pages.transfer.fixture("download", 1_000, 3_000, 0);
+            click(&mut pages, "PAUSE");
+            assert_eq!(heard.try_recv(), Ok("pause"));
+            pages.transfer.fixture("download", 1_000, 3_000, 0);
+            click(&mut pages, "CANCEL");
+            assert_eq!(pages.confirmation, Some("cancel"), "nothing was asked");
+            assert!(heard.try_recv().is_err(), "cancelled without asking");
+            pages.confirmation = None;
+            pages.return_focus = None;
+            for (stage, label) in [("paused", "RESUME"), ("stopped", "START DOWNLOAD")] {
+                pages.transfer.fixture(stage, 1_000, 3_000, 0);
+                pages.update = None;
+                click(&mut pages, label);
+                assert_eq!(pages.update.as_ref().map(|u| u.0), Some("check"), "{label}");
+            }
         }
     }
 
@@ -1697,12 +1792,8 @@ mod tests {
             sender.send(Ok(Output { code: 1, text })).unwrap();
             assert!(pages.poll());
             assert!(pages.status.contains("too slow") && pages.offer.is_none());
-            let told = if started {
-                "The download stopped: too slow."
-            } else {
-                ""
-            };
-            assert_eq!(pages.notice, told);
+            assert_eq!(pages.transfer.visible(), started);
+            assert!(pages.notice.is_empty());
         }
     }
 

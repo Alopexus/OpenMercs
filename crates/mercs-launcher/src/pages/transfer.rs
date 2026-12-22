@@ -12,24 +12,96 @@ const WINDOW: Duration = Duration::from_secs(6);
 /// How much of the window must have passed before a speed is worth showing.
 const SETTLED: Duration = Duration::from_millis(1500);
 
+/// What a player can ask of a download.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Ask {
+    Pause,
+    Resume,
+    Cancel,
+}
+
 #[derive(Default)]
 pub(super) struct Transfer {
     reports: Option<Receiver<Progress>>,
+    orders: Option<mpsc::Sender<&'static str>>,
     now: Option<Progress>,
     arrived: VecDeque<(Instant, u64)>,
     /// The player approved the update, and its files are checked once more.
     installing: bool,
+    /// An updater is at work on it.
+    running: bool,
+    /// Told to end, and not ended yet.
+    asked: Option<Ask>,
+    /// Why it broke off, when nobody asked it to.
+    broken: Option<String>,
 }
 
 impl Transfer {
-    pub(super) fn begin(&mut self, action: &str) -> mpsc::Sender<Progress> {
+    /// The two ends the updater's own thread takes: where it reports, and
+    /// where it hears the player.
+    pub(super) fn begin(
+        &mut self,
+        action: &str,
+    ) -> (mpsc::Sender<Progress>, Receiver<&'static str>) {
         let (sender, receiver) = mpsc::channel();
+        let (orders, heard) = mpsc::channel();
+        // A held download stays in view while it starts again.
+        let held = self.held() && action != "apply";
         *self = Self {
             reports: Some(receiver),
+            orders: Some(orders),
+            now: self.now.take().filter(|_| held),
             installing: action == "apply",
+            running: true,
             ..Self::default()
         };
-        sender
+        (sender, heard)
+    }
+
+    /// The updater has ended. A download that did not finish stays in view.
+    pub(super) fn end(&mut self, code: u8, why: &str) {
+        self.poll();
+        let shown = self
+            .now
+            .as_ref()
+            .is_some_and(|p| matches!(&*p.stage, "download" | "paused" | "stopped"));
+        let broke = code != 11;
+        if self.installing || matches!(code, 0 | 10) || !shown {
+            *self = Self::default();
+            return;
+        }
+        (self.reports, self.orders, self.asked) = (None, None, None);
+        self.running = false;
+        self.broken = broke.then(|| {
+            // The title says that it stopped.
+            why.trim_start_matches("OpenMercs setup: ")
+                .trim_start_matches("The download stopped: ")
+                .to_owned()
+        });
+    }
+
+    /// Waiting for the player, with no updater at work.
+    pub(super) fn held(&self) -> bool {
+        !self.running && self.now.is_some()
+    }
+
+    /// Worth a place on Home.
+    pub(super) fn visible(&self) -> bool {
+        self.held() || self.percent().is_some()
+    }
+
+    /// Tell a running download. False when none is there to hear it.
+    pub(super) fn order(&mut self, ask: Ask) -> bool {
+        let word = if ask == Ask::Cancel {
+            "cancel"
+        } else {
+            "pause"
+        };
+        let heard = self.running && self.orders.as_ref().is_some_and(|o| o.send(word).is_ok());
+        if heard {
+            self.asked = Some(ask);
+        }
+        heard
     }
 
     pub(super) fn poll(&mut self) -> bool {
@@ -71,17 +143,29 @@ impl Transfer {
     /// For the rail: the share of a download that has arrived.
     pub(super) fn percent(&self) -> Option<String> {
         let p = self.now.as_ref()?;
-        matches!(&*p.stage, "download" | "unpack")
-            .then(|| format!("{}%", (self.part() * 100.) as u32))
+        matches!(&*p.stage, "download" | "unpack" | "paused").then(|| self.share())
+    }
+
+    fn share(&self) -> String {
+        format!("{}%", (self.part() * 100.) as u32)
     }
 
     fn title(&self) -> Option<String> {
         let p = self.now.as_ref()?;
-        Some(match &*p.stage {
-            "download" => format!("Downloading OpenMercs {}", p.version),
-            "unpack" => format!("Checking and unpacking OpenMercs {}", p.version),
-            "verify" if self.installing => format!("Installing OpenMercs {}", p.version),
-            "verify" => format!("Checking the files of OpenMercs {}", p.version),
+        let v = &p.version;
+        Some(match (&*p.stage, self.asked) {
+            _ if self.broken.is_some() => format!("The download of OpenMercs {v} stopped"),
+            ("download", Some(Ask::Cancel)) => "Cancelling the download…".into(),
+            ("download", Some(_)) => "Pausing the download…".into(),
+            ("download", None) => format!("Downloading OpenMercs {v}"),
+            ("paused" | "stopped", _) if self.running => {
+                format!("Starting the download of OpenMercs {v}…")
+            }
+            ("paused", _) => format!("The download of OpenMercs {v} is paused"),
+            ("stopped", _) => format!("OpenMercs {v} is available"),
+            ("unpack", _) => format!("Checking and unpacking OpenMercs {v}"),
+            ("verify", _) if self.installing => format!("Installing OpenMercs {v}"),
+            ("verify", _) => format!("Checking the files of OpenMercs {v}"),
             _ => return None,
         })
     }
@@ -90,8 +174,15 @@ impl Transfer {
         let Some(p) = &self.now else {
             return String::new();
         };
+        if p.stage == "stopped" {
+            return format!("{} to download", amount(p.total));
+        }
         let mut parts = vec![format!("{} of {}", amount(p.done), amount(p.total))];
-        if p.stage == "download" && p.done < p.total {
+        if p.stage == "download"
+            && p.done < p.total
+            && self.asked.is_none()
+            && self.broken.is_none()
+        {
             match self.speed() {
                 Some(speed) if speed >= 1. => {
                     parts.push(format!("{}/s", amount(speed as u64)));
@@ -104,41 +195,88 @@ impl Transfer {
         parts.join("   ·   ")
     }
 
-    /// The strip both pages draw. Nothing until the updater has something to
-    /// count, so a check that finds no update shows nothing here.
-    pub(super) fn draw(&self, ui: &mut Ui) -> bool {
-        let Some(title) = self.title() else {
-            return false;
-        };
+    /// The buttons that make sense now, the main one last.
+    fn choices(&self) -> &'static [(&'static str, Ask)] {
+        let stage = self.now.as_ref().map(|p| &*p.stage);
+        match stage {
+            Some("stopped") if self.held() && self.broken.is_none() => {
+                &[("START DOWNLOAD", Ask::Resume)]
+            }
+            Some(_) if self.held() => &[("CANCEL", Ask::Cancel), ("RESUME", Ask::Resume)],
+            Some("download") if self.asked.is_none() => {
+                &[("CANCEL", Ask::Cancel), ("PAUSE", Ask::Pause)]
+            }
+            _ => &[],
+        }
+    }
+
+    /// What is asked before a download is thrown away.
+    pub(super) fn cancelling(&self) -> String {
+        let done = self.now.as_ref().map_or(0, |p| p.done);
+        format!(
+            "The {} that has arrived will be deleted. You can start again whenever you like.",
+            amount(done)
+        )
+    }
+
+    /// The strip both pages draw, and the button pressed on it. Nothing until
+    /// the updater has something to count, so a check that finds no update
+    /// shows nothing here.
+    pub(super) fn draw(&self, ui: &mut Ui) -> Option<Option<(Ask, egui::Id)>> {
+        let title = self.title()?;
+        let stopped = self.now.as_ref().is_some_and(|p| p.stage == "stopped");
+        let mut pressed = None;
         ui.scope(|ui| {
-            // The rest of the page rests while an update installs. This does not.
-            ui.set_opacity(1.);
             ui.spacing_mut().item_spacing.y = 8.;
             ui.spacing_mut().interact_size.y = 22.;
             // The part still to come reads against both pages' backgrounds.
             ui.visuals_mut().extreme_bg_color = Color::from_white_alpha(34);
             ui.horizontal(|ui| {
                 ui.label(text(&title, 17.).color(Color::WHITE));
+                if !stopped {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.monospace(self.share());
+                    });
+                }
+            });
+            if !stopped {
+                let resting = self.held() || self.asked.is_some();
+                ui.add(
+                    egui::ProgressBar::new(self.part())
+                        .desired_width(ui.available_width())
+                        .desired_height(8.)
+                        .corner_radius(4.)
+                        .fill(if resting { MUTED } else { AMBER }),
+                );
+            }
+            if let Some(why) = &self.broken {
+                ui.label(RichText::new(why).size(14.));
+            }
+            ui.horizontal(|ui| {
+                ui.set_min_height(30.);
+                ui.label(RichText::new(self.detail()).monospace().size(12.));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.monospace(format!("{}%", (self.part() * 100.) as u32));
+                    for (label, ask) in self.choices().iter().rev() {
+                        let button =
+                            ui.add(egui::Button::new(text(label, 14.)).min_size(vec2(88., 30.)));
+                        #[cfg(test)]
+                        ui.data_mut(|d| d.insert_temp(egui::Id::new(*label), button.rect));
+                        if button.clicked() {
+                            pressed = Some((*ask, button.id));
+                        }
+                    }
                 });
             });
-            ui.add(
-                egui::ProgressBar::new(self.part())
-                    .desired_width(ui.available_width())
-                    .desired_height(8.)
-                    .corner_radius(4.)
-                    .fill(AMBER),
-            );
-            ui.label(RichText::new(self.detail()).monospace().size(12.));
         });
-        true
+        Some(pressed)
     }
 
     #[cfg(test)]
     pub(super) fn fixture(&mut self, stage: &str, done: u64, total: u64, speed: u64) {
         *self = Self {
             installing: self.installing,
+            running: !matches!(stage, "paused" | "stopped"),
+            orders: self.orders.take(),
             ..Self::default()
         };
         let now = Instant::now();
@@ -267,8 +405,65 @@ mod tests {
         t.fixture("verify", 5, 10, 0);
         assert!(t.title().unwrap().starts_with("Checking the files"));
         assert!(t.percent().is_none(), "the rail counts downloads alone");
-        t.begin("apply");
+        let _ends = t.begin("apply");
         t.fixture("verify", 5, 10, 0);
         assert_eq!(t.title().unwrap(), "Installing OpenMercs 1.0.2");
+    }
+
+    #[test]
+    fn a_download_can_be_paused_resumed_cancelled_and_started() {
+        let labels = |t: &Transfer| t.choices().iter().map(|c| c.0).collect::<Vec<_>>();
+        let mut t = Transfer::default();
+        let (reports, heard) = t.begin("check");
+        assert!(!t.visible() && labels(&t).is_empty(), "nothing to hold yet");
+        reports.send(report("download", 1_000_000_000)).unwrap();
+        assert!(t.poll() && t.visible());
+        assert_eq!(labels(&t), ["CANCEL", "PAUSE"]);
+        assert!(t.order(Ask::Pause));
+        assert_eq!(heard.recv(), Ok("pause"));
+        assert_eq!(t.title().unwrap(), "Pausing the download…");
+        assert!(labels(&t).is_empty(), "asked twice");
+        reports.send(report("paused", 1_100_000_000)).unwrap();
+        t.end(11, "");
+        assert_eq!(
+            t.title().unwrap(),
+            "The download of OpenMercs 1.0.2 is paused"
+        );
+        assert_eq!(t.detail(), "1.10 GB of 3.00 GB");
+        assert_eq!(
+            (labels(&t), t.percent().unwrap()),
+            (vec!["CANCEL", "RESUME"], "36%".into())
+        );
+        assert!(!t.order(Ask::Cancel), "nobody is there to hear it");
+        // Resuming keeps the strip while the kept packs are looked over.
+        let (reports, _heard) = t.begin("check");
+        assert!(t.title().unwrap().starts_with("Starting the download"));
+        assert!(t.visible() && labels(&t).is_empty());
+        reports.send(report("download", 1_100_000_000)).unwrap();
+        t.poll();
+        assert!(t.order(Ask::Cancel));
+        reports.send(report("stopped", 0)).unwrap();
+        t.end(11, "");
+        assert_eq!(t.title().unwrap(), "OpenMercs 1.0.2 is available");
+        assert_eq!((labels(&t), t.percent()), (vec!["START DOWNLOAD"], None));
+        assert_eq!(t.detail(), "3.00 GB to download");
+    }
+
+    #[test]
+    fn a_download_that_breaks_off_says_why_and_can_be_resumed() {
+        let mut t = Transfer::default();
+        let (reports, _heard) = t.begin("check");
+        reports.send(report("download", 1_000_000_000)).unwrap();
+        t.end(1, "OpenMercs setup: The download stopped: too slow.");
+        assert_eq!(t.broken.as_deref(), Some("too slow."));
+        assert!(t.held() && t.choices().iter().any(|c| c.0 == "RESUME"));
+        assert!(!t.detail().contains("connection"));
+        // Offline at start-up there was never a download to speak of.
+        let _ends = t.begin("apply");
+        t.end(1, "no");
+        assert!(!t.visible() && t.now.is_none());
+        let _ends = t.begin("check");
+        t.end(1, "no network");
+        assert!(!t.visible());
     }
 }
