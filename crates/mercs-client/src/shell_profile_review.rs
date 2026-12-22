@@ -148,6 +148,9 @@ pub fn selftest_shell_profile(bytes: Vec<u8>) {
     let mut layer = Framebuffer::new(width, height);
     let mut old = None;
     let mut cpu = Vec::new();
+    // The same frames in parts: the page laid out, the interface repainted
+    // where it changed, the room drawn (its films apart), the submission.
+    let mut parts: [Vec<f64>; 5] = Default::default();
     let settle = std::time::Instant::now();
     let mut settled = None;
     let mut frame = 0usize;
@@ -165,10 +168,13 @@ pub fn selftest_shell_profile(bytes: Vec<u8>) {
             });
             environment.end_ui(ctx);
         });
+        let laid = started.elapsed().as_secs_f64() * 1000.;
         paint.paint_changed(old.as_ref(), &mut layer);
+        let painted = started.elapsed().as_secs_f64() * 1000.;
         old = Some(paint);
         h.begin_frame([0, 0, 0, 255]).unwrap();
         environment.render(&mut h).unwrap();
+        let drawn = started.elapsed().as_secs_f64() * 1000.;
         h.frame_boundary();
         h.screen(&layer, ui::next_revision());
         h.present().unwrap();
@@ -186,6 +192,17 @@ pub fn selftest_shell_profile(bytes: Vec<u8>) {
             Some(_) => {
                 h.gpu_timer_frame();
                 cpu.push(recorded);
+                let films = environment.film_ms;
+                let split = [
+                    laid,
+                    painted - laid,
+                    drawn - painted - films,
+                    films,
+                    recorded - drawn,
+                ];
+                for (part, ms) in parts.iter_mut().zip(split) {
+                    part.push(ms);
+                }
             }
             None => assert!(frame < 3000, "the view never settled"),
         }
@@ -213,6 +230,21 @@ pub fn selftest_shell_profile(bytes: Vec<u8>) {
         "profile: shell frames, CPU to the last submission (the device's wait left out): {}",
         shell_profile_spread(&cpu)
     );
+    for (name, part) in [
+        "the page laid out",
+        "the interface repainted",
+        "the room recorded",
+        "its monitor films",
+        "the interface handed over, the submission",
+    ]
+    .iter()
+    .zip(&parts)
+    {
+        println!(
+            "profile: shell frames, CPU, {name}: {}",
+            shell_profile_spread(part)
+        );
+    }
     shell_profile_gpu_lines(&h);
     shell_profile_still(
         &mut h,

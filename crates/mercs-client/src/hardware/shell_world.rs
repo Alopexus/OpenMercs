@@ -530,9 +530,6 @@ impl ResidentMesh {
         self.centre.set([c[0], c[1], c[2]]);
         Ok(())
     }
-    pub fn update_video(&self, h: &Hardware, image: &image::RgbaImage) -> Result<(), String> {
-        self.update_pixels(h, &textures::Pixels::rgba(image, true))
-    }
     pub fn update_pixels(&self, h: &Hardware, pixels: &textures::Pixels) -> Result<(), String> {
         if self.albedo.width() != pixels.width
             || self.albedo.height() != pixels.height

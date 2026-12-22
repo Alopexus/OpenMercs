@@ -1,4 +1,5 @@
 //! Shell-only authored world lifecycle. CPU UI and period renderer remain fallback.
+use crate::hardware::shell_world::textures::Pixels;
 use crate::shell_navigation::{self as navigation, Door, Exit};
 use crate::{
     hangar::MechPreview,
@@ -634,6 +635,9 @@ pub struct Environment {
     pub picked: Option<u8>,
     pub error: Option<String>,
     pub movies: Vec<Movie>,
+    /// What the last frame's monitor films took of the main thread, ms (the
+    /// room's timing test splits its frame by it).
+    pub film_ms: f64,
     /// Review-only: a pose drawn instead of the navigated one.
     review_pose: Option<crate::shell_camera::Pose>,
     /// **Review-only: the Mech the page shows posed and not drawn**
@@ -700,6 +704,7 @@ impl Default for Environment {
             picked: None,
             error: None,
             movies: vec![],
+            film_ms: 0.,
             review_pose: None,
             hide_mech: false,
             drawn_close: None,
@@ -1358,9 +1363,11 @@ impl Environment {
             }
         }
         scene.tick(h, now);
+        let films = std::time::Instant::now();
         for movie in &mut self.movies {
             movie.tick(h, scene, now);
         }
+        self.film_ms = films.elapsed().as_secs_f64() * 1000.;
         let mut camera = scene.camera(self.request.is_some());
         if let Some(a) = &ambient {
             camera.ambience = a.shader;
@@ -1845,17 +1852,79 @@ fn load_room(wanted: &'static str) -> Receiver<Result<Package, String>> {
     rx
 }
 // Small indexed original clips are decoded locally and kept out of asset packages.
+//
+// **A picture is finished once** (2026-12-23): scaled to its monitor and given
+// its mip levels on the film's own thread, and kept while the room is open.
+// Finishing one took an i7-6700T about 26 ms of the main thread, fourteen
+// times a second, for as long as the room stood, though a room's film is
+// sixty pictures long and loops. Now the main thread only hands them over.
 pub struct Movie {
     clip: String,
-    fit: String,
-    aspect: f32,
-    worker: Option<crate::media::native::Worker>,
+    pictures: Option<std::sync::mpsc::Receiver<Finished>>,
     info: Option<crate::media::native::Info>,
-    frames: Vec<image::RgbaImage>,
+    frames: Vec<Pixels>,
+    fit: String,
     last: usize,
     started: Option<f64>,
     ended: bool,
 }
+
+/// What a film's thread hands the room.
+enum Finished {
+    Info(crate::media::native::Info),
+    Picture(Pixels),
+    End,
+    Error(String),
+}
+
+/// Finished pictures waiting for the room; the film's thread stops there.
+const FILM_AHEAD: usize = 4;
+
+/// The side of a monitor's picture, pixels.
+const MONITOR: u32 = 512;
+
+/// One decoded picture as its monitor shows it: in its palette's colours,
+/// stretched or fitted to the monitor's shape over black, with its mips.
+fn finish_picture(
+    info: &crate::media::native::Info,
+    picture: &crate::media::native::Frame,
+    fit: &str,
+    aspect: f32,
+) -> Pixels {
+    use image::imageops;
+    let mut src = image::RgbaImage::new(info.width, info.height);
+    for (p, &index) in src.pixels_mut().zip(&picture.indices) {
+        let n = usize::from(index) * 3;
+        *p = image::Rgba([
+            picture.palette[n],
+            picture.palette[n + 1],
+            picture.palette[n + 2],
+            255,
+        ]);
+    }
+    let filter = imageops::FilterType::Triangle;
+    let image = if fit == "stretch" {
+        imageops::resize(&src, MONITOR, MONITOR, filter)
+    } else {
+        let side = MONITOR as f32;
+        let ratio = (src.width() as f32 / src.height() as f32) / aspect;
+        let (w, h) = if ratio >= 1. {
+            (MONITOR, (side / ratio).max(1.) as u32)
+        } else {
+            ((side * ratio).max(1.) as u32, MONITOR)
+        };
+        let mut image = image::RgbaImage::from_pixel(MONITOR, MONITOR, image::Rgba([0, 0, 0, 255]));
+        imageops::overlay(
+            &mut image,
+            &imageops::resize(&src, w, h, filter),
+            i64::from((MONITOR - w) / 2),
+            i64::from((MONITOR - h) / 2),
+        );
+        image
+    };
+    Pixels::rgba(&image, true)
+}
+
 impl Movie {
     pub fn review_stats(&self) -> serde_json::Value {
         serde_json::json!({"clip":self.clip,"decoded_frames":self.frames.len(),"declared_frames":self.info.as_ref().map(|i|i.frames),"frame_microseconds":self.info.as_ref().map(|i|i.micros),"fit":self.fit,"ended_decode":self.ended,"last_frame":self.last})
@@ -1871,62 +1940,89 @@ impl Movie {
                     .eq_ignore_ascii_case(&format!("{}.smk", screen.clip))
             })?
             .path();
+        let fit = screen.fit.clone();
+        let aspect = screen.aspect.unwrap_or(1.);
+        let pictures = crate::media::native::Worker::open(&path)
+            .ok()
+            .and_then(|worker| Self::finish_ahead(worker, fit.clone(), aspect));
         Some(Self {
             clip: screen.clip.clone(),
-            fit: screen.fit.clone(),
-            aspect: screen.aspect.unwrap_or(1.),
-            worker: crate::media::native::Worker::open(&path).ok(),
+            pictures,
             info: None,
             frames: vec![],
+            fit,
             last: usize::MAX,
             started: None,
             ended: false,
         })
     }
-    fn tick(&mut self, h: &Hardware, scene: &Scene, now: f64) {
-        for _ in 0..4 {
-            let Some(event) = self.worker.as_ref().and_then(|w| w.receive()) else {
-                break;
-            };
-            match event {
-                crate::media::native::Event::Info(i) => {
-                    if i.frames > 240
-                        || u64::from(i.width) * u64::from(i.height) * u64::from(i.frames)
-                            > 32 * 1024 * 1024
-                    {
-                        self.worker = None;
-                        break;
-                    }
-                    self.info = Some(i);
-                }
-                crate::media::native::Event::Frame(f) => {
-                    if let Some(i) = &self.info {
-                        let mut image = image::RgbaImage::new(i.width, i.height);
-                        for (p, index) in image.pixels_mut().zip(f.indices) {
-                            let n = usize::from(index) * 3;
-                            *p = image::Rgba([
-                                f.palette[n],
-                                f.palette[n + 1],
-                                f.palette[n + 2],
-                                255,
-                            ]);
+
+    /// The film's thread: each decoded picture finished and handed over in
+    /// order. It ends with the film, or once the room has let the film go.
+    fn finish_ahead(
+        mut worker: crate::media::native::Worker,
+        fit: String,
+        aspect: f32,
+    ) -> Option<std::sync::mpsc::Receiver<Finished>> {
+        use crate::media::native::Event;
+        let (tx, rx) = std::sync::mpsc::sync_channel(FILM_AHEAD);
+        std::thread::Builder::new()
+            .name("room film".to_owned())
+            .spawn(move || {
+                let Some(events) = worker.events.take() else {
+                    return;
+                };
+                let mut info = None;
+                for event in &events {
+                    let finished = match event {
+                        Event::Info(i) => {
+                            if i.frames > 240
+                                || u64::from(i.width) * u64::from(i.height) * u64::from(i.frames)
+                                    > 32 * 1024 * 1024
+                            {
+                                return;
+                            }
+                            info = Some(i.clone());
+                            Finished::Info(i)
                         }
-                        self.frames.push(image);
+                        Event::Frame(picture) => {
+                            let Some(info) = &info else { continue };
+                            Finished::Picture(finish_picture(info, &picture, &fit, aspect))
+                        }
+                        Event::End => Finished::End,
+                        Event::Error(e) => Finished::Error(e),
+                    };
+                    if tx.send(finished).is_err() {
+                        return;
                     }
                 }
-                crate::media::native::Event::End => {
+            })
+            .ok()?;
+        Some(rx)
+    }
+
+    /// The pictures finished since the last frame, taken in.
+    fn take_in(&mut self) {
+        while let Some(finished) = self.pictures.as_ref().and_then(|p| p.try_recv().ok()) {
+            match finished {
+                Finished::Info(i) => self.info = Some(i),
+                Finished::Picture(p) => self.frames.push(p),
+                Finished::End => {
                     self.ended = true;
-                    self.worker = None;
+                    self.pictures = None;
                 }
-                crate::media::native::Event::Error(e) => {
+                Finished::Error(e) => {
                     eprintln!("Shell monitor {}: {e}", self.clip);
-                    self.worker = None;
-                    break;
+                    self.pictures = None;
                 }
             }
         }
+    }
+
+    /// The picture due at `now`, where it is not the one already shown.
+    fn due(&mut self, now: f64) -> Option<usize> {
         if self.frames.is_empty() {
-            return;
+            return None;
         }
         let start = *self.started.get_or_insert(0.);
         let interval = self
@@ -1940,29 +2036,81 @@ impl Movie {
             frame.min(self.frames.len() - 1)
         };
         if self.last == frame {
-            return;
+            return None;
         }
         self.last = frame;
+        Some(frame)
+    }
+
+    fn tick(&mut self, h: &Hardware, scene: &Scene, now: f64) {
+        self.take_in();
+        let Some(frame) = self.due(now) else { return };
         if let Some(index) = scene
             .manifest
             .batches
             .iter()
             .position(|b| b.id == format!("video-{}", self.clip))
         {
-            let src = &self.frames[frame];
+            let _ = scene.meshes[index].update_pixels(h, &self.frames[frame]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod film_tests {
+    use super::*;
+    use crate::media::native::{Frame, Info};
+
+    fn film(width: u32, height: u32) -> (Info, Frame) {
+        let info = Info {
+            width,
+            height,
+            frames: 3,
+            micros: 71_000,
+            scale: 0,
+            audio: [[0; 3]; 7],
+        };
+        let picture = Frame {
+            palette: (0..768).map(|i| (i * 7 % 256) as u8).collect(),
+            indices: (0..width * height).map(|i| (i * 13 % 251) as u8).collect(),
+            audio: std::array::from_fn(|_| Vec::new()),
+        };
+        (info, picture)
+    }
+
+    /// **The finished picture is the one the room drew before** it was
+    /// finished ahead: the same steps, written out here as they stood.
+    #[test]
+    fn a_finished_picture_is_the_one_drawn_before() {
+        let (info, picture) = film(232, 252);
+        for (fit, aspect) in [
+            ("stretch", 1.724_137_9),
+            ("contain", 1.631_578_9),
+            ("contain", 0.8125),
+        ] {
+            let mut src = image::RgbaImage::new(info.width, info.height);
+            for (p, &index) in src.pixels_mut().zip(&picture.indices) {
+                let n = usize::from(index) * 3;
+                *p = image::Rgba([
+                    picture.palette[n],
+                    picture.palette[n + 1],
+                    picture.palette[n + 2],
+                    255,
+                ]);
+            }
             let mut image = image::RgbaImage::from_pixel(512, 512, image::Rgba([0, 0, 0, 255]));
-            if self.fit == "stretch" {
+            if fit == "stretch" {
                 image =
-                    image::imageops::resize(src, 512, 512, image::imageops::FilterType::Triangle);
+                    image::imageops::resize(&src, 512, 512, image::imageops::FilterType::Triangle);
             } else {
-                let ratio = (src.width() as f32 / src.height() as f32) / self.aspect;
+                let ratio = (src.width() as f32 / src.height() as f32) / aspect;
                 let (w, hh) = if ratio >= 1. {
                     (512, (512. / ratio).max(1.) as u32)
                 } else {
                     ((512. * ratio).max(1.) as u32, 512)
                 };
                 let resized =
-                    image::imageops::resize(src, w, hh, image::imageops::FilterType::Triangle);
+                    image::imageops::resize(&src, w, hh, image::imageops::FilterType::Triangle);
                 image::imageops::overlay(
                     &mut image,
                     &resized,
@@ -1970,8 +2118,48 @@ impl Movie {
                     i64::from((512 - hh) / 2),
                 );
             }
-            let _ = scene.meshes[index].update_video(h, &image);
+            let before = Pixels::rgba(&image, true);
+            let now = finish_picture(&info, &picture, fit, aspect);
+            assert_eq!(
+                (now.width, now.height, now.levels, now.format),
+                (before.width, before.height, before.levels, before.format)
+            );
+            assert!(now.bytes == before.bytes, "{fit} {aspect}");
         }
+    }
+
+    /// The film plays in order, waits on its last picture until all have
+    /// come, then loops; a picture already shown is not handed over again.
+    #[test]
+    fn a_film_waits_for_its_pictures_and_then_loops() {
+        let (info, picture) = film(8, 8);
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let mut movie = Movie {
+            clip: "test".into(),
+            pictures: Some(rx),
+            info: None,
+            frames: vec![],
+            fit: "stretch".into(),
+            last: usize::MAX,
+            started: None,
+            ended: false,
+        };
+        movie.take_in();
+        assert_eq!(movie.due(0.), None);
+        let finished = || Finished::Picture(finish_picture(&info, &picture, "stretch", 1.));
+        tx.send(Finished::Info(info.clone())).unwrap();
+        tx.send(finished()).unwrap();
+        tx.send(finished()).unwrap();
+        movie.take_in();
+        assert_eq!(movie.due(0.), Some(0));
+        assert_eq!(movie.due(0.05), None);
+        assert_eq!(movie.due(10.), Some(1));
+        tx.send(finished()).unwrap();
+        tx.send(Finished::End).unwrap();
+        movie.take_in();
+        assert_eq!(movie.due(0.071 * 2.5), Some(2));
+        assert_eq!(movie.due(0.071 * 3.5), Some(0));
+        assert_eq!(movie.due(0.071 * 4.5), Some(1));
     }
 }
 
