@@ -127,10 +127,16 @@ pub fn coop_return(
             .get(&p)
             .or_else(|| runtime.pilots.get(p).map(|x| &x.mech))
     };
+    // The weapon groups pilot `p` left his Mech with, his own.
+    let grouping = |p: usize, mech: &MechState| {
+        let modes = runtime.pilots.get(p)?.group_fire_by_group;
+        mercs_campaign::combat::flown_grouping(mech, modes, runtime.group_keys)
+    };
     // The commander, pilot 0.
     if flies && let Some(identity) = launch.player.mech.identity {
         let mech = state(0).unwrap_or(&runtime.pilots[0].mech);
         damage.push(MechDamage {
+            grouping: grouping(0, mech),
             configuration: Some(returned(&launch.player.mech.config, mech)),
             identity,
             sections: sections_of(mech),
@@ -147,6 +153,7 @@ pub fn coop_return(
         {
             let mech = state(p).unwrap_or(&pilot.mech);
             damage.push(MechDamage {
+                grouping: grouping(p, mech),
                 configuration: Some(returned(&seat.mech.config, mech)),
                 identity,
                 sections: sections_of(mech),
@@ -177,6 +184,7 @@ pub fn coop_return(
             }
             if let Some(identity) = seat.mech.identity {
                 damage.push(MechDamage {
+                    grouping: None,
                     configuration: Some(returned(&seat.mech.config, &actor.mech)),
                     identity,
                     sections: sections_of(&actor.mech),

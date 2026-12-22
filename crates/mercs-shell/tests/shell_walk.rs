@@ -553,6 +553,7 @@ fn a_career_runs_through_every_screen_headless() {
             kills_second: 1,
         },
         damage: vec![MechDamage {
+            grouping: None,
             configuration: None,
             identity,
             sections,
@@ -731,6 +732,7 @@ fn a_career_runs_through_every_screen_headless() {
                 kills_second: 0,
             },
             damage: vec![MechDamage {
+                grouping: None,
                 configuration: None,
                 identity,
                 sections: [SectionReport::default(); 8],

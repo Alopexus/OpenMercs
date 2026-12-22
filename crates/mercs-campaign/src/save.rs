@@ -1587,7 +1587,7 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
             Some((
                 mech.identity?,
                 fire_mode_bits(mech.group_fire),
-                mech.shared_weapon_sets(),
+                mech.kept_weapon_sets(),
             ))
         })
         .filter(|(_, bits, sets)| *bits != 0 || !sets.is_empty())
@@ -13236,6 +13236,37 @@ mod tests {
         ] {
             assert!(decode(&with(&chunk)).is_err(), "{what} is refused");
         }
+    }
+
+    /// **A lost weapon's groups are saved** while a repair can bring it
+    /// back: its set is in the chunk with the fitted weapons', the layout
+    /// the same. One no repair knows is let go.
+    #[test]
+    fn a_lost_weapons_set_is_saved_with_its_repair() {
+        let mut file = fixture();
+        let mech = &mut file.career.hangar[1];
+        let code = mech.config.weapons[0].equipment_code;
+        mech.weapon_sets.insert(code, 0b101);
+        let fitted = encode(&file);
+        let mech = &mut file.career.hangar[1];
+        mech.repair_config = Some(mech.config.clone());
+        mech.config.weapons.remove(0);
+        mech.config.weapon_count = mech.config.weapons.len() as u32;
+        assert!(mech.shared_weapon_sets().is_empty(), "no slot flies it");
+        let bytes = encode(&file);
+        let chunk = |bytes: &[u8]| {
+            let at = find_chunk(bytes, TAG_FIRE_MODES);
+            let length = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap());
+            bytes[at..at + 8 + length as usize].to_vec()
+        };
+        assert_eq!(chunk(&bytes), chunk(&fitted), "the same record");
+        let loaded = decode(&bytes).expect("it loads");
+        assert_eq!(loaded.career.hangar[1].weapon_sets.get(&code), Some(&0b101));
+        assert_eq!(encode(&loaded), bytes);
+        let mech = &mut file.career.hangar[1];
+        mech.repair_config.as_mut().unwrap().weapons.clear();
+        let gone = decode(&encode(&file)).expect("it loads");
+        assert!(gone.career.hangar[1].weapon_sets.is_empty());
     }
 
     /// **A launch carries the sets at its version 3** (item 29), only where

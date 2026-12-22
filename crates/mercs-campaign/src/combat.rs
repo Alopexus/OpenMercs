@@ -83,6 +83,32 @@ pub fn returned_config(before: &MekConfig, state: &MechState) -> MekConfig {
     config
 }
 
+/// **How a flight left its pilot's weapon groups**: each slot's one group
+/// and set and the pilot's mode a group, for the career's Mech to keep
+/// ([`crate::career::Mech::regroup`]). A weapon destroyed in flight keeps
+/// its slot, so its groups come home too. `None` under rules where a weapon
+/// takes one group and nothing is kept (Classic's, `RULE` 142's others): the
+/// original keeps none of it with a Mech.
+#[must_use]
+pub fn flown_grouping(
+    state: &MechState,
+    group_fire: [bool; crate::career::WEAPON_GROUPS],
+    group_keys: mercs_sim::group_keys::GroupKeys,
+) -> Option<crate::career::WeaponGrouping> {
+    group_keys.shared().then(|| crate::career::WeaponGrouping {
+        group_fire,
+        weapons: state
+            .slots
+            .iter()
+            .map(|slot| crate::career::GroupedWeapon {
+                code: u32::from(slot.mount.equipment_code),
+                group: slot.mount.group,
+                set: slot.groups,
+            })
+            .collect(),
+    })
+}
+
 pub fn section_missing(current: &MekConfig, reference: &MekConfig, section: usize) -> bool {
     match (current.pieces.get(section), reference.pieces.get(section)) {
         (Some(a), Some(b)) => a

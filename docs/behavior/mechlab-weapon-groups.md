@@ -55,6 +55,32 @@ because they cost, weigh and take nothing. `Shell::groups_only` is the one rule,
   back byte for byte until a mode is set. A record for a Mech no longer owned is let go rather than
   refused, because an older build keeps the chunk through a sale it knows nothing of.
 
+## Home from a flight (2026-12-23)
+
+The original keeps nothing of the cockpit's groups with a Mech. **Under Enhanced the groups, the sets
+and the fire modes a flight ends with are kept with the career's own Mech**: the next mission flies
+them, the Mechlab shows them, and the settlement's autosave holds them.
+
+- `combat::flown_grouping` reads them from the pilot's Mech and his modes when the mission's return is
+  made, only where the flight's rules give a weapon several groups (`GroupKeys::Shared`). They cross
+  in `MechDamage::grouping`, beside the Mech's identity, and `Mech::regroup` keeps them when the
+  mission settles. The simulation, the launch codec and the recordings are unchanged.
+- **Won, lost or aborted** alike: each settles through the same return. A mission nothing settles
+  keeps none: a Commander's death ends the career, and a Mech destroyed or ejected from is gone.
+- **The owned Mech is found by its identity**, never by its design: a twin of the same design keeps
+  its own groups.
+- **A weapon destroyed in flight** keeps its slot, so its groups come home. They go into the layout a
+  repair restores (`Mech::repair_config`) and the Mech's sets, and `WGRP` writes a lost weapon's set
+  while a repair can bring it back (`Mech::kept_weapon_sets`; the same record, version 2).
+- **Restarted as the other preset**: an Enhanced restart launches in the groups the last Enhanced
+  attempt left, and the mission's return keeps the last ones. A Classic restart flies the groups the
+  Mech launched with.
+- **Co-op**: the match host's session holds every pilot's groups, so the commander's settlement gives
+  each player's to the Mech he flew. Nothing new crosses the wire. An AI mate sets none.
+- **A scene that authors its own player** flies the scene's Mech: nothing comes home, as its damage.
+- **Classic** keeps none, whatever a restart flew. Instant Action's designs are their own: what is set
+  in flight there is the flight's.
+
 ## Flown
 
 `build_launch` clones the owned Mech into the launch, so the groups and modes cross with it. The
@@ -200,3 +226,9 @@ as the original. As in MechWarrior Online and MechWarrior 5.
   control); under Classic it opens one.
 - `mercs-client`: the touch GROUPS step on three displays with the pad's walk and taps; the
   desktop window worked by the pointer, with fourteen weapons.
+- Aboard (2026-12-23): `mercs-shell`, the lab's groups alone and a co-op player's; `mercs-client`
+  (archive), the desktop window.
+- Home from a flight: `mercs-shell`, the settlement (a twin, a lost weapon, the save, the repair,
+  Classic, co-op); `mercs-campaign`, the lost weapon's record; `mercs-client`, the restart's launch
+  and (archive, `the_groups_set_in_flight_come_home_with_the_mech`) four missions of one career;
+  `mercs-coop/tests/own_roster.rs` (archive), a guest's.

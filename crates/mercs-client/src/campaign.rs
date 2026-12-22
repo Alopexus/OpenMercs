@@ -89,6 +89,27 @@ pub struct Flight {
     pub abandoned: bool,
     /// When the runtime reported the mission over.
     pub over_since: Option<Instant>,
+    /// **The weapon groups an earlier attempt left the Mech with** (a
+    /// restart as the other preset), where that attempt's rules keep them.
+    pub grouping: Option<mercs_campaign::career::WeaponGrouping>,
+}
+
+/// The weapon groups `flight` leaves the career's Mech with: its pilot's as
+/// they stand, else (rules that keep none) an earlier attempt's.
+pub(crate) fn flown_grouping(
+    runtime: &mercs_sim::mission_runtime::MissionRuntime,
+    flight: &Flight,
+) -> Option<mercs_campaign::career::WeaponGrouping> {
+    if !flight.career_flies {
+        return None;
+    }
+    let pilot = &runtime.pilots[0];
+    mercs_campaign::combat::flown_grouping(
+        &pilot.mech,
+        pilot.group_fire_by_group,
+        runtime.group_keys,
+    )
+    .or_else(|| flight.grouping.clone())
 }
 
 /// The simulation switches a flight takes from the ruleset: moved into the
@@ -5960,6 +5981,7 @@ fn returned_from(
             )),
             identity,
             sections: sections_of(&runtime.pilots[0].mech),
+            grouping: flown_grouping(runtime, flight),
         });
     }
     for actor in runtime
@@ -5984,6 +6006,8 @@ fn returned_from(
                 )),
                 identity,
                 sections: sections_of(&actor.mech),
+                // An AI pilot sets no group.
+                grouping: None,
             });
         }
     }
@@ -6808,6 +6832,7 @@ pub fn selftest_screens(bytes: &[u8]) {
                 kills_second: 0,
             },
             damage: vec![MechDamage {
+                grouping: None,
                 configuration: None,
                 identity,
                 sections,
@@ -9495,6 +9520,7 @@ pub fn make_save(bytes: Vec<u8>, slot: &str) {
         let identity = launch.player.mech.identity;
         let damage = identity.map_or_else(Vec::new, |identity| {
             vec![MechDamage {
+                grouping: None,
                 configuration: None,
                 identity,
                 // **Undamaged.** A save meant for flying should not open on the
@@ -10847,6 +10873,7 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         career_flies: career_lance_reaches(&closure),
         abandoned: false,
         over_since: (ending.trim() == "hold").then(Instant::now),
+        grouping: None,
     };
     let mut app = App::new(client, window.take(), Some(flight));
     #[cfg(target_os = "linux")]
@@ -11246,6 +11273,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     career_flies: career_lance_reaches(&closure),
                     abandoned: false,
                     over_since: None,
+                    grouping: None,
                 };
                 let mut app = App::new(client, window.take(), Some(flight));
                 app.shell_behind = true;

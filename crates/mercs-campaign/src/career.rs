@@ -423,6 +423,27 @@ impl Mech {
         sets.dedup_by_key(|(code, _)| *code);
         sets
     }
+
+    /// **[`Self::shared_weapon_sets`] with the lost weapons' too**: what a
+    /// save writes, so a weapon a repair will bring back comes back in its
+    /// groups across a save as well.
+    #[must_use]
+    pub fn kept_weapon_sets(&self) -> Vec<(u32, u8)> {
+        let mut sets = self.shared_weapon_sets();
+        let lost = self.repair_config.iter().flat_map(|c| &c.weapons);
+        for weapon in lost {
+            let code = weapon.equipment_code;
+            if self.config.weapons.iter().all(|w| w.equipment_code != code)
+                && let Some(&set) = self.weapon_sets.get(&code)
+                && set != one_group_set(weapon.constructor_selector())
+            {
+                sets.push((code, set));
+            }
+        }
+        sets.sort_unstable();
+        sets.dedup_by_key(|(code, _)| *code);
+        sets
+    }
 }
 
 /// **How a Mech's weapons are grouped, apart from everything else it is**:

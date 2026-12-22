@@ -374,6 +374,10 @@ pub struct MechDamage {
     pub configuration: Option<MekConfig>,
     pub identity: Identity,
     pub sections: [SectionReport; 8],
+    /// **The weapon groups and fire modes its pilot left it with**, kept
+    /// with the career's Mech under Enhanced's rules. `None` for a Mech an
+    /// AI flew, and for a flight whose rules keep none (Classic's).
+    pub grouping: Option<mercs_campaign::career::WeaponGrouping>,
 }
 
 /// What comes back from a mission: the result block the simulation owns,
@@ -1100,6 +1104,8 @@ impl Shell {
         } else {
             None
         };
+        // Whatever preset a restart flew, the career's rules decide.
+        let keeps_groups = self.keeps_flown_groups();
         let (Some(career), Some(contract)) = (&mut self.career, &mut self.contract) else {
             return self.refuse("No contract is open.");
         };
@@ -1117,6 +1123,9 @@ impl Shell {
                     mech.config = configuration.clone();
                 } else {
                     apply_damage(&mut mech.config, &damage.sections);
+                }
+                if let Some(grouping) = damage.grouping.as_ref().filter(|_| keeps_groups) {
+                    mech.regroup(grouping);
                 }
             }
         }

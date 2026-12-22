@@ -123,6 +123,46 @@ fn on_mcc4_the_guests_career_mechs_come_home_and_the_commanders_does_not() {
     assert_eq!(reported, vec![100, 101, 102]);
 }
 
+/// **A person's weapon groups come home with his own career Mech**: set in
+/// flight by the second guest, they are on his Mech's record and nobody
+/// else's. (Under Classic's rules a record has none.)
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn on_mcc4_a_guests_weapon_groups_come_home_with_his_mech() {
+    let bytes = archive();
+    let settings = settings(&bytes, "mcc4scn1");
+    let (mut assembled, seating) =
+        assemble_coop(&bytes, &settings, &[0, 1]).expect("co-op assembles");
+    let runtime = &mut assembled.session.runtime;
+    assert!(runtime.group_keys.shared(), "Enhanced's column");
+    runtime.pilots[2].mech.toggle_weapon_group(0, 3);
+    runtime.pilots[2].group_fire_by_group[3] = true;
+    let home = |assembled: &mercs_session::assembly::Assembled| {
+        coop_return(
+            &assembled.session.runtime,
+            &std::collections::BTreeMap::new(),
+            &assembled.report,
+            &assembled.closure,
+            &settings.launch,
+            &seating,
+            Ruleset::ENHANCED,
+            false,
+        )
+        .returned
+        .damage
+    };
+    let damage = home(&assembled);
+    let groupings: Vec<_> = damage.iter().map(|d| d.grouping.clone().unwrap()).collect();
+    assert_eq!(groupings[0].group_fire, [false; 5], "the first guest's");
+    assert!(groupings[0].weapons.iter().all(|w| w.set & 0b1000 == 0));
+    assert_eq!(groupings[1].group_fire, [false, false, false, true, false]);
+    let mut mech = settings.launch.lance[1].mech.clone();
+    mech.regroup(&groupings[1]);
+    assert_eq!(mech.weapon_set(0), 0b1001, "the second's, on his Mech");
+    assembled.session.runtime.group_keys = mercs_sim::group_keys::GroupKeys::Toggle;
+    assert!(home(&assembled).iter().all(|d| d.grouping.is_none()));
+}
+
 /// **A person's career Mech destroyed on `mcc4scn1` comes home as a wreck
 /// that carries the Mech's identity** (ADR 0290), by the seat the person
 /// flew it in, so its given name follows it onto the pile. The commander

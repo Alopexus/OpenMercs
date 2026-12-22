@@ -33,6 +33,7 @@ fn prepare_combat_review(shell: &mut Shell, archive: &Archive) {
         },
         recovery: Vec::new(),
         damage: vec![MechDamage {
+            grouping: None,
             identity,
             configuration: Some(config),
             sections: [SectionReport::default(); 8],

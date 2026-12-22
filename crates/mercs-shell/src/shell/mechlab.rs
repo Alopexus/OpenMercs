@@ -1958,6 +1958,136 @@ mod tests {
         assert_eq!(flown.player.mech.group_fire, launch.player.mech.group_fire);
     }
 
+    /// **The groups a flight ends with are the career's Mech's**: found by
+    /// identity beside a twin of the same design, in the autosave, in the
+    /// lab, and in the next launch; a weapon lost in the flight keeps its
+    /// groups through a save and comes back in them when repaired. Under
+    /// Classic's rules a flight leaves the Mech's groups alone.
+    #[test]
+    fn a_flights_weapon_groups_are_kept_with_the_mech_that_flew() {
+        use crate::shell::{MechDamage, MissionReturn, PILOT_ALIVE};
+        use mercs_campaign::career::{GroupedWeapon, WeaponGrouping};
+        use mercs_sim::result::{CareerHandoff, MissionResult};
+        let flown = WeaponGrouping {
+            group_fire: [false, true, false, false, true],
+            weapons: vec![
+                GroupedWeapon {
+                    code: 5601,
+                    group: 0,
+                    set: 0b1_0001,
+                },
+                GroupedWeapon {
+                    code: 5602,
+                    group: 3,
+                    set: 0b1100,
+                },
+                GroupedWeapon {
+                    code: 5603,
+                    group: 2,
+                    set: 0b100,
+                },
+            ],
+        };
+        for (ruleset, kept) in [(Ruleset::ENHANCED, true), (Ruleset::CLASSIC, false)] {
+            for outcome_code in [0, 2] {
+                let mut shell = armed_lab();
+                shell.discard_mechlab();
+                shell.ruleset = ruleset;
+                let root = std::env::temp_dir().join(format!(
+                    "mercs-flown-groups-{}-{kept}-{outcome_code}",
+                    std::process::id()
+                ));
+                shell.store = SaveStore::new(root);
+                let career = shell.career.as_mut().unwrap();
+                // The second weapon sits in the left arm.
+                career.hangar[0].config.pieces = (0..8)
+                    .map(|index| mercs_formats::mek::MekPiece {
+                        armor: 20,
+                        rear_armor: 0,
+                        internal: 10,
+                        critical_slots: [0; 12],
+                        critical_slot_count: 12,
+                        location_metadata: index,
+                    })
+                    .collect();
+                career.hangar[0].config.pieces[4].critical_slots[3] = 5602;
+                let mut twin = career.hangar[0].clone();
+                twin.identity = Some(career.allocate_identity());
+                // The twin first, so its place is the flown Mech's old one.
+                career.hangar.insert(0, twin.clone());
+                let mine = career.hangar[1].identity.unwrap();
+                let before = career.hangar[1].clone();
+                career.deployment.depart("ROOT".into()).unwrap();
+                shell.contract.as_mut().unwrap().mission_pending = true;
+                // As LAUNCH leaves it.
+                assert!(!shell.lab_blocks_navigation());
+                // It comes home without its second weapon.
+                let mut home = before.config.clone();
+                home.weapons.remove(1);
+                home.pieces[4].critical_slots[3] = 0;
+                let effect = shell.mission_returned(MissionReturn {
+                    launched_under: ruleset,
+                    pilots: Vec::new(),
+                    result: MissionResult {
+                        tag: *b"MRES",
+                        outcome_code,
+                        unknown_08: -1,
+                        unknown_0c: -1,
+                        objectives: vec![],
+                    },
+                    handoff: CareerHandoff {
+                        status: PILOT_ALIVE,
+                        kills_first: 0,
+                        kills_second: 0,
+                    },
+                    damage: vec![MechDamage {
+                        identity: mine,
+                        sections: Default::default(),
+                        configuration: Some(home),
+                        grouping: Some(flown.clone()),
+                    }],
+                    recovery: vec![],
+                });
+                assert!(matches!(effect, Effect::Saved(_)), "{:?}", shell.notice);
+                let saved = shell.store.load(AUTOSAVE).unwrap().career;
+                assert_eq!(Some(&saved), shell.career.as_ref(), "the autosave");
+                let find = |career: &Career, id| {
+                    let mut hangar = career.hangar.iter();
+                    hangar.find(|m| m.identity == Some(id)).unwrap().clone()
+                };
+                assert_eq!(find(&saved, twin.identity.unwrap()), twin, "the twin");
+                let mut mech = find(&saved, mine);
+                assert_eq!(mech.config.weapons.len(), 2, "the loss came home too");
+                let sets = |mech: &Mech| {
+                    let count = mech.config.weapons.len();
+                    (0..count).map(|w| mech.weapon_set(w)).collect::<Vec<_>>()
+                };
+                if !kept {
+                    assert_eq!(sets(&mech), [0b1, 0b1], "Classic keeps none");
+                    assert_eq!(mech.group_fire, before.group_fire);
+                    continue;
+                }
+                assert_eq!(sets(&mech), [0b1_0001, 0b100]);
+                assert_eq!(mech.group_fire, flown.group_fire);
+                // The lab, aboard, shows them.
+                shell.selection.mech = 1;
+                let view = shell.mechlab_view(&NoSource);
+                assert_eq!(
+                    view.weapons.iter().map(|w| w.groups).collect::<Vec<_>>(),
+                    [0b1_0001, 0b100]
+                );
+                // Repaired after the save: the lost weapon in its groups.
+                let reference = mech.repair_config.clone().unwrap();
+                let mut linear = saved.clone();
+                linear.mode = Mode::Mercenary;
+                let plan = lab::repair_plan(&linear, &mech, &reference, [true; 8]);
+                mech.config = plan.working;
+                assert_eq!(sets(&mech), [0b1_0001, 0b1100, 0b100]);
+                assert_eq!(mech.config.weapons[1].constructor_selector(), 3);
+            }
+        }
+    }
+
     /// **Where the modes are not flown the lab says so** (item 23): under
     /// rules with one toggle for the whole Mech (Classic's) they are kept
     /// and editable, with a note; a co-op player's lab sets groups and

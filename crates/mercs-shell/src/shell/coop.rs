@@ -879,6 +879,7 @@ mod tests {
             damage: damage
                 .into_iter()
                 .map(|(identity, configuration)| MechDamage {
+                    grouping: None,
                     identity,
                     sections: Default::default(),
                     configuration: Some(configuration),
@@ -906,6 +907,53 @@ mod tests {
             .hangar
             .iter()
             .find(|m| m.identity == Some(id))
+    }
+
+    /// **Each player's groups go to the Mech he flew**: the commander's and
+    /// a guest's own, by identity; an AI mate's Mech keeps its own.
+    #[test]
+    fn a_coop_flights_weapon_groups_are_kept_a_player_a_mech() {
+        use mercs_campaign::career::{GroupedWeapon, WeaponGrouping};
+        let Company {
+            mut shell,
+            commanders_mech,
+            natasha,
+            ai,
+            ..
+        } = company();
+        for mech in &mut shell.career.as_mut().unwrap().hangar {
+            mech.config.weapons = vec![mercs_formats::mek::MekWeapon {
+                equipment_code: 5601,
+                weapon_class: 56,
+                instance: 1,
+                mount_metadata: 0,
+            }];
+        }
+        let armed = |id| mech(&shell, id).unwrap().config.clone();
+        let ids = [commanders_mech, natasha.1, ai.1];
+        let mut returned = returned(PILOT_ALIVE, ids.map(|id| (id, armed(id))).to_vec());
+        for (damage, set) in returned.damage.iter_mut().zip([0b10u8, 0b101]) {
+            damage.grouping = Some(WeaponGrouping {
+                group_fire: [false, false, false, set == 0b101, false],
+                weapons: vec![GroupedWeapon {
+                    code: 5601,
+                    group: set.trailing_zeros() as u8,
+                    set,
+                }],
+            });
+        }
+        let flown = [CoopFlown {
+            key: key(1),
+            kills: 0,
+        }];
+        assert!(matches!(
+            shell.coop_mission_returned(returned, &flown),
+            Effect::Saved(_)
+        ));
+        let sets = ids.map(|id| mech(&shell, id).unwrap().weapon_set(0));
+        assert_eq!(sets, [0b10, 0b101, 0b1]);
+        let modes = ids.map(|id| mech(&shell, id).unwrap().group_fire[3]);
+        assert_eq!(modes, [false, true, false]);
     }
 
     #[test]

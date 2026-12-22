@@ -1210,6 +1210,7 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
             over_since: None,
+            grouping: None,
         };
         let others = shell
             .career
@@ -1461,6 +1462,266 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
     let _ = std::fs::remove_dir_all(store.root());
 }
 
+/// **The weapon groups set in flight come home with the Mech**: under
+/// Enhanced, missions won, lost and aborted each change the groups through
+/// the grid's own inputs, one of them with a weapon destroyed; the career's
+/// Mech (by its identity, a twin of the same design beside it) holds them in
+/// the autosave, the next launch flies them, the Mechlab shows them, and the
+/// weapon a repair brings back is in its groups. Under Classic nothing is
+/// kept, as in the original.
+#[test]
+#[ignore = "needs original MW2.PRJ and sibling MW2SHELL.DLL"]
+fn the_groups_set_in_flight_come_home_with_the_mech() {
+    use mercs_campaign::ruleset::Ruleset;
+    use mercs_sim::group_keys::{GRID_RIGHT, GRID_TOGGLE};
+    use mercs_sim::mech::MechInput;
+    let source = archive();
+    let path = std::env::var("MERCS_PRJ").unwrap();
+    let bytes = source.bytes().to_vec();
+    let resources = assembly::bwd_resources(&bytes);
+    let found = |name: &str, ruleset: Ruleset| {
+        let store = store(name);
+        let mut shell = Shell::new(store.clone());
+        shell.new_career();
+        shell.form.unit_name = "Grouped".into();
+        shell.form.player_name = "Kell".into();
+        shell.ruleset = ruleset;
+        assert!(matches!(shell.found_company(&source), Effect::Saved(_)));
+        finish_cinematics(&mut shell);
+        shell.ruleset = ruleset;
+        let career = shell.career.as_mut().unwrap();
+        career.balance = 50_000_000;
+        let mut twin = career.hangar[0].clone();
+        twin.identity = Some(career.allocate_identity());
+        twin.assigned_crew = None;
+        career.hangar.push(twin);
+        (shell, store)
+    };
+    let sets = |mech: &mercs_campaign::career::Mech| -> Vec<u8> {
+        (0..mech.config.weapons.len())
+            .map(|w| mech.weapon_set(w))
+            .collect()
+    };
+    let launched = |shell: &mut Shell| {
+        next_briefing(shell, &source);
+        let Effect::Launch(launch) = shell.launch() else {
+            panic!("a launch: {:?}", shell.take_notice());
+        };
+        let sound = crate::audio::SoundHost::null(&bytes);
+        let Some(MissionBuild {
+            client, closure, ..
+        }) = build_mission(&bytes, &path, &[], None, Some(&launch), sound)
+        else {
+            panic!("{}: the mission should build", launch.scene);
+        };
+        let flight = Flight {
+            launch: *launch,
+            career_flies: career_lance_reaches(&closure),
+            abandoned: false,
+            over_since: None,
+            grouping: None,
+        };
+        assert!(
+            flight.career_flies,
+            "{}: the career's Mech",
+            flight.launch.scene
+        );
+        (client, flight)
+    };
+
+    let (mut shell, store) = found("grouped", Ruleset::ENHANCED);
+    let mine = shell
+        .career
+        .as_ref()
+        .unwrap()
+        .player()
+        .unwrap()
+        .assigned_mech
+        .unwrap();
+    let of = |shell: &Shell, id| {
+        let career = shell.career.as_ref().unwrap();
+        career
+            .hangar
+            .iter()
+            .find(|m| m.identity == Some(id))
+            .unwrap()
+            .clone()
+    };
+    let twin = shell.career.as_ref().unwrap().hangar[1].clone();
+    let mut kept = (sets(&of(&shell, mine)), [false; 5]);
+    let mut account = Account::default();
+    for (hop, how) in ["won", "lost", "aborted", "won"].into_iter().enumerate() {
+        let (mut client, mut flight) = launched(&mut shell);
+        let runtime = &mut client.runtime;
+        assert_eq!(
+            runtime.pilots[0]
+                .mech
+                .slots
+                .iter()
+                .map(|s| s.groups)
+                .collect::<Vec<_>>(),
+            kept.0,
+            "{how}: the last flight's groups fly"
+        );
+        assert_eq!(runtime.pilots[0].group_fire_by_group, kept.1);
+        // Weapon `hop % 2`: the cursor a group right, and the toggle there;
+        // then that group's mode.
+        let weapon = hop % 2;
+        let press = |grid: u8, mode: bool| MechInput {
+            selected_weapon: Some(weapon),
+            group_grid: grid,
+            toggle_group_fire: mode,
+            ..MechInput::default()
+        };
+        for input in [
+            press(0, false),
+            press(GRID_RIGHT, false),
+            press(0, false),
+            press(GRID_TOGGLE, false),
+            press(0, false),
+            press(0, true),
+            press(0, false),
+        ] {
+            runtime.step(&input);
+        }
+        let flown = (
+            runtime.pilots[0]
+                .mech
+                .slots
+                .iter()
+                .map(|s| s.groups)
+                .collect::<Vec<_>>(),
+            runtime.pilots[0].group_fire_by_group,
+        );
+        assert_ne!(flown, kept, "{how}: the presses changed the groups");
+        let mut lost = None;
+        if how == "lost" {
+            // The weapon just set, shot off.
+            let mech = &mut runtime.pilots[0].mech;
+            let code = mech.slots[weapon].mount.equipment_code;
+            mech.slots[weapon].destroyed = true;
+            for slots in &mut mech.critical_slots {
+                slots.retain(|&c| c != code);
+            }
+            lost = Some(u32::from(code));
+        }
+        flight.abandoned = how == "aborted";
+        let result = scene_result(&resources, &flight.launch.scene, how == "won");
+        let returned = returned_from(&client, &flight, result, flight.launch.ruleset);
+        drop(client);
+        assert!(
+            matches!(shell.mission_returned(returned), Effect::Saved(_)),
+            "{:?}",
+            shell.notice
+        );
+
+        let saved = reload(&store, AUTOSAVE);
+        for (at, shell) in [("the career", &shell), ("the autosave", &saved)] {
+            let mech = of(shell, mine);
+            assert_eq!(mech.group_fire, flown.1, "{how}, {at}: the modes");
+            for (slot, weapon) in flown
+                .0
+                .iter()
+                .zip(&flight.launch.player.mech.config.weapons)
+            {
+                let at_home = mech
+                    .config
+                    .weapons
+                    .iter()
+                    .position(|w| w.equipment_code == weapon.equipment_code);
+                match at_home {
+                    Some(index) => assert_eq!(mech.weapon_set(index), *slot, "{how}, {at}"),
+                    None => assert_eq!(Some(weapon.equipment_code), lost, "{how}, {at}"),
+                }
+            }
+            let other = of(shell, twin.identity.unwrap());
+            assert_eq!(
+                (&other.config.weapons, &other.weapon_sets, other.group_fire),
+                (&twin.config.weapons, &twin.weapon_sets, twin.group_fire),
+                "{how}, {at}: the twin is another Mech"
+            );
+        }
+        assert_eq!(
+            saved.career, shell.career,
+            "{how}: nothing is lost by the save"
+        );
+        shell = saved;
+        shell.continue_from_debrief(&source);
+        finish_cinematics(&mut shell);
+        while shell.screen == Screen::Salvage {
+            shell.accept_salvage_leaving_the_rest();
+            shell.continue_from_debrief(&source);
+            finish_cinematics(&mut shell);
+        }
+        // Repaired: the weapon shot off is back, in its groups. Its
+        // replacement is in the stock.
+        let career = shell.career.as_mut().unwrap();
+        let wreck = career
+            .hangar
+            .iter()
+            .find(|m| m.identity == Some(mine))
+            .unwrap();
+        if let Some(reference) = wreck.repair_config.clone() {
+            let plan = mercs_campaign::lab::repair_plan(career, wreck, &reference, [true; 8]);
+            for need in plan.needs.iter().filter(|n| n.missing) {
+                career.inventory.push(mercs_campaign::career::Item {
+                    class: need.class,
+                    catalog_index: need.catalog_index,
+                    value: 1,
+                    installed: None,
+                    damaged: false,
+                });
+            }
+        }
+        maintain(&mut shell, &source, &mut account, true);
+        assert_eq!(sets(&of(&shell, mine)), flown.0, "{how}: after the repair");
+        kept = flown;
+        println!("{how}: sets {:?}, modes {:?}", kept.0, kept.1);
+    }
+    shell.select_tab(Tab::MechLab);
+    let at = shell
+        .career
+        .as_ref()
+        .unwrap()
+        .hangar
+        .iter()
+        .position(|m| m.identity == Some(mine))
+        .unwrap();
+    shell.choose_lab_mech(at);
+    let view = shell.mechlab_view(&source);
+    assert_eq!(
+        view.weapons.iter().map(|w| w.groups).collect::<Vec<_>>(),
+        kept.0,
+        "the Mechlab"
+    );
+    assert_eq!(view.group_fire, kept.1);
+
+    // Classic: the cockpit's groups are the flight's alone.
+    let (mut classic, _) = found("ungrouped", Ruleset::CLASSIC);
+    let mine = classic
+        .career
+        .as_ref()
+        .unwrap()
+        .player()
+        .unwrap()
+        .assigned_mech
+        .unwrap();
+    let before = of(&classic, mine);
+    let (mut client, flight) = launched(&mut classic);
+    client.runtime.pilots[0]
+        .mech
+        .assign_weapon_group(Some(0), 3);
+    let result = scene_result(&resources, &flight.launch.scene, true);
+    let returned = returned_from(&client, &flight, result, flight.launch.ruleset);
+    classic.mission_returned(returned);
+    let after = of(&classic, mine);
+    assert_eq!(after.config.weapons, before.config.weapons);
+    assert_eq!(
+        (after.weapon_sets, after.group_fire),
+        (before.weapon_sets, before.group_fire)
+    );
+}
+
 /// **A wreck the flight ties to a company Mech carries that Mech's
 /// identity** (ADR 0290), by the seat the launch put it in, as the return
 /// reports its damage: the player's, and each lance mate's by its formation
@@ -1519,6 +1780,7 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
             over_since: None,
+            grouping: None,
         };
         // The player's Mech, the first two of the player group's slots and
         // an opposing Mech the player killed, all destroyed.
