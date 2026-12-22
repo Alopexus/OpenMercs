@@ -5093,3 +5093,100 @@ fn controller_traps_a_pad_steps_the_controls_pages_sliders() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// **The shell's KEYBOARD & MOUSE list keeps its place while a key is
+/// chosen**: on the page itself, from the main menu and from the Bridge, at
+/// 1280x720 and 1920x1080, scrolled down to *Inspect* by the wheel and its
+/// key pressed: the row stands where it stood while the page waits, while
+/// it asks about a key another action has, and after each answer. Stills
+/// with `MERCS_TRAPS_STILLS`.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_the_keyboard_list_keeps_its_place_while_a_key_is_chosen() {
+    const ACTION: &str = "Inspect";
+    let archive = archive();
+    let (_held, dir) = hold_settings_files("keys");
+    let mut failures = Vec::new();
+    let row = |seen: &Look, words: &str| {
+        seen.texts
+            .iter()
+            .find(|t| t.text == words && t.clip.contains(t.rect.center()))
+            .map(|t| t.rect)
+    };
+    // The mouse's right button, which Fire group 2 has by default.
+    let taken = |rig: &mut Rig| {
+        crate::controls_page::with(|p| {
+            assert!(
+                p.keyboard_mouse
+                    .event(&winit::event::WindowEvent::MouseInput {
+                        device_id: winit::event::DeviceId::dummy(),
+                        state: winit::event::ElementState::Pressed,
+                        button: winit::event::MouseButton::Right,
+                    })
+            );
+        });
+        rig.rest(300)
+    };
+    for display in [Display::Desktop(1280, 720), Display::Desktop(1920, 1080)] {
+        for title in [true, false] {
+            for answer in ["Cancel", "Confirm"] {
+                // The keys an answer saved are not the next case's.
+                let _ = std::fs::remove_file(dir.join("controls.keyboard.json"));
+                let mut rig = Rig::new(&archive, display, "keys");
+                let place = if title { "title" } else { "bridge" };
+                let name = format!("{} {place} {answer}", display.name());
+                open_options_page(&mut rig, "controls:keyboard", title);
+                let mut seen = rig.rest(100);
+                let middle = seen.screen.center();
+                for _ in 0..60 {
+                    let by = row(&seen, ACTION).map_or(-250.0, |r| middle.y - r.center().y);
+                    if by.abs() < 40.0 {
+                        break;
+                    }
+                    rig.host.push_events(vec![
+                        egui::Event::PointerMoved(middle),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, by),
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ]);
+                    seen = rig.rest(250);
+                }
+                let before = row(&seen, ACTION).unwrap_or_else(|| panic!("{name}: no row"));
+                let key = seen
+                    .texts
+                    .iter()
+                    .filter(|t| {
+                        t.text == "I" && (t.rect.center().y - before.center().y).abs() < 14.0
+                    })
+                    .map(|t| t.rect.center())
+                    .min_by(|a, b| a.x.total_cmp(&b.x))
+                    .unwrap_or_else(|| panic!("{name}: no key"));
+                rig.still(&seen, &format!("{name} 1 before").replace(' ', "-"));
+                let mut places = vec![("before", Some(before.center().y))];
+                rig.click_at(key);
+                let seen = rig.rest(300);
+                rig.still(&seen, &format!("{name} 2 waiting").replace(' ', "-"));
+                places.push(("waiting", row(&seen, ACTION).map(|r| r.center().y)));
+                let seen = taken(&mut rig);
+                rig.still(&seen, &format!("{name} 3 asked").replace(' ', "-"));
+                places.push(("asked", row(&seen, ACTION).map(|r| r.center().y)));
+                let at = row(&seen, answer).unwrap_or_else(|| panic!("{name}: no answer"));
+                rig.click_at(at.center());
+                let seen = rig.rest(300);
+                rig.still(&seen, &format!("{name} 4 after").replace(' ', "-"));
+                places.push(("after", row(&seen, ACTION).map(|r| r.center().y)));
+                println!("controller-traps: {name}: {places:?}");
+                if places
+                    .iter()
+                    .any(|(_, y)| y.is_none_or(|y| (y - before.center().y).abs() > 1.0))
+                {
+                    failures.push(format!("{name}: {places:?}"));
+                }
+                close_options_page();
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

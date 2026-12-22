@@ -350,7 +350,18 @@ impl Default for Profile {
     }
 }
 
+// **A test's own settings file**, so a page drawn in a test never reads or
+// writes the player's.
+#[cfg(test)]
+thread_local! {
+    static TEST_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 fn path() -> Result<PathBuf, String> {
+    #[cfg(test)]
+    if let Some(file) = TEST_FILE.with_borrow(Clone::clone) {
+        return Ok(file);
+    }
     use crate::machine::paths;
     paths::env_path("MERCS_CONTROLS")
         .or_else(|| paths::data_dir().map(|p| p.join("Mercs/controls.json")))
@@ -588,12 +599,26 @@ fn label(input: &str) -> String {
 const SENSITIVITY_RANGE: std::ops::RangeInclusive<f64> = 0.05..=5.0;
 const SENSITIVITY_STEP: f64 = 0.05;
 
+/// **A question the page waits on**: what it asks, the profile a yes gives,
+/// and the action whose row asks it (`None`: *Reset all*'s own).
+#[derive(Debug)]
+struct Question {
+    message: String,
+    next: Profile,
+    row: Option<usize>,
+}
+
 #[derive(Default, Debug)]
 pub struct Editor {
     profile: Profile,
     search: String,
     waiting: Option<(usize, usize)>,
-    pending: Option<(Profile, String)>,
+    pending: Option<Question>,
+    /// The height the asking row had before it asked, kept while it does.
+    asking_height: f32,
+    /// The slot pressed with the focus on it (the pad's or Tab's press),
+    /// which has the focus again once its question is over.
+    return_focus: Option<(usize, usize)>,
     shift: bool,
     alt: bool,
     message: String,
@@ -626,15 +651,23 @@ impl Editor {
             self.shift = false;
             self.alt = false;
         }
-        let Some((i, s)) = self.waiting else {
+        if self.waiting.is_none() {
             return false;
-        };
+        }
         let Some((input, down)) = physical(event) else {
             return false;
         };
-        if !down {
-            return true;
+        if down {
+            self.take(input);
         }
+        true
+    }
+
+    /// The input pressed while an action waits for one.
+    fn take(&mut self, input: String) {
+        let Some((i, s)) = self.waiting else {
+            return;
+        };
         match input.as_str() {
             "Escape" => {
                 self.waiting = None;
@@ -654,7 +687,6 @@ impl Editor {
                 }
             }
         }
-        true
     }
 
     fn assign(&mut self, i: usize, s: usize, input: String) {
@@ -674,7 +706,11 @@ impl Editor {
         }
         *next.slot_mut(i, s) = binding(&input);
         if let Some(message) = conflict {
-            self.pending = Some((next, message));
+            self.pending = Some(Question {
+                message,
+                next,
+                row: Some(i),
+            });
         } else {
             self.profile = next;
             self.dirty = true;
@@ -698,15 +734,45 @@ impl Editor {
             self.profile = next;
             self.dirty = true;
         } else {
-            self.pending = Some((
-                next,
-                format!(
+            self.pending = Some(Question {
+                message: format!(
                     "Restore {} and remove conflicting bindings from {}?",
                     row.name,
                     conflicts.join(", ")
                 ),
-            ));
+                next,
+                row: Some(i),
+            });
         }
+    }
+
+    /// **What the page waits for, in the place that asked for it**: an
+    /// action's row for its key or its conflict, *Reset all*'s line for its
+    /// own. The rest of the page stays drawn and takes no presses, so the
+    /// list keeps its place.
+    fn ask(&mut self, ui: &mut egui::Ui) {
+        if self.waiting.is_some() {
+            ui.strong("Press a key or mouse button, or scroll the wheel.");
+            ui.label("Shift and Alt are optional. Esc cancels.");
+            if !self.message.is_empty() {
+                ui.label(&self.message);
+            }
+        } else if let Some(question) = &self.pending {
+            ui.strong(&question.message);
+            let confirm = crate::ui::follow_pad_focus(ui.button("Confirm"));
+            // A pad's press asked: its focus is on the first answer.
+            if self.return_focus.is_some() && ui.memory(|m| m.focused().is_none()) {
+                confirm.request_focus();
+            }
+            if confirm.clicked() {
+                self.profile = self.pending.take().unwrap().next;
+                self.dirty = true;
+            }
+            if crate::ui::follow_pad_focus(ui.button("Cancel")).clicked() {
+                self.cancel();
+            }
+        }
+        ui.ctx().request_repaint();
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui) {
@@ -718,27 +784,15 @@ impl Editor {
             }
             return;
         }
-        if let Some((i, _)) = self.waiting {
-            ui.strong(format!("Binding {}", catalogue()[i].name));
-            ui.label("Press a key or mouse button, or scroll the wheel. Shift and Alt are optional. Esc cancels.");
-            ui.label(&self.message);
-            ui.ctx().request_repaint();
-            return;
-        }
-        if let Some((_, message)) = &self.pending {
-            ui.strong(message);
-            ui.horizontal(|ui| {
-                if ui.button("Confirm").clicked() {
-                    self.profile = self.pending.take().unwrap().0;
-                    self.dirty = true;
-                }
-                if ui.button("Cancel").clicked() {
-                    self.cancel();
-                }
-            });
-            ui.ctx().request_repaint();
-            return;
-        }
+        // **The list stays drawn while the page waits for a key or an answer**
+        // ([`Self::ask`]): a page of the prompt alone was too short to
+        // scroll, and the list came back at its top.
+        let asking = match (&self.waiting, &self.pending) {
+            (Some((i, _)), _) => Some(Some(*i)),
+            (None, Some(question)) => Some(question.row),
+            (None, None) => None,
+        };
+        let free = asking.is_none();
         // **The pad follows its focus down the page**
         // (`ui::follow_pad_focus`): every control of the page counts, so a
         // step goes on past the fold; the keyboard and the pointer are left
@@ -756,6 +810,9 @@ impl Editor {
             pad(response).changed()
         };
         ui.horizontal_wrapped(|ui| {
+            if !free {
+                ui.disable();
+            }
             ui.label("Sensitivity");
             self.dirty |= slider(ui, &mut self.profile.sensitivity);
             if pad(ui.button("Reset mouse")).clicked() {
@@ -768,22 +825,34 @@ impl Editor {
             self.dirty |= pad(ui.checkbox(&mut self.profile.invert_y, "Invert Y")).changed();
             self.dirty |= pad(ui.checkbox(&mut self.profile.smoothing, "Smoothing")).changed();
         });
-        let axes = ui.collapsing("Axis and zoom sensitivity", |ui| {
-            egui::Grid::new("mouse-settings").show(ui, |ui| {
-                for (text, value) in [
-                    ("Horizontal", &mut self.profile.horizontal),
-                    ("Vertical", &mut self.profile.vertical),
-                    ("Zoom multiplier", &mut self.profile.zoom),
-                ] {
-                    ui.label(text);
-                    self.dirty |= slider(ui, value);
-                    ui.end_row();
-                }
-            });
-        });
+        let axes = ui
+            .add_enabled_ui(free, |ui| {
+                ui.collapsing("Axis and zoom sensitivity", |ui| {
+                    egui::Grid::new("mouse-settings").show(ui, |ui| {
+                        for (text, value) in [
+                            ("Horizontal", &mut self.profile.horizontal),
+                            ("Vertical", &mut self.profile.vertical),
+                            ("Zoom multiplier", &mut self.profile.zoom),
+                        ] {
+                            ui.label(text);
+                            self.dirty |= slider(ui, value);
+                            ui.end_row();
+                        }
+                    });
+                })
+            })
+            .inner;
         pad(axes.header_response);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
+            // *Reset all* asks on its own line.
+            if asking == Some(None) {
+                self.ask(ui);
+                return;
+            }
+            if !free {
+                ui.disable();
+            }
             pad(ui.add(
                 egui::TextEdit::singleline(&mut self.search)
                     .hint_text("Find an action or input")
@@ -791,12 +860,13 @@ impl Editor {
             ));
             if pad(ui.button("Reset all")).clicked() {
                 ui.ctx().request_repaint();
-                self.pending = Some((
-                    Profile::default(),
-                    "Restore all keyboard and mouse defaults?".into(),
-                ));
+                self.pending = Some(Question {
+                    message: "Restore all keyboard and mouse defaults?".into(),
+                    next: Profile::default(),
+                    row: None,
+                });
             }
-            if !self.message.is_empty() {
+            if free && !self.message.is_empty() {
                 ui.label(&self.message);
             }
         });
@@ -825,8 +895,17 @@ impl Editor {
                     ui.label(HOVER_STRAFE_NOTE);
                 }
             }
-            ui.push_id(i, |ui| {
+            let here = asking == Some(Some(i));
+            let drawn = ui.push_id(i, |ui| {
                 ui.horizontal_wrapped(|ui| {
+                    if here {
+                        ui.add_sized([158., 26.], egui::Label::new(row.name));
+                        self.ask(ui);
+                        return;
+                    }
+                    if !free {
+                        ui.disable();
+                    }
                     let name = ui.add_sized([158., 26.], egui::Label::new(row.name));
                     if let Some(note) = note(row.name) {
                         name.on_hover_text(note);
@@ -836,10 +915,16 @@ impl Editor {
                             .as_ref()
                             .map_or_else(|| "Bind".into(), |b| label(&b.input));
                         ui.push_id(s, |ui| {
-                            if pad(ui.add_sized([105., 26.], egui::Button::new(name))).clicked() {
+                            let button = pad(ui.add_sized([105., 26.], egui::Button::new(name)));
+                            if free && self.return_focus == Some((i, s)) {
+                                self.return_focus = None;
+                                button.request_focus();
+                            }
+                            if button.clicked() {
                                 self.message.clear();
                                 ui.ctx().request_repaint();
                                 self.waiting = Some((i, s));
+                                self.return_focus = button.has_focus().then_some((i, s));
                             }
                             if pad(ui.add_enabled(slot.is_some(), egui::Button::new("×")))
                                 .on_hover_text("Clear this input")
@@ -879,6 +964,17 @@ impl Editor {
                     }
                 });
             });
+            // The asking row keeps the height it had, so nothing under it
+            // moves unless what it asks needs more.
+            let height = drawn.response.rect.height();
+            if here {
+                ui.add_space((self.asking_height - height).max(0.));
+            } else if free {
+                let asks = self.waiting.map(|(row, _)| row);
+                if asks.or(self.pending.as_ref().and_then(|q| q.row)) == Some(i) {
+                    self.asking_height = height;
+                }
+            }
         }
         if self.waiting.is_some() || self.pending.is_some() {
             ui.ctx().request_repaint();
@@ -1101,7 +1197,7 @@ mod tests {
         // A key somebody has: the editor asks, and Cancel leaves both alone.
         let before = e.profile.clone();
         e.assign(align, 0, "KeyT".into());
-        let question = e.pending.as_ref().expect("a question").1.clone();
+        let question = e.pending.as_ref().expect("a question").message.clone();
         assert!(
             question.contains("Next target") && question.contains(ALIGN_LEGS),
             "{question}"
@@ -1118,9 +1214,9 @@ mod tests {
         assert_eq!(f.change("F13".into(), true, false, false), None);
         // Reset: F again, which Nearest friendly now holds, so it asks.
         e.reset_row(align);
-        let question = e.pending.as_ref().expect("a question").1.clone();
+        let question = e.pending.as_ref().expect("a question").message.clone();
         assert!(question.contains("Nearest friendly"), "{question}");
-        e.profile = e.pending.take().unwrap().0;
+        e.profile = e.pending.take().unwrap().next;
         assert_eq!(e.profile.find("KeyF"), Some((align, 0)));
         assert_eq!(e.profile.slots(&catalogue()[friendly]), &[None, None]);
         // Reset all is the shipped state.
@@ -1275,7 +1371,7 @@ mod tests {
         e.cancel();
         assert_eq!(e.profile, Profile::default());
         e.assign(i, s, "KeyW".into());
-        e.profile = e.pending.take().unwrap().0;
+        e.profile = e.pending.take().unwrap().next;
         assert_eq!(e.profile.find("KeyW"), Some((i, s)));
         e.assign(i, 1, "WheelUp".into());
         e.profile.invert_y = true;
@@ -1316,5 +1412,246 @@ mod tests {
             }
             assert_eq!(total, (180., 180.));
         }
+    }
+
+    /// **The page as its two hosts draw it**: the editor in a vertical scroll
+    /// area (the shell's Options and the launcher), its settings in a file
+    /// of the test's own.
+    struct Drawn {
+        ctx: egui::Context,
+        editor: Editor,
+        size: egui::Vec2,
+        /// The last pass's scroll offset.
+        offset: f32,
+        /// The last pass's words, each with its place.
+        words: Vec<(String, egui::Rect)>,
+        file: PathBuf,
+    }
+
+    impl Drawn {
+        fn new(tag: &str, size: egui::Vec2) -> Self {
+            let file = std::env::temp_dir().join(format!(
+                "openmercs-controls-{tag}-{}.json",
+                std::process::id()
+            ));
+            let _ = fs::remove_file(&file);
+            TEST_FILE.set(Some(file.clone()));
+            let mut page = Self {
+                ctx: egui::Context::default(),
+                editor: Editor::default(),
+                size,
+                offset: 0.,
+                words: Vec::new(),
+                file,
+            };
+            page.look(Vec::new());
+            page
+        }
+
+        fn pass(&mut self, events: Vec<egui::Event>) {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+                events,
+                ..Default::default()
+            };
+            let (editor, offset) = (&mut self.editor, &mut self.offset);
+            let out = self.ctx.clone().run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    *offset = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| editor.draw(ui))
+                        .state
+                        .offset
+                        .y;
+                });
+            });
+            self.words = out
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) => Some((
+                        text.galley.text().to_owned(),
+                        egui::Rect::from_min_size(text.pos, text.galley.size()),
+                    )),
+                    _ => None,
+                })
+                .collect();
+        }
+
+        /// The events, and the passes a scroll or a changed page settles in.
+        fn look(&mut self, events: Vec<egui::Event>) {
+            self.pass(events);
+            for _ in 0..30 {
+                self.pass(Vec::new());
+            }
+        }
+
+        fn at(&self, words: &str) -> Option<egui::Rect> {
+            self.words
+                .iter()
+                .find(|(text, _)| text == words)
+                .map(|(_, rect)| *rect)
+        }
+
+        /// How far down the screen `action`'s row stands.
+        fn row(&self, action: &str) -> Option<f32> {
+            self.at(action).map(|rect| rect.center().y)
+        }
+
+        fn click(&mut self, at: egui::Pos2) {
+            self.pass(vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                self.pass(vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            self.look(Vec::new());
+        }
+
+        /// The button `words` in `action`'s row: the leftmost there, or on
+        /// the line a narrow window wraps it to.
+        fn press(&mut self, action: &str, words: &str) {
+            let y = self
+                .row(action)
+                .unwrap_or_else(|| panic!("no row {action}"));
+            let at = self
+                .words
+                .iter()
+                .filter(|(text, rect)| text == words && rect.center().y > y - 14.)
+                .map(|(_, rect)| rect.center())
+                .min_by_key(|at| (((at.y - y) / 20.).round() as i32, at.x as i32))
+                .unwrap_or_else(|| panic!("no {words} in {action}: {:?}", self.words));
+            self.click(at);
+        }
+
+        /// An answer to a question, wherever it stands.
+        fn answer(&mut self, words: &str) {
+            let at = self
+                .at(words)
+                .unwrap_or_else(|| panic!("no {words}: {:?}", self.words))
+                .center();
+            self.click(at);
+        }
+
+        /// Scrolled until `action`'s row is a third of the way down.
+        fn scroll_to(&mut self, action: &str) {
+            for _ in 0..200 {
+                let third = self.size.y / 3.;
+                let by = self.row(action).map_or(-200., |y| third - y);
+                if by.abs() < 1. {
+                    break;
+                }
+                self.look(vec![
+                    egui::Event::PointerMoved((self.size / 2.).to_pos2()),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., by),
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+            }
+        }
+    }
+
+    impl Drop for Drawn {
+        fn drop(&mut self) {
+            TEST_FILE.set(None);
+            let _ = fs::remove_file(&self.file);
+        }
+    }
+
+    /// **The list stays where it was while a key is chosen, and after**: the
+    /// row picked keeps its place on the screen through the wait and the
+    /// question, and every way out of them (a key taken, Esc, the window
+    /// left, a question answered each way, a row cleared, a row reset),
+    /// at the shell's width and at a narrow window's.
+    #[test]
+    fn choosing_a_key_leaves_the_list_where_it_was() {
+        const ACTION: &str = "Inspect";
+        type Way = (
+            &'static str,
+            fn(&mut Drawn, &mut Vec<(&'static str, Option<f32>)>),
+        );
+        let ways: [Way; 8] = [
+            ("a key taken", |page, seen| {
+                page.press(ACTION, "I");
+                seen.push(("waiting", page.row(ACTION)));
+                page.editor.take("F13".into());
+                page.look(Vec::new());
+            }),
+            ("Esc", |page, seen| {
+                page.press(ACTION, "I");
+                seen.push(("waiting", page.row(ACTION)));
+                page.editor.take("Escape".into());
+                page.look(Vec::new());
+            }),
+            ("a key refused, then the window left", |page, seen| {
+                page.press(ACTION, "I");
+                page.editor.take("Enter".into());
+                page.look(Vec::new());
+                seen.push(("refused", page.row(ACTION)));
+                page.editor.event(&WindowEvent::Focused(false));
+                page.look(Vec::new());
+            }),
+            ("a question, cancelled", |page, seen| {
+                page.press(ACTION, "I");
+                page.editor.take("KeyW".into());
+                page.look(Vec::new());
+                seen.push(("asked", page.row(ACTION)));
+                page.answer("Cancel");
+            }),
+            ("a question, confirmed", |page, seen| {
+                page.press(ACTION, "I");
+                page.editor.take("KeyW".into());
+                page.look(Vec::new());
+                seen.push(("asked", page.row(ACTION)));
+                page.answer("Confirm");
+            }),
+            ("cleared", |page, _| page.press(ACTION, "×")),
+            ("reset", |page, _| page.press(ACTION, "Reset")),
+            ("reset with a question", |page, seen| {
+                let zoom = row("Zoom");
+                *page.editor.profile.slot_mut(row(ACTION), 0) = None;
+                *page.editor.profile.slot_mut(zoom, 0) = binding("KeyI");
+                page.look(Vec::new());
+                page.press(ACTION, "Reset");
+                seen.push(("asked", page.row(ACTION)));
+                page.answer("Confirm");
+            }),
+        ];
+        let mut failures = Vec::new();
+        for (name, size) in [
+            ("wide", egui::vec2(1600., 700.)),
+            ("narrow", egui::vec2(420., 700.)),
+        ] {
+            for (way, run) in &ways {
+                let mut page = Drawn::new("scroll", size);
+                page.scroll_to(ACTION);
+                let before = page.row(ACTION).expect("the row is on the screen");
+                let offset = page.offset;
+                assert!(offset > 300., "scrolled well down the list: {offset}");
+                let mut seen = vec![("before", Some(before))];
+                run(&mut page, &mut seen);
+                seen.push(("after", page.row(ACTION)));
+                println!(
+                    "{name}, {way}: offset {offset} then {}, row {seen:?}",
+                    page.offset
+                );
+                if seen
+                    .iter()
+                    .any(|(_, at)| at.is_none_or(|y| (y - before).abs() > 1.))
+                    || (page.offset - offset).abs() > 1.
+                {
+                    failures.push(format!(
+                        "{name}, {way}: {offset} then {}, {seen:?}",
+                        page.offset
+                    ));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 }

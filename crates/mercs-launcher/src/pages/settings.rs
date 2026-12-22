@@ -637,4 +637,127 @@ mod tests {
             }
         }
     }
+
+    /// **The launcher's own Controls page keeps its place** while a key is
+    /// chosen and while it asks about one another action has, at the
+    /// smallest window and a full screen. It saves nothing: the question is
+    /// cancelled. Stills with `MERCS_REVIEW_UI`.
+    #[test]
+    fn the_controls_page_keeps_its_place_while_a_key_is_chosen() {
+        const ACTION: &str = "Inspect";
+        let words = |ctx: &egui::Context| {
+            ctx.graphics(|graphics| {
+                let layer = graphics.get(egui::LayerId::background());
+                let mut out = Vec::new();
+                for clipped in layer.into_iter().flat_map(|list| list.all_entries()) {
+                    if let egui::Shape::Text(text) = &clipped.shape {
+                        let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+                        if clipped.clip_rect.contains(rect.center()) {
+                            out.push((text.galley.text().to_owned(), rect.center()));
+                        }
+                    }
+                }
+                out
+            })
+        };
+        for (w, h) in [(960, 600), (1920, 1080)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+            pages.media.usable = true;
+            pages.page = Page::Controls;
+            pages.focus = false;
+            let mut frame = |pages: &mut Pages, passes: Vec<Vec<Event>>, name: &str| {
+                let mut painted = None;
+                let mut seen = Vec::new();
+                // A wheel's scroll eases by the clock.
+                let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
+                let rest = std::iter::from_fn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    (std::time::Instant::now() < until).then(Vec::new)
+                });
+                for events in passes.into_iter().chain(rest) {
+                    host.push_events(events);
+                    painted = Some(host.run((w, h), |ctx| {
+                        pages.draw(ctx);
+                        seen = words(ctx);
+                    }));
+                }
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI").filter(|_| !name.is_empty())
+                    && let Some((paint, _)) = painted
+                {
+                    let mut image = mercs_render::raster::Framebuffer::new(w, h);
+                    image.clear_transparent();
+                    paint.paint(&mut image);
+                    image::RgbaImage::from_raw(w, h, image.colour.into_flattened())
+                        .unwrap()
+                        .save(
+                            std::path::PathBuf::from(dir).join(format!("{w}-controls-{name}.png")),
+                        )
+                        .unwrap();
+                }
+                seen
+            };
+            let at = |seen: &[(String, Pos2)], words: &str| {
+                seen.iter()
+                    .find(|(text, _)| text == words)
+                    .map(|(_, at)| *at)
+            };
+            let click = |pos| {
+                let button = |pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                vec![
+                    vec![Event::PointerMoved(pos)],
+                    vec![button(true)],
+                    vec![button(false)],
+                ]
+            };
+            let middle = egui::pos2(w as f32 * 0.6, h as f32 * 0.5);
+            let mut seen = frame(&mut pages, Vec::new(), "");
+            for _ in 0..60 {
+                let by = at(&seen, ACTION).map_or(-200., |at| middle.y - at.y);
+                if by.abs() < 60. {
+                    break;
+                }
+                let wheel = Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., by),
+                    modifiers: Default::default(),
+                };
+                seen = frame(
+                    &mut pages,
+                    vec![vec![Event::PointerMoved(middle), wheel]],
+                    "",
+                );
+            }
+            let before = at(&seen, ACTION).expect("the row is on the screen");
+            let key = seen
+                .iter()
+                .find(|(text, at)| text == "I" && (at.y - before.y).abs() < 14.)
+                .expect("its key")
+                .1;
+            let waiting = frame(&mut pages, click(key), "waiting");
+            // The mouse's right button, which Fire group 2 has by default.
+            assert!(
+                pages.capture_binding(&winit::event::WindowEvent::MouseInput {
+                    device_id: winit::event::DeviceId::dummy(),
+                    state: winit::event::ElementState::Pressed,
+                    button: winit::event::MouseButton::Right,
+                })
+            );
+            let asked = frame(&mut pages, Vec::new(), "asked");
+            let cancel = at(&asked, "Cancel").expect("its answers");
+            let after = frame(&mut pages, click(cancel), "after");
+            for (when, seen) in [("waiting", waiting), ("asked", asked), ("after", after)] {
+                let now = at(&seen, ACTION).unwrap_or_else(|| panic!("{w}: no row {when}"));
+                println!("{w}: before {before:?}, {when} {now:?}");
+                assert!((now.y - before.y).abs() < 1., "{w}: {when}");
+            }
+        }
+    }
 }
