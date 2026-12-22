@@ -47,8 +47,8 @@ and the checks treat a warning as an error. Tests may use them, to measure by.
 
 - **Every `f32` there is**, for each function of one argument: the correctly rounded answer, compared with
   double-double arithmetic; 2^27 pairs for `atan2` and `hypot`. `tests/every_input.rs` folds all of them into one
-  number a function and passes on Windows, Ubuntu and an arm64 Mac. A slice of it runs with the ordinary tests.
-- **All sixteen recordings** on the same three machines: the state's hash, and every Mech's position and heading,
+  number a function and passes on Windows, Ubuntu, an arm64 Mac and an arm64 Android phone. A slice of it runs with the ordinary tests.
+- **All sixteen recordings** on the same four machines: the state's hash, and every Mech's position and heading,
   are the same on every tick.
 - **Speed**, on values taken from real missions, in nanoseconds a call (each waiting for the last):
 
@@ -61,7 +61,13 @@ and the checks treat a warning as an error. Tests may use them, to measure by.
 | `hypot` | 9.0, 9.8 | 11.3, 12.0 | 10.9, 11.2 |
 
 A tick makes about 390 such calls in the recorded missions. Together they cost about a tenth less than the system's
-on Windows, the same on Ubuntu, and 0.2 of a microsecond more on the MacBook, of the 5,525 a tick has.
+on Windows, the same on Ubuntu, and 0.2 of a microsecond more on the MacBook, of the 5,525 a tick has. On the phone
+they cost 0.3 more where each call waits for the last and 0.3 less where they overlap. Its own `atan2` had been
+wrong in the last bit on one real call in seven.
+
+- **The archive suites**, whole: nothing failed that is this change's. Three of the server's tests that play in real
+  time failed once on a busy machine; run in turn on the code before and after, they pass on both with the same
+  figures.
 
 ## Consequences
 
@@ -74,4 +80,3 @@ on Windows, the same on Ubuntu, and 0.2 of a microsecond more on the MacBook, of
   simulation. The proof says whether an answer moved.
 - 66 of the simulation's 148 calls ran in no recording: flying craft, water-seeking and jump landings for the most
   part. Their functions are proven; their missions are not compared.
-- Android is built and has not been compared yet.
