@@ -208,6 +208,11 @@ pub struct Actions {
     /// older one replays with no press.
     #[serde(default, skip_serializing_if = "is_false")]
     feet_to_torso: bool,
+    /// The MASC's press (`RULE` 147, ADR 0319), written only on the ticks it
+    /// is pressed and read as `false` from a recording without it, as the
+    /// alignment's is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    toggle_masc: bool,
 }
 
 impl From<ActionState> for Actions {
@@ -234,6 +239,7 @@ impl From<ActionState> for Actions {
             jump_forward: a.jump_forward,
             jump_backward: a.jump_backward,
             feet_to_torso: a.feet_to_torso,
+            toggle_masc: a.toggle_masc,
         }
     }
 }
@@ -262,6 +268,7 @@ impl From<Actions> for ActionState {
             jump_forward: a.jump_forward,
             jump_backward: a.jump_backward,
             feet_to_torso: a.feet_to_torso,
+            toggle_masc: a.toggle_masc,
         }
     }
 }
@@ -764,6 +771,33 @@ mod tests {
                 ..plain
             })
         );
+    }
+
+    /// **The MASC's press in a recording** (`RULE` 147): written on the
+    /// ticks it is pressed and nowhere else, read as none from an older
+    /// recording, and in the fingerprint.
+    #[test]
+    fn the_masc_press_is_recorded_only_where_it_is_pressed() {
+        let quiet = Actions::from(ActionState {
+            throttle: 0.5,
+            ..ActionState::default()
+        });
+        let text = serde_json::to_string(&quiet).unwrap();
+        assert!(!text.contains("masc"), "{text}");
+        let older: Actions = serde_json::from_str(&text).unwrap();
+        assert!(!ActionState::from(older).toggle_masc);
+        let pressed = Actions::from(ActionState {
+            toggle_masc: true,
+            ..ActionState::from(quiet)
+        });
+        let text = serde_json::to_string(&pressed).unwrap();
+        assert!(text.contains("\"toggle_masc\":true"), "{text}");
+        let back: Actions = serde_json::from_str(&text).unwrap();
+        assert!(ActionState::from(back).toggle_masc);
+        let (mut a, mut b) = (0u64, 0u64);
+        ActionState::from(quiet).fold_into(&mut a);
+        ActionState::from(pressed).fold_into(&mut b);
+        assert_ne!(a, b, "the press reaches the fingerprint");
     }
 
     /// **The weapon grid's presses in a recording** (`RULE` 142, item 29):

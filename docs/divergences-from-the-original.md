@@ -8,6 +8,17 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A pilot's MASC works, Enhanced; Classic still flies without it, 2026-12-23 — built, unflown
+
+[ADR 0319](decisions/0319-a-pilots-masc-is-the-originals.md), `RULE` version 147, Enhanced's column. **In the
+original** a Mech built with MASC toggles it on `v`: about a sixth more speed while it is on, and now and then a
+malfunction that puts it off and adds half the Mech's heat. No timer, no share of the jump jets' charge, and the AI
+never uses it. **Here**, Enhanced has that rule as recovered, with the 16-bit build's heat (the 8-bit build adds a
+quarter). **Classic's column still has none**, as this project has flown it until now, so this is a gap in Classic
+until the owner's word closes it. The key is `J`, because `V` switches the view. Not the original's: in a net game
+each pilot has his own switch and the server rolls the malfunction; the Enhanced HUD's word over its speed bar; the
+touch button. **To put it back**: `MERCS_MASC=off`. **To have the original's in Classic**: `MERCS_MASC=original`.
+
 ## A searchlight on the player's Mech, Enhanced, 2026-12-21 — built, unflown
 
 [ADR 0314](decisions/0314-the-searchlight-is-standard-in-enhanced.md), drawing only, no `RULE`. **The original
@@ -5387,6 +5398,8 @@ the GPU plan.
 | `MERCS_OBJECTIVE_REPAIRS=authored` | the mission tables as authored, both builds' and this project's before `RULE` 52: mcc1scn1's hidden "Rendezvous with Rebel Mech at Nav Beta" holds the end, so a pilot who skips the optional meeting at Nav Alpha finishes both primaries and the mission runs on |
 | `MERCS_OBJECTIVE_REPAIRS=corrected` | in either preset, the tables as both builds read them with mcc1's repair alone, the rule before `RULE` 144: gra5scn1's hidden protect of the building, which nothing marks successful, holds the end, so the flight runs on after the building is identified and the three Mechs destroyed |
 | `MERCS_CRAFT_SPACING=off` | under Enhanced, nothing keeps craft of one flight apart but their collision spheres, the rule before `RULE` 145: spa2scn1's two fighters fly abreast 32 to 36 m apart and cross at their target 30 m apart |
+| `MERCS_MASC=off` | under Enhanced, a pilot's MASC does nothing and its key is dead, the rule before `RULE` 147 and Classic's |
+| `MERCS_MASC=original` | under Classic, a pilot's MASC works as the original's |
 | `MERCS_TRAP_MARKERS=windows` | in both presets, lut1scn1's two Boom groups stand at their own markers, 1,300 m east of the dummy Atlases, as both Windows releases place them, the rule before `RULE` 146: the trap's blast hurts nobody |
 | `MERCS_TRAP_MARKERS=full` | in both presets, lut1scn1's two Boom groups stand on the dummy Atlases with the nuke effect's whole splash, as the DOS release has them: its spreading fire, about 500 m in ten seconds, destroys the Loki, the LineBacker and the four Elementals too, and the player at his start (18.3 s) or backing away at full throttle (19.8 s) |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |
@@ -5468,6 +5481,7 @@ them.
 | `FIRE_ALL_WEAPONS` | `G` | `SHIFT+p` |
 | `TOGGLE_AMS` (`RULE` 112) | `SHIFT+G` (beside the alpha strike; chosen on reach, not MW5 parity) | `CTRL+a` (`CTRL` is the trigger here and `A` a leg) |
 | `STARMATE_MENU`, the Command Computer, **Enhanced** ([ADR 0231](decisions/0231-the-lances-radial-command-overlay.md); chosen by the owner, not on MW5 parity) | `B` **held**: the radial overlay, the mouse pointing, let go to send; a **tap** of `B` (under 0.2 s) leaves it open for a click, A or `Esc`; the pad's existing View + R3 opens it in tap mode | `b` on a **press**: the list, picked by number (kept exactly in **Classic**, with the `CTRL+F` keys and the `ALT` shortcuts) |
+| `TOGGLE_MASC` (`RULE` 147) | `J` (free here; chosen on being free, not on MW5 parity) | `v` (which switches the view here; the original's `j` fires the jump jets, `Space` here) |
 | `FEET_TO_TORSO`, **Align legs to torso** (tester feedback item 21): the legs turn under the torso, which keeps its facing; the inverse of recentring the torso on `Home` | `F` (the owner's choice, 2026-12-16; not on MW5 parity). `M`, the original's, is this client's shot marks | `m` |
 | `TARGET_FRIENDLY`, nearest friendly | **no default key** (the owner, 2026-12-16: `Q` targets a friendly under the reticle, and `F` went to the alignment). Still in both editors to bind, and a profile that had bound it keeps its key | `f` |
 | `NEXT_WEAPON_GROUP` | `'` | `'` |

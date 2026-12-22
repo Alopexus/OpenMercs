@@ -205,8 +205,9 @@ Mech construction interprets the serialized `MEK` jump value as follows:
 | negative | `-1` | `0` | `0` |
 | positive | `1810` | authored value | `0.1184 * jump / movement` |
 
-**The fuel field is not jump-specific.** It is the shared boost charge at object
-offset `0xDF4`, and MASC uses the same field updated by the same function. The
+**The fuel field has a document of its own.** It is the boost charge at object
+offset `0xDF4`, which only the jets use: MASC has no timer and never touches it
+([MASC](masc-timing.md), corrected 2026-12-23). The
 capacity, the sentinels, the recovery rate and the diagnostic paths are all
 properties of that shared mechanism, which is specified in
 [the shared boost timer](boost-timer.md). What is jump-specific is the

@@ -149,6 +149,8 @@ impl PlayerController {
             // it to its rising edge and holds the pan command while the legs
             // turn (`mercs_sim::mission_runtime::LegAlign`).
             feet_to_torso: actions.feet_to_torso,
+            // The MASC's press (`RULE` 147); the runtime edges and spends it.
+            toggle_masc: actions.toggle_masc,
         }
     }
 }

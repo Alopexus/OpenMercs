@@ -37,7 +37,8 @@ instructions access all three as `float ptr` using `FLD`, `FSTP`, `FADD`, or
 
 The input accumulator is reset to floating-point zero during the surrounding
 Mech update. Confirmed producers include weapon fire, projectile impact, area
-heat sources, MASC, and an engine/movement-related path that is not yet fully
+heat sources, the jump jets (`0x1003ABEA`, which an earlier version of this list
+called MASC's), and an engine/movement-related path that is not yet fully
 classified.
 
 ### What a shot heats its target by, and what a splash does not

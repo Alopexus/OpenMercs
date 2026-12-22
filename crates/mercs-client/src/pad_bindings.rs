@@ -83,6 +83,9 @@ pub enum PadAction {
     /// `TOGGLE_AMS` (`RULE` 112): park or wake the anti-missile system. No
     /// default button.
     ToggleAms,
+    /// `TOGGLE_MASC` (`RULE` 147): engage or disengage the MASC. No default
+    /// button: the pads are full.
+    ToggleMasc,
     Searchlight,
     /// **The weapon grid** (tester feedback item 29, `RULE` 142): the cell
     /// cursor up, down, left and right, and the toggle of its weapon in its
@@ -96,7 +99,7 @@ pub enum PadAction {
 
 impl PadAction {
     /// In the order the Controls page lists them.
-    pub const ALL: [Self; 59] = [
+    pub const ALL: [Self; 60] = [
         Self::Fire,
         Self::FireGroup1,
         Self::FireGroup2,
@@ -156,6 +159,7 @@ impl PadAction {
         Self::NextViewpoint,
         Self::LeaveMission,
         Self::ToggleAms,
+        Self::ToggleMasc,
         Self::Searchlight,
     ];
 
@@ -216,6 +220,7 @@ impl PadAction {
             Self::LeaveMission => "Leave the mission (mission over)",
             Self::Searchlight => "Searchlight (Enhanced)",
             Self::ToggleAms => "Anti-missile system on / off",
+            Self::ToggleMasc => "MASC on / off (Enhanced)",
             Self::GridUp => "Weapon grid up",
             Self::GridDown => "Weapon grid down",
             Self::GridLeft => "Weapon grid left",

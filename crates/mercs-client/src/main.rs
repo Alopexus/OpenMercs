@@ -773,6 +773,8 @@ struct Keys {
     /// **Align legs to torso** (item 21): the press, latched until a frame
     /// that stepped has carried it. `F` by default (the owner, 2026-12-16).
     feet_to_torso: bool,
+    /// **`TOGGLE_MASC`'s press** (`RULE` 147), latched as the alignment's is.
+    toggle_masc: bool,
     /// `TOGGLE_GROUP_FIRE`'s press. The original binds `\`, which this client
     /// already gives to its third fire group, so it is on `SHIFT+\` here.
     toggle_group_fire: bool,
@@ -843,6 +845,9 @@ enum FlightCommand {
     /// **`TOGGLE_AMS`** (`RULE` 112): the original's `ctrl+a`, here
     /// `Shift+G` (beside the alpha strike; `A` turns the legs).
     ToggleAms,
+    /// **`TOGGLE_MASC`** (`RULE` 147): the original's `v`, here `J` (`V`
+    /// switches the view).
+    ToggleMasc,
     Searchlight,
     Objectives,
     LightAmplification,
@@ -907,6 +912,7 @@ impl FlightCommand {
             A::ShutdownOverride => Self::ShutdownOverride,
             A::JettisonAmmo => Self::JettisonAmmo,
             A::ToggleAms => Self::ToggleAms,
+            A::ToggleMasc => Self::ToggleMasc,
             A::Searchlight => Self::Searchlight,
             A::Objectives => Self::Objectives,
             A::LightAmplification => Self::LightAmplification,
@@ -1280,6 +1286,7 @@ impl Keys {
             toggle_group_fire: self.toggle_group_fire,
             assign_weapon_group: self.assign_weapon_group,
             feet_to_torso: self.feet_to_torso,
+            toggle_masc: self.toggle_masc,
             // The grid's presses (`RULE` 142), carried as the edges they are.
             group_grid: self.group_grid,
             // The four jets, `SPACE` with `W`, `S`, `A` or `D`, carried
@@ -18138,6 +18145,10 @@ impl App {
                 self.command(FlightCommand::FreeCamera);
             }
             KeyCode::KeyV if down => self.command(FlightCommand::ToggleView),
+            // **`TOGGLE_MASC`** (`RULE` 147, ADR 0319): the original's
+            // `v` switches the view here, so it is on `J`, whose
+            // `Alt` chord above is the lance's.
+            KeyCode::KeyJ if down => self.command(FlightCommand::ToggleMasc),
             _ => {}
         }
     }
@@ -18703,6 +18714,8 @@ impl App {
             // The alignment's press with them: one press, one alignment,
             // however long the key is held (the runtime edges it too).
             self.keys.feet_to_torso = false;
+            // The MASC's likewise: one press, one flip.
+            self.keys.toggle_masc = false;
             // And the grid's presses (item 29).
             self.keys.group_grid = 0;
         }
@@ -19564,6 +19577,9 @@ impl App {
             // The press goes to the simulation with the next step's input,
             // which turns the legs and tells the aim when it has arrived.
             FlightCommand::AlignLegs => self.keys.feet_to_torso = true,
+            // The MASC's press (`RULE` 147), which the simulation spends
+            // once the reactor runs; nothing on a Mech without it.
+            FlightCommand::ToggleMasc => self.keys.toggle_masc = true,
             // The weapon grid's press (item 29), latched for the frame.
             FlightCommand::Grid(grid) => self.keys.group_grid |= grid,
             // Recentres the torso; the throttle is not the aim's to reset.
@@ -23619,6 +23635,11 @@ fn main() {
                 .unwrap_or_default()
         };
         let jump_windows = windows("MERCS_SELFTEST_JUMP");
+        // `MERCS_SELFTEST_MASC=<second>`: the MASC's key pressed at that
+        // second of the run (`RULE` 147), for a still of its word and lamp.
+        let masc_at: Option<f64> = std::env::var("MERCS_SELFTEST_MASC")
+            .ok()
+            .and_then(|at| at.trim().parse().ok());
         // `MERCS_SELFTEST_CHASE=<from>,<to>[;...]`: the chase view's sound
         // flag (`Pilot::cockpit_view` off) between those seconds, the cockpit
         // view's outside them, for the library's sounds by view (ADR 0208).
@@ -24182,6 +24203,7 @@ fn main() {
             if within(&jump_windows) {
                 input.jump = true;
             }
+            input.toggle_masc |= masc_at.is_some_and(|at| frame == (at * 60.0) as u32);
             if !chase_windows.is_empty() {
                 let cockpit = !within(&chase_windows);
                 if client.sim.runtime.pilots[0].cockpit_view != cockpit {

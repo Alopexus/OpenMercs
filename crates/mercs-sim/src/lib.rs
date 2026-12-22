@@ -65,6 +65,7 @@ pub mod lead_rise;
 pub mod machine_gun_rounds;
 pub mod manoeuvre;
 pub mod manoeuvre_gate;
+pub mod masc;
 pub mod match_options;
 pub mod mech;
 pub mod mek_join;

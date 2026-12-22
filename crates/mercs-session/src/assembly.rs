@@ -1552,6 +1552,14 @@ pub fn configure(
         "manoeuvre gate: {:?} (MERCS_MANOEUVRE_GATE=every for the rule before RULE 49: an aircraft attacking a static object took manoeuvre 0 and circled it in the unstick)",
         rules.manoeuvre_gate
     );
+    // **A pilot's MASC** (`RULE` 147, ADR 0319, Enhanced's column; Classic
+    // and an older recording none): the runtime seats it on a pilot's Mech
+    // built with the equipment.
+    runtime.masc = rules.masc;
+    println!(
+        "MASC: {:?} (Original: the key engages a pilot's MASC, RULE 147; Absent: the equipment does nothing, Classic's and before RULE 147; MERCS_MASC=original|off)",
+        rules.masc
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

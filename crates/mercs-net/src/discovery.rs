@@ -1079,10 +1079,10 @@ mod tests {
     }
 
     /// `encode_reply(9, &info("A server", 3))` as the build before ADR
-    /// 0299 wrote it, 88 bytes at protocol 31 (whose number it carries: a
+    /// 0299 wrote it, 88 bytes at protocol 32 (whose number it carries: a
     /// protocol change changes it).
     const GAME_REPLY_BEFORE: &str = concat!(
-        "4d5732520209000000084120736572766572084172656e6120303101030807436c61737369631f00",
+        "4d5732520209000000084120736572766572084172656e6120303101030807436c61737369632000",
         "0474657374fcb7070707070707070707070707070707070707070707070707070707070707070701",
         "01047f0000010000",
     );

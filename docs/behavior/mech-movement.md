@@ -116,9 +116,11 @@ segment it would have come from was compromised by its marker key. Conflating
 the control ramp with the speed ramp is what made a Mech turn its speed around
 twice as fast as the original does.
 
-What swaps `36.2` for `90.5` is **not established**. It is not the lifecycle
-state, which reached `2` at tick 1,129 while the duration held at `36.2` until
-tick 5,311. Recorded rather than implemented.
+What swaps `36.2` for `90.5` is **the walk cycle** (read 2026-12-23, [MASC](masc-timing.md)):
+the block that writes `90.5` runs only while the cycle stands on a key flagged
+`0x010` (`actor[+0x80]` bit 1, `0x1003B02E`), so the first such key of the first
+stride writes it, and nothing writes `36.2` back. It was never the lifecycle state,
+which reached `2` at tick 1,129 while the duration held until tick 5,311.
 
 ## Chassis movement capacity
 
@@ -705,7 +707,7 @@ Reading the control update's speed block in full also completes the write list.
 | `0x1003AFD7` | `centred * capacity` — non-negative |
 | `0x1003B00A` | `/ 2.0`, movement mode 2 only |
 | `0x1003B01C` | `* -1.0`, movement mode 2 only |
-| `0x1003B16E` | `* 1.5` — MASC, which also sets the ramp duration to `90.5` |
+| `0x1003B16E` | `* 1.5` — MASC, the player's alone, on the stride's flagged keys ([MASC](masc-timing.md)); the `90.5` just before it is every Mech's |
 | `0x1003B2F5` | `= 0` |
 
 So the ramp converges to a target that only movement mode `2` can make negative,

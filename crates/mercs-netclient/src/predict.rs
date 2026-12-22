@@ -81,11 +81,13 @@ use std::time::{Duration, Instant};
 
 use mercs_app::input::ActionState;
 use mercs_net::damage::OwnDamage;
-use mercs_net::motion::{MotionFall, MotionRamp, OwnMotion};
+use mercs_net::motion::{MotionFall, MotionMasc, MotionRamp, OwnMotion};
 use mercs_net::msg::{MAX_SHARED_SLOTS, OwnGroups, SharedGroups, Tick};
 use mercs_session::Session;
 use mercs_session::flight_record::SimInput;
 use mercs_sim::ai::TargetHandle;
+use mercs_sim::animation::{GaitCycle, GaitPhase};
+use mercs_sim::masc::MascState;
 use mercs_sim::mech::{Fall, MechState};
 use mercs_sim::mission_runtime::Pilot;
 use mercs_sim::movement::{ClassicRamp, Vector3};
@@ -184,6 +186,47 @@ pub fn motion_of(m: &MechState) -> OwnMotion {
             | flag(m.wreck_falls, OwnMotion::FLAG_WRECK_FALLS),
         // The sideways drive's command (item 30, `RULE` 143).
         strafe: m.strafe_command,
+        masc: m.masc.map(|masc| masc_of(masc, m.gait_cycle.as_ref())),
+    }
+}
+
+/// A pilot's MASC with his walk cycle's phase, which its push follows
+/// (`RULE` 147); a chassis with no cycle stands at none.
+fn masc_of(masc: MascState, cycle: Option<&GaitCycle>) -> MotionMasc {
+    let phase = cycle.map(GaitCycle::phase);
+    MotionMasc {
+        engaged: masc.engaged,
+        requested: masc.requested,
+        key: phase.map_or(-1, |p| p.key),
+        ticks_left: phase.map_or(0, |p| p.ticks_left),
+        active: phase.is_some_and(|p| p.active),
+        gait: phase.map_or(-1, |p| i32::from(p.current)),
+        requested_gait: phase.map_or(-1, |p| i32::from(p.requested)),
+        rate: phase.map_or(0, |p| p.rate),
+        key_ticks: phase.map_or(0, |p| p.key_ticks),
+    }
+}
+
+/// [`masc_of`]'s inverse, over the Mech's own MASC and cycle.
+fn apply_masc(m: &mut MechState, told: Option<MotionMasc>) {
+    let Some(told) = told else {
+        m.masc = None;
+        return;
+    };
+    let masc = m.masc.get_or_insert_default();
+    masc.engaged = told.engaged;
+    masc.requested = told.requested;
+    let gait = |gait: i32| i8::try_from(gait).unwrap_or(-1);
+    if let Some(cycle) = m.gait_cycle.as_mut() {
+        cycle.set_phase(GaitPhase {
+            key: told.key,
+            ticks_left: told.ticks_left,
+            active: told.active,
+            current: gait(told.gait),
+            requested: gait(told.requested_gait),
+            rate: told.rate,
+            key_ticks: told.key_ticks,
+        });
     }
 }
 
@@ -225,6 +268,7 @@ pub fn apply_motion(m: &mut MechState, o: &OwnMotion) {
     m.impairment = o.impairment;
     m.landing_impact = o.landing_impact;
     m.strafe_command = o.strafe;
+    apply_masc(m, o.masc);
     m.reverse_direction = on(OwnMotion::FLAG_REVERSE);
     m.supported = on(OwnMotion::FLAG_SUPPORTED);
     m.off_edge = on(OwnMotion::FLAG_OFF_EDGE);
@@ -723,6 +767,10 @@ impl Predictor {
             }
         }
         runtime.spawns_settled = true;
+        // His MASC's malfunction is the server's roll (`RULE` 147): this
+        // copy's random stream is not the server's. Told by his movement
+        // state, whose MASC is then off.
+        runtime.masc_malfunctions = false;
         // **One idle step now**, before the client says it is ready: it
         // builds the ground relief's tiles about the spawns (the step-stall
         // line's known cause, 0.7 s on bet1scn1), which would otherwise

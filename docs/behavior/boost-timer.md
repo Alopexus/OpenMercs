@@ -6,6 +6,14 @@ non-recovery of jump fuel is resolved by measurement — recovery runs, and inte
 truncation discards 96 percent of it at one frame rate and only 39 percent at
 another, with the truncation model predicting both to within one percent**
 
+## MASC does not use it (2026-12-23)
+
+**The charge is the jump jets' alone.** Everything below about the field, its update, its sentinels and its recovery
+stands; every sentence that gives a share of it to MASC does not. The control byte `+0x1D` that selects the drain is
+the jets' own key (`jumpjet_enabled` in `INPUTW.MAP`), and MASC, a toggle
+kept in a word of the module, `[0x100AD350]`, never reads or writes `0xDF4`. A Mech with both spends nothing of its
+jets on MASC. See [MASC](masc-timing.md).
+
 ## Why this document exists
 
 Two accepted specifications described what they called different timers:
@@ -17,9 +25,10 @@ Both reported a capacity of 1,810 ticks, both reported recovery by integer
 They are **one field with one update function**. This document owns the shared
 mechanism; the two documents above keep the parts that genuinely differ.
 
-A reimplementation that builds two independent timers gives a jump-capable Mech a
+~~A reimplementation that builds two independent timers gives a jump-capable Mech a
 free MASC charge, and a MASC-equipped Mech free jump fuel. That is the practical
-reason this reconciliation matters.
+reason this reconciliation matters.~~ There is one timer, and it is the jets': MASC
+has none (above).
 
 ## Source identity
 
@@ -101,7 +110,7 @@ depends entirely on `control_byte` and `mode`.
 **Recovery is not a `min`.** The guard `charge < 1810` is tested *before* the
 addition, so the result can exceed 1,810 by up to `frame_delta / 4 - 1`; the
 following update takes the other arm and snaps it back to exactly 1,810.
-[MASC timing](masc-timing.md) described this as `min(1810, charge + delta/4)`,
+[MASC](masc-timing.md) once described this as `min(1810, charge + delta/4)`,
 which is not what the original computes, and that statement is corrected there.
 [Articulated controls and jump jets](articulated-controls-and-jump-jets.md)
 already described the two-update behaviour correctly, which is corroboration
@@ -363,7 +372,7 @@ Only per-record sampling distinguishes them.
 
 ## Related specifications
 
-- [MASC timing](masc-timing.md)
+- [MASC](masc-timing.md), which does not use it
 - [Articulated controls and jump jets](articulated-controls-and-jump-jets.md)
 - [Legacy simulation clock](simulation-clock.md)
 - [Primary Mech movement](mech-movement.md)

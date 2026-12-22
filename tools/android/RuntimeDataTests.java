@@ -7,7 +7,7 @@ import java.util.stream.Stream;
 
 public final class RuntimeDataTests {
     // Written by tools/release/settings.py.
-    private static final int PROTOCOL = 31, RULES = 146;
+    private static final int PROTOCOL = 32, RULES = 147;
     private interface Check { void run() throws IOException; }
     private static int passed;
     private static void ok(boolean condition) {

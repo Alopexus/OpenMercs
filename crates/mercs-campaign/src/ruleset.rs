@@ -2190,6 +2190,25 @@ pub enum TrapMarkers {
     DosFull,
 }
 
+/// **Whether a pilot's MASC works** (`RULE` version 147, Enhanced's column,
+/// ADR 0319; the owner's word of 23 December 2026: "Get MASC working
+/// in-game"): the original's, recovered from both Windows builds. The key
+/// engages and disengages it; while it is on, the drive's target is 1.5
+/// times what the throttle asks for on two of a stride's six keys, which
+/// comes to about a sixth more speed; and a roll about once a second may
+/// put it off and add half the Mech's heat to it. Classic flies without it
+/// until the owner says otherwise, and every recording made before 147
+/// replays without it. `MERCS_MASC=off` (or `absent`, `before`) for none,
+/// `original` (or `on`) for it. See `mercs_sim::masc`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Masc {
+    /// The equipment does nothing and the key is dead: Classic's column and
+    /// every recording made before `RULE` version 147.
+    Absent,
+    /// The original's: Enhanced's column.
+    Original,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2688,6 +2707,9 @@ pub struct Rules {
     /// after 145's): on the bait, the DOS release's placement, their nukes'
     /// sweep alone dealing damage, in both.
     pub trap_markers: TrapMarkers,
+    /// Whether a pilot's MASC works (`RULE` version 147, its byte after
+    /// 146's): not in Classic, the original's in Enhanced.
+    pub masc: Masc,
 }
 
 impl Rules {
@@ -2976,6 +2998,9 @@ impl Rules {
         // lut1scn1's trap on its bait (RULE 146, ADR 0309): the DOS
         // release's placement, by the owner's word for both presets.
         trap_markers: TrapMarkers::Dos,
+        // No MASC (RULE 147, ADR 0319): as Classic has flown, until the
+        // owner's word on it.
+        masc: Masc::Absent,
     };
 
     /// The project's departures, every one: the default.
@@ -3233,6 +3258,8 @@ impl Rules {
         // lut1scn1's trap on its bait (RULE 146, ADR 0309): a tester of
         // Luthien's first mission.
         trap_markers: TrapMarkers::Dos,
+        // A pilot's MASC, the original's (RULE 147, ADR 0319).
+        masc: Masc::Original,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4247,6 +4274,10 @@ mod tests {
         row!("both_presets_set_lut1_s_trap_on_its_bait";
             trap_markers: TrapMarkers::Dos, TrapMarkers::Dos
             => {trap_markers: TrapMarkers::Windows});
+        // RULE 147's MASC: Enhanced's alone.
+        row!("the_masc_parts_the_columns";
+            masc: Masc::Absent, Masc::Original
+            => {masc: Masc::Absent}, {masc: Masc::Original});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

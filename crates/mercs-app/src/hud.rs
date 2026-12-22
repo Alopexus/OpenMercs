@@ -131,7 +131,9 @@ pub fn state_from_runtime(
     state.heat_rate = mech.heat.input - mech.heat.dissipation_per_tick * (1.0 + mech.water_cooling);
     state.water_cooling = mech.water_cooling;
     state.heat_sinks_lost = heat_sinks_lost(mech);
-    state.masc = false;
+    // `0x100698A6`: the word while the MASC is engaged (`RULE` 147).
+    state.masc = mech.masc.is_some_and(|masc| masc.engaged);
+    state.masc_fitted = mech.masc.is_some();
     // `0x100695DF`: `AUTOPILOT` while `+0xDF0` is 1 (or 2, which nothing
     // here writes).
     state.autopilot = runtime.pilots[0].autopilot;

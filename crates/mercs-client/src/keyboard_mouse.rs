@@ -54,6 +54,11 @@ const ALIGN_LEGS: &str = "Align legs to torso";
 /// beside light amplification's `L`, free in the original's maps and ours.
 const SEARCHLIGHT: &str = "Searchlight";
 const SEARCHLIGHT_DEFAULT: &str = "Shift+KeyL";
+/// **The MASC's row** (`RULE` 147, ADR 0319) and its default input. The
+/// original's `TOGGLE_MASC` is on `v` (`GAMEKEY.MAP`), which switches the view
+/// here; `J` had no plain use in this client.
+const MASC: &str = "MASC";
+const MASC_DEFAULT: &str = "KeyJ";
 /// Its default input.
 const ALIGN_LEGS_DEFAULT: &str = "KeyF";
 
@@ -143,6 +148,7 @@ fn catalogue() -> &'static [Action] {
         // its default, `Shift+L`.
         add("Systems and view", SEARCHLIGHT, KeyL, "Shift", "", false);
         add("Systems and view", "Free camera", KeyV, "Shift", "", false);
+        add("Systems and view", MASC, KeyJ, "", "", false);
         // Left Ctrl alone since item 29: Right Ctrl is the grid's toggle.
         add(
             "Weapon controls",
@@ -405,6 +411,7 @@ impl Profile {
         let defaults = [
             (ALIGN_LEGS, ALIGN_LEGS_DEFAULT),
             (SEARCHLIGHT, SEARCHLIGHT_DEFAULT),
+            (MASC, MASC_DEFAULT),
         ]
         .into_iter()
         .chain(GRID_ACTIONS.iter().map(|(name, input, _)| (*name, *input)));
@@ -650,6 +657,7 @@ fn note(action: &str) -> Option<&'static str> {
         "Image enhancement" => Some("Clan Mechs only"),
         // ADR 0314: it rides the sun's shadow map.
         SEARCHLIGHT => Some("Enhanced only; needs shadows (Medium and up)"),
+        MASC => Some("Enhanced only; on a Mech fitted with it"),
         // The hovercraft seat (item 30).
         "Turn left" | "Turn right" => Some("Strafes in a hovercraft (Enhanced)"),
         "Pan left" | "Pan right" => Some("Turns the hull in a hovercraft (Enhanced)"),
@@ -1220,6 +1228,35 @@ mod tests {
             f.change("KeyF".into(), true, false, false),
             Some((ALIGN, true))
         );
+    }
+
+    /// **The MASC is on `J`** (`RULE` 147): the original's `v` switches the
+    /// view here. Its `Alt` chord stays the lance's, and a profile that had
+    /// put `J` to another use keeps it, the MASC unbound there.
+    #[test]
+    fn masc_is_on_j_and_leaves_a_saved_j_alone() {
+        let masc = Command::Key(KeyCode::KeyJ, false, false);
+        let row = catalogue()
+            .iter()
+            .position(|action| action.name == MASC)
+            .expect("the MASC has a row");
+        assert_eq!(catalogue()[row].command, masc);
+        assert_eq!(Profile::default().find("KeyJ"), Some((row, 0)));
+        // The lance's order beside it is its own.
+        assert!(
+            Profile::default()
+                .find("Alt+KeyJ")
+                .is_some_and(|at| at.0 != row)
+        );
+        // A profile that had put J on something keeps it there, and the MASC
+        // comes to it unbound.
+        let mut older = Profile::default();
+        older
+            .assignments
+            .insert("Autopilot".into(), [binding("KeyJ"), None]);
+        let older = older.migrated();
+        assert_eq!(older.assignments[MASC], [None, None]);
+        assert!(older.find("KeyJ").is_some_and(|at| at.0 != row));
     }
 
     /// **The searchlight is `Shift+L`**, beside light amplification's `L`

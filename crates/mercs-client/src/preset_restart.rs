@@ -214,6 +214,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         hover_strafe,
         craft_spacing,
         trap_markers,
+        masc,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -337,6 +338,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         hover_strafe,
         craft_spacing,
         trap_markers,
+        masc,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -562,6 +564,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             hover_strafe: pick!(rules.hover_strafe),
             craft_spacing: pick!(rules.craft_spacing),
             trap_markers: pick!(rules.trap_markers),
+            masc: pick!(rules.masc),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1133,6 +1136,8 @@ mod tests {
         ("MERCS_HOVER_STRAFE", "classic"),
         // RULE 145: no craft gives way under Classic.
         ("MERCS_CRAFT_SPACING", "classic"),
+        // RULE 147: no MASC under Classic, until the owner's word.
+        ("MERCS_MASC", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),

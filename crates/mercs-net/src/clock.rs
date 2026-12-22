@@ -478,6 +478,7 @@ fn presses(i: &InputState) -> InputState {
         assign_weapon_group: i.assign_weapon_group,
         feet_to_torso: i.feet_to_torso,
         group_grid: i.group_grid,
+        toggle_masc: i.toggle_masc,
         ..InputState::default()
     }
 }
@@ -489,6 +490,7 @@ fn has_press(i: &InputState) -> bool {
         || i.assign_weapon_group.is_some()
         || i.feet_to_torso
         || i.group_grid != 0
+        || i.toggle_masc
 }
 
 /// `i` without its one-shot presses: what a held key repeats.
@@ -500,6 +502,7 @@ fn held(i: &InputState) -> InputState {
         assign_weapon_group: None,
         feet_to_torso: false,
         group_grid: 0,
+        toggle_masc: false,
         ..*i
     }
 }
@@ -512,6 +515,7 @@ fn with_presses(mut i: InputState, p: &InputState) -> InputState {
     i.feet_to_torso |= p.feet_to_torso;
     // The grid's presses (item 29), each its own bit.
     i.group_grid |= p.group_grid;
+    i.toggle_masc |= p.toggle_masc;
     if i.assign_weapon_group.is_none() {
         i.assign_weapon_group = p.assign_weapon_group;
     }
@@ -739,6 +743,25 @@ mod tests {
         assert!(t.input.feet_to_torso, "the late press is carried");
         let t = q.take(103);
         assert!(!t.input.feet_to_torso, "and carried once");
+    }
+
+    /// **The MASC's press is a one-shot** (`RULE` 147): a repeated input
+    /// does not flip it back, and a late press is carried once, so one press
+    /// on the client is one on the server.
+    #[test]
+    fn the_masc_press_is_not_repeated_and_a_late_one_is_carried() {
+        let mut q = InputQueue::new(100, 400);
+        let mut a = input(1.0);
+        a.toggle_masc = true;
+        q.receive(&packet(100, vec![a]));
+        assert!(q.take(100).input.toggle_masc);
+        let t = q.take(101);
+        assert!(t.repeated && !t.input.toggle_masc, "one press is one");
+        let mut late = input(1.0);
+        late.toggle_masc = true;
+        q.receive(&packet(101, vec![a, late]));
+        assert!(q.take(102).input.toggle_masc, "carried");
+        assert!(!q.take(103).input.toggle_masc, "once");
     }
 
     /// **The grid's presses are one-shots** (item 29, `RULE` 142): a

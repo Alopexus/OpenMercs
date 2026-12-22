@@ -2795,8 +2795,13 @@ pub fn wing_view(part: Part, r: &Readings, mechs: &Mechs<'_>, look: Look) -> Win
                     ),
                     None => ("JUMP JETS".into(), 0, DIM, "--".into(), "NOT FITTED".into()),
                 },
-                // No MASC in the simulation (the census): the Prime has none.
-                ("MASC".into(), 0, DIM, "--".into(), "NOT FITTED".into()),
+                // The MASC (`RULE` 147): lit while it is engaged; not fitted
+                // on a Mech without one, or under rules it does not work by.
+                match (hud.masc_fitted, hud.masc) {
+                    (true, true) => ("MASC".into(), 200, AMBER, "ON".into(), "ENGAGED".into()),
+                    (true, false) => ("MASC".into(), 0, BLUE, "OFF".into(), String::new()),
+                    (false, _) => ("MASC".into(), 0, DIM, "--".into(), "NOT FITTED".into()),
+                },
             ])
         }
         Page::Heat => Body::Heat {

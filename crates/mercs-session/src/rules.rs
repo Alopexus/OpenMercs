@@ -590,6 +590,10 @@ pub struct FlightRules {
     /// 0309): on the bait in both columns, their nukes' sweep alone dealing
     /// damage; their own markers in a recording made before 146.
     pub trap_markers: mercs_sim::trap_markers::TrapMarkers,
+    /// Whether a pilot's MASC works (`mercs_sim::masc::Masc`, `RULE`
+    /// version 147, ADR 0319): the original's under Enhanced, not at all
+    /// under Classic and in an older recording. `MERCS_MASC=off` for none.
+    pub masc: mercs_sim::masc::Masc,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1368,6 +1372,10 @@ impl FlightRules {
                 mercs_campaign::ruleset::CraftSpacing::Kept => {
                     mercs_sim::craft_spacing::CraftSpacing::Kept
                 }
+            },
+            masc: match resolved.rules.masc {
+                mercs_campaign::ruleset::Masc::Absent => mercs_sim::masc::Masc::Absent,
+                mercs_campaign::ruleset::Masc::Original => mercs_sim::masc::Masc::Original,
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

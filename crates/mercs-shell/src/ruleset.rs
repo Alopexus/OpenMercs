@@ -127,6 +127,7 @@ pub struct Overrides {
     pub hover_strafe: Option<mercs_campaign::ruleset::HoverStrafe>,
     pub craft_spacing: Option<mercs_campaign::ruleset::CraftSpacing>,
     pub trap_markers: Option<mercs_campaign::ruleset::TrapMarkers>,
+    pub masc: Option<mercs_campaign::ruleset::Masc>,
     pub texture_filter: Option<TextureFilter>,
     pub fades: Option<Fades>,
     pub eight_bit_look: Option<bool>,
@@ -287,6 +288,7 @@ impl Overrides {
             || self.hover_strafe.is_some()
             || self.craft_spacing.is_some()
             || self.trap_markers.is_some()
+            || self.masc.is_some()
             || self.texture_filter.is_some()
             || self.fades.is_some()
             || self.eight_bit_look.is_some()
@@ -640,6 +642,9 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.trap_markers {
         rules.trap_markers = v;
+    }
+    if let Some(v) = overrides.masc {
+        rules.masc = v;
     }
     // A newly requested triple on the short cadence must finish before
     // the next unit. Leave stored custom 138 combinations alone on replay.

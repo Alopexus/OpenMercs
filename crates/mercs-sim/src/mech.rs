@@ -432,6 +432,12 @@ pub struct MechInput {
     /// update clears when the action completes. Holding it is the same as
     /// pressing it once.
     pub feet_to_torso: bool,
+    /// **`TOGGLE_MASC`** (`RULE` 147, ADR 0319), `v` in the original's map:
+    /// ask for the MASC to be engaged, or disengaged. An **edge**, which the
+    /// runtime spends ([`crate::masc`]); the Mech never reads it. `false` in
+    /// every recording made before the field, and ignored under
+    /// [`crate::masc::Masc::Absent`].
+    pub toggle_masc: bool,
     /// **Fire every ready weapon at once**, the alpha strike.
     ///
     /// An **edge**, not a held state, because the original's is: the command
@@ -971,6 +977,11 @@ pub struct MechState {
     /// built to ([`crate::hover_strafe::step_command`]). Zero for every
     /// Mech [`Self::hover_strafe`] leaves unarmed.
     pub strafe_command: f32,
+    /// **A pilot's MASC** (`RULE` 147, ADR 0319; [`crate::masc`]): seated by
+    /// the runtime on a pilot's Mech built with it, under
+    /// [`crate::masc::Masc::Original`]. `None` on every other, every AI Mech
+    /// among them, and the drive is then what it was.
+    pub masc: Option<crate::masc::MascState>,
     /// **How fast a class 8 craft's height may move** (wave 5, R13): the
     /// runtime sets it from its own rule on every AI step. See
     /// [`crate::craft_climb`].
@@ -1493,6 +1504,7 @@ impl MechState {
             slope_shift: 0.0,
             hover_strafe: None,
             strafe_command: 0.0,
+            masc: None,
             craft_climb: crate::craft_climb::CraftClimb::PerUpdate,
             craft_lift: 0.0,
             off_edge: false,
@@ -1769,6 +1781,18 @@ impl MechState {
         }
     }
 
+    /// **Whether `input` commands a jump**, as the drive and the MASC read
+    /// it: the reactor up, a pilot, the key, and a charge that is no
+    /// sentinel. The thrust needs charge left as well.
+    #[must_use]
+    pub fn jump_commanded(&self, input: &MechInput) -> bool {
+        self.power.running()
+            && !self.heat.shut_down
+            && !self.destroyed
+            && input.jump
+            && self.jump_fuel >= 0
+    }
+
     /// **The speed the drive commands**, units a tick along the heading,
     /// negative in reverse: the throttle as the drive reads it (centred,
     /// through its dead zone, halved and negated in reverse, raw class 4
@@ -1791,6 +1815,12 @@ impl MechState {
             movement::classic_reverse_command(forward_command)
         } else {
             forward_command
+        };
+        // And MASC's factor, when the last update's drive took it.
+        let command = if self.masc.is_some_and(|masc| masc.pushing) {
+            command * crate::masc::SPEED_FACTOR
+        } else {
+            command
         };
         // And the slope pull's shift on the last update (ADR 0174): the
         // drive's command, which a Mech walking up or down a ramp settles on.
@@ -1962,7 +1992,7 @@ impl MechState {
         // The command is what drains the charge and what widens the steering
         // envelope, so a Mech holding jump at zero fuel neither steers on the
         // ground rule nor starts recovering.
-        let jump_command = powered && piloted && input.jump && self.jump_fuel >= 0;
+        let jump_command = self.jump_commanded(input);
         // **Three guards, and the third is no longer a stand-in.** `0x10038BBF`
         // is the jump input byte, `0x10038BCF` a positive charge, and
         // `0x10038BDF` tests the movement object's `+0xDD4` against `2` — which
@@ -2131,7 +2161,7 @@ impl MechState {
             } else {
                 self.reverses_by_gait()
             };
-            let commanded = {
+            let mut commanded = {
                 let forward_command = movement::classic_commanded_speed(throttle, capacity);
                 if reversing && forward_command != 0.0 {
                     movement::classic_reverse_command(forward_command)
@@ -2139,6 +2169,16 @@ impl MechState {
                     forward_command
                 }
             };
+            // **MASC** (`RULE` 147, ADR 0319): the target after the reverse,
+            // times 1.5, on the keys of the stride that push
+            // (`0x1003B01F`-`0x1003B16E`). See [`crate::masc`].
+            let pushing = self.masc_acts(jump_command);
+            if pushing {
+                commanded *= crate::masc::SPEED_FACTOR;
+            }
+            if let Some(masc) = self.masc.as_mut() {
+                masc.pushing = pushing;
+            }
             // **The walk cycle steps after the drive** (`RULE` 130, ADR 0256):
             // the control update's selector (`0x10028AC8`) and drive
             // (`0x1003AFF2`) run before the task walk (`0x10047370`) in a

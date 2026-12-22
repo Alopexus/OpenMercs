@@ -334,7 +334,9 @@ pub fn draw_on(
     if state.autopilot {
         pen.text_at(rects[21].x, rects[21].y, "AUTOPILOT", TEXT_DEFAULT);
     }
-    if state.masc {
+    // Not under the Enhanced HUD: its weapon table stands there, and its own
+    // word is over its speed bar.
+    if state.masc && !replaced {
         pen.text_at(rects[23].x, rects[23].y, "MASC", TEXT_DEFAULT);
     }
     // **The kills line** (`0x10069512`), a net game's alone.
@@ -3187,6 +3189,38 @@ mod tests {
         assert!(drawn(Some(-2), true, Lifecycle::Running) > 0);
         assert_eq!(drawn(None, false, Lifecycle::Running), 0);
         assert_eq!(drawn(Some(1), false, Lifecycle::Dead), 0);
+    }
+
+    /// **The MASC's word is the original HUD's**: element 23 draws it while
+    /// it is engaged, and nothing under the Enhanced HUD, whose weapon table
+    /// stands there and whose own word is over its speed bar.
+    #[test]
+    fn the_masc_word_is_the_original_huds() {
+        let art = art();
+        let colours = colours();
+        let reference = HudArtRef {
+            art: &art,
+            colours: &colours,
+            scale: None,
+        };
+        let rects = element_rects(&art, Space::new(640, 480));
+        let drawn = |masc: bool, enhanced: bool| {
+            let mut frame = Framebuffer::new(640, 480);
+            frame.clear([0, 0, 0, 255]);
+            let state = HudState {
+                masc,
+                enhanced,
+                show_weapons: false,
+                radar_mode: 0,
+                pane_modes: [0; crate::hud::PANE_COUNT],
+                ..HudState::default()
+            };
+            draw(&mut frame, &state, &reference);
+            painted(&frame, rects[23])
+        };
+        assert!(drawn(true, false) > 0);
+        assert_eq!(drawn(false, false), 0);
+        assert_eq!(drawn(true, true), 0, "not over the Enhanced HUD's table");
     }
 
     /// **The original objectives pane is the original HUD's**: element 19

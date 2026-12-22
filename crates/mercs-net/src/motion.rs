@@ -49,6 +49,93 @@ pub struct MotionFall {
     pub down: bool,
 }
 
+/// **A pilot's MASC and where his walk cycle stands** (protocol 32, `RULE`
+/// 147, ADR 0319): the switch, a press the reactor has yet to take, and the
+/// cycle's phase, field for field (`mercs_sim::animation::GaitPhase`), since
+/// the drive is pushed on two keys of the stride's six. The malfunction's
+/// roll is the server's, so the time of the last one does not travel.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MotionMasc {
+    pub engaged: bool,
+    pub requested: bool,
+    /// The key the cycle stands on (`-1` none) and the ticks left of it.
+    pub key: i32,
+    pub ticks_left: i32,
+    pub active: bool,
+    /// The gait reached and the gait asked for.
+    pub gait: i32,
+    pub requested_gait: i32,
+    /// The tempo asked for, `0..=3`, and a key's length under it.
+    pub rate: u8,
+    pub key_ticks: i32,
+}
+
+impl MotionMasc {
+    /// Everything but the key and the ticks left of it, which move on every
+    /// tick; the rest of a stride's fields seldom do.
+    fn slow(&self) -> Self {
+        Self {
+            key: 0,
+            ticks_left: 0,
+            ..*self
+        }
+    }
+
+    fn write(&self, w: &mut BitWriter, base: Option<&Self>) {
+        let same = base.is_some_and(|base| base.slow() == self.slow());
+        w.write_bool(same);
+        if !same {
+            for on in [self.engaged, self.requested, self.active] {
+                w.write_bool(on);
+            }
+            w.write_var_signed(i64::from(self.gait));
+            w.write_var_signed(i64::from(self.requested_gait));
+            w.write_bits(u64::from(self.rate), 2);
+            w.write_var_signed(i64::from(self.key_ticks));
+        }
+        w.write_var_signed(i64::from(self.key));
+        w.write_var_signed(i64::from(self.ticks_left));
+    }
+
+    fn read(r: &mut BitReader, base: Option<&Self>) -> Result<Self, BitError> {
+        let mut read = if r.read_bool()? {
+            *base.ok_or(BitError::Invalid)?
+        } else {
+            let mut on = || r.read_bool();
+            let (engaged, requested, active) = (on()?, on()?, on()?);
+            Self {
+                engaged,
+                requested,
+                active,
+                gait: read_i32(r)?,
+                requested_gait: read_i32(r)?,
+                rate: r.read_bits(2)? as u8,
+                key_ticks: read_i32(r)?,
+                ..Self::default()
+            }
+        };
+        read.key = read_i32(r)?;
+        read.ticks_left = read_i32(r)?;
+        Ok(read)
+    }
+
+    /// An optional one against the baseline's: a flag, then the record.
+    fn write_opt(now: Option<&Self>, base: Option<&Self>, w: &mut BitWriter) {
+        w.write_bool(now.is_some());
+        if let Some(now) = now {
+            now.write(w, base);
+        }
+    }
+
+    fn read_opt(base: Option<&Self>, r: &mut BitReader) -> Result<Option<Self>, BitError> {
+        Ok(if r.read_bool()? {
+            Some(Self::read(r, base)?)
+        } else {
+            None
+        })
+    }
+}
+
 /// **A pilot's own Mech's movement state**: what the simulation's movement
 /// step reads and writes, field for field. Equality is bit for bit.
 #[derive(Debug, Clone, Copy, Default)]
@@ -93,6 +180,9 @@ pub struct OwnMotion {
     /// on every Mech but an armed hovercraft seat. Written last: two bits at
     /// zero in full, one bit when it is the baseline's.
     pub strafe: f32,
+    /// **His MASC** (protocol 32): `None`, one bit, on every Mech without
+    /// the equipment or under a ruleset without it.
+    pub masc: Option<MotionMasc>,
 }
 
 const FLOAT_NAMES: [&str; 25] = [
@@ -241,6 +331,9 @@ impl OwnMotion {
         if self.strafe.to_bits() != other.strafe.to_bits() {
             out.push("strafe");
         }
+        if self.masc != other.masc {
+            out.push("masc");
+        }
         out
     }
 
@@ -296,6 +389,7 @@ impl OwnMotion {
         }
         w.write_bits(u64::from(self.flags), Self::FLAG_BITS);
         write_coded(w, self.strafe, None);
+        MotionMasc::write_opt(self.masc.as_ref(), None, w);
     }
 
     pub fn read(r: &mut BitReader) -> Result<Self, BitError> {
@@ -356,6 +450,7 @@ impl OwnMotion {
         };
         let flags = r.read_bits(Self::FLAG_BITS)? as u16;
         let strafe = read_coded(r, None)?;
+        let masc = MotionMasc::read_opt(None, r)?;
         Ok(Self {
             ticks,
             position,
@@ -383,6 +478,7 @@ impl OwnMotion {
             landing_impact,
             flags,
             strafe,
+            masc,
         })
     }
 }
@@ -498,6 +594,7 @@ impl OwnMotion {
         if !strafe_same {
             write_coded(w, self.strafe, None);
         }
+        MotionMasc::write_opt(self.masc.as_ref(), base.masc.as_ref(), w);
     }
 
     /// The state written by [`Self::write_delta`] against `base`.
@@ -568,6 +665,7 @@ impl OwnMotion {
         } else {
             read_coded(r, None)?
         };
+        let masc = MotionMasc::read_opt(base.masc.as_ref(), r)?;
         let f = bits.map(f32::from_bits);
         let ramp = |k: usize, i: usize| -> Result<MotionRamp, BitError> {
             Ok(MotionRamp {
@@ -604,6 +702,7 @@ impl OwnMotion {
             landing_impact,
             flags,
             strafe,
+            masc,
         })
     }
 }
@@ -699,6 +798,7 @@ mod tests {
             landing_impact: None,
             flags: OwnMotion::FLAG_SUPPORTED | OwnMotion::FLAG_REVERSE,
             strafe: 0.0,
+            masc: None,
         }
     }
 
@@ -742,6 +842,24 @@ mod tests {
         let (back, _) = round_trip(&strafing);
         assert_eq!(back, strafing);
         assert_eq!(strafing.differences(&m), ["strafe"]);
+
+        // A pilot's MASC and his stride (protocol 32), and nothing but a bit
+        // of it on a Mech without.
+        let mut fast = m;
+        fast.masc = Some(MotionMasc {
+            engaged: true,
+            requested: false,
+            key: 17,
+            ticks_left: -3,
+            active: true,
+            gait: 1,
+            requested_gait: -1,
+            rate: 3,
+            key_ticks: 32,
+        });
+        let (back, _) = round_trip(&fast);
+        assert_eq!(back, fast);
+        assert_eq!(fast.differences(&m), ["masc"]);
     }
 
     fn delta_trip(m: &OwnMotion, base: &OwnMotion) -> (OwnMotion, usize) {
@@ -803,6 +921,25 @@ mod tests {
         wild.jump_fuel = i32::MAX;
         wild.jump_fuel_before = i32::MIN;
         wild.strafe = -0.0;
+        wild.masc = Some(MotionMasc {
+            engaged: true,
+            key: -1,
+            ticks_left: i32::MIN,
+            key_ticks: i32::MAX,
+            ..MotionMasc::default()
+        });
+        later.masc = Some(MotionMasc {
+            engaged: true,
+            key: 8,
+            ticks_left: 12,
+            key_ticks: 32,
+            ..MotionMasc::default()
+        });
+        let mut next = later;
+        next.masc.as_mut().unwrap().ticks_left = 6;
+        let (back, stride) = delta_trip(&next, &later);
+        assert_eq!(back, next);
+        assert!(stride <= 10 + 3, "a stride against its own: {stride} bytes");
         for b in [&base, &later, &wild] {
             for m in [&base, &later, &wild] {
                 let (back, _) = delta_trip(m, b);

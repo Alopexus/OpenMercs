@@ -110,7 +110,12 @@ use crate::motion::OwnMotion;
 /// joiner's design file, so every client draws his Mech in them. A 30
 /// client could not read the message, so the two are refused each other at
 /// the hello.
-pub const PROTOCOL_VERSION: u16 = 31;
+/// 32 (`RULE` 147, ADR 0319): a pilot's MASC. The input carries its press
+/// ([`InputState::toggle_masc`]) and his own movement state whether it is on
+/// and where his walk cycle stands ([`crate::motion::MotionMasc`]), since
+/// its push follows the stride; without them a prediction would part from the
+/// server at every step. A 31 client could read neither.
+pub const PROTOCOL_VERSION: u16 = 32;
 
 /// The server's simulation tick (182 Hz).
 pub type Tick = u32;
@@ -651,6 +656,9 @@ pub struct InputState {
     /// [`Self::fire_groups`], then five bits when one is pressed: one bit
     /// an input otherwise.
     pub group_grid: u8,
+    /// Engage or disengage the MASC, a one-shot press (protocol 32): the
+    /// thirteenth button.
+    pub toggle_masc: bool,
 }
 
 fn write_axis(w: &mut BitWriter, v: f32) {
@@ -704,6 +712,7 @@ impl InputState {
             self.jump_forward,
             self.jump_backward,
             self.feet_to_torso,
+            self.toggle_masc,
         ];
         b.iter()
             .enumerate()
@@ -720,7 +729,7 @@ impl InputState {
         ] {
             write_axis(w, a);
         }
-        w.write_bits(self.buttons(), 12);
+        w.write_bits(self.buttons(), 13);
         write_opt_u8(w, self.fire_group);
         write_opt_u8(w, self.assign_weapon_group);
         write_opt_u8(w, (self.fire_groups != 0).then_some(self.fire_groups));
@@ -737,7 +746,7 @@ impl InputState {
         let torso_pan = read_axis(r)?;
         let torso_tilt = read_axis(r)?;
         let strafe = read_axis(r)?;
-        let b = r.read_bits(12)?;
+        let b = r.read_bits(13)?;
         let on = |i: u32| b >> i & 1 != 0;
         Ok(Self {
             throttle,
@@ -757,6 +766,7 @@ impl InputState {
             jump_forward: on(9),
             jump_backward: on(10),
             feet_to_torso: on(11),
+            toggle_masc: on(12),
             fire_group: read_opt_u8(r)?,
             assign_weapon_group: read_opt_u8(r)?,
             fire_groups: read_opt_u8(r)?.unwrap_or(0),
@@ -2925,6 +2935,7 @@ mod tests {
             fire_group: on(11).then_some((b >> 16) as u8),
             assign_weapon_group: on(12).then_some((b >> 24) as u8),
             feet_to_torso: on(13),
+            toggle_masc: on(48),
             fire_groups: if on(14) { (b >> 32) as u8 } else { 0 },
             group_grid: if on(15) {
                 (b >> 40) as u8 & 0b1_1111
@@ -3017,12 +3028,13 @@ mod tests {
                 // A frame's alignment bit (protocol 29) and its held group
                 // keys (protocol 30): a flag, and a byte when one is held;
                 // the grid's presses (item 29): a flag, and five bits; the
-                // sideways demand (item 30), a fifth axis, two bits.
+                // sideways demand (item 30), a fifth axis, two bits; the
+                // MASC's press (protocol 32), a button.
                 let late_bits: usize = inputs
                     .iter()
                     .step_by(ticks_per_frame)
                     .map(|i| {
-                        5 + if i.fire_groups != 0 { 8 } else { 0 }
+                        6 + if i.fire_groups != 0 { 8 } else { 0 }
                             + if i.group_grid != 0 { 5 } else { 0 }
                     })
                     .sum();
@@ -3526,13 +3538,13 @@ mod tests {
         }
     }
 
-    /// **Protocol 31 and 30 refuse each other** (ADR 0287: a seated design
-    /// says what it wears, which a 30 client cannot read; before it, item
-    /// 32's 30 against 29): a server of either side refuses a hello of the
+    /// **Protocol 32 and 31 refuse each other** (ADR 0319: a pilot's MASC in
+    /// the input and in his movement state, which a 31 client cannot read;
+    /// before it, the livery's 31 against 30): a server of either side refuses a hello of the
     /// other by the protocol, saying both numbers, whatever else matches.
     #[test]
-    fn protocol_31_and_30_refuse_each_other() {
-        assert_eq!(PROTOCOL_VERSION, 31, "the livery's one protocol change");
+    fn protocol_32_and_31_refuse_each_other() {
+        assert_eq!(PROTOCOL_VERSION, 32, "the MASC's one protocol change");
         let terms = HandshakeTerms {
             build: "b1".into(),
             prj_hash: hash(1),
@@ -3551,17 +3563,17 @@ mod tests {
             password: [0; 32],
             design: None,
         };
-        assert!(terms.check_hello(&hello(31)).is_ok());
-        let refused = terms.check_hello(&hello(30)).unwrap_err();
+        assert!(terms.check_hello(&hello(32)).is_ok());
+        let refused = terms.check_hello(&hello(31)).unwrap_err();
         assert_eq!(refused.reason, RefuseReason::Protocol);
-        assert_eq!(refused.detail, "server 31, client 30");
-        // The hello crosses the wire with its number: a 30 client's
-        // reaches a 31 server as 30.
-        let m = ClientReliable::Hello(Box::new(hello(30)));
+        assert_eq!(refused.detail, "server 32, client 31");
+        // The hello crosses the wire with its number: a 31 client's
+        // reaches a 32 server as 31.
+        let m = ClientReliable::Hello(Box::new(hello(31)));
         let ClientReliable::Hello(back) = ClientReliable::decode(&m.encode()).unwrap() else {
             panic!("a hello");
         };
-        assert_eq!(back.protocol, 30);
+        assert_eq!(back.protocol, 31);
     }
 
     /// **The join carries an optional design** (protocol 30, the owner's
@@ -3655,7 +3667,6 @@ mod tests {
     /// none. A name longer than a livery's is not read.
     #[test]
     fn a_seated_design_says_what_it_wears() {
-        assert_eq!(PROTOCOL_VERSION, 31);
         let painted = SlotDesign {
             slot: 2,
             mech: vec![7; 60],

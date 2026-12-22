@@ -1309,6 +1309,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `off` (or `absent`, `before`) no MASC, the rule before `RULE` 147;
+        // `original` (or `on`) the original's; `classic` Classic's column.
+        masc: if is(MASC_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.masc)
+        } else if is(MASC_LEVER, &["off", "absent", "before"]) {
+            Some(mercs_campaign::ruleset::Masc::Absent)
+        } else if is(MASC_LEVER, &["original", "on"]) {
+            Some(mercs_campaign::ruleset::Masc::Original)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2031,6 +2042,12 @@ pub const CRAFT_SPACING_LEVER: &str = "MERCS_CRAFT_SPACING";
 /// destroying a player at his start. Either of the last two makes a flight
 /// Custom.
 pub const TRAP_MARKERS_LEVER: &str = "MERCS_TRAP_MARKERS";
+
+/// **`MERCS_MASC=original|on`, `off|absent|before` or `classic`**: whether a pilot's
+/// MASC works (`RULE` 147, ADR 0319, `mercs_sim::masc`). `original` is
+/// Enhanced's column, `off` Classic's and every flight's before the version.
+/// The other one in either makes a flight Custom.
+pub const MASC_LEVER: &str = "MERCS_MASC";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -3968,6 +3985,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_pilot_s_masc_works_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.masc),
+                columns: ["Absent", "Original"],
+                lever: MASC_LEVER,
+                words: &[
+                    ("off absent before classic OFF", "Absent"),
+                    ("original on ON", "Original"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5024,6 +5053,16 @@ mod presentation_tests {
                 at: 145,
                 stored: &[],
                 replays: "Windows",
+                words: &[],
+            },
+            // RULE 147: a recording at 146 replays without MASC.
+            RecordingRow {
+                test: "a_pilot_s_masc_works_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.masc),
+                careers: both(),
+                at: 146,
+                stored: &[],
+                replays: "Absent",
                 words: &[],
             },
             // RULE 145: a recording at 144 replays no craft spacing.

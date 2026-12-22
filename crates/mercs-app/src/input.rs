@@ -89,6 +89,10 @@ pub struct ActionState {
     /// (`mercs_sim::mission_runtime::LegAlign`). `false` in a recording
     /// made before it.
     pub feet_to_torso: bool,
+    /// `TOGGLE_MASC`, **engage or disengage the MASC**: an edge (`RULE` 147,
+    /// ADR 0319; `mercs_sim::masc`). `false` in a recording made before it,
+    /// and nothing on a Mech without the equipment.
+    pub toggle_masc: bool,
 }
 
 impl ActionState {
@@ -148,6 +152,7 @@ impl ActionState {
             jump_forward,
             jump_backward,
             feet_to_torso,
+            toggle_masc,
         } = self;
         for bits in [
             throttle.to_bits(),
@@ -169,7 +174,8 @@ impl ActionState {
             | u64::from(next_weapon_group) << 9
             | u64::from(toggle_group_fire) << 10
             // Above the rest, so an input without it folds as it did.
-            | u64::from(feet_to_torso) << 11;
+            | u64::from(feet_to_torso) << 11
+            | u64::from(toggle_masc) << 12;
         crate::fold_u64(hash, flags);
         // `None` apart from every group, group 0 included.
         let group = |group: Option<u8>| group.map_or(0, |group| u64::from(group) + 1);
@@ -284,6 +290,10 @@ mod tests {
             },
             ActionState {
                 feet_to_torso: true,
+                ..base
+            },
+            ActionState {
+                toggle_masc: true,
                 ..base
             },
             ActionState {

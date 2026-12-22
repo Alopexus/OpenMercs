@@ -2669,6 +2669,8 @@ struct RequestEdges {
     /// The weapon grid's inputs (`RULE` 142), a bit a request, each edged
     /// by itself.
     group_grid: u8,
+    /// `TOGGLE_MASC` (`RULE` 147), a request.
+    toggle_masc: bool,
 }
 
 /// **The legs-to-torso alignment's hold on the pilot's pan command** (tester
@@ -3451,6 +3453,14 @@ pub struct MissionRuntime {
     /// placeholder, both presets: at the player's cadence; the runtime's
     /// default both builds' cached refresh). See [`crate::craft_course`].
     pub craft_course: crate::craft_course::CraftCourse,
+    /// **Whether a pilot's MASC works** (`RULE` version 147, Enhanced's
+    /// column, ADR 0319; the runtime's default, Classic's and every older
+    /// recording's, none). See [`crate::masc`].
+    pub masc: crate::masc::Masc,
+    /// **Whether a malfunction is rolled for here**: not in a client's
+    /// prediction, whose random stream is not the server's. The server rolls,
+    /// and its Mech's state says MASC is off.
+    pub masc_malfunctions: bool,
     /// **Whether craft of one flight keep their distance** (`RULE` version
     /// 145, Enhanced's column, ADR 0288; the runtime's default both builds'
     /// none), the distance they keep, in world units, and the bearing each
@@ -4160,6 +4170,8 @@ impl MissionRuntime {
             craft_patrols: Vec::new(),
             craft_aerodynes: Vec::new(),
             craft_course: crate::craft_course::CraftCourse::Cached,
+            masc: crate::masc::Masc::Absent,
+            masc_malfunctions: true,
             craft_spacing: crate::craft_spacing::CraftSpacing::Off,
             craft_spacing_distance: crate::craft_spacing::DISTANCE,
             craft_giving_way: Vec::new(),
@@ -4898,6 +4910,80 @@ impl MissionRuntime {
     /// one store of `1` into `[0x100A7B23]`.
     pub fn request_inspect(&mut self, p: usize) {
         self.pilots[p].pending_inspect = true;
+    }
+
+    /// **Pilot `p`'s MASC seated** ([`crate::masc::MascState`]) on a Mech
+    /// built with it, under [`crate::masc::Masc::Original`], and on no other.
+    fn seat_masc(&mut self, p: usize) {
+        let works = self.masc.works();
+        let mech = &mut self.pilots[p].mech;
+        if !works {
+            mech.masc = None;
+        } else if mech.masc.is_none() && crate::masc::fitted(&mech.spec.critical_slots) {
+            mech.masc = Some(crate::masc::MascState::default());
+        }
+    }
+
+    /// **The malfunction roll, when one is due** (`0x1003B03F`-`0x1003B104`):
+    /// half his heat again, MASC off, a sound and a line on his bar.
+    fn step_masc_malfunction(&mut self, p: usize, input: &MechInput) {
+        use crate::masc;
+        if !self.masc_malfunctions || !self.pilots[p].mech.masc_roll_due(input) {
+            return;
+        }
+        if self.random.modulo(masc::ROLL_BOUND) != masc::ROLL_FAILS_ON {
+            return;
+        }
+        self.pilots[p].mech.masc_malfunctions();
+        self.post_masc_text(p, masc::MALFUNCTION_TEXT);
+        self.request_sound_to(p, crate::audio::MASC_MALFUNCTION_SOUND, 0, None);
+    }
+
+    /// **`TOGGLE_MASC`** (`0x1003B97C`-`0x1003BA2D`): the press kept until
+    /// the reactor runs, then the switch flipped, its sound, and the
+    /// computer's *MASC engaged*. Disengaging posts suffix 0, which the
+    /// poster drops (`0x10010ABD`), so only the sound is heard. A Mech built
+    /// without it is told so and is otherwise untouched. Nothing at all under
+    /// [`crate::masc::Masc::Absent`].
+    fn step_masc_request(&mut self, p: usize, pressed: bool) {
+        if !self.masc.works() {
+            return;
+        }
+        let mech = &mut self.pilots[p].mech;
+        let runs = mech.power.running() && !mech.heat.shut_down && !mech.destroyed;
+        let Some(masc) = mech.masc.as_mut() else {
+            if pressed && runs {
+                self.post_masc_text(p, crate::masc::NOT_EQUIPPED_TEXT);
+            }
+            return;
+        };
+        masc.requested |= pressed;
+        if !masc.requested || !runs {
+            return;
+        }
+        masc.requested = false;
+        masc.engaged = !masc.engaged;
+        if masc.engaged {
+            self.request_sound_to(p, crate::audio::MASC_ON_SOUND, 0, None);
+            self.post_message_to(
+                p,
+                crate::messages::computer::MASC,
+                crate::messages::Tail::Suffix(crate::messages::suffix::ENGAGED),
+            );
+        } else {
+            self.request_sound_to(p, crate::audio::MASC_OFF_SOUND, 0, None);
+        }
+    }
+
+    /// One of MASC's two lines on pilot `p`'s message bar.
+    fn post_masc_text(&mut self, p: usize, text: &'static str) {
+        let tick = self.tick;
+        self.message_bar_mut(p).post(
+            text,
+            crate::message_bar::VOICE_PRIORITY,
+            crate::masc::TEXT_TICKS,
+            tick,
+        );
     }
 
     /// **`TOGGLE_AMS`** (`0x1000CBE0`, action 193; the original's `ctrl+a`,
@@ -11152,8 +11238,10 @@ impl MissionRuntime {
             assign_weapon_group: input.assign_weapon_group.is_some(),
             feet_to_torso: input.feet_to_torso,
             group_grid: input.group_grid,
+            toggle_masc: input.toggle_masc,
         };
         let input = &MechInput {
+            toggle_masc: input.toggle_masc && !was.toggle_masc,
             group_grid: input.group_grid & !was.group_grid,
             toggle_group_fire: input.toggle_group_fire && !was.toggle_group_fire,
             next_weapon_group: input.next_weapon_group && !was.next_weapon_group,
@@ -19533,6 +19621,7 @@ impl MissionRuntime {
         // A net game keeps the pilot as seated and spends his regeneration
         // first, so a regenerated pilot's pass is a seated one's.
         self.step_pilot_seat(p);
+        self.seat_masc(p);
         // **The lifecycle dispatch's tail**, which runs after whichever arm
         // the state picked (`0x1003B6F4`). See [`Self::step_torso_servo`].
         self.step_torso_servo(p);
@@ -19598,6 +19687,9 @@ impl MissionRuntime {
         // wreck on the ground no longer walks on at the throttle it died at.
         let grounded_wreck = self.pilots[p].mech.scattered
             || (self.is_wreck(Struck::Pilot(p)) && self.pilots[p].mech.supported);
+        // **The MASC's malfunction**, rolled in the drive's own block and
+        // before its speed (`0x1003B03F`). See [`crate::masc`].
+        self.step_masc_malfunction(p, input);
         if !grounded_wreck {
             Self::integrate(
                 &mut self.pilots[p].mech,
@@ -19610,6 +19702,9 @@ impl MissionRuntime {
             );
         }
         self.settle_leg_alignment(p);
+        // **The MASC key**, spent in the player's pass, after the control
+        // update (`0x1003B97C`).
+        self.step_masc_request(p, input.toggle_masc);
         // **And its fire goes with it** under `WreckBurn::Follows` (V11), as
         // an AI wreck's does: both builds' burn reads the object's position
         // on every update. See [`crate::wreck_burn`].
@@ -20906,6 +21001,254 @@ mod tests {
         // Past the start-up: a fixture's Mechs are built running.
         runtime.damage_live = true;
         runtime
+    }
+
+    /// The fixture's Mech with MASC in a leg (or none) and a Jenner's walk
+    /// cycle, its reactor up, under `rule`.
+    fn masc_runtime(rule: crate::masc::Masc, code: u16) -> MissionRuntime {
+        let mut runtime = runtime();
+        runtime.masc = rule;
+        let mech = &mut runtime.pilots[0].mech;
+        mech.spec.critical_slots[7] = vec![code];
+        mech.power = movement::PowerState::default();
+        mech.gait_cycle =
+            crate::animation::GaitCycle::new(crate::animation::tests::jenner_keys(), 42);
+        runtime
+    }
+
+    /// `throttle`, with the MASC key down or up.
+    fn masc_input(throttle: f32, toggle_masc: bool) -> MechInput {
+        MechInput {
+            throttle,
+            toggle_masc,
+            ..MechInput::default()
+        }
+    }
+
+    /// The distance `runtime`'s pilot covers in `ticks` at full throttle.
+    fn masc_distance(runtime: &mut MissionRuntime, ticks: i32) -> f32 {
+        (0..ticks)
+            .map(|_| {
+                let from = runtime.pilots[0].mech.position;
+                runtime.step_pilots(&[masc_input(1.0, false)]);
+                let to = runtime.pilots[0].mech.position;
+                (to.x - from.x).hypot(to.z - from.z)
+            })
+            .sum()
+    }
+
+    /// **`TOGGLE_MASC` is a toggle** (`0x1003B97C`, `RULE` 147): a held key
+    /// is one press; it engages with a sound and *MASC engaged*, disengages
+    /// with a sound alone, and a press while the reactor is down waits for
+    /// it.
+    #[test]
+    fn the_masc_key_engages_and_disengages() {
+        use crate::audio::{MASC_OFF_SOUND, MASC_ON_SOUND};
+        let mut runtime = masc_runtime(crate::masc::Masc::Original, 7_000);
+        let engaged = |runtime: &MissionRuntime| runtime.pilots[0].mech.masc.unwrap().engaged;
+        let heard = |runtime: &MissionRuntime, sound: i32| {
+            runtime
+                .sounds_of(0)
+                .iter()
+                .filter(|s| s.resource == sound)
+                .count()
+        };
+        let said = |runtime: &MissionRuntime| {
+            runtime
+                .messages_of(0)
+                .iter()
+                .filter(|m| m.line == crate::messages::computer::MASC)
+                .map(crate::messages::Posted::words)
+                .collect::<Vec<_>>()
+        };
+        runtime.step_pilots(&[masc_input(0.0, true)]);
+        assert!(engaged(&runtime), "the press engages it");
+        assert_eq!(heard(&runtime, MASC_ON_SOUND), 1);
+        assert_eq!(said(&runtime), ["MASC engaged"]);
+        for _ in 0..20 {
+            runtime.step_pilots(&[masc_input(0.0, true)]);
+            assert!(engaged(&runtime), "a held key is one press");
+        }
+        runtime.step_pilots(&[masc_input(0.0, false)]);
+        runtime.step_pilots(&[masc_input(0.0, true)]);
+        assert!(!engaged(&runtime), "the next press disengages it");
+        assert_eq!(heard(&runtime, MASC_OFF_SOUND), 1);
+        assert!(said(&runtime).is_empty(), "and the computer is silent");
+
+        // Down, the press waits.
+        runtime.step_pilots(&[masc_input(0.0, false)]);
+        runtime.pilots[0].mech.power.state = movement::power::SHUTDOWN;
+        for pressed in [true, false, false] {
+            runtime.step_pilots(&[masc_input(0.0, pressed)]);
+            assert!(!engaged(&runtime), "nothing while the reactor is down");
+        }
+        runtime.pilots[0].mech.power.state = movement::power::RUNNING;
+        runtime.step_pilots(&[masc_input(0.0, false)]);
+        assert!(engaged(&runtime), "spent once it runs");
+    }
+
+    /// **What MASC does to the speed** (`0x1003B137`): 1.5 times the target
+    /// for a third of each stride, so a sixth more ground; the same with the
+    /// jets' charge untouched (the timer is theirs alone); and nothing once
+    /// it is off.
+    #[test]
+    fn masc_covers_a_sixth_more_ground_and_leaves_the_jets_their_charge() {
+        let mut plain = masc_runtime(crate::masc::Masc::Original, 7_000);
+        let mut fast = masc_runtime(crate::masc::Masc::Original, 7_000);
+        fast.masc_malfunctions = false;
+        fast.step_pilots(&[masc_input(1.0, true)]);
+        plain.step_pilots(&[masc_input(1.0, false)]);
+        // Up to speed, then ten strides at the run's tempo.
+        let fuel = fast.pilots[0].mech.jump_fuel;
+        masc_distance(&mut plain, 1_000);
+        masc_distance(&mut fast, 1_000);
+        let (a, b) = (
+            masc_distance(&mut plain, 32 * 6 * 10),
+            masc_distance(&mut fast, 32 * 6 * 10),
+        );
+        let ratio = b / a;
+        println!("MASC on against off, full throttle: {ratio:.4}");
+        assert!((ratio - 7.0 / 6.0).abs() < 0.002, "{ratio}");
+        assert_eq!(fast.pilots[0].mech.jump_fuel, fuel, "no charge spent");
+        assert!(fuel > 0, "a Mech with jets");
+        // The fuel over twenty seconds of it, against the 9.94 s a drain
+        // would take.
+        masc_distance(&mut fast, 3_620);
+        assert_eq!(fast.pilots[0].mech.jump_fuel, fuel);
+        assert!(fast.pilots[0].mech.masc.unwrap().engaged, "and no timer");
+        // Off again.
+        fast.step_pilots(&[masc_input(1.0, true)]);
+        masc_distance(&mut fast, 1_000);
+        masc_distance(&mut plain, 4_621);
+        let (a, b) = (
+            masc_distance(&mut plain, 32 * 6 * 10),
+            masc_distance(&mut fast, 32 * 6 * 10),
+        );
+        assert!((b / a - 1.0).abs() < 1e-3, "off: {}", b / a);
+    }
+
+    /// **No MASC, no difference** (the control): without the equipment, or
+    /// under the rule before 147, the key changes nothing of the Mech, bit
+    /// for bit. The original's one answer to it is a line on the bar, under
+    /// the rule alone.
+    #[test]
+    fn the_masc_key_moves_nothing_on_a_mech_without_it() {
+        use crate::masc::{Masc, NOT_EQUIPPED_TEXT};
+        let run = |rule, code, key: bool| {
+            let mut runtime = masc_runtime(rule, code);
+            let mut told = false;
+            for tick in 0..2_000 {
+                runtime.step_pilots(&[masc_input(1.0, key && tick % 50 == 0)]);
+                told |= runtime
+                    .message_bar
+                    .lines()
+                    .contains(&Some(NOT_EQUIPPED_TEXT));
+                assert!(runtime.messages_of(0).iter().all(|m| m.line != 31));
+            }
+            let mech = &runtime.pilots[0].mech;
+            assert!(mech.masc.is_none());
+            (
+                [mech.position.x, mech.position.z, mech.heat.current].map(f32::to_bits),
+                runtime.random.cursors(),
+                told,
+            )
+        };
+        let control = run(Masc::Absent, 8_000, false);
+        for (rule, code, told) in [
+            (Masc::Original, 8_000, true),
+            (Masc::Absent, 8_000, false),
+            (Masc::Absent, 7_000, false),
+        ] {
+            let pressed = run(rule, code, true);
+            assert_eq!((pressed.0, pressed.1), (control.0, control.1));
+            assert_eq!(pressed.2, told, "{rule:?} {code}");
+        }
+    }
+
+    /// **The malfunction** (`0x1003B03F`): one roll a second or so while it
+    /// pushes, none standing still; the failing one takes half the heat
+    /// again, puts MASC off, and says so with a sound and a line on the bar.
+    #[test]
+    fn a_malfunction_costs_half_the_heat_again_and_puts_masc_off() {
+        let mut runtime = masc_runtime(crate::masc::Masc::Original, 7_000);
+        runtime.step_pilots(&[masc_input(0.0, true)]);
+        let start = runtime.random.cursors();
+        for _ in 0..2_000 {
+            runtime.step_pilots(&[masc_input(0.0, false)]);
+        }
+        assert_eq!(runtime.random.cursors(), start, "no roll at rest");
+        // A heat that no cooling moves, to read the cost.
+        runtime.pilots[0].mech.heat.dissipation_per_tick = 0.0;
+        runtime.pilots[0].mech.heat.current = 20.0;
+        let mut rolls = Vec::new();
+        let mut cursor = start;
+        let mut done = None;
+        for tick in 0..60_000 {
+            let heat = runtime.pilots[0].mech.heat.current;
+            // The fixture's mission is long over, and its banners outrank
+            // every line.
+            runtime.message_bar.clear();
+            runtime.step_pilots(&[masc_input(1.0, false)]);
+            if runtime.random.cursors() != cursor {
+                cursor = runtime.random.cursors();
+                rolls.push(tick);
+            }
+            if !runtime.pilots[0].mech.masc.unwrap().engaged {
+                done = Some((tick, heat));
+                break;
+            }
+            // The drive's own heat, put back.
+            runtime.pilots[0].mech.heat.current = 20.0;
+        }
+        let (tick, heat) = done.expect("one entry of the table fails it");
+        println!(
+            "malfunction at {:.1} s, roll {}",
+            tick as f32 / 182.0,
+            rolls.len()
+        );
+        let after = runtime.pilots[0].mech.heat.current;
+        assert!((after - heat * 1.5).abs() < 0.2, "{heat} to {after}");
+        assert!(rolls.len() <= crate::random::TABLE_LEN);
+        for pair in rolls.windows(2) {
+            assert!(pair[1] - pair[0] > 181, "{pair:?}");
+            assert!(pair[1] - pair[0] < 181 + 3 * 42, "{pair:?}");
+        }
+        assert!(
+            runtime
+                .sounds_of(0)
+                .iter()
+                .any(|s| s.resource == crate::audio::MASC_MALFUNCTION_SOUND)
+        );
+        assert!(
+            runtime
+                .message_bar
+                .lines()
+                .contains(&Some(crate::masc::MALFUNCTION_TEXT))
+        );
+        // And it can be engaged again at once.
+        runtime.step_pilots(&[masc_input(1.0, true)]);
+        assert!(runtime.pilots[0].mech.masc.unwrap().engaged);
+    }
+
+    /// **A jump commanded leaves it out** (`0x1003B01F`): the push and the
+    /// roll both wait for the key to come up.
+    #[test]
+    fn a_commanded_jump_leaves_the_masc_out() {
+        let mut runtime = masc_runtime(crate::masc::Masc::Original, 7_000);
+        runtime.step_pilots(&[masc_input(1.0, true)]);
+        let mut pushed = 0;
+        for _ in 0..600 {
+            runtime.step_pilots(&[masc_input(1.0, false)]);
+            pushed += i32::from(runtime.pilots[0].mech.masc.unwrap().pushing);
+        }
+        assert!(pushed > 100, "{pushed}");
+        for _ in 0..600 {
+            runtime.step_pilots(&[MechInput {
+                jump: true,
+                ..masc_input(1.0, false)
+            }]);
+            assert!(!runtime.pilots[0].mech.masc.unwrap().pushing);
+        }
     }
 
     /// **`TOGGLE_AMS` parks and wakes each ready or parked AMS slot**

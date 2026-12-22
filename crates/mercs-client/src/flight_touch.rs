@@ -149,6 +149,9 @@ struct Mode {
     over: bool,
     address: i32,
     hot: bool,
+    /// The Mech's MASC (`RULE` 147): whether it is engaged; `None` without
+    /// one, and then no control for it.
+    masc: Option<bool>,
     groups: [bool; 5],
 }
 #[derive(Clone, Copy)]
@@ -339,6 +342,18 @@ impl Deck {
             l + 64. - 40. * k
         };
         button(Jump, "JUMP", jump_x, z - 12. - 80. * k, 80. * k, 80. * k);
+        // **MASC** (`RULE` 147), on a Mech that has one: beside the jets,
+        // under the driving hand, feet level with theirs.
+        if mode.masc.is_some() {
+            button(
+                Command(Cmd::ToggleMasc),
+                "MASC",
+                jump_x + 80. * k + 12.,
+                z - 60.,
+                64.,
+                48.,
+            );
+        }
         button(Command(Cmd::TargetNext), "NEXT", r - 64., z - 60., 64., 48.);
         button(
             Tray,
@@ -811,6 +826,7 @@ impl Deck {
                 Setting(4, 0) => p.invert,
                 Setting(4, _) => p.haptics,
                 Tray => self.panel != Panel::Closed,
+                Command(Cmd::ToggleMasc) => mode.masc == Some(true),
                 _ => false,
             };
             let lit = held.is_some() || selected;
@@ -994,6 +1010,7 @@ impl crate::Client {
             hot: mech.heat.overheat_since.is_some()
                 && !mech.heat.shut_down
                 && !mech.heat.shutdown_inhibited,
+            masc: mech.masc.map(|masc| masc.engaged),
             groups,
         }
     }
@@ -1406,6 +1423,7 @@ mod tests {
                                 chat: true,
                                 team: true,
                                 hot: true,
+                                masc: Some(true),
                                 over: true,
                                 ..Default::default()
                             };
@@ -1437,6 +1455,37 @@ mod tests {
             }
         }
     }
+    /// **The MASC's button** is there on a Mech that has one and on no
+    /// other, moves nothing else, and a tap sends its command.
+    #[test]
+    fn flight_touch_shows_masc_only_on_a_mech_that_has_it() {
+        const MASC: Key = Key::Command(Cmd::ToggleMasc);
+        let size = (2400, 1080);
+        let d = Deck::default();
+        let buttons = |masc| {
+            let mut all = Vec::new();
+            let mode = Mode {
+                masc,
+                ..Default::default()
+            };
+            d.layout(size, mode, |b| all.push((b.key, b.rect)));
+            all
+        };
+        let without = buttons(None);
+        assert!(without.iter().all(|b| b.0 != MASC));
+        for engaged in [false, true] {
+            let with = buttons(Some(engaged));
+            let rest: Vec<_> = with.iter().copied().filter(|b| b.0 != MASC).collect();
+            assert_eq!(rest, without, "nothing moved");
+            let at = with.iter().find(|b| b.0 == MASC).expect("there").1.center();
+            let mode = Mode {
+                masc: Some(engaged),
+                ..Default::default()
+            };
+            assert_eq!(d.hit(size, mode, at), Some(MASC));
+        }
+    }
+
     /// **OPTICS**, the tray's ninth button: a tap switches the thermal view
     /// (light amplification, the `L` key), a hold the searchlight.
     const OPTICS: Key = Key::Command(Cmd::LightAmplification);

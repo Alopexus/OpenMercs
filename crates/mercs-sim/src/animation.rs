@@ -69,10 +69,11 @@ pub struct Events {
     /// `actor->[0x80]` bit 1, from [`ACTOR_EVENT_1`].
     ///
     /// **Not named, on purpose.** Its only reader gates the block that writes the
-    /// `90.5`-tick signed-speed ramp and rate-limits a MASC malfunction roll, and
-    /// the "heavy footfall" reading is refuted by the 266 keys that carry it —
-    /// including every key of every idle vehicle resource, and vehicles have no
-    /// MASC. See `docs/behavior/animation.md`.
+    /// `90.5`-tick signed-speed ramp, rolls for a MASC malfunction and takes
+    /// MASC's factor on the drive (`0x1003B02E`; [`crate::masc`],
+    /// `docs/behavior/masc-timing.md`). The "heavy footfall" reading is refuted
+    /// by the 266 keys that carry it, including every key of every idle vehicle
+    /// resource, and vehicles have no MASC.
     pub actor_bit_1: bool,
     /// `actor->[0x80]` bit 3, from [`FOOTSTEP`]: play the model's `ASND` sound.
     pub footstep: bool,
@@ -456,7 +457,57 @@ pub struct GaitCycle {
     key_ticks: i32,
 }
 
+/// **Where a [`GaitCycle`] stands**, whole but for its key array and its
+/// period, which the chassis gives: what a net game's client is told, so its
+/// prediction's stride is the server's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GaitPhase {
+    pub key: i32,
+    pub ticks_left: i32,
+    pub active: bool,
+    /// The gait reached and the gait asked for, `actor->[0x84]` and
+    /// `actor->[0x88]`.
+    pub current: i8,
+    pub requested: i8,
+    /// The tempo asked for, [`crate::movement::GaitRate`]'s number.
+    pub rate: u8,
+    pub key_ticks: i32,
+}
+
 impl GaitCycle {
+    /// Where the cycle stands.
+    #[must_use]
+    pub fn phase(&self) -> GaitPhase {
+        GaitPhase {
+            key: self.key,
+            ticks_left: self.ticks_left,
+            active: self.active,
+            current: self.gait.current,
+            requested: self.gait.requested,
+            rate: self.rate as u8,
+            key_ticks: self.key_ticks,
+        }
+    }
+
+    /// Stand it at `phase`: [`Self::phase`] equals it afterwards.
+    pub fn set_phase(&mut self, phase: GaitPhase) {
+        use crate::movement::GaitRate;
+        self.key = phase.key;
+        self.ticks_left = phase.ticks_left;
+        self.active = phase.active;
+        self.gait = GaitLink {
+            current: phase.current,
+            requested: phase.requested,
+        };
+        self.rate = match phase.rate {
+            1 => GaitRate::Slow,
+            2 => GaitRate::Normal,
+            3 => GaitRate::Fast,
+            _ => GaitRate::Idle,
+        };
+        self.key_ticks = phase.key_ticks;
+    }
+
     /// A cycle seated as a spawned actor's is (`0x10028D8D`): key `-1`, both
     /// gaits `-1`, inactive. **`None` for a key array with no reverse node**
     /// (no [`TARGET`] key opening state 2: the two-key vehicle and aircraft
@@ -496,6 +547,19 @@ impl GaitCycle {
             2 => Gait::Reverse,
             _ => Gait::Idle,
         }
+    }
+
+    /// **Whether the key the cycle stands on raises `actor->[0x80]` bit 1**
+    /// ([`ACTOR_EVENT_1`]), which the sequencer clears at every key boundary
+    /// and raises again from the key it reaches (`0x1000DC74`,
+    /// `0x1000DCF7`); a cycle at rest raises nothing. The drive's MASC block
+    /// is its one reader ([`crate::masc`]).
+    #[must_use]
+    pub fn raises_actor_bit_1(&self) -> bool {
+        usize::try_from(self.key)
+            .ok()
+            .and_then(|key| self.keys.get(key))
+            .is_some_and(|key| key.flags & ACTOR_EVENT_1 != 0)
     }
 
     /// Whether the cycle's current gait is the reverse, which the drive
@@ -587,12 +651,12 @@ pub fn start_at_state(keys: &[Key], samples: &[i32], state: i8, primary: bool) -
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The Jenner's own key script, from `docs/formats/anim.md`. Only the keys
     /// that carry a flag are listed there, so the rest are plain.
-    fn jenner_keys() -> Vec<Key> {
+    pub(crate) fn jenner_keys() -> Vec<Key> {
         let mut keys = vec![Key::default(); 32];
         let mut set = |index: usize, flags: u32, states: [i8; 4]| {
             keys[index] = Key { flags, states };
@@ -623,6 +687,36 @@ mod tests {
         set(30, 0x010, [-1; 4]);
         set(31, 0x400, [-1; 4]);
         keys
+    }
+
+    /// **Two keys of a stride raise bit 1, and only while they are current**
+    /// (`0x1000DC74`, `0x1000DCF7`): the walk loop's 5 and 8 and the run's 15
+    /// and 18, a third of the time; none at rest.
+    #[test]
+    fn a_stride_raises_bit_1_for_two_of_its_six_keys() {
+        use crate::movement::{Gait, GaitRate, GaitSelection};
+        for (gait, loop_keys, raising) in
+            [(Gait::Walk, 3..=8, [5, 8]), (Gait::Run, 13..=18, [15, 18])]
+        {
+            let mut cycle = GaitCycle::new(jenner_keys(), 42).expect("a Mech's cycle");
+            assert!(!cycle.raises_actor_bit_1(), "at rest");
+            cycle.select(GaitSelection {
+                gait,
+                rate: GaitRate::Normal,
+            });
+            // Into the loop, then ten strides of it.
+            for _ in 0..42 * 40 {
+                cycle.step(1);
+            }
+            let mut raised = 0;
+            for _ in 0..42 * 60 {
+                cycle.step(1);
+                assert!(loop_keys.contains(&cycle.key), "{gait:?} at {}", cycle.key);
+                assert_eq!(cycle.raises_actor_bit_1(), raising.contains(&cycle.key));
+                raised += i32::from(cycle.raises_actor_bit_1());
+            }
+            assert_eq!(raised, 42 * 20, "{gait:?}: a third of the stride");
+        }
     }
 
     /// A track whose deltas close over the walk loop, as every shipped one does.

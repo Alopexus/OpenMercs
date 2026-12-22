@@ -909,7 +909,12 @@ pub struct HudState {
     /// 11, `mercs_sim::water_cooling`), 0 out of the water: the Enhanced
     /// HUD's cooling cue; the recovered HUD reads none of it.
     pub water_cooling: f32,
+    /// `MASC` while it is engaged (`[0x100AD350]`, `0x10069897`).
     pub masc: bool,
+    /// Whether the Mech has a MASC that works, engaged or not (`RULE` 147):
+    /// the cockpit pages' and the touch controls'; the recovered HUD reads
+    /// only [`Self::masc`].
+    pub masc_fitted: bool,
     pub autopilot: bool,
     /// **The kills line** (element 29, `Kills: %i`, `0x10069512`, network
     /// games only, `[0x100AD338]`): the player's own count, as the server's
@@ -1042,9 +1047,8 @@ pub struct HudState {
     /// columns, the panes and their bars, the compass, the reticle and the
     /// lock-on flourish, the target box, the target readout, whose
     /// inspection swap the Enhanced target box writes from
-    /// [`TargetState::name`], the radar's pane) and keeps the rest (the
-    /// Command Computer, the objectives pane, AUTOPILOT and MASC, the
-    /// full-screen map; the client empties the message bar's lines under the
+    /// [`TargetState::name`], the radar's pane, MASC) and keeps the rest (the
+    /// Command Computer, the objectives pane, AUTOPILOT, the full-screen map; the client empties the message bar's lines under the
     /// Enhanced HUD before they get here). `false`, the original's HUD whole,
     /// wherever the Enhanced HUD is off.
     pub enhanced: bool,
@@ -1086,6 +1090,7 @@ impl Default for HudState {
             heat_sinks_lost: 0,
             water_cooling: 0.0,
             masc: false,
+            masc_fitted: false,
             autopilot: false,
             kills: None,
             lifecycle: Lifecycle::Running,

@@ -1723,6 +1723,12 @@ for both presets. A save that predates it takes its column's; a recording that p
 Windows markers). `MERCS_TRAP_MARKERS=windows` gives 0, `dos` 1, `full` 2. See
 [0309](0309-lut1s-trap-goes-off-on-its-bait.md).
 
+Version 147 (the owner, 23 December 2026: "Get MASC working in-game") appends one byte after 146's: **whether a
+pilot's MASC works**, `Rules::masc`, 0 the equipment does nothing (`Absent`, **Classic's column** until the owner says
+otherwise), 1 the original's as recovered (`Original`, **Enhanced's column**). A recovery. A save that predates it
+takes its column's; a recording that predates it replays as flown (none). `MERCS_MASC=off` gives 0, `original` or
+`on` 1. See [0319](0319-a-pilots-masc-is-the-originals.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

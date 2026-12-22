@@ -653,6 +653,7 @@ pub fn input_of(a: &ActionState) -> InputState {
         jump_forward: a.jump_forward,
         jump_backward: a.jump_backward,
         feet_to_torso: a.feet_to_torso,
+        toggle_masc: a.toggle_masc,
         group_grid: a.group_grid,
     }
 }
@@ -684,6 +685,7 @@ pub fn actions_of(i: &InputState) -> ActionState {
         jump_forward: i.jump_forward,
         jump_backward: i.jump_backward,
         feet_to_torso: i.feet_to_torso,
+        toggle_masc: i.toggle_masc,
         // The weapon grid's presses (protocol 30, item 29, `RULE` 142).
         group_grid: i.group_grid,
     }
@@ -1370,6 +1372,7 @@ pub(crate) mod tests {
                 target_aim: mercs_campaign::ruleset::TargetAim::Legs,
                 objective_repairs: mercs_campaign::ruleset::ObjectiveRepairs::Corrected,
                 trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
+                masc: mercs_campaign::ruleset::Masc::Absent,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

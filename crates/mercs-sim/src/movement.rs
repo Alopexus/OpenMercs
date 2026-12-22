@@ -36,9 +36,9 @@ pub const SIGNED_SPEED_RAMP_TICKS: f32 = 90.5;
 ///
 /// `36.2` ticks, a fifth of a second. Measured over the first 1,589 records of
 /// reference run 0005 and replaced by [`SIGNED_SPEED_RAMP_TICKS`] once the Mech
-/// was driven. **What swaps it is not established** — it is not the lifecycle
-/// state, which reached 2 at tick 1,129 while this held until tick 5,311 — so it
-/// is recorded rather than implemented.
+/// was driven. What swaps it is the walk cycle: the first key flagged `0x010`
+/// of the first stride (`0x1003B02E`; `docs/behavior/masc-timing.md`). Recorded
+/// rather than implemented.
 pub const SIGNED_SPEED_RAMP_TICKS_INITIAL: f32 = 36.2;
 pub const HORIZONTAL_SPEED_DEAD_ZONE: f32 = 0.000_488_281_25;
 /// What a horizontal velocity is snapped to zero below, **after** integrating,

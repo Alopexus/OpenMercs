@@ -120,6 +120,7 @@ const FULL: ActionState = ActionState {
     jump_forward: false,
     jump_backward: false,
     feet_to_torso: false,
+    toggle_masc: false,
 };
 
 fn strafe(by: f32) -> ActionState {

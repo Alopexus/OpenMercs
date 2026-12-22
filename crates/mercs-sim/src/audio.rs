@@ -144,6 +144,16 @@ pub const MARKER_REACHED_SOUND: i32 = 0xFC;
 /// `docs/behavior/external-camera.md`, *Mode 4: the ejection*.
 pub const EJECT_SOUND: i32 = 0xD6;
 
+/// **MASC's three sounds**, played non-positionally at volume 100, priority
+/// `0x50` (`0x10007134(id, 100, 0x40, 5, 0x50)`): engaged (`0x1003B9F3`),
+/// disengaged (`0x1003B9C6`) and the malfunction (`0x1003B0DB`). See
+/// [`crate::masc`].
+pub const MASC_ON_SOUND: i32 = 0xDC;
+/// See [`MASC_ON_SOUND`].
+pub const MASC_OFF_SOUND: i32 = 0xDB;
+/// See [`MASC_ON_SOUND`].
+pub const MASC_MALFUNCTION_SOUND: i32 = 0xDA;
+
 /// `VIEWZOOM`, SNDS 347 (`0x15B`): played non-positionally whenever the
 /// view's zoom changes (`0x100233C1`, `0x10007134(0x15B, 100, 0x40, 5,
 /// 0x50)`), which the camera update reaches every frame: the cockpit's zoom

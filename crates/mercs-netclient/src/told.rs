@@ -34,14 +34,17 @@ use mercs_sim::movement::Vector3;
 /// a call that needs another actor or the server's damage: an AI's missile
 /// lock made on him (`roll_ai_missile_lock`), an opposing actor's start-up,
 /// a breach and a critical (the damage dispatcher's), an ammunition
-/// explosion, and an inspection's tone (it resolves against the target).
-pub const TOLD_SOUNDS: [i32; 6] = [
+/// explosion, an inspection's tone (it resolves against the target), and
+/// his MASC's malfunction, which the server rolls (`RULE` 147; its line on
+/// the bar comes with it, [`present`]).
+pub const TOLD_SOUNDS: [i32; 7] = [
     audio::ENEMY_FIRE_SOUND,
     audio::STARTUP_OPPOSING_SOUND,
     audio::BREACH_SOUND,
     audio::CRITICAL_SOUND,
     audio::AMMUNITION_EXPLOSION_SOUND,
     audio::HUD_ON_SOUND,
+    audio::MASC_MALFUNCTION_SOUND,
 ];
 
 /// **Another body's sounds**, told when placed away from him: a start-up
@@ -308,6 +311,15 @@ pub fn present(runtime: &mut MissionRuntime, cue: &Cue) {
                 Vector3 { x, y, z }
             });
             runtime.request_sound(resource, options, at);
+            if resource == audio::MASC_MALFUNCTION_SOUND {
+                let tick = runtime.tick;
+                runtime.message_bar.post(
+                    mercs_sim::masc::MALFUNCTION_TEXT,
+                    mercs_sim::message_bar::VOICE_PRIORITY,
+                    mercs_sim::masc::TEXT_TICKS,
+                    tick,
+                );
+            }
         }
         Cue::Line { line, tail, index } => {
             runtime.post_message(usize::from(line), tail_of(tail, index));

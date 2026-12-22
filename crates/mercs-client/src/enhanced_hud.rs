@@ -1352,6 +1352,17 @@ fn speed_bar(pen: &mut Pen<'_, '_>, hud: &HudState, b: &Bar, words: Words) {
         LABEL,
         Align::Centre,
     );
+    // **The MASC's word** (`RULE` 147) over the bar while it is engaged,
+    // where the heat bar's own warnings stand over it.
+    if hud.masc {
+        pen.text(
+            [head[0], head[1] - WARNING_RISE * s],
+            18.0 * s,
+            "MASC",
+            AMBER,
+            Align::Centre,
+        );
+    }
 }
 
 // ------------------------------------------------------------ the weapons

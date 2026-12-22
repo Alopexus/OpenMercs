@@ -222,7 +222,7 @@ each arm posting its own `COMPONENT` index; the rest are listed whole.
 | `0x1003a955` | computer[29] snd  60  'Autopilot' disengaged |
 | `0x1003b54b` | computer[38] snd 607  'Reactor, Sensors, and Weapons on-line' |
 | `0x1003b611` | computer[26] snd  69  'Enemy power-up detected' |
-| `0x1003b9d2` | computer[31] snd  56  'MASC' disengaged |
+| `0x1003b9d2` | computer[31] snd  56  'MASC' with suffix 0, on which the poster returns at once (`0x10010ABD`): never heard or shown |
 | `0x1003b9ff` | computer[31] snd  56  'MASC' engaged |
 | `0x1003bae8` | computer[13] snd   7  'Shutting down' |
 | `0x1004f75f` | computer[18] snd  62  'Satellite link established' |
@@ -691,7 +691,9 @@ post:
   reads the opposite way round from the usual names; see
   [weapons and projectiles](weapons-and-projectiles.md), *The weapon block's
   other five*;
-- `MASC`, `Autopilot`, `Image enhancement`,
+- ~~`MASC`~~ — **built 2026-12-23** (`RULE` 147, [MASC](masc-timing.md)):
+  *engaged* when the key engages it, and nothing when it goes off;
+- `Autopilot`, `Image enhancement`,
   `Light amplification`, `Satellite link established`, `External camera
   engaged` — all keyed to state this project has or does not model yet;
 - the lancemate reports, which want the AI's order path;

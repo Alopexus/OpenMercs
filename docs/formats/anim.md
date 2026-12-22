@@ -133,7 +133,7 @@ in **`{-1, 0, 1, 2}`**, `-1` meaning "none".
 | `0x002` | `0x1000DBBA` | **LOOPSTART** — the backward loop scan stops here |
 | `0x004` | `0x1000DB23` | **LOOPCOND** — `b4..b7` list up to four accepted requested-states, `-1`-terminated |
 | `0x008` | `0x1000DB03` | **LOOPUNC** — loop back unconditionally, when `0x004` is absent |
-| `0x010` | `0x1000DCEA` | sets `actor->[0x80]` bit 1 |
+| `0x010` | `0x1000DCEA` | sets `actor->[0x80]` bit 1, which the drive's ramp and MASC wait for ([MASC](../behavior/masc-timing.md)) |
 | `0x020` | — | never tested, never set |
 | `0x040` | `0x1000D8CA` | **JEQ** — jump to `b5` if `owner->[0x88] == b5` |
 | `0x080` | `0x1000D909` | **JCHG** — jump to `b5` if `0x88 != -1 && 0x88 != 0x84` |
