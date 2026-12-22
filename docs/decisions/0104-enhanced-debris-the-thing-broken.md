@@ -406,3 +406,45 @@ until the first refused impact (frame 222) and a missile's fire for each
 missile after it: `<lane-scratch>\lrm\stills\report2-clip-side-before-after.png`.
 Not measured: the echoes' cost on the GTX 960 (a salvo raises up to
 twelve more explosion plumes, each held as long as an explosion is).
+
+## Amendment, 2026-12-23: the relief is solid to what is thrown
+
+The owner, after flying the Warhawk's ER PPCs: "occasionally debris chunks
+from weapon impacts with the terrain ... float well above the terrain
+relief still, instead of settling upon the surface". **The cause**: under
+Enhanced a shot at raised or sunken ground strikes a tile of the relief,
+which is scenery to the simulation, so what it threw was settled as off a
+building, on nothing higher than the hit. A piece thrown up the slope then
+found nothing to rest on, and `height_below` answers nothing with the
+floor plane at `y = 0`: in a valley of the relief it hung there, on a hill
+it lay buried. Point 14's unexplained chunks on `sol5scn1`'s low ground
+were the same. A burning brand had one more way: a fall of more than 50 m
+ended there, in the air.
+**Now** the relief is solid to everything thrown (`debris::rest_ground`:
+where it stands higher than a piece may rest, the piece has met it), what
+is thrown off a relief tile or a terrain sheet rests as off the ground, up
+to 4 m over the hit, a bounce into a cliff ends at it, what is thrown into
+a bank stays at the hit, and a fall is followed 300 m. The marks take the same ground. Off a building nothing
+lands on its roof, as before. The simulation is untouched.
+
+**The census** (`MERCS_DEBRIS_REVIEW_REST=wide`, `probe/debris_wide.rs`): the
+same rounds before and after from 16 places on each of `rec1scn1`,
+`gra4scn1`, `out2scn1` and `lut4scn1`, each piece against the relief, the
+terrain sheets and the drawn faces under it.
+
+| | lying | over 20 cm up | highest | wholly under the terrain |
+| --- | --- | --- | --- | --- |
+| ER PPC, before | 13,334 | 774 | 60 m | 1,501 |
+| ER PPC, after | 13,784 | 0 | 14 cm | 46 |
+| five weapons, before | 83,492 | 7,070 | 229 m | 13,552 |
+| five weapons, after | 85,326 | 53 | 122 m | 212 |
+
+The 53: 45 pieces of one blown-up building's rubble on the box of the tower
+beside it (its collision box stands past what is drawn), and eight brands'
+embers stopped against a cliff or a wall, gone in seconds. Not mended: a
+piece on a roof stays where it lay if the building is destroyed under it.
+
+**Cost**, 960 heavy rounds, the median of three runs each way: settling
+what they threw 86 ms in all before and 123 ms after on `rec1scn1`, 126 ms
+and 140 ms on `gra4scn1` (at most 0.04 ms a round more); the worst single
+step 1 to 2 ms either way.

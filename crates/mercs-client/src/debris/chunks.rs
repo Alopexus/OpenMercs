@@ -132,8 +132,10 @@ pub struct Blowout {
     /// Where each chunk's bounce ends (round six, [`Blowout::settle`]):
     /// the same as `grounds` until settled.
     pub settles: [f64; MOST],
-    /// When each chunk's first fall comes down, once settled.
+    /// When each chunk's first fall comes down, once settled, and how long
+    /// its bounce lasts.
     pub firsts: [Option<f64>; MOST],
+    pub stops: [Option<f64>; MOST],
     pub gravity: f64,
     pub dust: bool,
     pub seen: i32,
@@ -218,6 +220,7 @@ impl Blowout {
             grounds: [ground; MOST],
             settles: [ground; MOST],
             firsts: [None; MOST],
+            stops: [None; MOST],
             gravity,
             dust: class.law().dust > 0.0,
             seen: tick,
@@ -242,7 +245,7 @@ impl Blowout {
         for n in 0..self.count() {
             let (start, v, size, _) = self.launch(n);
             let lift = size * 0.3 * self.thickness(n);
-            let [first, met, settle] = Fall::rests(
+            let [first, met, settle, stop] = Fall::rests(
                 self.gravity,
                 self.grounds[n as usize],
                 start,
@@ -253,6 +256,7 @@ impl Blowout {
             self.firsts[n as usize] = Some(first);
             self.grounds[n as usize] = met;
             self.settles[n as usize] = settle;
+            self.stops[n as usize] = Some(stop);
         }
     }
 
@@ -352,6 +356,7 @@ impl Blowout {
             settle: self.settles[n as usize],
             lie: LIE_SECONDS,
             first: self.firsts[n as usize],
+            stop: self.stops[n as usize],
         };
         let thick = if slab { 0.4 } else { 1.0 };
         let mut placed = fall.flown(
@@ -407,10 +412,6 @@ pub fn answer(
     use mercs_sim::mission_runtime::{SCENERY_TARGET_BASE, THROWN_PART_TARGET_BASE};
     let tick = runtime.tick;
     let fresh = blowouts.len();
-    #[allow(clippy::cast_possible_truncation)]
-    let below = |x: f64, z: f64, y: f64| {
-        f64::from(runtime.support.height_below(x as f32, z as f32, y as f32))
-    };
     let v = |p: mercs_sim::movement::Vector3| [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
     for (k, impact) in runtime.step_impacts.iter().enumerate() {
         let Some(class) = Class::of(impact.weapon_type, impact.impact_effect, impact.damage) else {
@@ -421,40 +422,51 @@ pub fn answer(
         if wet(at) {
             continue;
         }
-        let (stuff, out, ground, reach, on_ground) =
-            if impact.target == mercs_sim::projectiles::GROUND_TARGET {
-                // About its slope over a metre each way, leaned back to
-                // the shooter; resting where it comes down, up to 4 m
-                // over the hit (a rise of ground, or a roof it flies onto).
-                let h = |dx: f64, dz: f64| below(at[0] + dx, at[2] + dz, at[1] + 300.0);
-                let slope = [
-                    (h(100.0, 0.0) - h(-100.0, 0.0)) / 200.0,
-                    (h(0.0, 100.0) - h(0.0, -100.0)) / 200.0,
-                ];
-                (
-                    Stuff::Ground(soil),
-                    out_of_ground(slope, direction),
-                    h(0.0, 0.0),
-                    at[1] + 400.0,
-                    true,
-                )
-            } else if (SCENERY_TARGET_BASE..THROWN_PART_TARGET_BASE).contains(&impact.target) {
-                let index = (impact.target - SCENERY_TARGET_BASE) as usize;
-                let Some(piece) = runtime.scenery.get(index) else {
-                    continue;
-                };
-                // Out of its face; resting under the hit's height, never
-                // on its roof.
-                (
-                    Stuff::Building(scenery(index)),
-                    out_of_box(v(piece.min), v(piece.max), at, direction),
-                    below(at[0], at[2], at[1]),
-                    at[1],
-                    false,
-                )
-            } else {
+        let below = super::rest_ground(&runtime.support, at);
+        let (stuff, out, ground, reach, on_ground) = if impact.target
+            == mercs_sim::projectiles::GROUND_TARGET
+        {
+            // About its slope over a metre each way, leaned back to
+            // the shooter; resting where it comes down, up to 4 m
+            // over the hit (a rise of ground, or a roof it flies onto).
+            let h = |dx: f64, dz: f64| below(at[0] + dx, at[2] + dz, at[1] + 300.0);
+            let slope = [
+                (h(100.0, 0.0) - h(-100.0, 0.0)) / 200.0,
+                (h(0.0, 100.0) - h(0.0, -100.0)) / 200.0,
+            ];
+            (
+                Stuff::Ground(soil),
+                out_of_ground(slope, direction),
+                h(0.0, 0.0),
+                at[1] + super::REST_OVER,
+                true,
+            )
+        } else if (SCENERY_TARGET_BASE..THROWN_PART_TARGET_BASE).contains(&impact.target) {
+            let index = (impact.target - SCENERY_TARGET_BASE) as usize;
+            let Some(piece) = runtime.scenery.get(index) else {
                 continue;
             };
+            // Out of its face; resting under the hit's height, never
+            // on its roof. **A tile of the relief or a terrain sheet**
+            // is scenery too, and the ground: resting as off the ground,
+            // where before 2026-12-23 no chunk of it could rest higher
+            // than the hit, and one thrown up its slope hung on the
+            // floor plane ([`super::rest_ground`]).
+            let reach = if super::craters::struck(runtime, impact) == super::craters::Struck::Else {
+                at[1]
+            } else {
+                at[1] + super::REST_OVER
+            };
+            (
+                Stuff::Building(scenery(index)),
+                out_of_box(v(piece.min), v(piece.max), at, direction),
+                below(at[0], at[2], reach),
+                reach,
+                false,
+            )
+        } else {
+            continue;
+        };
         #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
         let seed = (tick as u32).wrapping_mul(0x9E37_79B9)
             ^ (impact.entry as u32).wrapping_mul(0x85EB_CA6B)

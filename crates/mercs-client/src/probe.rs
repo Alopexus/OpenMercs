@@ -25,6 +25,7 @@ mod actor_box_review;
 mod class2_review;
 mod debris_rest;
 mod debris_review;
+mod debris_wide;
 mod flyer_fall_review;
 mod gait_review;
 mod ground_review;

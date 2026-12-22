@@ -316,6 +316,9 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
     if std::env::var("MERCS_DEBRIS_REVIEW_COST").is_ok_and(|v| v.trim() == "1") {
         return cost(client);
     }
+    if super::debris_wide::asked() {
+        return super::debris_wide::run(client);
+    }
     if super::debris_rest::asked() {
         return super::debris_rest::run(client);
     }
