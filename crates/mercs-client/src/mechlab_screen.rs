@@ -747,6 +747,8 @@ const GROUP_ROW: f32 = 28.0;
 const GROUP_GAP: f32 = 4.0;
 /// The most of the weapons' rows shown before they scroll.
 const GROUP_ROWS_SHOWN: f32 = 10.0;
+/// The weapon groups' strip at the right column's foot, its panel's height.
+const GROUPS_STRIP: f32 = 64.0;
 /// The weapon groups' window, and whether it is open (a context key).
 const GROUPS_WINDOW_WIDTH: f32 = 560.0;
 const WEAPON_GROUPS_OPEN: &str = "lab-weapon-groups-open";
@@ -1138,9 +1140,61 @@ fn discard_question(context: &egui::Context, shell: &mut Shell, view: &MechLabVi
     }
 }
 
-/// The groups in a line, beside the button that opens them: how many
+/// **The weapon groups, always on the screen** (a player's report of
+/// December 2026: at 1080 lines the button lay under the column's fold and
+/// was not found): a strip of its own at the right column's foot, over the
+/// bar, the button and the groups in two lines beside it. It opens the
+/// groups in a window (tester feedback item 23): the column has no room for
+/// a row a weapon.
+fn groups_strip(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
+    let context = ui.ctx().clone();
+    let context = &context;
+    // Open only while the lab goes on drawing it: left for the list, the
+    // Bridge or another Mech, it is closed. A refit being assigned holds the
+    // whole-Mech controls, and these.
+    let id = egui::Id::new(WEAPON_GROUPS_OPEN);
+    let pass = context.cumulative_pass_nr();
+    let assigning = view.distribution.is_some();
+    let mut open = !assigning
+        && context
+            .data(|d| d.get_temp::<(bool, u64)>(id))
+            .is_some_and(|(open, drawn)| open && drawn + 1 >= pass);
+    ui.horizontal(|ui| {
+        let refusal = assigning.then_some("Finish assigning this refit first.");
+        if step_response(ui, "WEAPON GROUPS", refusal).clicked() {
+            open = !open;
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let (held, fire) = groups_summary(view);
+            muted(ui, &held);
+            muted(ui, &fire);
+        });
+    });
+    let shown = egui::Window::new("Weapon groups")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(GROUPS_WINDOW_WIDTH)
+        .default_pos(egui::pos2(
+            (context.screen_rect().width() - GROUPS_WINDOW_WIDTH) * 0.5,
+            220.0,
+        ))
+        .show(context, |ui| {
+            ui.set_width(GROUPS_WINDOW_WIDTH);
+            weapon_groups(ui, shell, view);
+        });
+    // The top window holds the pad: the groups' over the costs' when both
+    // are up.
+    if let Some(shown) = shown {
+        ui::hold_pad(context, ui::PadHold::Layer(shown.response.layer_id));
+    }
+    context.data_mut(|d| d.insert_temp(id, (open, pass)));
+}
+
+/// The groups in two lines, beside the button that opens them: how many
 /// weapons each holds, and which are in group fire.
-fn groups_summary(view: &MechLabView) -> String {
+fn groups_summary(view: &MechLabView) -> (String, String) {
     let held: Vec<String> = (0..5)
         .filter_map(|group| {
             let count = view.weapons.iter().filter(|w| w.in_group(group)).count();
@@ -1151,11 +1205,17 @@ fn groups_summary(view: &MechLabView) -> String {
         .filter(|group| view.group_fire[*group])
         .map(|group| format!("G{}", group + 1))
         .collect();
-    match (held.is_empty(), fire.is_empty()) {
-        (true, _) => "no weapon fitted".to_owned(),
-        (false, true) => format!("{} · all chain fire", held.join(" · ")),
-        (false, false) => format!("{} · group fire: {}", held.join(" · "), fire.join(" ")),
+    if held.is_empty() {
+        return ("no weapon fitted".to_owned(), String::new());
     }
+    (
+        held.join(" · "),
+        if fire.is_empty() {
+            "all chain fire".to_owned()
+        } else {
+            format!("group fire: {}", fire.join(" "))
+        },
+    )
 }
 
 /// **The Mech's weapon groups and each group's fire mode** (tester
@@ -2159,10 +2219,11 @@ pub(super) fn draw(
         // **The column scrolls above the bar** (ADR 0295): a section of
         // reserved slots, both kinds' rows, a career's funds and a notice
         // are taller than the room at 1280 by 720 (1080 points). Every row
-        // is a control or beside one, so the pad's walk scrolls it.
-        let room =
-            (context.screen_rect().bottom() - theme::frame::BOTTOM_BAR - ui.min_rect().top() - 8.0)
-                .max(120.0);
+        // is a control or beside one, so the pad's walk scrolls it. The
+        // weapon groups stand under it, outside the scroll.
+        let foot = context.screen_rect().bottom() - theme::frame::BOTTOM_BAR - 8.0;
+        let strip = foot - GROUPS_STRIP;
+        let room = (strip - 8.0 - ui.min_rect().top()).max(120.0);
         let mut first_off = None;
         let scroll = egui::ScrollArea::vertical()
             .id_salt("lab-right-scroll")
@@ -2379,41 +2440,6 @@ pub(super) fn draw(
                             ui::hold_pad(context, ui::PadHold::Layer(shown.response.layer_id));
                         }
                         context.data_mut(|d| d.insert_temp(cost_id, (open, pass)));
-                        // **The weapon groups** (tester feedback item 23), in a
-                        // window of their own as the costs are: the column has no
-                        // room for a row a weapon.
-                        // Open only while the lab goes on drawing it: left for
-                        // the list, the Bridge or another Mech, it is closed.
-                        let groups_id = egui::Id::new(WEAPON_GROUPS_OPEN);
-                        let pass = context.cumulative_pass_nr();
-                        let mut groups = context
-                            .data(|d| d.get_temp::<(bool, u64)>(groups_id))
-                            .is_some_and(|(open, drawn)| open && drawn + 1 >= pass);
-                        ui.horizontal(|ui| {
-                            if step(ui, "WEAPON GROUPS", None) {
-                                groups = !groups;
-                            }
-                            muted(ui, &groups_summary(view));
-                        });
-                        let shown = egui::Window::new("Weapon groups")
-                            .open(&mut groups)
-                            .collapsible(false)
-                            .resizable(false)
-                            .default_width(GROUPS_WINDOW_WIDTH)
-                            .default_pos(egui::pos2(
-                                (context.screen_rect().width() - GROUPS_WINDOW_WIDTH) * 0.5,
-                                220.0,
-                            ))
-                            .show(context, |ui| {
-                                ui.set_width(GROUPS_WINDOW_WIDTH);
-                                weapon_groups(ui, shell, view);
-                            });
-                        // The top window holds the pad: the groups' over
-                        // the costs' when both are up.
-                        if let Some(shown) = shown {
-                            ui::hold_pad(context, ui::PadHold::Layer(shown.response.layer_id));
-                        }
-                        context.data_mut(|d| d.insert_temp(groups_id, (groups, pass)));
                     });
                 }
                 ui.add_space(8.0);
@@ -2436,6 +2462,21 @@ pub(super) fn draw(
             Some(part) => ui::pad_panel_from(ui, "lab-right", scroll.inner_rect, part),
             None => ui::pad_panel(ui, "lab-right", scroll.inner_rect),
         }
+        ui.add_space((strip - ui.cursor().top()).max(8.0));
+        // The column's own width, whatever a long row above asked for.
+        let width = 560.0 * context.screen_rect().width() / 1920.0;
+        let groups = egui::Frame::new()
+            .fill(colour(palette::PANEL_GLASS))
+            .stroke(egui::Stroke::new(1.0, colour(palette::STROKE_GLASS)))
+            .inner_margin(egui::Margin::symmetric(24, 12))
+            .show(ui, |ui| {
+                ui.set_width(width - 50.0);
+                ui.set_height(GROUPS_STRIP - 26.0);
+                groups_strip(ui, shell, view);
+            })
+            .response;
+        // One panel of the pad's with the column over it.
+        ui::pad_panel(ui, "lab-right", groups.rect);
         #[cfg(test)]
         context.data_mut(|d| d.insert_temp(egui::Id::new("lab-right-column"), scroll.inner_rect));
     });
@@ -2753,8 +2794,8 @@ mod tests {
         };
         assert!(said(&texts, "WEAPON GROUPS"), "the button");
         assert!(
-            said(&texts, &format!("G1 {} · all chain fire", fitted.len())),
-            "the groups in a line"
+            said(&texts, &format!("G1 {}", fitted.len())) && said(&texts, "all chain fire"),
+            "the groups beside it"
         );
         assert!(!said(&texts, "FIRE MODE"), "the window waits to be opened");
         let bar = texts
@@ -2862,6 +2903,212 @@ mod tests {
         assert_eq!(funds_now, funds, "the column did not move");
         println!(
             "the funds end at {funds:.0}, the window's rows at {lowest:.0}, the bar at {bar:.0}"
+        );
+    }
+
+    /// Whether `words` are drawn whole where a player sees them: inside the
+    /// clip they are drawn under and the screen.
+    fn in_sight(context: &egui::Context, words: &str) -> bool {
+        fn holds(shape: &egui::Shape, words: &str, seen: egui::Rect) -> bool {
+            match shape {
+                egui::Shape::Text(text) => {
+                    text.galley.job.text == words
+                        && seen.contains_rect(text.galley.rect.translate(text.pos.to_vec2()))
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().any(|s| holds(s, words, seen)),
+                _ => false,
+            }
+        }
+        let screen = context.screen_rect();
+        let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        layers.push(egui::LayerId::background());
+        context.graphics(|graphics| {
+            layers.iter().any(|layer| {
+                graphics.get(*layer).is_some_and(|list| {
+                    list.all_entries()
+                        .any(|c| holds(&c.shape, words, c.clip_rect.intersect(screen)))
+                })
+            })
+        })
+    }
+
+    /// **WEAPON GROUPS is on the screen without scrolling**, whatever the
+    /// Mech holds and whatever the lab says: the founding Mech, the fullest
+    /// one (both kits' reserved slots, fourteen weapons over the five
+    /// groups, each in group fire, the longest name, a refused edit), that
+    /// one aboard, and a design's lab with its switches, at 1920 by 1080,
+    /// 1280 by 720, 2560 by 1440 and a 16:10 desk, and the touch lab's
+    /// GROUPS on a phone. With `MERCS_RENDER_OUT` each is written as a
+    /// picture.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_weapon_groups_button_is_in_sight_without_scrolling() {
+        use mercs_campaign::career::{Item, ItemClass};
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let archive = Archive::open(bytes.clone()).unwrap();
+        let store = |name: &str| {
+            mercs_shell::saves::SaveStore::new(
+                std::env::temp_dir().join(format!("mercs-lab-sight-{name}-{}", std::process::id())),
+            )
+        };
+        let founded = |name: &str| {
+            let mut shell = Shell::new(store(name));
+            shell.new_career();
+            shell.form.unit_name = "Sight test".into();
+            shell.form.player_name = "Kell".into();
+            shell.found_company(&archive);
+            shell.finish_cinematic();
+            shell.select_tab(mercs_shell::Tab::MechLab);
+            shell.choose_lab_mech(shell.selection.mech);
+            shell
+        };
+        let full = |name: &str| {
+            let mut shell = founded(name);
+            shell.career.as_mut().unwrap().balance = 99_000_000;
+            for catalog_index in [8, 7] {
+                shell.career.as_mut().unwrap().inventory.push(Item {
+                    class: ItemClass::Equipment,
+                    catalog_index,
+                    value: 10_000,
+                    installed: None,
+                    damaged: false,
+                });
+            }
+            shell.discard_mechlab();
+            shell.choose_lab_mech(0);
+            for kit in ["Endo steel", "Ferro-fibrous armour"] {
+                let view = shell.mechlab_view(&archive);
+                let at = view
+                    .inventory
+                    .iter()
+                    .find(|i| i.label == kit)
+                    .unwrap()
+                    .index;
+                shell.lab_place(at, 0);
+            }
+            shell.accept_mechlab();
+            let career = shell.career.as_mut().unwrap();
+            let mech = &mut career.hangar[0];
+            while mech.config.weapons.len() < 14 {
+                let mut more = mech.config.weapons[0].clone();
+                more.instance = mech.config.weapons.len() as u32 + 1;
+                mech.config.weapons.push(more);
+            }
+            for (n, weapon) in mech.config.weapons.iter_mut().enumerate() {
+                weapon.mount_metadata = (n as u32 % 5) << 8;
+            }
+            mech.group_fire = [true; 5];
+            let identity = mech.identity.unwrap();
+            career
+                .rename_mech(identity, "WANDERING MOUNTAIN WOLF")
+                .unwrap();
+            shell.select_tab(mercs_shell::Tab::MechLab);
+            shell.choose_lab_mech(0);
+            shell
+        };
+        let fullest_section = |shell: &mut Shell| {
+            let view = shell.mechlab_view(&archive);
+            let section = view
+                .sections
+                .iter()
+                .max_by_key(|s| {
+                    s.criticals
+                        .iter()
+                        .filter(|c| c.active && c.code != 0)
+                        .count()
+                })
+                .unwrap();
+            let (section, slot) = (
+                section.index,
+                section
+                    .criticals
+                    .iter()
+                    .find(|c| c.reserved)
+                    .map(|c| c.slot),
+            );
+            shell.select_lab_section(section);
+            if let Some(slot) = slot {
+                shell.lab_remove(section, slot);
+            }
+        };
+        let plain = founded("plain");
+        let mut fullest = full("fullest");
+        fullest_section(&mut fullest);
+        let mut aboard = full("aboard");
+        aboard.discard_mechlab();
+        let career = aboard.career.as_mut().unwrap();
+        career.deployment.depart("ABOARD".into()).unwrap();
+        aboard.choose_lab_mech(0);
+        fullest_section(&mut aboard);
+        let mech = fullest.career.as_ref().unwrap().hangar[0].clone();
+        let mut design = Shell::design_lab(store("design"), mech, Vec::new(), "YOU", "stock");
+        fullest_section(&mut design);
+
+        let out = std::env::var_os("MERCS_RENDER_OUT").map(std::path::PathBuf::from);
+        let hall = out.as_ref().map(|_| {
+            crate::hangar::build(&bytes, &[]).unwrap_or_else(crate::hangar::Hangar::empty)
+        });
+        let mut hidden = Vec::new();
+        for (name, mut shell) in [
+            ("founding", plain),
+            ("fullest", fullest),
+            ("aboard", aboard),
+            ("design", design),
+        ] {
+            for (size, density) in [
+                ((1920, 1080), None),
+                ((1280, 720), None),
+                ((2560, 1440), None),
+                ((1920, 1200), None),
+                // The touch lab's GROUPS, a step at its head.
+                ((2400, 1080), Some(2.625)),
+            ] {
+                let (mut host, words) = match density {
+                    None => (crate::ui::UiHost::new(), "WEAPON GROUPS"),
+                    Some(density) => (
+                        crate::ui::touch::kit::test_host(theme::frame::HEIGHT, density),
+                        "GROUPS",
+                    ),
+                };
+                host.set_reference_height(theme::frame::HEIGHT);
+                let (mut notice, mut effect) = (None, None);
+                let mut seen = false;
+                let mut painted = None;
+                for _ in 0..4 {
+                    painted = Some(
+                        host.run(size, |context| {
+                            super::super::draw(
+                                context,
+                                &mut shell,
+                                &archive,
+                                &mut notice,
+                                &mut effect,
+                            );
+                            seen = in_sight(context, words);
+                        })
+                        .0,
+                    );
+                }
+                println!("{name} at {}x{}: in sight {seen}", size.0, size.1);
+                if !seen {
+                    hidden.push(format!("{name} {}x{}", size.0, size.1));
+                }
+                if let (Some(out), Some(hall)) = (&out, &hall) {
+                    let mut image = mercs_render::raster::Framebuffer::new(size.0, size.1);
+                    crate::hangar::compose(hall, &mut image, 0.35);
+                    painted.unwrap().paint(&mut image);
+                    let png = mercs_render::png::encode_rgba(size.0, size.1, &image.colour);
+                    std::fs::write(
+                        out.join(format!("lab-{name}-{}x{}.png", size.0, size.1)),
+                        png,
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        assert!(
+            hidden.is_empty(),
+            "WEAPON GROUPS must be scrolled to: {hidden:?}"
         );
     }
 
@@ -3094,7 +3341,14 @@ mod tests {
                 texts = frame(shell, Vec::new());
             }
             assert!(notice.is_some(), "{name}: the notice in the bar");
-            let mut words = vec!["COST DETAILS", "WEAPON GROUPS"];
+            // Under the scroll, over the bar, scrolled or not.
+            assert!(
+                texts.iter().any(|(said, rect)| said == "WEAPON GROUPS"
+                    && rect.top() >= column.bottom()
+                    && rect.bottom() <= bar),
+                "{name}: WEAPON GROUPS between the column and the bar"
+            );
+            let mut words = vec!["COST DETAILS"];
             if name == "career" {
                 words.push("RETURN KIT");
             }

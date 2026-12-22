@@ -197,10 +197,13 @@ as the original. As in MechWarrior Online and MechWarrior 5.
 
 ## The screens
 
-- **Desktop:** WEAPON GROUPS in the lab's whole-Mech panel, with the groups in a line beside it,
-  opens a window: a row of modes (CHAIN or GROUP under G1 to G5), then a row a fitted weapon with
-  its group lit. A window because the lab's right column has no room for a row a weapon: an
-  inline panel pushed the funds under the bottom bar. The window closes when the lab is left.
+- **Desktop:** WEAPON GROUPS in a strip of its own at the foot of the lab's right column, over the
+  bar, with the groups and their modes in two lines beside it (`groups_strip`). It does not scroll:
+  until 2026-12-23 it was the last row of the whole-Mech panel, and at 1080 lines a section of twelve
+  slots put it under the column's fold. It opens a window: a row of modes (CHAIN or GROUP under G1
+  to G5), then a row a fitted weapon with its group lit. A window because the lab's right column has
+  no room for a row a weapon: an inline panel pushed the funds under the bottom bar. The window
+  closes when the lab is left.
 - **Touch:** a fourth step at the lab's head, GROUPS, beside LOADOUT, ARMOUR and ENGINE: the same
   rows, scrolling, with the kit's 48-high segments. GROUPS is not on board 3.
 
@@ -232,3 +235,5 @@ as the original. As in MechWarrior Online and MechWarrior 5.
   Classic, co-op); `mercs-campaign`, the lost weapon's record; `mercs-client`, the restart's launch
   and (archive, `the_groups_set_in_flight_come_home_with_the_mech`) four missions of one career;
   `mercs-coop/tests/own_roster.rs` (archive), a guest's.
+- `the_weapon_groups_button_is_in_sight_without_scrolling` (archive): four states of the lab at four
+  desktop sizes and on a phone, and with `MERCS_RENDER_OUT` a picture of each.
