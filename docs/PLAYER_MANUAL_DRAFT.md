@@ -491,6 +491,8 @@ Co-op is a career with friends. The commander hosts the career, up to three play
 
 **Quality.** A level (Low, Medium, High or Max; High on a fresh install) sets seven rows at once: the world's textures, the ground's variety, the sun's shadows, a blast's own shadows, the window glass, how often the dash's displays redraw, and how far the cockpit's own lights reach. Any of them can still be set by hand, and the page then shows no level. Beside the levels: **render scale** (the scene drawn at 50 to 100 percent of the window and scaled up; the HUD and the menus stay at the window's size), **anti-aliasing**, and the **remade textures' size** (2048, 1024 or 512), with a line saying what the choices take of the video memory. If the game runs slowly, lower the quality level, then the render scale.
 
+**Dynamic scale**, on the DISPLAY tab, does that for you in a mission. While the graphics card cannot keep up with 60 frames a second, the scene is drawn a little smaller and sharpened back up, a step at a time and never under the size you choose there (67 percent on a fresh install). When the card has room again it returns to full size. The HUD stays sharp throughout. It is on by default on Windows, Linux and Android; choose OFF to keep the picture at one size. Classic's look never uses it. The menu rooms draw at 67 percent in the same way on a card that is too slow for them at full size, and on Android always.
+
 Classic's look keeps the original's picture whatever the quality rows say, and those rows are greyed there.
 
 `Alt+Enter` switches fullscreen.
