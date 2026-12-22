@@ -59,7 +59,7 @@ export const LIMITS = {
   reportsPerWindow: 3,
   reportWindowMs: 60 * 60_000,
   /** Reports accepted in all per day: the relay's own ceiling on what reaches the tracker. */
-  reportsPerDay: 500,
+  reportsPerDay: 100,
 
   /** Entries in the ban list. */
   bansMax: 10_000,

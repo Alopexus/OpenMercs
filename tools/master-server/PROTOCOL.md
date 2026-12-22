@@ -103,7 +103,7 @@ seconds.
 | introductions | 30 per server per minute |
 | rendezvous message | 256 bytes |
 | report | 4 MiB zip, 4 MiB and 16 KiB request; title 120 characters, text 4000 |
-| reports | 3 per address key per hour; 500 a day in all |
+| reports | 3 per address key per hour; 100 a day in all |
 
 ## Signing
 
@@ -425,7 +425,7 @@ public even where the issue is.
 Refusals: `body_too_large` (413), `bad_form` (400: not a multipart form),
 `unknown_field`, `invalid_field` (`field` names the part), `rate_limited`
 (429: 3 reports per address key per hour; `Retry-After` says when),
-`reports_full` (503: 500 a day in all), `issue_failed` (502: the zip and
+`reports_full` (503: 100 a day in all), `issue_failed` (502: the zip and
 the words are stored, the tracker did not take the issue), `no_client_address`, and
 `not_found` when the relay is not configured. A report refused for its form or its size is not counted against the
 address; one the tracker would not take (`issue_failed`) is.
