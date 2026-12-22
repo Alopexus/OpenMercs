@@ -178,14 +178,24 @@ pub fn load(model: &ChassisModel, manifest: &[u8], glb: &[u8]) -> Result<Remade,
         origin.insert(key, [x, y, z]);
     }
     let meshes = glb_meshes(glb)?;
+    // The parts drawn, and after them the gun barrels cut from their arms as
+    // meshes of their own (`barrels`), each at rest on its arm.
+    let mut drawn: Vec<(&str, &str)> = listed
+        .iter()
+        .filter(|(_, entry)| entry["drawn"].as_bool().unwrap_or(true))
+        .map(|(name, _)| (name.as_str(), name.as_str()))
+        .collect();
+    for entry in manifest["barrels"].as_array().into_iter().flatten() {
+        let (Some(name), Some(mesh)) = (entry["part"].as_str(), entry["mesh"].as_str()) else {
+            return Err("a barrel names no part or no mesh".into());
+        };
+        drawn.push((name, mesh));
+    }
     let mut parts = Vec::new();
-    for (name, entry) in listed {
-        let Some(mesh) = meshes.get(name.as_str()) else {
+    for (name, mesh) in drawn {
+        let Some(mesh) = meshes.get(mesh) else {
             continue;
         };
-        if !entry["drawn"].as_bool().unwrap_or(true) {
-            continue;
-        }
         let Some(index) = model.part_names.iter().position(|n| n == name) else {
             return Err(format!("{name}: not among the archive's parts"));
         };

@@ -7,7 +7,7 @@ import GUI from 'lil-gui';
 import { instantiate, GROUNDS, JETS } from './lab-api.js';
 
 const DT = Math.fround(1 / 60);
-const REMADE = ['catapult', 'commando', 'timbrwlf', 'isjenner', 'panther', 'crab', 'centurio'];
+const REMADE = ['catapult', 'commando', 'timbrwlf', 'isjenner', 'panther', 'crab', 'centurio', 'warhawk'];
 const STORE = 'ik-lab.settings.v1';
 // The recovered cycle's gait codes (`ActorAnimation::current_gait`).
 const GAITS = { '-1': 'idle', 0: 'walk', 1: 'run', 2: 'reverse' };
