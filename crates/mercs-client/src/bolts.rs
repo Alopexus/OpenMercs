@@ -74,8 +74,8 @@ const JUMP_TICKS: i32 = 10;
 const GROUND_JUMP: f32 = 450.0;
 const BOX_JUMP: f32 = 350.0;
 const MECH_JUMP: f32 = 280.0;
-const PPC_TYPE: i32 = 6;
-const GAUSS_TYPE: i32 = 7;
+pub const PPC_TYPE: i32 = 6;
+pub const GAUSS_TYPE: i32 = 7;
 /// **A ballistic round's tracer** (the owner's rework: "Hot tracer streaks
 /// for autocannon shells and machine-gun rounds instead of the current
 /// small geometry, sized by calibre"): weapon type 5, the machine guns',
@@ -149,9 +149,11 @@ pub fn drawn_muzzles_on() -> bool {
 }
 
 /// **Where a shot's drawn muzzle stands off the simulation's**, for each
-/// live shot (the client's `Client::drawn_muzzle_shift`): `None` for a shot
+/// live shot by its pool entry (the client's `Client::drawn_muzzle_shift`;
+/// the entry names the weapon it left from, `ProjectilePool::launcher`, which
+/// the shot itself does not carry): `None` for a shot
 /// drawn where the simulation has it.
-pub type DrawnShift<'a> = &'a dyn Fn(&Projectile) -> Option<[f32; 3]>;
+pub type DrawnShift<'a> = &'a dyn Fn(usize, &Projectile) -> Option<[f32; 3]>;
 
 /// How much of a drawn muzzle's offset a point `along` a shot's flight
 /// carries ([`DRAWN_MUZZLE_EASE`]).
@@ -169,26 +171,43 @@ fn moved_by(at: [f32; 3], shift: Option<[f32; 3]>, along: f32) -> [f32; 3] {
 
 /// A shot's drawn shift, asked of `drawn` only while a point from `along`
 /// on is still easing (so a shot past it costs no posing).
-fn shift_from(shot: &Projectile, drawn: DrawnShift<'_>, along: f32) -> Option<[f32; 3]> {
-    (along < DRAWN_MUZZLE_EASE).then(|| drawn(shot)).flatten()
+fn shift_from(
+    entry: usize,
+    shot: &Projectile,
+    drawn: DrawnShift<'_>,
+    along: f32,
+) -> Option<[f32; 3]> {
+    (along < DRAWN_MUZZLE_EASE)
+        .then(|| drawn(entry, shot))
+        .flatten()
 }
 
 /// Where a shot's head is drawn: at the simulation's, or moved by its drawn
 /// muzzle's eased shift.
-fn drawn_head(shot: &Projectile, drawn: DrawnShift<'_>) -> [f32; 3] {
+#[must_use]
+pub fn drawn_head(entry: usize, shot: &Projectile, drawn: DrawnShift<'_>) -> [f32; 3] {
     let p = shot.position;
     let flown = flown(shot);
-    moved_by([p.x, p.y, p.z], shift_from(shot, drawn, flown), flown)
+    moved_by(
+        [p.x, p.y, p.z],
+        shift_from(entry, shot, drawn, flown),
+        flown,
+    )
 }
 
 /// **A bolt's drawn head, length and way**: its head at the shot moved by
 /// the eased shift, its tail `trail` behind along the shot's way moved by
 /// the shift eased at the tail's place in the flight.
-fn drawn_bolt(shot: &Projectile, trail: f32, drawn: DrawnShift<'_>) -> ([f32; 3], f32, [f32; 3]) {
+fn drawn_bolt(
+    entry: usize,
+    shot: &Projectile,
+    trail: f32,
+    drawn: DrawnShift<'_>,
+) -> ([f32; 3], f32, [f32; 3]) {
     let way = way(shot);
     let p = [shot.position.x, shot.position.y, shot.position.z];
     let flown = flown(shot);
-    let shift = shift_from(shot, drawn, flown - trail);
+    let shift = shift_from(entry, shot, drawn, flown - trail);
     let head = moved_by(p, shift, flown);
     if shift.is_none() {
         return (head, trail, way);
@@ -501,7 +520,8 @@ fn way(shot: &Projectile) -> [f32; 3] {
 /// each Gauss slug and its streak. A plume's way rides in its seed's low 24
 /// bits (a streak's bearing and climb), a flicker's phase in its top 8. A
 /// PPC's and a Gauss slug's from a remade barrel are drawn from it
-/// (`drawn`, [`DRAWN_MUZZLE_EASE`]).
+/// (`drawn`, [`DRAWN_MUZZLE_EASE`]), and so is every other shot `drawn`
+/// gives a shift for (an arm of several barrels).
 #[must_use]
 pub fn plumes(
     runtime: &MissionRuntime,
@@ -510,17 +530,16 @@ pub fn plumes(
     rear: &dyn Fn(usize) -> Option<f32>,
     drawn: DrawnShift<'_>,
 ) -> Vec<Plume> {
-    let shots = runtime.projectiles.live_entries().map(|(_, shot)| shot);
+    let shots = runtime.projectiles.live_entries();
     let mut plumes: Vec<Plume> = shots
-        .filter_map(|shot| {
+        .filter_map(|(entry, shot)| {
             let way = way(shot);
             // A flamer's blob of fire, growing and cooling over its life.
             if shot.weapon_type == FLAMER_TYPE {
                 #[allow(clippy::cast_precision_loss)]
                 let share = shot.elapsed_ticks.max(0) as f32
                     / (shot.elapsed_ticks + shot.remaining_ticks).max(1) as f32;
-                let p = shot.position;
-                let at = [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
+                let at = drawn_head(entry, shot, drawn).map(f64::from);
                 #[allow(clippy::cast_possible_truncation)]
                 return Some(Plume {
                     base: std::array::from_fn(|i| (at[i] - eye[i]) as f32),
@@ -533,8 +552,7 @@ pub fn plumes(
             // A ballistic round's tracer: back from where it is.
             if shot.weapon_type == BALLISTIC_TYPE {
                 let (core, length) = tracer(shot.damage);
-                let p = shot.position;
-                let head = [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
+                let head = drawn_head(entry, shot, drawn).map(f64::from);
                 #[allow(clippy::cast_possible_truncation)]
                 return Some(Plume {
                     base: std::array::from_fn(|i| (head[i] - eye[i]) as f32),
@@ -549,7 +567,7 @@ pub fn plumes(
             if matches!(shot.weapon_type, PPC_TYPE | GAUSS_TYPE) {
                 let ppc = shot.weapon_type == PPC_TYPE;
                 let trail = flown(shot).min(if ppc { PPC_TRAIL } else { SLUG_TRAIL });
-                let (head, width, way) = drawn_bolt(shot, trail, drawn);
+                let (head, width, way) = drawn_bolt(entry, shot, trail, drawn);
                 let head = head.map(f64::from);
                 #[allow(clippy::cast_possible_truncation)]
                 return Some(Plume {
@@ -561,7 +579,7 @@ pub fn plumes(
                 });
             }
             let size = laser(shot.weapon_type)?;
-            let head = [shot.position.x, shot.position.y, shot.position.z]
+            let head = drawn_head(entry, shot, drawn)
                 .iter()
                 .zip(way)
                 .map(|(p, w)| f64::from(*p + w * LENGTH * 0.5))
@@ -586,12 +604,8 @@ pub fn plumes(
         let [flame, thick, ..] = sizes;
         let tail = nozzle(sizes, rear(slot));
         let way = way(shot);
-        let p = shot.position;
-        let nozzle = [
-            f64::from(p.x - way[0] * tail),
-            f64::from(p.y - way[1] * tail),
-            f64::from(p.z - way[2] * tail),
-        ];
+        let p = drawn_head(slot, shot, drawn);
+        let nozzle: [f64; 3] = std::array::from_fn(|i| f64::from(p[i] - way[i] * tail));
         #[allow(clippy::cast_possible_truncation)]
         let base: [f32; 3] = std::array::from_fn(|i| (nozzle[i] - eye[i]) as f32);
         let (bearing, climb) = crate::debris::bearing_climb(way.map(f64::from));
@@ -610,7 +624,7 @@ pub fn plumes(
         }
         let p = shot.position;
         // From a remade barrel, where its bolt's head is drawn.
-        let at = drawn_head(shot, drawn);
+        let at = drawn_head(slot, shot, drawn);
         let ball = at.map(f64::from);
         let about = |at: [f64; 3]| -> [f32; 3] {
             #[allow(clippy::cast_possible_truncation)]
@@ -773,10 +787,10 @@ pub fn reached(runtime: &MissionRuntime, at: [f32; 3], salt: u32) -> Vec<[f32; 3
 /// Gauss slug, nearest `near` first, so the world's handful of lights goes
 /// to the bolts in view; each tagged as the player's where `own` fired it
 /// (`MissionRuntime::player_shot_source`), for [`crate::light_pick`]. A
-/// PPC's or a slug's from a remade barrel where its head is drawn (`drawn`).
+/// shot's from a remade barrel where its head is drawn (`drawn`).
 #[must_use]
 pub fn lights<'a>(
-    shots: impl Iterator<Item = &'a Projectile>,
+    shots: impl Iterator<Item = (usize, &'a Projectile)>,
     colours: [[u8; 3]; 3],
     near: [f32; 3],
     falloff: bool,
@@ -784,7 +798,7 @@ pub fn lights<'a>(
     drawn: DrawnShift<'_>,
 ) -> Vec<Tagged> {
     let mut lights: Vec<(f32, Tagged)> = shots
-        .filter_map(|shot| {
+        .filter_map(|(entry, shot)| {
             let ((reach, strength), colour) = match shot.weapon_type {
                 PPC_TYPE => (PPC_LIGHT, PPC_COLOUR),
                 GAUSS_TYPE => (SLUG_LIGHT, SLUG_COLOUR),
@@ -798,12 +812,7 @@ pub fn lights<'a>(
                     colours[laser(kind)?].map(|c| f32::from(c) / 255.0),
                 ),
             };
-            let p = if matches!(shot.weapon_type, PPC_TYPE | GAUSS_TYPE) {
-                drawn_head(shot, drawn)
-            } else {
-                let p = shot.position;
-                [p.x, p.y, p.z]
-            };
+            let p = drawn_head(entry, shot, drawn);
             let d = (p[0] - near[0]).powi(2) + (p[1] - near[1]).powi(2) + (p[2] - near[2]).powi(2);
             Some((
                 d,
@@ -851,8 +860,14 @@ struct Path {
 impl Trails {
     /// **One step**: each missile in flight adds where it is, every
     /// [`TRAIL_STEP`] ticks; points older than [`TRAIL_SECONDS`] go, and a
-    /// path with none left and no missile is let go.
-    pub fn step(&mut self, runtime: &MissionRuntime, rear: &dyn Fn(usize) -> Option<f32>) {
+    /// path with none left and no missile is let go. A missile's path and a
+    /// round's sparks start at the barrel its shot is drawn from (`drawn`).
+    pub fn step(
+        &mut self,
+        runtime: &MissionRuntime,
+        rear: &dyn Fn(usize) -> Option<f32>,
+        drawn: DrawnShift<'_>,
+    ) {
         let tick = runtime.tick;
         for path in &mut self.paths {
             path.live = false;
@@ -865,12 +880,8 @@ impl Trails {
             let tail = nozzle(sizes, rear(slot));
             let key = (slot, tick - shot.elapsed_ticks);
             let way = way(shot);
-            let p = shot.position;
-            let at = [
-                p.x - way[0] * tail,
-                p.y - way[1] * tail,
-                p.z - way[2] * tail,
-            ];
+            let p = drawn_head(slot, shot, drawn);
+            let at = std::array::from_fn(|i| p[i] - way[i] * tail);
             match self.paths.iter_mut().find(|path| path.shot == key) {
                 Some(path) => {
                     path.live = true;
@@ -917,8 +928,9 @@ impl Trails {
             let back = shot.elapsed_ticks as f32;
             let v = shot.velocity;
             let p = shot.position;
+            let muzzle = [p.x - v.x * back, p.y - v.y * back, p.z - v.z * back];
             self.sparks.push((
-                [p.x - v.x * back, p.y - v.y * back, p.z - v.z * back],
+                moved_by(muzzle, drawn(slot, shot), 0.0),
                 way(shot),
                 key.1,
                 MUZZLE_WIDTH.0 + MUZZLE_WIDTH.1 * shot.damage,
@@ -1061,19 +1073,19 @@ mod tests {
     #[test]
     fn a_shot_from_a_drawn_barrel_leaves_the_barrel_and_joins_its_line() {
         let shift = [-62.7, -2.5, -61.5];
-        let from = |_: &Projectile| Some(shift);
-        let none = |_: &Projectile| None;
+        let from = |_: usize, _: &Projectile| Some(shift);
+        let none = |_: usize, _: &Projectile| None;
         let close = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 0.01);
         let tail = |(head, width, way): ([f32; 3], f32, [f32; 3])| -> [f32; 3] {
             std::array::from_fn(|i| head[i] - way[i] * width)
         };
         // Fired: the ball at the barrel.
         let fired = ppc(0);
-        assert!(close(drawn_head(&fired, &from), shift));
-        assert!(close(drawn_head(&fired, &none), [0.0; 3]));
+        assert!(close(drawn_head(0, &fired, &from), shift));
+        assert!(close(drawn_head(0, &fired, &none), [0.0; 3]));
         // 10 m out: the tail at the barrel, the head part way onto the line.
         let out = ppc(10);
-        let bolt = drawn_bolt(&out, flown(&out), &from);
+        let bolt = drawn_bolt(0, &out, flown(&out), &from);
         assert!(close(tail(bolt), shift));
         let e = eased(1_000.0);
         assert!(e > 0.0 && e < 1.0);
@@ -1081,19 +1093,23 @@ mod tests {
             bolt.0,
             [shift[0] * e, shift[1] * e, 1_000.0 + shift[2] * e]
         ));
-        assert!(close(tail(drawn_bolt(&out, flown(&out), &none)), [0.0; 3]));
+        assert!(close(
+            tail(drawn_bolt(0, &out, flown(&out), &none)),
+            [0.0; 3]
+        ));
         // 40 m out: the head on the simulation's shot, the tail at the barrel.
         let on = ppc(40);
-        let bolt = drawn_bolt(&on, flown(&on), &from);
+        let bolt = drawn_bolt(0, &on, flown(&on), &from);
         assert!(close(bolt.0, [0.0, 0.0, 4_000.0]));
         assert!(close(tail(bolt), shift));
         // 200 m out, its 120 m trail let go 80 m ago: the simulation's.
         let far = ppc(200);
-        let asked = |_: &Projectile| -> Option<[f32; 3]> { panic!("asked past the ease") };
-        let bolt = drawn_bolt(&far, PPC_TRAIL, &asked);
-        assert_eq!(bolt, drawn_bolt(&far, PPC_TRAIL, &none));
+        let asked =
+            |_: usize, _: &Projectile| -> Option<[f32; 3]> { panic!("asked past the ease") };
+        let bolt = drawn_bolt(0, &far, PPC_TRAIL, &asked);
+        assert_eq!(bolt, drawn_bolt(0, &far, PPC_TRAIL, &none));
         assert!(close(tail(bolt), [0.0, 0.0, 20_000.0 - PPC_TRAIL]));
-        assert!(close(drawn_head(&far, &asked), [0.0, 0.0, 20_000.0]));
+        assert!(close(drawn_head(0, &far, &asked), [0.0, 0.0, 20_000.0]));
     }
 
     #[test]

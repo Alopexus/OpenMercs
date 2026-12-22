@@ -229,6 +229,26 @@ pub const DEFAULT_HEAT: f32 = 0.2;
 /// [`heat_ramp`] does: from [`DEFAULT_FROM`] to full at 100).
 pub const DEFAULT_SHIMMER: f32 = 0.5;
 
+/// **`MERCS_BARREL_GLOW=<strength>`**: the glow at the ends of a remade
+/// Mech's gun barrels as they heat (`crate::barrels`; the owner, 2026-12-23:
+/// "a slight red glow and heat effect to the ends of the barrels that gets
+/// more exaggerated with repeated firings"). Held to [`MOST`]. Unset, the
+/// Options row's, as the glow's ([`DEFAULT_BARRELS`]).
+pub const BARREL_LEVER: &str = "MERCS_BARREL_GLOW";
+
+/// The barrels' glow where the Options row is on and [`BARREL_LEVER`] unset.
+pub const DEFAULT_BARRELS: f32 = 1.0;
+
+/// The linear light the tip of a barrel at its hottest gives at strength 1,
+/// times its colour; one PPC shot's (`barrels::HEAT_A_PPC`) gives under a
+/// tenth of it, the slight glow he asked for, and the rest is for firing
+/// without a pause.
+pub const BARREL_RADIANCE: f32 = 1.1;
+
+/// **A barrel's colour**, sRGB: a dull red as it warms, toward a bright
+/// orange-red at its hottest.
+pub const BARREL_COLOURS: [[u8; 3]; 2] = [[255, 46, 14], [255, 118, 44]];
+
 /// The heat scale's top: the recovered HUD's last threshold.
 pub const HEAT_SCALE: f32 = 100.0;
 
@@ -293,6 +313,8 @@ pub struct Levers {
     pub slit_length: f32,
     /// A slit's thickness, a share of its pane's height.
     pub slit_thickness: f32,
+    /// The hot gun barrels' glow ([`BARREL_LEVER`]).
+    pub barrels: f32,
     /// How far a slit tips down toward the nose, degrees.
     pub slit_slant: f32,
     /// The halo round a slit, a share of its own light.
@@ -303,7 +325,7 @@ impl Levers {
     /// Whether the remade shader takes the emissive term ([`patched`]).
     #[must_use]
     pub fn shades(&self) -> bool {
-        self.eyes > 0.0 || self.heat > 0.0 || self.dots > 0.0
+        self.eyes > 0.0 || self.heat > 0.0 || self.dots > 0.0 || self.barrels > 0.0
     }
 
     /// Whether anything at all is on.
@@ -369,6 +391,7 @@ pub fn levers_of(get: impl Fn(&str) -> Option<String>, page: Option<bool>) -> Le
         from: share_of(get(HEAT_FROM_LEVER).as_deref(), DEFAULT_FROM).min(0.95),
         paint: share_of(get(HEAT_PAINT_LEVER).as_deref(), DEFAULT_PAINT),
         shimmer: or_page(SHIMMER_LEVER, DEFAULT_SHIMMER),
+        barrels: or_page(BARREL_LEVER, DEFAULT_BARRELS),
         dots: get(EYE_DOTS_LEVER).map_or(if played { DEFAULT_EYE_DOTS } else { 0.0 }, |word| {
             strength_of(Some(&word))
         }),
@@ -748,6 +771,38 @@ pub fn haze_of(at: [f32; 3], height: f32, strength: f32) -> Option<Haze> {
     })
 }
 
+/// **The hazes round a Mech's hot gun barrels** (`crate::barrels`), from
+/// their tips about the eye and their heats: the tips of one arm's pair, side
+/// by side, share one. The player's own from the seat has them too, his
+/// barrels standing ahead of him.
+#[must_use]
+pub fn barrel_hazes(tips: &[([f32; 3], f32)], strength: f32) -> Vec<Haze> {
+    const TOGETHER: f32 = 220.0;
+    let mut arms: Vec<([f32; 3], f32, f32)> = Vec::new();
+    for &(at, heat) in tips {
+        match arms
+            .iter_mut()
+            .find(|(middle, ..)| distance2(*middle, at) < TOGETHER * TOGETHER)
+        {
+            Some((middle, most, n)) => {
+                *middle = std::array::from_fn(|k| (middle[k] * *n + at[k]) / (*n + 1.0));
+                *most = most.max(heat);
+                *n += 1.0;
+            }
+            None => arms.push((at, heat, 1.0)),
+        }
+    }
+    arms.iter()
+        .filter(|(_, heat, _)| *heat > 0.0 && strength > 0.0)
+        .map(|&([x, y, z], heat, _)| Haze {
+            // The hot air rises off them.
+            at: [x, y + 30.0, z],
+            reach: 90.0 + 110.0 * heat,
+            strength: strength * heat,
+        })
+        .collect()
+}
+
 /// **The remade shader with the Mech's own light** (ADR 0233): `Draw` gains
 /// its glow row, the lit colour its emissive term before the fog, and
 /// `fs_glow` draws the emissive alone for the bloom's glow. `None` where the
@@ -780,7 +835,7 @@ pub fn patched(source: &str, levers: &Levers, dots: Option<EyeDots>) -> Option<S
     let mut out = source
         .replacen(
             DRAW_END,
-            "    hull: vec4<f32>,\n    // The Mech's own light (ADR 0233, `mech_glow.rs`): x its heat's\n    // glow, y its eyes' strength, z its eye dots'.\n    glow: vec4<f32>,\n}\n",
+            "    hull: vec4<f32>,\n    // The Mech's own light (ADR 0233, `mech_glow.rs`): x its heat's\n    // glow, y its eyes' strength, z its eye dots'.\n    glow: vec4<f32>,\n    // Its gun barrels' heat, and their tips at rest (`barrels.rs`).\n    barrel_heat: vec4<f32>,\n    barrel_tips: array<vec4<f32>, 4>,\n}\n",
             1,
         )
         .replacen(
@@ -857,6 +912,37 @@ fn eye_light(hull: vec3<f32>) -> f32 {{
     let radius = DOT_RADIUS * 0.01;
     return 1.0 - smoothstep(radius * 0.45, radius, d);
 }}
+// **The gun barrels' ends as they heat** (`crate::barrels`): along each hot
+// one back from its tip, further the hotter it is, dull red to orange.
+const BARREL_RADIANCE: f32 = {barrel_radiance:?};
+const BARREL_WARM: vec3<f32> = {barrel_warm};
+const BARREL_HOT: vec3<f32> = {barrel_hot};
+fn barrel_glow(hull: vec3<f32>, n: vec3<f32>, from_eye: vec3<f32>) -> vec3<f32> {{
+    if all(draw.barrel_heat <= vec4<f32>(0.0)) {{
+        return vec3<f32>(0.0);
+    }}
+    // The rest pose's place in the vertex space, `dot_hull` undone.
+    let p = hull * 100.0 + draw.hull.xyz;
+    let v = vec3<f32>(-p.x, p.z, p.y);
+    var light = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i++) {{
+        let heat = draw.barrel_heat[i];
+        let tip = draw.barrel_tips[i].xyz;
+        if heat <= 0.0 || distance(v.xy, tip.xy) > 48.0 {{
+            continue;
+        }}
+        let along = clamp(1.0 - (tip.z - v.z) / mix(60.0, 320.0, heat), 0.0, 1.0);
+        let here = heat * along * along;
+        light += mix(BARREL_WARM, BARREL_HOT, here) * (BARREL_RADIANCE * here * heat * sqrt(heat));
+    }}
+    // Dimmer where the metal turns away and mottled a little, so a hot
+    // barrel stays round and is not a flat patch of colour.
+    var facing = 1.0;
+    if dot(n, n) > 0.25 && dot(from_eye, from_eye) > 0.0 {{
+        facing = abs(dot(normalize(n), normalize(from_eye)));
+    }}
+    return light * (0.4 + 0.6 * facing) * (0.78 + 0.22 * wear_noise(hull * 9.0));
+}}
 fn mech_glow(glass: u32, metal: f32, n: vec3<f32>, p: vec3<f32>, hull: vec3<f32>) -> vec3<f32> {{
     if glass != 0u {{
         var facing = 1.0;
@@ -870,12 +956,13 @@ fn mech_glow(glass: u32, metal: f32, n: vec3<f32>, p: vec3<f32>, hull: vec3<f32>
         }}
         return light;
     }}
+    let barrels = barrel_glow(hull, n, p);
     if draw.glow.x <= 0.0 {{
-        return vec3<f32>(0.0);
+        return barrels;
     }}
     let crawl = wear_noise(hull * 2.5 - vec3<f32>(0.0, 0.0, 0.4 * draw.hull.w));
     let share = mix(HEAT_PAINT, 1.0, metal) * (0.55 + 0.45 * crawl);
-    return HEAT_COLOUR * (HEAT_RADIANCE * draw.glow.x * share);
+    return barrels + HEAT_COLOUR * (HEAT_RADIANCE * draw.glow.x * share);
 }}
 
 // **The Mech's own light alone, for the bloom's glow** (ADR 0233): drawn
@@ -897,6 +984,9 @@ fn fs_glow(in: Varyings) -> @location(0) vec4<f32> {{
         g = colour[1],
         b = colour[2],
         heat_radiance = HEAT_RADIANCE,
+        barrel_radiance = BARREL_RADIANCE * levers.barrels,
+        barrel_warm = v(BARREL_COLOURS[0].map(linear)),
+        barrel_hot = v(BARREL_COLOURS[1].map(linear)),
         hr = heat_colour[0],
         hg = heat_colour[1],
         hb = heat_colour[2],
@@ -1324,6 +1414,7 @@ pub(super) mod tests {
         from: DEFAULT_FROM,
         paint: DEFAULT_PAINT,
         shimmer: 0.0,
+        barrels: 0.0,
         dots: 0.0,
         dot_size: DEFAULT_EYE_DOT_SIZE,
         dot_inset: DEFAULT_EYE_DOT_INSET,
@@ -1383,6 +1474,7 @@ pub(super) mod tests {
                 from: 0.95,
                 paint: 0.0,
                 shimmer: 0.5,
+                barrels: 0.5,
                 dots: 0.5,
                 dot_size: 0.5,
                 dot_inset: 0.5,
@@ -1432,6 +1524,7 @@ pub(super) mod tests {
             Levers {
                 heat: DEFAULT_HEAT,
                 shimmer: DEFAULT_SHIMMER,
+                barrels: DEFAULT_BARRELS,
                 dots: DEFAULT_EYE_DOTS,
                 ..OFF
             }
@@ -1722,7 +1815,10 @@ pub(super) mod tests {
                 "the slit's length, 0 for the dots"
             );
             validate(&text, "the emissive term");
-            assert!(text.contains("fn fs_glow(") && text.contains("    glow: vec4<f32>,\n}"));
+            assert!(
+                text.contains("fn fs_glow(")
+                    && text.contains("    barrel_tips: array<vec4<f32>, 4>,\n}")
+            );
             let welded = crate::hardware::remade::weld_patched(&text).expect("welded too");
             validate(&welded, "welded with the emissive term");
         }

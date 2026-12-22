@@ -1400,7 +1400,7 @@ fn status_of(weapon: &mercs_render::hud::WeaponState) -> Status {
 /// **Whether weapon `w` is in `group`** (from zero): its set under `RULE`
 /// 142 (tester feedback item 29, [`HudState::weapon_groups`]), else its one
 /// group, the last group holding any past the fifth.
-fn in_group(hud: &HudState, w: &mercs_render::hud::WeaponState, group: u8) -> bool {
+pub(crate) fn in_group(hud: &HudState, w: &mercs_render::hud::WeaponState, group: u8) -> bool {
     match hud
         .weapon_groups
         .and_then(|sets| sets.get(usize::from(w.slot)).copied())
@@ -1561,7 +1561,7 @@ fn groups_of(hud: &HudState) -> Vec<GroupLine> {
 }
 
 /// The target's distance in metres, while it stands.
-fn target_metres(hud: &HudState) -> Option<f32> {
+pub(crate) fn target_metres(hud: &HudState) -> Option<f32> {
     hud.target
         .as_ref()
         .filter(|t| !t.destroyed)
@@ -2833,6 +2833,17 @@ pub struct WeaponFigures {
     pub heat: f32,
     pub damage: f32,
     pub cycle_s: f32,
+    /// The arm it is mounted in, `None` in the body or a leg.
+    pub arm: Option<Arm>,
+}
+
+/// **An arm, by the side of the Mech its shots leave from**: the chassis's
+/// own fire origin for the weapon's location, not the location's name, which
+/// a chassis may tag the other way round (`mech_silhouette::named_by_side`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arm {
+    Left,
+    Right,
 }
 
 impl Card<'_> {
@@ -9157,6 +9168,7 @@ mod tests {
                 heat: if slot < 2 { 5.0 } else { 3.0 },
                 damage: if slot < 2 { 15.0 } else { 5.0 },
                 cycle_s: if slot < 2 { 4.0 } else { 1.5 },
+                arm: None,
             })
             .collect();
         enum Page {

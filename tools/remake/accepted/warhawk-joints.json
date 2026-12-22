@@ -1,0 +1,38 @@
+{
+  "node_10": {
+    "part": "WK1RANKL",
+    "away": 60.0,
+    "seat": 20.5,
+    "why": "the hinge is on the drawn ankle pin (disc_centres.py, both sides); the round form 60 off is the foot's, no socket of this joint; the owner passed the poses (2026-12-22)"
+  },
+  "node_2": {
+    "part": "WK1LULEG",
+    "away": 51.2,
+    "seat": 12.4,
+    "why": "the owner chose the hinge on the hip block's own disc over the archive's (2026-12-22, the posed gate, chain3 row B: \"Hip hinge B\"): the seat 25 to 12; the round form left is on the thigh, no socket of this joint"
+  },
+  "node_4": {
+    "part": "WK1LLLEG",
+    "away": 16.0,
+    "seat": 72.5,
+    "why": "the hinge is on the knee disc's centre by both sides' walls (disc_centres.py); the finder's centre 16 off it reads worse (85 against 73). The seat is the struts ahead of the disc, which leave the shin as the knee opens: the owner passed the poses (2026-12-22)"
+  },
+  "node_5": {
+    "part": "WK1LANKL",
+    "away": 60.0,
+    "seat": 20.4,
+    "why": "the hinge is on the drawn ankle pin (disc_centres.py, both sides); the round form 60 off is the foot's, no socket of this joint; the owner passed the poses (2026-12-22)"
+  },
+  "node_7": {
+    "part": "WK1RULEG",
+    "away": 51.2,
+    "seat": 12.4,
+    "why": "the owner chose the hinge on the hip block's own disc over the archive's (2026-12-22, the posed gate, chain3 row B: \"Hip hinge B\"): the seat 25 to 12; the round form left is on the thigh, no socket of this joint"
+  },
+  "node_9": {
+    "part": "WK1RLLEG",
+    "away": 16.0,
+    "seat": 72.5,
+    "why": "the hinge is on the knee disc's centre by both sides' walls (disc_centres.py); the finder's centre 16 off it reads worse (85 against 73). The seat is the struts ahead of the disc, which leave the shin as the knee opens: the owner passed the poses (2026-12-22)"
+  }
+}

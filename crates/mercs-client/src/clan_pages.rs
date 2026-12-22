@@ -17,6 +17,8 @@
 //! keys, as the Inner Sphere's), the page keys lit full for a pinned page,
 //! dimmer for a chosen one.
 
+pub mod overhead;
+
 use crate::cockpit_instruments::Readings;
 use crate::enhanced_hud::Mechs;
 use crate::instrument::{Align, Canvas, Colour, Panel};

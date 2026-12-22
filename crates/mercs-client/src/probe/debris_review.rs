@@ -236,7 +236,7 @@ pub fn cost(client: &mut Client) -> Result<Outcome, String> {
                     client.laser_colours(),
                     eye64,
                     &|slot| client.missile_rear(slot),
-                    &|shot| client.drawn_muzzle_shift(shot),
+                    &|entry, shot| client.drawn_muzzle_shift(entry, shot),
                 )
                 .len()
                     + client

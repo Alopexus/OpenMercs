@@ -462,6 +462,7 @@ impl Statics {
                 cockpit: Vec::new(),
                 reach: placement.reach,
                 heat: 0.0,
+                muzzles: Vec::new(),
             });
         }
         out

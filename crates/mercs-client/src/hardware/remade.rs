@@ -49,8 +49,14 @@ pub const LIVERY: usize = 18;
 /// Everything a draw carries after its parts: the livery, then the battle
 /// wear's two vec4s and the hull's one, then the Mech's own light's
 /// (ADR 0233, `mech_glow::row`), which the shader reads only where a lever
-/// is on (`mech_glow::patched`).
-pub const CONSTANTS: usize = LIVERY + 4;
+/// is on (`mech_glow::patched`); then its gun barrels' ([`BARRELS`]).
+pub const CONSTANTS: usize = LIVERY + 9;
+/// The Mech's own light's row ([`CONSTANTS`]).
+pub const GLOW: usize = LIVERY + 3;
+/// **The gun barrels' rows** (`crate::barrels`; [`CONSTANTS`]): each
+/// barrel's heat, then each one's tip at rest in the vertex space, `w` 1
+/// where there is one.
+pub const BARRELS: usize = GLOW + 1;
 /// A vertex's part word: the slot in its low byte, this bit on the glass,
 /// and the part's section from [`SECTION_SHIFT`] (`0xFF` for none).
 pub const GLASS: u32 = 0x100;
@@ -1578,7 +1584,7 @@ impl Hardware {
             } else {
                 u32::MAX
             };
-            let own = draw.constants[CONSTANTS - 1];
+            let own = draw.constants[GLOW];
             self.pass.commands.push(Command::Resident(Recorded {
                 model: draw.model,
                 image,
@@ -1589,7 +1595,10 @@ impl Hardware {
                 cut,
                 eyes: own[1] > 0.0 || own[2] > 0.0,
                 // A Mech with lights (ADR 0261) whole, as a hot one.
-                hot: own[0] > 0.0 || own[3] != 0.0,
+                // And one with a hot gun barrel.
+                hot: own[0] > 0.0
+                    || own[3] != 0.0
+                    || draw.constants[BARRELS].iter().any(|heat| *heat > 0.0),
             }));
             if detail {
                 effects.push(Command::Resident(Recorded {
@@ -1810,7 +1819,7 @@ pub(super) mod tests {
         assert!(SHADER_TEMPLATE.contains("extra: vec4<f32>,\n    // Two rows a light"));
         assert!(SHADER_TEMPLATE.contains("const PARTICLES: u32 = 12u;"));
         assert_eq!(PARTICLES, 12);
-        assert_eq!(DRAW_SIZE, (96 + 22) * 16);
+        assert_eq!(DRAW_SIZE, (96 + 27) * 16);
         assert!(SHADER_TEMPLATE.contains(
             "wear: array<vec4<f32>, 2>,
     // Where"

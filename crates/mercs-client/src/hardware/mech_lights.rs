@@ -616,7 +616,7 @@ pub fn region_of(name: &str) -> Option<(Region, Option<char>)> {
         Some(b'R') => Some('R'),
         _ => None,
     };
-    if rest.contains("DECL") || rest.contains("WINSH") {
+    if rest.contains("DECL") || rest.contains("DECAL") || rest.contains("WINSH") {
         return None;
     }
     if rest.contains("HEAD") {

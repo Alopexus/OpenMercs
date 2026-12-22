@@ -296,8 +296,39 @@ poses it, easing onto the simulation's shot over its first 30 m
 arcs and light on the simulation's shot from 30 m out. The simulation fires,
 flies and hits as before. Classic draws the archive's Mech and shot.
 `MERCS_DRAWN_MUZZLES=off` is the before. Lasers, missiles and tracers still
-start where the simulation has them; no package names a drawn muzzle for
-one yet.
+start where the simulation has them.
+
+**An arm of several barrels (amended 2026-12-22, the Warhawk).** Each of the
+Warhawk's arms has two barrels, one fire origin and, as standard, two PPCs.
+The owner asked for one from each barrel, and for any other weapons mounted
+there to be split between the two. An entry of `drawn_muzzles` may now name
+more tips after its first (`more`), each on the same terms. The weapons at that
+fire location take them in turn, in the order the Mech carries them
+(`remake::barrel_of`), by the slot the projectile pool already notes for each
+shot (`ProjectilePool::launcher`); another pilot's shot in a net game brings its
+slot with it (`place_from`). On such an arm every weapon is drawn from its
+barrel: lasers, tracers, flamers and missiles, with their lights, smoke and
+sparks, as well as PPCs and Gauss slugs. An origin with one drawn muzzle keeps
+to PPCs and Gauss slugs, as above. The simulation is not touched.
+
+**Barrels that recoil and heat (amended 2026-12-23, the Warhawk).** The owner,
+after flying it: "Could we have each of the weapon (PPC) barrels recoil on each
+shot before resetting to their correct position half a second later? ... We
+could also add a slight red glow and heat effect to the ends of the barrels
+that gets more exaggerated with repeated firings without enough time to cool
+between shots". A package may name **barrels** (`remake.json`'s `barrels`,
+`export.py --barrels <part>=<z>`): each a mesh of its own on its arm's node,
+standing for one drawn muzzle. Under Enhanced the barrel a shot is drawn from
+slides back along its bore (60 units for a PPC; further for a Gauss rifle or an
+AC/20, less for the lighter guns, none for lasers and missiles), and is home 0.5
+s after the shot. Each shot also heats it by the weapon's heat; the heat falls by
+e in 5 s. One shot leaves a faint red at the tip, and a PPC fired each time it is
+ready brings it to orange and further back along the barrel in about five, with
+heat haze round it. The shots are read off the projectile pool, so AI Mechs,
+other pilots in a net game and replays show the same. The simulation is not
+touched, and the shots leave from where they left before. `MERCS_BARREL_RECOIL`
+sets the slide and `MERCS_BARREL_GLOW` the glow (`off` for the before); the glow
+and the haze follow the Options row *Heat glow and shimmer*.
 
 ### 6. Camouflage
 

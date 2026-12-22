@@ -1378,6 +1378,17 @@ impl ProjectilePool {
         }
     }
 
+    /// [`Self::place`], **noting the weapon slot the shot left from**, as
+    /// [`Self::spawn_from`] does, so that a presentation can draw it from
+    /// that weapon's barrel. No simulation calls it.
+    pub fn place_from(&mut self, projectile: Projectile, slot: usize) -> SpawnOutcome {
+        let outcome = self.place(projectile);
+        if let SpawnOutcome::Created(index) = outcome {
+            self.launchers[index] = u16::try_from(slot).ok();
+        }
+        outcome
+    }
+
     /// [`Self::spawn`], **noting the weapon slot the shot left from**
     /// (`RULE` version 101; see [`Self::launcher`]). The shot itself is
     /// [`Self::spawn`]'s, entry and all.

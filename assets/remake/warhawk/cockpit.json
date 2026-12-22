@@ -1,0 +1,505 @@
+{
+ "format": "mercs-remake-cockpit/1",
+ "axes": "the archive's model axes: y up, the Mech faces +z, its own left is +x; archive units",
+ "triangles": {
+  "interior": 58362,
+  "glass": 9498,
+  "THROTTLE_lever": 2368,
+  "STICK_grip": 3388
+ },
+ "surfaces": [
+  "bezel",
+  "grip",
+  "guard",
+  "hazard",
+  "hose_blue",
+  "hose_grey",
+  "hose_red",
+  "hull",
+  "panel",
+  "rubber",
+  "seat",
+  "steel",
+  "webbing",
+  "glow",
+  "decal",
+  "print",
+  "screen",
+  "brushed",
+  "fabric",
+  "gloss",
+  "harness",
+  "satin",
+  "signal red",
+  "signal yellow"
+ ],
+ "channels": [
+  "throttle/throttle",
+  "stick/stick_ready",
+  "stick/stick",
+  "keys_console/fkey_00",
+  "keys_console/fkey_01",
+  "keys_console/fkey_02",
+  "keys_console/fkey_03",
+  "keys_console/fkey_04",
+  "keys_console/fkey_05",
+  "keys_console/fkey_06",
+  "keys_console/fkey_07",
+  "keys_left/fkey_00",
+  "keys_left/fkey_01",
+  "keys_left/fkey_02",
+  "keys_left/fkey_03",
+  "keys_left/fkey_04",
+  "keys_right/fkey_00",
+  "keys_right/fkey_01",
+  "keys_right/fkey_02",
+  "keys_right/fkey_03",
+  "keys_right/fkey_04",
+  "standby/standby",
+  "guard_power/guard",
+  "guard_override/guard",
+  "guard_jettison/guard",
+  "guard_eject/guard",
+  "dash_centre/band",
+  "dash_centre/band_light",
+  "dash_left/band",
+  "dash_right/band",
+  "over_centre/overhead",
+  "over_left/overhead",
+  "over_right/overhead",
+  "stack/stack_0",
+  "stack/stack_1",
+  "stack/stack_2",
+  "stack/stack_3",
+  "keys_wall_left/fkey_00",
+  "keys_wall_left/fkey_01",
+  "keys_wall_left/fkey_02",
+  "keys_wall_left/fkey_03",
+  "keys_wall_left/fkey_04",
+  "keys_wall_left/fkey_10",
+  "keys_wall_left/fkey_11",
+  "keys_wall_left/fkey_12",
+  "keys_wall_left/fkey_13",
+  "keys_wall_left/fkey_14",
+  "keypad/key_04",
+  "keypad/key_34",
+  "keys_wall_right/fkey_00",
+  "keys_wall_right/fkey_01",
+  "keys_wall_right/fkey_02",
+  "keys_wall_right/fkey_03",
+  "keys_wall_right/fkey_04",
+  "keys_wall_right/fkey_10",
+  "keys_wall_right/fkey_11",
+  "keys_wall_right/fkey_12",
+  "keys_wall_right/fkey_13",
+  "keys_wall_right/fkey_14",
+  "umbilical/umbilical_0",
+  "umbilical/umbilical_1",
+  "sidearm/locker"
+ ],
+ "screens": {
+  "SCREEN_standby": [
+   0.595703,
+   0.456055,
+   0.876953,
+   0.553711
+  ],
+  "SCREEN_dash_centre": [
+   0.0,
+   0.241211,
+   0.5,
+   0.455078
+  ],
+  "SCREEN_dash_left": [
+   0.485352,
+   0.0,
+   0.735352,
+   0.235352
+  ],
+  "SCREEN_dash_right": [
+   0.736328,
+   0.0,
+   0.986328,
+   0.235352
+  ],
+  "SCREEN_over_centre": [
+   0.0,
+   0.0,
+   0.484375,
+   0.240234
+  ],
+  "SCREEN_over_left": [
+   0.500977,
+   0.241211,
+   0.844727,
+   0.366211
+  ],
+  "SCREEN_over_right": [
+   0.0,
+   0.456055,
+   0.34375,
+   0.581055
+  ],
+  "SCREEN_stack": [
+   0.344727,
+   0.456055,
+   0.594727,
+   0.581055
+  ],
+  "SCREEN_keypad": [
+   0.0,
+   0.687012,
+   0.175781,
+   0.729004
+  ]
+ },
+ "legends": {
+  "keys_console/fkey_00": [
+   0.817383,
+   0.687012,
+   0.864258,
+   0.720215
+  ],
+  "keys_console/fkey_01": [
+   0.865234,
+   0.687012,
+   0.912109,
+   0.720215
+  ],
+  "keys_console/fkey_02": [
+   0.913086,
+   0.687012,
+   0.959961,
+   0.720215
+  ],
+  "keys_console/fkey_03": [
+   0.0,
+   0.72998,
+   0.046875,
+   0.763184
+  ],
+  "keys_console/fkey_04": [
+   0.047852,
+   0.72998,
+   0.094727,
+   0.763184
+  ],
+  "keys_console/fkey_05": [
+   0.095703,
+   0.72998,
+   0.142578,
+   0.763184
+  ],
+  "keys_console/fkey_06": [
+   0.143555,
+   0.72998,
+   0.19043,
+   0.763184
+  ],
+  "keys_console/fkey_07": [
+   0.191406,
+   0.72998,
+   0.238281,
+   0.763184
+  ],
+  "keys_left/fkey_00": [
+   0.430664,
+   0.63916,
+   0.477539,
+   0.681152
+  ],
+  "keys_left/fkey_01": [
+   0.478516,
+   0.63916,
+   0.525391,
+   0.681152
+  ],
+  "keys_left/fkey_02": [
+   0.526367,
+   0.63916,
+   0.573242,
+   0.681152
+  ],
+  "keys_left/fkey_03": [
+   0.574219,
+   0.63916,
+   0.621094,
+   0.681152
+  ],
+  "keys_left/fkey_04": [
+   0.62207,
+   0.63916,
+   0.668945,
+   0.681152
+  ],
+  "keys_right/fkey_00": [
+   0.669922,
+   0.63916,
+   0.716797,
+   0.681152
+  ],
+  "keys_right/fkey_01": [
+   0.717773,
+   0.63916,
+   0.764648,
+   0.681152
+  ],
+  "keys_right/fkey_02": [
+   0.765625,
+   0.63916,
+   0.8125,
+   0.681152
+  ],
+  "keys_right/fkey_03": [
+   0.813477,
+   0.63916,
+   0.860352,
+   0.681152
+  ],
+  "keys_right/fkey_04": [
+   0.861328,
+   0.63916,
+   0.908203,
+   0.681152
+  ],
+  "guard_power/guard": [
+   0.0,
+   0.76416,
+   0.068359,
+   0.788574
+  ],
+  "guard_override/guard": [
+   0.069336,
+   0.76416,
+   0.137695,
+   0.788574
+  ],
+  "guard_jettison/guard": [
+   0.138672,
+   0.76416,
+   0.207031,
+   0.788574
+  ],
+  "guard_eject/guard": [
+   0.208008,
+   0.76416,
+   0.276367,
+   0.788574
+  ],
+  "stack/stack_0": [
+   0.87793,
+   0.456055,
+   0.94043,
+   0.512207
+  ],
+  "stack/stack_1": [
+   0.0,
+   0.582031,
+   0.0625,
+   0.638184
+  ],
+  "stack/stack_2": [
+   0.063477,
+   0.582031,
+   0.125977,
+   0.638184
+  ],
+  "stack/stack_3": [
+   0.126953,
+   0.582031,
+   0.189453,
+   0.638184
+  ],
+  "keys_wall_left/fkey_00": [
+   0.442383,
+   0.582031,
+   0.489258,
+   0.628906
+  ],
+  "keys_wall_left/fkey_01": [
+   0.490234,
+   0.582031,
+   0.537109,
+   0.628906
+  ],
+  "keys_wall_left/fkey_02": [
+   0.538086,
+   0.582031,
+   0.584961,
+   0.628906
+  ],
+  "keys_wall_left/fkey_03": [
+   0.585938,
+   0.582031,
+   0.632812,
+   0.628906
+  ],
+  "keys_wall_left/fkey_04": [
+   0.633789,
+   0.582031,
+   0.680664,
+   0.628906
+  ],
+  "keys_wall_left/fkey_10": [
+   0.681641,
+   0.582031,
+   0.728516,
+   0.628906
+  ],
+  "keys_wall_left/fkey_11": [
+   0.729492,
+   0.582031,
+   0.776367,
+   0.628906
+  ],
+  "keys_wall_left/fkey_12": [
+   0.777344,
+   0.582031,
+   0.824219,
+   0.628906
+  ],
+  "keys_wall_left/fkey_13": [
+   0.825195,
+   0.582031,
+   0.87207,
+   0.628906
+  ],
+  "keys_wall_left/fkey_14": [
+   0.873047,
+   0.582031,
+   0.919922,
+   0.628906
+  ],
+  "keypad/key_04": [
+   0.296875,
+   0.687012,
+   0.335938,
+   0.722168
+  ],
+  "keypad/key_34": [
+   0.457031,
+   0.687012,
+   0.496094,
+   0.722168
+  ],
+  "keys_wall_right/fkey_00": [
+   0.920898,
+   0.582031,
+   0.967773,
+   0.628906
+  ],
+  "keys_wall_right/fkey_01": [
+   0.0,
+   0.63916,
+   0.046875,
+   0.686035
+  ],
+  "keys_wall_right/fkey_02": [
+   0.047852,
+   0.63916,
+   0.094727,
+   0.686035
+  ],
+  "keys_wall_right/fkey_03": [
+   0.095703,
+   0.63916,
+   0.142578,
+   0.686035
+  ],
+  "keys_wall_right/fkey_04": [
+   0.143555,
+   0.63916,
+   0.19043,
+   0.686035
+  ],
+  "keys_wall_right/fkey_10": [
+   0.191406,
+   0.63916,
+   0.238281,
+   0.686035
+  ],
+  "keys_wall_right/fkey_11": [
+   0.239258,
+   0.63916,
+   0.286133,
+   0.686035
+  ],
+  "keys_wall_right/fkey_12": [
+   0.287109,
+   0.63916,
+   0.333984,
+   0.686035
+  ],
+  "keys_wall_right/fkey_13": [
+   0.334961,
+   0.63916,
+   0.381836,
+   0.686035
+  ],
+  "keys_wall_right/fkey_14": [
+   0.382812,
+   0.63916,
+   0.429688,
+   0.686035
+  ],
+  "sidearm/locker": [
+   0.277344,
+   0.76416,
+   0.338379,
+   0.788574
+  ]
+ },
+ "movers": {
+  "THROTTLE_lever": {
+   "pivot": [
+    47.0,
+    -75.0,
+    -2.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  },
+  "STICK_grip": {
+   "pivot": [
+    -47.0,
+    -58.0,
+    7.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "eye_offset": [
+  0.0,
+  -25.0,
+  -55.0
+ ],
+ "overhead": "keystone",
+ "style": "clan",
+ "maps": {
+  "cockpit-ao.png": [
+   2048,
+   2048
+  ],
+  "cockpit-decals.png": [
+   2048,
+   2048
+  ]
+ },
+ "atlas": {
+  "islands": 536,
+  "plates_merged": 1558,
+  "units_per_texel": 0.892,
+  "thin_before": 257,
+  "thinnest_before_texels": 0.1,
+  "thin_after": 125,
+  "thinnest_texels": 4.0,
+  "atlas_used": 0.1028
+ }
+}
