@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { LIMITS } from "../src/limits";
+import { unopenedKey } from "../src/reports";
 import { ADMIN, BASE, call, errorCode, req } from "./helpers";
 
 // The tracker is a double: what the relay would have posted to it is recorded.
@@ -122,5 +123,13 @@ describe("POST /v1/reports", () => {
     tracker(500);
     const failed = await call(post(form(), "198.51.100.74"), RELAY);
     expect([failed.status, await errorCode(failed)]).toEqual([502, "issue_failed"]);
+    // The player is told the developers have it: the words are kept, beside the zip they came with.
+    const kept = (await env.REPORTS.list({ prefix: "unopened/" })).objects;
+    expect(kept).toHaveLength(1);
+    const words = await (await env.REPORTS.get(kept[0].key))!.json<Record<string, string>>();
+    expect(words).toMatchObject({ title: "Crash on the second mission", build: "0.1.0-p27-785c7d49", why: "the tracker answered 500" });
+    expect(words.text).toContain("It froze when the dropship landed.");
+    expect(kept[0].key).toBe(unopenedKey(words.id));
+    expect(await env.REPORTS.head(`reports/${words.id}.zip`)).not.toBeNull();
   });
 });

@@ -131,31 +131,87 @@ report from an address is refused, and fetches the stored zip with and
 without the admin token. The credentials it passes (`--var`) are made up for
 the run and written nowhere.
 
+`node dev/smoke-local.mjs 8791 8792 -- <program> [argument...]` then runs a
+program with `MERCS_TEST_RELAY` naming the Worker, such as the launcher's and
+the client's tests that send a report, and checks that no issue they opened
+holds this machine's user or name.
+
 The game's side runs against it with `MERCS_MASTER_URL=http://127.0.0.1:8791`
 (the list and the listings) and `MERCS_REPORT_RELAY=http://127.0.0.1:8791`
 (the report form).
 
 ## Reports
 
-`POST /v1/reports` stays off (it answers 404) until the owner sets, on the
+`POST /v1/reports` answers 404 until the secret `GITHUB_TOKEN` is set on the
 deployed Worker:
 
 | Name | Kind | Meaning |
 | --- | --- | --- |
-| `REPORT_REPO` | var | the tracker's repository as `owner/name`; empty by default |
-| `GITHUB_TOKEN` | secret | a token that may open issues in it (`npx wrangler secret put GITHUB_TOKEN`) |
+| `REPORT_REPO` | var | the tracker's repository as `owner/name`, `Alopexus/OpenMercs` in `wrangler.jsonc`; empty turns the relay off |
+| `GITHUB_TOKEN` | secret | a token that may open issues in it. Never a var: a var of the same name replaces the secret |
 | `GITHUB_API` | var | the tracker's API; `https://api.github.com` by default (a stand-in's address in a local run) |
-| `REPORTS` | R2 binding | the bucket for the zips; `wrangler.jsonc` names it `openmercs-reports`, and it must exist (`npx wrangler r2 bucket create openmercs-reports`) before a deploy |
+| `REPORTS` | R2 binding | the bucket for the zips, `openmercs-reports`; it must exist before a deploy |
 
-None of them is set or created here. The owner also decides, and nothing
-defaults for him: **public or private repository** (the plan recommends a
-private one; the issue carries only the player's text, the build and a link
-that needs the admin token, but the text is the player's own), and **whether
-a crash offers the form at the next start** (the game does not). Reports are
-kept in R2 until a lifecycle rule he sets removes them. The game side has no
-default relay: it posts only where `MERCS_REPORT_RELAY` (or
-`report-relay.json` beside `install.json`, `{"relay": "https://..."}`) names
-one.
+**The repository is public.** An issue shows the title, the player's text, the
+build and the scene. The zip stays in the bucket; the issue's link to it needs
+the admin token.
+
+### Switching it on
+
+In `tools/master-server`, after `npm ci`, signed in with `npx wrangler login`:
+
+1. **The bucket.** R2 needs a subscription on the account first (the dashboard,
+   Storage & databases, R2). Then:
+
+   ```sh
+   npx wrangler r2 bucket list
+   npx wrangler r2 bucket create openmercs-reports
+   npx wrangler r2 bucket lifecycle add openmercs-reports expire-reports --expire-days 90
+   ```
+
+   The last one deletes a report 90 days after it came. Leave the bucket's
+   public access off.
+2. **The Worker**, with no token yet, so the relay stays off:
+
+   ```sh
+   npx wrangler deploy --dry-run
+   npx wrangler deploy
+   ```
+
+3. **The token.** On GitHub: Settings, Developer settings, Personal access
+   tokens, Fine-grained tokens, Generate new token. Resource owner: the
+   repository's. Only select repositories: this one. Repository permissions:
+   Issues, Read and write, and nothing else (Metadata, read, comes with it).
+   GitHub has no permission for opening issues alone: this one can also edit,
+   close and comment on them. The issues appear as written by the token's
+   account. When it expires, reports are kept under `unopened/` and open no
+   issue until a new one is stored.
+4. **On.** This asks for the token and deploys at once:
+
+   ```sh
+   npx wrangler secret put GITHUB_TOKEN
+   ```
+
+**Off again**, at once: `npx wrangler secret delete GITHUB_TOKEN`.
+
+### Reading a report
+
+The issue's link needs the admin token, which a browser does not send:
+
+```sh
+curl -H "Authorization: Bearer $ADMIN_TOKEN" -o report.zip https://master.openmercs.com/v1/admin/reports/<id>
+npx wrangler r2 object get openmercs-reports/reports/<id>.zip --remote --file report.zip
+```
+
+Where the tracker took no issue, the words are in the bucket as
+`unopened/<id>.json`, beside the zip.
+
+### The game's side
+
+The game and the launcher send to `https://master.openmercs.com` unless
+`MERCS_REPORT_RELAY`, or `report-relay.json` beside the settings
+(`{"relay": "https://..."}`), names another address or says `off`. Nothing is
+sent before the player presses SEND. A crash sends nothing by itself.
 
 ## Configuration
 

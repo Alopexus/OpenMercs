@@ -401,6 +401,9 @@ scrubbed zip in R2 and opens an issue at the tracker with the player's text
 and a link to the zip, labelled by build. **The game holds no token**: the
 tracker's repository (`REPORT_REPO`) and token (`GITHUB_TOKEN`) are this
 Worker's configuration, and without both the route answers `not_found`.
+**The repository is public**: the title, text, build and scene can be read by
+anyone. The game cleans them and shows them to the player before it sends; the
+relay passes them on as they came.
 
 Request: `multipart/form-data`, at most 4 MiB and 16 KiB in all, with exactly
 these parts (any other is `unknown_field`):
@@ -422,8 +425,8 @@ public even where the issue is.
 Refusals: `body_too_large` (413), `bad_form` (400: not a multipart form),
 `unknown_field`, `invalid_field` (`field` names the part), `rate_limited`
 (429: 3 reports per address key per hour; `Retry-After` says when),
-`reports_full` (503: 500 a day in all), `issue_failed` (502: the zip is
-stored, the tracker did not take the issue), `no_client_address`, and
+`reports_full` (503: 500 a day in all), `issue_failed` (502: the zip and
+the words are stored, the tracker did not take the issue), `no_client_address`, and
 `not_found` when the relay is not configured. A report refused for its form or its size is not counted against the
 address; one the tracker would not take (`issue_failed`) is.
 

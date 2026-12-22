@@ -136,11 +136,11 @@ export function issueBody(report: Report, id: string, link: string, receivedAt: 
   const longest = Math.max(0, ...Array.from(report.text.matchAll(/`+/g), (m) => m[0].length));
   const fence = "`".repeat(Math.max(3, longest + 1));
   const lines = [
-    `Sent from the game by its REPORT A PROBLEM form (report \`${id}\`, ${receivedAt}).`,
+    `Sent by OpenMercs' REPORT A PROBLEM form (report \`${id}\`, ${receivedAt}).`,
     "",
     `- Build: \`${report.build}\``,
     `- Scene: ${report.scene === "" ? "none" : `\`${report.scene}\``}`,
-    `- Scrubbed zip: ${link} (${report.zip.byteLength} bytes; the link needs the project's admin token)`,
+    `- Scrubbed zip: ${link} (${report.zip.byteLength} bytes; only the developers can open it)`,
     "",
     "The player wrote:",
     "",
@@ -225,8 +225,19 @@ export async function takeReport(
   });
   const link = `${new URL(request.url).origin}/v1/admin/reports/${id}`;
   const issue = await openIssue(env, report, issueBody(report, id, link, receivedAt), fetcher);
-  if (!issue.ok) return errorResponse(issue.error);
+  if (!issue.ok) {
+    const { zip: _, ...words } = report;
+    await env.REPORTS.put(unopenedKey(id), JSON.stringify({ ...words, id, at: receivedAt, why: issue.error.message, zip: link }, null, 2), {
+      httpMetadata: { contentType: "application/json" },
+    });
+    return errorResponse(issue.error);
+  }
   return json({ id, issue: issue.value.number, url: issue.value.url }, 201);
+}
+
+/** Where a report's words are kept when the tracker took no issue, so that they are not lost with it. */
+export function unopenedKey(id: string): string {
+  return `unopened/${id}.json`;
 }
 
 /** `GET /v1/admin/reports/{id}`: the stored zip, for the project's own eyes (the caller has checked the token). */

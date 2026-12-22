@@ -24,10 +24,11 @@
     // Seconds a colo serves the server list from its cache before asking
     // the registry again. 0 turns the cache off.
     "LIST_CACHE_SECONDS": "5",
-    // The report relay's tracker: "owner/name" of the repository. Empty
-    // (the default) turns the relay off. The token is a secret,
-    // GITHUB_TOKEN (README.md, "Reports"); neither is set here.
-    "REPORT_REPO": "",
+    // The report relay's tracker: "owner/name" of the repository, which is
+    // public. The relay stays off (404) until the secret GITHUB_TOKEN is
+    // set as well (README.md, "Reports"); empty turns it off whatever the
+    // secret.
+    "REPORT_REPO": "Alopexus/OpenMercs",
     "GITHUB_API": "https://api.github.com"
   },
   // ADMIN_TOKEN, the ban list's bearer token, is a secret:

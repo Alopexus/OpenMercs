@@ -4,6 +4,11 @@
 // issue tracker. It talks to 127.0.0.1 and nothing else.
 //
 //   node dev/smoke-local.mjs [workerPort] [trackerPort]      (8791 and 8792)
+//   node dev/smoke-local.mjs 8791 8792 -- <program> [argument...]
+//
+// The second form then runs a program with MERCS_TEST_RELAY naming the worker
+// (the launcher's and the client's tests that send a report), and checks that
+// each issue it opened holds nothing of this machine's user or name.
 //
 // What it checks: a free-for-all and a co-op lobby register, the co-op one with
 // its lock, and the list shows both and filters by mode; a report posted to the
@@ -14,10 +19,18 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { hostname, tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
 import { standIn } from "./github-stand-in.mjs";
 
-const workerPort = Number(process.argv[2] ?? 8791);
-const trackerPort = Number(process.argv[3] ?? 8792);
+const split = process.argv.indexOf("--");
+const own = process.argv.slice(2, split < 0 ? undefined : split);
+const program = split < 0 ? [] : process.argv.slice(split + 1);
+const workerPort = Number(own[0] ?? 8791);
+const trackerPort = Number(own[1] ?? 8792);
+// A store of this run's own, so an earlier run's reports are not counted.
+const state = mkdtempSync(join(tmpdir(), "openmercs-smoke-"));
 const base = `http://127.0.0.1:${workerPort}`;
 const ADMIN = "stand-in-admin-token";
 
@@ -31,6 +44,8 @@ const worker = spawn(
     "node_modules/wrangler/bin/wrangler.js",
     "dev",
     "--local",
+    "--persist-to",
+    state,
     "--ip",
     "127.0.0.1",
     "--port",
@@ -154,7 +169,8 @@ try {
     form.append("build", "1.0.0-rc.1-p28-smoke");
     form.append("scene", "sig2scn1");
     form.append("zip", new Blob([zip], { type: "application/zip" }), "report.zip");
-    return fetch(`${base}/v1/reports`, { method: "POST", body: form });
+    // An address of its own: the loopback's allowance is the program's.
+    return fetch(`${base}/v1/reports`, { method: "POST", body: form, headers: { "CF-Connecting-IP": "203.0.113.9" } });
   };
   const first = await send();
   const made = await first.json();
@@ -179,11 +195,46 @@ try {
     stored.status === 200 && Buffer.from(await stored.arrayBuffer()).equals(zip),
     String(stored.status),
   );
+
+  if (program.length > 0) {
+    const before = recorded.length;
+    // The stand-in answers from this process, so the program must not block it.
+    const code = await new Promise((resolve) => {
+      spawn(program[0], program.slice(1), { stdio: "inherit", env: { ...process.env, MERCS_TEST_RELAY: base } })
+        .on("error", (err) => resolve(String(err)))
+        .on("exit", resolve);
+    });
+    check("the program ran", code === 0, String(code));
+    const issues = recorded.slice(before).map((r) => r.issue);
+    check("it opened an issue", issues.length > 0);
+    for (const issue of issues) {
+      const said = JSON.stringify(issue);
+      const names = [userInfo().username, hostname()].filter((n) => said.toLowerCase().includes(n.toLowerCase()));
+      check("an issue names nobody", names.length === 0 && issue.body.includes("<user>") && issue.body.includes("<email>"), said);
+      const id = /\/v1\/admin\/reports\/([0-9a-f]{32})/.exec(issue.body)?.[1];
+      const zip = await fetch(`${base}/v1/admin/reports/${id}`, { headers: { Authorization: `Bearer ${ADMIN}` } });
+      check("its zip is the developers' alone", zip.status === 200 && (await fetch(`${base}/v1/admin/reports/${id}`)).status === 401);
+      console.log(`\n--- ${issue.title}\n${issue.body}\n--- ${issue.labels.join(", ")}\n`);
+    }
+  }
 } catch (err) {
   console.log(String(err));
   failed++;
 } finally {
   stop();
+  // The worker lets go of its store a moment after it ends.
+  for (let left = 20; ; left--) {
+    try {
+      rmSync(state, { recursive: true, force: true });
+      break;
+    } catch (err) {
+      if (left === 0) {
+        console.log(`the run's store is left in ${state}: ${err.code}`);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
 }
 console.log(failed === 0 ? "smoke: all passed" : `smoke: ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
