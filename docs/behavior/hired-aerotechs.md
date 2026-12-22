@@ -1,0 +1,303 @@
+# Hired aerotech pilots
+
+Status: **the original's chain is read from the hiring hall to the debrief, in
+both builds' shells and simulations where stated; the fighter is seated only
+beside a lance of at most one wingman; nothing here is built.** Static reading
+and an archive census: no flight of the original was watched.
+
+This is a specification of what the original does with the one support pilot a
+company may hire, and of where this project loses him.
+
+## Source identity
+
+| Module or archive | SHA-256 |
+| --- | --- |
+| 16-bit shell `MW2SHELL.DLL`, 881,152 bytes | `3216B2F1FFD752796CBDCE831F1DE87EE4C969600FA92695DAC3AADCB25828D3` |
+| 16-bit simulation `mercsw.dll`, 732,672 bytes | `0E3D7CCCB004EB7DC9FF8F6E9935AE1A9A71DEE3A69E52DBFD1CF42543662376` |
+| 8-bit shell `MW2SHELL.DLL`, 571,424 bytes, packed | `39F878DDCB0DDF66C25B059F517AF7A01BC8723021EB44FC144E00C0DBAAA9F1` |
+| 8-bit simulation `MERCSW.DLL`, 431,576 bytes, packed | `2CF44B086CF48443DA0D7EBAC424FC693225BADDBCA6B2A0FD7DF60DA6770764` |
+| 16-bit archive `MW2.PRJ`, 51,841,737 bytes | `1F4410C0B80F5AB62BFF64F1919B44E9123D8822365C4E77FD0D10A7FA178985` |
+
+Addresses are 16-bit ones unless marked. The two packed modules were read
+unpacked. The census figures are the 16-bit archive's; the personnel records,
+the starmate limits and the fighter's configuration are the same in both.
+
+## In short
+
+- **The original does fly him, but only with at most one wingman.** The shell
+  puts the fighter after the wingmen, and its launch file holds three places:
+  the player and two more. With two wingmen, the most the original allows, he
+  is fourth and is left out without a word.
+- **When he does fly, he is a Stuka** 2 km behind the player, whichever pilot
+  was hired, and he answers two keys: `ALT+X` attacks the player's target and
+  `ALT+C` calls him back.
+- **He flies at a fixed 45 m above the map's zero height**, not above the
+  ground. Where the ground is higher, he is inside it or far under it.
+- **This project charges his salary and never flies him.** The launch is built
+  from the Mech crew alone, and the two keys are not bound.
+
+## Before the mission
+
+### The pilot
+
+Ten `TECH` records exist, `aerotec0` to `aerotec9`. Contract definitions offer
+them through their `THLT` chunk: 40 definitions name one each, and none names
+`aerotec9`. Another 25 name `mcc1tec1` to `mcc1tec4`, which the archive does
+not hold.
+
+| Resource | Fighter named in the text | Salary | Attribute block |
+| --- | --- | ---: | --- |
+| `aerotec0` | Stuka | 100,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec1` | Riever | 120,000 | 1, 20000, 500, 500, 1, 0, 5, 0 |
+| `aerotec2` | Slayer | 90,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec3` | Thrush | 60,000 | 2, 2000, 500, 500, 2, 0, 5, 0 |
+| `aerotec4` | Chippewa | 100,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec5` | Stingray | 60,000 | 3, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec6` | Shilone | 75,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec7` | Sholagar | 90,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec8` | Stuka | 50,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+| `aerotec9` | Stuka | 100,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
+
+**Every one of the ten carries the configuration `aro00std`.** The fighter
+types are only in the text. The archive also holds `stu00std`, `rie00std`,
+`sla00std`, `chi00std`, `sti00std`, `shi00std` and `sho00std`, and all seven
+are byte for byte the same as `aro00std`: 50 tons, movement 10, one medium
+laser, two LRM 10s and four tons of ammunition.
+
+Hiring costs nothing. The salary joins every settlement's expenses
+(`0x1001B6A0`) whether he flew or not. One may be hired; the refusal at the
+second says the dropship can transport only one Aerotech.
+
+### Assigning him
+
+The duty screen has an `Aerotech:` row (drawn at `0x10024200` and
+`0x1002426A`). Clicking it flips the record's `+0x2C` between assigned and not
+(`0x1002439F`). The row is hidden, and the flag cleared, where the mission's
+starmate limit is under 3.
+
+**The limit is authored per mission.** `0x100229FA` opens the scene's `brf2`
+resource, takes its `SDSC` chunk (tag index `0x46`) and copies the chunk's
+`+0x14` to career `+0x2E5F`; a scene without that resource gets 4. This is the
+reader of `SDSC` that
+[the environment records](../formats/bwd-environment-records.md) reports as
+not found. The count tested against it (`0x1002504D`) is the wingmen plus an
+assigned aerotech, and over the limit the aerotech is dropped before a wingman.
+
+| Limit | Scenes | Which |
+| ---: | ---: | --- |
+| 0 | 14 | mcc4, out1, out2, out3, sig2, sig3, sig4, sol1 to sol6, spa3 |
+| 1 | 15 | big1, buz1, dom1, dou1, dow2, iva5, med1, mou1, myb1, rec1, rec2, rev1, rog1, sur1, wou1 |
+| 3 | 38 | bet1 to bet5, gra1 to gra5, iva1 to iva4, lut1 to lut6, mcc1, mcc2, mcc3, mcc5, mcc6, mcc7, sig1, spa1, spa2, tra1 to tra4, wol1 to wol5 |
+| none authored, so 4 | 41 | out4 and the 40 `mis` scenes |
+
+The table covers all 108 scenes. A generated contract has no `brf2` either.
+
+### The launch file, and the fault in it
+
+`0x10024A97` (8-bit `0x1001AE30`) fills the launch roster:
+
+1. the player takes place 0 and each crewed wingman the next, up to place 2;
+2. an assigned aerotech takes the next place, tested only against 4. His
+   configuration is loaded, renamed `aro00MER`, and written to the `mek`
+   folder, as a wingman's Mech is.
+
+The writer `0x10052829` (8-bit `0x1003D500`) then walks **places 0, 1 and 2
+only** (`cmp ..., 3` at `0x10052881`; 8-bit at `0x1003D5D8`) and the roster's
+own count stops at 3 (`0x100746DF`). So:
+
+| Wingmen | The aerotech's place | In `userstar.bwd` |
+| ---: | ---: | --- |
+| 0 | 1 | yes |
+| 1 | 2 | yes |
+| 2 | 3 | **no** |
+
+Nothing tells the player. The limit of 3 and the row's own condition say that
+two wingmen and an aerotech were meant to fly together.
+
+Two smaller faults sit in the same path, in both builds:
+
+- **The type is lost.** The spawn builder `0x10052540` finds the chassis by the
+  first three letters of the configuration. All eight fighters share the key
+  `aro` in its table, so the first, `stuka`, always wins.
+- **His own attributes are lost.** The builder has an arm that copies the
+  aerotech's block (`0x10052740`), selected by its eighth argument, and both
+  of its callers pass `-1`. The writer looks for a crew member whose Mech
+  has the same configuration name, finds none, and leaves the last match
+  standing, so the fighter flies on the previous lance member's block.
+
+## In the mission
+
+### Where he is seated
+
+`userstar` is included by 104 of the 108 scenes. The other four (mcc4, out3,
+sig2, sig4) bring their own player roster, so no career unit reaches them.
+
+`STUKA` is raw class 2. The spawn handler's leader branch (`0x100734E6` to
+`0x10073566`) takes a class 2 or 8 actor in the player's group, gives it
+**formation slot 4** and sets the group's leader flag. No shipped roster
+reaches that branch, but the shell's file does. Slot 4 was authored for him:
+all ten standard formations (`formatns`: star, wedge, both echelons, both
+lines, V, ring, closed line, diamond) put it at `(0, -200000)`, **2 km straight
+behind the anchor**, while their other slots lie within 500 m. The player's
+group uses `star` in 106 scenes, `tight` in one and `sline` in one.
+
+He is a member of the player's group in every other way: player-aligned,
+holding fire until ordered, following the player on the group's first record.
+
+### His height
+
+A class 2 actor's height is replaced every update by its chassis's first
+`MGEO` value ([non-Mech movement classes](non-mech-movement-classes.md)). It is
+4,500, 45 m, for all eight fighters, **from the map's zero**. The player's
+start is higher than that in eight of the 38 scenes that allow him:
+
+| Scene | Ground at the player's start |
+| --- | ---: |
+| mcc3 | 48 m |
+| lut3, lut6 | 108 m |
+| lut4 | 114 m |
+| gra4 | 240 m |
+| iva3 | 270 m |
+| spa1, spa2 | 1,998 m |
+
+Two scenes that do not allow him are the same: iva5 (270 m) and buz1 (1,860 m
+in the archive). In the other 30 the start is low enough. Higher ground
+elsewhere on those maps was not surveyed, and several have some: actors of
+gra2 start at 236 m and of sig1 at 306 m.
+
+### The two keys
+
+| Action | Id | Key | Handler | What it does |
+| --- | ---: | --- | --- | --- |
+| `AEROTECHSTRIKE` | 35 | `ALT+X` | `0x10007DEA` (8-bit `0x10004FC0`) | order 2, attack the player's target, to point 4 |
+| `AEROTECHSTRIKE_JOIN` | 36 | `ALT+C` | `0x10007E09` (8-bit `0x10004FE0`) | order 5, join formation, to point 4 |
+
+Both do nothing in a network game, and nothing unless slot 4 is filled by an
+actor not in state 12 (`0x10007820`, which exempts point 4 from its test
+against the group's size). A strike with no target selected is also dropped.
+From there they are ordinary lance orders through
+[the Command Computer's path](command-computer.md#what-an-order-actually-does).
+`DEFLT` declares states 2 and 5, so he accepts both.
+
+The menu's *Command Point 5* row addresses the same slot. It offers all six
+orders, and the walk refuses four of them for slot 4. A force-wide order
+refuses him always. The latch that then refuses every later actor is harmless
+in practice: he is the last record of `userstar`, so nobody follows him.
+
+**He has a voice.** Point 4 opens on clip set 32. Six of that set's eight
+lines name sound 236 and its kill line names 216, and those are the
+archive's `aerotch1` and `aerotch2`.
+
+### How long he stays, and what he costs
+
+No timer, fuel or withdrawal rule was found: every reference to the group's
+leader flag and every test of slot 4 is accounted for above or in the
+documents linked here. He stays until he is destroyed or the mission ends.
+
+The simulation writes his damage back to `mek\aro00MER.mek` with the lance's
+(`0x100598B1`, which has no class test). The debrief (`0x1001DB52`) loads that
+file, and if the head or centre torso is gone it reports that the pilot died
+in battle losing an aerotech and marks him. The cleanup (`0x1001CCBD`) deletes
+the file and frees a marked record. A surviving fighter's damage goes with the
+file, so he is whole for the next mission at no cost.
+
+**One hazard after his death.** The record change `0x1000BA52` reads the group's
+members into a local array. The filler (`0x1000BF8B`) writes entry 4 only while
+the leader is alive; the reader tests the leader flag, which is never cleared,
+and then uses entry 4. After he dies, the next record change of the player's
+group uses whatever the stack held. What follows from that was not watched.
+This was read in the 16-bit build only.
+
+### Does it work?
+
+| Situation | Result |
+| --- | --- |
+| limit 0 or 1 (29 scenes) | cannot be assigned |
+| the four own-roster scenes, all of limit 0 | never reached |
+| limit 3 with two wingmen | assigned, never written, absent |
+| limit 3 with none or one, ground under 45 m | flies, follows, takes both keys |
+| the same, on the eight high scenes above | flies in or under the ground |
+
+## This project
+
+**He is dropped in one place**: `build_launch` in
+`crates/mercs-shell/src/shell.rs`. It collects the player and up to three
+`career.crew` records. `career.support` is never read, and `Launch` in
+`crates/mercs-campaign/src/career.rs` has no field that could carry him.
+
+| Step | State |
+| --- | --- |
+| Offer, hire, release, save (`personnel.rs`, `progression.rs`, `save.rs`) | built |
+| Assign (`toggle_support`, the roster screen's SELECT SUPPORT) | built; the flag is read by nothing before the launch |
+| The mission's starmate limit | not read; `roster_size_limit` stays at its initial 3 |
+| Launch | **dropped here** |
+| Seat (`spawn_lance` in `mercs-session/src/launch.rs`) | Mechs only: `JoiningFormation::seat` in `mercs-assets/src/groups.rs` passes class 1, so slot 4 is never given |
+| Orders (`command_computer.rs`) | slot 4 exists, orders 2 and 5 are already exempt from its refusal, the menu has the row |
+| The two keys | not bound |
+| Voice set 32 for slot 4 (`lance_voices.rs`) | built |
+| Salary (`settlement.rs`) | **charged** |
+| Loss | the removal flag is honoured, and nothing sets it |
+
+What a build can use as it stands: `chassis_by_key("aro")` already gives
+`stuka`; `STUKA` flies and fights in `mcc5scn1`; the class 2 height and
+throttle, the aircraft manoeuvre table, engine fire and smoke, falling wrecks,
+the rule that a Mech passes under a flyer, and the lance spawner's five
+parallel actor tables. The eight fighters each have a chassis and a model of
+their own in the archive, though the shell's table spells `reiver` as
+`riever`, which names nothing.
+
+A fighter must not be appended to `Launch::lance`. The client and the co-op
+return both find a mate's record as `lance[formation_slot - 1]`, so slot 4
+would read entry 3.
+
+**The mission scripts are little affected.** 282 records of other groups name
+the `userstar` roster in a destroy order, and five in other kinds (dom1, iva2,
+iva4, out2). A destroy order asks for every bound target, so a fighter still
+flying keeps an enemy's from succeeding. The player's own group names the
+roster once, in wol2's record 7, a timed order, and never in a protect record,
+so his death fails nothing there. How the five others read one more member was
+not tried.
+
+## Options for a build
+
+1. **Say so.** The roster screen states that support pilots do not fly yet, and
+   their salary is not charged. Presentation and one settlement rule. It leaves
+   the feature missing.
+2. **The original's fighter, with its faults mended.** One Stuka in slot 4,
+   2 km behind, beside any number of wingmen, on his own attributes. The two
+   keys and a row in the lance menu. Lost for good when shot down. His 45 m is
+   taken from the ground under him. This needs a field in the launch record, so
+   a new launch version, and a ruleset version. The career save already holds
+   everything.
+3. **An air wing.** Option 2, with each pilot in his own fighter, loadouts that
+   differ, strike runs with a time on station, repair costs, and co-op.
+
+## What this corrects
+
+- [Campaign personnel](campaign-personnel.md) says family B is not consulted by
+  the launch and does not deploy. It deploys through the launch roster, and the
+  spawn builder has an arm for it that no caller selects. Family B is the
+  aerotech pilots.
+- [Lancemate voices](lancemate-voices.md) calls set 32 a duplicate whose clips
+  were never recorded. It is the aerotech's.
+- [The Command Computer](command-computer.md) says a campaign lance with an
+  aerotech would reach the latched refusal. It would, with nobody after him.
+- [The environment records](../formats/bwd-environment-records.md) report no
+  reader for `SDSC`. The shell reads its starmate limit.
+
+## Not established
+
+- Whether the original behaves in play as read here. The one-wingman case is
+  the test to fly.
+- What the stack read after his death does.
+- How well a class 2 fighter follows a walking player. The code is the shared
+  follow state; this project has not run it on a fighter in the player's group.
+- Where in the 30 low scenes the ground rises above 45 m.
+
+## Related specifications
+
+- [Campaign personnel](campaign-personnel.md)
+- [The Command Computer](command-computer.md)
+- [Group placement and formations](group-placement-and-formations.md)
+- [Non-Mech movement classes](non-mech-movement-classes.md)
+- [Company deployment](campaign-deployment.md)
