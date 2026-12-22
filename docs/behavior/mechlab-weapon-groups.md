@@ -21,7 +21,28 @@ has one chain fire and group fire toggle for the whole Mech.
 (`mercs-campaign/src/lab/edit.rs`), recorded as `LabEdit::WeaponGroup` and `LabEdit::GroupFire`.
 Each is pending work on the working copy: ACCEPT keeps it with the Mech, DISCARD drops it. Neither
 costs or weighs anything; the customisation cost reads armour, criticals and the engine. An accept
-of groups alone is still a lab accept, so it sets the lab's gate flag as any accept does.
+of groups alone at the Starport is still a lab accept, so it sets the lab's gate flag as any accept
+does.
+
+### Aboard, between a contract's missions (2026-12-23)
+
+The original shuts a Commander's whole lab aboard the DropShip (`0x100229FA`), and the refit stays
+shut there: armour, parts, engine, kits. Under Enhanced's groups the two edits above are open,
+because they cost, weigh and take nothing. `Shell::groups_only` is the one rule, and
+`MechLabView::groups_only` and `groups_refusal` are what the screens read.
+
+- The lab says why the refit is shut and what is open (`deployment::LAB_GROUPS_ONLY`); its armour,
+  parts and kits stay dark. Desktop: the WEAPON GROUPS window works. Touch: the GROUPS step works.
+- ACCEPT is open once groups are pending, on the button and the pad's Menu. It is
+  `lab::commit_groups`, not a refit's `commit`: the groups, the sets and the modes, in the
+  configuration and in the layout a repair restores. It asks neither the tonnage nor the balance,
+  charges nothing, and leaves the lab's gate flag (`+0x994`, which keeps a Mech across the linear
+  reset) and the repair targets as they were.
+- **A co-op player**: while the lobby takes no refits his button reads WEAPON GROUPS and opens a lab
+  that sets groups alone (`Shell::coop_lab_groups_only`). The commander's shell takes a list of groups'
+  edits aboard (`coop::judge_groups`), refuses one that also holds a refit, whole, and answers with
+  its reason in flight or while his own lab is open. No change to the wire.
+- **Classic** keeps the original's shut lab. A linear career's lab was never shut aboard.
 
 ## Saved with the career
 

@@ -36,15 +36,28 @@ pub(crate) fn guest(state: &CoopState, crew: i32) -> Option<&RosterRow> {
 pub(crate) struct Assignment {
     crew: i32,
     mech: i32,
+    /// The lobby takes no refits now: a lab opened on this sets weapon
+    /// groups and fire modes alone, which the commander takes between a
+    /// contract's missions and answers with his reason otherwise.
+    groups_only: bool,
 }
 
 impl Assignment {
     pub(crate) fn current(state: &CoopState, crew: i32) -> Option<Self> {
-        if !state.refits_open || state.own_mech.is_empty() {
+        if state.own_mech.is_empty() {
             return None;
         }
         let mech = guest(state, crew)?.mech.as_ref()?.0;
-        Some(Self { crew, mech })
+        Some(Self {
+            crew,
+            mech,
+            groups_only: !state.refits_open,
+        })
+    }
+
+    /// Whether a lab opened on it may only set weapon groups.
+    pub(crate) fn groups_only(&self) -> bool {
+        self.groups_only
     }
 }
 
@@ -56,8 +69,12 @@ struct WorkingCopy {
 
 impl WorkingCopy {
     fn current(&self, state: &CoopState, crew: i32) -> bool {
-        Assignment::current(state, crew).as_ref() == Some(&self.assignment)
-            && state.own_mech == self.mech
+        // A groups' lab stays good when refits open; a refit's does not when
+        // they shut.
+        Assignment::current(state, crew).is_some_and(|now| {
+            (now.crew, now.mech) == (self.assignment.crew, self.assignment.mech)
+                && (self.assignment.groups_only || !now.groups_only)
+        }) && state.own_mech == self.mech
             && state.inventory == self.inventory
     }
 }
@@ -424,6 +441,7 @@ impl Lobby {
         let left = guest(state, crew)
             .ok_or("Waiting for your roster entry.")?
             .allowance_left;
+        let groups_only = request.groups_only;
         let copy = WorkingCopy {
             assignment: request,
             mech: state.own_mech.clone(),
@@ -431,15 +449,20 @@ impl Lobby {
         };
         let folder = std::env::temp_dir().join(format!("mercs-coop-lab-{}", std::process::id()));
         let store = mercs_shell::saves::SaveStore::new(folder);
+        let lab = mercs_shell::Shell::coop_lab(
+            store,
+            &state.company,
+            state.balance,
+            mech,
+            inventory,
+            left,
+        );
         Ok((
-            mercs_shell::Shell::coop_lab(
-                store,
-                &state.company,
-                state.balance,
-                mech,
-                inventory,
-                left,
-            ),
+            if groups_only {
+                lab.coop_lab_groups_only()
+            } else {
+                lab
+            },
             copy,
         ))
     }
@@ -537,6 +560,17 @@ mod tests {
             change(&mut changed);
             assert!(!copy.current(&changed, 1));
         }
+        // Refits shut: a new lab is a groups' one, and it stays good when
+        // they open again.
+        let mut shut = s.clone();
+        shut.refits_open = false;
+        let groups = WorkingCopy {
+            assignment: Assignment::current(&shut, 1).unwrap(),
+            mech: shut.own_mech.clone(),
+            inventory: shut.inventory.clone(),
+        };
+        assert!(groups.assignment.groups_only() && !copy.assignment.groups_only());
+        assert!(groups.current(&shut, 1) && groups.current(&s, 1));
         let mut lobby = Lobby {
             open_lab: Some(copy.assignment),
             ..Lobby::default()

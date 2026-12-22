@@ -7770,6 +7770,39 @@ mod tests {
         assert_eq!(tapped(&mut on_groups(&closed, None), 572.0, 188.0), []);
         let drawn = drawn_of(&mut on_groups(&closed, None));
         assert!(said(&drawn, "Customising needs a repair bay."));
+
+        // The refit alone shut (a Commander's lab aboard): the groups'
+        // cells answer, and GROUPS says what it says at the Starport.
+        closed.groups_only = true;
+        assert_eq!(
+            tapped(&mut on_groups(&closed, None), 892.0, 244.0),
+            [Act::LabWeaponGroup(0, 4)]
+        );
+        assert_eq!(
+            tapped(&mut on_groups(&closed, None), 572.0, 188.0),
+            [Act::LabGroupFire(0, true)]
+        );
+        let drawn = drawn_of(&mut on_groups(&closed, None));
+        assert!(!said(&drawn, "Customising needs a repair bay."));
+        // On the other steps the head says so whole, right of the steps.
+        let mut host = kit::test_host(720.0, density);
+        let mut line = None;
+        for _ in 0..2 {
+            host.run(phone, |context| {
+                context.data_mut(|d| {
+                    d.insert_temp(egui::Id::new(LAB_STEP), 2usize);
+                    d.insert_temp(egui::Id::new(LAB_COSTS), false);
+                });
+                let _ = mechlab(context, &closed, None, None, &None);
+                let steps = Frame::of(context).at(kit::MARGIN + 464.0, 0.0).x;
+                line = texts(context)
+                    .into_iter()
+                    .find(|(text, ..)| text == "refit shut now · GROUPS is open")
+                    .map(|(.., rect)| rect.left() > steps);
+            });
+        }
+        assert_eq!(line, Some(true), "the head's line fits beside the steps");
+        assert!(said(&drawn, "group keys 1 to 5 fire their group"));
     }
 
     /// [`lab_fixture`] with three weapons in their groups, so the GROUPS

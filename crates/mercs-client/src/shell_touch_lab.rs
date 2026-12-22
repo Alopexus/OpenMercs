@@ -1579,6 +1579,9 @@ fn lab_paint(ui: &mut Ui, frame: &Frame, act: &mut Option<Act>) -> Option<egui::
     start
 }
 
+/// The head's line where the refit is shut and the groups are not.
+const LAB_GROUPS_OPEN: &str = "refit shut now · GROUPS is open";
+
 /// The GROUPS step's cells: five to a row, 72 by the kit's 48, 8 apart.
 const GROUP_CELL: f32 = 72.0;
 const GROUP_CELLS: f32 = 5.0 * GROUP_CELL + 4.0 * kit::GAP;
@@ -1602,7 +1605,7 @@ fn lab_groups(
         912.0,
         whole_rows(192.0 + frame.extra(), kit::ROW_TWO),
     );
-    let editable = view.edit_refusal.is_none() && view.distribution.is_none();
+    let editable = view.groups_refusal().is_none();
     let mut start = None;
     scroll_region(ui, list, "touch-lab-groups", |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1953,7 +1956,15 @@ fn mechlab_page(
             .data(|d| d.get_temp::<bool>(egui::Id::new(LAB_COSTS)))
             .unwrap_or(false);
         let free: usize = view.sections.iter().map(|s| slot_counts(s).1).sum();
-        let (line, alarm) = match (view.edit_refusal.or(view.accept_refusal), step) {
+        // GROUPS is open where the refit alone is shut: its own line.
+        let shut = view
+            .edit_refusal
+            .or(view.accept_refusal)
+            .filter(|_| !(view.groups_only && step == 4));
+        let (line, alarm) = match (shut, step) {
+            // The head's room holds some forty characters, fewer than the
+            // reason has.
+            (Some(_), _) if view.groups_only => (LAB_GROUPS_OPEN.to_owned(), true),
             (Some(why), _) => (why.to_owned(), true),
             (None, 2) => (
                 format!(

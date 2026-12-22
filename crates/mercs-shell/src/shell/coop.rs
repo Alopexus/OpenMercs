@@ -172,7 +172,11 @@ impl Shell {
         key: &PlayerKey,
         edits: &[rules::LabEdit],
     ) -> Result<i32, CoopRefitRefusal> {
-        if let Some(reason) = self.service_refusal(Service::Customise) {
+        // Weapon groups alone are open where a refit is shut, as in the
+        // commander's own lab ([`Shell::groups_only`]).
+        let groups_only =
+            self.groups_only() && !edits.is_empty() && edits.iter().all(|e| e.sets_groups());
+        if let Some(reason) = self.customise_refusal().filter(|_| !groups_only) {
             return Err(CoopRefitRefusal::Service(reason));
         }
         if self.contract.as_ref().is_some_and(|c| c.mission_pending) {
@@ -182,6 +186,11 @@ impl Shell {
             return Err(CoopRefitRefusal::CommanderInLab);
         }
         let career = self.career.as_mut().ok_or(CoopRefitRefusal::NoCareer)?;
+        if groups_only {
+            return rules::judge_groups(career, key, edits)
+                .map(|()| 0)
+                .map_err(CoopRefitRefusal::Rule);
+        }
         rules::judge_refit(career, key, edits).map_err(CoopRefitRefusal::Rule)
     }
 
@@ -293,6 +302,9 @@ impl Shell {
     }
 }
 
+/// What a player's lab says of a refit while the commander takes none.
+pub const REFITS_SHUT: &str = "The commander takes no refits now. Weapon groups can still be sent.";
+
 /// **A player's co-op Mechlab** (ADR 0222 §11, C12f): the state of a shell
 /// made by [`Shell::coop_lab`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -303,6 +315,9 @@ pub struct CoopLab {
     sent: Option<Vec<rules::LabEdit>>,
     /// BACK TO LOBBY pressed.
     leaving: bool,
+    /// Opened while the commander takes no refits: the weapon groups and
+    /// fire modes alone ([`Shell::coop_lab_groups_only`]).
+    pub(super) groups_only: bool,
 }
 
 impl Shell {
@@ -344,6 +359,18 @@ impl Shell {
         });
         shell.begin_mechlab();
         shell
+    }
+
+    /// **This player's lab opened while the lobby takes no refits**
+    /// (aboard, between missions): it sets weapon groups and fire modes,
+    /// which the commander's shell takes ([`Shell::coop_refit`]) or
+    /// refuses with his reason.
+    #[must_use]
+    pub fn coop_lab_groups_only(mut self) -> Shell {
+        if let Some(lab) = &mut self.coop_lab {
+            lab.groups_only = true;
+        }
+        self
     }
 
     /// The co-op Mechlab's state, when this shell is one.
@@ -417,7 +444,12 @@ impl Shell {
         }
         let mut trial = owned.clone();
         let mut balance = career.balance;
-        match lab::commit(&mut trial, &draft.mech, &mut balance, career.mode) {
+        let decision = if self.groups_only() {
+            lab::commit_groups(&mut trial, &draft.mech)
+        } else {
+            lab::commit(&mut trial, &draft.mech, &mut balance, career.mode)
+        };
+        match decision {
             lab::Accept::Committed { .. } => {}
             lab::Accept::NothingPending => {
                 return self.refuse("Nothing to send: the Mech is as the lobby gave it.");
@@ -1075,6 +1107,72 @@ mod tests {
             shell.coop_refit(&key(2), &STRIP),
             Err(CoopRefitRefusal::Rule(rules::RefitRefusal::NotAdmitted))
         );
+    }
+
+    /// **Between the missions of a contract a player's lab sets his weapon
+    /// groups**: opened while the lobby takes no refits, it takes the groups
+    /// and the modes and nothing else, and the commander's shell keeps them
+    /// with the player's own Mech at no charge. In flight, and under
+    /// Classic's rules, the commander refuses.
+    #[test]
+    fn aboard_a_players_groups_are_taken_and_his_refit_is_not() {
+        let Company {
+            mut shell, natasha, ..
+        } = grounded();
+        assert!(shell.deployed() && !shell.coop_refits_open());
+        let career = shell.career.as_mut().unwrap();
+        let index = career
+            .hangar
+            .iter()
+            .position(|m| m.identity == Some(natasha.1))
+            .unwrap();
+        career.hangar[index].config.weapons = vec![mercs_formats::mek::MekWeapon {
+            equipment_code: 5601,
+            weapon_class: 56,
+            instance: 1,
+            mount_metadata: 0,
+        }];
+        let record = career.hangar[index].clone();
+        let before = shell.career.clone().unwrap();
+        let store = SaveStore::new(std::env::temp_dir().join("mercs-coop-lab-aboard-test"));
+        let mut lab_shell = Shell::coop_lab(store, "Company", 0, record, Vec::new(), Some(0))
+            .coop_lab_groups_only();
+        let view = lab_shell.mechlab_view(&NoSource);
+        assert!(view.groups_only && view.edit_refusal.is_some());
+        lab_shell.lab_armour(1, lab::ArmourSide::Front, -1);
+        assert!(lab_shell.take_notice().is_some() && lab_shell.lab_edits().is_empty());
+        lab_shell.lab_weapon_groups(0, 0b110);
+        lab_shell.lab_group_fire(1, true);
+        lab_shell.accept_mechlab();
+        let sent = lab_shell.take_coop_refit().expect("ACCEPT sends them");
+        assert_eq!(sent.len(), 2);
+
+        let mixed = [sent.as_slice(), &STRIP].concat();
+        assert!(matches!(
+            shell.coop_refit(&key(1), &mixed),
+            Err(CoopRefitRefusal::Service(_))
+        ));
+        assert_eq!(shell.career.as_ref(), Some(&before), "all or nothing");
+        shell.contract.as_mut().unwrap().mission_pending = true;
+        assert_eq!(
+            shell.coop_refit(&key(1), &sent),
+            Err(CoopRefitRefusal::MissionInFlight)
+        );
+        shell.contract.as_mut().unwrap().mission_pending = false;
+        let rules = shell.ruleset;
+        shell.ruleset = mercs_campaign::ruleset::Ruleset::CLASSIC;
+        assert!(matches!(
+            shell.coop_refit(&key(1), &sent),
+            Err(CoopRefitRefusal::Service(_))
+        ));
+        shell.ruleset = rules;
+        assert_eq!(shell.coop_refit(&key(1), &sent), Ok(0));
+        let mut expected = before.clone();
+        let owned = &shell.career.as_ref().unwrap().hangar[index];
+        assert_eq!(owned.weapon_set(0), 0b110);
+        assert_eq!(owned.group_fire, [false, true, false, false, false]);
+        expected.hangar[index].regroup(&owned.grouping());
+        assert_eq!(shell.career, Some(expected), "his groups alone moved");
     }
 
     /// **C12f**: what a player's co-op Mechlab records, the host replays to

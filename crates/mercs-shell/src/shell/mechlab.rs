@@ -159,6 +159,10 @@ fn kit_refusal(why: lab::Refusal) -> &'static str {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MechLabView {
     pub edit_refusal: Option<&'static str>,
+    /// **The weapon groups and fire modes are open though the refit is
+    /// shut** ([`Self::edit_refusal`]): a Commander's lab aboard the
+    /// DropShip ([`Shell::groups_only`]). See [`Self::groups_refusal`].
+    pub groups_only: bool,
     /// The owned-Mech list is showing; the lab opens once one is chosen.
     pub choosing: bool,
     pub mechs: Vec<MechLine>,
@@ -228,6 +232,7 @@ impl Default for MechLabView {
     fn default() -> Self {
         Self {
             edit_refusal: None,
+            groups_only: false,
             choosing: false,
             mechs: Vec::new(),
             selected: 0,
@@ -272,6 +277,18 @@ impl Default for MechLabView {
             fire_modes: LabFireModes::default(),
             shared_groups: false,
         }
+    }
+}
+
+impl MechLabView {
+    /// Why a weapon's groups and a group's fire mode cannot be set just
+    /// now; `None` while they can, the refit shut or not.
+    #[must_use]
+    pub fn groups_refusal(&self) -> Option<&'static str> {
+        self.edit_refusal.filter(|_| !self.groups_only).or(self
+            .distribution
+            .is_some()
+            .then_some("Finish assigning this refit first."))
     }
 }
 
@@ -511,9 +528,18 @@ impl Shell {
                 }
             }
         }
-        if let Some(reason) = self.service_refusal(Service::Customise) {
+        if let Some(reason) = self.customise_refusal() {
             view.edit_refusal = Some(reason);
-            view.accept_refusal = Some(reason);
+            view.groups_only = self.groups_only();
+            // Groups alone are pending: their ACCEPT is open, and free.
+            view.accept_refusal = if view.groups_only && view.pending {
+                view.accept = lab::Accept::Committed { cost: 0 };
+                view.charge = 0;
+                view.balance_after = view.balance;
+                None
+            } else {
+                Some(reason)
+            };
             view.allowance_refusals = [Some(reason); 2];
             view.movement_refusals = [Some(reason); 2];
             view.engine_refusal = Some(reason.into());
@@ -789,11 +815,47 @@ impl Shell {
         Effect::None
     }
 
+    /// Why a refit cannot be made now: the deployment's rule, or in a co-op
+    /// player's lab the commander's ([`super::coop::CoopLab::groups_only`]).
+    #[must_use]
+    pub fn customise_refusal(&self) -> Option<&'static str> {
+        if self.coop_lab.as_ref().is_some_and(|lab| lab.groups_only) {
+            return Some(super::coop::REFITS_SHUT);
+        }
+        let reason = self.service_refusal(Service::Customise)?;
+        Some(if self.keeps_flown_groups() {
+            mercs_campaign::deployment::LAB_GROUPS_ONLY
+        } else {
+            reason
+        })
+    }
+
+    /// **The refit is shut and the weapon groups are not**: a Commander's
+    /// lab between the missions of a contract, under Enhanced's groups. The
+    /// two edits cost and weigh nothing. Classic keeps the original's shut
+    /// lab.
+    #[must_use]
+    pub fn groups_only(&self) -> bool {
+        self.customise_refusal().is_some() && (self.coop_lab.is_some() || self.keeps_flown_groups())
+    }
+
+    /// Whether the career's rules are Enhanced's for weapon groups: a mode
+    /// a group (`RULE` 135 on).
+    pub(super) fn keeps_flown_groups(&self) -> bool {
+        use mercs_campaign::ruleset::GroupKeys;
+        matches!(
+            self.ruleset.rules.group_keys,
+            GroupKeys::Groups | GroupKeys::Together | GroupKeys::Shared
+        )
+    }
+
     /// **An edit on the working copy**, recorded when it is made (the
     /// record a co-op Mechlab sends: C12f).
     pub(super) fn mutate_lab(&mut self, edit: mercs_campaign::coop::LabEdit) -> Effect {
-        if !self.require_service(Service::Customise) {
-            return Effect::None;
+        if let Some(reason) = self.customise_refusal()
+            && !(edit.sets_groups() && self.groups_only())
+        {
+            return self.refuse(reason);
         }
         if self.screen != Screen::MechLab {
             return self.refuse("Open the MechLab first.");
@@ -1019,8 +1081,16 @@ impl Shell {
     /// The ACCEPT button is the confirmation. On either veto the draft stays
     /// intact; DISCARD supplies the unaffordable gate's undo-and-leave choice.
     pub fn accept_mechlab(&mut self) -> Effect {
-        if !self.require_service(Service::Customise) {
-            return Effect::None;
+        let shut = self.customise_refusal();
+        let groups_only = self.groups_only();
+        if let Some(reason) = shut
+            && !(groups_only
+                && self
+                    .lab_working
+                    .as_ref()
+                    .is_some_and(|d| d.mech.pending_change))
+        {
+            return self.refuse(reason);
         }
         if self.coop_lab.is_some() {
             return self.accept_coop_lab();
@@ -1048,6 +1118,14 @@ impl Shell {
         };
         if owned.identity != draft.mech.identity {
             return self.refuse("The selected Mech changed. Discard this working copy.");
+        }
+        if groups_only {
+            // The draft holds groups alone: no other edit was taken.
+            lab::commit_groups(owned, &draft.mech);
+            self.lab_working = None;
+            self.screen = Screen::Bridge;
+            self.notice = Some("Weapon groups accepted.".into());
+            return Effect::None;
         }
         let decision = lab::commit(owned, &draft.mech, &mut career.balance, career.mode);
         match decision {
@@ -1711,6 +1789,91 @@ mod tests {
         let view = classic.mechlab_view(&NoSource);
         assert!(!view.shared_groups);
         assert!(ONE_GROUP_NOTE.contains("one group"));
+    }
+
+    /// **Aboard, a Commander's lab sets weapon groups and nothing else**:
+    /// between the missions of a contract the refit is shut, as the
+    /// original's, but a weapon's groups and a group's fire mode cost and
+    /// weigh nothing, so both edits and their ACCEPT are taken. The accept
+    /// moves the groups alone: no charge, no mark of a refit, no repair
+    /// target, and no tonnage gate.
+    #[test]
+    fn aboard_the_lab_sets_groups_and_modes_and_nothing_else() {
+        let mut shell = armed_lab();
+        shell.discard_mechlab();
+        {
+            let career = shell.career.as_mut().unwrap();
+            // Over its tonnage, as an archive's Mech may be: groups weigh
+            // nothing, so the gate is not theirs.
+            career.hangar[0].config.tonnage = 1;
+            career.deployment.depart("ROOT".into()).unwrap();
+            assert!(career.deployment.is_deployed());
+        }
+        let before = shell.career.clone().unwrap();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(
+            view.edit_refusal
+                .is_some_and(|why| why.contains("Starport"))
+        );
+        assert!(view.groups_only && view.groups_refusal().is_none());
+        assert_eq!(view.accept_refusal, view.edit_refusal, "nothing to accept");
+        shell.accept_mechlab();
+        assert_eq!(shell.screen, Screen::MechLab, "nor taken");
+        let _ = shell.take_notice();
+
+        // What costs, weighs or takes time stays shut.
+        shell.lab_armour(1, lab::ArmourSide::Front, -1);
+        assert!(shell.take_notice().unwrap().contains("Starport"));
+        shell.lab_movement(3);
+        assert!(shell.take_notice().unwrap().contains("Starport"));
+        assert!(!shell.mechlab_view(&NoSource).pending);
+
+        shell.lab_weapon_groups(0, 0b110);
+        shell.lab_weapon_group(2, 3);
+        shell.lab_group_fire(1, true);
+        assert_eq!(shell.take_notice(), None, "the groups are open aboard");
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.pending);
+        assert_eq!(view.accept_refusal, None, "and so is their ACCEPT");
+        assert_eq!((view.charge, view.balance_after), (0, before.balance));
+        assert!(
+            view.sections
+                .iter()
+                .all(|s| s.armour_refusals.iter().all(Option::is_some)),
+            "the refit still looks shut"
+        );
+        shell.accept_mechlab();
+        assert_eq!(shell.screen, Screen::Bridge);
+
+        let after = shell.career.clone().unwrap();
+        let owned = &after.hangar[0];
+        assert_eq!(owned.weapon_set(0), 0b110);
+        assert_eq!(owned.weapon_set(2), 0b1000);
+        assert_eq!(owned.group_fire, [false, true, false, false, false]);
+        // Nothing else in the career moved.
+        let mut expected = before.clone();
+        let mech = &mut expected.hangar[0];
+        mech.config.weapons.clone_from(&owned.config.weapons);
+        mech.weapon_sets.clone_from(&owned.weapon_sets);
+        mech.group_fire = owned.group_fire;
+        assert_eq!(after, expected);
+        assert!(!owned.lab_committed, "no refit was accepted");
+
+        // Classic keeps the original's shut lab.
+        let mut classic = armed_lab();
+        classic.discard_mechlab();
+        classic.ruleset = Ruleset::CLASSIC;
+        let career = classic.career.as_mut().unwrap();
+        career.deployment.depart("ROOT".into()).unwrap();
+        classic.select_tab(Tab::MechLab);
+        classic.choose_lab_mech(0);
+        let view = classic.mechlab_view(&NoSource);
+        assert!(!view.groups_only && view.groups_refusal() == view.edit_refusal);
+        classic.lab_group_fire(1, true);
+        assert!(classic.take_notice().unwrap().contains("Starport"));
+        assert!(!classic.mechlab_view(&NoSource).pending);
     }
 
     /// **What the lab set is saved with the career and flown** (item 23):

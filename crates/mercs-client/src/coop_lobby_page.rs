@@ -201,11 +201,17 @@ fn own_mech(
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        // The player's own Mechlab (C12f), while the lobby takes refits.
+        // The player's own Mechlab (C12f); while the lobby takes no refits
+        // (between a contract's missions) it sets weapon groups alone, and
+        // the button says so.
         let assignment = Assignment::current(state, crew);
         let open = assignment.is_some() && !waiting;
         if ui
-            .add_enabled_ui(open, |ui| action(ui, "MECHLAB", Kind::Secondary))
+            .add_enabled_ui(open, |ui| {
+                let groups = assignment.as_ref().is_some_and(Assignment::groups_only);
+                let words = if groups { "WEAPON GROUPS" } else { "MECHLAB" };
+                action(ui, words, Kind::Secondary)
+            })
             .inner
         {
             *lab = assignment;

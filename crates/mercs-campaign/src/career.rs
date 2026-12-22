@@ -425,6 +425,83 @@ impl Mech {
     }
 }
 
+/// **How a Mech's weapons are grouped, apart from everything else it is**:
+/// each group's fire mode, and each weapon's one group and set. What the
+/// Mechlab may change where a refit is shut ([`crate::lab::commit_groups`])
+/// and what a flight brings home.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WeaponGrouping {
+    pub group_fire: [bool; WEAPON_GROUPS],
+    pub weapons: Vec<GroupedWeapon>,
+}
+
+/// One weapon of a [`WeaponGrouping`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupedWeapon {
+    /// The weapon's equipment code (`MekWeapon::equipment_code`).
+    pub code: u32,
+    /// Its one group from zero, the configuration's selector.
+    pub group: u8,
+    /// Its groups, a bit a group ([`Mech::weapon_sets`]).
+    pub set: u8,
+}
+
+impl Mech {
+    /// This Mech's own grouping, a weapon at a time as they are fitted.
+    #[must_use]
+    pub fn grouping(&self) -> WeaponGrouping {
+        WeaponGrouping {
+            group_fire: self.group_fire,
+            weapons: self
+                .config
+                .weapons
+                .iter()
+                .enumerate()
+                .map(|(index, weapon)| GroupedWeapon {
+                    code: weapon.equipment_code,
+                    group: weapon.constructor_selector() as u8,
+                    set: self.weapon_set(index),
+                })
+                .collect(),
+        }
+    }
+
+    /// **Take `grouping` and nothing else**: the modes, each weapon's one
+    /// group (in the configuration, and in the layout a repair restores, so
+    /// a weapon lost comes back in its groups) and its set. A weapon the
+    /// grouping does not name keeps what it had.
+    pub fn regroup(&mut self, grouping: &WeaponGrouping) {
+        self.group_fire = grouping.group_fire;
+        for config in std::iter::once(&mut self.config).chain(&mut self.repair_config) {
+            let mut taken = vec![false; grouping.weapons.len()];
+            for weapon in &mut config.weapons {
+                // The next of its code, so two weapons that share one
+                // (an archive's oddity) keep their order.
+                let Some(at) = (0..taken.len())
+                    .find(|&i| !taken[i] && grouping.weapons[i].code == weapon.equipment_code)
+                else {
+                    continue;
+                };
+                taken[at] = true;
+                let group = u32::from(grouping.weapons[at].group);
+                // The default selector reads as the first group: left as
+                // it is where that is the group.
+                if (group as usize) < WEAPON_GROUPS && weapon.constructor_selector() != group {
+                    weapon.mount_metadata = (weapon.mount_metadata & !0x0f00) | (group << 8);
+                }
+            }
+        }
+        for weapon in &grouping.weapons {
+            let set = weapon.set & ((1 << WEAPON_GROUPS) - 1);
+            if set == one_group_set(u32::from(weapon.group)) {
+                self.weapon_sets.remove(&weapon.code);
+            } else {
+                self.weapon_sets.insert(weapon.code, set);
+            }
+        }
+    }
+}
+
 /// The set of one group, a bit a group: what a weapon with no entry in
 /// [`Mech::weapon_sets`] is in.
 #[must_use]

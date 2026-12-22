@@ -406,6 +406,16 @@ pub enum LabEdit {
 }
 
 impl LabEdit {
+    /// Whether the edit sets a weapon's groups or a group's fire mode: free
+    /// and weightless, and open where a refit is shut.
+    #[must_use]
+    pub fn sets_groups(&self) -> bool {
+        matches!(
+            self,
+            Self::WeaponGroup { .. } | Self::WeaponGroups { .. } | Self::GroupFire { .. }
+        )
+    }
+
     /// The edit made on a working copy, as the Mechlab makes it: the host's
     /// replay and the player's own lab (which records what it applies) call
     /// the same.
@@ -526,6 +536,34 @@ pub fn judge_refit(
         lab::Accept::NothingPending => Err(RefitRefusal::NoChange),
         lab::Accept::OverTonnage => Err(RefitRefusal::OverTonnage),
         lab::Accept::Unaffordable { cost } => Err(RefitRefusal::Unaffordable { cost, balance }),
+    }
+}
+
+/// **The host judges a player's weapon groups where a refit is shut**
+/// (between the missions of a contract): the edits, each one of groups
+/// ([`LabEdit::sets_groups`], the caller's gate), replayed on his Mech and
+/// the groups alone kept ([`lab::commit_groups`]). Nothing is charged to the company or to his
+/// allowance.
+pub fn judge_groups(
+    career: &mut Career,
+    key: &PlayerKey,
+    edits: &[LabEdit],
+) -> Result<(), RefitRefusal> {
+    crew_of(career, key).ok_or(RefitRefusal::NotAdmitted)?;
+    let mech = mech_of(career, key).ok_or(RefitRefusal::NoMech)?;
+    let owned = career
+        .hangar
+        .iter_mut()
+        .find(|m| m.identity == Some(mech))
+        .ok_or(RefitRefusal::NoMech)?;
+    let mut working = lab::WorkingCopy::new(owned, &[], career.mode);
+    for (at, edit) in edits.iter().enumerate() {
+        edit.apply(&mut working)
+            .map_err(|refusal| RefitRefusal::Edit { index: at, refusal })?;
+    }
+    match lab::commit_groups(owned, &working.mech) {
+        lab::Accept::NothingPending => Err(RefitRefusal::NoChange),
+        _ => Ok(()),
     }
 }
 

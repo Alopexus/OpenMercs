@@ -818,6 +818,19 @@ pub fn commit(mech: &mut Mech, working: &Mech, balance: &mut i32, mode: Mode) ->
     decision
 }
 
+/// **Accept a working copy's weapon groups and fire modes alone**, where
+/// the refit itself is shut (a Commander's lab aboard the DropShip). They
+/// cost and weigh nothing, so neither gate is asked, and nothing else of the
+/// Mech is written: not the lab's `+0x994` mark, which keeps a Mech across
+/// the linear reset, nor its repair targets. [`commit`] is a refit's.
+pub fn commit_groups(mech: &mut Mech, working: &Mech) -> Accept {
+    if !working.pending_change {
+        return Accept::NothingPending;
+    }
+    mech.regroup(&working.grouping());
+    Accept::Committed { cost: 0 }
+}
+
 /// Why a store or bay transaction was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {

@@ -1167,10 +1167,7 @@ fn groups_summary(view: &MechLabView) -> String {
 /// `lab_group_fire`): ACCEPT keeps them with the Mech, at no charge. Where
 /// the modes are not flown the panel says so; a co-op lab offers them too.
 fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
-    let refusal = view.edit_refusal.or(view
-        .distribution
-        .is_some()
-        .then_some("Finish assigning this refit first."));
+    let refusal = view.groups_refusal();
     let name_width = (ui.available_width() - 5.0 * (GROUP_CELL + GROUP_GAP)).max(120.0);
     let row = |ui: &mut Ui, name: &mut dyn FnMut(&mut Ui), cell: &mut dyn FnMut(&mut Ui, usize)| {
         ui.horizontal(|ui| {
@@ -2866,6 +2863,91 @@ mod tests {
         println!(
             "the funds end at {funds:.0}, the window's rows at {lowest:.0}, the bar at {bar:.0}"
         );
+    }
+
+    /// **Aboard, the desktop lab's window sets the groups and its refit
+    /// stays dark**: between a contract's missions a Commander's lab says
+    /// why it is shut, WEAPON GROUPS opens, a press on a mode and on a
+    /// weapon's cell are taken, and the pad's Menu (ACCEPT) keeps them; the
+    /// armour's buttons answer nothing.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn aboard_the_weapon_groups_window_works_and_the_refit_does_not() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-lab-aboard-{}", std::process::id())),
+        ));
+        shell.new_career();
+        shell.form.unit_name = "Aboard test".into();
+        shell.form.player_name = "Kell".into();
+        shell.found_company(&archive);
+        shell.finish_cinematic();
+        let career = shell.career.as_mut().unwrap();
+        career.deployment.depart("ABOARD".into()).unwrap();
+        let before = career.clone();
+        shell.select_tab(mercs_shell::Tab::MechLab);
+        shell.choose_lab_mech(shell.selection.mech);
+        let context = egui::Context::default();
+        crate::ui::install_theme(&context);
+        let seen: std::cell::RefCell<Vec<(String, egui::Rect)>> = Default::default();
+        let frame = |shell: &mut Shell, events: Vec<egui::Event>| {
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1920.0, 1080.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |context| {
+                    super::super::draw(context, shell, &archive, &mut None, &mut None);
+                    *seen.borrow_mut() = drawn(context);
+                },
+            );
+        };
+        let press = |shell: &mut Shell, words: &str, nth: usize| {
+            for _ in 0..3 {
+                frame(shell, Vec::new());
+            }
+            let at = seen
+                .borrow()
+                .iter()
+                .filter(|(said, _)| said == words)
+                .nth(nth)
+                .map(|(_, rect)| rect.center())
+                .unwrap_or_else(|| panic!("no {words} ({nth}) drawn"));
+            let pointer = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(shell, vec![egui::Event::PointerMoved(at)]);
+            frame(shell, vec![pointer(true)]);
+            frame(shell, vec![pointer(false)]);
+        };
+        // The first armour step of the selected section: shut.
+        press(&mut shell, "+", 0);
+        assert!(!shell.mechlab_view(&archive).pending, "the refit is shut");
+        let shut = mercs_campaign::deployment::LAB_GROUPS_ONLY;
+        assert!(
+            seen.borrow().iter().any(|(said, _)| said == shut),
+            "the lab says why, and what is open"
+        );
+        press(&mut shell, "WEAPON GROUPS", 0);
+        press(&mut shell, "CHAIN", 0);
+        press(&mut shell, "G2", 1);
+        let view = shell.mechlab_view(&archive);
+        assert_eq!(view.group_fire, [true, false, false, false, false]);
+        assert_eq!(view.weapons[1].groups, 0b11);
+        assert_eq!(view.accept_refusal, None);
+        shell.accept_mechlab();
+        let career = shell.career.as_ref().unwrap();
+        assert_eq!(career.balance, before.balance);
+        assert_eq!(career.hangar[0].weapon_set(1), 0b11);
+        assert!(career.hangar[0].group_fire[0] && !career.hangar[0].lab_committed);
     }
 
     /// **A career's lab with both kits fitted, and a design's with both
