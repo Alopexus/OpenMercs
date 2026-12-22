@@ -60,6 +60,18 @@ The shockwave is the same kind of pass with a different shape.
 
 These defaults are a first look for the owner to tune, not a derivation.
 
+## Amended 2026-12-23: a Mech killed in the air
+
+The owner, after a flight: "if a mech is killed while airborne (using jumpjets) it's shockwave effect remains on it's
+first still frame, looking like a mini-black hole floating towards the ground until it reaches the ground and then
+plays it's full animation through ... the full shockwave should trigger in the air at the point that a mech dies if it
+was airborne at the time." `observe` knew a wreck again by its handle and its place, and the simulation carries a
+falling wreck's burn down with it (`EffectPool::burn_at`), so every step of the fall was a new death: a ring just born
+each step, the older ones pushed out past the eight kept (another Mech's among them), and only the last, at the
+landing, left to play. A wreck is now known by its handle however far it moves (`shockwave::Known`), and by its place
+only when it has none, so a death throws one ring, where and when it happens, and a landing none. A death on the ground
+is unchanged. Presentation only, as before: no `RULE`, no protocol, nothing in a recording.
+
 ## Evidence
 
 Measured on the RTX 3090 (2026-12-19), the self-test on `tra1scn1`.
