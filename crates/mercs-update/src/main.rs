@@ -11,11 +11,66 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn require(ok: bool, msg: &str) -> Result<()> {
     if ok { Ok(()) } else { Err(msg.into()) }
+}
+/// How far a long operation has come, for a launcher that asks with
+/// `--progress`. Each report is one line on standard output, apart from the
+/// command's own answer. Without the flag nothing here prints.
+#[derive(Default)]
+struct Progress {
+    on: bool,
+    stage: &'static str,
+    version: String,
+    done: u64,
+    total: u64,
+    said: Option<Instant>,
+}
+/// What marks a progress line, so that a reader can tell it from the answer.
+const PROGRESS: &str = "OPENMERCS-PROGRESS/1 ";
+/// The least time between two reports of one stage. A report is repeated while
+/// nothing arrives, so that a reader sees a stalled connection as one.
+const REPORT_EVERY: Duration = Duration::from_millis(250);
+impl Progress {
+    /// Quiet for every command but those a launcher waits on.
+    fn quiet() -> Self {
+        Self::default()
+    }
+    fn begin(&mut self, stage: &'static str, version: &str, total: u64) {
+        self.stage = stage;
+        version.clone_into(&mut self.version);
+        (self.done, self.total) = (0, total);
+        self.say(true);
+    }
+    /// The same count, now doing something else with it.
+    fn turn(&mut self, stage: &'static str) {
+        self.stage = stage;
+        self.say(true);
+    }
+    fn reach(&mut self, done: u64) {
+        self.done = done.min(self.total);
+        self.say(self.done == self.total);
+    }
+    fn line(&self) -> String {
+        format!(
+            "{PROGRESS}{}",
+            serde_json::json!({
+                "stage": self.stage, "version": self.version,
+                "done": self.done, "total": self.total,
+            })
+        )
+    }
+    fn say(&mut self, now: bool) {
+        if !self.on || !now && self.said.is_some_and(|at| at.elapsed() < REPORT_EVERY) {
+            return;
+        }
+        self.said = Some(Instant::now());
+        // The launcher may have closed. The work goes on without a reader.
+        let _ = writeln!(io::stdout(), "{}", self.line());
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -247,8 +302,10 @@ fn verify_file(dir: &Path, e: &Entry, whole: &mut Sha256) -> Result<()> {
     require(f.metadata()?.len() == e.size, "installed size changed")?;
     transfer(&mut f, &mut io::sink(), e.size, &e.sha256, whole)
 }
-fn verify(dir: &Path, m: &Manifest) -> Result<()> {
+fn verify(dir: &Path, m: &Manifest, progress: &mut Progress) -> Result<()> {
     let mut whole = Sha256::new();
+    let mut done = 0;
+    progress.begin("verify", &m.version, m.files.iter().map(|e| e.size).sum());
     for e in &m.files {
         verify_file(dir, e, &mut whole).map_err(|error| {
             format!(
@@ -256,6 +313,8 @@ fn verify(dir: &Path, m: &Manifest) -> Result<()> {
                 e.path
             )
         })?;
+        done += e.size;
+        progress.reach(done);
     }
     require(
         format!("{:x}", whole.finalize()) == m.content
@@ -270,7 +329,7 @@ const NO_CURL: &str = "updates are fetched with curl, which is not installed (th
 fn fetcher(curl: &Path) -> Result<()> {
     require(cfg!(windows) || curl.is_file(), NO_CURL)
 }
-fn network(file: &Path, url: &str, max: u64) -> Result<()> {
+fn network(file: &Path, url: &str, max: u64, arrived: &mut dyn FnMut(u64)) -> Result<()> {
     let local = channel() == "local" && url.starts_with("http://127.0.0.1:");
     require(local || url.starts_with("https://"), "HTTPS required")?;
     let curl = if cfg!(windows) {
@@ -300,14 +359,22 @@ fn network(file: &Path, url: &str, max: u64) -> Result<()> {
     } else {
         cmd.args(["--noproxy", "*"]);
     }
+    let mut child = cmd
+        .arg("--output")
+        .arg(file)
+        .arg("--url")
+        .arg(url)
+        .spawn()?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        // Nothing is there until the first bytes are.
+        arrived(fs::metadata(file).map_or(0, |m| m.len()).min(max));
+        std::thread::sleep(Duration::from_millis(100));
+    };
     require(
-        cmd.arg("--output")
-            .arg(file)
-            .arg("--url")
-            .arg(url)
-            .status()?
-            .success()
-            && fs::metadata(file)?.len() <= max,
+        status.success() && fs::metadata(file)?.len() <= max,
         "download failed or oversized",
     )
 }
@@ -344,7 +411,7 @@ impl Feed {
             }
         };
         let path = dir.join("discovery.json");
-        network(&path, &endpoint, 2 << 20)?;
+        network(&path, &endpoint, 2 << 20, &mut |_| ())?;
         let json: serde_json::Value = serde_json::from_slice(&fs::read(path)?)?;
         Self::select(json, channel())
     }
@@ -373,7 +440,7 @@ impl Feed {
         )?;
         Ok(Self::Assets(json))
     }
-    fn get(&self, name: &str, to: &Path, max: u64) -> Result<()> {
+    fn get(&self, name: &str, to: &Path, max: u64, arrived: &mut dyn FnMut(u64)) -> Result<()> {
         require(safe_path(name) && !name.contains('/'), "bad asset")?;
         match self {
             Self::Folder(root) => {
@@ -398,7 +465,7 @@ impl Feed {
                         "fixture escaped loopback",
                     )?;
                 }
-                network(to, url, max)?;
+                network(to, url, max, arrived)?;
             }
         }
         Ok(())
@@ -408,8 +475,14 @@ impl Feed {
             &format!("{}.json", target()?),
             &dir.join("release.json"),
             16 << 20,
+            &mut |_| (),
         )?;
-        self.get(&format!("{}.sig", target()?), &dir.join("release.sig"), 64)?;
+        self.get(
+            &format!("{}.sig", target()?),
+            &dir.join("release.sig"),
+            64,
+            &mut |_| (),
+        )?;
         let m = manifest(dir)?;
         if let Self::Assets(json) = self {
             require(
@@ -420,14 +493,23 @@ impl Feed {
         Ok(m)
     }
 }
-fn expand(feed: &Feed, dir: &Path, m: &Manifest) -> Result<()> {
+fn expand(feed: &Feed, dir: &Path, m: &Manifest, progress: &mut Progress) -> Result<()> {
     let mut index = 0;
     let mut offset = 0;
     let mut whole = Sha256::new();
     let mut input = None;
+    let mut fetched = 0;
+    progress.begin("download", &m.version, m.parts.iter().map(|p| p.size).sum());
     for (i, p) in m.parts.iter().enumerate() {
         let file = dir.join(format!(".part-{i}"));
-        feed.get(&p.name, &file, p.size)?;
+        progress.turn("download");
+        feed.get(&p.name, &file, p.size, &mut |here| {
+            progress.reach(fetched + here)
+        })?;
+        fetched += p.size;
+        progress.reach(fetched);
+        // Each part is checked and unpacked before the next is fetched.
+        progress.turn("unpack");
         let mut src = File::open(&file)?;
         require(src.metadata()?.len() == p.size, "part length")?;
         transfer(
@@ -713,7 +795,7 @@ fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
     let feed = Feed::Folder(source.canonicalize()?);
     let dir = Pending::create(&work.0)?;
     let m = feed.fetch(&dir.0)?;
-    expand(&feed, &dir.0, &m)?;
+    expand(&feed, &dir.0, &m, &mut Progress::quiet())?;
     let name = dir
         .0
         .file_name()
@@ -769,7 +851,7 @@ fn install(source: PathBuf, dest: PathBuf) -> Result<u8> {
 fn restore(root: &Path, state: &mut State) -> Result<()> {
     let prev = state.previous.take().ok_or("no previous installation")?;
     let dir = slot(root, &prev)?;
-    verify(&dir, &manifest(&dir)?)?;
+    verify(&dir, &manifest(&dir)?, &mut Progress::quiet())?;
     state.active = prev;
     state.pending = false;
     save(root, state)?;
@@ -811,6 +893,17 @@ fn run() -> Result<u8> {
         );
         return Ok(0);
     }
+    // Only the commands a launcher waits on report. `start` hands every
+    // argument after it to the launcher.
+    let mut progress = Progress::quiet();
+    let mut args = args.collect::<Vec<_>>();
+    if matches!(op, "check" | "apply" | "verify" | "repair") {
+        args.retain(|a| {
+            progress.on |= a == "--progress";
+            a != "--progress"
+        });
+    }
+    let mut args = args.into_iter();
     if op == "install" {
         return install(
             args.next().ok_or("missing source")?.into(),
@@ -889,13 +982,15 @@ fn run() -> Result<u8> {
         if state.pending
             && state.previous.is_some()
             && (journal.attempted.as_ref() == Some(&state.active)
-                || manifest(&active).and_then(|m| verify(&active, &m)).is_err())
+                || manifest(&active)
+                    .and_then(|m| verify(&active, &m, &mut Progress::quiet()))
+                    .is_err())
         {
             let _owned = exclusive(&active, true)?;
             restore(root, &mut state)?;
             active = slot(root, &state.active)?;
         }
-        verify(&active, &manifest(&active)?)?;
+        verify(&active, &manifest(&active)?, &mut Progress::quiet())?;
         if state.pending {
             journal.attempted = Some(state.active.clone());
             write_record(root, JOURNAL, &journal)?;
@@ -911,14 +1006,14 @@ fn run() -> Result<u8> {
     }
     let current = manifest(&active)?;
     if op == "verify" {
-        verify(&active, &current)?;
+        verify(&active, &current, &mut progress)?;
         println!("Verified {}", current.version);
         return Ok(0);
     }
     if op == "health" {
         require(home == active, "health must come from active installation")?;
         if state.pending {
-            verify(&active, &current)?;
+            verify(&active, &current, &mut Progress::quiet())?;
             state.pending = false;
             save(root, &state)?;
         }
@@ -935,7 +1030,7 @@ fn run() -> Result<u8> {
         require(manifest_id(&dir)? == digest, "approved release changed")?;
         let m = manifest(&dir)?;
         require(newer(&m, &current, state.high)?, "update is stale")?;
-        verify(&dir, &m)?;
+        verify(&dir, &m, &mut progress)?;
         state.previous = Some(state.active.clone());
         state.active = name;
         state.high = m.sequence;
@@ -955,7 +1050,7 @@ fn run() -> Result<u8> {
             let dir = slot(root, name)?;
             require(manifest_id(&dir)? == *digest, "staged release changed")?;
             let m = manifest(&dir)?;
-            verify(&dir, &m)?;
+            verify(&dir, &m, &mut progress)?;
             return ready(&m, digest);
         }
         println!("Offline review build. Play remains available.");
@@ -997,12 +1092,14 @@ fn run() -> Result<u8> {
             && hash == &digest
         {
             let existing = slot(root, name)?;
-            if manifest_id(&existing).is_ok_and(|h| h == digest) && verify(&existing, &m).is_ok() {
+            if manifest_id(&existing).is_ok_and(|h| h == digest)
+                && verify(&existing, &m, &mut progress).is_ok()
+            {
                 return ready(&m, &digest);
             }
         }
     }
-    expand(&feed, dir, &m)?;
+    expand(&feed, dir, &m, &mut progress)?;
     let name = dir
         .file_name()
         .and_then(|n| n.to_str())
@@ -1030,7 +1127,8 @@ fn run() -> Result<u8> {
 }
 fn ready(m: &Manifest, digest: &str) -> Result<u8> {
     let size = m.parts.iter().map(|p| p.size).sum::<u64>();
-    println!("READY {digest} {} {size}", m.version);
+    // The update is kept whether or not a launcher is still there to be told.
+    let _ = writeln!(io::stdout(), "READY {digest} {} {size}", m.version);
     Ok(10)
 }
 
@@ -1157,6 +1255,96 @@ mod tests {
             panic!("expected GitHub release metadata");
         };
         assert_eq!(found["tag_name"], tag);
+    }
+
+    fn package(version: &str, contents: &[(&str, &[u8])], part: usize) -> (Manifest, Vec<u8>) {
+        let mut m = signed(version, 5, 'a');
+        let mut files = vec![("version.txt", version.as_bytes())];
+        files.extend_from_slice(contents);
+        let stream: Vec<u8> = files.iter().flat_map(|(_, b)| b.to_vec()).collect();
+        m.files = files
+            .iter()
+            .map(|(path, b)| Entry {
+                path: (*path).to_owned(),
+                size: b.len() as u64,
+                sha256: hash(b),
+            })
+            .collect();
+        m.parts = stream
+            .chunks(part)
+            .enumerate()
+            .map(|(i, b)| Part {
+                name: format!("test-{i:04}.pack"),
+                size: b.len() as u64,
+                sha256: hash(b),
+            })
+            .collect();
+        m.content = hash(&stream);
+        (m, stream)
+    }
+
+    #[test]
+    fn progress_is_silent_unless_asked_for_and_one_line_a_report() {
+        let mut p = Progress::quiet();
+        p.begin("download", "1.0.2", 10);
+        p.reach(4);
+        assert!(p.said.is_none(), "a quiet command reported");
+        p.reach(40);
+        let line = p.line();
+        assert!(!line.contains('\n'));
+        let json: serde_json::Value =
+            serde_json::from_str(line.strip_prefix(PROGRESS).unwrap()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"stage":"download","version":"1.0.2","done":10,"total":10})
+        );
+    }
+
+    #[test]
+    fn a_report_waits_its_turn_except_for_a_new_stage_and_the_end() {
+        let mut p = Progress {
+            on: true,
+            ..Progress::default()
+        };
+        p.begin("download", "1.0.2", 1000);
+        let first = p.said.unwrap();
+        p.reach(1);
+        assert_eq!(p.said, Some(first), "reported again at once");
+        p.said = first.checked_sub(REPORT_EVERY);
+        p.reach(1);
+        assert!(
+            p.said >= Some(first),
+            "nothing new arrived, and no report said so"
+        );
+        let before = p.said;
+        p.turn("unpack");
+        assert!(p.said >= before && p.done == 1, "the count went back");
+        p.said = Some(first);
+        p.reach(1000);
+        assert!(p.said >= Some(first) && p.done == p.total);
+    }
+
+    #[test]
+    fn unpacking_a_package_counts_every_byte_of_it_once() {
+        let root = env::temp_dir().join(unique().unwrap());
+        let (source, dest) = (root.join("source"), root.join("dest"));
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&dest).unwrap();
+        let (m, stream) = package(
+            "1.0.2",
+            &[("a/one.bin", &[7; 900]), ("two.bin", &[9; 300])],
+            500,
+        );
+        for (p, b) in m.parts.iter().zip(stream.chunks(500)) {
+            fs::write(source.join(&p.name), b).unwrap();
+        }
+        let mut progress = Progress::quiet();
+        expand(&Feed::Folder(source), &dest, &m, &mut progress).unwrap();
+        assert_eq!((progress.stage, &*progress.version), ("unpack", "1.0.2"));
+        assert_eq!((progress.done, progress.total), (1205, 1205));
+        verify(&dest, &m, &mut progress).unwrap();
+        assert_eq!((progress.stage, progress.done), ("verify", 1205));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

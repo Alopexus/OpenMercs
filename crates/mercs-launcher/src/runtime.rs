@@ -64,6 +64,34 @@ impl Offer {
     }
 }
 
+/// One report of a running update, as `mercs-update --progress` writes it.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Progress {
+    pub stage: String,
+    pub version: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+impl Progress {
+    /// None for a line that is part of the command's own answer.
+    fn parse(line: &str) -> Option<Self> {
+        serde_json::from_str(line.strip_prefix("OPENMERCS-PROGRESS/1 ")?).ok()
+    }
+}
+
+fn answer(code: Option<i32>, said: &str, errors: &str) -> Output {
+    Output {
+        code: code.unwrap_or(1),
+        // Only stdout can authorize a staged update.
+        text: if code == Some(10) {
+            said.trim().into()
+        } else {
+            format!("{said}{errors}").trim().into()
+        },
+    }
+}
+
 fn tool_failure(tool: &str, error: &std::io::Error) -> String {
     // ERROR_VIRUS_INFECTED and ERROR_VIRUS_DELETED. Access denied or a
     // missing file alone is not evidence of an antivirus detection.
@@ -263,21 +291,58 @@ impl Install {
             .args(args)
             .output()
             .map_err(|e| tool_failure(tool, &e))?;
-        Ok(Output {
-            code: output.status.code().unwrap_or(1),
-            // Only stdout can authorize a staged update.
-            text: if output.status.code() == Some(10) {
-                String::from_utf8_lossy(&output.stdout).trim().into()
-            } else {
-                format!(
-                    "{}{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                )
-                .trim()
-                .into()
-            },
-        })
+        Ok(answer(
+            output.status.code(),
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+        ))
+    }
+
+    /// The updater, telling how far it has come while it works.
+    pub fn update(
+        &self,
+        args: &[&str],
+        progress: &std::sync::mpsc::Sender<Progress>,
+    ) -> Result<Output, String> {
+        use std::io::{BufRead, BufReader, Read};
+        const TOOL: &str = "mercs-update";
+        let mut child = self
+            .command(TOOL)
+            .args(args)
+            .arg("--progress")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| tool_failure(TOOL, &e))?;
+        // Read beside the reports, so that a long error cannot fill its pipe.
+        let mut errors = child.stderr.take().expect("piped errors");
+        let errors = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = errors.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        });
+        let mut said = String::new();
+        for line in BufReader::new(child.stdout.take().expect("piped output"))
+            .lines()
+            .map_while(Result::ok)
+        {
+            match Progress::parse(&line) {
+                Some(report) => {
+                    let _ = progress.send(report);
+                }
+                None => {
+                    said.push_str(&line);
+                    said.push('\n');
+                }
+            }
+        }
+        let status = child.wait().map_err(|e| e.to_string())?;
+        Ok(answer(
+            status.code(),
+            &said,
+            &errors.join().unwrap_or_default(),
+        ))
     }
 
     pub fn installed(&self) -> bool {
@@ -477,6 +542,58 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_lines_are_told_from_the_answer() {
+        let line =
+            r#"OPENMERCS-PROGRESS/1 {"done":5,"stage":"download","total":9,"version":"1.0.2"}"#;
+        let report = Progress::parse(line).unwrap();
+        assert_eq!(
+            (&*report.stage, report.done, report.total),
+            ("download", 5, 9)
+        );
+        for other in [
+            "READY ab 1.0.2 9",
+            "1.0.1 installed",
+            "OPENMERCS-PROGRESS/1 {",
+        ] {
+            assert_eq!(Progress::parse(other), None, "{other}");
+        }
+        assert_eq!(answer(Some(10), "READY x\n", "curl: note").text, "READY x");
+        assert_eq!(
+            answer(Some(1), "", "download failed\n").text,
+            "download failed"
+        );
+    }
+
+    /// Run against an installation whose feed is a slow local server.
+    #[test]
+    #[ignore = "needs MERCS_TEST_INSTALL, an installed version folder, and its OPENMERCS_FIXTURE"]
+    fn a_real_update_reports_while_it_downloads() {
+        let root = PathBuf::from(std::env::var_os("MERCS_TEST_INSTALL").unwrap());
+        let install = Install {
+            root,
+            version: "1.0.0".into(),
+        };
+        let (sender, reports) = std::sync::mpsc::channel();
+        let output = install.update(&["check"], &sender).unwrap();
+        assert_eq!(output.code, 10, "{}", output.text);
+        let offer = Offer::parse(&output.text).unwrap();
+        let seen: Vec<_> = reports.try_iter().collect();
+        println!(
+            "{} reports, first {:?}, last {:?}",
+            seen.len(),
+            seen[0],
+            seen.last()
+        );
+        assert!(seen.windows(2).all(|p| p[0].done <= p[1].done), "went back");
+        assert!(seen.iter().filter(|p| p.stage == "download").count() > 10);
+        assert_eq!(seen.last().unwrap().done, offer.bytes);
+        let (sender, reports) = std::sync::mpsc::channel();
+        let output = install.update(&["apply", &offer.digest], &sender).unwrap();
+        assert_eq!((output.code, &*output.text), (0, "Installed 1.0.1"));
+        assert!(reports.try_iter().all(|p| p.stage == "verify"));
+    }
     #[test]
     fn only_windows_malware_blocks_point_to_protection_history() {
         for code in [2, 5, 225, 226] {

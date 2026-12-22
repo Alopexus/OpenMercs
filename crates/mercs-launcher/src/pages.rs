@@ -4,6 +4,7 @@ mod settings;
 mod setup;
 mod support;
 mod textures;
+mod transfer;
 use setup::Stage;
 
 use crate::{
@@ -325,6 +326,7 @@ pub struct Pages {
     finding: bool,
     dialog: Option<(Page, Receiver<Chosen>)>,
     update: Option<Update>,
+    transfer: transfer::Transfer,
     status: String,
     offer: Option<runtime::Offer>,
     startup: Startup,
@@ -386,6 +388,7 @@ impl Pages {
             finding: false,
             dialog: None,
             update: None,
+            transfer: Default::default(),
             status: "Not checked".into(),
             offer: None,
             startup: Startup::default(),
@@ -478,15 +481,16 @@ impl Pages {
             return;
         }
         self.status = match action {
-            "check" => "Checking for updates and downloading any new version…".into(),
+            "check" => "Checking for updates…".into(),
             "apply" => "Verifying and installing the approved update…".into(),
             _ => format!("Working on {action}..."),
         };
+        let progress = self.transfer.begin(action);
         self.update = Some((
             action,
             background(move || match (action, offer) {
-                ("apply", Some(offer)) => install.tool("mercs-update", &[action, &offer.digest]),
-                _ => install.tool("mercs-update", &[action]),
+                ("apply", Some(offer)) => install.update(&[action, &offer.digest], &progress),
+                _ => install.update(&[action], &progress),
             }),
         ));
     }
@@ -531,6 +535,7 @@ impl Pages {
         // Poll the package worker even while first run requests another frame.
         let mut changed = self.poll_textures();
         changed |= self.poll_packages() || self.setup == Some(Stage::Search);
+        changed |= self.transfer.poll();
         if let Some((child, _)) = &mut self.child {
             match child.try_wait() {
                 Ok(Some(code)) => {
@@ -597,6 +602,7 @@ impl Pages {
         {
             let action = *action;
             self.update = None;
+            self.transfer = Default::default();
             match result {
                 Ok(output) => {
                     self.status = if action == "check" && output.code == 10 {
@@ -832,6 +838,7 @@ impl Pages {
                                 }
                                 let gap = if small { 16. } else { 24. };
                                 if page == Page::Home {
+                                    self.update_strip(ui, gap);
                                     self.texture_row(ui);
                                 }
                                 self.banner(ui, page, gap);
@@ -949,6 +956,16 @@ impl Pages {
             let start = rect.left_center() + vec2(24., 0.);
             if page == Page::Updates && self.offer.is_some() {
                 p.circle_filled(start + vec2(galley.size().x + 12., 0.), 4., BRIGHT);
+            } else if page == Page::Updates
+                && let Some(percent) = self.transfer.percent()
+            {
+                p.text(
+                    rect.right_center() - vec2(24., 0.),
+                    egui::Align2::RIGHT_CENTER,
+                    percent,
+                    egui::FontId::monospace(12.),
+                    AMBER,
+                );
             }
             p.galley(
                 start - vec2(0., galley.size().y / 2.),
@@ -1141,6 +1158,27 @@ impl Pages {
                 self.play("vr");
             }
         }
+    }
+
+    /// A download under way, on Home. PLAY above it stays available.
+    fn update_strip(&mut self, ui: &mut Ui, gap: f32) {
+        if self.update.is_none() || self.transfer.percent().is_none() {
+            return;
+        }
+        ui.add_space(gap);
+        let strip = egui::Frame::NONE
+            .fill(Color::from_white_alpha(10))
+            .stroke((1., Color::from_white_alpha(36)))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.transfer.draw(ui);
+            });
+        #[cfg(test)]
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("review-update"), strip.response.rect));
+        let _ = strip;
     }
 
     fn banner(&mut self, ui: &mut Ui, page: Page, gap: f32) {
@@ -1576,6 +1614,78 @@ mod tests {
             assert_eq!(pages.source, source);
             frame(&mut host, &mut pages, "addons");
         }
+    }
+
+    #[test]
+    fn a_running_download_shows_on_home_and_updates_and_leaves_play_alone() {
+        const TOTAL: u64 = 3_126_319_623;
+        for (w, h) in [(960, 600), (1280, 720)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+            pages.media.usable = true;
+            pages.media.tested = true;
+            pages.media.archive = "Mercenaries/MW2.PRJ".into();
+            pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+            let (_sender, receiver) = mpsc::channel();
+            pages.update = Some(("check", receiver));
+            pages.status = "Checking for updates…".into();
+            let draw = |host: &mut crate::ui::UiHost, pages: &mut Pages, name: &str| {
+                let strip = egui::Id::new("review-update");
+                host.context().data_mut(|d| d.remove::<egui::Rect>(strip));
+                let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+                for _ in 0..2 {
+                    let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+                    frame.clear_transparent();
+                    paint.paint(&mut frame);
+                }
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                    image::RgbaImage::from_raw(w, h, frame.colour.into_flattened())
+                        .unwrap()
+                        .save(PathBuf::from(dir).join(format!("{w}-{name}.png")))
+                        .unwrap();
+                }
+                host.context().data(|d| d.get_temp::<egui::Rect>(strip))
+            };
+            // Looking for an update is not worth a strip on Home.
+            assert_eq!(draw(&mut host, &mut pages, "update-checking"), None);
+            pages
+                .transfer
+                .fixture("download", 1_244_000_000, TOTAL, 8_400_000);
+            let strip = draw(&mut host, &mut pages, "update-home").expect("no strip on Home");
+            assert!(
+                strip.width() > 600. && strip.bottom() < h as f32,
+                "{strip:?}"
+            );
+            assert!(!pages.busy(), "a download took PLAY away");
+            pages.transfer.fixture("unpack", 1_610_612_736, TOTAL, 0);
+            assert!(draw(&mut host, &mut pages, "update-unpacking").is_some());
+            pages.page = Page::Updates;
+            pages
+                .transfer
+                .fixture("download", 1_244_000_000, TOTAL, 8_400_000);
+            assert_eq!(draw(&mut host, &mut pages, "update-page"), None);
+            pages.transfer.fixture("download", 1_244_000_000, TOTAL, 0);
+            draw(&mut host, &mut pages, "update-stalled");
+            pages.update = Some(("apply", mpsc::channel().1));
+            pages.transfer.begin("apply");
+            pages.transfer.fixture("verify", 2_100_000_000, TOTAL, 0);
+            draw(&mut host, &mut pages, "update-installing");
+            assert!(pages.busy());
+        }
+    }
+
+    #[test]
+    fn a_finished_check_clears_the_progress_and_offers_the_update() {
+        let mut pages = Pages::new(Install::here().unwrap(), &egui::Context::default());
+        let (sender, receiver) = mpsc::channel();
+        pages.update = Some(("check", receiver));
+        pages.transfer.fixture("download", 500, 500, 100);
+        let text = format!("READY {} 1.0.2 500", "f".repeat(64));
+        sender.send(Ok(Output { code: 10, text })).unwrap();
+        assert!(pages.poll());
+        assert!(pages.offer.is_some() && pages.transfer.percent().is_none());
     }
 
     #[test]

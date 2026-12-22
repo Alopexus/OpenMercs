@@ -106,7 +106,9 @@ impl Pages {
                 ui.monospace(&self.install.version);
                 ui.monospace(mercs_net::BUILD);
             });
-            ui.label(&self.status);
+            if !self.transfer.draw(ui) {
+                ui.label(&self.status);
+            }
             if self.offer.is_some() {
                 ui.horizontal(|ui| {
                     let apply = ui.add(
@@ -125,7 +127,7 @@ impl Pages {
                 });
             }
             let detail =
-                "Updates download and verify first. You choose when to install and restart.";
+                "Updates download and verify first, and you can play meanwhile. You choose when to install and restart.";
             ui.label(RichText::new(detail).monospace().size(11.).color(MUTED));
         });
         ui.add_space(12.);
