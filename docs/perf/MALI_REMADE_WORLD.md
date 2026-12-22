@@ -759,6 +759,11 @@ With session 1's defaults the fight was 20.2 ms of GPU busy (span 21.6, 45.6 fps
   and each hitch with what it was spent on.
 - **Give the first run `MERCS_TEXTURES_WAIT=1` and leave it out**: a new install builds textures from the
   player's files, which slowed the first city flight to 56 frames a second against 67.
+- **Which core the main thread flies on decides its CPU time**, and the phone's frame governor decides that once a
+  flight: it sets the thread's `uclamp.max` (`/proc/<pid>/task/<tid>/sched`) to 1024, or to about 440 to 490, and the
+  scheduler then never gives it the fastest core: 12 ms of work a frame on sig2scn1 for 9. `core_trials.py` flies many
+  short flights and prints the ceiling, the core and the rate. `MERCS_ANDROID_HINT` changes the ceiling once the
+  flight's own loop reports to it: a target of 16.7 ms lowers it, 8 ms raises it.
 - **On macOS time whole frames** (`MERCS_SELFTEST_PROFILE_GPU=off`): with the GPU's rows on, the M2 stopped
   answering and the client left with exit 3.
 
