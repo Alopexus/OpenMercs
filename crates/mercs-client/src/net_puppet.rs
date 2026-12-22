@@ -892,6 +892,19 @@ pub(crate) mod tests {
     /// Mech and a vehicle 100 m north, each in the world's records as a
     /// mission assembles them: what the HUD and the cockpit read.
     pub(crate) fn copy() -> MissionRuntime {
+        copy_under(stand_ins())
+    }
+
+    /// [`copy`] with the ground relief's rule on, for a relief of the
+    /// test's own to be installed.
+    pub(crate) fn copy_for_relief() -> MissionRuntime {
+        copy_under(mercs_sim::mission_runtime::StandIns {
+            ground_relief: true,
+            ..stand_ins()
+        })
+    }
+
+    fn copy_under(stand_ins: mercs_sim::mission_runtime::StandIns) -> MissionRuntime {
         use mercs_sim::ai::ActorAllegiance;
         use mercs_sim::formation::MemberPlacement;
         use mercs_sim::sensors::ContactFlags;
@@ -954,7 +967,7 @@ pub(crate) mod tests {
             Vec::new(),
             Vec::new(),
             Vec::new(),
-            stand_ins(),
+            stand_ins,
         );
         runtime.pilots[0].actor_index = Some(0);
         runtime.ai = ai;

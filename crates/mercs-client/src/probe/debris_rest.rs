@@ -125,6 +125,8 @@ fn drawn(client: &Client, x: f64, z: f64, over: f64) -> f64 {
         .relief()
         .and_then(|r| r.height_at(fx, fz));
     match (&client.relief_ground, relief) {
+        // (Asked from under the relief, the support answers the plane.)
+        (_, Some(r)) if r > fy && support == 0.0 => f64::from(r),
         (Some(ground), Some(r)) if f64::from(r) == support => f64::from(ground.drawn_height(x, z)),
         _ => support,
     }

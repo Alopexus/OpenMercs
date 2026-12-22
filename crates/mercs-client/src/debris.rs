@@ -1815,7 +1815,7 @@ impl Blast {
     /// its fall ([`meet`]), not the ground under the explosion for every
     /// brand.
     pub fn settle(&mut self, height: impl Fn(f64, f64, f64) -> f64) {
-        let over = self.at[1].max(self.ground) + 400.0;
+        let over = self.at[1].max(self.ground) + REST_OVER;
         let mut lands = [[0.0, self.ground]; MOST_BRANDS];
         for n in 0..self.brands.min(MOST_BRANDS as u32) {
             let (v, ..) = self.flight_from(n, self.ground);
@@ -2288,9 +2288,9 @@ pub enum Surface {
 /// and its colour (sRGB, `0..1`), the fall, whether it is its burst's first
 /// card on the ground (which throws the dust), and whether the player has
 /// seen it lately. Each piece's rest ([`Throw::settle`]): when its first
-/// fall comes down, the ground it meets and the ground its bounce ends on,
-/// three a piece; none, every piece on `ground` (as before round six,
-/// `MERCS_DEBRIS_REST=hit`).
+/// fall comes down, the ground it meets, the ground its bounce ends on and
+/// how long that lasts, four a piece; none, every piece on `ground` (as
+/// before round six, `MERCS_DEBRIS_REST=hit`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Throw {
     pub seed: u32,
@@ -2298,7 +2298,7 @@ pub struct Throw {
     pub at: [f64; 3],
     pub surface: Surface,
     pub ground: f64,
-    pub rests: Vec<[f64; 3]>,
+    pub rests: Vec<[f64; 4]>,
     pub soil: [f32; 3],
     pub gravity: f64,
     pub dust: bool,
@@ -2650,9 +2650,9 @@ impl Throw {
     #[must_use]
     pub fn piece(&self, n: u32, seconds: f64) -> Option<Placed> {
         let (start, v, size, mesh, tint, plate) = self.launch(n);
-        let (first, ground, settle) = match self.rests.get(n as usize) {
-            Some(&[first, ground, settle]) => (Some(first), ground, settle),
-            None => (None, self.ground, self.ground),
+        let (first, ground, settle, stop) = match self.rests.get(n as usize) {
+            Some(&[first, ground, settle, stop]) => (Some(first), ground, settle, Some(stop)),
+            None => (None, self.ground, self.ground, None),
         };
         Fall {
             seed: self.seed,
@@ -2661,6 +2661,7 @@ impl Throw {
             settle,
             lie: LIE_SECONDS,
             first,
+            stop,
         }
         .flown(n, seconds, size, start, v, mesh, tint, plate)
     }
@@ -2853,11 +2854,13 @@ impl Throw {
     /// than `over`, where its first fall meets it and where its bounce ends
     /// ([`Fall::rests`]), not the ground under the hit for every piece.
     /// Off the ground up to 4 m over the hit (a rise, or a roof it flies
-    /// onto); off a building, a Mech or rubble under where it was thrown
-    /// from (never onto a roof).
-    pub fn settle(&mut self, height: impl Fn(f64, f64, f64) -> f64) {
+    /// onto), and off a relief tile or a terrain sheet, which `on_ground`
+    /// says (their surface is a [`Surface::Building`]'s); off a building, a
+    /// Mech or rubble under where it was thrown from (never onto a roof).
+    pub fn settle(&mut self, on_ground: bool, height: impl Fn(f64, f64, f64) -> f64) {
         let over = match self.surface {
-            Surface::Ground | Surface::Cover { .. } => self.at[1] + 400.0,
+            Surface::Ground | Surface::Cover { .. } => self.at[1] + REST_OVER,
+            _ if on_ground => self.at[1] + REST_OVER,
             Surface::Rubble { half, .. } => self.at[1] + half[1],
             Surface::Armour { .. } | Surface::Building { .. } => self.at[1],
         };
@@ -2875,7 +2878,8 @@ impl Throw {
 /// **How a piece falls**: its throw's seed, the fall, the ground its first
 /// fall comes down on, the ground its bounce ends on, where it comes to
 /// rest (the same as `ground` before round six), how long it lies there
-/// before sinking away, and when its first fall comes down.
+/// before sinking away, when its first fall comes down, and how long its
+/// bounce lasts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fall {
     pub seed: u32,
@@ -2886,12 +2890,18 @@ pub struct Fall {
     /// When its first fall comes down ([`meet`]); `None`, where a fall
     /// from `start` reaches `ground` on its way down (as before round six).
     pub first: Option<f64>,
+    /// How long its bounce lasts, where the ground ends it early
+    /// ([`Self::rests`]); `None`, to its own end.
+    pub stop: Option<f64>,
 }
 
 /// A piece's bounce: this share of the speed it lands at, up, and this share
 /// of its speed along.
 const BOUNCE_UP: f64 = 0.3;
 const BOUNCE_ALONG: f64 = 0.45;
+/// The steps a bounce is followed in where the ground at its end stands
+/// higher than it rises ([`Fall::rests`]).
+const BOUNCE_STEPS: u32 = 8;
 
 /// The seconds a fall from `start` rising at `rise` takes down to `rest`,
 /// at `gravity`.
@@ -2928,26 +2938,103 @@ static SETTLED: [std::sync::atomic::AtomicU64; 2] = [
     std::sync::atomic::AtomicU64::new(0),
 ];
 
-fn settled(took: std::time::Duration) {
+fn settled(tally: &[std::sync::atomic::AtomicU64; 2], took: std::time::Duration) {
     use std::sync::atomic::Ordering::Relaxed;
     let nanos = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
-    SETTLED[0].fetch_add(nanos, Relaxed);
-    SETTLED[1].fetch_max(nanos, Relaxed);
+    tally[0].fetch_add(nanos, Relaxed);
+    tally[1].fetch_max(nanos, Relaxed);
+}
+
+/// A tally in milliseconds: in all, and the most in one step.
+fn spent(tally: &[std::sync::atomic::AtomicU64; 2]) -> (f64, f64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    #[allow(clippy::cast_precision_loss)]
+    let ms = |k: usize| tally[k].load(Relaxed) as f64 / 1e6;
+    (ms(0), ms(1))
 }
 
 /// [`SETTLED`] in milliseconds: in all, and the most in one step.
 #[must_use]
 pub fn settle_cost() -> (f64, f64) {
-    use std::sync::atomic::Ordering::Relaxed;
-    #[allow(clippy::cast_precision_loss)]
-    let ms = |k: usize| SETTLED[k].load(Relaxed) as f64 / 1e6;
-    (ms(0), ms(1))
+    spent(&SETTLED)
+}
+
+/// **The heavy hits' chunks' settling**, as [`SETTLED`] (they were not timed
+/// before 2026-12-23).
+static CHUNKS_SETTLED: [std::sync::atomic::AtomicU64; 2] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+
+/// [`CHUNKS_SETTLED`] in milliseconds: in all, and the most in one step.
+#[must_use]
+pub fn chunk_settle_cost() -> (f64, f64) {
+    spent(&CHUNKS_SETTLED)
 }
 
 /// A march's step along a fall, seconds, and how far below the ground
-/// under the hit a fall is followed (world units, 50 m).
+/// under the hit a fall is followed (world units, 300 m: off a valley's rim
+/// to its floor; 50 m before 2026-12-23, where a longer fall ended in the
+/// air).
 const MEET_STEP: f64 = 0.08;
-const MEET_DEPTH: f64 = 5_000.0;
+const MEET_DEPTH: f64 = 30_000.0;
+/// Ground this far over the ground under the hit, where a fall never over it
+/// would come down, is a bank the fall went into (world units).
+const INTO_A_BANK: f64 = 10.0;
+
+/// How far over a hit on the ground, a relief tile or a terrain sheet what it
+/// throws may still come to rest (a rise of ground, or a low roof it flies
+/// onto), world units.
+const REST_OVER: f64 = 400.0;
+
+/// A hit this far under the relief or more is under it (a tunnel, a pit the
+/// relief runs over), world units.
+const UNDER_RELIEF: f64 = 100.0;
+
+/// **The ground a piece thrown from `at` may rest on**, under `(x, z)` with
+/// what it rests on no higher than `over` (2026-12-23; the owner: chunks
+/// "float well above the terrain relief still, instead of settling upon the
+/// surface of the terrain relief"): the highest surface no higher than
+/// `over`, as [`mercs_sim::support::SupportSurface::height_below`] answers
+/// it, except that **the relief is solid**. Where the relief itself stands
+/// higher than `over` the piece has met its slope, and rests on it.
+///
+/// Without that a piece thrown up a slope found nothing under `over`, and
+/// `height_below` answers nothing with the floor plane at `y = 0`: in a
+/// valley of the relief, up to 79 m over the ground (measured), on a hill
+/// under it. What a shot (ADR 0210) and an actor (ADR 0212) over a
+/// basin had met before it.
+///
+/// A hit under the relief (a tunnel) keeps what lies under `over` there.
+fn rest_ground(
+    support: &mercs_sim::support::SupportSurface,
+    at: [f64; 3],
+) -> impl Fn(f64, f64, f64) -> f64 + '_ {
+    #[allow(clippy::cast_possible_truncation)]
+    let relief = move |x: f64, z: f64| support.relief()?.height_at(x as f32, z as f32);
+    let open = at[1]
+        >= f64::from(relief(at[0], at[2]).unwrap_or(mercs_sim::support::GROUND_PLANE))
+            - UNDER_RELIEF;
+    move |x, z, over| {
+        #[allow(clippy::cast_possible_truncation)]
+        let over = over as f32;
+        #[allow(clippy::cast_possible_truncation)]
+        let below = support.height_below(x as f32, z as f32, over);
+        // (`below` higher than asked is the plane, standing for nothing.)
+        let ground = relief(x, z)
+            .filter(|relief| *relief > over && (open || below > over))
+            .unwrap_or(below);
+        f64::from(ground)
+    }
+}
+
+/// Whether the shot of the step's that struck at `at` struck the ground: the
+/// ground's own test, a tile of the relief or a terrain sheet
+/// ([`craters::struck`]), which are scenery to the simulation.
+fn struck_ground(runtime: &MissionRuntime, at: [f64; 3]) -> bool {
+    nearest_impact(&runtime.step_impacts, at)
+        .is_some_and(|(_, impact)| craters::struck(runtime, impact) != craters::Struck::Else)
+}
 
 /// **When and on what ground a fall from `start` at `v` first comes
 /// down**, `lift` over it (`height(x, z)` under it), at `gravity`: marched
@@ -2955,8 +3042,11 @@ const MEET_DEPTH: f64 = 5_000.0;
 /// the last step over the ground and the first under it, so a fall that
 /// strikes a rise (rising or falling) or drops past the ground under the
 /// hit (`ground`) comes down where it meets what is there. A fall never
-/// over the ground it is thrown from (into a bank) comes down as before,
-/// on `ground`; one meeting nothing, [`MEET_DEPTH`] under it.
+/// over the ground it is thrown from comes down as before, on `ground`; but
+/// where that is inside a bank ([`INTO_A_BANK`]) it goes nowhere, and lies
+/// where it was thrown from (2026-12-23: with the relief solid a brand
+/// thrown into a hillside came down inside the hill). One meeting nothing,
+/// [`MEET_DEPTH`] under it.
 fn meet(
     gravity: f64,
     ground: f64,
@@ -2988,7 +3078,12 @@ fn meet(
             return if over_once {
                 [end, floor]
             } else {
-                [fall_seconds(gravity, start[1], v[1], ground + lift), ground]
+                let down = fall_seconds(gravity, start[1], v[1], ground + lift);
+                if at(down).1 > ground + lift.max(INTO_A_BANK) {
+                    [0.0, at(0.0).1]
+                } else {
+                    [down, ground]
+                }
             };
         }
         t = (t + MEET_STEP).min(end);
@@ -3010,8 +3105,11 @@ fn meet(
 impl Fall {
     /// **Where a piece comes to rest** (round six): when its first fall
     /// from `start` at `v` comes down and on what ground, `lift` over it
-    /// ([`meet`]), and the ground its bounce ends on, each `height(x, z)`
-    /// where it is then.
+    /// ([`meet`]), the ground its bounce ends on, each `height(x, z)` where
+    /// it is then, and how long the bounce lasts: to its own end, or, where
+    /// the ground there stands higher than the bounce rises (2026-12-23: a
+    /// cliff's face, now the relief is solid), until it meets that ground,
+    /// so a piece does not climb it.
     #[must_use]
     pub fn rests(
         gravity: f64,
@@ -3020,15 +3118,37 @@ impl Fall {
         v: [f64; 3],
         lift: f64,
         height: impl Fn(f64, f64) -> f64,
-    ) -> [f64; 3] {
+    ) -> [f64; 4] {
         let [first, met] = meet(gravity, ground, start, v, lift, &height);
-        let second = 2.0 * BOUNCE_UP * (gravity * first - v[1]).abs() / gravity;
-        let still = first + BOUNCE_ALONG * second;
-        [
-            first,
-            met,
-            height(start[0] + v[0] * still, start[2] + v[2] * still),
-        ]
+        let up = BOUNCE_UP * (gravity * first - v[1]).abs();
+        let second = 2.0 * up / gravity;
+        let under = |s: f64| {
+            let t = first + BOUNCE_ALONG * s;
+            height(start[0] + v[0] * t, start[2] + v[2] * t)
+        };
+        let end = under(second);
+        if end - met <= 0.5 * up * up / gravity {
+            return [first, met, end, second];
+        }
+        let over = |s: f64| met + up * s - 0.5 * gravity * s * s - under(s);
+        let (mut before, mut after) = (0.0, second);
+        for k in 1..BOUNCE_STEPS {
+            let s = second * f64::from(k) / f64::from(BOUNCE_STEPS);
+            if over(s) < 0.0 {
+                after = s;
+                break;
+            }
+            before = s;
+        }
+        for _ in 0..10 {
+            let middle = 0.5 * (before + after);
+            if over(middle) < 0.0 {
+                after = middle;
+            } else {
+                before = middle;
+            }
+        }
+        [first, met, under(before), before]
     }
 
     /// **A piece's flight** from `start` at `v`, `size` across and resting
@@ -3057,9 +3177,16 @@ impl Fall {
         // half its way along; from the ground it came down on to the
         // ground it ends on.
         let up = BOUNCE_UP * (g * first - v[1]).abs();
-        let second = 2.0 * up / g;
+        let whole = 2.0 * up / g;
+        let second = self.stop.map_or(whole, |stop| stop.min(whole));
         let along = BOUNCE_ALONG;
-        let step = self.settle - self.ground;
+        // (Ended early it is still in the air of its own arc.)
+        let arc = if second < whole {
+            up * second - 0.5 * g * second * second
+        } else {
+            0.0
+        };
+        let step = self.settle - self.ground - arc;
         let t = seconds.max(0.0);
         let landed = [start[0] + v[0] * first, rest, start[2] + v[2] * first];
         let at = if t < first {
@@ -3957,14 +4084,7 @@ impl Debris {
             // Each rests where it comes down, as the step's other pieces
             // (not under `MERCS_DEBRIS_REST=hit`).
             if !self.rest_at_hit {
-                #[allow(clippy::cast_possible_truncation)]
-                throw.settle(|x, z, over| {
-                    f64::from(
-                        runtime
-                            .support
-                            .height_below(x as f32, z as f32, over as f32),
-                    )
-                });
+                throw.settle(true, rest_ground(&runtime.support, throw.at));
             }
             throws.push(throw);
         }
@@ -4084,15 +4204,10 @@ impl Debris {
         // A mark `width` across at `at`, on the ground's slope over its
         // own reach.
         let mark = |at: [f64; 3], width: f32| {
-            let height = |dx: f64, dz: f64| {
-                #[allow(clippy::cast_possible_truncation)]
-                let (x, z, y) = (
-                    (at[0] + dx) as f32,
-                    (at[2] + dz) as f32,
-                    (at[1] + 300.0) as f32,
-                );
-                f64::from(runtime.support.height_below(x, z, y))
-            };
+            // (The relief solid as for the pieces, so a wide mark in a valley
+            // does not lean up to the floor plane.)
+            let under = rest_ground(&runtime.support, at);
+            let height = |dx: f64, dz: f64| under(at[0] + dx, at[2] + dz, at[1] + 300.0);
             let reach = f64::from(width) * 0.5;
             Mark {
                 at,
@@ -4133,6 +4248,7 @@ impl Debris {
         // A heavy hit's chunks (ADR 0118's second part), once a step.
         if self.chunks && self.impacts_tick != Some(tick) {
             self.impacts_tick = Some(tick);
+            let started = std::time::Instant::now();
             chunks::answer(
                 self.blowouts.get_mut(),
                 runtime,
@@ -4143,6 +4259,7 @@ impl Debris {
                 !self.rest_at_hit,
                 self.normals,
             );
+            settled(&CHUNKS_SETTLED, started.elapsed());
         }
         // A heavy hit's crater in the drawn ground (ADR 0125), once a step.
         if self.craters_on && self.craters_tick != Some(tick) {
@@ -4400,12 +4517,7 @@ impl Debris {
                 for k in 0..round {
                     let turn = f64::from(k) / f64::from(round) * std::f64::consts::TAU + 0.4;
                     let (x, z) = (at[0] + turn.cos() * out, at[2] + turn.sin() * out);
-                    #[allow(clippy::cast_possible_truncation)]
-                    let y = f64::from(runtime.support.height_below(
-                        x as f32,
-                        z as f32,
-                        p.y + 5_000.0,
-                    ));
+                    let y = rest_ground(&runtime.support, at)(x, z, f64::from(p.y) + 5_000.0);
                     marks.push(mark([x, y, z], each));
                 }
             }
@@ -4840,12 +4952,7 @@ impl Debris {
                         #[allow(clippy::cast_precision_loss)]
                         let out = GAUSS_GOUGE_STEP * k as f64;
                         let (x, z) = (at[0] + line[0] / flat * out, at[2] + line[2] / flat * out);
-                        #[allow(clippy::cast_possible_truncation)]
-                        let y = f64::from(runtime.support.height_below(
-                            x as f32,
-                            z as f32,
-                            p.y + 300.0,
-                        ));
+                        let y = rest_ground(&runtime.support, at)(x, z, f64::from(p.y) + 300.0);
                         marks.push(mark([x, y, z], width));
                     }
                 }
@@ -5057,12 +5164,7 @@ impl Debris {
                         #[allow(clippy::cast_precision_loss)]
                         let out = GAUSS_GOUGE_STEP * j as f64;
                         let (x, z) = (at[0] + line[0] / flat * out, at[2] + line[2] / flat * out);
-                        #[allow(clippy::cast_possible_truncation)]
-                        let y = f64::from(runtime.support.height_below(
-                            x as f32,
-                            z as f32,
-                            p.y + 300.0,
-                        ));
+                        let y = rest_ground(&runtime.support, at)(x, z, f64::from(p.y) + 300.0);
                         marks.push(mark([x, y, z], width));
                     }
                 }
@@ -5325,22 +5427,17 @@ impl Debris {
         // Round six: the step's new pieces and brands each rest where they
         // come down (not under `MERCS_DEBRIS_REST=hit`).
         if !self.rest_at_hit {
-            #[allow(clippy::cast_possible_truncation)]
-            let below = |x: f64, z: f64, over: f64| {
-                f64::from(
-                    runtime
-                        .support
-                        .height_below(x as f32, z as f32, over as f32),
-                )
-            };
             let started = std::time::Instant::now();
             for throw in throws.iter_mut().filter(|t| t.rests.is_empty()) {
-                throw.settle(below);
+                // (A Mech's shard flies off its hull, whatever it stands on.)
+                let on_ground = matches!(throw.surface, Surface::Building { .. })
+                    && struck_ground(runtime, throw.at);
+                throw.settle(on_ground, rest_ground(&runtime.support, throw.at));
             }
             for blast in blasts.iter_mut().filter(|b| b.lands.is_none()) {
-                blast.settle(below);
+                blast.settle(rest_ground(&runtime.support, blast.at));
             }
-            settled(started.elapsed());
+            settled(&SETTLED, started.elapsed());
         }
         throws.retain(|throw| {
             !throw.culled && !throw.over(f64::from(tick - throw.tick) / STEPS_PER_SECOND)
@@ -7142,12 +7239,12 @@ mod tests {
         };
         let before = throw(GRAVITY);
         let mut after = throw(GRAVITY);
-        after.settle(slope);
+        after.settle(false, slope);
         let (mut worst_before, mut worst_after) = (f64::MIN, f64::MIN);
         for n in 0..PIECES_PER_CARD {
             let old = before.piece(n, 10.0).expect("lying");
             let new = after.piece(n, 10.0).expect("lying");
-            let [_, _, settle] = after.rests[n as usize];
+            let [_, _, settle, _] = after.rests[n as usize];
             assert!(
                 (new.rows[1][3]
                     - settle
@@ -7172,6 +7269,274 @@ mod tests {
         assert!(worst_after < 5.0, "after, none over it: {worst_after}");
     }
 
+    /// **A valley of the relief under the floor plane**: its floor 20 m
+    /// down, its side from `x` = 6,400 rising by `rise` a unit to the plane.
+    struct Valley {
+        rise: f64,
+    }
+
+    impl Valley {
+        fn height(&self, x: f64) -> f64 {
+            (-2_000.0 + (x - 6_400.0).max(0.0) * self.rise).min(-1.0)
+        }
+    }
+
+    impl mercs_sim::relief::ReliefSource for Valley {
+        fn tile_heights(&self, tx: i64, _: i64) -> Vec<f64> {
+            use mercs_sim::relief::{TILE_SIZE, TILE_STEP, TILE_VERTICES};
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
+            (0..TILE_VERTICES * TILE_VERTICES)
+                .map(|k| {
+                    let i = (k % TILE_VERTICES) as i64;
+                    self.height((tx * TILE_SIZE + i * TILE_STEP) as f64)
+                })
+                .collect()
+        }
+
+        fn bound(&self) -> f64 {
+            2_000.0
+        }
+    }
+
+    /// Every piece lying ten seconds after an ER PPC's bolt (or an AC/20's
+    /// shell, its burst's cards and its brands) strikes `on` that valley's
+    /// relief at each `x` of `places`: its kind, where it lies, and the
+    /// height it was given to rest on.
+    fn thrown_in_the_valley(
+        rise: f64,
+        places: &[f64],
+        shell: bool,
+    ) -> Vec<(String, [f64; 3], f64)> {
+        use mercs_sim::mission_runtime::SCENERY_TARGET_BASE;
+        use mercs_sim::movement::Vector3;
+        let mut lying = Vec::new();
+        for (k, &x) in places.iter().enumerate() {
+            let mut runtime = crate::net_puppet::tests::copy_for_relief();
+            runtime.support = mercs_sim::support::SupportSurface::new(Vec::new(), Vec::new());
+            assert!(runtime.install_relief(std::sync::Arc::new(Valley { rise })));
+            #[allow(clippy::cast_possible_truncation)]
+            let at = Vector3 {
+                x: x as f32,
+                y: Valley { rise }.height(x) as f32,
+                z: 3_000.0,
+            };
+            runtime.build_relief_ahead(at, 3_000.0);
+            // Under Enhanced's relief the shot strikes the relief's tile, a
+            // piece of scenery, not the ground's own test.
+            let tile = runtime
+                .scenery
+                .iter()
+                .enumerate()
+                .position(|(index, piece)| {
+                    runtime.relief.as_ref().is_some_and(|r| r.is_relief(index))
+                        && (piece.min.x..=piece.max.x).contains(&at.x)
+                        && (piece.min.z..=piece.max.z).contains(&at.z)
+                })
+                .expect("a tile of the relief under the hit");
+            runtime.effects = mercs_sim::effects::EffectPool::bind([BURST_INDEX; 32]);
+            runtime.tick = 100 + 7 * i32::try_from(k).expect("few");
+            let (weapon_type, impact_effect, damage) =
+                if shell { (5, 11, 20.0) } else { (3, 6, 15.0) };
+            if shell {
+                for _ in 0..4 {
+                    runtime.effects.spawn(BURST_INDEX as i32, at, None);
+                }
+            }
+            runtime.step_impacts.push(mercs_sim::projectiles::Impact {
+                target: SCENERY_TARGET_BASE + u32::try_from(tile).expect("few"),
+                source: 0,
+                impact_effect,
+                damage,
+                heat_payload: 0.0,
+                position: at,
+                direction: Vector3 {
+                    x: 0.95,
+                    y: -0.3,
+                    z: 0.0,
+                },
+                weapon_type,
+                arrival: false,
+                shot_down: false,
+                entry: 0,
+            });
+            let mut debris = Debris::new(true);
+            debris.observe(
+                &runtime,
+                |_| Surface::Building {
+                    colours: [[120, 118, 112]; 2],
+                },
+                |_| [[0; 3]; 2],
+                |_| false,
+                |_, _, _, _| None,
+            );
+            for piece in debris.census(runtime.tick + 1_810) {
+                let rows = piece.placed.rows;
+                lying.push((
+                    piece.kind,
+                    [rows[0][3], rows[1][3], rows[2][3]],
+                    piece.ground,
+                ));
+            }
+        }
+        lying
+    }
+
+    /// **What a shot throws off a valley's relief lies on the relief**
+    /// (2026-12-23; the owner, flying the Warhawk's ER PPCs: debris chunks
+    /// "float well above the terrain relief still, instead of settling upon
+    /// the surface"): where the relief stands higher than the surfaces a
+    /// piece may rest on, and under the floor plane, the piece was given the
+    /// plane, 20 m up in the air here.
+    #[test]
+    fn what_a_shot_throws_in_a_valley_lies_on_the_relief() {
+        for (rise, shell) in [(0.3, false), (0.3, true), (3.0, false), (3.0, true)] {
+            // The level floor, the side's foot, and up it.
+            let places = [2_000.0, 5_900.0, 6_300.0, 6_500.0, 6_700.0];
+            let lying = thrown_in_the_valley(rise, &places, shell);
+            assert!(lying.len() >= 30, "{} lying", lying.len());
+            for (kind, at, given) in lying {
+                let ground = Valley { rise }.height(at[0]);
+                // (The relief's triangles between its 4 m corners stand up
+                // to a metre off the valley's own line at its foot.)
+                let slack = 40.0 + 0.5 * 400.0 * rise;
+                assert!(
+                    (at[1] - ground).abs() < slack,
+                    "{kind}, the side rising {rise}: at {at:?}, given {given:.0}, the ground {ground:.0}"
+                );
+            }
+        }
+    }
+
+    /// **Where the relief does not stand over a piece it rests exactly where
+    /// it did** (2026-12-23): on level ground, on a building's roof, on a
+    /// terrain sheet, and off a building never on its roof, `rest_ground`
+    /// answers as `height_below` does, and so does the whole fall.
+    #[test]
+    fn a_piece_on_the_flat_a_roof_or_a_sheet_rests_where_it_did() {
+        use mercs_sim::movement::Vector3;
+        use mercs_sim::support::{SupportBox, SupportSurface};
+        let p = |x: f32, y: f32, z: f32| Vector3 { x, y, z };
+        // A roof 10 m up over the origin; a sheet beyond it rising by a
+        // fifth; the floor plane round them, and a relief that is flat there.
+        let roof = SupportBox {
+            min_x: -1_500.0,
+            max_x: 1_500.0,
+            min_z: -1_500.0,
+            max_z: 1_500.0,
+            top: 1_000.0,
+        };
+        let sheet = vec![
+            [
+                p(5_000.0, 0.0, -5_000.0),
+                p(5_000.0, 0.0, 5_000.0),
+                p(15_000.0, 2_000.0, -5_000.0),
+            ],
+            [
+                p(15_000.0, 2_000.0, -5_000.0),
+                p(5_000.0, 0.0, 5_000.0),
+                p(15_000.0, 2_000.0, 5_000.0),
+            ],
+        ];
+        struct Flat;
+        impl mercs_sim::relief::ReliefSource for Flat {
+            fn tile_heights(&self, _: i64, _: i64) -> Vec<f64> {
+                use mercs_sim::relief::TILE_VERTICES;
+                vec![0.0; TILE_VERTICES * TILE_VERTICES]
+            }
+            fn bound(&self) -> f64 {
+                1.0
+            }
+        }
+        let mut support = SupportSurface::new(vec![roof], sheet);
+        support.set_relief(Some(mercs_sim::relief::ReliefField::new(
+            std::sync::Arc::new(Flat),
+        )));
+        #[allow(clippy::cast_possible_truncation)]
+        let below =
+            |x: f64, z: f64, y: f64| f64::from(support.height_below(x as f32, z as f32, y as f32));
+        let ground = Surface::Ground;
+        let wall = Surface::Building {
+            colours: [CONCRETE; 2],
+        };
+        let mut on = [0; 3];
+        for (at, surface, on_ground) in [
+            ([-9_000.0, 0.0, 0.0], ground, false),
+            ([0.0, 1_000.0, 0.0], ground, false),
+            ([1_510.0, 900.0, 0.0], wall, false),
+            ([10_000.0, 1_000.0, 0.0], ground, false),
+            ([10_000.0, 1_000.0, 0.0], wall, true),
+        ] {
+            let mut before = Throw {
+                at,
+                surface,
+                ground: below(at[0], at[2], at[1]),
+                ..throw(GRAVITY)
+            };
+            let mut after = before.clone();
+            before.settle(on_ground, below);
+            after.settle(on_ground, rest_ground(&support, at));
+            assert_eq!(before.rests, after.rests, "off {at:?}");
+            for n in 0..after.pieces() {
+                let [.., settle, _] = after.rests[n as usize];
+                let rows = after.piece(n, 10.0).expect("lying").rows;
+                let here = below(rows[0][3], rows[2][3], settle + 1.0);
+                assert!(
+                    (settle - here).abs() < 0.5,
+                    "{n} off {at:?}: {settle} {here}"
+                );
+                on[0] += usize::from(settle == 0.0);
+                on[1] += usize::from((settle - 1_000.0).abs() < 1e-3 && at[0] < 1_000.0);
+                on[2] += usize::from(settle != 0.0 && at[0] > 5_000.0);
+                assert!(at[0] != 1_510.0 || settle == 0.0, "off a wall, on its roof");
+            }
+        }
+        assert!(
+            on.iter().all(|&n| n >= 6),
+            "the plane, the roof, the sheet: {on:?}"
+        );
+    }
+
+    /// **A piece bouncing into a cliff stops at it** (2026-12-23): the relief
+    /// solid, a bounce ending inside a 15 m cliff would lie on top of it.
+    #[test]
+    fn a_bounce_does_not_climb_a_cliff() {
+        // Down on the level 1.2 s on at x = 720, its bounce along to 830.
+        let (start, v) = ([0.0, 0.0, 0.0], [600.0, 600.0, 0.0]);
+        let cliff = |x: f64, _: f64| ((x - 760.0) * 4.0).clamp(0.0, 1_500.0);
+        let [first, met, settle, stop] = Fall::rests(GRAVITY, 0.0, start, v, 0.0, cliff);
+        let up = BOUNCE_UP * (GRAVITY * first - v[1]).abs();
+        assert!(
+            met.abs() < 1e-9 && stop < 2.0 * up / GRAVITY,
+            "{met} {stop}"
+        );
+        assert!(
+            (0.0..=0.5 * up * up / GRAVITY).contains(&settle),
+            "{settle}"
+        );
+        let fall = Fall {
+            seed: 1,
+            gravity: GRAVITY,
+            ground: met,
+            settle,
+            lie: LIE_SECONDS,
+            first: Some(first),
+            stop: Some(stop),
+        };
+        let flown = |t: f64| {
+            let placed = fall.flown(0, t, (30.0, 0.0), start, v, 0, [0.0; 3], false);
+            placed.expect("lying").rows
+        };
+        let lying = flown(5.0);
+        assert!((lying[1][3] - settle).abs() < 1e-6 && lying == flown(9.0));
+        assert!((cliff(lying[0][3], 0.0) - settle).abs() < 1.0);
+        // Its arc runs into its rest without a jump.
+        let near = flown(first + stop - 1e-4);
+        assert!((near[1][3] - settle).abs() < 0.1, "{} {settle}", near[1][3]);
+        // The level: the whole bounce, as before.
+        let [_, _, flat, whole] = Fall::rests(GRAVITY, 0.0, start, v, 0.0, |_, _| 0.0);
+        assert!(flat == 0.0 && (whole - 2.0 * up / GRAVITY).abs() < 1e-9);
+    }
+
     /// **Round six**: a fall meets a rise it crosses, and a drop past the
     /// ground under the hit, where they are.
     #[test]
@@ -7193,7 +7558,17 @@ mod tests {
         let bank = |x: f64, _: f64| ((x - 100.0) * 2.0).max(0.0);
         let [when, met] = meet(GRAVITY, 0.0, start, v, 0.0, &bank);
         assert!((0.25..0.3).contains(&when) && met > 100.0, "{when} {met}");
-        // Nothing under it: 50 m down.
+        // Thrown into a slope steeper than its climb: it goes nowhere; a
+        // hop lower than its own lift over the level, as before.
+        let [when, met] = meet(GRAVITY, 0.0, start, v, 0.0, &|x, _| 2.0 * x);
+        assert!(when == 0.0 && met == 0.0, "{when} {met}");
+        let hop = [300.0, 90.0, 0.0];
+        let [when, met] = meet(GRAVITY, 0.0, start, hop, 11.0, &|_, _| 0.0);
+        assert!(
+            met == 0.0 && (when - 180.0 / GRAVITY).abs() < 1e-9,
+            "{when}"
+        );
+        // Nothing under it: 300 m down.
         let [_, none] = meet(GRAVITY, 0.0, start, v, 0.0, &|_, _| -1.0e9);
         assert!((none + MEET_DEPTH).abs() < 1e-9);
     }
