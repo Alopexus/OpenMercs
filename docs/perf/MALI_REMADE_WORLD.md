@@ -746,6 +746,24 @@ With session 1's defaults the fight was 20.2 ms of GPU busy (span 21.6, 45.6 fps
 
 ## How to measure
 
+**Since 2026-12-23**, for the terrain as it is now:
+
+- **The developer app only** (`com.openmercs.client`, `tools/android/build-apk.ps1`). A packaged app ignores
+  `env.txt`, so no lever and no frame log reaches it. It installs beside a player's own.
+- **The cases `bet1-r146-win`, `sig2-r146-win` and `lut4-r146-win`** of `census_phone.py` replay the standard run
+  recorded under ruleset 146. `city-win` and `sig2-win` pin older ground.
+- **Check that a recording names the remade sheets** (`remade_sheets` in its header) before timing remade terrain:
+  a sheet is drawn only where the flight collides with it, and a recording made without the packages draws the
+  original's terrain without saying so. The run's log says how many (`9 remade sheets` on sig2scn1).
+- **`python -I tools/perf/flight_report.py <run folder>...`** reads a run's frame log: the rate, the slowest frames
+  and each hitch with what it was spent on.
+- **Give the first run `MERCS_TEXTURES_WAIT=1` and leave it out**: a new install builds textures from the
+  player's files, which slowed the first city flight to 56 frames a second against 67.
+- **On macOS time whole frames** (`MERCS_SELFTEST_PROFILE_GPU=off`): with the GPU's rows on, the M2 stopped
+  answering and the client left with exit 3.
+
+The scripts named below under `mali-perf` and `s8` are no longer kept.
+
 - **Read every block by the flight's seconds first** (Mali session 1):
   `python -I <lane-scratch>\mali-perf\humps2.py <block>` (quiet 1 to 6 s, fight 9 to 20 s and 36 to
   46 s; busy, span and fps in each). `mali-perf\block.py <block>` gives the minute's means by pass with the

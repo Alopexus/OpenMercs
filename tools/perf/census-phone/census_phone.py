@@ -64,7 +64,12 @@ import census960  # noqa: E402  (its functions only; it runs nothing on import)
 
 SERIAL = os.environ.get("ANDROID_SERIAL") or subprocess.run(
     ["adb", "get-serialno"], capture_output=True, text=True).stdout.strip()
-PKG = "com.openmercs.client"
+# The developer app (`tools/android/build-apk.ps1`), which installs beside a
+# player's own. **The packaged apps cannot be measured this way**: a
+# launcher-managed game ignores `env.txt` (`android.rs`), so every lever and
+# the frame log would silently be left out. MERCS_CENSUS_PKG names another
+# developer build.
+PKG = os.environ.get("MERCS_CENSUS_PKG") or "com.openmercs.client"
 FILES = f"/sdcard/Android/data/{PKG}/files"
 OUT = f"{FILES}/census"
 SCREEN = "2772x1272"
@@ -120,6 +125,19 @@ CASES = {
                  "flight": "sig2scn1-standard-remade.flight.json",
                  "scene": "census-scene-sig2-cockpit.json", "end": 70},
 }
+# **The standard run under ruleset 146** (2026-12-22): the same script on three
+# maps, recorded on the PC with the shipped world packages, so its replay
+# collides with and draws the terrain a player gets now. The two window cases
+# above pin the ground of November and early December. Every platform computes
+# the same flight (ADR 0317), so one recording serves them all.
+#
+# **A remade sheet is drawn only where the flight collides with it**, so a
+# recording made without the packages draws the original's terrain and says
+# nothing: check `remade_sheets` in its header. bet1 has none to draw.
+for _map, _kind in (("bet1", "standard"), ("sig2", "standard-remade"), ("lut4", "standard-remade")):
+    _scene = f"census-scene-{_map}-r146.json"
+    CASES[f"{_map}-r146-win"] = {"args": f"--scene {FILES}/{_scene}", "window": True, "scene": _scene, "end": 70,
+                                 "flight": f"{_map}scn1-{_kind}-r146.flight.json"}
 NAMED = {
     "low": {"MERCS_QUALITY": "low"}, "medium": {"MERCS_QUALITY": "medium"},
     "high": {"MERCS_QUALITY": "high"}, "max": {"MERCS_QUALITY": "max"},
@@ -227,6 +245,12 @@ def rest(args, log):
         time.sleep(5)
 
 
+def battery():
+    """The battery's level, percent (None where the phone does not say)."""
+    m = re.search(r"^\s*level: (\d+)", shell("dumpsys battery"), re.M)
+    return int(m[1]) if m else None
+
+
 def plan_of(args):
     cases = [c for c in args.cases.split(",") if c]
     for c in cases:
@@ -308,6 +332,11 @@ def one_run(args, case, label, levers, repeat, n, total, results, log):
     log(f"== {n} of {total}: {case} [{label}] repeat {repeat} -> {d.name}")
     if keyguard():
         raise RuntimeError("the phone is locked (keyguard showing): the census stops; unlock it and run again")
+    # Below about 20 % the phone throttles and its runs are worth nothing
+    # (2026-11-30); a run draws more than this PC's port gives.
+    level = battery()
+    if level is not None and level < args.battery:
+        raise RuntimeError(f"the battery is at {level} % (under --battery {args.battery}): charge it and run again")
     waited, before = rest(args, log)
     env = environment(case, levers, args.seconds)
     (d / "env.txt").write_text("".join(f"{k}={v}\n" for k, v in env.items()), encoding="utf-8")
@@ -671,6 +700,7 @@ def main():
         q.add_argument("--cool-battery", type=float, default=32.0)
         q.add_argument("--rest", type=float, default=20.0, help="seconds of rest at least before each run")
         q.add_argument("--rest-limit", type=float, default=600.0)
+        q.add_argument("--battery", type=int, default=30, help="percent below which no run starts")
         q.add_argument("--keep-stills", action="store_true")
         q.add_argument("--tag", default="")
         q.add_argument("--out", default=os.environ.get("MERCS_CENSUS_OUT", "census-phone-out"))
