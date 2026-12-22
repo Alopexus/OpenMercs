@@ -342,7 +342,7 @@ A stick's hat looks around the cockpit: it pans under Enhanced and glances under
 
 Options, **CONTROLS**, rebinds every button of a controller, and each axis and button of a flight device, and saves the bindings in `controls.json`. It also loads, saves and exports a device's profile.
 
-**The keyboard and mouse** are on the launcher's **CONTROLS** page and in Options, **CONTROLS**. Pick a binding, then press the key or button. `Shift` and `Alt` can be part of it, and the wheel can drive an action that is one press. `Esc` stops waiting. **Toggle** makes a held action stay on until you press again. The sliders set the mouse's sensitivity. The launcher and the game share these settings.
+**The keyboard and mouse** are on the launcher's **CONTROLS** page and in Options, **CONTROLS**. Pick a binding, then press the key or button. `Shift` and `Alt` can be part of it, and the wheel can drive an action that is one press. `Esc` stops waiting. If another action has the key already, the row asks: **Keep both** leaves it on the two, and one press then does both; **Replace** moves it; **Cancel** changes nothing. **Toggle** makes a held action stay on until you press again. The sliders set the mouse's sensitivity. The launcher and the game share these settings.
 
 ### 5.5 Android and touch
 

@@ -5129,7 +5129,7 @@ fn controller_traps_the_keyboard_list_keeps_its_place_while_a_key_is_chosen() {
     };
     for display in [Display::Desktop(1280, 720), Display::Desktop(1920, 1080)] {
         for title in [true, false] {
-            for answer in ["Cancel", "Confirm"] {
+            for answer in ["Cancel", "Replace", "Keep both"] {
                 // The keys an answer saved are not the next case's.
                 let _ = std::fs::remove_file(dir.join("controls.keyboard.json"));
                 let mut rig = Rig::new(&archive, display, "keys");

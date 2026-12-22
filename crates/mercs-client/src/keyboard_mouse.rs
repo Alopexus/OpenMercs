@@ -449,13 +449,31 @@ impl Profile {
             .or_insert_with(|| row.defaults.clone())[slot]
     }
 
+    /// **Every action `input` is given to**, in the page's order, each with
+    /// its slot: more than one where the player kept both.
+    fn owners(&self, input: &str) -> Vec<(usize, usize)> {
+        catalogue()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| {
+                self.slots(row)
+                    .iter()
+                    .position(|b| b.as_ref().is_some_and(|b| b.input == input))
+                    .map(|s| (i, s))
+            })
+            .collect()
+    }
+
+    /// **An action's inputs written out, its defaults too**: an action the
+    /// saved file does not name comes unbound where another has its default
+    /// ([`Self::migrated`]), and two the player gave one input keep it.
+    fn write_out(&mut self, index: usize) {
+        let _ = self.slot_mut(index, 0);
+    }
+
+    #[cfg(test)]
     fn find(&self, input: &str) -> Option<(usize, usize)> {
-        catalogue().iter().enumerate().find_map(|(i, row)| {
-            self.slots(row)
-                .iter()
-                .position(|b| b.as_ref().is_some_and(|b| b.input == input))
-                .map(|s| (i, s))
-        })
+        self.owners(input).first().copied()
     }
 }
 
@@ -484,7 +502,8 @@ fn physical(event: &WindowEvent) -> Option<(String, bool)> {
 #[derive(Default)]
 pub struct Flight {
     profile: Profile,
-    held: BTreeMap<String, usize>,
+    /// Each input held, and the actions it holds.
+    held: BTreeMap<String, Vec<usize>>,
     toggled: std::collections::BTreeSet<(usize, usize)>,
     residual: (f64, f64),
 }
@@ -504,18 +523,76 @@ impl Flight {
         self.toggled.clear();
         self.residual = (0., 0.);
     }
-    pub fn event(
-        &mut self,
-        event: &WindowEvent,
-        shift: bool,
-        alt: bool,
-    ) -> Option<(Command, bool)> {
-        let (input, down) = physical(event)?;
-        self.change(input, down, shift, alt)
+    /// What the event does: a command for each action its input is given to.
+    pub fn event(&mut self, event: &WindowEvent, shift: bool, alt: bool) -> Vec<(Command, bool)> {
+        physical(event).map_or_else(Vec::new, |(input, down)| {
+            self.changes(input, down, shift, alt)
+        })
     }
     fn active(&self, index: usize) -> bool {
-        self.held.values().any(|&i| i == index) || self.toggled.iter().any(|&(i, _)| i == index)
+        self.held.values().flatten().any(|&i| i == index)
+            || self.toggled.iter().any(|&(i, _)| i == index)
     }
+    /// **Every command an input's press or release gives**: one for each
+    /// action it is bound to, in the page's order. A press with Shift or Alt
+    /// held is the chord's where the chord is bound, and the bare input's
+    /// where it is not.
+    pub fn changes(
+        &mut self,
+        input: String,
+        down: bool,
+        shift: bool,
+        alt: bool,
+    ) -> Vec<(Command, bool)> {
+        let rows = catalogue();
+        if !down {
+            let let_go = self.held.remove(&input).unwrap_or_default();
+            return let_go
+                .into_iter()
+                .filter(|&i| !self.active(i))
+                .map(|i| (rows[i].command, false))
+                .collect();
+        }
+        if self.held.contains_key(&input) {
+            return Vec::new();
+        }
+        let mut owners = self.profile.owners(&chord(&input, shift, alt));
+        if owners.is_empty() {
+            owners = self.profile.owners(&input);
+        }
+        let wheel = input.starts_with("Wheel");
+        let mut commands = Vec::new();
+        let mut held = Vec::new();
+        for (i, s) in owners {
+            let row = &rows[i];
+            let before = self.active(i);
+            let toggle = self.profile.slots(row)[s]
+                .as_ref()
+                .is_some_and(|b| b.toggle);
+            let after = if row.continuous && toggle {
+                if !self.toggled.remove(&(i, s)) {
+                    self.toggled.insert((i, s));
+                }
+                self.active(i)
+            } else if !wheel {
+                held.push(i);
+                true
+            } else {
+                // A wheel's step has no release: a press's action alone.
+                !row.continuous
+            };
+            if before != after {
+                commands.push((row.command, after));
+            }
+        }
+        if !held.is_empty() {
+            self.held.insert(input, held);
+        }
+        commands
+    }
+
+    /// [`Self::changes`] for an input one action has.
+    #[cfg(test)]
     fn change(
         &mut self,
         input: String,
@@ -523,32 +600,27 @@ impl Flight {
         shift: bool,
         alt: bool,
     ) -> Option<(Command, bool)> {
-        if !down {
-            let i = self.held.remove(&input)?;
-            return (!self.active(i)).then_some((catalogue()[i].command, false));
+        let commands = self.changes(input, down, shift, alt);
+        assert!(commands.len() < 2, "{commands:?}");
+        commands.first().copied()
+    }
+
+    /// The defaults with `inputs` (an action, its slot, its input) over
+    /// them, saved and loaded.
+    #[cfg(test)]
+    pub fn bound(inputs: &[(&str, usize, &str)]) -> Self {
+        let mut profile = Profile::default();
+        for (name, slot, input) in inputs {
+            let index = catalogue().iter().position(|row| row.name == *name);
+            *profile.slot_mut(index.expect("an action"), *slot) = binding(input);
         }
-        if self.held.contains_key(&input) {
-            return None;
+        let saved = serde_json::to_vec(&profile).unwrap();
+        Self {
+            profile: serde_json::from_slice::<Profile>(&saved)
+                .unwrap()
+                .migrated(),
+            ..Self::default()
         }
-        let (i, s) = self
-            .profile
-            .find(&chord(&input, shift, alt))
-            .or_else(|| self.profile.find(&input))?;
-        let row = &catalogue()[i];
-        let before = self.active(i);
-        if row.continuous && self.profile.slots(row)[s].as_ref()?.toggle {
-            if !self.toggled.remove(&(i, s)) {
-                self.toggled.insert((i, s));
-            }
-        } else if !input.starts_with("Wheel") {
-            self.held.insert(input, i);
-        } else if row.continuous {
-            return None;
-        } else {
-            return Some((row.command, true));
-        }
-        let after = self.active(i);
-        (before != after).then_some((row.command, after))
     }
 
     pub fn motion(&mut self, delta: (f64, f64), zoomed: bool, seconds: f32) -> (f64, f64) {
@@ -595,16 +667,25 @@ fn label(input: &str) -> String {
         .replace("Control", "Ctrl ")
 }
 
+/// The actions `rows` names, as a sentence lists them.
+fn names(rows: &[(usize, usize)]) -> String {
+    let names: Vec<_> = rows.iter().map(|&(row, _)| catalogue()[row].name).collect();
+    names.join(", ")
+}
+
 /// The mouse's sensitivities' sliders: their range and step.
 const SENSITIVITY_RANGE: std::ops::RangeInclusive<f64> = 0.05..=5.0;
 const SENSITIVITY_STEP: f64 = 0.05;
 
 /// **A question the page waits on**: what it asks, the profile a yes gives,
-/// and the action whose row asks it (`None`: *Reset all*'s own).
+/// the one that leaves the input with every action too (`None`: the question
+/// is not about an input), and the action whose row asks it (`None`: *Reset
+/// all*'s own).
 #[derive(Debug)]
 struct Question {
     message: String,
     next: Profile,
+    both: Option<Profile>,
     row: Option<usize>,
 }
 
@@ -690,60 +771,62 @@ impl Editor {
     }
 
     fn assign(&mut self, i: usize, s: usize, input: String) {
+        let owners = self.profile.owners(&input);
+        if owners.contains(&(i, s)) {
+            return;
+        }
         let mut next = self.profile.clone();
-        let mut conflict = None;
-        if let Some((other, slot)) = next.find(&input) {
-            if (other, slot) == (i, s) {
-                return;
-            }
-            conflict = Some(format!(
-                "{} is assigned to {}. Move it to {}?",
-                label(&input),
-                catalogue()[other].name,
-                catalogue()[i].name
-            ));
-            *next.slot_mut(other, slot) = None;
+        // The action's other slot gives the input up: nobody loses it.
+        for &(_, slot) in owners.iter().filter(|(row, _)| *row == i) {
+            *next.slot_mut(i, slot) = None;
         }
         *next.slot_mut(i, s) = binding(&input);
-        if let Some(message) = conflict {
-            self.pending = Some(Question {
-                message,
-                next,
-                row: Some(i),
-            });
-        } else {
-            self.profile = next;
-            self.dirty = true;
-        }
+        let others: Vec<_> = owners.into_iter().filter(|(row, _)| *row != i).collect();
+        let message = format!(
+            "{} is assigned to {}. Use it for {} too?",
+            label(&input),
+            names(&others),
+            catalogue()[i].name
+        );
+        self.settle(i, next, &others, message);
     }
 
     fn reset_row(&mut self, i: usize) {
         let row = &catalogue()[i];
         let mut next = self.profile.clone();
-        let mut conflicts = Vec::new();
-        for b in row.defaults.iter().flatten() {
-            if let Some((j, s)) = next.find(&b.input)
-                && j != i
-            {
-                conflicts.push(catalogue()[j].name);
-                *next.slot_mut(j, s) = None;
-            }
-        }
         next.assignments.remove(row.name);
-        if conflicts.is_empty() {
+        let mut others = Vec::new();
+        for b in row.defaults.iter().flatten() {
+            others.extend(next.owners(&b.input).into_iter().filter(|(j, _)| *j != i));
+        }
+        let message = format!(
+            "The default is assigned to {}. Use it here too?",
+            names(&others)
+        );
+        self.settle(i, next, &others, message);
+    }
+
+    /// **`next` taken at once, or asked about** where `others` have an input
+    /// it gives to action `i`: *Keep both* leaves it with them all, and
+    /// *Replace* takes it from them.
+    fn settle(&mut self, i: usize, next: Profile, others: &[(usize, usize)], message: String) {
+        if others.is_empty() {
             self.profile = next;
             self.dirty = true;
-        } else {
-            self.pending = Some(Question {
-                message: format!(
-                    "Restore {} and remove conflicting bindings from {}?",
-                    row.name,
-                    conflicts.join(", ")
-                ),
-                next,
-                row: Some(i),
-            });
+            return;
         }
+        let (mut both, mut next) = (next.clone(), next);
+        both.write_out(i);
+        for &(row, slot) in others {
+            both.write_out(row);
+            *next.slot_mut(row, slot) = None;
+        }
+        self.pending = Some(Question {
+            message,
+            next,
+            both: Some(both),
+            row: Some(i),
+        });
     }
 
     /// **What the page waits for, in the place that asked for it**: an
@@ -759,13 +842,22 @@ impl Editor {
             }
         } else if let Some(question) = &self.pending {
             ui.strong(&question.message);
-            let confirm = crate::ui::follow_pad_focus(ui.button("Confirm"));
+            // An input's question has the flight devices' three answers.
+            let keep = question
+                .both
+                .is_some()
+                .then(|| crate::ui::follow_pad_focus(ui.button("Keep both")));
+            let yes = if keep.is_some() { "Replace" } else { "Confirm" };
+            let yes = crate::ui::follow_pad_focus(ui.button(yes));
             // A pad's press asked: its focus is on the first answer.
             if self.return_focus.is_some() && ui.memory(|m| m.focused().is_none()) {
-                confirm.request_focus();
+                keep.as_ref().unwrap_or(&yes).request_focus();
             }
-            if confirm.clicked() {
-                self.profile = self.pending.take().unwrap().next;
+            let kept = keep.is_some_and(|keep| keep.clicked());
+            if (kept || yes.clicked())
+                && let Some(question) = self.pending.take()
+            {
+                self.profile = question.both.filter(|_| kept).unwrap_or(question.next);
                 self.dirty = true;
             }
             if crate::ui::follow_pad_focus(ui.button("Cancel")).clicked() {
@@ -863,6 +955,7 @@ impl Editor {
                 self.pending = Some(Question {
                     message: "Restore all keyboard and mouse defaults?".into(),
                     next: Profile::default(),
+                    both: None,
                     row: None,
                 });
             }
@@ -872,6 +965,13 @@ impl Editor {
         });
         ui.label("Select either binding to change it. Use × to clear it. Toggle stays on until you press again.");
         let query = self.search.trim().to_lowercase();
+        // Which actions have each input, for the rows that share one.
+        let mut sharing: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, row) in catalogue().iter().enumerate() {
+            for b in self.profile.slots(row).iter().flatten() {
+                sharing.entry(b.input.clone()).or_default().push(i);
+            }
+        }
         let mut category = "";
         for (i, row) in catalogue().iter().enumerate() {
             let slots = self.profile.slots(row).clone();
@@ -961,6 +1061,18 @@ impl Editor {
                     }
                     if let Some(note) = note(row.name) {
                         ui.weak(note);
+                    }
+                    for b in slots.iter().flatten() {
+                        let others: Vec<_> = sharing
+                            .get(&b.input)
+                            .into_iter()
+                            .flatten()
+                            .filter(|&&other| other != i)
+                            .map(|&other| (other, 0))
+                            .collect();
+                        if !others.is_empty() {
+                            ui.weak(format!("{} is also {}", label(&b.input), names(&others)));
+                        }
                     }
                 });
             });
@@ -1575,7 +1687,7 @@ mod tests {
             &'static str,
             fn(&mut Drawn, &mut Vec<(&'static str, Option<f32>)>),
         );
-        let ways: [Way; 8] = [
+        let ways: [Way; 9] = [
             ("a key taken", |page, seen| {
                 page.press(ACTION, "I");
                 seen.push(("waiting", page.row(ACTION)));
@@ -1603,12 +1715,19 @@ mod tests {
                 seen.push(("asked", page.row(ACTION)));
                 page.answer("Cancel");
             }),
-            ("a question, confirmed", |page, seen| {
+            ("a question, replaced", |page, seen| {
                 page.press(ACTION, "I");
                 page.editor.take("KeyW".into());
                 page.look(Vec::new());
                 seen.push(("asked", page.row(ACTION)));
-                page.answer("Confirm");
+                page.answer("Replace");
+            }),
+            ("a question, both kept", |page, seen| {
+                page.press(ACTION, "I");
+                page.editor.take("KeyW".into());
+                page.look(Vec::new());
+                seen.push(("asked", page.row(ACTION)));
+                page.answer("Keep both");
             }),
             ("cleared", |page, _| page.press(ACTION, "×")),
             ("reset", |page, _| page.press(ACTION, "Reset")),
@@ -1619,7 +1738,7 @@ mod tests {
                 page.look(Vec::new());
                 page.press(ACTION, "Reset");
                 seen.push(("asked", page.row(ACTION)));
-                page.answer("Confirm");
+                page.answer("Replace");
             }),
         ];
         let mut failures = Vec::new();
@@ -1653,5 +1772,161 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    const FORWARD: Command = Command::Key(KeyCode::KeyW, false, false);
+    const REVERSE: Command = Command::Key(KeyCode::KeyS, false, false);
+    const UP: Command = Command::Key(KeyCode::Equal, false, false);
+    const DOWN: Command = Command::Key(KeyCode::Minus, false, false);
+
+    /// **One key given to two actions**, on the page as a player does it:
+    /// Increase throttle's key pressed and then `W`, which Forward has;
+    /// *Keep both*; the same with `S`. Both rows show the key and say so,
+    /// the file saved holds both, and the flight that loads it sends both
+    /// commands on the press and both on the release.
+    #[test]
+    fn one_key_kept_on_two_actions_is_saved_and_sends_both() {
+        let mut page = Drawn::new("both", egui::vec2(1600., 1000.));
+        for (action, button, input) in [
+            ("Increase throttle", "Equal", "KeyW"),
+            ("Decrease throttle", "Minus", "KeyS"),
+        ] {
+            page.press(action, button);
+            page.editor.take(input.into());
+            page.look(Vec::new());
+            page.answer("Keep both");
+        }
+        assert!(page.at("W is also Forward").is_some(), "{:?}", page.words);
+        assert!(page.at("W is also Increase throttle").is_some());
+        assert!(page.at("S is also Reverse").is_some());
+        assert!(page.at("S is also Decrease throttle").is_some());
+        let mut f = Flight::load();
+        assert_eq!(f.profile, page.editor.profile, "the file holds both");
+        for (input, pair) in [("KeyW", [FORWARD, UP]), ("KeyS", [REVERSE, DOWN])] {
+            for down in [true, false] {
+                let sent = f.changes(input.into(), down, false, false);
+                assert_eq!(sent, pair.map(|command| (command, down)), "{input}");
+            }
+        }
+        // Their second keys are still their own.
+        assert_eq!(
+            f.change("NumpadAdd".into(), true, false, false),
+            Some((UP, true))
+        );
+        // *Replace* takes it from every action that had it.
+        page.editor.assign(row("Zoom"), 0, "KeyW".into());
+        let question = page.editor.pending.take().unwrap();
+        assert!(
+            question.message.contains("Forward, Increase throttle"),
+            "{}",
+            question.message
+        );
+        assert_eq!(question.next.owners("KeyW"), [(row("Zoom"), 0)]);
+        assert_eq!(question.both.unwrap().owners("KeyW").len(), 3);
+    }
+
+    /// **A default kept beside another action's survives a load**: `F` on
+    /// Inspect and still on Align legs to torso, the arrow on Zoom and still
+    /// on the grid, whichever of the two was bound last. A profile from
+    /// before those actions still brings them unbound
+    /// (`an_older_profile_keeps_f_where_its_player_put_it`).
+    #[test]
+    fn a_default_shared_by_choice_is_still_shared_after_a_load() {
+        let loaded = |e: &Editor| {
+            let saved = serde_json::to_vec(&e.profile).unwrap();
+            serde_json::from_slice::<Profile>(&saved)
+                .unwrap()
+                .migrated()
+        };
+        for (newer, input, other) in [
+            (ALIGN_LEGS, "KeyF", "Inspect"),
+            ("Weapon grid up", "ArrowUp", "Zoom"),
+        ] {
+            let (newer, other) = (row(newer), row(other));
+            let mut e = Editor::default();
+            e.assign(other, 0, input.into());
+            e.profile = e.pending.take().unwrap().both.unwrap();
+            let mut both = vec![(newer, 0), (other, 0)];
+            both.sort_unstable();
+            assert_eq!(loaded(&e).owners(input), both);
+            // Reset onto the shared default, both kept again.
+            *e.profile.slot_mut(newer, 0) = binding("F13");
+            e.reset_row(newer);
+            e.profile = e.pending.take().unwrap().both.unwrap();
+            assert_eq!(loaded(&e).owners(input), both);
+        }
+    }
+
+    /// **Two actions on one key keep their own ways**: one set to Toggle
+    /// stays on past the release that ends the other; one held by a second
+    /// key too is not let go; a wheel's step sends every press's action; an
+    /// action's own second slot takes its key with no question.
+    #[test]
+    fn two_actions_on_one_key_toggle_and_release_apart() {
+        let mut f = Flight::bound(&[("Increase throttle", 0, "KeyW")]);
+        f.profile
+            .slot_mut(row("Forward"), 0)
+            .as_mut()
+            .unwrap()
+            .toggle = true;
+        let mut press = |input: &str, down| f.changes(input.into(), down, false, false);
+        assert_eq!(press("KeyW", true), [(FORWARD, true), (UP, true)]);
+        assert_eq!(press("KeyW", true), []);
+        assert_eq!(press("NumpadAdd", true), []);
+        assert_eq!(press("KeyW", false), [], "the keypad still holds it");
+        assert_eq!(press("NumpadAdd", false), [(UP, false)]);
+        assert_eq!(press("KeyW", true), [(FORWARD, false), (UP, true)]);
+        let mut f = Flight::bound(&[("Zoom", 0, "WheelUp"), ("Next target", 0, "WheelUp")]);
+        for _ in 0..2 {
+            assert_eq!(f.changes("WheelUp".into(), true, false, false).len(), 2);
+        }
+        let mut e = Editor::default();
+        e.assign(row("Forward"), 1, "KeyW".into());
+        assert!(e.pending.is_none());
+        assert_eq!(e.profile.owners("KeyW"), [(row("Forward"), 1)]);
+    }
+
+    /// **A slot pressed with the focus on it has it again afterwards**, as
+    /// the pad and Tab press it: through the wait, through a question whose
+    /// first answer takes the focus, and back.
+    #[test]
+    fn a_slot_pressed_from_the_focus_has_it_again() {
+        let mut page = Drawn::new("focus", egui::vec2(1600., 700.));
+        page.scroll_to("Inspect");
+        let focused = |page: &Drawn| page.ctx.memory(egui::Memory::focused);
+        let enter = |page: &mut Drawn| {
+            let key = |pressed| egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            page.look(vec![key(true), key(false)]);
+        };
+        let at = page.at("I").expect("Inspect's key").center();
+        let slot = page.ctx.viewport(|viewport| {
+            let widgets = &viewport.prev_pass.widgets;
+            let mut hit = widgets.layers().flat_map(|(_, layer)| layer.iter());
+            hit.find(|w| w.sense.senses_click() && w.rect.contains(at))
+                .map(|w| w.id)
+        });
+        let slot = slot.expect("the slot's button");
+        for (input, asks) in [("F13", false), ("KeyW", true)] {
+            page.ctx.memory_mut(|m| m.request_focus(slot));
+            page.look(Vec::new());
+            enter(&mut page);
+            assert!(page.editor.waiting.is_some(), "{input}");
+            page.editor.take(input.into());
+            page.look(Vec::new());
+            assert_eq!(page.editor.pending.is_some(), asks, "{input}");
+            if asks {
+                assert!(focused(&page).is_some_and(|id| id != slot));
+                enter(&mut page);
+                assert!(page.editor.pending.is_none());
+                assert_eq!(page.editor.profile.owners("KeyW").len(), 2, "Keep both");
+            }
+            assert_eq!(focused(&page), Some(slot), "{input}");
+        }
     }
 }

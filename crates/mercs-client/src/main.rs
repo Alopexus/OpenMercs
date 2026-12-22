@@ -1028,6 +1028,17 @@ impl Keys {
         }
     }
 
+    /// The four keys that drive: `W` and `S`, and the throttle's two.
+    fn drive_key(&mut self, code: KeyCode, down: bool) {
+        match code {
+            KeyCode::KeyW => self.forward = down,
+            KeyCode::KeyS => self.back = down,
+            KeyCode::Equal | KeyCode::NumpadAdd => self.throttle_up = down,
+            KeyCode::Minus | KeyCode::NumpadSubtract => self.throttle_down = down,
+            _ => {}
+        }
+    }
+
     /// `SPACE` going down or up. The press keeps `W` and `S` as they stand,
     /// for the throttle to read until the release; a key's repeat is not a
     /// press.
@@ -17361,605 +17372,19 @@ impl ApplicationHandler for App {
                     }
                     _ => {}
                 }
-                let Some((command, down)) = system.or_else(|| {
-                    self.keyboard_mouse
-                        .event(&event, self.keys.shift, self.keys.alt)
-                }) else {
-                    return;
-                };
-                if key_trace() {
-                    println!("keys: {command:?} {}", if down { "down" } else { "up" });
-                }
-                let (code, shift, alt) = match command {
-                    Command::Group(i) => {
-                        self.keys.groups[i] = down;
-                        return;
+                let commands = system.map_or_else(
+                    || {
+                        self.keyboard_mouse
+                            .event(&event, self.keys.shift, self.keys.alt)
+                    },
+                    |command| vec![command],
+                );
+                // One key may have more than one action (`keyboard_mouse`).
+                for (command, down) in commands {
+                    if key_trace() {
+                        println!("keys: {command:?} {}", if down { "down" } else { "up" });
                     }
-                    // **The weapon grid** (tester feedback item 29): a press,
-                    // latched until a frame carries it. Under rules without
-                    // shared groups the toggle's key (Right Ctrl by default)
-                    // is the trigger, as Right Ctrl was before.
-                    Command::Grid(grid) => {
-                        if grid == mercs_sim::group_keys::GRID_TOGGLE
-                            && !self.client.runtime.group_keys.shared()
-                        {
-                            self.keys.fire = down;
-                        } else if down {
-                            self.keys.group_grid |= grid;
-                        }
-                        return;
-                    }
-                    Command::Key(code, shift, alt) => (code, shift, alt),
-                };
-                match code {
-                    // **The Command Computer**, `b` — `STARMATE_MENU` in the
-                    // shipped `GAMEKEY.MAP`, whose arm opens panel 1. The
-                    // menu's own rows are picked by number while it is open,
-                    // which is where the throttle keys give way; `Esc` steps
-                    // back out, as the authored footer says.
-                    // **In Enhanced, `B` held or tapped opens the radial**
-                    // (ADR 0231): a repeat is not a press, and the let-go
-                    // picks. Classic keeps the press's list (above).
-                    KeyCode::KeyB if self.client.radial_on() => {
-                        self.radial_key(down);
-                    }
-                    KeyCode::KeyB if down => self.command(FlightCommand::CommandComputer),
-                    KeyCode::Escape if down && self.client.command_menu.is_open() => {
-                        if self.client.radial_on() {
-                            self.client.radial_back();
-                        } else {
-                            self.client.command_menu_back();
-                        }
-                    }
-                    // **`ALT+1`, `ALT+2`, `ALT+3`** address a point and open
-                    // its orders, which is `STARMATE_SET_ALL`, `_SET_PT2` and
-                    // `_SET_PT3` — the module posts the addressed pilot's
-                    // check-in on each, and so does this.
-                    KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 if down && alt => {
-                        // `_SET_PT2` and `_SET_PT3` address formation slots
-                        // `1` and `2` — the labels are one above the slots, and
-                        // these are the two the voice path accepts.
-                        let slot = match code {
-                            KeyCode::Digit1 => mercs_sim::command_computer::ALL_POINTS,
-                            KeyCode::Digit2 => 1,
-                            _ => 2,
-                        };
-                        self.client.addressed = AddressedPoint(slot);
-                        self.client.command_menu = CommandMenu::Point(slot);
-                        self.client.radial = radial_command::Radial::opened(
-                            radial_command::Mode::Tap,
-                            Instant::now(),
-                            false,
-                        );
-                        self.client.sim_input(SimInput::AddressPoint(slot));
-                    }
-                    // **The `ALT` command shortcuts**, which reach the same six
-                    // orders as the menu and address whichever point `ALT+1..3`
-                    // last selected. `ALT+R` is `STARMATE_REFORM`, which calls
-                    // the same handler as `STARMATE_JOIN`.
-                    KeyCode::KeyA
-                    | KeyCode::KeyD
-                    | KeyCode::KeyJ
-                    | KeyCode::KeyR
-                    | KeyCode::KeyF
-                    | KeyCode::KeyW
-                    | KeyCode::KeyS
-                        if down && alt =>
-                    {
-                        let command = match code {
-                            KeyCode::KeyW => 1,
-                            KeyCode::KeyA => 2,
-                            KeyCode::KeyJ | KeyCode::KeyR => 3,
-                            KeyCode::KeyD => 4,
-                            KeyCode::KeyF => 5,
-                            _ => 6,
-                        };
-                        let slot = self.client.addressed.0;
-                        self.client.sim_input(SimInput::IssueOrder {
-                            addressee: slot,
-                            command,
-                        });
-                    }
-                    // A number while the menu is up picks a row.
-                    KeyCode::Digit1
-                    | KeyCode::Digit2
-                    | KeyCode::Digit3
-                    | KeyCode::Digit4
-                    | KeyCode::Digit5
-                    | KeyCode::Digit6
-                        if down && self.client.command_menu.is_open() =>
-                    {
-                        let number = match code {
-                            KeyCode::Digit1 => 1,
-                            KeyCode::Digit2 => 2,
-                            KeyCode::Digit3 => 3,
-                            KeyCode::Digit4 => 4,
-                            KeyCode::Digit5 => 5,
-                            _ => 6,
-                        };
-                        self.client.command_menu_number(number);
-                    }
-                    KeyCode::AltLeft | KeyCode::AltRight => self.keys.alt = down,
-                    KeyCode::KeyW => self.keys.forward = down,
-                    KeyCode::KeyS => self.keys.back = down,
-                    KeyCode::Equal | KeyCode::NumpadAdd => self.keys.throttle_up = down,
-                    KeyCode::Minus | KeyCode::NumpadSubtract => {
-                        self.keys.throttle_down = down;
-                    }
-                    // Backspace, as `GAMEKEY.MAP` binds it. A latch, so it is
-                    // toggled on the press and ignored on the release.
-                    KeyCode::Backspace if down => self.command(FlightCommand::Reverse),
-                    KeyCode::KeyA => self.keys.left = down,
-                    KeyCode::KeyD => self.keys.right = down,
-                    // **The torso on the keypad.** `Q`, `E`, `R` and `F`
-                    // were this client's own keys for it and are four of
-                    // the shipped `GAMEKEY.MAP`'s six targeting keys; the
-                    // original drives the torso from the mouse and the
-                    // joystick and binds no key to it at all, so the
-                    // targeting keys win and these move. The mouse still
-                    // pans and tilts.
-                    KeyCode::Numpad4 => {
-                        self.keys.keypad[4] = down;
-                        self.keys.pan_left = down;
-                    }
-                    KeyCode::Numpad6 => {
-                        self.keys.keypad[6] = down;
-                        self.keys.pan_right = down;
-                    }
-                    KeyCode::Numpad8 => {
-                        self.keys.keypad[8] = down;
-                        self.keys.tilt_up = down;
-                    }
-                    KeyCode::Numpad2 => {
-                        self.keys.keypad[2] = down;
-                        self.keys.tilt_down = down;
-                    }
-                    KeyCode::Numpad0 => self.keys.keypad[0] = down,
-                    KeyCode::Numpad1 => self.keys.keypad[1] = down,
-                    KeyCode::Numpad7 => self.keys.keypad[7] = down,
-                    KeyCode::Numpad9 => self.keys.keypad[9] = down,
-                    KeyCode::KeyC => self.keys.free_look = down,
-                    // **The tracked head recentred** (ADR 0170): the head
-                    // as it is now becomes ahead. A key no shipped file
-                    // binds; OpenTrack's own centre key works too.
-                    KeyCode::Insert if down => {
-                        if let Some(track) = &mut self.opentrack {
-                            track.tracker.recentre();
-                            println!("opentrack: recentred");
-                        }
-                    }
-                    // **At the viewpoint hold `SPACEBAR` walks the view**
-                    // over the mission's actors (`0x10026760`, the banner's
-                    // own offer) and the jets are long past mattering. The
-                    // walk is drawn from the chase view, a stand-in: the
-                    // original keeps the view mode it had, and a cockpit
-                    // view from another actor's eye sits inside that actor's
-                    // model here.
-                    KeyCode::Space if down && self.client.runtime.mission_over() => {
-                        self.command(FlightCommand::NextViewpoint);
-                    }
-                    // **The jets on a chord** (the owner, 2026-11-01): `SPACE`
-                    // held jets up, and with it `W`, `S`, `A` and `D` jet
-                    // forward, back, left and right instead of driving the
-                    // legs ([`Keys::actions`]). The four-way jets were on the
-                    // arrows, which are free now. The original's `INPUTW.MAP`
-                    // has `jumpjet_enabled` on `J` and the four directions on
-                    // grey `Home`, `End`, `Insert` and `PageUp`, each of which
-                    // also enables the jets; see
-                    // `docs/divergences-from-the-original.md`.
-                    KeyCode::Space => self.keys.set_jump(down),
-                    KeyCode::ControlLeft | KeyCode::ControlRight => self.keys.fire = down,
-                    // **Escape opens the mission menu** (ADR 0031), which
-                    // pauses the mission and offers resume, abort and quit.
-                    // It used to leave the mission outright.
-                    KeyCode::Escape if down => self.command(FlightCommand::MissionMenu),
-                    // **The reactor's power**, `SHUTDOWN_MECH` and
-                    // `STARTUP_MECH` (the original's `s` and `CTRL+s`, which
-                    // stop and fire here): down, or up once shut down. `P` was
-                    // pause, which the Esc menu does now (the owner,
-                    // 2026-10-01).
-                    KeyCode::KeyP if down => self.command(FlightCommand::PowerToggle),
-                    // Weapon selection is controller state, set on the press.
-                    //
-                    // **Nine keys and a cycle, not three.** Three was enough while
-                    // every Mech fired one representative energy weapon; a Timber
-                    // Wolf carries ten and an assault chassis can carry fourteen,
-                    // so three keys left most of the loadout unreachable the moment
-                    // the catalog was bound.
-                    // **`ADD_WEAPON_TO_GROUP_1`…`_5`, and it must come before the
-                    // plain number keys below.** A `match` takes the first arm
-                    // that fits and `Digit1 if down` fits a shifted press, so
-                    // with this arm second `SHIFT+1` selected weapon one and
-                    // never assigned anything. The owner found it by flying:
-                    // the weapon list's colour never changed, because the group
-                    // never changed.
-                    KeyCode::Digit1
-                    | KeyCode::Digit2
-                    | KeyCode::Digit3
-                    | KeyCode::Digit4
-                    | KeyCode::Digit5
-                        if down && shift =>
-                    {
-                        self.keys.assign_weapon_group = Some(match code {
-                            KeyCode::Digit1 => 0,
-                            KeyCode::Digit2 => 1,
-                            KeyCode::Digit3 => 2,
-                            KeyCode::Digit4 => 3,
-                            _ => 4,
-                        });
-                    }
-                    KeyCode::Digit1 if down => self.client.select_weapon(Some(0)),
-                    KeyCode::Digit2 if down => self.client.select_weapon(Some(1)),
-                    KeyCode::Digit3 if down => self.client.select_weapon(Some(2)),
-                    KeyCode::Digit4 if down => self.client.select_weapon(Some(3)),
-                    KeyCode::Digit5 if down => self.client.select_weapon(Some(4)),
-                    KeyCode::Digit6 if down => self.client.select_weapon(Some(5)),
-                    KeyCode::Digit7 if down => self.client.select_weapon(Some(6)),
-                    KeyCode::Digit8 if down => self.client.select_weapon(Some(7)),
-                    KeyCode::Digit9 if down => self.client.select_weapon(Some(8)),
-                    KeyCode::Digit0 if down => self.client.select_weapon(None),
-                    // Tab reaches the slots past nine, and is how a fourteen-weapon
-                    // chassis is flown without counting keys.
-                    KeyCode::Tab if down => self.command(FlightCommand::NextWeapon),
-                    // The three fire groups, which the simulation drives itself:
-                    // each press advances within the group and fires one weapon,
-                    // so tapping ripples through a loadout instead of pumping one
-                    // barrel. Held state rather than an edge, because the latch
-                    // that makes it one-shot-per-press lives in the simulation.
-                    //
-                    // **Moved off `Z`, `X` and `C`**, which they held until the
-                    // shipped `GAMEKEY.MAP` was read: `x` and `SHIFT+x` are
-                    // `RADAR_ZOOM_IN` and `RADAR_ZOOM_OUT`, and `CTRL+z` is
-                    // `COCKPIT_RESET_ZOOM`. The three groups are this client's
-                    // own — the original has one `FIRE_WEAPON_GROUP` key and a
-                    // `NEXT_WEAPON_GROUP` cycle — so they are the ones that
-                    // give way, and they move together rather than splitting a
-                    // trio across the keyboard.
-                    // **The alpha strike, `FIRE_ALL_WEAPONS`.** The original
-                    // binds it to `SHIFT+p` and this client uses `p` for
-                    // pause; `G` is free here and free in the shipped
-                    // `GAMEKEY.MAP`, so the binding will not have to move when
-                    // the rest of that map is recovered. It is also the only
-                    // firing command a pilot can reach without taking their
-                    // right hand off the aim. See
-                    // `docs/divergences-from-the-original.md`.
-                    // **`Shift+G` parks or wakes the anti-missile system**
-                    // (`TOGGLE_AMS`, `RULE` 112, ADR 0227): the original's
-                    // `ctrl+a` is the trigger and a leg here, so it sits
-                    // beside the alpha strike, ahead of `G`'s arm.
-                    KeyCode::KeyG if down && shift => {
-                        self.command(FlightCommand::ToggleAms);
-                    }
-                    KeyCode::KeyG if down => self.command(FlightCommand::AlphaStrike),
-                    // The keyboard keeps groups one and two beside the mouse,
-                    // for a pilot flying without one.
-                    KeyCode::BracketLeft => self.keys.groups[0] = down,
-                    KeyCode::BracketRight => self.keys.groups[1] = down,
-                    // **`TOGGLE_GROUP_FIRE` on `\`, which is the original's own
-                    // key.** It was on `SHIFT+\` for a day because this client
-                    // gave `\` to a third fire group; the mouse holds the
-                    // groups now, so the key is free and goes back where the
-                    // shipped `GAMEKEY.MAP` has it.
-                    KeyCode::Backslash if down => self.command(FlightCommand::ToggleGroupFire),
-                    // **The rest of the original's weapon block**, three of
-                    // the four on the original's own keys.
-                    //
-                    // `FIRE_WEAPON_GROUP` is `;` there and `;` here; the
-                    // original has one fire key and a cycle key where this
-                    // client has three keys naming a group each, and the two
-                    // reach the same select-advance-fire. `NEXT_WEAPON_GROUP`
-                    // is `'` there and `'` here. `ADD_WEAPON_TO_GROUP_1`…`_5`
-                    // are `SHIFT+1`…`SHIFT+5` there and here.
-                    //
-                    // Two had to move and both are recorded in
-                    // `docs/divergences-from-the-original.md`:
-                    // `TOGGLE_GROUP_FIRE` is `\` there and `SHIFT+\` here,
-                    // because `\` is this client's third fire group; and
-                    // `FIRE_CYCLE_WEAPON_GROUP` is `p` there and `SHIFT+;`
-                    // here, because `p` is pause.
-                    KeyCode::Semicolon if shift => {
-                        self.keys.fire_cycle_group = down;
-                    }
-                    KeyCode::Semicolon => self.keys.fire_current_group = down,
-                    KeyCode::Quote if down => self.command(FlightCommand::NextWeaponGroup),
-                    // **The cockpit zoom, on `Z` and `CTRL+z`.** `CTRL+z` is
-                    // the original's `COCKPIT_RESET_ZOOM` and `Z` is not the
-                    // original's anything: `COCKPIT_ZOOM_IN` and
-                    // `COCKPIT_ZOOM_OUT` resolve to the action switch's
-                    // default arm, the shipped `GAMEKEY.MAP` binds neither,
-                    // and the reset's own flag has no reader. **So this is an
-                    // enhancement**, built at the owner's ask, and its
-                    // magnifications are named in [`COCKPIT_ZOOM_STEPS`]
-                    // rather than recovered. See ADR 0012.
-                    //
-                    // The reset takes **shift**, not control: `CTRL+z` is the
-                    // original's binding and Ctrl is this client's fire key,
-                    // the same collision that put `RESET_TARGETTING` on
-                    // `SHIFT+t`.
-                    KeyCode::KeyZ if down && shift => {
-                        self.client.cockpit_zoom = 0;
-                    }
-                    KeyCode::KeyZ if down => self.command(FlightCommand::CockpitZoom),
-                    // **Align legs to torso** (item 21), the inverse: the
-                    // legs turn under the torso, which keeps its facing.
-                    // Its place in the key table is `Shift+Home`, beside the
-                    // recentre; its default key is `F` (`keyboard_mouse`).
-                    KeyCode::Home if down && shift => self.command(FlightCommand::AlignLegs),
-                    // Recentre the aim: the torso back over the legs, level.
-                    // Recentres the torso; the throttle is not the aim's to reset.
-                    KeyCode::Home if down => self.command(FlightCommand::RecentreTorso),
-                    // **Keypad 5 recentres the head in a headset** (V4,
-                    // `vr_head::RECENTRE_KEY`): the original's `Keypad5` set
-                    // the pilot's look and the torso straight
-                    // (`INPUTW.MAP`); without a headset it does nothing.
-                    vr_head::RECENTRE_KEY if down => {
-                        vr_head::request_recentre(vr_head::Recentre::Key);
-                    }
-                    // F12 shows objectives; O overrides shutdown;
-                    // Shift+F12 resets the panes. Resolve modifiers together.
-                    KeyCode::KeyO | KeyCode::F12 => {
-                        match cockpit_keys::shortcut(code, shift, down, false) {
-                            Some(cockpit_keys::Shortcut::Objectives) => {
-                                self.command(FlightCommand::Objectives);
-                            }
-                            Some(cockpit_keys::Shortcut::ShutdownOverride) => {
-                                self.command(FlightCommand::ShutdownOverride);
-                            }
-                            Some(cockpit_keys::Shortcut::ResetPanes) => {
-                                self.command(FlightCommand::ResetPanes);
-                            }
-                            None => {}
-                        }
-                    }
-                    // **`End` switches the cockpit's mode**, Active and
-                    // Quiet, under the Enhanced HUD (`cockpit_modes`): the
-                    // owner's pick (2026-09-30; his keyboard has no
-                    // `Insert`), a key the original leaves free.
-                    KeyCode::End if down => self.client.switch_cockpit_mode(),
-                    // The shot marks, for flying the aim against the reticle.
-                    KeyCode::KeyM if down => {
-                        self.client.show_shot_marks = !self.client.show_shot_marks;
-                    }
-                    // **`PageUp` hides the HUD and shows it again** (the
-                    // owner, 2026-10-01). The original's grey `PageUp` is
-                    // `jumpjet_fire_right` in `INPUTW.MAP`, not built here.
-                    KeyCode::PageUp if down => {
-                        self.client.hud_hidden = !self.client.hud_hidden;
-                    }
-                    // **`F10` and `F11` are free**: the renderer switch
-                    // moved to the mission menu's options and the test
-                    // nuke's key went (the owner, 2026-09-29), for the
-                    // cockpit's displays (`PLAN_ENHANCED_HUD.md`, E6). The
-                    // switch left flights on 2026-11-12, his word.
-                    // **`Alt+Enter` switches fullscreen**: an instrument, not a
-                    // key the original has. See [`toggle_fullscreen`].
-                    KeyCode::Enter | KeyCode::NumpadEnter if down && alt => {
-                        if let Some(window) = &self.window {
-                            toggle_fullscreen(window);
-                        }
-                    }
-                    // **The grave key shows milestone 0's spike screen**: an
-                    // instrument, not a key the original has. The cursor is
-                    // released to it and taken back when it hides.
-                    KeyCode::Backquote if down => self.toggle_ui(),
-                    KeyCode::ShiftLeft | KeyCode::ShiftRight => self.keys.shift = down,
-                    // **The panes' keys, as the shipped `GAMEKEY.MAP` binds
-                    // the action table** (`0x10095148`) and the action switch
-                    // (`0x100267C0`) handles them. `MFD_CYCLE_A`..`F` on
-                    // `SHIFT+F1`..`F6` cycle the target pane (element 17)
-                    // and elements 31, 32, 33, 26 and 22 — `0x100269D9`,
-                    // `0x10026889`, `0x100268CD`, `0x10026910`, `0x10026996`,
-                    // `0x10026952` — which are panes 1, 4, 5, 6, 3 and 2 in
-                    // `hud_original::PANES` order; `MFDS_RESET` on `SHIFT+F12`.
-                    KeyCode::F1 if down && shift => {
-                        self.command(FlightCommand::CycleOtherPane(1));
-                    }
-                    KeyCode::F2 if down && shift => {
-                        self.command(FlightCommand::CycleOtherPane(4));
-                    }
-                    KeyCode::F3 if down && shift => {
-                        self.command(FlightCommand::CycleOtherPane(5));
-                    }
-                    KeyCode::F4 if down && shift => {
-                        self.command(FlightCommand::CycleOtherPane(6));
-                    }
-                    KeyCode::F5 if down && shift => {
-                        self.command(FlightCommand::CycleOtherPane(3));
-                    }
-                    KeyCode::F6 if down && shift => {
-                        self.command(FlightCommand::CycleOtherPane(2));
-                    }
-                    // `MFD_CYCLE` on `F1` cycles the bottom-right pane
-                    // (element 2, `0x10026A1B`); the toggles set it: the
-                    // wireframe `TOGGLE_DAMAGE_DISPLAY` `F5` (`0x10026C45`),
-                    // the bars `TOGGLE_HTAL` `F6` (`0x10026B09`), the rear
-                    // view `F7` (`0x10026B58`), the down view `F8`
-                    // (`0x10026BA7`) and the weapon view
-                    // `TOGGLE_WEAPON_DISPLAY` `F9` (`0x10026BF6`).
-                    KeyCode::F1 if down => self.command(FlightCommand::CyclePane),
-                    // `TOGGLE_TARGET_DISPLAY` `F4` (`0x10026C90`): the target
-                    // display's mode steps 0, 1, 2.
-                    KeyCode::F4 if down => self.command(FlightCommand::TargetDisplayMode),
-                    KeyCode::F5 if down => self.client.toggle_pane(1),
-                    KeyCode::F6 if down => self.client.toggle_pane(2),
-                    KeyCode::F7 if down => self.client.toggle_pane(3),
-                    KeyCode::F8 if down => self.client.toggle_pane(5),
-                    // **`F9`, `F10` and `F11` step the dash's displays**,
-                    // left, centre and right, through their pages under
-                    // the Enhanced HUD (the owner, 2026-09-29): `F9` is the
-                    // original's `TOGGLE_WEAPON_DISPLAY`, which Classic
-                    // keeps.
-                    KeyCode::F9 if down && enhanced_hud::enabled() => self.client.step_mfd(0),
-                    // **`ORDINANCE_VIEW` is `F10`** in Classic, as the
-                    // original's `GAMEKEY.MAP`, and `Shift+F10` under the
-                    // Enhanced HUD (the owner, 2026-10-01).
-                    KeyCode::F10 if down && (shift || !enhanced_hud::enabled()) => {
-                        self.command(FlightCommand::OrdnanceView);
-                    }
-                    KeyCode::F10 if down && enhanced_hud::enabled() => self.client.step_mfd(1),
-                    KeyCode::F11 if down && enhanced_hud::enabled() => self.client.step_mfd(2),
-                    KeyCode::F9 if down => self.client.toggle_pane(7),
-                    // **The nav-point keys**, `NEXT_NAVPOINT` `n` and
-                    // `PREV_NAVPOINT` `SHIFT+n` in the shipped `GAMEKEY.MAP`;
-                    // `RESET_NAVPOINT` is bound to no key there and is left
-                    // unbound here. Each is the contact cycle with an option
-                    // word admitting **markers only**, so a press moves the
-                    // target handle onto the next navigation point and
-                    // records it as the nav point — the original has one
-                    // handle and copies it into `mech[+0x104]`. See
-                    // `docs/behavior/player-command-block.md`.
-                    //
-                    // `N` was this client's second key for `NEXT_RADAR_MODE`
-                    // alongside `F2`; that alias goes, because the recovered
-                    // binding wins.
-                    KeyCode::KeyN if down && shift => {
-                        self.command(FlightCommand::PreviousNavPoint);
-                    }
-                    KeyCode::KeyN if down => self.command(FlightCommand::NextNavPoint),
-                    // `NEXT_RADAR_MODE`, `F2` in the shipped `GAMEKEY.MAP`
-                    // (`0x10050AF8`): the next mode is `(mode + 1) mod 3`,
-                    // and nothing while the map is up.
-                    KeyCode::F2 if down => self.command(FlightCommand::RadarMode),
-                    // **The radar's zoom**, `0x10050BE5`: `RADAR_ZOOM_IN` is
-                    // `x` and `RADAR_ZOOM_OUT` is `SHIFT+x` in the shipped
-                    // `GAMEKEY.MAP`; `RADAR_RESET_ZOOM` is bound to no key
-                    // there and is left unbound here. Each mode's descriptor
-                    // keeps its own range, so zooming the small radar does not
-                    // move the map. **Both arms halve** — see
-                    // `hud_original::RadarZoom`, which explains why, and
-                    // `docs/GOAL_HUD_KEYS.md` for the owner's decision about
-                    // whether the out key should instead double.
-                    KeyCode::KeyX if down && shift => {
-                        self.command(FlightCommand::RadarZoomOut);
-                    }
-                    KeyCode::KeyX if down => self.command(FlightCommand::RadarZoomIn),
-                    // `RADAR_MAP_TOGGLE`, `F3` in the shipped `GAMEKEY.MAP`
-                    // (`0x10050BA6`): the map, entered from any radar mode
-                    // and left to the mode it was entered from.
-                    KeyCode::F3 if down => self.command(FlightCommand::RadarMap),
-                    // **The targeting keys, as the shipped `GAMEKEY.MAP`
-                    // binds them** (`docs/behavior/hud.md`, *The target
-                    // keys*): the action table at `0x10095148` names them
-                    // and the map file gives each a key. `T` used to be
-                    // this client's stand-in and did what `Q` does here.
-                    KeyCode::KeyT if down && shift => {
-                        // `RESET_TARGETTING` is `CTRL+t` in the original
-                        // and Ctrl is this client's fire key, so the
-                        // reset takes shift instead.
-                        self.command(FlightCommand::ClearTarget);
-                    }
-                    KeyCode::KeyT if down => self.command(FlightCommand::TargetNext),
-                    // **In a replay `R` starts and stops a take** (`scene`): the
-                    // pilot's keys do nothing to a replayed Mech.
-                    KeyCode::KeyR if down && self.client.flight_playback.is_some() => {
-                        self.client.toggle_take();
-                    }
-                    KeyCode::KeyR if down => self.command(FlightCommand::TargetPrevious),
-                    // **`EJECT` is `Alt+E`**, the shipped `GAMEKEY.MAP`'s
-                    // `CTRL+ALT+e` without the Ctrl that fires here (the
-                    // owner, 2026-10-01). One press, not a repeat.
-                    KeyCode::KeyE if down && alt => {
-                        self.command(FlightCommand::Eject);
-                    }
-                    KeyCode::KeyE if down => self.command(FlightCommand::TargetNearest),
-                    KeyCode::KeyF if down => self.command(FlightCommand::TargetFriendly),
-                    // **`CTRL-Q` leaves a finished mission**, which is what
-                    // the viewpoint banner offers. `0x10026766` accepts the
-                    // key only while `[0x100A6E4C]` is set — the viewpoint
-                    // hold, this project's `mission_over()` — and sets
-                    // `[0x100AEA38]`, which the module's own loop reads as
-                    // *quit the simulation and go back to the shell*: the
-                    // loop ends and the shell, when there is one, takes the
-                    // window back, which is the mission menu's *Leave
-                    // mission*.
-                    //
-                    // Outside the hold `q` is the targeting key and is
-                    // untouched, control held or not.
-                    KeyCode::KeyQ if down => {
-                        if self.keys.fire && self.client.runtime.mission_over() {
-                            self.command(FlightCommand::LeaveMission);
-                        } else {
-                            self.command(FlightCommand::TargetAtReticle);
-                        }
-                    }
-                    // **`INSPECT_TARGET` is `i`**, as the shipped
-                    // `GAMEKEY.MAP` binds it. It sets the command block's
-                    // request byte — the original's `[0x100A7B23]`, which is
-                    // `mech[+0x4C] + 0x3B` — and the identification step
-                    // spends it in the next simulation step, marking the held
-                    // target identified for the player's group. **Several
-                    // missions cannot be completed without it**: a discovery
-                    // objective bound to a Mech or a building has no other
-                    // writer. See `docs/behavior/player-command-block.md`.
-                    KeyCode::KeyI if down => self.command(FlightCommand::Inspect),
-                    // **`TOGGLE_AUTOPILOT`**, on `h` for now: the shipped
-                    // `GAMEKEY.MAP` binds it to `a`, which this client's
-                    // `W`/`A`/`S`/`D` legs already hold. The autopilot steers
-                    // the legs to the nav point; turning, or `FEET_TO_TORSO`,
-                    // takes them back. See `MissionRuntime::step_autopilot`.
-                    KeyCode::KeyH if down => self.command(FlightCommand::Autopilot),
-                    // **`JETTISON_AMMO` is `k`**, as the shipped `GAMEKEY.MAP`
-                    // binds it and as the owner recalled before the map was
-                    // read. It dumps **the selected weapon's own bin**, not
-                    // every bin (`0x1006D162`), and every weapon of that
-                    // class goes with it — the original writes `-1` into each
-                    // slot's state, which is outside the state machine. There
-                    // is no undo; that is the point of the key.
-                    // **In a replay `K` marks the camera as a keyframe** (`scene`).
-                    KeyCode::KeyK if down && self.client.flight_playback.is_some() => {
-                        self.client.mark_key(self.view);
-                    }
-                    KeyCode::KeyK if down => self.command(FlightCommand::JettisonAmmo),
-                    // **`TOGGLE_COCKPIT` is `u`**, as the shipped
-                    // `GAMEKEY.MAP` binds it: its handler `0x10026CE4`
-                    // toggles `[0x1008FCF4]`, the flag frame pass 7 tests
-                    // before it draws. It hides the cockpit structure and
-                    // not the cockpit view, which is `V` here.
-                    KeyCode::KeyU if down => self.command(FlightCommand::CockpitStructure),
-                    // **The searchlight is `Shift+L`** (ADR 0314), beside light
-                    // amplification's `L`: this project's key, a default the
-                    // Controls page rebinds (the original has no searchlight).
-                    KeyCode::KeyL if down && shift => self.command(FlightCommand::Searchlight),
-                    // **`INFRARED` is `l`**, the shipped `GAMEKEY.MAP`'s
-                    // binding, and the computer calls it *Light
-                    // amplification*: `0x100272F7` toggles it through
-                    // `0x1001F733`. See
-                    // `mercs_app::palette_flash::PaletteState::set_light_amplification`.
-                    //
-                    // **One vision mode at a time**, the owner's rule rather
-                    // than the original's, whose two menu items are
-                    // independent: engaging light amplification switches the
-                    // image enhancement view off. See
-                    // `docs/divergences-from-the-original.md`, *Vision modes*.
-                    KeyCode::KeyL if down => self.command(FlightCommand::LightAmplification),
-                    // **`Y` toggles the image enhancement view: this
-                    // project's key.** The original switches render mode 1
-                    // from its in-flight *SYSTEMS STATUS* menu, whose item
-                    // setter (`0x1006A1CB`) says *Image enhancement engaged*
-                    // (`0x10010AB9(0x1B, 1)`) on the way in and nothing on
-                    // the way out. `ENHANCED_VISION` (action 192) has a
-                    // handler that does nothing (`0x100272E8`), and
-                    // `TOGGLE_WIREFRAME` (action 174), a developer key, sets
-                    // render mode 2, which on the shipped data lines only
-                    // the class-0 and class-2 faces: the dispatch ORs
-                    // `0xA000` into the word (`0x1005590F`) and the class
-                    // dispatcher has no arm for what that makes of the rest.
-                    //
-                    // **One vision mode at a time**, as for `l`: engaging the
-                    // view switches light amplification off, through the same
-                    // toggle `l` goes through, on the next palette step.
-                    KeyCode::KeyY if down => self.command(FlightCommand::ImageEnhancement),
-                    // Cockpit and chase, because each shows what the other hides:
-                    // the cockpit is where aiming makes sense, the chase view is
-                    // where the Mech's own motion is visible.
-                    // **`Shift+V` is the free camera** (the original's
-                    // `FREEEYE_VIEW`, a debug build's; the owner's key,
-                    // 2026-10-01), and `V` from it returns to the cockpit.
-                    KeyCode::KeyV if down && shift => {
-                        self.command(FlightCommand::FreeCamera);
-                    }
-                    KeyCode::KeyV if down => self.command(FlightCommand::ToggleView),
-                    _ => {}
+                    self.flight_key(command, down);
                 }
             }
             // The framebuffer follows the window, so the picture is rendered at
@@ -18120,6 +17545,603 @@ impl ApplicationHandler for App {
 }
 
 impl App {
+    /// **A bound input's command, pressed or let go**: what the keyboard and
+    /// the mouse do in a flight, whichever input the player gave it.
+    fn flight_key(&mut self, command: keyboard_mouse::Command, down: bool) {
+        use keyboard_mouse::Command;
+        let (code, shift, alt) = match command {
+            Command::Group(i) => {
+                self.keys.groups[i] = down;
+                return;
+            }
+            // **The weapon grid** (tester feedback item 29): a press,
+            // latched until a frame carries it. Under rules without
+            // shared groups the toggle's key (Right Ctrl by default)
+            // is the trigger, as Right Ctrl was before.
+            Command::Grid(grid) => {
+                if grid == mercs_sim::group_keys::GRID_TOGGLE
+                    && !self.client.runtime.group_keys.shared()
+                {
+                    self.keys.fire = down;
+                } else if down {
+                    self.keys.group_grid |= grid;
+                }
+                return;
+            }
+            Command::Key(code, shift, alt) => (code, shift, alt),
+        };
+        match code {
+            // **The Command Computer**, `b` — `STARMATE_MENU` in the
+            // shipped `GAMEKEY.MAP`, whose arm opens panel 1. The
+            // menu's own rows are picked by number while it is open,
+            // which is where the throttle keys give way; `Esc` steps
+            // back out, as the authored footer says.
+            // **In Enhanced, `B` held or tapped opens the radial**
+            // (ADR 0231): a repeat is not a press, and the let-go
+            // picks. Classic keeps the press's list (above).
+            KeyCode::KeyB if self.client.radial_on() => {
+                self.radial_key(down);
+            }
+            KeyCode::KeyB if down => self.command(FlightCommand::CommandComputer),
+            KeyCode::Escape if down && self.client.command_menu.is_open() => {
+                if self.client.radial_on() {
+                    self.client.radial_back();
+                } else {
+                    self.client.command_menu_back();
+                }
+            }
+            // **`ALT+1`, `ALT+2`, `ALT+3`** address a point and open
+            // its orders, which is `STARMATE_SET_ALL`, `_SET_PT2` and
+            // `_SET_PT3` — the module posts the addressed pilot's
+            // check-in on each, and so does this.
+            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 if down && alt => {
+                // `_SET_PT2` and `_SET_PT3` address formation slots
+                // `1` and `2` — the labels are one above the slots, and
+                // these are the two the voice path accepts.
+                let slot = match code {
+                    KeyCode::Digit1 => mercs_sim::command_computer::ALL_POINTS,
+                    KeyCode::Digit2 => 1,
+                    _ => 2,
+                };
+                self.client.addressed = AddressedPoint(slot);
+                self.client.command_menu = CommandMenu::Point(slot);
+                self.client.radial = radial_command::Radial::opened(
+                    radial_command::Mode::Tap,
+                    Instant::now(),
+                    false,
+                );
+                self.client.sim_input(SimInput::AddressPoint(slot));
+            }
+            // **The `ALT` command shortcuts**, which reach the same six
+            // orders as the menu and address whichever point `ALT+1..3`
+            // last selected. `ALT+R` is `STARMATE_REFORM`, which calls
+            // the same handler as `STARMATE_JOIN`.
+            KeyCode::KeyA
+            | KeyCode::KeyD
+            | KeyCode::KeyJ
+            | KeyCode::KeyR
+            | KeyCode::KeyF
+            | KeyCode::KeyW
+            | KeyCode::KeyS
+                if down && alt =>
+            {
+                let command = match code {
+                    KeyCode::KeyW => 1,
+                    KeyCode::KeyA => 2,
+                    KeyCode::KeyJ | KeyCode::KeyR => 3,
+                    KeyCode::KeyD => 4,
+                    KeyCode::KeyF => 5,
+                    _ => 6,
+                };
+                let slot = self.client.addressed.0;
+                self.client.sim_input(SimInput::IssueOrder {
+                    addressee: slot,
+                    command,
+                });
+            }
+            // A number while the menu is up picks a row.
+            KeyCode::Digit1
+            | KeyCode::Digit2
+            | KeyCode::Digit3
+            | KeyCode::Digit4
+            | KeyCode::Digit5
+            | KeyCode::Digit6
+                if down && self.client.command_menu.is_open() =>
+            {
+                let number = match code {
+                    KeyCode::Digit1 => 1,
+                    KeyCode::Digit2 => 2,
+                    KeyCode::Digit3 => 3,
+                    KeyCode::Digit4 => 4,
+                    KeyCode::Digit5 => 5,
+                    _ => 6,
+                };
+                self.client.command_menu_number(number);
+            }
+            KeyCode::AltLeft | KeyCode::AltRight => self.keys.alt = down,
+            KeyCode::KeyW
+            | KeyCode::KeyS
+            | KeyCode::Equal
+            | KeyCode::NumpadAdd
+            | KeyCode::Minus
+            | KeyCode::NumpadSubtract => self.keys.drive_key(code, down),
+            // Backspace, as `GAMEKEY.MAP` binds it. A latch, so it is
+            // toggled on the press and ignored on the release.
+            KeyCode::Backspace if down => self.command(FlightCommand::Reverse),
+            KeyCode::KeyA => self.keys.left = down,
+            KeyCode::KeyD => self.keys.right = down,
+            // **The torso on the keypad.** `Q`, `E`, `R` and `F`
+            // were this client's own keys for it and are four of
+            // the shipped `GAMEKEY.MAP`'s six targeting keys; the
+            // original drives the torso from the mouse and the
+            // joystick and binds no key to it at all, so the
+            // targeting keys win and these move. The mouse still
+            // pans and tilts.
+            KeyCode::Numpad4 => {
+                self.keys.keypad[4] = down;
+                self.keys.pan_left = down;
+            }
+            KeyCode::Numpad6 => {
+                self.keys.keypad[6] = down;
+                self.keys.pan_right = down;
+            }
+            KeyCode::Numpad8 => {
+                self.keys.keypad[8] = down;
+                self.keys.tilt_up = down;
+            }
+            KeyCode::Numpad2 => {
+                self.keys.keypad[2] = down;
+                self.keys.tilt_down = down;
+            }
+            KeyCode::Numpad0 => self.keys.keypad[0] = down,
+            KeyCode::Numpad1 => self.keys.keypad[1] = down,
+            KeyCode::Numpad7 => self.keys.keypad[7] = down,
+            KeyCode::Numpad9 => self.keys.keypad[9] = down,
+            KeyCode::KeyC => self.keys.free_look = down,
+            // **The tracked head recentred** (ADR 0170): the head
+            // as it is now becomes ahead. A key no shipped file
+            // binds; OpenTrack's own centre key works too.
+            KeyCode::Insert if down => {
+                if let Some(track) = &mut self.opentrack {
+                    track.tracker.recentre();
+                    println!("opentrack: recentred");
+                }
+            }
+            // **At the viewpoint hold `SPACEBAR` walks the view**
+            // over the mission's actors (`0x10026760`, the banner's
+            // own offer) and the jets are long past mattering. The
+            // walk is drawn from the chase view, a stand-in: the
+            // original keeps the view mode it had, and a cockpit
+            // view from another actor's eye sits inside that actor's
+            // model here.
+            KeyCode::Space if down && self.client.runtime.mission_over() => {
+                self.command(FlightCommand::NextViewpoint);
+            }
+            // **The jets on a chord** (the owner, 2026-11-01): `SPACE`
+            // held jets up, and with it `W`, `S`, `A` and `D` jet
+            // forward, back, left and right instead of driving the
+            // legs ([`Keys::actions`]). The four-way jets were on the
+            // arrows, which are free now. The original's `INPUTW.MAP`
+            // has `jumpjet_enabled` on `J` and the four directions on
+            // grey `Home`, `End`, `Insert` and `PageUp`, each of which
+            // also enables the jets; see
+            // `docs/divergences-from-the-original.md`.
+            KeyCode::Space => self.keys.set_jump(down),
+            KeyCode::ControlLeft | KeyCode::ControlRight => self.keys.fire = down,
+            // **Escape opens the mission menu** (ADR 0031), which
+            // pauses the mission and offers resume, abort and quit.
+            // It used to leave the mission outright.
+            KeyCode::Escape if down => self.command(FlightCommand::MissionMenu),
+            // **The reactor's power**, `SHUTDOWN_MECH` and
+            // `STARTUP_MECH` (the original's `s` and `CTRL+s`, which
+            // stop and fire here): down, or up once shut down. `P` was
+            // pause, which the Esc menu does now (the owner,
+            // 2026-10-01).
+            KeyCode::KeyP if down => self.command(FlightCommand::PowerToggle),
+            // Weapon selection is controller state, set on the press.
+            //
+            // **Nine keys and a cycle, not three.** Three was enough while
+            // every Mech fired one representative energy weapon; a Timber
+            // Wolf carries ten and an assault chassis can carry fourteen,
+            // so three keys left most of the loadout unreachable the moment
+            // the catalog was bound.
+            // **`ADD_WEAPON_TO_GROUP_1`…`_5`, and it must come before the
+            // plain number keys below.** A `match` takes the first arm
+            // that fits and `Digit1 if down` fits a shifted press, so
+            // with this arm second `SHIFT+1` selected weapon one and
+            // never assigned anything. The owner found it by flying:
+            // the weapon list's colour never changed, because the group
+            // never changed.
+            KeyCode::Digit1
+            | KeyCode::Digit2
+            | KeyCode::Digit3
+            | KeyCode::Digit4
+            | KeyCode::Digit5
+                if down && shift =>
+            {
+                self.keys.assign_weapon_group = Some(match code {
+                    KeyCode::Digit1 => 0,
+                    KeyCode::Digit2 => 1,
+                    KeyCode::Digit3 => 2,
+                    KeyCode::Digit4 => 3,
+                    _ => 4,
+                });
+            }
+            KeyCode::Digit1 if down => self.client.select_weapon(Some(0)),
+            KeyCode::Digit2 if down => self.client.select_weapon(Some(1)),
+            KeyCode::Digit3 if down => self.client.select_weapon(Some(2)),
+            KeyCode::Digit4 if down => self.client.select_weapon(Some(3)),
+            KeyCode::Digit5 if down => self.client.select_weapon(Some(4)),
+            KeyCode::Digit6 if down => self.client.select_weapon(Some(5)),
+            KeyCode::Digit7 if down => self.client.select_weapon(Some(6)),
+            KeyCode::Digit8 if down => self.client.select_weapon(Some(7)),
+            KeyCode::Digit9 if down => self.client.select_weapon(Some(8)),
+            KeyCode::Digit0 if down => self.client.select_weapon(None),
+            // Tab reaches the slots past nine, and is how a fourteen-weapon
+            // chassis is flown without counting keys.
+            KeyCode::Tab if down => self.command(FlightCommand::NextWeapon),
+            // The three fire groups, which the simulation drives itself:
+            // each press advances within the group and fires one weapon,
+            // so tapping ripples through a loadout instead of pumping one
+            // barrel. Held state rather than an edge, because the latch
+            // that makes it one-shot-per-press lives in the simulation.
+            //
+            // **Moved off `Z`, `X` and `C`**, which they held until the
+            // shipped `GAMEKEY.MAP` was read: `x` and `SHIFT+x` are
+            // `RADAR_ZOOM_IN` and `RADAR_ZOOM_OUT`, and `CTRL+z` is
+            // `COCKPIT_RESET_ZOOM`. The three groups are this client's
+            // own — the original has one `FIRE_WEAPON_GROUP` key and a
+            // `NEXT_WEAPON_GROUP` cycle — so they are the ones that
+            // give way, and they move together rather than splitting a
+            // trio across the keyboard.
+            // **The alpha strike, `FIRE_ALL_WEAPONS`.** The original
+            // binds it to `SHIFT+p` and this client uses `p` for
+            // pause; `G` is free here and free in the shipped
+            // `GAMEKEY.MAP`, so the binding will not have to move when
+            // the rest of that map is recovered. It is also the only
+            // firing command a pilot can reach without taking their
+            // right hand off the aim. See
+            // `docs/divergences-from-the-original.md`.
+            // **`Shift+G` parks or wakes the anti-missile system**
+            // (`TOGGLE_AMS`, `RULE` 112, ADR 0227): the original's
+            // `ctrl+a` is the trigger and a leg here, so it sits
+            // beside the alpha strike, ahead of `G`'s arm.
+            KeyCode::KeyG if down && shift => {
+                self.command(FlightCommand::ToggleAms);
+            }
+            KeyCode::KeyG if down => self.command(FlightCommand::AlphaStrike),
+            // The keyboard keeps groups one and two beside the mouse,
+            // for a pilot flying without one.
+            KeyCode::BracketLeft => self.keys.groups[0] = down,
+            KeyCode::BracketRight => self.keys.groups[1] = down,
+            // **`TOGGLE_GROUP_FIRE` on `\`, which is the original's own
+            // key.** It was on `SHIFT+\` for a day because this client
+            // gave `\` to a third fire group; the mouse holds the
+            // groups now, so the key is free and goes back where the
+            // shipped `GAMEKEY.MAP` has it.
+            KeyCode::Backslash if down => self.command(FlightCommand::ToggleGroupFire),
+            // **The rest of the original's weapon block**, three of
+            // the four on the original's own keys.
+            //
+            // `FIRE_WEAPON_GROUP` is `;` there and `;` here; the
+            // original has one fire key and a cycle key where this
+            // client has three keys naming a group each, and the two
+            // reach the same select-advance-fire. `NEXT_WEAPON_GROUP`
+            // is `'` there and `'` here. `ADD_WEAPON_TO_GROUP_1`…`_5`
+            // are `SHIFT+1`…`SHIFT+5` there and here.
+            //
+            // Two had to move and both are recorded in
+            // `docs/divergences-from-the-original.md`:
+            // `TOGGLE_GROUP_FIRE` is `\` there and `SHIFT+\` here,
+            // because `\` is this client's third fire group; and
+            // `FIRE_CYCLE_WEAPON_GROUP` is `p` there and `SHIFT+;`
+            // here, because `p` is pause.
+            KeyCode::Semicolon if shift => {
+                self.keys.fire_cycle_group = down;
+            }
+            KeyCode::Semicolon => self.keys.fire_current_group = down,
+            KeyCode::Quote if down => self.command(FlightCommand::NextWeaponGroup),
+            // **The cockpit zoom, on `Z` and `CTRL+z`.** `CTRL+z` is
+            // the original's `COCKPIT_RESET_ZOOM` and `Z` is not the
+            // original's anything: `COCKPIT_ZOOM_IN` and
+            // `COCKPIT_ZOOM_OUT` resolve to the action switch's
+            // default arm, the shipped `GAMEKEY.MAP` binds neither,
+            // and the reset's own flag has no reader. **So this is an
+            // enhancement**, built at the owner's ask, and its
+            // magnifications are named in [`COCKPIT_ZOOM_STEPS`]
+            // rather than recovered. See ADR 0012.
+            //
+            // The reset takes **shift**, not control: `CTRL+z` is the
+            // original's binding and Ctrl is this client's fire key,
+            // the same collision that put `RESET_TARGETTING` on
+            // `SHIFT+t`.
+            KeyCode::KeyZ if down && shift => {
+                self.client.cockpit_zoom = 0;
+            }
+            KeyCode::KeyZ if down => self.command(FlightCommand::CockpitZoom),
+            // **Align legs to torso** (item 21), the inverse: the
+            // legs turn under the torso, which keeps its facing.
+            // Its place in the key table is `Shift+Home`, beside the
+            // recentre; its default key is `F` (`keyboard_mouse`).
+            KeyCode::Home if down && shift => self.command(FlightCommand::AlignLegs),
+            // Recentre the aim: the torso back over the legs, level.
+            // Recentres the torso; the throttle is not the aim's to reset.
+            KeyCode::Home if down => self.command(FlightCommand::RecentreTorso),
+            // **Keypad 5 recentres the head in a headset** (V4,
+            // `vr_head::RECENTRE_KEY`): the original's `Keypad5` set
+            // the pilot's look and the torso straight
+            // (`INPUTW.MAP`); without a headset it does nothing.
+            vr_head::RECENTRE_KEY if down => {
+                vr_head::request_recentre(vr_head::Recentre::Key);
+            }
+            // F12 shows objectives; O overrides shutdown;
+            // Shift+F12 resets the panes. Resolve modifiers together.
+            KeyCode::KeyO | KeyCode::F12 => {
+                match cockpit_keys::shortcut(code, shift, down, false) {
+                    Some(cockpit_keys::Shortcut::Objectives) => {
+                        self.command(FlightCommand::Objectives);
+                    }
+                    Some(cockpit_keys::Shortcut::ShutdownOverride) => {
+                        self.command(FlightCommand::ShutdownOverride);
+                    }
+                    Some(cockpit_keys::Shortcut::ResetPanes) => {
+                        self.command(FlightCommand::ResetPanes);
+                    }
+                    None => {}
+                }
+            }
+            // **`End` switches the cockpit's mode**, Active and
+            // Quiet, under the Enhanced HUD (`cockpit_modes`): the
+            // owner's pick (2026-09-30; his keyboard has no
+            // `Insert`), a key the original leaves free.
+            KeyCode::End if down => self.client.switch_cockpit_mode(),
+            // The shot marks, for flying the aim against the reticle.
+            KeyCode::KeyM if down => {
+                self.client.show_shot_marks = !self.client.show_shot_marks;
+            }
+            // **`PageUp` hides the HUD and shows it again** (the
+            // owner, 2026-10-01). The original's grey `PageUp` is
+            // `jumpjet_fire_right` in `INPUTW.MAP`, not built here.
+            KeyCode::PageUp if down => {
+                self.client.hud_hidden = !self.client.hud_hidden;
+            }
+            // **`F10` and `F11` are free**: the renderer switch
+            // moved to the mission menu's options and the test
+            // nuke's key went (the owner, 2026-09-29), for the
+            // cockpit's displays (`PLAN_ENHANCED_HUD.md`, E6). The
+            // switch left flights on 2026-11-12, his word.
+            // **`Alt+Enter` switches fullscreen**: an instrument, not a
+            // key the original has. See [`toggle_fullscreen`].
+            KeyCode::Enter | KeyCode::NumpadEnter if down && alt => {
+                if let Some(window) = &self.window {
+                    toggle_fullscreen(window);
+                }
+            }
+            // **The grave key shows milestone 0's spike screen**: an
+            // instrument, not a key the original has. The cursor is
+            // released to it and taken back when it hides.
+            KeyCode::Backquote if down => self.toggle_ui(),
+            KeyCode::ShiftLeft | KeyCode::ShiftRight => self.keys.shift = down,
+            // **The panes' keys, as the shipped `GAMEKEY.MAP` binds
+            // the action table** (`0x10095148`) and the action switch
+            // (`0x100267C0`) handles them. `MFD_CYCLE_A`..`F` on
+            // `SHIFT+F1`..`F6` cycle the target pane (element 17)
+            // and elements 31, 32, 33, 26 and 22 — `0x100269D9`,
+            // `0x10026889`, `0x100268CD`, `0x10026910`, `0x10026996`,
+            // `0x10026952` — which are panes 1, 4, 5, 6, 3 and 2 in
+            // `hud_original::PANES` order; `MFDS_RESET` on `SHIFT+F12`.
+            KeyCode::F1 if down && shift => {
+                self.command(FlightCommand::CycleOtherPane(1));
+            }
+            KeyCode::F2 if down && shift => {
+                self.command(FlightCommand::CycleOtherPane(4));
+            }
+            KeyCode::F3 if down && shift => {
+                self.command(FlightCommand::CycleOtherPane(5));
+            }
+            KeyCode::F4 if down && shift => {
+                self.command(FlightCommand::CycleOtherPane(6));
+            }
+            KeyCode::F5 if down && shift => {
+                self.command(FlightCommand::CycleOtherPane(3));
+            }
+            KeyCode::F6 if down && shift => {
+                self.command(FlightCommand::CycleOtherPane(2));
+            }
+            // `MFD_CYCLE` on `F1` cycles the bottom-right pane
+            // (element 2, `0x10026A1B`); the toggles set it: the
+            // wireframe `TOGGLE_DAMAGE_DISPLAY` `F5` (`0x10026C45`),
+            // the bars `TOGGLE_HTAL` `F6` (`0x10026B09`), the rear
+            // view `F7` (`0x10026B58`), the down view `F8`
+            // (`0x10026BA7`) and the weapon view
+            // `TOGGLE_WEAPON_DISPLAY` `F9` (`0x10026BF6`).
+            KeyCode::F1 if down => self.command(FlightCommand::CyclePane),
+            // `TOGGLE_TARGET_DISPLAY` `F4` (`0x10026C90`): the target
+            // display's mode steps 0, 1, 2.
+            KeyCode::F4 if down => self.command(FlightCommand::TargetDisplayMode),
+            KeyCode::F5 if down => self.client.toggle_pane(1),
+            KeyCode::F6 if down => self.client.toggle_pane(2),
+            KeyCode::F7 if down => self.client.toggle_pane(3),
+            KeyCode::F8 if down => self.client.toggle_pane(5),
+            // **`F9`, `F10` and `F11` step the dash's displays**,
+            // left, centre and right, through their pages under
+            // the Enhanced HUD (the owner, 2026-09-29): `F9` is the
+            // original's `TOGGLE_WEAPON_DISPLAY`, which Classic
+            // keeps.
+            KeyCode::F9 if down && enhanced_hud::enabled() => self.client.step_mfd(0),
+            // **`ORDINANCE_VIEW` is `F10`** in Classic, as the
+            // original's `GAMEKEY.MAP`, and `Shift+F10` under the
+            // Enhanced HUD (the owner, 2026-10-01).
+            KeyCode::F10 if down && (shift || !enhanced_hud::enabled()) => {
+                self.command(FlightCommand::OrdnanceView);
+            }
+            KeyCode::F10 if down && enhanced_hud::enabled() => self.client.step_mfd(1),
+            KeyCode::F11 if down && enhanced_hud::enabled() => self.client.step_mfd(2),
+            KeyCode::F9 if down => self.client.toggle_pane(7),
+            // **The nav-point keys**, `NEXT_NAVPOINT` `n` and
+            // `PREV_NAVPOINT` `SHIFT+n` in the shipped `GAMEKEY.MAP`;
+            // `RESET_NAVPOINT` is bound to no key there and is left
+            // unbound here. Each is the contact cycle with an option
+            // word admitting **markers only**, so a press moves the
+            // target handle onto the next navigation point and
+            // records it as the nav point — the original has one
+            // handle and copies it into `mech[+0x104]`. See
+            // `docs/behavior/player-command-block.md`.
+            //
+            // `N` was this client's second key for `NEXT_RADAR_MODE`
+            // alongside `F2`; that alias goes, because the recovered
+            // binding wins.
+            KeyCode::KeyN if down && shift => {
+                self.command(FlightCommand::PreviousNavPoint);
+            }
+            KeyCode::KeyN if down => self.command(FlightCommand::NextNavPoint),
+            // `NEXT_RADAR_MODE`, `F2` in the shipped `GAMEKEY.MAP`
+            // (`0x10050AF8`): the next mode is `(mode + 1) mod 3`,
+            // and nothing while the map is up.
+            KeyCode::F2 if down => self.command(FlightCommand::RadarMode),
+            // **The radar's zoom**, `0x10050BE5`: `RADAR_ZOOM_IN` is
+            // `x` and `RADAR_ZOOM_OUT` is `SHIFT+x` in the shipped
+            // `GAMEKEY.MAP`; `RADAR_RESET_ZOOM` is bound to no key
+            // there and is left unbound here. Each mode's descriptor
+            // keeps its own range, so zooming the small radar does not
+            // move the map. **Both arms halve** — see
+            // `hud_original::RadarZoom`, which explains why, and
+            // `docs/GOAL_HUD_KEYS.md` for the owner's decision about
+            // whether the out key should instead double.
+            KeyCode::KeyX if down && shift => {
+                self.command(FlightCommand::RadarZoomOut);
+            }
+            KeyCode::KeyX if down => self.command(FlightCommand::RadarZoomIn),
+            // `RADAR_MAP_TOGGLE`, `F3` in the shipped `GAMEKEY.MAP`
+            // (`0x10050BA6`): the map, entered from any radar mode
+            // and left to the mode it was entered from.
+            KeyCode::F3 if down => self.command(FlightCommand::RadarMap),
+            // **The targeting keys, as the shipped `GAMEKEY.MAP`
+            // binds them** (`docs/behavior/hud.md`, *The target
+            // keys*): the action table at `0x10095148` names them
+            // and the map file gives each a key. `T` used to be
+            // this client's stand-in and did what `Q` does here.
+            KeyCode::KeyT if down && shift => {
+                // `RESET_TARGETTING` is `CTRL+t` in the original
+                // and Ctrl is this client's fire key, so the
+                // reset takes shift instead.
+                self.command(FlightCommand::ClearTarget);
+            }
+            KeyCode::KeyT if down => self.command(FlightCommand::TargetNext),
+            // **In a replay `R` starts and stops a take** (`scene`): the
+            // pilot's keys do nothing to a replayed Mech.
+            KeyCode::KeyR if down && self.client.flight_playback.is_some() => {
+                self.client.toggle_take();
+            }
+            KeyCode::KeyR if down => self.command(FlightCommand::TargetPrevious),
+            // **`EJECT` is `Alt+E`**, the shipped `GAMEKEY.MAP`'s
+            // `CTRL+ALT+e` without the Ctrl that fires here (the
+            // owner, 2026-10-01). One press, not a repeat.
+            KeyCode::KeyE if down && alt => {
+                self.command(FlightCommand::Eject);
+            }
+            KeyCode::KeyE if down => self.command(FlightCommand::TargetNearest),
+            KeyCode::KeyF if down => self.command(FlightCommand::TargetFriendly),
+            // **`CTRL-Q` leaves a finished mission**, which is what
+            // the viewpoint banner offers. `0x10026766` accepts the
+            // key only while `[0x100A6E4C]` is set — the viewpoint
+            // hold, this project's `mission_over()` — and sets
+            // `[0x100AEA38]`, which the module's own loop reads as
+            // *quit the simulation and go back to the shell*: the
+            // loop ends and the shell, when there is one, takes the
+            // window back, which is the mission menu's *Leave
+            // mission*.
+            //
+            // Outside the hold `q` is the targeting key and is
+            // untouched, control held or not.
+            KeyCode::KeyQ if down => {
+                if self.keys.fire && self.client.runtime.mission_over() {
+                    self.command(FlightCommand::LeaveMission);
+                } else {
+                    self.command(FlightCommand::TargetAtReticle);
+                }
+            }
+            // **`INSPECT_TARGET` is `i`**, as the shipped
+            // `GAMEKEY.MAP` binds it. It sets the command block's
+            // request byte — the original's `[0x100A7B23]`, which is
+            // `mech[+0x4C] + 0x3B` — and the identification step
+            // spends it in the next simulation step, marking the held
+            // target identified for the player's group. **Several
+            // missions cannot be completed without it**: a discovery
+            // objective bound to a Mech or a building has no other
+            // writer. See `docs/behavior/player-command-block.md`.
+            KeyCode::KeyI if down => self.command(FlightCommand::Inspect),
+            // **`TOGGLE_AUTOPILOT`**, on `h` for now: the shipped
+            // `GAMEKEY.MAP` binds it to `a`, which this client's
+            // `W`/`A`/`S`/`D` legs already hold. The autopilot steers
+            // the legs to the nav point; turning, or `FEET_TO_TORSO`,
+            // takes them back. See `MissionRuntime::step_autopilot`.
+            KeyCode::KeyH if down => self.command(FlightCommand::Autopilot),
+            // **`JETTISON_AMMO` is `k`**, as the shipped `GAMEKEY.MAP`
+            // binds it and as the owner recalled before the map was
+            // read. It dumps **the selected weapon's own bin**, not
+            // every bin (`0x1006D162`), and every weapon of that
+            // class goes with it — the original writes `-1` into each
+            // slot's state, which is outside the state machine. There
+            // is no undo; that is the point of the key.
+            // **In a replay `K` marks the camera as a keyframe** (`scene`).
+            KeyCode::KeyK if down && self.client.flight_playback.is_some() => {
+                self.client.mark_key(self.view);
+            }
+            KeyCode::KeyK if down => self.command(FlightCommand::JettisonAmmo),
+            // **`TOGGLE_COCKPIT` is `u`**, as the shipped
+            // `GAMEKEY.MAP` binds it: its handler `0x10026CE4`
+            // toggles `[0x1008FCF4]`, the flag frame pass 7 tests
+            // before it draws. It hides the cockpit structure and
+            // not the cockpit view, which is `V` here.
+            KeyCode::KeyU if down => self.command(FlightCommand::CockpitStructure),
+            // **The searchlight is `Shift+L`** (ADR 0314), beside light
+            // amplification's `L`: this project's key, a default the
+            // Controls page rebinds (the original has no searchlight).
+            KeyCode::KeyL if down && shift => self.command(FlightCommand::Searchlight),
+            // **`INFRARED` is `l`**, the shipped `GAMEKEY.MAP`'s
+            // binding, and the computer calls it *Light
+            // amplification*: `0x100272F7` toggles it through
+            // `0x1001F733`. See
+            // `mercs_app::palette_flash::PaletteState::set_light_amplification`.
+            //
+            // **One vision mode at a time**, the owner's rule rather
+            // than the original's, whose two menu items are
+            // independent: engaging light amplification switches the
+            // image enhancement view off. See
+            // `docs/divergences-from-the-original.md`, *Vision modes*.
+            KeyCode::KeyL if down => self.command(FlightCommand::LightAmplification),
+            // **`Y` toggles the image enhancement view: this
+            // project's key.** The original switches render mode 1
+            // from its in-flight *SYSTEMS STATUS* menu, whose item
+            // setter (`0x1006A1CB`) says *Image enhancement engaged*
+            // (`0x10010AB9(0x1B, 1)`) on the way in and nothing on
+            // the way out. `ENHANCED_VISION` (action 192) has a
+            // handler that does nothing (`0x100272E8`), and
+            // `TOGGLE_WIREFRAME` (action 174), a developer key, sets
+            // render mode 2, which on the shipped data lines only
+            // the class-0 and class-2 faces: the dispatch ORs
+            // `0xA000` into the word (`0x1005590F`) and the class
+            // dispatcher has no arm for what that makes of the rest.
+            //
+            // **One vision mode at a time**, as for `l`: engaging the
+            // view switches light amplification off, through the same
+            // toggle `l` goes through, on the next palette step.
+            KeyCode::KeyY if down => self.command(FlightCommand::ImageEnhancement),
+            // Cockpit and chase, because each shows what the other hides:
+            // the cockpit is where aiming makes sense, the chase view is
+            // where the Mech's own motion is visible.
+            // **`Shift+V` is the free camera** (the original's
+            // `FREEEYE_VIEW`, a debug build's; the owner's key,
+            // 2026-10-01), and `V` from it returns to the cockpit.
+            KeyCode::KeyV if down && shift => {
+                self.command(FlightCommand::FreeCamera);
+            }
+            KeyCode::KeyV if down => self.command(FlightCommand::ToggleView),
+            _ => {}
+        }
+    }
+
     /// **The flight's device opened on `window` and filled**, or the one
     /// the shell `handed` on taken up: what `resumed` does on every
     /// platform, and on Linux what [`App::fill_ahead`] does before the loop.
@@ -26735,6 +26757,48 @@ mod tests {
         assert_eq!(aim.throttle, 0.0, "S clears the level");
         let let_go = Keys::default().actions(aim, 90.0, 90.0);
         assert_eq!((let_go.throttle, let_go.reverse), (0.0, false));
+    }
+
+    /// **Forward and Increase throttle on one key, Reverse and Decrease
+    /// throttle on another** (a tester's binding), from the keys to the
+    /// frame's actions. `W` runs at full while it is held and leaves the
+    /// lever where its time raised it; `S` backs up at full while it is held
+    /// and leaves the lever at nought. The two never pull against each
+    /// other: `W` holds full over the lever, and `S` clears it.
+    #[test]
+    fn forward_and_the_throttle_share_a_key() {
+        let mut flight = keyboard_mouse::Flight::bound(&[
+            ("Increase throttle", 0, "KeyW"),
+            ("Decrease throttle", 0, "KeyS"),
+        ]);
+        let mut keys = Keys::default();
+        let mut aim = Aim::default();
+        let mut run = |input: &str, down: bool, seconds: f32| {
+            for (command, down) in flight.changes(input.into(), down, false, false) {
+                let keyboard_mouse::Command::Key(code, false, false) = command else {
+                    panic!("{command:?}");
+                };
+                keys.drive_key(code, down);
+            }
+            let frames = (seconds * 60.0).round();
+            let mut seen = Vec::new();
+            for _ in 0..frames as usize {
+                aim.advance(keys, (0.0, 0.0), 1.0 / 60.0, 90.0, 90.0);
+                let a = keys.actions(aim, 90.0, 90.0);
+                seen.push((a.throttle, a.reverse));
+            }
+            seen.dedup();
+            (seen, (aim.throttle * 100.0).round())
+        };
+        // Held a second: full ahead throughout, the lever at half under it.
+        assert_eq!(run("KeyW", true, 1.0), (vec![(1.0, false)], 50.0));
+        // Let go: it walks on at the half the lever was left at.
+        let (after, lever) = run("KeyW", false, 1.0);
+        assert_eq!((after.len(), lever), (1, 50.0));
+        assert!((after[0].0 - 0.5).abs() < 0.01 && !after[0].1, "{after:?}");
+        // The other key: full astern at once, the lever cleared; let go, stopped.
+        assert_eq!(run("KeyS", true, 1.0), (vec![(1.0, true)], 0.0));
+        assert_eq!(run("KeyS", false, 1.0), (vec![(0.0, false)], 0.0));
     }
 
     #[test]
