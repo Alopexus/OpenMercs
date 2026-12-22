@@ -18,6 +18,9 @@ pub struct Post {
     /// display drawn at the room's size for it to scale; `None` where the
     /// lever is off or the form is not one pass (the bilinear read).
     fsr: Option<super::super::scene_scale::FsrPasses>,
+    /// The same pass made ahead, for a room that may yet be drawn smaller
+    /// ([`Post::ready_fsr`]): not in use until [`Post::resize`] takes it.
+    fsr_ready: Option<super::super::scene_scale::FsrPasses>,
     display: Option<wgpu::TextureView>,
     /// **A preview studio's display** ([`Post::studio`]): its picture laid
     /// into the frame at a lane, over the interface's underlay. `None` in
@@ -69,12 +72,29 @@ fn fsr_wanted_of(lever: Option<&str>) -> bool {
 impl Post {
     /// FSR's one pass where a room of `size` is to be brought to a larger
     /// frame by it.
-    fn fsr_for(h: &Hardware, size: (u32, u32)) -> Option<super::super::scene_scale::FsrPasses> {
+    fn fsr_for(
+        h: &Hardware,
+        size: (u32, u32),
+        ready: Option<super::super::scene_scale::FsrPasses>,
+    ) -> Option<super::super::scene_scale::FsrPasses> {
         let wanted = fsr_wanted() && size.0 < h.size().0;
         wanted.then(|| {
             println!("shell: the room brought to the frame by FSR's one pass ({FSR_LEVER})");
-            super::super::scene_scale::FsrPasses::one(&h.gpu.device)
+            ready.unwrap_or_else(|| super::super::scene_scale::FsrPasses::one(&h.gpu.device))
         })
+    }
+    /// **FSR's one pass made with the room**, for a room at the frame's size
+    /// that a slow card may bring down later: its shader is then built behind
+    /// the room's loading and not in the frame that changes size.
+    pub fn ready_fsr(&mut self, h: &Hardware) {
+        if fsr_wanted() && self.fsr.is_none() && self.fsr_ready.is_none() && self.studio.is_none() {
+            self.fsr_ready = Some(super::super::scene_scale::FsrPasses::one(&h.gpu.device));
+        }
+    }
+    /// Whether the pass is made and waiting ([`Post::ready_fsr`]).
+    #[cfg(test)]
+    pub fn fsr_is_ready(&self) -> bool {
+        self.fsr_ready.is_some()
     }
 
     /// The room's display at its own size, for FSR to scale to the frame.
@@ -254,7 +274,7 @@ impl Post {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let fsr = Self::fsr_for(h, size);
+        let fsr = Self::fsr_for(h, size, None);
         let (hdr, small) = Self::targets(h, size, Self::glow_size(h, size, fsr.is_some()));
         let display = fsr.as_ref().map(|_| Self::display_target(h, size));
         Self {
@@ -269,6 +289,7 @@ impl Post {
             lut_info: [1., -12., 8., 0.],
             size,
             fsr,
+            fsr_ready: None,
             display,
             studio: None,
         }
@@ -392,7 +413,8 @@ impl Post {
     pub fn resize(&mut self, h: &Hardware, size: (u32, u32)) {
         if self.size != size {
             if self.fsr.is_none() && self.studio.is_none() {
-                self.fsr = Self::fsr_for(h, size);
+                let ready = self.fsr_ready.take();
+                self.fsr = Self::fsr_for(h, size, ready);
             }
             let glow = Self::glow_size(h, size, self.fsr.is_some());
             (self.hdr, self.small) = Self::targets(h, size, glow);

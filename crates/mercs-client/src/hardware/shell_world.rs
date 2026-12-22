@@ -48,6 +48,11 @@ struct RoomPace {
     timed: usize,
 }
 
+/// Whether a room's size follows the card here ([`RoomPace`]).
+const fn judged_platform() -> bool {
+    cfg!(any(target_os = "windows", target_os = "linux"))
+}
+
 impl RoomPace {
     /// The GPU's time for a frame at 60 a second, milliseconds.
     const BUDGET: f64 = 1000. / 60.;
@@ -651,6 +656,16 @@ pub struct Particle {
     pub colour: [f32; 3],
     pub width: f32,
 }
+
+/// The temporal pass itself, which no size enters: made once a world and
+/// kept through a resize, so a room that goes to [`REDUCED_SCALE`] builds no
+/// shader in that frame.
+#[derive(Clone)]
+struct TemporalPass {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+}
 /// A particle's size in the instance buffer.
 const PARTICLE_STRIDE: u64 = 40;
 
@@ -658,9 +673,7 @@ const PARTICLE_STRIDE: u64 = 40;
 /// is drawn into, the two histories it alternates between, and the camera it
 /// last saw.
 struct Temporal {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
+    pass: TemporalPass,
     uniform: wgpu::Buffer,
     current: wgpu::TextureView,
     history: [wgpu::TextureView; 2],
@@ -706,6 +719,8 @@ pub struct World {
     resolve: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     /// `MERCS_SHELL_AA=taa`. See [`temporal`].
     temporal: Option<Temporal>,
+    /// The temporal pass a resize keeps for the targets it makes again.
+    temporal_pass: Option<TemporalPass>,
     particle_pipeline: wgpu::RenderPipeline,
     /// This frame's particles, and how many the buffer holds.
     particles: Option<(wgpu::Buffer, u64)>,
@@ -1395,7 +1410,11 @@ impl World {
         let post = if studio {
             post::Post::studio(h, internal)
         } else {
-            post::Post::new(h, internal)
+            let mut post = post::Post::new(h, internal);
+            if judged_platform() && internal == h.size() && render_scale() == 1. {
+                post.ready_fsr(h);
+            }
+            post
         };
         let (id_texture, id_view) = Self::ids(h, internal);
         let id_copy = (samples > 1).then(|| Self::id_copy(h));
@@ -1433,6 +1452,7 @@ impl World {
             id_copy,
             resolve,
             temporal: None,
+            temporal_pass: None,
             particle_pipeline,
             particles: None,
             particle_count: 0,
@@ -1517,9 +1537,8 @@ impl World {
             });
         (depth, multisampled)
     }
-    /// The temporal anti-aliasing's pipeline and targets, for `size` and this
-    /// `depth`; made again at every resize, which starts its history afresh.
-    fn temporal(h: &Hardware, size: (u32, u32), depth: &wgpu::TextureView) -> Temporal {
+    /// The temporal anti-aliasing's pass ([`TemporalPass`]).
+    fn temporal_pass(h: &Hardware) -> TemporalPass {
         let d = &h.gpu.device;
         let texture = |binding, sample_type| wgpu::BindGroupLayoutEntry {
             binding,
@@ -1590,6 +1609,27 @@ impl World {
             multiview: None,
             cache: None,
         });
+        let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shell temporal"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        TemporalPass {
+            pipeline,
+            layout,
+            sampler,
+        }
+    }
+    /// The temporal anti-aliasing's targets for `size` and this `depth`, read
+    /// by `pass`; made again at every resize, which starts its history afresh.
+    fn temporal(
+        h: &Hardware,
+        size: (u32, u32),
+        depth: &wgpu::TextureView,
+        pass: TemporalPass,
+    ) -> Temporal {
+        let d = &h.gpu.device;
         let make = |label| {
             d.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -1613,12 +1653,6 @@ impl World {
             make("shell temporal history 0"),
             make("shell temporal history 1"),
         ];
-        let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("shell temporal"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let uniform = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shell temporal"),
             size: 144,
@@ -1628,7 +1662,7 @@ impl World {
         let bind = |past: &wgpu::TextureView| {
             d.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("shell temporal"),
-                layout: &layout,
+                layout: &pass.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -1644,7 +1678,7 @@ impl World {
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
+                        resource: wgpu::BindingResource::Sampler(&pass.sampler),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,
@@ -1655,9 +1689,7 @@ impl World {
         };
         let bindings = [bind(&history[0]), bind(&history[1])];
         Temporal {
-            pipeline,
-            layout,
-            sampler,
+            pass,
             uniform,
             current,
             history,
@@ -2004,8 +2036,7 @@ impl World {
     /// ([`RoomPace`]). Judged only at the frame's own size, by the GPU's own
     /// timers; without them the room stays there.
     fn follow_the_card(&mut self, h: &Hardware) {
-        let judged = cfg!(any(target_os = "windows", target_os = "linux"));
-        if !judged || self.internal != h.size() || render_scale() != 1. {
+        if !judged_platform() || self.internal != h.size() || render_scale() != 1. {
             return;
         }
         let Some(started) = self.pace.started else {
@@ -2052,7 +2083,11 @@ impl World {
         // TAA: this frame's jitter, a fraction of a texel, added in clip space.
         // Screen y runs down and clip y up, hence the sign.
         if self.temporal_on && self.temporal.is_none() {
-            self.temporal = Some(Self::temporal(h, self.internal, &self.depth));
+            let pass = self
+                .temporal_pass
+                .get_or_insert_with(|| Self::temporal_pass(h))
+                .clone();
+            self.temporal = Some(Self::temporal(h, self.internal, &self.depth, pass));
         }
         let unjittered = frame.view_projection;
         let mut view_projection = frame.view_projection;
@@ -2395,7 +2430,7 @@ impl World {
                 occlusion_query_set: None,
             });
             let mut p = crate::hardware::pass_census::Pass::new(p, "shell_world render pass");
-            p.set_pipeline(&t.pipeline);
+            p.set_pipeline(&t.pass.pipeline);
             p.set_bind_group(0, &t.bindings[t.parity], &[]);
             p.draw(0..3, 0..1);
             drop(p);
@@ -2668,6 +2703,23 @@ mod tests {
         let far = p.transform_point(Vec3::new(0., 0., -100.));
         assert!((near[2] / near[3]).abs() < 0.00001);
         assert!((far[2] / far[3] - 1.).abs() < 0.00001);
+    }
+    /// **A room brought down to a slow card's size builds no shader there**:
+    /// FSR's pass was made with the room and is taken by the change, and the
+    /// temporal pass is the one the room had.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[test]
+    #[ignore = "needs a GPU or a fallback adapter"]
+    fn gpu_a_room_changes_size_with_the_passes_it_has() {
+        let _watch = watchdog("the room's change of size GPU test");
+        let h = Hardware::headless(96, 60).expect("GPU adapter");
+        let mut room = World::make(&h, 1, true, h.size(), false).expect("the room's pipelines");
+        assert!(room.post.fsr_is_ready(), "made with the room");
+        room.temporal_pass = Some(World::temporal_pass(&h));
+        room.resize_targets(&h, (64, 40));
+        assert!(!room.post.fsr_is_ready(), "taken by the change");
+        assert!(room.temporal_pass.is_some(), "kept through the change");
+        assert_eq!(room.internal, (64, 40));
     }
     /// **The inverse undoes the camera**, and the jitter stays within half a
     /// texel and visits eight distinct positions.

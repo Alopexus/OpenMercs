@@ -43,7 +43,8 @@ On the phone (Dimensity 9500, High) the longest frame of a `sig2scn1` flight fel
 simulation's own pause gone as well (its triangle list is given its room at once). Frame rates are unchanged.
 
 - The kept surfaces cost memory during a flight, most at large windows.
-- A slow card's first menu room pauses once, 70 to 110 ms, as it changes size.
+- A slow card's first menu room changes size once. FSR's pass is made with the room and the temporal pass is kept, so
+  the frame that changes takes 24 to 26 ms there (70 and 106 before they were, both shaders built inside that frame).
 - With no GPU timers, neither rule acts and everything draws at the size asked for.
 - Gathering a fight's lights to four, Android's other saving, was tried on the GTX 960 (35.0 to 31.9 ms) and left out: it
   lit distant buildings white.
