@@ -39,6 +39,10 @@ goes off, *MASC malfunction.* and *Not equipped with MASC.* on the message bar, 
 lamp, the Clan cockpit's systems page, and `MASC` in amber over the Enhanced HUD's speed bar, where the heat bar's own
 warnings stand over it.
 
+**The Enhanced HUD has no message bar** (the owner, 1 October 2026), so under it neither line is seen: a malfunction is
+its sound and the word leaving the speed bar, and the key on a Mech without MASC does nothing that shows. Both lines
+show under the Classic HUD.
+
 ## The net game
 
 A pilot's input carries the press, a one-shot like the others: a repeated input does not press it again and a late one
