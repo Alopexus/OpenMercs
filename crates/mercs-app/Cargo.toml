@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 mercs-assets = { path = "../mercs-assets" }
 mercs-formats = { path = "../mercs-formats" }
+mercs-maths = { path = "../mercs-maths" }
 mercs-render = { path = "../mercs-render" }
 mercs-sim = { path = "../mercs-sim" }
 mercs-terrain = { path = "../mercs-terrain" }

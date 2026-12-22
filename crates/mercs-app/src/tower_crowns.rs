@@ -37,6 +37,7 @@
 //! Drawing only: the faces' images and texels move, nothing the simulation
 //! reads.
 
+use mercs_maths::Maths;
 use std::collections::HashMap;
 
 use mercs_formats::prj_directory;
@@ -260,7 +261,7 @@ pub fn apply(world: &mut MissionWorld, archive: &[u8], crowns: Crowns) -> Report
             for (p, t) in face.positions[..face.corners].iter().zip(texels.iter_mut()) {
                 let beneath = tops
                     .iter()
-                    .map(|top| ((top.x - p.x).hypot(top.z - p.z), top))
+                    .map(|top| ((top.x - p.x).hypotenuse(top.z - p.z), top))
                     .filter(|(d, _)| *d < 1.0)
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                     .map(|(_, top)| *top);
@@ -340,7 +341,7 @@ pub(crate) fn generated_facades(world: &mut MissionWorld) {
                     *texel = if horizontal {
                         [dx / 40., dz / 40.]
                     } else {
-                        [dx.hypot(dz) / 40., p.y / 40.]
+                        [dx.hypotenuse(dz) / 40., p.y / 40.]
                     };
                 }
                 face.texels = uv;

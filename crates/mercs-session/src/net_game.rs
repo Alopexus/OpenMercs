@@ -9,6 +9,7 @@
 //! from it with the levers sealed, so no environment variable on the
 //! server's machine reaches the simulation every player shares.
 
+use mercs_maths::Maths;
 use std::collections::BTreeMap;
 
 use mercs_app::turned_boxes::TurnedBoxes;
@@ -420,7 +421,7 @@ pub fn give_seats_their_groups(
             };
             (mech.position, mech.heading_degrees)
         };
-        let (sin, cos) = heading.to_radians().sin_cos();
+        let (sin, cos) = heading.to_radians().sine_cosine();
         let (record_group, mech, actor_index) = if place.0 {
             let pilot = &mut runtime.pilots[place.1];
             (&mut pilot.group, &mut pilot.mech, pilot.actor_index)

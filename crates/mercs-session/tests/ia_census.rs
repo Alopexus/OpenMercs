@@ -1,3 +1,5 @@
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
 #![cfg(feature = "instruments")]
 // An instrument (lane wr11-ia-read, a read): out of the suite, kept behind the
 // crate's `instruments` feature; run it with `--features instruments -- --ignored`.

@@ -88,6 +88,7 @@
 //! A recording made at version 34 to 43 replays on W12's [`Mesa::Lowered`],
 //! and `MERCS_BUZ1_MESA=w12` is the control.
 
+use mercs_maths::Maths;
 use std::collections::HashMap;
 
 use mercs_assets::mesh::{MeshFace, MeshVertex};
@@ -607,7 +608,7 @@ pub fn reshape(assembled: &mut AssembledScene, sheets: &[usize; 5], close: bool)
                 .filter(|&&m| m != n && !up[m].is_empty())
                 .filter_map(|&m| {
                     let a = anchor[m]?;
-                    let d = (nodes[m][0] - nodes[n][0]).hypot(nodes[m][2] - nodes[n][2]);
+                    let d = (nodes[m][0] - nodes[n][0]).hypotenuse(nodes[m][2] - nodes[n][2]);
                     Some((d, a))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));

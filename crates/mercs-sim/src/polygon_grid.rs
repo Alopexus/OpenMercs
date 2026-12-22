@@ -23,6 +23,7 @@
 //! the caller tests the candidates with the same arithmetic in the same
 //! order, so the nearest hit and the tie between two at one distance (the
 //! first in order) are the scan's.
+use mercs_maths::Maths;
 use std::collections::BTreeMap;
 
 use crate::movement::Vector3;
@@ -82,7 +83,7 @@ impl PolygonGrid {
         // The layers first, from a cube cell's edge; the rest of the cells
         // shared over the plan as a grid in plan alone would share them all,
         // so a sheet less tall than one cell keeps exactly the plan grid.
-        let edge = (width * height * depth / wanted).cbrt();
+        let edge = (width * height * depth / wanted).cube_root();
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let layers = ((height / edge).round() as usize).clamp(1, MOST_A_SIDE);
         #[allow(clippy::cast_precision_loss)]

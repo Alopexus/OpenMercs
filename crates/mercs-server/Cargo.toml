@@ -21,6 +21,7 @@ mercs-app = { path = "../mercs-app" }
 mercs-assets = { path = "../mercs-assets" }
 mercs-campaign = { path = "../mercs-campaign" }
 mercs-master = { path = "../mercs-master" }
+mercs-maths = { path = "../mercs-maths" }
 mercs-net = { path = "../mercs-net" }
 mercs-netclient = { path = "../mercs-netclient" }
 mercs-session = { path = "../mercs-session" }

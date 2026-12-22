@@ -13,6 +13,8 @@
 //! or resolves a marker; the caller supplies a placement and a slot and gets a
 //! placement back.
 
+use mercs_maths::Maths;
+
 /// Slots in a formation template, and members in a group's member array. The two
 /// are the same width, which is what lets a template address a full group.
 pub const FORMATION_SLOTS: usize = 8;
@@ -194,7 +196,7 @@ pub fn classic_anchor_placement(group: GroupPlacement) -> MemberPlacement {
 ///   the anchor and its facing does not.
 pub fn classic_member_placement(group: GroupPlacement, slot: SlotOffset) -> MemberPlacement {
     let theta = group.heading_degrees.to_radians();
-    let (sin, cos) = theta.sin_cos();
+    let (sin, cos) = theta.sine_cosine();
     MemberPlacement {
         x: slot.offset_x * cos + slot.offset_z * sin + group.x,
         y: group.y,

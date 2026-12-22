@@ -17,6 +17,7 @@ mercs-app = { path = "../mercs-app" }
 mercs-assets = { path = "../mercs-assets" }
 mercs-campaign = { path = "../mercs-campaign" }
 mercs-formats = { path = "../mercs-formats" }
+mercs-maths = { path = "../mercs-maths" }
 mercs-render = { path = "../mercs-render" }
 mercs-sim = { path = "../mercs-sim" }
 mercs-terrain = { path = "../mercs-terrain" }

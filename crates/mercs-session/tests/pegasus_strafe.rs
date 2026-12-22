@@ -12,6 +12,8 @@
 //! ```text
 //! cargo test --release -p mercs-session --features instruments --test pegasus_strafe -- --ignored --nocapture
 //! ```
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
 #![cfg(feature = "instruments")]
 
 use mercs_app::controller::PlayerController;

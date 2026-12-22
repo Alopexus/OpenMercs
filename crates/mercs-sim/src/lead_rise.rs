@@ -38,6 +38,7 @@
 
 use crate::mech::MechState;
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// Whether a lead takes the ground's rise under an actor walking on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -72,7 +73,7 @@ pub fn rise(normal: Vector3, vx: f32, vz: f32) -> f32 {
         return 0.0;
     }
     let rise = -(normal.x * vx + normal.z * vz) / normal.y;
-    let limit = crate::walk_off::steepest_followed() * vx.hypot(vz);
+    let limit = crate::walk_off::steepest_followed() * vx.hypotenuse(vz);
     rise.clamp(-limit, limit)
 }
 

@@ -3,6 +3,9 @@
 //! Classic behavior belongs here as small, testable state transitions. Random
 //! selection and presentation remain outside the deterministic kernels.
 
+// A test may measure by the system's own functions; the crate may not (ADR 0317).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod acquisition;
 pub mod actor_gravity;
 pub mod actor_ground;

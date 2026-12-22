@@ -2,6 +2,9 @@
 //! campaign scene, a launch with three lance mates and some of them flown by
 //! people. Needs the archive (`MERCS_PRJ`).
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_campaign::career::{LanceSlot, Launch, Mech};
 use mercs_campaign::ruleset::Ruleset;
 use mercs_session::coop::assemble_coop;

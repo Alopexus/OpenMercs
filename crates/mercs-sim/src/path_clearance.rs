@@ -70,6 +70,7 @@
 //! (`MissionRuntime::present_path_task`).
 
 use crate::path_motion::{FLY_ON_DISTANCE, PathMode};
+use mercs_maths::Maths;
 
 /// Whether a flying path task is lifted over the terrain it was authored
 /// through.
@@ -402,7 +403,7 @@ impl Profile {
             .map(|(segment, _, at)| {
                 let (a, b) = (line[*segment], line[*segment + 1]);
                 let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
-                let flat = dx.hypot(dz);
+                let flat = dx.hypotenuse(dz);
                 if flat > 1.0 {
                     line_top(at, [-dz / flat, dx / flat])
                 } else {
@@ -570,7 +571,7 @@ fn flown_on(points: &[[f64; 3]]) -> Option<[f64; 3]> {
 
 fn distance(a: &[f64; 3], b: &[f64; 3]) -> f64 {
     (0..3)
-        .map(|axis| (b[axis] - a[axis]).powi(2))
+        .map(|axis| (b[axis] - a[axis]).squared())
         .sum::<f64>()
         .sqrt()
 }

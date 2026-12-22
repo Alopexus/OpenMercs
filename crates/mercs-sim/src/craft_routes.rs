@@ -48,6 +48,7 @@
 //! swaps the manoeuvre layer's.
 
 use crate::ai::{TargetFamily, TargetHandle};
+use mercs_maths::Maths;
 
 /// Whether a flying craft named in the route table flies its leg through the
 /// table's waypoints (`RULE` version 126).
@@ -191,7 +192,7 @@ impl Leg {
 }
 
 fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    (b[0] - a[0]).hypot(b[1] - a[1])
+    (b[0] - a[0]).hypotenuse(b[1] - a[1])
 }
 
 /// Whether `here` is past the line square to the leg `start` to `point` at

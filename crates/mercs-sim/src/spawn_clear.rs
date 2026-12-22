@@ -57,6 +57,7 @@ use crate::spawn_beside::{
     SpawnPlacement,
 };
 use crate::support::SUPPORT_BAND;
+use mercs_maths::Maths;
 
 /// **Which starts the first step moves, and how far clear.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -268,7 +269,7 @@ fn in_a_hollow(runtime: &MissionRuntime, surfaces: &[usize], mech: &MechState, r
     let mut met = 0;
     for step in 0..HOLLOW_BEARINGS {
         let angle = (step as f32) * std::f32::consts::TAU / HOLLOW_BEARINGS as f32;
-        let (sin, cos) = angle.sin_cos();
+        let (sin, cos) = angle.sine_cosine();
         if let Some((distance, normal_y)) = level_ray(runtime, surfaces, q, (sin, cos)) {
             if normal_y >= WALL_NORMAL_Y || distance <= room {
                 return false;
@@ -471,7 +472,7 @@ fn spot(
             ((x, target.min.z), (0.0, -1.0)),
             ((x, target.max.z), (0.0, 1.0)),
         ];
-        let distance = |p: &(f32, f32)| (p.0 - x).hypot(p.1 - z);
+        let distance = |p: &(f32, f32)| (p.0 - x).hypotenuse(p.1 - z);
         faces.sort_by(|a, b| distance(&a.0).total_cmp(&distance(&b.0)));
         for (face, (dx, dz)) in &faces {
             let room = room_ahead(runtime, boxes, mech, *face, (*dx, *dz));
@@ -494,7 +495,7 @@ fn spot(
     while ring <= SEARCH_LIMIT {
         for step in 0..SEARCH_BEARINGS {
             let angle = (step as f32) * std::f32::consts::TAU / SEARCH_BEARINGS as f32;
-            let (sin, cos) = angle.sin_cos();
+            let (sin, cos) = angle.sine_cosine();
             let stood = stood_at(runtime, mech, x + ring * sin, z + ring * cos);
             if clear(runtime, boxes, surfaces, found.slot, &stood.0) {
                 return Some(stood);

@@ -54,6 +54,7 @@
 use super::{LINE_OF_FIRE_TARGET_GROUND, MissionRuntime, TargetHandle};
 use crate::movement::Vector3;
 use crate::target_lock::{LOCK_CONE_DEGREES, LockConditions};
+use mercs_maths::Maths;
 
 /// What blocked a lock's sight line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,7 +170,8 @@ impl MissionRuntime {
         }
         let t = (from.y - floor) / (from.y - to.y);
         let reach =
-            ((to.x - from.x).powi(2) + (to.y - from.y).powi(2) + (to.z - from.z).powi(2)).sqrt();
+            ((to.x - from.x).squared() + (to.y - from.y).squared() + (to.z - from.z).squared())
+                .sqrt();
         if t * reach >= reach - LINE_OF_FIRE_TARGET_GROUND {
             return None;
         }

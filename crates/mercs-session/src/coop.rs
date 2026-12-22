@@ -8,6 +8,7 @@
 
 use mercs_assets::mission_runtime as built;
 use mercs_campaign::career::Launch;
+use mercs_maths::Maths;
 use mercs_sim::mission_runtime::{MissionRuntime, Pilot};
 
 use crate::assembly::{self, Assembled, Configured, Relief, Started};
@@ -519,9 +520,9 @@ fn seat_own_roster(
                 let (ahead, right) = (ahead * 100.0, right * 100.0);
                 (
                     mercs_sim::movement::Vector3 {
-                        x: commander.position.x + h.sin() * ahead + h.cos() * right,
+                        x: commander.position.x + h.sine() * ahead + h.cosine() * right,
                         y: commander.position.y,
-                        z: commander.position.z + h.cos() * ahead - h.sin() * right,
+                        z: commander.position.z + h.cosine() * ahead - h.sine() * right,
                     },
                     commander.heading_degrees,
                 )

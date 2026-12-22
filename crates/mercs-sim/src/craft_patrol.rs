@@ -101,6 +101,7 @@
 
 use crate::mission_runtime::AiActor;
 use crate::movement::{CLASSIC_THROTTLE_FULL_SCALE, classic_movement_capacity};
+use mercs_maths::Maths;
 
 /// **What a fighter, or an aerodyne DropShip, does while it waits.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -259,7 +260,7 @@ pub struct Circle {
 /// The centre of a right-hand turn of `radius` from `(x, z)` at `heading`.
 fn right_of(x: f32, z: f32, heading_degrees: f32, radius: f32) -> (f32, f32) {
     let h = heading_degrees.to_radians();
-    (x + radius * h.cos(), z - radius * h.sin())
+    (x + radius * h.cosine(), z - radius * h.sine())
 }
 
 impl Circle {
@@ -299,14 +300,14 @@ impl Circle {
         self.heading_degrees = (self.heading_degrees + turn) % 360.0;
         let h = self.heading_degrees.to_radians();
         let point = (
-            self.centre.0 - self.radius * h.cos(),
-            self.centre.1 + self.radius * h.sin(),
+            self.centre.0 - self.radius * h.cosine(),
+            self.centre.1 + self.radius * h.sine(),
         );
         if self.radius < self.full && self.turned_out >= 180.0 {
             self.radius = self.full;
             self.centre = self.placed;
         }
-        (point, (self.speed * h.sin(), self.speed * h.cos()))
+        (point, (self.speed * h.sine(), self.speed * h.cosine()))
     }
 }
 
@@ -360,14 +361,14 @@ pub fn ring_points(circle: &Circle) -> impl Iterator<Item = (f32, f32)> + '_ {
     let (px, pz) = circle.placed;
     let ring = (0..64).map(move |k| {
         let a = k as f32 * std::f32::consts::TAU / 64.0;
-        (px + circle.full * a.cos(), pz + circle.full * a.sin())
+        (px + circle.full * a.cosine(), pz + circle.full * a.sine())
     });
     let out = (0..=32).map(move |k| {
         // The half turn out, from where it stands round to the far side.
         let a = h + k as f32 * std::f32::consts::PI / 32.0;
         (
-            circle.centre.0 - circle.radius * a.cos(),
-            circle.centre.1 + circle.radius * a.sin(),
+            circle.centre.0 - circle.radius * a.cosine(),
+            circle.centre.1 + circle.radius * a.sine(),
         )
     });
     ring.chain(out)

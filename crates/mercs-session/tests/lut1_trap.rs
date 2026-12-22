@@ -13,6 +13,9 @@
 //! Flown headless through the session's own assembly, as a launch builds
 //! it, the player at his start unless a case moves him. Needs `MERCS_PRJ`.
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_campaign::ruleset::Ruleset;
 use mercs_session::{assembly, rules::FlightRules, world_repair};
 use mercs_sim::mech::{MechInput, MechState};

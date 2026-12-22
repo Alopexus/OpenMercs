@@ -18,6 +18,9 @@
 //! cargo test --release -p mercs-session --test scripted_landing -- --ignored --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::{BTreeSet, HashMap};
 
 use mercs_app::world::MissionWorld;

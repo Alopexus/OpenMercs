@@ -66,6 +66,7 @@ use crate::debris_roof::{DebrisRoof, ROOF_CLEARANCE, RoofHit, RoofTally, reflect
 use crate::movement::{AxisMotion, ClassicGravity, Vector3, integrate_classic_axis};
 use crate::random::ClassicRandom;
 use crate::splash_sphere::SplashSphere;
+use mercs_maths::Maths;
 
 /// How many records the compiled table holds.
 pub const TABLE_LEN: usize = 36;
@@ -502,9 +503,9 @@ impl Orientation {
     /// Concatenate a local rotation of `(x, y, z)` degrees about the three
     /// axes, X first.
     pub fn rotate_by_degrees(&mut self, x: f32, y: f32, z: f32) {
-        let (sx, cx) = x.to_radians().sin_cos();
-        let (sy, cy) = y.to_radians().sin_cos();
-        let (sz, cz) = z.to_radians().sin_cos();
+        let (sx, cx) = x.to_radians().sine_cosine();
+        let (sy, cy) = y.to_radians().sine_cosine();
+        let (sz, cz) = z.to_radians().sine_cosine();
         let about_x = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
         let about_y = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
         let about_z = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];
@@ -520,8 +521,8 @@ impl Orientation {
     /// `crate::projectiles::aim_degrees` gives them.
     #[must_use]
     pub fn aimed(pitch_degrees: f32, yaw_degrees: f32) -> Self {
-        let (sp, cp) = pitch_degrees.to_radians().sin_cos();
-        let (sy, cy) = yaw_degrees.to_radians().sin_cos();
+        let (sp, cp) = pitch_degrees.to_radians().sine_cosine();
+        let (sy, cy) = yaw_degrees.to_radians().sine_cosine();
         // `about_y(yaw) · about_x(-pitch)`, so that `(0, 0, 1)` maps to
         // `(sin yaw · cos pitch, sin pitch, cos yaw · cos pitch)`.
         let about_x = [[1.0, 0.0, 0.0], [0.0, cp, sp], [0.0, -sp, cp]];
@@ -1217,7 +1218,7 @@ pub const UNANCHORED_FIRE_TICKS: i32 = 0xB5;
 /// offset as the client places the chassis (`PartThrow::place`).
 #[must_use]
 pub fn into_body(at: Vector3, position: Vector3, heading_degrees: f32) -> Vector3 {
-    let (sin, cos) = heading_degrees.to_radians().sin_cos();
+    let (sin, cos) = heading_degrees.to_radians().sine_cosine();
     let (x, z) = (at.x - position.x, at.z - position.z);
     Vector3 {
         x: x * cos - z * sin,
@@ -1230,7 +1231,7 @@ pub fn into_body(at: Vector3, position: Vector3, heading_degrees: f32) -> Vector
 /// position and heading: turned about Y by the heading, then translated.
 #[must_use]
 pub fn out_of_body(local: Vector3, position: Vector3, heading_degrees: f32) -> Vector3 {
-    let (sin, cos) = heading_degrees.to_radians().sin_cos();
+    let (sin, cos) = heading_degrees.to_radians().sine_cosine();
     Vector3 {
         x: position.x + local.x * cos + local.z * sin,
         y: position.y + local.y,

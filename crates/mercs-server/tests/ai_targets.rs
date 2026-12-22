@@ -5,6 +5,9 @@
 //!
 //! Archive-backed (`MERCS_PRJ`), so `#[ignore]`d.
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_app::input::ActionState;
 use mercs_campaign::ruleset::Ruleset;
 use mercs_server::world_view::WorldView;

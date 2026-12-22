@@ -30,6 +30,7 @@
 //! baked it (a question for the owner, see the spec).
 
 use crate::path_motion::Rigid;
+use mercs_maths::Maths;
 
 /// **The degrees a spin task has turned** about each axis, `ticks` after
 /// it was made, each wrapped into `-360..360`: `degrees` a period of
@@ -59,9 +60,9 @@ pub fn spin_carry(frame: &Rigid, angles: [f64; 3]) -> Rigid {
 /// The local turn `Rx · Ry · Rz` in the scene's basis, `B · R · B` with `B`
 /// negating `z`.
 fn local_turn(angles: [f64; 3]) -> Rigid {
-    let (sx, cx) = angles[0].to_radians().sin_cos();
-    let (sy, cy) = angles[1].to_radians().sin_cos();
-    let (sz, cz) = angles[2].to_radians().sin_cos();
+    let (sx, cx) = angles[0].to_radians().sine_cosine();
+    let (sy, cy) = angles[1].to_radians().sine_cosine();
+    let (sz, cz) = angles[2].to_radians().sine_cosine();
     let about_x = [[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]];
     let about_y = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
     let about_z = [[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]];

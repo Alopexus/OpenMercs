@@ -30,6 +30,7 @@
 //! recording made before `RULE` version 93, `MERCS_WALKOFF_PUSH=recovered`).
 
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// Whether a walk-off is pushed out from the face it left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -116,14 +117,14 @@ where
     let (mut sum_x, mut sum_z, mut tops) = (0.0f32, 0.0f32, 0usize);
     for k in 0..RING_DIRECTIONS {
         let angle = k as f32 * std::f32::consts::TAU / RING_DIRECTIONS as f32;
-        let (dx, dz) = (angle.cos(), angle.sin());
+        let (dx, dz) = (angle.cosine(), angle.sine());
         if is_top(at.x + dx * radius, at.z + dz * radius) {
             sum_x += dx;
             sum_z += dz;
             tops += 1;
         }
     }
-    let length = sum_x.hypot(sum_z);
+    let length = sum_x.hypotenuse(sum_z);
     if tops == 0 || tops == RING_DIRECTIONS || length < 1e-3 {
         return None;
     }

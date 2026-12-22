@@ -24,6 +24,9 @@
 //! cargo test --release -p mercs-session --test path_keep_off -- --ignored --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_campaign::ruleset::{AiBackoff, AiGroupFire, PathKeepOff, Rules, Ruleset};
 use mercs_session::assembly;
 use mercs_session::rules::FlightRules;

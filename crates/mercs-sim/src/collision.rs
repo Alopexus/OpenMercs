@@ -35,6 +35,7 @@
 //! See `docs/behavior/actor-collision.md`.
 
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// Below this length the separation direction is not recoverable from the
 /// offset, and the sweep substitutes `+Z`.
@@ -192,7 +193,7 @@ pub fn classic_contact_bearing(
     heading_degrees: f32,
     torso_pan_degrees: f32,
 ) -> f32 {
-    (-normal.x).atan2(-normal.z).to_degrees() - heading_degrees - torso_pan_degrees
+    (-normal.x).arctangent2(-normal.z).to_degrees() - heading_degrees - torso_pan_degrees
 }
 
 /// The separation normal and the endpoint it puts the mover at.

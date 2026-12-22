@@ -1,3 +1,5 @@
+use mercs_maths::Maths;
+
 pub const CLASSIC_MOVEMENT_SCALE: f64 = 105.49;
 
 /// The **control** ramps' duration: throttle, leg yaw, torso pan and tilt.
@@ -1574,7 +1576,7 @@ pub fn classic_yaw_speed_factor(signed_speed: f32) -> f32 {
     (classic_yaw_speed_angle(signed_speed) + 90.0)
         .trunc()
         .to_radians()
-        .sin()
+        .sine()
 }
 
 /// Whether the legs may turn the Mech at all this update

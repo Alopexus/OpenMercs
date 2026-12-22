@@ -42,6 +42,7 @@
 //!   **what each pilot is told of his own Mech** (ADR 0117,
 //!   `mercs_netclient::told`): his blows, a shot's jolt, a palette dip.
 
+use mercs_maths::Maths;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mercs_app::input::ActionState;
@@ -551,7 +552,7 @@ pub fn tiles_round(centres: &[[f32; 2]], radius: f32) -> BTreeSet<(i64, i64)> {
             for tx in cx - span..=cx + span {
                 let dx = (tx as f64 + 0.5) * TILE_SIZE as f64 - x;
                 let dz = (tz as f64 + 0.5) * TILE_SIZE as f64 - z;
-                if dx.hypot(dz) <= reach {
+                if dx.hypotenuse(dz) <= reach {
                     wanted.insert((tx, tz));
                 }
             }
@@ -1225,7 +1226,7 @@ impl WorldView {
                     .iter()
                     .map(|&i| {
                         let m = runtime.ai[i].mech.position;
-                        (m.x - at.x).hypot(m.z - at.z) / 100.0
+                        (m.x - at.x).hypotenuse(m.z - at.z) / 100.0
                     })
                     .fold(f32::INFINITY, f32::min);
                 format!("{metres:.0} m")
@@ -1467,7 +1468,7 @@ impl Picture {
             .iter()
             .filter(|(id, _)| **id != own)
             .map(|(id, p)| {
-                let d = (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f64>();
+                let d = (0..3).map(|k| (p[k] - centre[k]).squared()).sum::<f64>();
                 (d.sqrt(), *id)
             })
             .filter(|(d, _)| *d <= range)

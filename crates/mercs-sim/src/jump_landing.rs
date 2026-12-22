@@ -44,6 +44,7 @@ use crate::mech::MechState;
 use crate::mission_runtime::MissionRuntime;
 use crate::movement::JumpDirection;
 use crate::spawn_beside::CLEARANCE_MARGIN;
+use mercs_maths::Maths;
 
 /// **Where an AI jump may carry the actor.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -119,7 +120,7 @@ pub fn corridor(
 ) -> Option<f32> {
     (0..4)
         .filter_map(|n| {
-            let (s, c) = ((n as f32) * std::f32::consts::FRAC_PI_4).sin_cos();
+            let (s, c) = ((n as f32) * std::f32::consts::FRAC_PI_4).sine_cosine();
             let one = box_ray(runtime, boxes, (x, z), (s, c), low, high)?;
             let other = box_ray(runtime, boxes, (x, z), (-s, -c), low, high)?;
             Some(one + other)
@@ -141,7 +142,7 @@ fn meets_a_box(runtime: &MissionRuntime, boxes: &[usize], mech: &MechState) -> b
         t.max.y > low && t.min.y < high && {
             let dx = (t.min.x - p.x).max(p.x - t.max.x).max(0.0);
             let dz = (t.min.z - p.z).max(p.z - t.max.z).max(0.0);
-            (dx == 0.0 || dz == 0.0) && dx.hypot(dz) <= radius * GRAZE
+            (dx == 0.0 || dz == 0.0) && dx.hypotenuse(dz) <= radius * GRAZE
         }
     })
 }
@@ -203,7 +204,7 @@ pub fn landing_point(
 /// speed with all a jet can add ([`JET_SPEED_PER_TICK`]) over
 /// [`LOOK_AHEAD_TICKS`], and its radius.
 fn flight_reach(mech: &MechState) -> f32 {
-    let speed = mech.motion_x.velocity.hypot(mech.motion_z.velocity);
+    let speed = mech.motion_x.velocity.hypotenuse(mech.motion_z.velocity);
     (speed + JET_SPEED_PER_TICK) * LOOK_AHEAD_TICKS as f32 + mech.spec.collision_radius.max(0.0)
 }
 
@@ -212,7 +213,7 @@ fn plan_distance(runtime: &MissionRuntime, index: usize, x: f32, z: f32) -> f32 
     let t = &runtime.scenery[index];
     let dx = (t.min.x - x).max(x - t.max.x).max(0.0);
     let dz = (t.min.z - z).max(z - t.max.z).max(0.0);
-    dx.hypot(dz)
+    dx.hypotenuse(dz)
 }
 
 /// How far ahead [`landing_point`] forecasts a flight: three seconds
@@ -338,7 +339,7 @@ fn steer_probed(
     // Every landing lies within the line's length of the actor, and a gap
     // there is narrow only between boxes within a turn's width of a point a
     // radius off it.
-    let speed = mech.motion_x.velocity.hypot(mech.motion_z.velocity);
+    let speed = mech.motion_x.velocity.hypotenuse(mech.motion_z.velocity);
     let reach = (speed + jet_top_speed(mech)) * PROBE_TICKS + 2.0 * radius + turn_width(mech);
     let near = near_boxes(runtime, p.x, p.z, reach);
     stats::add(&stats::NEAR, near.len());
@@ -431,7 +432,7 @@ pub fn probed_landing(
         mech.motion_x.velocity + ux * top,
         mech.motion_z.velocity + uz * top,
     );
-    let speed = wx.hypot(wz);
+    let speed = wx.hypotenuse(wz);
     let length = speed * PROBE_TICKS;
     if length < 1.0 {
         return (p.x, p.z);

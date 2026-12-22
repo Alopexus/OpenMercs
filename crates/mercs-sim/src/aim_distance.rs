@@ -11,6 +11,7 @@
 //! `docs/behavior/non-mech-movement-classes.md`, *The two aim nodes*.
 
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// The distance both ramps open at, `0xC350` (`0x10015CDE`, `0x10015D00`):
 /// five hundred metres.
@@ -193,7 +194,7 @@ pub fn elevation_channel_degrees(
     if length <= 0.0 {
         return 0.0;
     }
-    let elevation = (d.y / length).clamp(-1.0, 1.0).asin().to_degrees();
+    let elevation = (d.y / length).clamp(-1.0, 1.0).arcsine().to_degrees();
     torso_pitch_degrees - elevation
 }
 

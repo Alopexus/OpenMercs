@@ -26,6 +26,7 @@
 //! `docs/behavior/weapons-and-projectiles.md`.
 
 use crate::movement::{AxisMotion, Vector3, integrate_classic_axis};
+use mercs_maths::Maths;
 
 /// How near a seeker has to come before it flags its arrival:
 /// `[0x10087158]`, `100.0` (the 8-bit build compares `0x64` against its
@@ -542,7 +543,7 @@ impl ActorVolume {
         heading_degrees: f32,
         pitch_degrees: f32,
     ) -> Target {
-        let (pitch_sin, pitch_cos) = pitch_degrees.to_radians().sin_cos();
+        let (pitch_sin, pitch_cos) = pitch_degrees.to_radians().sine_cosine();
         let pitch = |y: f32, z: f32| (y * pitch_cos - z * pitch_sin, y * pitch_sin + z * pitch_cos);
         let (centre_y, centre_z) = pitch(self.centre.y, self.centre.z);
         let half_y =
@@ -552,7 +553,7 @@ impl ActorVolume {
         let (sphere_y, sphere_z) = pitch(self.sphere_centre.y, self.sphere_centre.z);
 
         let radians = heading_degrees.to_radians();
-        let (sin, cos) = (radians.sin(), radians.cos());
+        let (sin, cos) = (radians.sine(), radians.cosine());
         let turn = |x: f32, z: f32| (x * cos + z * sin, -x * sin + z * cos);
 
         let (centre_x, centre_z) = turn(self.centre.x, centre_z);
@@ -758,7 +759,7 @@ impl FireOrigins {
         };
         let turn = |point: Vector3, degrees: f32| {
             let radians = degrees.to_radians();
-            let (sin, cos) = (radians.sin(), radians.cos());
+            let (sin, cos) = (radians.sine(), radians.cosine());
             Vector3 {
                 x: point.x * cos + point.z * sin,
                 y: point.y,
@@ -824,7 +825,7 @@ impl FireOrigins {
         }
         let turn = |point: Vector3, degrees: f32| {
             let radians = degrees.to_radians();
-            let (sin, cos) = (radians.sin(), radians.cos());
+            let (sin, cos) = (radians.sine(), radians.cosine());
             Vector3 {
                 x: point.x * cos + point.z * sin,
                 y: point.y,
@@ -834,7 +835,7 @@ impl FireOrigins {
         let Some(pivot) = pivot else {
             return turn(origin, torso_heading_degrees);
         };
-        let (pitch_sin, pitch_cos) = torso_pitch_degrees.to_radians().sin_cos();
+        let (pitch_sin, pitch_cos) = torso_pitch_degrees.to_radians().sine_cosine();
         let about_pivot = Vector3 {
             x: origin.x - pivot.x,
             y: origin.y - pivot.y,
@@ -859,7 +860,7 @@ impl FireOrigins {
 /// raising what is ahead of the pivot: the tilt [`FireOrigins::carried`]
 /// applies.
 fn pitch_about(point: Vector3, pivot: Vector3, degrees: f32) -> Vector3 {
-    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (sin, cos) = degrees.to_radians().sine_cosine();
     let (y, z) = (point.y - pivot.y, point.z - pivot.z);
     Vector3 {
         x: point.x,
@@ -990,7 +991,7 @@ pub fn body_pitched(point: Vector3, heading_degrees: f32, body_pitch_degrees: f3
     }
     let turn = |point: Vector3, degrees: f32| {
         let radians = degrees.to_radians();
-        let (sin, cos) = (radians.sin(), radians.cos());
+        let (sin, cos) = (radians.sine(), radians.cosine());
         Vector3 {
             x: point.x * cos + point.z * sin,
             y: point.y,
@@ -998,7 +999,7 @@ pub fn body_pitched(point: Vector3, heading_degrees: f32, body_pitch_degrees: f3
         }
     };
     let body = turn(point, -heading_degrees);
-    let (sin, cos) = body_pitch_degrees.to_radians().sin_cos();
+    let (sin, cos) = body_pitch_degrees.to_radians().sine_cosine();
     let pitched = Vector3 {
         x: body.x,
         y: body.y * cos - body.z * sin,
@@ -1031,7 +1032,7 @@ pub fn torso_hung_point(
     pan_degrees: f32,
     pitch_degrees: f32,
 ) -> Vector3 {
-    let (pitch_sin, pitch_cos) = pitch_degrees.to_radians().sin_cos();
+    let (pitch_sin, pitch_cos) = pitch_degrees.to_radians().sine_cosine();
     let about_pivot = Vector3 {
         x: origin.x - pivot.x,
         y: origin.y - pivot.y,
@@ -1042,7 +1043,7 @@ pub fn torso_hung_point(
         y: about_pivot.y * pitch_cos + about_pivot.z * pitch_sin,
         z: -about_pivot.y * pitch_sin + about_pivot.z * pitch_cos,
     };
-    let (pan_sin, pan_cos) = pan_degrees.to_radians().sin_cos();
+    let (pan_sin, pan_cos) = pan_degrees.to_radians().sine_cosine();
     Vector3 {
         x: pivot.x + pitched.x * pan_cos + pitched.z * pan_sin,
         y: pivot.y + pitched.y,
@@ -1944,7 +1945,7 @@ impl ProjectilePool {
             });
 
             let length =
-                ((to.x - from.x).powi(2) + (to.y - from.y).powi(2) + (to.z - from.z).powi(2))
+                ((to.x - from.x).squared() + (to.y - from.y).squared() + (to.z - from.z).squared())
                     .sqrt();
             let direction = if length > 0.0 {
                 Vector3 {
@@ -2078,8 +2079,11 @@ pub fn aim_degrees(direction: Vector3) -> (f32, f32) {
     if length <= 0.0 {
         return (0.0, 0.0);
     }
-    let yaw = direction.x.atan2(direction.z).to_degrees();
-    let pitch = (direction.y / length).clamp(-1.0, 1.0).asin().to_degrees();
+    let yaw = direction.x.arctangent2(direction.z).to_degrees();
+    let pitch = (direction.y / length)
+        .clamp(-1.0, 1.0)
+        .arcsine()
+        .to_degrees();
     (pitch, yaw)
 }
 

@@ -58,6 +58,7 @@
 use crate::path_clearance::FLYING_HEIGHT;
 use crate::path_motion::{MovingPlacement, Rigid};
 use crate::support::SupportSurface;
+use mercs_maths::Maths;
 
 /// **Whether a scripted ground vehicle rests on the relief.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -418,7 +419,7 @@ pub fn approach(task: &MovingPlacement, support: &SupportSurface) -> Option<Desc
         .iter()
         .map(|p| {
             (0..3)
-                .map(|k| (p[k] - centre[k]).powi(2))
+                .map(|k| (p[k] - centre[k]).squared())
                 .sum::<f64>()
                 .sqrt()
         })
@@ -447,7 +448,7 @@ pub fn eased(free: f64) -> f64 {
     } else if free <= -EASE {
         0.0
     } else {
-        (free + EASE).powi(2) / (4.0 * EASE)
+        (free + EASE).squared() / (4.0 * EASE)
     }
 }
 

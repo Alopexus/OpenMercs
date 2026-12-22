@@ -19,6 +19,9 @@
 //! cargo test --release -p mercs-server --test mercnet_relief -- --ignored --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_campaign::ruleset::Ruleset;
 use mercs_server::world_view;
 use mercs_session::Session;

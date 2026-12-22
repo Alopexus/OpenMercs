@@ -42,6 +42,7 @@ use crate::craft_patrol::{self, Circle, Meeting, Scenery};
 use crate::mech::MechState;
 use crate::mission_runtime::MissionRuntime;
 use crate::movement::{CLASSIC_THROTTLE_FULL_SCALE, Vector3, classic_movement_capacity};
+use mercs_maths::Maths;
 
 /// The bearings each ring of the search is looked at by: 64, R18c's
 /// census's (every 5.625 degrees), whose first clear spot for big1's
@@ -653,7 +654,7 @@ pub fn search(runtime: &MissionRuntime, slot: usize) -> Search {
     while ring <= SPOT_LIMIT {
         for k in 0..SPOT_BEARINGS {
             let a = k as f32 * std::f32::consts::TAU / SPOT_BEARINGS as f32;
-            let (x, z) = (x0 + ring * a.sin(), z0 + ring * a.cos());
+            let (x, z) = (x0 + ring * a.sine(), z0 + ring * a.cosine());
             let Some(at) = stands_clear(runtime, &boxes, &surfaces, mech, x, z) else {
                 continue;
             };

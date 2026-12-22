@@ -61,6 +61,7 @@
 
 use crate::ai::{TargetFamily, TargetHandle};
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// **Whether wol1's defenders engage the helicopter on their own.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -177,7 +178,7 @@ pub fn answer(
 /// resolves a target's.
 #[must_use]
 pub fn horizontal(a: Vector3, b: Vector3) -> f32 {
-    ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt()
+    ((a.x - b.x).squared() + (a.z - b.z).squared()).sqrt()
 }
 
 #[cfg(test)]

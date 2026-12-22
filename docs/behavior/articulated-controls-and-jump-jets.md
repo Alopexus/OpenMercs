@@ -393,7 +393,7 @@ does not own the input object, since intent arrives per tick from a caller, so
 it reports `torso_pan_reset_requested` for that one tick instead. Without it the
 next tick re-commands the pan the action just wound out.
 
-The speed factor's `sin(angle + 90)` uses the platform sine. The original reads
+The speed factor's `sin(angle + 90)` uses the portable sine (ADR 0317). The original reads
 a legacy table and the two are **not** claimed bit-compatible, which is why
 `classic_ground_yaw_target` still takes the factor as an argument: an exact
 table substitutes at one call site without the rule changing shape.
@@ -410,7 +410,7 @@ model-angle conversion, torso articulation, feet-to-torso transition, jump
 capability formula, fuel update, approximate magnitude, directional priority,
 and jump acceleration. The normal yaw helper accepts the legacy sine lookup's
 result as an input so a future exact lookup-table implementation can be
-injected without pretending the platform sine function is bit-compatible.
+injected without pretending the portable sine function is bit-compatible.
 
 Modern controls can allow combinations and analog jump vectoring as an
 Enhanced option. Classic mode should preserve exact-zero legs-pan gating,

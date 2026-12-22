@@ -33,7 +33,9 @@
 #             *-replay self-tests replay the standard run's script recorded
 #             again with the relief (<map>-standard-relief.flight.json,
 #             record_relief.py, lane cpu960); the *-replay-flat cases keep
-#             round five's flat recordings. A run that draws no relief says
+#             round five's flat recordings. sig2's is its -portable twin: the
+#             same inputs, with the checkpoints of the portable maths (ADR
+#             0317), which moved that flight alone from 59 s on. A run that draws no relief says
 #             so (`NO RELIEF GROUND`).
 #
 # The census folder's `flights\` (on the test PC,
@@ -174,7 +176,7 @@ $table = [ordered]@{
     # recorded again with the relief (record_relief.py, lane cpu960), and
     # round five's flat-floor recordings (`-flat`, tools/perf/standard-run).
     'city-replay' = @{ Kind = 'selftest'; Arguments = @('--selftest', 'bet1scn1', '--replay', (Flight 'bet1scn1-standard-relief')) }
-    'sig2-replay' = @{ Kind = 'selftest'; Arguments = @('--selftest', 'sig2scn1', '--replay', (Flight 'sig2scn1-standard-relief')) }
+    'sig2-replay' = @{ Kind = 'selftest'; Arguments = @('--selftest', 'sig2scn1', '--replay', (Flight 'sig2scn1-standard-relief-portable')) }
     'lut4-replay' = @{ Kind = 'selftest'; Arguments = @('--selftest', 'lut4scn1', '--replay', (Flight 'lut4scn1-standard-relief')) }
     'city-replay-flat' = @{ Kind = 'selftest'; Arguments = @('--selftest', 'bet1scn1', '--replay', (Flight 'bet1scn1-enhanced')) }
     'sig2-replay-flat' = @{ Kind = 'selftest'; Arguments = @('--selftest', 'sig2scn1', '--replay', (Flight 'enhanced')) }

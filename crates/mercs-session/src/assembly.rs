@@ -4,6 +4,7 @@
 //! [`Assembly`], which the client interleaves with its own presentation
 //! and a server runs back to back.
 
+use mercs_maths::Maths;
 use std::collections::HashMap;
 
 use mercs_app::controller::PlayerController;
@@ -185,9 +186,9 @@ pub fn seat_lance_with(
             let heading = runtime.pilots[0].mech.heading_degrees.to_radians();
             let offset = LANCE_SEAT_SPACING * slot as f32;
             runtime.ai[index].mech.position = mercs_sim::movement::Vector3 {
-                x: player.x + heading.cos() * offset,
+                x: player.x + heading.cosine() * offset,
                 y: player.y,
-                z: player.z - heading.sin() * offset,
+                z: player.z - heading.sine() * offset,
             };
             runtime.ai[index].mech.heading_degrees = runtime.pilots[0].mech.heading_degrees;
             runtime.ai[index].mech.previous_heading_degrees =

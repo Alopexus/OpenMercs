@@ -46,6 +46,7 @@
 use crate::movement::{
     CLASS8_PITCH_LIMIT, CLASSIC_THROTTLE_FULL_SCALE, ClassicGravity, classic_movement_capacity,
 };
+use mercs_maths::Maths;
 
 /// **How fast a flying craft's height may move.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -87,7 +88,7 @@ impl CraftClimb {
 #[must_use]
 pub fn climb_rate(movement: i32, gravity: ClassicGravity) -> f32 {
     let speed = classic_movement_capacity(movement, gravity) * CLASSIC_THROTTLE_FULL_SCALE;
-    speed.abs() * CLASS8_PITCH_LIMIT.to_radians().sin()
+    speed.abs() * CLASS8_PITCH_LIMIT.to_radians().sine()
 }
 
 /// **The height a craft stands at after the controller stepped it from

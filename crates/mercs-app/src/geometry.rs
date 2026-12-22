@@ -13,6 +13,7 @@
 //! started to: the client filled a hit volume for the player from a separately
 //! reported chassis name, and neither test did.
 
+use mercs_maths::Maths;
 use std::collections::HashMap;
 
 use mercs_assets::chassis_model::{self, ChassisModel};
@@ -177,7 +178,7 @@ impl CockpitEye {
                 mercs_sim::projectiles::torso_hung_point(point, pivot, pan_degrees, pitch_degrees)
             }
             None => {
-                let (sin, cos) = pan_degrees.to_radians().sin_cos();
+                let (sin, cos) = pan_degrees.to_radians().sine_cosine();
                 Vector3 {
                     x: point.x * cos + point.z * sin,
                     y: point.y,

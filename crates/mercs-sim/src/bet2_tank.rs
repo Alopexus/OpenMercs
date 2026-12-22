@@ -86,6 +86,7 @@
 //! `MERCS_TANK_ARMOUR=authored` keep both builds'.
 
 use crate::mission_runtime::MissionRuntime;
+use mercs_maths::Maths;
 
 /// **What bet2's friendly tank's armour is.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -449,7 +450,10 @@ pub fn split_fire(runtime: &mut MissionRuntime, index: usize) {
         .filter(|&s| s != first && runtime.ai[s].group == quarry && !runtime.ai[s].mech.destroyed)
         .filter_map(|s| {
             let p = runtime.ai[s].mech.position;
-            Some(((p.x - from.x).hypot(p.z - from.z), handle_of(runtime, s)?))
+            Some((
+                (p.x - from.x).hypotenuse(p.z - from.z),
+                handle_of(runtime, s)?,
+            ))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((_, handle)) = next {

@@ -25,6 +25,7 @@
 //! it asks to be seated again (`Order::Regenerate`) at each offer. The
 //! server's [`ServerReliable::MatchEnded`] ends its flight.
 
+use mercs_maths::Maths;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::SocketAddr;
@@ -742,10 +743,11 @@ impl<'a> Flying<'a> {
             .map(|d| {
                 let dx = d.pose.position[0] as f32 - me.position.x;
                 let dz = d.pose.position[2] as f32 - me.position.z;
-                let metres = dx.hypot(dz) / 100.0;
-                let off = (dx.atan2(dz).to_degrees() - facing + 180.0).rem_euclid(360.0) - 180.0;
+                let metres = dx.hypotenuse(dz) / 100.0;
+                let off =
+                    (dx.arctangent2(dz).to_degrees() - facing + 180.0).rem_euclid(360.0) - 180.0;
                 let dy = d.pose.position[1] as f32 - me.position.y;
-                (metres, off, dy.atan2(dx.hypot(dz)).to_degrees())
+                (metres, off, dy.arctangent2(dx.hypotenuse(dz)).to_degrees())
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }

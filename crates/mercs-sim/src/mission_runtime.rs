@@ -16,6 +16,7 @@
 //! `mercs-assets`' job. The consequence worth having is that mission-level
 //! behaviour can be tested without `MW2.PRJ`.
 
+use mercs_maths::Maths;
 use std::collections::BTreeMap;
 
 use crate::acquisition::{
@@ -1617,7 +1618,7 @@ impl PartThrow {
     /// heading about Y, then translated.
     #[must_use]
     pub fn place(&self, position: Vector3, heading_degrees: f32) -> Vector3 {
-        let (sin, cos) = heading_degrees.to_radians().sin_cos();
+        let (sin, cos) = heading_degrees.to_radians().sine_cosine();
         Vector3 {
             x: position.x + self.offset.x * cos + self.offset.z * sin,
             y: position.y + self.offset.y,
@@ -1702,8 +1703,8 @@ impl TorsoTwist {
         if self.turns().is_none() {
             return v;
         }
-        let (pan_sin, pan_cos) = (-self.pan_degrees).to_radians().sin_cos();
-        let (tilt_sin, tilt_cos) = self.tilt_degrees.to_radians().sin_cos();
+        let (pan_sin, pan_cos) = (-self.pan_degrees).to_radians().sine_cosine();
+        let (tilt_sin, tilt_cos) = self.tilt_degrees.to_radians().sine_cosine();
         let (x, z) = (
             v.x * pan_cos + v.z * pan_sin,
             -v.x * pan_sin + v.z * pan_cos,
@@ -1804,8 +1805,8 @@ impl TorsoTwist {
         let Some(pivot) = self.turns() else {
             return v;
         };
-        let (pan_sin, pan_cos) = self.pan_degrees.to_radians().sin_cos();
-        let (tilt_sin, tilt_cos) = (-self.tilt_degrees).to_radians().sin_cos();
+        let (pan_sin, pan_cos) = self.pan_degrees.to_radians().sine_cosine();
+        let (tilt_sin, tilt_cos) = (-self.tilt_degrees).to_radians().sine_cosine();
         let (x, y, z) = (v.x - pivot.x, v.y - pivot.y, v.z - pivot.z);
         // `Ry * Rx` on a column vector is the pitch first, then the yaw.
         let (y, z) = (y * tilt_cos - z * tilt_sin, y * tilt_sin + z * tilt_cos);
@@ -2283,7 +2284,7 @@ impl ObstacleWorld for ActorObstacles<'_> {
                 return;
             }
             let bearing = steering::classic_signed_angle(
-                (at.0 - from.0).atan2(at.1 - from.1).to_degrees() - prober.heading_degrees,
+                (at.0 - from.0).arctangent2(at.1 - from.1).to_degrees() - prober.heading_degrees,
             );
             nearest = Some((
                 distance,
@@ -2399,18 +2400,19 @@ impl ObstacleWorld for ActorObstacles<'_> {
     }
 }
 
-/// The trigonometry the contact solution asks for, answered from the host's libm.
+/// The trigonometry the contact solution asks for, answered the same on every
+/// platform (ADR 0317).
 ///
 /// The trait exists because the original uses its own tables and a caller might
 /// want to reproduce them; nothing in this project does yet, so this is the
 /// injection point taking its default. It is a unit struct because the answer
 /// depends on nothing.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct HostTrigonometry;
+pub struct PortableTrigonometry;
 
-impl ContactTrigonometry for HostTrigonometry {
+impl ContactTrigonometry for PortableTrigonometry {
     fn polar_angle(&self, first: f32, second: f32) -> f32 {
-        first.atan2(second).to_degrees()
+        first.arctangent2(second).to_degrees()
     }
 
     /// **Sine.** The recovered primitive is a sine table, and the contact solution
@@ -2418,7 +2420,7 @@ impl ContactTrigonometry for HostTrigonometry {
     /// calling anything else. Answering with a cosine here resolves a target due
     /// east or west of the observer to distance zero.
     fn partner(&self, angle: f32) -> f32 {
-        angle.to_radians().sin()
+        angle.to_radians().sine()
     }
 }
 
@@ -4241,7 +4243,7 @@ impl MissionRuntime {
     /// Bearing from one point to another, in the heading convention where zero
     /// points along `+Z`.
     fn bearing_degrees(from: Vector3, to: Vector3) -> f32 {
-        (to.x - from.x).atan2(to.z - from.z).to_degrees()
+        (to.x - from.x).arctangent2(to.z - from.z).to_degrees()
     }
 
     /// Signed shortest angle from `current` to `target`, in `-180..=180`.
@@ -4639,7 +4641,7 @@ impl MissionRuntime {
 
         let world = &self.world;
         let found = crate::sensors::classic_contact_ring_scan(start, step, limits, |cursor| {
-            world.validate_cursor(cursor, observer, options, &HostTrigonometry)
+            world.validate_cursor(cursor, observer, options, &PortableTrigonometry)
         });
         // Exhausted: the original ORs the invalid bit into the handle it still
         // holds. This project keeps the lock and reports nothing, which is the
@@ -4732,7 +4734,7 @@ impl MissionRuntime {
                 },
                 observer,
                 options,
-                &HostTrigonometry,
+                &PortableTrigonometry,
             )
             .is_accept()
     }
@@ -4813,7 +4815,7 @@ impl MissionRuntime {
             let slant = crate::sensors::classic_contact_solution(
                 self.pilots[p].mech.position,
                 position,
-                &HostTrigonometry,
+                &PortableTrigonometry,
             )
             .slant_distance;
             if slant < best_distance {
@@ -5092,7 +5094,7 @@ impl MissionRuntime {
         let solution = crate::sensors::classic_contact_solution(
             self.pilots[p].mech.position,
             target,
-            &HostTrigonometry,
+            &PortableTrigonometry,
         );
         let horizontal = solution.horizontal_distance;
         let group = self.pilots[p].group;
@@ -5378,7 +5380,7 @@ impl MissionRuntime {
         let solution = crate::sensors::classic_contact_solution(
             self.pilots[p].mech.position,
             at,
-            &HostTrigonometry,
+            &PortableTrigonometry,
         );
         let radius = self.world.marker_radius(nav).unwrap_or(0.0);
         if solution.horizontal_distance < radius {
@@ -5971,12 +5973,12 @@ impl MissionRuntime {
             let aim = self.pilots[p].mech.aim_direction();
             conditions.yaw_error_degrees = Self::bearing_error(
                 Self::bearing_degrees(origin, at),
-                aim.x.atan2(aim.z).to_degrees(),
+                aim.x.arctangent2(aim.z).to_degrees(),
             );
             let flat = (dx * dx + dz * dz).sqrt();
             let aim_flat = (aim.x * aim.x + aim.z * aim.z).sqrt();
             conditions.pitch_error_degrees =
-                dy.atan2(flat).to_degrees() - aim.y.atan2(aim_flat).to_degrees();
+                dy.arctangent2(flat).to_degrees() - aim.y.arctangent2(aim_flat).to_degrees();
         }
         // **The sight line, under the owner's rule** (ADR 0051's sight-line
         // section): a blocked line hands the recovered update a target out of
@@ -6447,7 +6449,7 @@ impl MissionRuntime {
             if !hostile || mech.destroyed {
                 continue;
             }
-            let distance = (mech.position.x - from.x).hypot(mech.position.z - from.z);
+            let distance = (mech.position.x - from.x).hypotenuse(mech.position.z - from.z);
             if nearest.is_none_or(|(best, _)| distance < best) {
                 nearest = Some((distance, slot));
             }
@@ -6938,7 +6940,7 @@ impl MissionRuntime {
                     .then(|| self.world.position(TargetHandle(working)))
                     .flatten();
                 let on_run = target.is_some_and(|t| {
-                    let plan = ((t.x - at.x).powi(2) + (t.z - at.z).powi(2)).sqrt();
+                    let plan = ((t.x - at.x).squared() + (t.z - at.z).squared()).sqrt();
                     let bearing = Self::bearing_degrees(at, t).rem_euclid(360.0);
                     let error = Self::bearing_error(bearing, a.mech.heading_degrees);
                     spacing::on_run(attacking, plan, error)
@@ -7026,7 +7028,7 @@ impl MissionRuntime {
             && let Some(target) = self
                 .world
                 .position(TargetHandle(actor.rules.targets.working))
-            && ((target.x - at.x).powi(2) + (target.z - at.z).powi(2)).sqrt()
+            && ((target.x - at.x).squared() + (target.z - at.z).squared()).sqrt()
                 < crate::water_seeking::PRESSED
         {
             return None;
@@ -7034,7 +7036,7 @@ impl MissionRuntime {
         let relief = self.support.relief()?;
         let water = relief.water_near(at.x, at.z, crate::water_seeking::REACH)?;
         let depth = relief.water(at.x, at.z).map_or(0.0, |level| level - at.y);
-        let distance = ((water[0] - at.x).powi(2) + (water[1] - at.z).powi(2)).sqrt();
+        let distance = ((water[0] - at.x).squared() + (water[1] - at.z).squared()).sqrt();
         let throttle = crate::water_seeking::throttle(depth, distance);
         if throttle == 0.0 {
             return Some((0.0, 0.0));
@@ -7081,9 +7083,9 @@ impl MissionRuntime {
             z: mech.position.z,
         };
         let place = |ahead: f32| {
-            let (pitch_sin, pitch_cos) = mech.pitch_degrees.to_radians().sin_cos();
+            let (pitch_sin, pitch_cos) = mech.pitch_degrees.to_radians().sine_cosine();
             let (y, z) = (-ahead * pitch_sin, ahead * pitch_cos);
-            let (sin, cos) = mech.heading_degrees.to_radians().sin_cos();
+            let (sin, cos) = mech.heading_degrees.to_radians().sine_cosine();
             Vector3 {
                 x: root.x + z * sin,
                 y: root.y + y,
@@ -7438,7 +7440,7 @@ impl MissionRuntime {
         let lost_target;
 
         let (decided, forwarded, arrivals) = {
-            let mut view = self.world.view(slot, &HostTrigonometry, patrol_return);
+            let mut view = self.world.view(slot, &PortableTrigonometry, patrol_return);
             let mut world = ForwardingRuleWorld {
                 queries: RuleQueries::new(&mut view, querying),
                 forwarded: None,
@@ -7648,7 +7650,7 @@ impl MissionRuntime {
             prefers_unclaimed: false,
         };
         let patrol_return = self.ai[index].patrol_return;
-        let mut view = self.world.view(slot, &HostTrigonometry, patrol_return);
+        let mut view = self.world.view(slot, &PortableTrigonometry, patrol_return);
         let mut queries = RuleQueries::new(&mut view, querying);
         queries.reactive_nearest(
             ai::HOSTILE_ACTORS_SELECTOR,
@@ -7905,7 +7907,7 @@ impl MissionRuntime {
         };
         match leg.steer([here.x, here.z], [goal.x, goal.z]) {
             Some(([x, z], distance)) => PursuitTarget {
-                bearing_degrees: (x - here.x).atan2(z - here.z).to_degrees(),
+                bearing_degrees: (x - here.x).arctangent2(z - here.z).to_degrees(),
                 distance,
                 ..target
             },
@@ -8181,7 +8183,7 @@ impl MissionRuntime {
                 let (dx, dz) = (x - mech.position.x, z - mech.position.z);
                 PursuitTarget {
                     distance: (dx * dx + dz * dz).sqrt(),
-                    bearing_degrees: dx.atan2(dz).to_degrees(),
+                    bearing_degrees: dx.arctangent2(dz).to_degrees(),
                     ..target
                 }
             }
@@ -9007,7 +9009,7 @@ impl MissionRuntime {
     fn rose_point(mech: &crate::mech::MechState, slot: i16, radius: f32) -> (f32, f32) {
         let (dx, dz) = manoeuvre::slot_offset(slot, radius);
         let heading = mech.heading_degrees.to_radians();
-        let (sin, cos) = (heading.sin(), heading.cos());
+        let (sin, cos) = (heading.sine(), heading.cosine());
         (
             mech.position.x + dx * cos + dz * sin,
             mech.position.z + dz * cos - dx * sin,
@@ -9418,7 +9420,7 @@ impl MissionRuntime {
         if let Some(position) = self.world.position(target) {
             let facing = self.target_heading(target).to_radians();
             let (dx, dz) = manoeuvre::slot_offset(slot, manoeuvre::SIEGE_RADIUS);
-            let (sin, cos) = (facing.sin(), facing.cos());
+            let (sin, cos) = (facing.sine(), facing.cosine());
             self.ai[index].manoeuvre.destination = Some((
                 position.x + dx * cos + dz * sin,
                 position.z + dz * cos - dx * sin,
@@ -9843,8 +9845,8 @@ impl MissionRuntime {
             .wrecks()
             .iter()
             .map(|wreck| {
-                let d =
-                    ((wreck.position.x - at.x).powi(2) + (wreck.position.z - at.z).powi(2)).sqrt();
+                let d = ((wreck.position.x - at.x).squared() + (wreck.position.z - at.z).squared())
+                    .sqrt();
                 (wreck.position, d)
             })
             .filter(|(_, d)| *d < reach)
@@ -9970,9 +9972,9 @@ impl MissionRuntime {
                 && a.min.z <= b.max.z
                 && b.min.z <= a.max.z
         };
-        let reach = ((aim_at.x - from.x).powi(2)
-            + (aim_at.y - from.y).powi(2)
-            + (aim_at.z - from.z).powi(2))
+        let reach = ((aim_at.x - from.x).squared()
+            + (aim_at.y - from.y).squared()
+            + (aim_at.z - from.z).squared())
         .sqrt();
         self.scenery_index
             .candidates(from, aim_at, self.scenery.len())
@@ -10027,7 +10029,7 @@ impl MissionRuntime {
         let position = self.world.position(handle)?;
         let patrol_return = self.ai[index].patrol_return;
         let distance = {
-            let mut view = self.world.view(slot, &HostTrigonometry, patrol_return);
+            let mut view = self.world.view(slot, &PortableTrigonometry, patrol_return);
             view.resolve_handle(handle)?
         };
         Some(PursuitTarget {
@@ -11938,7 +11940,7 @@ impl MissionRuntime {
     #[must_use]
     pub fn ordnance_view(&self) -> Option<(Vector3, f32)> {
         let (_, shot) = self.projectiles.ordnance_tracked()?;
-        let heading = shot.velocity.x.atan2(shot.velocity.z).to_degrees();
+        let heading = shot.velocity.x.arctangent2(shot.velocity.z).to_degrees();
         Some((shot.position, heading))
     }
 
@@ -12667,7 +12669,7 @@ impl MissionRuntime {
             prefers_unclaimed: false,
         };
         let patrol_return = self.ai[index].patrol_return;
-        let mut view = self.world.view(slot, &HostTrigonometry, patrol_return);
+        let mut view = self.world.view(slot, &PortableTrigonometry, patrol_return);
         let mut queries = RuleQueries::new(&mut view, querying);
         queries
             .nearest_inside(selector, ai_rules::Range::Unbounded)
@@ -16599,8 +16601,8 @@ impl MissionRuntime {
         sections: &SectionThrows,
         gone: &std::collections::BTreeSet<i32>,
     ) -> Option<usize> {
-        let (sin, cos) = heading_radians.sin_cos();
-        let (pitch_sin, pitch_cos) = pitch_radians.sin_cos();
+        let (sin, cos) = heading_radians.sine_cosine();
+        let (pitch_sin, pitch_cos) = pitch_radians.sine_cosine();
         let into_frame = |v: Vector3| {
             let (x, y, z) = (v.x * cos - v.z * sin, v.y, v.x * sin + v.z * cos);
             Vector3 {
@@ -16795,14 +16797,14 @@ impl MissionRuntime {
                 .and_then(|index| self.hit_pose_at(index));
             met[i] = Some((seen, impact.position));
             if let Some(now) = now {
-                let (sin, cos) = seen.heading_degrees.to_radians().sin_cos();
+                let (sin, cos) = seen.heading_degrees.to_radians().sine_cosine();
                 let (dx, dy, dz) = (
                     impact.position.x - seen.position.x,
                     impact.position.y - seen.position.y,
                     impact.position.z - seen.position.z,
                 );
                 let (lx, lz) = (dx * cos - dz * sin, dx * sin + dz * cos);
-                let (sin, cos) = now.heading_degrees.to_radians().sin_cos();
+                let (sin, cos) = now.heading_degrees.to_radians().sine_cosine();
                 impact.position = Vector3 {
                     x: now.position.x + lx * cos + lz * sin,
                     y: now.position.y + dy,
@@ -38184,7 +38186,7 @@ mod tests {
         runtime.refresh_player_threats();
         runtime
             .world
-            .view(ASKER, &HostTrigonometry, None)
+            .view(ASKER, &PortableTrigonometry, None)
             .singleton(crate::ai::AiTargetSelector::PlayerActor)
     }
 

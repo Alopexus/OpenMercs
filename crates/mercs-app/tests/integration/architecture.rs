@@ -46,10 +46,13 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
                 ],
             ),
         ),
-        // The kernels. `mercs-sim` depends on nothing at all, which is the
+        // The same sine on every platform (ADR 0317), under the kernels: pure
+        // functions of numbers, with `libm`'s 64-bit ones.
+        ("mercs-maths", entry(&[], &["libm"])),
+        // The kernels. `mercs-sim` depends on that alone, which is still the
         // strongest form of the ADR 0006 condition and the one worth keeping.
-        ("mercs-sim", entry(&[], &[])),
-        ("mercs-formats", entry(&[], &["serde"])),
+        ("mercs-sim", entry(&["mercs-maths"], &[])),
+        ("mercs-formats", entry(&["mercs-maths"], &["serde"])),
         // Research tooling. The Enhanced world's censuses and previews (T1,
         // T2, T3, G1, G2) walk missions as the client assembles them, so the
         // tool reads the app and the engine side, and the texture and
@@ -102,6 +105,7 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
                 &[
                     "mercs-assets",
                     "mercs-formats",
+                    "mercs-maths",
                     "mercs-render",
                     "mercs-sim",
                     "mercs-terrain",
@@ -164,6 +168,7 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
                     "mercs-assets",
                     "mercs-campaign",
                     "mercs-formats",
+                    "mercs-maths",
                     "mercs-render",
                     "mercs-sim",
                     "mercs-terrain",
@@ -438,6 +443,7 @@ fn authorised() -> BTreeMap<&'static str, (BTreeSet<&'static str>, BTreeSet<&'st
                     "mercs-assets",
                     "mercs-campaign",
                     "mercs-master",
+                    "mercs-maths",
                     "mercs-net",
                     "mercs-netclient",
                     "mercs-session",
@@ -728,12 +734,14 @@ fn no_mission_crate_knows_the_authored_scene_format() {
 }
 
 #[test]
-fn mercs_sim_depends_on_nothing() {
+fn mercs_sim_depends_on_the_maths_alone() {
     let root = workspace_root();
     let manifest = std::fs::read_to_string(root.join("crates/mercs-sim/Cargo.toml"))
         .expect("mercs-sim manifest should exist");
     assert!(
-        dependencies_of(&manifest, "mercs-sim").is_empty(),
+        dependencies_of(&manifest, "mercs-sim")
+            .iter()
+            .all(|d| d == "mercs-maths"),
         "mercs-sim has acquired a dependency. That may be correct, but it is a \
          deliberate change to the architecture and belongs in this test and in \
          an ADR, not in a manifest alone."

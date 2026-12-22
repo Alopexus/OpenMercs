@@ -11,6 +11,9 @@
 //! A windowing layer sits above this and produces [`input::ActionState`]; it
 //! does not change how the simulation advances.
 
+// A test may measure by the system's own functions; the crate may not (ADR 0317).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod buz1_mesa;
 pub mod class2_faces;
 pub mod clock;

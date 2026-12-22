@@ -36,6 +36,7 @@
 //!   a client stops resending), and its `input_repeats` how many ticks the
 //!   server has stepped with the pilot's last input repeated.
 
+use mercs_maths::Maths;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::net::SocketAddr;
@@ -3377,7 +3378,7 @@ fn relief_ahead(
                 );
                 let near = centres
                     .iter()
-                    .map(|&[cx, cz]| (x - f64::from(cx)).hypot(z - f64::from(cz)))
+                    .map(|&[cx, cz]| (x - f64::from(cx)).hypotenuse(z - f64::from(cz)))
                     .fold(f64::INFINITY, f64::min);
                 (near, (tx, tz))
             })

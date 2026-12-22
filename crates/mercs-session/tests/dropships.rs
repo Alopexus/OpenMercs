@@ -15,6 +15,9 @@
 //! cargo test --release -p mercs-session --test dropships -- --ignored --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use std::collections::HashMap;
 
 use mercs_app::sealed_boxes;

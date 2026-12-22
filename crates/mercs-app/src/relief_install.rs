@@ -25,6 +25,7 @@
 //! Every input is the mission's own data or the flight's `Rules`, never the
 //! client's state, so a replay rebuilds the same ground.
 
+use mercs_maths::Maths;
 use std::sync::Arc;
 
 use mercs_sim::mission_runtime::MissionRuntime;
@@ -152,7 +153,7 @@ impl ReliefReport {
             breadth: relief.breadth(),
             falloff: relief.falloff(),
             recipe: relief.recipe(),
-            slope_bound_degrees: relief.slope_bound().atan().to_degrees(),
+            slope_bound_degrees: relief.slope_bound().arctangent().to_degrees(),
             hills: relief.hills(),
             measured_cap_degrees: relief.measured_cap_degrees(),
             features: relief.features().map(|features| FeaturesReport {
@@ -165,7 +166,7 @@ impl ReliefReport {
                 levers: cliffs.levers(),
                 height: cliffs.height(),
                 width: cliffs.width(),
-                riser_degrees: cliffs.riser_tan().atan().to_degrees(),
+                riser_degrees: cliffs.riser_tan().arctangent().to_degrees(),
             }),
             seed: relief.seed(),
             shapes,

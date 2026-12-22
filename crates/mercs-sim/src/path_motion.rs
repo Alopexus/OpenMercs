@@ -17,6 +17,7 @@
 //! [`Rigid::placement`], composed with the space the placement sits in.
 
 use crate::movement::ClassicRamp;
+use mercs_maths::Maths;
 
 /// The gain every filter of the task is built with, the double `0.3` pushed at
 /// `0x1000ECA8` and its siblings.
@@ -208,9 +209,7 @@ fn atan_table(ratio: f64) -> f32 {
     if index >= 512 {
         return 45.0;
     }
-    (f64::from(index) / 512.0)
-        .atan()
-        .mul_add(57.295_779_578_552_29, 0.0) as f32
+    ((f64::from(index) / 512.0).arctangent() * 57.295_779_578_552_29) as f32
 }
 
 /// A type 5 task: the path, where it is in it and the six filters that ease
@@ -294,7 +293,7 @@ pub fn departure_plan(points: &[PathPoint]) -> Option<(usize, f64)> {
 /// The straight distance from `from` to `to`, world units.
 fn segment_length(from: &PathPoint, to: &PathPoint) -> f64 {
     (0..3)
-        .map(|axis| f64::from(to.position[axis] - from.position[axis]).powi(2))
+        .map(|axis| f64::from(to.position[axis] - from.position[axis]).squared())
         .sum::<f64>()
         .sqrt()
 }
@@ -389,7 +388,7 @@ impl PathMotion {
     pub fn behind(&self) -> f64 {
         self.position
             .iter()
-            .map(|ramp| f64::from(ramp.target - ramp.current).powi(2))
+            .map(|ramp| f64::from(ramp.target - ramp.current).squared())
             .sum::<f64>()
             .sqrt()
     }
@@ -691,10 +690,10 @@ pub fn aimed_angles_with(
         let climb = dy / CLIMB_DIVISOR;
         let radians = match steep {
             SteepClimb::Atan2 if climb.abs() > 1.0 => {
-                f64::from(dy).atan2(f64::from(dx).hypot(f64::from(dz)))
+                f64::from(dy).arctangent2(f64::from(dx).hypotenuse(f64::from(dz)))
             }
-            SteepClimb::Clamped if climb.abs() > 1.0 => f64::from(climb.clamp(-1.0, 1.0)).asin(),
-            _ => f64::from(climb).asin(),
+            SteepClimb::Clamped if climb.abs() > 1.0 => f64::from(climb.clamp(-1.0, 1.0)).arcsine(),
+            _ => f64::from(climb).arcsine(),
         };
         target[0] = x87_float(f64::from(target[0]) - radians * DEGREES_PER_RADIAN);
     }
@@ -819,7 +818,7 @@ fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
     {
         return *exact;
     }
-    degrees.to_radians().sin_cos()
+    degrees.to_radians().sine_cosine()
 }
 
 fn about_x(degrees: f64) -> [[f64; 3]; 3] {
@@ -1019,7 +1018,7 @@ impl MovingPlacement {
             .iter()
             .filter(|collider| !collider.grounded)
             .flat_map(|collider| &collider.points)
-            .map(|point| (point[0] - node[0]).hypot(point[2] - node[2]))
+            .map(|point| (point[0] - node[0]).hypotenuse(point[2] - node[2]))
             .fold(0.0, f64::max)
     }
 
@@ -1061,7 +1060,7 @@ impl MovingPlacement {
     pub fn stopped_beyond(&self, point: [f64; 3], distance: f64, repairs: PathRepairs) -> bool {
         self.motion.pose().is_some_and(|pose| {
             let at = self.world_point(pose.position, repairs);
-            let squared: f64 = (0..3).map(|axis| (at[axis] - point[axis]).powi(2)).sum();
+            let squared: f64 = (0..3).map(|axis| (at[axis] - point[axis]).squared()).sum();
             squared > distance * distance
         })
     }

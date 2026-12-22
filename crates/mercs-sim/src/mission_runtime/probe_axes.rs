@@ -1,9 +1,10 @@
 //! Axes for the obstacle fan shared by pilot autopilot and AI steering.
-//! A one-bit difference in a host sine can change how many rays hit a wall.
-//! Keep the original f32 angle conversion and ray arithmetic, but use one
-//! evaluation order on every platform for the two direction components.
+//! A one-bit difference in a host sine changed how many rays hit a wall, and
+//! was the first of them found (ADR 0317).
 
-#[allow(clippy::cast_possible_truncation)]
+use mercs_maths::Maths;
+
+/// The sine and cosine of a heading in degrees.
 pub(super) fn of(degrees: f32) -> (f32, f32) {
     // Integrated headings are within one turn. Reduce only unwrapped inputs,
     // preserving the original rounded radians even at the cardinal points.
@@ -12,33 +13,7 @@ pub(super) fn of(degrees: f32) -> (f32, f32) {
     } else {
         degrees
     };
-    let radians = f64::from(degrees.to_radians());
-    let quadrant = (radians * std::f64::consts::FRAC_2_PI).round();
-    // The low part keeps the small residual near multiples of pi/2.
-    let x =
-        (radians - quadrant * std::f64::consts::FRAC_PI_2) - quadrant * 6.123_233_995_736_766e-17;
-    let z = x * x;
-    // Taylor polynomials on [-pi/4, pi/4]. The first omitted terms are
-    // bounded by (pi/4)^15/15! and (pi/4)^16/16!, below 2.1e-14.
-    let s = 1.0 / 39_916_800.0 - z / 6_227_020_800.0;
-    let s = 1.0 / 362_880.0 - z * s;
-    let s = 1.0 / 5_040.0 - z * s;
-    let s = 1.0 / 120.0 - z * s;
-    let s = 1.0 / 6.0 - z * s;
-    let sin = (x * (1.0 - z * s)) as f32;
-    let c = 1.0 / 479_001_600.0 - z / 87_178_291_200.0;
-    let c = 1.0 / 3_628_800.0 - z * c;
-    let c = 1.0 / 40_320.0 - z * c;
-    let c = 1.0 / 720.0 - z * c;
-    let c = 1.0 / 24.0 - z * c;
-    let c = 0.5 - z * c;
-    let cos = (1.0 - z * c) as f32;
-    match (quadrant as i32).rem_euclid(4) {
-        0 => (sin, cos),
-        1 => (cos, -sin),
-        2 => (-sin, -cos),
-        _ => (-cos, sin),
-    }
+    degrees.to_radians().sine_cosine()
 }
 
 #[cfg(test)]

@@ -1,4 +1,7 @@
 //! Archive regression for the iva1 reinforcements and bet3 ambush.
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_campaign::ruleset::Ruleset;
 use mercs_session::{assembly, rules::FlightRules, world_repair};
 use mercs_sim::mission::Status;

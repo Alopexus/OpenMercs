@@ -48,6 +48,7 @@
 //! `MERCS_PATH_KEEP_OFF=charge`.
 
 use crate::path_motion::MovingPlacement;
+use mercs_maths::Maths;
 
 /// Whether an AI Mech keeps off the path of a ground vehicle it attacks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -128,7 +129,7 @@ pub fn course(task: &MovingPlacement) -> Option<[f32; 2]> {
         let a = task.placed_point(points[segment].position);
         let b = task.placed_point(points[segment + 1].position);
         let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
-        let length = dx.hypot(dz);
+        let length = dx.hypotenuse(dz);
         (length > 1.0).then(|| [(dx / length) as f32, (dz / length) as f32])
     };
     (now..count - 1).chain((0..now).rev()).find_map(along)

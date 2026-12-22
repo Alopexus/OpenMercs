@@ -48,6 +48,7 @@
 use crate::movement::{
     ForwardBasis, HORIZONTAL_SPEED_DEAD_ZONE, SIGNED_SPEED_RAMP_TICKS, classic_commanded_speed,
 };
+use mercs_maths::Maths;
 
 /// **Whether a hovercraft seat strafes** (`RULE` 143).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -206,7 +207,7 @@ pub fn drive_acceleration(
     let left = left_of(forward);
     let mut target_x = ahead * forward.x + side_command * left.x;
     let mut target_z = ahead * forward.z + side_command * left.z;
-    let length = target_x.hypot(target_z);
+    let length = target_x.hypotenuse(target_z);
     if cap >= 0.0 && length > cap && length > 0.0 {
         let scale = cap / length;
         target_x *= scale;

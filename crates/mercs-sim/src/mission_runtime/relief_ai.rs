@@ -33,6 +33,7 @@
 //! manoeuvre. Every `classic_*` function is untouched. [`ReliefAi::Recovered`],
 //! Classic's and every harness's, counts and changes nothing.
 
+use mercs_maths::Maths;
 use std::cell::Cell;
 
 use super::{MissionRuntime, TargetHandle};
@@ -349,12 +350,12 @@ impl MissionRuntime {
         height: f32,
     ) -> (f32, f32) {
         let (dx, dz) = (to.0 - from.0, to.1 - from.1);
-        let length = dx.hypot(dz);
+        let length = dx.hypotenuse(dz);
         let start = height + GROUND_PROBE_LIFT;
         if length <= 0.0 {
             return (start, start);
         }
-        let walkable = 40.0f32.to_radians().tan();
+        let walkable = 40.0f32.to_radians().tangent();
         let half = GROUND_PROBE_GRADE_SPAN * 0.5;
         let (ux, uz) = (dx / length, dz / length);
         let ceiling = height + half * walkable + 1.0;
@@ -474,7 +475,7 @@ impl super::ActorObstacles<'_> {
                 super::BlockingObject {
                     id: super::SCENERY_TARGET_BASE + index as u32,
                     relative_bearing_degrees: crate::steering::classic_signed_angle(
-                        (at.0 - from.0).atan2(at.1 - from.1).to_degrees() - heading_degrees,
+                        (at.0 - from.0).arctangent2(at.1 - from.1).to_degrees() - heading_degrees,
                     ),
                     dismissed: false,
                 },

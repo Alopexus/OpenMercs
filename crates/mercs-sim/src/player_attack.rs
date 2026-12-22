@@ -58,6 +58,7 @@
 //! `MERCS_PLAYER_ATTACK=aimed`.
 
 use crate::ai::TargetHandle;
+use mercs_maths::Maths;
 
 /// Which rule says the player is attacking an actor, for the reactive
 /// acquisition and the peer claim.
@@ -413,7 +414,7 @@ pub fn trace(
     }
     let (at, me) = (actor.mech.position, pilot.mech.position);
     let (dx, dz) = (me.x - at.x, me.z - at.z);
-    let bearing = dx.atan2(dz).to_degrees();
+    let bearing = dx.arctangent2(dz).to_degrees();
     let mut error = (bearing - actor.mech.heading_degrees).rem_euclid(360.0);
     if error > 180.0 {
         error -= 360.0;

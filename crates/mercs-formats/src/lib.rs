@@ -3,6 +3,9 @@
 //! Format knowledge in this crate is intentionally conservative. Unknown
 //! fields keep neutral names until evidence supports a stronger claim.
 
+// A test may measure by the system's own functions; the crate may not (ADR 0317).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod ai_rules;
 pub mod anim;
 pub mod bwd;

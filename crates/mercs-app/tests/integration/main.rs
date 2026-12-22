@@ -7,6 +7,9 @@
 //! module with
 //! `cargo test -p mercs-app --test integration <module>:: -- --ignored`.
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 mod ai_drive_diagnostic;
 mod ai_lead_diagnostic;
 mod aim_diagnostic;

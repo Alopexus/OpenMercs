@@ -5,3 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+# ADR 0317: the one thing the simulation depends on, the same sine everywhere.
+[dependencies]
+mercs-maths = { path = "../mercs-maths" }

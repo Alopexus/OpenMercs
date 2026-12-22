@@ -10,6 +10,8 @@
 //!
 //! See `docs/reverse-engineering/audio-middleware-interface.md`.
 
+use mercs_maths::Maths;
+
 /// One line the computer or a lancemate speaks: `0x1000FEC0(head, tail, -1)`.
 ///
 /// **A line is one thing, not two sounds**, and that is the whole of why this
@@ -403,7 +405,7 @@ pub fn classic_volume(metres: f32) -> i32 {
 pub fn classic_pan(listener_heading_degrees: f32, bearing_degrees: f32) -> i32 {
     let difference = (listener_heading_degrees - bearing_degrees).to_radians();
     #[allow(clippy::cast_possible_truncation)]
-    let scaled = (difference.sin() * 10_000.0).trunc() as i32;
+    let scaled = (difference.sine() * 10_000.0).trunc() as i32;
     (scaled + PAN_CENTRE).clamp(PAN_MIN, PAN_MAX)
 }
 
@@ -436,7 +438,7 @@ pub fn classic_placement(
         });
     };
     let distance = (relative.x * relative.x + relative.z * relative.z).sqrt();
-    let bearing = relative.x.atan2(relative.z).to_degrees();
+    let bearing = relative.x.arctangent2(relative.z).to_degrees();
     let mut volume = classic_volume(distance / UNITS_PER_METRE);
     if volume <= 0 {
         return None;

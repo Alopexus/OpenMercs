@@ -30,6 +30,7 @@
 //! here that is. See its own documentation.
 
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// How far along the aim the convergence point is put when the ray meets
 /// nothing at all.
@@ -161,7 +162,7 @@ pub fn angle_between_degrees(a: Vector3, b: Vector3) -> f32 {
     if length <= f32::EPSILON {
         return 0.0;
     }
-    (dot / length).clamp(-1.0, 1.0).acos().to_degrees()
+    (dot / length).clamp(-1.0, 1.0).arccosine().to_degrees()
 }
 
 /// How much of an AI pilot's aim error survives one tick, best pilot and
@@ -217,11 +218,11 @@ pub fn retained_per_tick(skill: u8) -> f32 {
 pub fn angles_to(from: Vector3, to: Vector3) -> (f32, f32) {
     let (dx, dy, dz) = (to.x - from.x, to.y - from.y, to.z - from.z);
     let flat = (dx * dx + dz * dz).sqrt();
-    let bearing = dx.atan2(dz).to_degrees();
+    let bearing = dx.arctangent2(dz).to_degrees();
     let elevation = if flat <= f32::EPSILON && dy == 0.0 {
         0.0
     } else {
-        dy.atan2(flat).to_degrees()
+        dy.arctangent2(flat).to_degrees()
     };
     (bearing, elevation)
 }

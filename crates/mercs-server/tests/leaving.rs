@@ -6,6 +6,9 @@
 //! and kept for the report, and the slot's next pilot seated afresh.
 //! Loopback only; the archive is `MERCS_PRJ`.
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

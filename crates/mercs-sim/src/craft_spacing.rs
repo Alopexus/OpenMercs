@@ -38,6 +38,7 @@
 //! Classic's column and every recording made before version 145.
 
 use crate::movement::Vector3;
+use mercs_maths::Maths;
 
 /// **Whether craft of one flight keep their distance** (`RULE` version
 /// 145).
@@ -250,7 +251,7 @@ pub fn away_bearing(giver: Vector3, keeper: Vector3, heading_degrees: f32) -> f3
     if x == 0.0 && z == 0.0 {
         return (heading_degrees - 90.0).rem_euclid(360.0);
     }
-    x.atan2(z).to_degrees().rem_euclid(360.0)
+    x.arctangent2(z).to_degrees().rem_euclid(360.0)
 }
 
 #[cfg(test)]

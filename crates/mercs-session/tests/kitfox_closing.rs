@@ -1,3 +1,5 @@
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
 #![cfg(feature = "instruments")]
 // An instrument (the tests' audit, 2026-12-08): out of the suite, kept behind the
 // crate's `instruments` feature; run it with `--features instruments -- --ignored`.

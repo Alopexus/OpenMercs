@@ -14,6 +14,7 @@
 //! on the helicopter ([`Pilot::Answers`]), and what each defender did about
 //! the helicopter while it engaged something else.
 
+use mercs_maths::Maths;
 use mercs_sim::ai::TargetHandle;
 use mercs_sim::mech::MechInput;
 use mercs_sim::mission_runtime::MissionRuntime;
@@ -188,7 +189,7 @@ pub struct Seen {
 /// The horizontal distance.
 #[must_use]
 pub fn horizontal(a: Vector3, b: Vector3) -> f32 {
-    ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt()
+    ((a.x - b.x).squared() + (a.z - b.z).squared()).sqrt()
 }
 
 /// Put the player at `at`, on the support under it.

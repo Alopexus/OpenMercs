@@ -13,6 +13,9 @@
 //! cargo test --release -p mercs-server --test offered_mechs -- --ignored --test-threads=1 --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_campaign::ruleset::Ruleset;
 
 fn archive_path() -> String {

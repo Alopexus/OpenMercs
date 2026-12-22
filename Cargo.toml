@@ -11,6 +11,7 @@ members = [
     "crates/mercs-formats",
     "crates/mercs-launcher",
     "crates/mercs-master",
+    "crates/mercs-maths",
     "crates/mercs-net",
     "crates/mercs-netclient",
     "crates/mercs-remake",

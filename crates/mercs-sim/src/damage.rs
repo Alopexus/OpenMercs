@@ -1,3 +1,5 @@
+use mercs_maths::Maths;
+
 pub const REAR_HIT_FLAG: u16 = 0x8000;
 pub const COLLISION_CATEGORY_MASK: u16 = 0x00f0;
 pub const COLLISION_CATEGORY_B0: u16 = 0x00b0;
@@ -219,7 +221,7 @@ pub fn classic_direction_heading_degrees(x: f32, z: f32) -> f32 {
     if x == 0.0 && z == 0.0 {
         return 45.0;
     }
-    x.atan2(z).to_degrees()
+    x.arctangent2(z).to_degrees()
 }
 
 /// **Whether a shot meets rear armour: recovered, and it is a question about

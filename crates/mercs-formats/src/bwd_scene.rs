@@ -23,6 +23,7 @@
 //! and `docs/formats/bwd-model-states.md`.
 
 use crate::bwd::{BwdError, BwdFile, chunk_bytes};
+use mercs_maths::Maths;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::error::Error;
@@ -1010,7 +1011,7 @@ fn sin_cos_degrees(degrees: f64) -> (f64, f64) {
             return *exact;
         }
     }
-    degrees.to_radians().sin_cos()
+    degrees.to_radians().sine_cosine()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

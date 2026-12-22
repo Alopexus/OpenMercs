@@ -15,6 +15,9 @@
 //! cargo test --release -p mercs-server --test scenery -- --ignored --test-threads=1 --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use mercs_app::input::ActionState;
 use mercs_campaign::ruleset::Ruleset;
 use mercs_net::msg::{ServerReliable, Snapshot};

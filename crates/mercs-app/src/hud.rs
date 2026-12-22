@@ -11,6 +11,7 @@
 //! A quantity two subsystems both convert wants one conversion. This is it.
 
 use crate::input::ActionState;
+use mercs_maths::Maths;
 use mercs_render::hud::{
     CONTACTS, Contact, HudState, IDENTIFY_MARKS, INCOMING, IdentifyCount, IdentifyMark, Incoming,
     Inspection, Lifecycle, ObjectiveText, Relation, ReticleKind, SHOT_MARKS, SectionState,
@@ -527,9 +528,10 @@ fn target_state(
             .map(|mech| std::array::from_fn(|section| section_of(mech, section)))
     });
     let me = runtime.pilots[0].mech.position;
-    let distance =
-        ((position.x - me.x).powi(2) + (position.y - me.y).powi(2) + (position.z - me.z).powi(2))
-            .sqrt();
+    let distance = ((position.x - me.x).squared()
+        + (position.y - me.y).squared()
+        + (position.z - me.z).squared())
+    .sqrt();
     let target = TargetState {
         relation,
         kind,
@@ -1410,7 +1412,7 @@ fn locked_on(runtime: &MissionRuntime) -> Option<[f32; 2]> {
     runtime
         .ai_locked_on_player()
         .map(|index| legs_frame(runtime, runtime.ai[index].mech.position))
-        .min_by(|a, b| (a.0.hypot(a.1)).total_cmp(&b.0.hypot(b.1)))
+        .min_by(|a, b| (a.0.hypotenuse(a.1)).total_cmp(&b.0.hypotenuse(b.1)))
         .map(|(east, north)| [east, north])
 }
 

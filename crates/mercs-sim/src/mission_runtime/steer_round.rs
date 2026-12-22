@@ -67,6 +67,7 @@
 //! for a ground actor whose own size reaches its probe's length, is
 //! `Rules::ai_reach` (`RULE` version 57; R11's second follow-up, ADR 0080).
 
+use mercs_maths::Maths;
 use std::cell::Cell;
 
 use super::{ActorObstacles, TargetHandle, Who};
@@ -442,7 +443,7 @@ fn turning_radius(actor: &PursuitActor, yaw: f32) -> f32 {
 /// A probe at `degrees` off straight ahead (positive the way a positive
 /// yaw turns), `length` long, in the actor's own frame.
 fn probe_at(degrees: f32, length: f32) -> ProbeRequest {
-    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (sin, cos) = degrees.to_radians().sine_cosine();
     ProbeRequest {
         probe: 0,
         direction: 0,
@@ -474,7 +475,7 @@ struct RoundWorld<'w, 'a> {
 
 impl ObstacleWorld for RoundWorld<'_, '_> {
     fn probe(&mut self, probe: ProbeRequest) -> Option<BlockingObject> {
-        let length = probe.lateral.hypot(probe.forward);
+        let length = probe.lateral.hypotenuse(probe.forward);
         let scale = if length > 0.0 && self.reach != 0.0 {
             (length + self.reach) / length
         } else {

@@ -25,6 +25,9 @@
 //! - [`replay`]: a recorded flight's mission built again and flown to its
 //!   end with nothing drawn, which `mercs-headless --replay-check` runs.
 
+// A test may measure by the system's own functions; the crate may not (ADR 0317).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod assembly;
 pub mod coop;
 pub mod flight_record;

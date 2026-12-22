@@ -12,6 +12,9 @@
 //! cargo test --release -p mercs-server --test custom_design -- --ignored --test-threads=1 --nocapture
 //! ```
 
+// A test may measure by the system's own functions; the crates may not (ADR 0317).
+#![allow(clippy::disallowed_methods)]
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;

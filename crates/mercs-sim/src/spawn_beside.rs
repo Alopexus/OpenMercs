@@ -32,6 +32,7 @@ use crate::mech::MechState;
 use crate::mission_runtime::{MissionRuntime, Who};
 use crate::movement::Vector3;
 use crate::projectiles::Target;
+use mercs_maths::Maths;
 
 /// **Where an actor authored inside a building starts.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -90,8 +91,9 @@ impl MovedBeside {
     /// How far it was moved, in plan, world units.
     #[must_use]
     pub fn distance(&self) -> f32 {
-        self.to
-            .map_or(0.0, |to| (to.x - self.from.x).hypot(to.z - self.from.z))
+        self.to.map_or(0.0, |to| {
+            (to.x - self.from.x).hypotenuse(to.z - self.from.z)
+        })
     }
 }
 
@@ -236,7 +238,7 @@ pub(crate) fn clear_at(
         .filter(|(_, other)| movable(other))
         .all(|(_, other)| {
             let reach = radius + other.spec.collision_radius.max(0.0);
-            (other.position.x - x).hypot(other.position.z - z) >= reach
+            (other.position.x - x).hypotenuse(other.position.z - z) >= reach
         })
 }
 
@@ -262,7 +264,7 @@ fn spot_beside(
         (x, target.min.z - off),
         (x, target.max.z + off),
     ];
-    let distance = |p: &(f32, f32)| (p.0 - x).hypot(p.1 - z);
+    let distance = |p: &(f32, f32)| (p.0 - x).hypotenuse(p.1 - z);
     faces.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
     if let Some(face) = faces
         .iter()
@@ -274,7 +276,7 @@ fn spot_beside(
     while ring <= SEARCH_LIMIT {
         for step in 0..SEARCH_BEARINGS {
             let angle = (step as f32) * std::f32::consts::TAU / SEARCH_BEARINGS as f32;
-            let (sin, cos) = angle.sin_cos();
+            let (sin, cos) = angle.sine_cosine();
             let (px, pz) = (x + ring * sin, z + ring * cos);
             if clear_at(runtime, boxes, slot, mech, px, pz) {
                 return Some((px, pz));

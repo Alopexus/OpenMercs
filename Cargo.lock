@@ -1423,6 +1423,7 @@ version = "0.1.0"
 dependencies = [
  "mercs-assets",
  "mercs-formats",
+ "mercs-maths",
  "mercs-render",
  "mercs-sim",
  "mercs-terrain",
@@ -1525,6 +1526,7 @@ dependencies = [
 name = "mercs-formats"
 version = "0.1.0"
 dependencies = [
+ "mercs-maths",
  "serde",
 ]
 
@@ -1558,6 +1560,13 @@ dependencies = [
  "serde_json",
  "webpki-roots",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mercs-maths"
+version = "0.1.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
@@ -1616,6 +1625,7 @@ dependencies = [
  "mercs-assets",
  "mercs-campaign",
  "mercs-master",
+ "mercs-maths",
  "mercs-net",
  "mercs-netclient",
  "mercs-session",
@@ -1633,6 +1643,7 @@ dependencies = [
  "mercs-assets",
  "mercs-campaign",
  "mercs-formats",
+ "mercs-maths",
  "mercs-render",
  "mercs-sim",
  "mercs-terrain",
@@ -1653,6 +1664,9 @@ dependencies = [
 [[package]]
 name = "mercs-sim"
 version = "0.1.0"
+dependencies = [
+ "mercs-maths",
+]
 
 [[package]]
 name = "mercs-terrain"

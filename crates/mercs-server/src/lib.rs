@@ -32,6 +32,9 @@
 //!
 //! The binaries: `mercs-server` (the dedicated server) and `mercs-bot`.
 
+// A test may measure by the system's own functions; the crate may not (ADR 0317).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod addresses;
 mod arena;
 pub mod bans;

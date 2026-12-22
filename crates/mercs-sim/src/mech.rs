@@ -16,6 +16,7 @@ use crate::movement::{
 };
 use crate::support;
 use crate::weapons::{self, WeaponSlot};
+use mercs_maths::Maths;
 
 /// The eight body locations, in the dispatcher's order.
 pub const SECTION_COUNT: usize = 8;
@@ -1244,11 +1245,11 @@ pub struct MechState {
 fn aim_direction(heading_degrees: f32, pitch_degrees: f32) -> Vector3 {
     let heading = heading_degrees.to_radians();
     let pitch = pitch_degrees.to_radians();
-    let horizontal = pitch.cos();
+    let horizontal = pitch.cosine();
     Vector3 {
-        x: heading.sin() * horizontal,
-        y: pitch.sin(),
-        z: heading.cos() * horizontal,
+        x: heading.sine() * horizontal,
+        y: pitch.sine(),
+        z: heading.cosine() * horizontal,
     }
 }
 
@@ -1532,8 +1533,8 @@ impl MechState {
     pub fn forward(&self) -> ForwardBasis {
         let radians = self.heading_degrees.to_radians();
         ForwardBasis {
-            x: radians.sin(),
-            z: radians.cos(),
+            x: radians.sine(),
+            z: radians.cosine(),
         }
     }
 
@@ -2300,7 +2301,8 @@ impl MechState {
             let query = self.support_query();
             // The step's horizontal travel, which the walk-off rule measures
             // the ground's drop against.
-            let travel = self.motion_x.velocity.hypot(self.motion_z.velocity) * delta_ticks as f32;
+            let travel =
+                self.motion_x.velocity.hypotenuse(self.motion_z.velocity) * delta_ticks as f32;
             let was_supported = self.supported;
             let ground = support(query);
             // A routed class 8 craft's raised floor (`RULE` 126): the ground
@@ -3551,12 +3553,12 @@ impl MechState {
     /// the model in.
     #[must_use]
     pub fn body_point(&self, offset: Vector3) -> Vector3 {
-        let (pitch_sin, pitch_cos) = self.pitch_degrees.to_radians().sin_cos();
+        let (pitch_sin, pitch_cos) = self.pitch_degrees.to_radians().sine_cosine();
         let (y, z) = (
             offset.y * pitch_cos - offset.z * pitch_sin,
             offset.y * pitch_sin + offset.z * pitch_cos,
         );
-        let (sin, cos) = self.heading_degrees.to_radians().sin_cos();
+        let (sin, cos) = self.heading_degrees.to_radians().sine_cosine();
         Vector3 {
             x: self.position.x + offset.x * cos + z * sin,
             y: self.position.y + y,
@@ -3742,7 +3744,7 @@ impl MechState {
     /// still there and no more, so a fall the world's collision slowed is
     /// never turned back toward the face.
     fn absorb_walkoff_push(&mut self, (x, z): (f32, f32)) {
-        let size = x.hypot(z);
+        let size = x.hypotenuse(z);
         if size <= 0.0 {
             return;
         }
