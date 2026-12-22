@@ -317,8 +317,10 @@ fn depth_first() -> Depth {
 /// are shaded four times, not six. Every triangle keeps its three corners,
 /// in their order and in its place in the draw, so the picture is the same;
 /// a lone triangle's card adds one triangle of no area.
-/// **Unset: on on Android, off elsewhere** (the owner, 2026-11-29: -0.6 ms
-/// of the phone's GPU, exact); `off` off anywhere.
+/// **Unset: on**: on Android since 2026-11-29 (-0.6 ms of the phone's GPU,
+/// exact), everywhere since 2026-12-23 (the city flight: a GTX 960's plants
+/// 3.46 to 2.54 ms a frame, an M2's whole frame 13.8 to 12.5). `off` off
+/// anywhere.
 pub const QUADS_LEVER: &str = "MERCS_FOLIAGE_QUADS";
 
 /// Whether [`QUADS_LEVER`] is on, said once.
@@ -326,11 +328,7 @@ pub const QUADS_LEVER: &str = "MERCS_FOLIAGE_QUADS";
 pub fn quads() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = super::lever_or_android(
-            std::env::var(QUADS_LEVER).ok().as_deref(),
-            "on",
-            super::ANDROID,
-        );
+        let on = super::lever_or_android(std::env::var(QUADS_LEVER).ok().as_deref(), "on", true);
         if on {
             println!(
                 "foliage: the plants' cards drawn as quads, four corners a card ({QUADS_LEVER})"

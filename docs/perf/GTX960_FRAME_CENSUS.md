@@ -962,6 +962,39 @@ submissions' edges, a flight's frame). Busy median (p95), scrub /
 of the difference and the shadows' 0.09. Each repeat within 0.02 ms of
 its pair.
 
+## The plants' corners and the remade rock (2026-12-23)
+
+The recorded city and `lut4scn1` flights, 30 s, High, 1920x1080, the dynamic scale off. GPU time a frame, the idle
+between submissions left out; two controls a set, the same to 0.02 ms.
+
+**A quarter of the pixels** says what each costs: the city's plants and props 4.30 to 3.81 ms (their corners),
+`lut4scn1`'s remade terrain 6.03 to 2.06 ms (its pixels).
+
+| City flight | Plants and props | Whole frame |
+| --- | ---: | ---: |
+| As it was, twice | 3.46, 3.46 ms | 11.65, 11.67 ms |
+| `MERCS_FOLIAGE_QUADS=on` | **2.54** | **10.74** |
+| `MERCS_FOLIAGE_PADDING=skip` | 3.63 | 11.83 |
+| `MERCS_FOLIAGE_EARLY=on` | 3.52 | 11.71 |
+| All three, twice | 2.71, 2.72 | 10.91, 10.93 |
+
+**The quads are on by default everywhere from here.** An M2's city flight gained too: the whole frame's median 13.7
+and 13.9 ms without them, 12.3 and 12.7 with. The other two cost this card a little and stay off.
+
+**The picture is the same**: of four runs with quads and four without, seven agree to the pixel in every view. The
+eighth lacked a patch of plants. That is the cells made off the frame arriving late, not the quads: the triangles
+alone, their process held to two processors, lose more of them in every run (22,000 to 40,000 pixels). A comparison of
+stills with plants needs several runs a side.
+
+| `lut4scn1` | Remade terrain | Whole frame |
+| --- | ---: | ---: |
+| As it is, twice | 5.79, 5.80 ms | 11.77, 11.79 ms |
+| The desert maps' cheaper mountain look (`MERCS_MOUNTAIN_LEAN=baked,fewer,under,one,near:1000`), twice | 3.77, 3.77 | 9.71, 9.71 |
+| No mountain look at all (`MERCS_MOUNTAIN_LOOK=off`) | 2.71 | 8.65 |
+| `MERCS_MATERIAL_ANISOTROPY=4` | 4.59 | 10.55 |
+
+The cheaper look shows on `lut4scn1`: a near mound's pale stones fade into it. It is not the default there.
+
 ## Unfinished
 
 - **The chase view and a net game's client were not timed** (above): the
