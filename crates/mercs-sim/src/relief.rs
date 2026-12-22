@@ -448,6 +448,13 @@ const ACTOR_MARGIN: f32 = TILE_SIZE as f32;
 /// How much faster than it moves at the tick's start an actor's probe is
 /// taken to reach, against its speed changing within the tick.
 const PROBE_SPEED_MARGIN: f32 = 1.5;
+/// **The triangles the scenery's list is given room for** when its first
+/// tile is ensured (65 MB of address space, used only as tiles are built).
+/// The list grew by doubling, and the doubling copies all of it inside one
+/// step: 1.18 million triangles nineteen seconds into sig2scn1, 50 to 60 ms
+/// on a phone. That flight adds 600,000 to 1.8 million in its seventy
+/// seconds.
+const RELIEF_ROOM: usize = 1_800_000;
 
 impl MissionRuntime {
     /// **Put the relief under this mission**: its support reads it from now
@@ -572,6 +579,9 @@ impl MissionRuntime {
         let Some(scenery) = self.relief.as_mut() else {
             return;
         };
+        if scenery.targets.is_empty() {
+            self.scenery_polygons.reserve(RELIEF_ROOM);
+        }
         for (tx, tz) in wanted {
             if scenery.has(tx, tz) {
                 continue;

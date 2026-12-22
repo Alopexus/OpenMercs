@@ -496,3 +496,24 @@ fn a_lock_lost_behind_the_ridge_still_guides_its_salvo() {
     );
     assert!(lofted.struck > lofted.ridge, "lofted: over it {lofted:?}");
 }
+
+/// **The ground's triangles are given their room with the first tile**: the
+/// scenery's list grew by doubling, which copied every triangle it held
+/// inside one step.
+#[test]
+fn the_ground_grows_without_moving_the_scenerys_list() {
+    let mut runtime = lock_sight_fixture(true);
+    runtime.stand_ins.ground_relief = true;
+    assert!(runtime.install_relief(std::sync::Arc::new(LockRidge)));
+    let at = runtime.pilots[0].mech.position;
+    runtime.build_relief_ahead(at, 12_800.0);
+    let (held, room, list) = (
+        runtime.scenery_polygons.len(),
+        runtime.scenery_polygons.capacity(),
+        runtime.scenery_polygons.as_ptr(),
+    );
+    assert!(room - held > 1_000_000, "{held} of {room}");
+    runtime.build_relief_ahead(at, 128_000.0);
+    assert!(runtime.scenery_polygons.len() > held, "more ground was built");
+    assert_eq!(runtime.scenery_polygons.as_ptr(), list, "and none of it moved");
+}
