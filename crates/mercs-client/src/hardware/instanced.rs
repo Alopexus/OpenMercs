@@ -808,6 +808,10 @@ fn material_group(
     (group, a + n + o)
 }
 
+/// The most of the dressing's bytes staged at once as it goes up
+/// ([`Hardware::upload_instanced_with`]).
+const STAGED_LOT: u64 = 32 << 20;
+
 impl Hardware {
     /// **Hold `meshes` for instanced draws**, replacing whatever was held;
     /// a draw names a mesh by its index here. Every mesh takes the white
@@ -1080,8 +1084,22 @@ impl Hardware {
         // One group a material, then the white texel's for the rest.
         let mut material_bytes = 0;
         let mut groups = Vec::with_capacity(materials.len() + 1);
+        // **Their staging copies let go a lot at a time** ([`STAGED_LOT`]),
+        // the meshes' first: a city's are 285 MB held to the load's end
+        // otherwise, which a phone's graphics driver gave back in one step
+        // three seconds into the flight, the frame there waiting 80 to 115 ms.
+        let let_go = |what: &str| {
+            if let Err(error) = super::gpu_wait::settle(device, &self.gpu.queue, what) {
+                println!("renderer: dressing: the device did not finish an upload: {error}");
+            }
+        };
+        let mut staged = (vertex_bytes.len() + index_bytes.len()) as u64;
         for material in materials.iter().map(Some).chain([None]) {
             crate::flight_loading::breathe();
+            if staged >= STAGED_LOT {
+                let_go("putting the dressing up");
+                staged = 0;
+            }
             let (made, bytes) = material_group(
                 device,
                 &self.gpu.queue,
@@ -1090,6 +1108,7 @@ impl Hardware {
                 self.gpu.look.linear_light(),
             );
             material_bytes += bytes;
+            staged += bytes;
             groups.push(made);
         }
         let instanced = Instanced {

@@ -879,3 +879,19 @@ The scripts named below under `mali-perf` and `s8` are no longer kept.
   Read the scale's steps from a run with the flight's timers.
 - **A shadow layer's cost by second** (`MERCS_SHADOW_TIMERS=layers`, the frame log's `shadow_layer_*`),
   not by the fight's mean: the growth was the city's props, which the fight's seconds happened to hold.
+
+## The pause three seconds into a city flight (2026-12-23)
+
+A frame of 85 to 115 ms, 2.9 to 3.0 s into every `bet1scn1` flight and none of `sig2scn1`'s. The process's memory read
+ten times a second shows 255 to 290 MB of the driver's mapped memory given back in one step there. It is the staging
+of the city's props (248 MiB of maps and their meshes), staged whole and held to the load's end; the driver keeps
+freed memory about three seconds and then unmaps all of it at once, and a frame that wants memory waits.
+
+The props' uploads are now settled every 32 MiB (`instanced.rs`, `STAGED_LOT`), as the world's own already were. Six
+flights in turn: the step and the pause in all three without it (worst frame 85, 90 and 100 ms), in none of three with
+it (40, 45 and 49 ms), about 100 MB less memory at the peak.
+
+**Tried and left out:** Android's game label (`android:appCategory="game"`), eight 70 s flights of `sig2scn1` at the 60
+cap, each started cool: 55.8 frames a second without it, 55.6 with, the same heat. Short flights one after another
+said otherwise in both directions: their share of late frames follows the phone's heat, not the build. And the shadow
+map recorded on a second thread: encoding it is 0.20 to 0.28 ms of a frame's 8 to 11.
