@@ -2631,12 +2631,13 @@ mod tests {
         // the shins' ankle drums with the rear toes (71.5 and 35.6: the ankle he
         // asked for, his own foot), the shoulders onto the arms' discs (both
         // 43.9: the left arm is the right's mirror, his hinges for the arms'
-        // muzzles). Two drawn muzzles: the autocannon's bore and the knuckles of
+        // muzzles). Its launcher's eight tubes are drawn muzzles (2026-12-23),
+        // and two more: the autocannon's bore and the knuckles of
         // his hand on the left arm (his second arm pass after his first flight:
         // the right arm mirrored, its barrel cut back and tapered to a wrist). It
         // walks its own walk (below). **From its seat the head is drawn less its
         // cabin** (2026-12-04): the head part is the whole torso, so its cockpit
-        // variant keeps all of it but the cabin's volume (13,502 of 13,948).
+        // variant keeps all of it but the cabin's volume (13,547 triangles).
         {
             let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
             let model = mercs_assets::chassis_model::geometry(&bytes, "centurio", 1);
@@ -2645,7 +2646,7 @@ mod tests {
             let triangles: usize = drawn.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (drawn.len(), triangles),
-                (13, 40050),
+                (13, 45692),
                 "the_centurion_package_validates_against_the_archive"
             );
             let cut: Vec<usize> = package
@@ -2656,7 +2657,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 cut,
-                [13502],
+                [13547],
                 "the_centurion_package_validates_against_the_archive: the head from the seat, less the cabin"
             );
             assert_eq!(
@@ -2670,9 +2671,9 @@ mod tests {
                 "the_centurion_package_validates_against_the_archive"
             );
             assert_eq!(
-                package.muzzles.len(),
-                2,
-                "the_centurion_package_validates_against_the_archive: the autocannon's and the hand's"
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [8, 1, 1],
+                "the_centurion_package_validates_against_the_archive: the launcher's eight tubes, the hand's and the autocannon's"
             );
             // Its own walk, tuned in the IK lab with the owner (2026-12-04, after
             // his second flight: "a slight limp in the step ... when cornering the
