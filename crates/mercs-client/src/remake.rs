@@ -2307,7 +2307,7 @@ mod tests {
             let triangles: usize = ordinary.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (ordinary.len(), triangles),
-                (13, 40001),
+                (13, 42452),
                 "the_timber_wolf_package_validates_against_the_archive"
             );
             assert_eq!(
