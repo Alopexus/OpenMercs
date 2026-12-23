@@ -10,6 +10,9 @@ fn limited(v: Vec2, max: f32) -> Vec2 {
     v.normalized() * v.length().min(max)
 }
 
+/// The third wingman's formation slot, *Point 4* of the lance's menu.
+const THIRD_WINGMAN: i32 = 3;
+
 /// The least height MASC's button keeps beside PAUSE, in points: enough for
 /// its word and its gauge, and for a finger.
 const MASC_LEAST: f32 = 36.;
@@ -160,6 +163,9 @@ struct Mode {
     /// Whether a hired aerotech flies (`RULE` 149): the orders' panel has a
     /// button for him then, and his two orders.
     aerotech: bool,
+    /// Whether a third wingman flies: the orders' panel has PT 4 for him
+    /// then. The original's lance ends at PT 3.
+    third_wingman: bool,
     groups: [bool; 5],
 }
 /// What the MASC's button shows: whether it is engaged, its gauge (`0..=1`,
@@ -491,10 +497,13 @@ impl Deck {
                     (Address(1), "PT 2"),
                     (Address(2), "PT 3"),
                 ];
+                if mode.third_wingman {
+                    row.push((Address(THIRD_WINGMAN), "PT 4"));
+                }
                 if mode.aerotech {
                     row.push((Address(LEADER_SLOT), "AERO"));
                 }
-                // Four of 80, or five of 62 in the same width.
+                // Four of 80, five of 62 or six of 50 in the same width.
                 let dx = 352. / row.len() as f32;
                 for (i, (key, label)) in row.into_iter().enumerate() {
                     button(key, label, x + i as f32 * dx, z + 18., dx - 8., 48.);
@@ -1081,6 +1090,9 @@ impl crate::Client {
                 over: masc.over_threshold(),
             }),
             aerotech: self.runtime.hired_fighter.is_some(),
+            third_wingman: self.runtime.ai.iter().any(|mate| {
+                mate.group == self.runtime.pilots[0].group && mate.formation_slot == THIRD_WINGMAN
+            }),
             groups,
         }
     }
@@ -1462,6 +1474,47 @@ mod tests {
         assert_eq!(d.holds(Instant::now() + HOLD), Some(Cmd::TargetAtReticle));
         assert_eq!(d.event(SIZE, m, 1, Ended, next), None);
     }
+    /// **PT 4 is there only with a third wingman** (the owner, 23 December
+    /// 2026), before the aerotech's, addresses him, and gives him all six
+    /// orders; every button of the row stays wide enough for a finger.
+    #[test]
+    fn the_orders_have_a_fourth_point_only_with_a_third_wingman() {
+        let deck = Deck {
+            panel: Panel::Orders,
+            ..Default::default()
+        };
+        let row = |third_wingman: bool, aerotech: bool| {
+            let mode = Mode {
+                third_wingman,
+                aerotech,
+                address: THIRD_WINGMAN,
+                ..Default::default()
+            };
+            let (mut points, mut orders) = (Vec::new(), 0);
+            deck.layout(SIZE, mode, |b| match b.key {
+                Key::Address(slot) => {
+                    assert!(b.rect.width() >= 47.9 * deck.unit(SIZE), "{}", b.label);
+                    points.push((slot, b.label));
+                }
+                Key::Order(_) => orders += 1,
+                _ => {}
+            });
+            assert_eq!(orders, 6, "all his orders");
+            points
+        };
+        let plain = [(0, "ALL"), (1, "PT 2"), (2, "PT 3")];
+        assert_eq!(row(false, false), plain);
+        assert_eq!(row(true, false), [&plain[..], &[(3, "PT 4")]].concat());
+        assert_eq!(
+            row(true, true),
+            [&plain[..], &[(3, "PT 4"), (LEADER_SLOT, "AERO")]].concat()
+        );
+        assert_eq!(
+            mercs_sim::command_computer::point_number(THIRD_WINGMAN),
+            4,
+            "the number the lance's menu has for him"
+        );
+    }
     /// **The orders' panel has the hired aerotech's button only where he
     /// flies**, and his two orders once he is addressed (`RULE` 149).
     #[test]
@@ -1543,6 +1596,7 @@ mod tests {
                                 hot: true,
                                 masc: Some(Masc::default()),
                                 aerotech: true,
+                                third_wingman: true,
                                 over: true,
                                 ..Default::default()
                             };
