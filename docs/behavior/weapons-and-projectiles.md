@@ -728,6 +728,13 @@ is recorded as authored.
 is how far the shot can physically get, and the two differ: a flamer is offered
 inside 9,000 units and its projectile lives to 10,860.
 
+**What the shot does past that band.** In both builds all of its damage, to the
+end of its life. **A departure above them, Enhanced's** (`RULE` 160, ADR 0335):
+a straight line less from the band's far edge to nothing at twice it, a PPC's
+splash with it (`mercs_sim::range_falloff`). And the band is where the AI is
+offered a weapon; under Enhanced it answers who hit it from past it with a
+laser, a PPC or a Gauss rifle (`RULE` 161, `mercs_sim::long_fire`).
+
 ### `+0x40` and `+0x48` are the two payloads a projectile carries
 
 The projectile creator settles what the record's three floats are for, because it

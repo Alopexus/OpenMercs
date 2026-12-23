@@ -8,6 +8,39 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## An AI pilot answers fire from past his range, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0335](decisions/0335-damage-falls-off-with-distance-and-the-ai-answers.md), `RULE` version 161, Enhanced's column.
+**In the original** an AI pilot fires a weapon inside its listed range alone, though the player may fire at any distance.
+**Here**, shot at from beyond them, he answers with a laser, a PPC or a Gauss rifle out to where the shot still does a
+quarter of its damage, while his heat is under half of what he puts up with, and keeps closing. Lancemates and MercNet's
+bots do the same. **Classic's hold their fire.** **To put it back**: `MERCS_LONG_FIRE=listed`. **To have it in
+Classic**: `long`.
+
+## Damage falls off past the listed range, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0335](decisions/0335-damage-falls-off-with-distance-and-the-ai-answers.md), `RULE` version 160, Enhanced's column.
+**In the original** a shot does all of its damage until its life runs out, an ER PPC's at more than twice its listed
+range. **Here** everybody's does all of it to the listed range and a straight line less to nothing at twice it; a PPC's
+splash fades with it, a missile's does not; no round flies farther or less far. The Enhanced HUD's weapons table turns a
+weapon's range red where nothing would be left. **Classic's keep all of it.** **To put it back**:
+`MERCS_RANGE_FALLOFF=whole`. **To have it in Classic**: `falls`.
+
+## A Mech woken by an attack starts in three seconds, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0334](decisions/0334-held-mechs-wake-together-and-start-quickly.md), `RULE` version 159, Enhanced's column. **In the
+original** a Mech that was parked powered down starts from cold when it is attacked, and stands for six to eight seconds
+where it is shot. **Here** it walks and fires three seconds after the hit. Every other start-up keeps its time.
+**Classic's start from cold.** **To put it back**: `MERCS_QUICK_START=cold`. **To have it in Classic**: `quick`.
+
+## The held Mechs near one that is hit wake with it, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0334](decisions/0334-held-mechs-wake-together-and-start-quickly.md), `RULE` version 158, Enhanced's column. **In the
+original** a Mech a mission holds powered down wakes when it is attacked itself, and the ones beside it sleep on: from
+beyond their sight a company of them is taken apart one by one. **Here**, on the Luthien missions (`lut1` to `lut6`),
+one that is hit by the player's side wakes every held one within 600 m, and they go for whoever shot and stay at it.
+**Classic's wake alone.** **To put it back**: `MERCS_WAKE_TOGETHER=alone`. **To have it in Classic**: `together`.
+
 ## A co-op player without a Mech is lent a Savannah Master, both presets, 2026-12-23 — built, unflown
 
 [ADR 0332](decisions/0332-a-player-without-a-mech-is-lent-a-savannah-master.md), no `RULE`, protocol 34. **The original

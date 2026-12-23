@@ -646,6 +646,30 @@ pub struct FlightRules {
     /// off and goes round under Enhanced, and presses on under Classic and in
     /// an older recording. `MERCS_WAY_OUT=presses` for that.
     pub way_out: mercs_sim::way_out::WayOut,
+    /// Whether the held Mechs near one that is hit wake with it
+    /// (`mercs_sim::wake_together::WakeTogether`, `RULE` version 158, ADR
+    /// 0334): those within 600 m wake together on the Luthien missions under
+    /// Enhanced, each wakes for itself under Classic and in an older
+    /// recording. `MERCS_WAKE_TOGETHER=alone` for that.
+    pub wake_together: mercs_sim::wake_together::WakeTogether,
+    /// How long a held Mech woken by an attack takes to start up
+    /// (`mercs_sim::quick_start::QuickStart`, `RULE` version 159, ADR 0334):
+    /// three seconds under Enhanced, the six to eight seconds of any start-up
+    /// under Classic and in an older recording. `MERCS_QUICK_START=cold` for
+    /// that.
+    pub quick_start: mercs_sim::quick_start::QuickStart,
+    /// Whether a shot does less damage past its listed range
+    /// (`mercs_sim::range_falloff::RangeFalloff`, `RULE` version 160, ADR
+    /// 0335): from the listed range a straight line down to nothing at double
+    /// under Enhanced, all of it to the end of its flight under Classic and
+    /// in an older recording. `MERCS_RANGE_FALLOFF=whole` for that.
+    pub range_falloff: mercs_sim::range_falloff::RangeFalloff,
+    /// Whether an AI pilot fires past his weapons' listed range at who
+    /// attacked him (`mercs_sim::long_fire::LongFire`, `RULE` version 161,
+    /// ADR 0335): with energy weapons and Gauss rifles, to where the shot
+    /// still does a quarter of its damage under Enhanced, never under Classic
+    /// and in an older recording. `MERCS_LONG_FIRE=listed` for that.
+    pub long_fire: mercs_sim::long_fire::LongFire,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1512,6 +1536,34 @@ impl FlightRules {
             way_out: match resolved.rules.way_out {
                 mercs_campaign::ruleset::WayOut::Presses => mercs_sim::way_out::WayOut::Presses,
                 mercs_campaign::ruleset::WayOut::BacksOff => mercs_sim::way_out::WayOut::BacksOff,
+            },
+            wake_together: match resolved.rules.wake_together {
+                mercs_campaign::ruleset::WakeTogether::Alone => {
+                    mercs_sim::wake_together::WakeTogether::Alone
+                }
+                mercs_campaign::ruleset::WakeTogether::Together => {
+                    mercs_sim::wake_together::WakeTogether::Together
+                }
+            },
+            quick_start: match resolved.rules.quick_start {
+                mercs_campaign::ruleset::QuickStart::Cold => {
+                    mercs_sim::quick_start::QuickStart::Cold
+                }
+                mercs_campaign::ruleset::QuickStart::Quick => {
+                    mercs_sim::quick_start::QuickStart::Quick
+                }
+            },
+            range_falloff: match resolved.rules.range_falloff {
+                mercs_campaign::ruleset::RangeFalloff::Whole => {
+                    mercs_sim::range_falloff::RangeFalloff::Whole
+                }
+                mercs_campaign::ruleset::RangeFalloff::Falls => {
+                    mercs_sim::range_falloff::RangeFalloff::Falls
+                }
+            },
+            long_fire: match resolved.rules.long_fire {
+                mercs_campaign::ruleset::LongFire::Listed => mercs_sim::long_fire::LongFire::Listed,
+                mercs_campaign::ruleset::LongFire::Long => mercs_sim::long_fire::LongFire::Long,
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

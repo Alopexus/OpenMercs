@@ -180,6 +180,9 @@ nothing at a maximum beyond it. This game never had it. Three ways to go:
   autocannon's round dies a little past its band.
 - **R-B. His rule, Enhanced's fall-off.** A direct hit does its full damage
   to the offered range, then a straight line down to nothing at twice it.
+  **Built 2026-12-24 as `RULE` 160** ([ADR
+  0335](decisions/0335-damage-falls-off-with-distance-and-the-ai-answers.md)),
+  with a PPC's splash fading too and every lifetime as it was.
   What it costs:
   - a `RULE` (a save byte, a lever, the options page's row) and one change
     on the hit path: the distance the shot has flown scales its damage

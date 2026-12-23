@@ -52,18 +52,19 @@ use crate::ruleset::{
     EffectCards, EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap,
     FlyerClass, FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow,
     HeldWake, HiredConduct, HiredFighter, HiredModel, HoverStrafe, HudStyle, HullAlignment,
-    JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LeaderSelector, LegLoss, LightLaw,
+    JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LeaderSelector, LegLoss, LightLaw, LongFire,
     MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility,
     MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
     NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
     PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
-    ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SceneFormations, SealedBoxes,
-    SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack,
-    Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd,
-    SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive,
-    TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes,
-    UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace,
-    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    QuickStart, RangeFalloff, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
+    SceneFormations, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes,
+    SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement,
+    SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
+    StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
+    TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch, WakeTogether, WalkOff,
+    WalkOffPush, WayOut, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
+    WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1186,7 +1187,32 @@ const HEAD_VERSION: u16 = 1;
 /// presses on (Classic's), 1 it backs off and goes round (Enhanced's; ADR
 /// 0331). A save that predates it takes its column's. **A recording that
 /// predates it replays as flown**: pressing on.
-const RULESET_VERSION: u16 = 157;
+/// 158 (a company of sleeping Mechs shot one by one from far back) appends
+/// one byte: **whether the held Mechs near one that is hit wake with it**, 0
+/// each wakes for itself (Classic's), 1 those within 600 m wake together on
+/// the Luthien missions (Enhanced's; ADR 0334). A save that predates it takes
+/// its column's. **A recording that predates it replays as flown**: each held
+/// Mech woke for itself.
+/// 159 (a Mech shot asleep takes six to eight seconds to answer) appends one
+/// byte: **how long a held Mech woken by an attack takes to start up**, 0 the
+/// six to eight seconds of any start-up (Classic's), 1 three seconds
+/// (Enhanced's; ADR 0334). A save that predates it takes its column's. **A
+/// recording that predates it replays as flown**: a held Mech woken by an
+/// attack started from cold.
+/// 160 (several ER PPCs fired from far beyond their range) appends one byte:
+/// **whether a shot does less damage past its listed range**, 0 all of it to
+/// the end of its flight (Classic's), 1 from the listed range a straight line
+/// down to nothing at double (Enhanced's; ADR 0335). A save that predates it
+/// takes its column's. **A recording that predates it replays as flown**: a
+/// shot did all of its damage to the end of its flight.
+/// 161 (enemies that cannot answer a player who shoots from beyond their
+/// range) appends one byte: **whether an AI pilot fires past his weapons'
+/// listed range at who attacked him**, 0 never (Classic's), 1 with energy
+/// weapons and Gauss rifles, to where the shot still does a quarter of its
+/// damage (Enhanced's; ADR 0335). A save that predates it takes its column's.
+/// **A recording that predates it replays as flown**: an AI pilot fired
+/// inside his listed ranges alone.
+const RULESET_VERSION: u16 = 161;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2680,6 +2706,35 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         WayOut::Presses => 0,
         WayOut::BacksOff => 1,
     });
+    // Version 158: one byte. Whether the held Mechs near one that is hit wake
+    // with it: 0 each wakes for itself, 1 those within 600 m wake together on
+    // the Luthien missions (`mercs_sim::wake_together`).
+    body.u8(match rules.wake_together {
+        WakeTogether::Alone => 0,
+        WakeTogether::Together => 1,
+    });
+    // Version 159: one byte. How long a held Mech woken by an attack takes to
+    // start up: 0 the six to eight seconds of any start-up, 1 three seconds
+    // (`mercs_sim::quick_start`).
+    body.u8(match rules.quick_start {
+        QuickStart::Cold => 0,
+        QuickStart::Quick => 1,
+    });
+    // Version 160: one byte. Whether a shot does less damage past its listed
+    // range: 0 all of it to the end of its flight, 1 from the listed range a
+    // straight line down to nothing at double (`mercs_sim::range_falloff`).
+    body.u8(match rules.range_falloff {
+        RangeFalloff::Whole => 0,
+        RangeFalloff::Falls => 1,
+    });
+    // Version 161: one byte. Whether an AI pilot fires past his weapons'
+    // listed range at who attacked him: 0 never, 1 with energy weapons and
+    // Gauss rifles, to where the shot still does a quarter of its damage
+    // (`mercs_sim::long_fire`).
+    body.u8(match rules.long_fire {
+        LongFire::Listed => 0,
+        LongFire::Long => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3316,6 +3371,25 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 157: an actor that gets nowhere presses on.
     if version < 157 {
         ruleset.rules.way_out = WayOut::Presses;
+    }
+    // Flown before version 158: each held Mech woke for itself.
+    if version < 158 {
+        ruleset.rules.wake_together = WakeTogether::Alone;
+    }
+    // Flown before version 159: a held Mech woken by an attack started from
+    // cold.
+    if version < 159 {
+        ruleset.rules.quick_start = QuickStart::Cold;
+    }
+    // Flown before version 160: a shot did all of its damage to the end of
+    // its flight.
+    if version < 160 {
+        ruleset.rules.range_falloff = RangeFalloff::Whole;
+    }
+    // Flown before version 161: an AI pilot fired inside his listed ranges
+    // alone.
+    if version < 161 {
+        ruleset.rules.long_fire = LongFire::Listed;
     }
     Ok(ruleset)
 }
@@ -4729,6 +4803,30 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.way_out
         },
+        // Nor, from before 158, its rule.
+        wake_together: if version < 158 {
+            Rules::CLASSIC.wake_together
+        } else {
+            ruleset.rules.wake_together
+        },
+        // Nor, from before 159, its rule.
+        quick_start: if version < 159 {
+            Rules::CLASSIC.quick_start
+        } else {
+            ruleset.rules.quick_start
+        },
+        // Nor, from before 160, its rule.
+        range_falloff: if version < 160 {
+            Rules::CLASSIC.range_falloff
+        } else {
+            ruleset.rules.range_falloff
+        },
+        // Nor, from before 161, its rule.
+        long_fire: if version < 161 {
+            Rules::CLASSIC.long_fire
+        } else {
+            ruleset.rules.long_fire
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4745,6 +4843,10 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
         ruleset.rules.engine_loss = as_classic_now.engine_loss;
         ruleset.rules.way_out = as_classic_now.way_out;
+        ruleset.rules.wake_together = as_classic_now.wake_together;
+        ruleset.rules.quick_start = as_classic_now.quick_start;
+        ruleset.rules.range_falloff = as_classic_now.range_falloff;
+        ruleset.rules.long_fire = as_classic_now.long_fire;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -5182,6 +5284,10 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         clan_jenner: Rules::ENHANCED.clan_jenner,
         scene_formations: Rules::ENHANCED.scene_formations,
         way_out: Rules::ENHANCED.way_out,
+        wake_together: Rules::ENHANCED.wake_together,
+        quick_start: Rules::ENHANCED.quick_start,
+        range_falloff: Rules::ENHANCED.range_falloff,
+        long_fire: Rules::ENHANCED.long_fire,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6697,6 +6803,47 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 158: whether the held Mechs near one that is hit wake with it.
+    let wake_together = if version >= 158 {
+        Some(cursor.code("waking together", |c| match c {
+            0 => Some(WakeTogether::Alone),
+            1 => Some(WakeTogether::Together),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 159: how long a held Mech woken by an attack takes to start up.
+    let quick_start = if version >= 159 {
+        Some(cursor.code("quick start", |c| match c {
+            0 => Some(QuickStart::Cold),
+            1 => Some(QuickStart::Quick),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 160: whether a shot does less damage past its listed range.
+    let range_falloff = if version >= 160 {
+        Some(cursor.code("fall-off", |c| match c {
+            0 => Some(RangeFalloff::Whole),
+            1 => Some(RangeFalloff::Falls),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
+    // Version 161: whether an AI pilot fires past his weapons' listed range
+    // at who attacked him.
+    let long_fire = if version >= 161 {
+        Some(cursor.code("long fire", |c| match c {
+            0 => Some(LongFire::Listed),
+            1 => Some(LongFire::Long),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6860,6 +7007,10 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         clan_jenner: clan_jenner.unwrap_or(Rules::CLASSIC.clan_jenner),
         scene_formations: scene_formations.unwrap_or(Rules::CLASSIC.scene_formations),
         way_out: way_out.unwrap_or(Rules::CLASSIC.way_out),
+        wake_together: wake_together.unwrap_or(Rules::CLASSIC.wake_together),
+        quick_start: quick_start.unwrap_or(Rules::CLASSIC.quick_start),
+        range_falloff: range_falloff.unwrap_or(Rules::CLASSIC.range_falloff),
+        long_fire: long_fire.unwrap_or(Rules::CLASSIC.long_fire),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6984,6 +7135,10 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         clan_jenner: clan_jenner.unwrap_or(column.clan_jenner),
         scene_formations: scene_formations.unwrap_or(column.scene_formations),
         way_out: way_out.unwrap_or(column.way_out),
+        wake_together: wake_together.unwrap_or(column.wake_together),
+        quick_start: quick_start.unwrap_or(column.quick_start),
+        range_falloff: range_falloff.unwrap_or(column.range_falloff),
+        long_fire: long_fire.unwrap_or(column.long_fire),
         ..rules
     };
     let as_classic = Presentation {
@@ -7953,7 +8108,11 @@ mod tests {
     /// From `0xba8e_8c10_0c0a_ea5e` by version 156's byte, the formations.
     /// From `0x8a27_74eb_cfa9_f645` by version 157's byte, the way out.
     /// From `0x632b_3789_5c67_c154` by version 150's column, he evades in his own.
-    const FIXTURE_FINGERPRINT: u64 = 0x2eeb_75b6_124e_e506;
+    /// From `0x2eeb_75b6_124e_e506` by version 158's byte, waking together.
+    /// From `0x2c1a_0901_ec66_af8d` by version 159's byte, the quick start.
+    /// From `0x9c00_962d_846a_08e4` by version 160's byte, the fall-off.
+    /// From `0xef5e_1989_fcf4_6c33` by version 161's byte, the long fire.
+    const FIXTURE_FINGERPRINT: u64 = 0x8db3_84c4_9827_051a;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7973,6 +8132,10 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 161's long fire");
+                assert_eq!(body.pop(), Some(1), "version 160's fall-off");
+                assert_eq!(body.pop(), Some(1), "version 159's quick start");
+                assert_eq!(body.pop(), Some(1), "version 158's waking together");
                 assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
                 assert_eq!(
                     body.pop(),
@@ -8680,6 +8843,18 @@ mod tests {
                 156 => 1,
                 // What an actor that gets nowhere does (157).
                 157 => 1,
+                // Whether the held Mechs near one that is hit wake with it
+                // (158).
+                158 => 1,
+                // How long a held Mech woken by an attack takes to start up
+                // (159).
+                159 => 1,
+                // Whether a shot does less damage past its listed range
+                // (160).
+                160 => 1,
+                // Whether an AI pilot fires past his weapons' listed range at
+                // who attacked him (161).
+                161 => 1,
                 _ => 1,
             })
             .sum()
@@ -9773,6 +9948,10 @@ mod tests {
                     clan_jenner: preset.rules.clan_jenner,
                     scene_formations: preset.rules.scene_formations,
                     way_out: preset.rules.way_out,
+                    wake_together: preset.rules.wake_together,
+                    quick_start: preset.rules.quick_start,
+                    range_falloff: preset.rules.range_falloff,
+                    long_fire: preset.rules.long_fire,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9944,6 +10123,10 @@ mod tests {
                         clan_jenner: flat_flown.rules.clan_jenner,
                         scene_formations: flat_flown.rules.scene_formations,
                         way_out: flat_flown.rules.way_out,
+                        wake_together: flat_flown.rules.wake_together,
+                        quick_start: flat_flown.rules.quick_start,
+                        range_falloff: flat_flown.rules.range_falloff,
+                        long_fire: flat_flown.rules.long_fire,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -10235,6 +10418,10 @@ mod tests {
                     clan_jenner: preset.rules.clan_jenner,
                     scene_formations: preset.rules.scene_formations,
                     way_out: preset.rules.way_out,
+                    wake_together: preset.rules.wake_together,
+                    quick_start: preset.rules.quick_start,
+                    range_falloff: preset.rules.range_falloff,
+                    long_fire: preset.rules.long_fire,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -10284,7 +10471,11 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                157.. => 100,
+                161.. => 104,
+                160 => 103,
+                159 => 102,
+                158 => 101,
+                157 => 100,
                 156 => 99,
                 155 => 98,
                 154 => 97,
@@ -10511,6 +10702,10 @@ mod tests {
                         clan_jenner: preset.rules.clan_jenner,
                         scene_formations: preset.rules.scene_formations,
                         way_out: preset.rules.way_out,
+                        wake_together: preset.rules.wake_together,
+                        quick_start: preset.rules.quick_start,
+                        range_falloff: preset.rules.range_falloff,
+                        long_fire: preset.rules.long_fire,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10679,6 +10874,10 @@ mod tests {
                         clan_jenner: preset.rules.clan_jenner,
                         scene_formations: preset.rules.scene_formations,
                         way_out: preset.rules.way_out,
+                        wake_together: preset.rules.wake_together,
+                        quick_start: preset.rules.quick_start,
+                        range_falloff: preset.rules.range_falloff,
+                        long_fire: preset.rules.long_fire,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10899,6 +11098,10 @@ mod tests {
                 clan_jenner: old_enhanced.rules.clan_jenner,
                 scene_formations: old_enhanced.rules.scene_formations,
                 way_out: old_enhanced.rules.way_out,
+                wake_together: old_enhanced.rules.wake_together,
+                quick_start: old_enhanced.rules.quick_start,
+                range_falloff: old_enhanced.rules.range_falloff,
+                long_fire: old_enhanced.rules.long_fire,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -11242,6 +11445,10 @@ mod tests {
                 clan_jenner: Rules::ENHANCED.clan_jenner,
                 scene_formations: Rules::ENHANCED.scene_formations,
                 way_out: Rules::ENHANCED.way_out,
+                wake_together: Rules::ENHANCED.wake_together,
+                quick_start: Rules::ENHANCED.quick_start,
+                range_falloff: Rules::ENHANCED.range_falloff,
+                long_fire: Rules::ENHANCED.long_fire,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -11281,6 +11488,10 @@ mod tests {
                     clan_jenner: ClanJenner::InnerSphere,
                     scene_formations: SceneFormations::Authored,
                     way_out: WayOut::Presses,
+                    wake_together: WakeTogether::Alone,
+                    quick_start: QuickStart::Cold,
+                    range_falloff: RangeFalloff::Whole,
+                    long_fire: LongFire::Listed,
                     ..flown
                 },
                 "a recording at {version}"
@@ -11344,6 +11555,10 @@ mod tests {
                     clan_jenner: Rules::ENHANCED.clan_jenner,
                     scene_formations: Rules::ENHANCED.scene_formations,
                     way_out: Rules::ENHANCED.way_out,
+                    wake_together: Rules::ENHANCED.wake_together,
+                    quick_start: Rules::ENHANCED.quick_start,
+                    range_falloff: Rules::ENHANCED.range_falloff,
+                    long_fire: Rules::ENHANCED.long_fire,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -12150,6 +12365,26 @@ mod tests {
                 1,
                 vec![field!(way_out: WayOut; columns WayOut::Presses, WayOut::BacksOff; stores WayOut::Presses, WayOut::BacksOff; replays WayOut::Presses)],
             ),
+            Rule::since(
+                158,
+                1,
+                vec![field!(wake_together: WakeTogether; columns WakeTogether::Alone, WakeTogether::Together; stores WakeTogether::Alone, WakeTogether::Together; replays WakeTogether::Alone)],
+            ),
+            Rule::since(
+                159,
+                1,
+                vec![field!(quick_start: QuickStart; columns QuickStart::Cold, QuickStart::Quick; stores QuickStart::Cold, QuickStart::Quick; replays QuickStart::Cold)],
+            ),
+            Rule::since(
+                160,
+                1,
+                vec![field!(range_falloff: RangeFalloff; columns RangeFalloff::Whole, RangeFalloff::Falls; stores RangeFalloff::Whole, RangeFalloff::Falls; replays RangeFalloff::Whole)],
+            ),
+            Rule::since(
+                161,
+                1,
+                vec![field!(long_fire: LongFire; columns LongFire::Listed, LongFire::Long; stores LongFire::Listed, LongFire::Long; replays LongFire::Listed)],
+            ),
         ]
     }
 
@@ -12448,6 +12683,10 @@ mod tests {
         expected.rules.clan_jenner = ClanJenner::InnerSphere;
         expected.rules.scene_formations = SceneFormations::Authored;
         expected.rules.way_out = WayOut::Presses;
+        expected.rules.wake_together = WakeTogether::Alone;
+        expected.rules.quick_start = QuickStart::Cold;
+        expected.rules.range_falloff = RangeFalloff::Whole;
+        expected.rules.long_fire = LongFire::Listed;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12481,6 +12720,10 @@ mod tests {
         file.ruleset.rules.clan_jenner = Rules::ENHANCED.clan_jenner;
         file.ruleset.rules.scene_formations = Rules::ENHANCED.scene_formations;
         file.ruleset.rules.way_out = Rules::ENHANCED.way_out;
+        file.ruleset.rules.wake_together = Rules::ENHANCED.wake_together;
+        file.ruleset.rules.quick_start = Rules::ENHANCED.quick_start;
+        file.ruleset.rules.range_falloff = Rules::ENHANCED.range_falloff;
+        file.ruleset.rules.long_fire = Rules::ENHANCED.long_fire;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -13297,6 +13540,10 @@ mod tests {
             clan_jenner: ClanJenner::InnerSphere,
             scene_formations: SceneFormations::Authored,
             way_out: WayOut::Presses,
+            wake_together: WakeTogether::Alone,
+            quick_start: QuickStart::Cold,
+            range_falloff: RangeFalloff::Whole,
+            long_fire: LongFire::Listed,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13406,6 +13653,10 @@ mod tests {
             clan_jenner: ClanJenner::InnerSphere,
             scene_formations: SceneFormations::Authored,
             way_out: WayOut::Presses,
+            wake_together: WakeTogether::Alone,
+            quick_start: QuickStart::Cold,
+            range_falloff: RangeFalloff::Whole,
+            long_fire: LongFire::Listed,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

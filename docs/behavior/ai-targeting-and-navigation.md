@@ -183,6 +183,10 @@ takes. And because the actor reset (`classic_actor_flag_reset`, `| 0x0010`)
 leaves the bit set, a freshly spawned actor takes this on its very first state
 change, which is where an AI actor's `OFF` comes from.
 
+**A departure above it, Enhanced's** (`RULE` 159, ADR 0334): a Mech that leaves
+a parked state because it was attacked is up in three seconds, not six to eight
+(`mercs_sim::quick_start`).
+
 ### Why this is load-bearing, and what it cost to leave out
 
 `shutdown` reaches the **generic handler** (see the table above), and the

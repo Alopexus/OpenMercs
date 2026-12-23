@@ -1438,6 +1438,50 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `alone` (or `off`, `before`) the rule before `RULE` 158, `together`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        wake_together: if is(WAKE_TOGETHER_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.wake_together)
+        } else if is(WAKE_TOGETHER_LEVER, &["alone", "off", "before"]) {
+            Some(mercs_campaign::ruleset::WakeTogether::Alone)
+        } else if is(WAKE_TOGETHER_LEVER, &["together", "on"]) {
+            Some(mercs_campaign::ruleset::WakeTogether::Together)
+        } else {
+            None
+        },
+        // `cold` (or `off`, `before`) the rule before `RULE` 159, `quick` (or
+        // `on`) Enhanced's; `classic` Classic's column.
+        quick_start: if is(QUICK_START_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.quick_start)
+        } else if is(QUICK_START_LEVER, &["cold", "off", "before"]) {
+            Some(mercs_campaign::ruleset::QuickStart::Cold)
+        } else if is(QUICK_START_LEVER, &["quick", "on"]) {
+            Some(mercs_campaign::ruleset::QuickStart::Quick)
+        } else {
+            None
+        },
+        // `whole` (or `off`, `before`) the rule before `RULE` 160, `falls`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        range_falloff: if is(RANGE_FALLOFF_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.range_falloff)
+        } else if is(RANGE_FALLOFF_LEVER, &["whole", "off", "before"]) {
+            Some(mercs_campaign::ruleset::RangeFalloff::Whole)
+        } else if is(RANGE_FALLOFF_LEVER, &["falls", "on"]) {
+            Some(mercs_campaign::ruleset::RangeFalloff::Falls)
+        } else {
+            None
+        },
+        // `listed` (or `off`, `before`) the rule before `RULE` 161, `long`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        long_fire: if is(LONG_FIRE_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.long_fire)
+        } else if is(LONG_FIRE_LEVER, &["listed", "off", "before"]) {
+            Some(mercs_campaign::ruleset::LongFire::Listed)
+        } else if is(LONG_FIRE_LEVER, &["long", "on"]) {
+            Some(mercs_campaign::ruleset::LongFire::Long)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2243,6 +2287,34 @@ pub const SCENE_FORMATIONS_LEVER: &str = "MERCS_SCENE_FORMATIONS";
 /// Classic's and every flight's before the version. The other one in either
 /// makes a flight Custom.
 pub const WAY_OUT_LEVER: &str = "MERCS_WAY_OUT";
+
+/// **`MERCS_WAKE_TOGETHER=together|on`, `alone|off|before` or `classic`**:
+/// whether the held Mechs near one that is hit wake with it (`RULE` 158, ADR
+/// 0334, `mercs_sim::wake_together`). `together` is Enhanced's column,
+/// `alone` Classic's and every flight's before the version. The other one in
+/// either makes a flight Custom.
+pub const WAKE_TOGETHER_LEVER: &str = "MERCS_WAKE_TOGETHER";
+
+/// **`MERCS_QUICK_START=quick|on`, `cold|off|before` or `classic`**: how long
+/// a held Mech woken by an attack takes to start up (`RULE` 159, ADR 0334,
+/// `mercs_sim::quick_start`). `quick` is Enhanced's column, `cold` Classic's
+/// and every flight's before the version. The other one in either makes a
+/// flight Custom.
+pub const QUICK_START_LEVER: &str = "MERCS_QUICK_START";
+
+/// **`MERCS_RANGE_FALLOFF=falls|on`, `whole|off|before` or `classic`**:
+/// whether a shot does less damage past its listed range (`RULE` 160, ADR
+/// 0335, `mercs_sim::range_falloff`). `falls` is Enhanced's column, `whole`
+/// Classic's and every flight's before the version. The other one in either
+/// makes a flight Custom.
+pub const RANGE_FALLOFF_LEVER: &str = "MERCS_RANGE_FALLOFF";
+
+/// **`MERCS_LONG_FIRE=long|on`, `listed|off|before` or `classic`**: whether
+/// an AI pilot fires past his weapons' listed range at who attacked him
+/// (`RULE` 161, ADR 0335, `mercs_sim::long_fire`). `long` is Enhanced's
+/// column, `listed` Classic's and every flight's before the version. The
+/// other one in either makes a flight Custom.
+pub const LONG_FIRE_LEVER: &str = "MERCS_LONG_FIRE";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4316,6 +4388,54 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "the_held_mechs_near_one_that_is_hit_wake_with_it_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.wake_together),
+                columns: ["Alone", "Together"],
+                lever: WAKE_TOGETHER_LEVER,
+                words: &[
+                    ("alone off before classic OFF", "Alone"),
+                    ("together on ON", "Together"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_mech_woken_by_an_attack_starts_quickly_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.quick_start),
+                columns: ["Cold", "Quick"],
+                lever: QUICK_START_LEVER,
+                words: &[
+                    ("cold off before classic OFF", "Cold"),
+                    ("quick on ON", "Quick"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "damage_falls_off_past_the_listed_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.range_falloff),
+                columns: ["Whole", "Falls"],
+                lever: RANGE_FALLOFF_LEVER,
+                words: &[
+                    ("whole off before classic OFF", "Whole"),
+                    ("falls on ON", "Falls"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "an_ai_pilot_answers_fire_from_past_his_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.long_fire),
+                columns: ["Listed", "Long"],
+                lever: LONG_FIRE_LEVER,
+                words: &[
+                    ("listed off before classic OFF", "Listed"),
+                    ("long on ON", "Long"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5455,6 +5575,50 @@ mod presentation_tests {
                 at: 156,
                 stored: &[],
                 replays: "Presses",
+                words: &[],
+            },
+            // RULE 158: a recording at 157 replays as flown: each held Mech
+            // woke for itself.
+            RecordingRow {
+                test: "the_held_mechs_near_one_that_is_hit_wake_with_it_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.wake_together),
+                careers: both(),
+                at: 157,
+                stored: &[],
+                replays: "Alone",
+                words: &[],
+            },
+            // RULE 159: a recording at 158 replays as flown: a held Mech
+            // woken by an attack started from cold.
+            RecordingRow {
+                test: "a_mech_woken_by_an_attack_starts_quickly_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.quick_start),
+                careers: both(),
+                at: 158,
+                stored: &[],
+                replays: "Cold",
+                words: &[],
+            },
+            // RULE 160: a recording at 159 replays as flown: a shot did all
+            // of its damage to the end of its flight.
+            RecordingRow {
+                test: "damage_falls_off_past_the_listed_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.range_falloff),
+                careers: both(),
+                at: 159,
+                stored: &[],
+                replays: "Whole",
+                words: &[],
+            },
+            // RULE 161: a recording at 160 replays as flown: an AI pilot
+            // fired inside his listed ranges alone.
+            RecordingRow {
+                test: "an_ai_pilot_answers_fire_from_past_his_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.long_fire),
+                careers: both(),
+                at: 160,
+                stored: &[],
+                replays: "Listed",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

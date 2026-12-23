@@ -2397,6 +2397,74 @@ pub enum WayOut {
     BacksOff,
 }
 
+/// **Whether the held Mechs near one that is hit wake with it** (`RULE`
+/// version 158, Enhanced's column, ADR 0334): on the Luthien missions a held
+/// Mech hit by the player or his lance wakes every held one within 600 m of
+/// it, and they attack who shot. Every recording made before 158 replays as
+/// flown: each held Mech woke for itself. `MERCS_WAKE_TOGETHER=alone` (or
+/// `off`, `before`), `together` (or `on`). See `mercs_sim::wake_together`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeTogether {
+    /// Each held Mech wakes for itself, as in both original builds: Classic's
+    /// column, and every recording's made before `RULE` version 158.
+    Alone,
+    /// Those within 600 m of the one hit wake with it on the Luthien
+    /// missions: Enhanced's column.
+    Together,
+}
+
+/// **How long a held Mech woken by an attack takes to start up** (`RULE`
+/// version 159, Enhanced's column, ADR 0334): three seconds from the hit to
+/// walking and firing; a start-up nobody attacked for keeps its six to eight.
+/// Every recording made before 159 replays as flown: a held Mech woken by an
+/// attack started from cold. `MERCS_QUICK_START=cold` (or `off`, `before`),
+/// `quick` (or `on`). See `mercs_sim::quick_start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickStart {
+    /// Six to eight seconds, as any start-up in both original builds:
+    /// Classic's column, and every recording's made before `RULE` version
+    /// 159.
+    Cold,
+    /// Three seconds: Enhanced's column.
+    Quick,
+}
+
+/// **Whether a shot does less damage past its listed range** (`RULE` version
+/// 160, Enhanced's column, ADR 0335): full damage to the listed range, then a
+/// straight line down to nothing at double, on every weapon's direct hit and
+/// a PPC's splash; a missile's splash keeps its own. Every recording made
+/// before 160 replays as flown: a shot did all of its damage to the end of
+/// its flight. `MERCS_RANGE_FALLOFF=whole` (or `off`, `before`), `falls` (or
+/// `on`). See `mercs_sim::range_falloff`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeFalloff {
+    /// All of its damage to the end of its flight, as in both original
+    /// builds: Classic's column, and every recording's made before `RULE`
+    /// version 160.
+    Whole,
+    /// Full to the listed range, a straight line to nothing at double:
+    /// Enhanced's column.
+    Falls,
+}
+
+/// **Whether an AI pilot fires past his weapons' listed range at who attacked
+/// him** (`RULE` version 161, Enhanced's column, ADR 0335): with energy
+/// weapons and Gauss rifles, out to where the shot still does a quarter of
+/// its damage, while none of his weapons is inside its listed range and his
+/// heat is under half; he keeps closing. Every recording made before 161
+/// replays as flown: an AI pilot fired inside his listed ranges alone.
+/// `MERCS_LONG_FIRE=listed` (or `off`, `before`), `long` (or `on`). See
+/// `mercs_sim::long_fire`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LongFire {
+    /// Never, as in both original builds: Classic's column, and every
+    /// recording's made before `RULE` version 161.
+    Listed,
+    /// At who attacked him or his group, out to where the shot still does a
+    /// quarter of its damage: Enhanced's column.
+    Long,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2930,6 +2998,18 @@ pub struct Rules {
     /// What an AI ground actor does that drives and gets nowhere (`RULE`
     /// version 157): presses on in Classic, backs off in Enhanced.
     pub way_out: WayOut,
+    /// Whether the held Mechs near one that is hit wake with it (`RULE`
+    /// version 158): Enhanced's alone.
+    pub wake_together: WakeTogether,
+    /// How long a held Mech woken by an attack takes to start up (`RULE`
+    /// version 159): Enhanced's alone.
+    pub quick_start: QuickStart,
+    /// Whether a shot does less damage past its listed range (`RULE` version
+    /// 160): Enhanced's alone.
+    pub range_falloff: RangeFalloff,
+    /// Whether an AI pilot fires past his weapons' listed range at who
+    /// attacked him (`RULE` version 161): Enhanced's alone.
+    pub long_fire: LongFire,
 }
 
 impl Rules {
@@ -3243,6 +3323,16 @@ impl Rules {
         // An actor that gets nowhere presses on (RULE 157, ADR 0331), as in
         // both builds: `BacksOff` here gives Classic the way out.
         way_out: WayOut::Presses,
+        // A held Mech wakes alone (RULE 158, ADR 0334).
+        wake_together: WakeTogether::Alone,
+        // A Mech woken by an attack starts from cold (RULE 159, ADR 0334).
+        quick_start: QuickStart::Cold,
+        // A shot does all of its damage to the end of its flight (RULE 160,
+        // ADR 0335).
+        range_falloff: RangeFalloff::Whole,
+        // An AI pilot fires inside his listed ranges alone (RULE 161, ADR
+        // 0335).
+        long_fire: LongFire::Listed,
     };
 
     /// The project's departures, every one: the default.
@@ -3522,6 +3612,17 @@ impl Rules {
         scene_formations: SceneFormations::Standard,
         // An actor that gets nowhere backs off (RULE 157, ADR 0331).
         way_out: WayOut::BacksOff,
+        // The held Mechs near one that is hit wake with it (RULE 158, ADR
+        // 0334).
+        wake_together: WakeTogether::Together,
+        // A Mech woken by an attack starts in three seconds (RULE 159, ADR
+        // 0334).
+        quick_start: QuickStart::Quick,
+        // A shot does less damage past its listed range (RULE 160, ADR 0335).
+        range_falloff: RangeFalloff::Falls,
+        // An AI pilot answers fire from past his weapons' listed range (RULE
+        // 161, ADR 0335).
+        long_fire: LongFire::Long,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4583,6 +4684,22 @@ mod tests {
         row!("the_way_out_parts_the_columns";
             way_out: WayOut::Presses, WayOut::BacksOff
             => {way_out: WayOut::Presses}, {way_out: WayOut::BacksOff});
+        // RULE 158: Enhanced's alone.
+        row!("waking_together_parts_the_columns";
+            wake_together: WakeTogether::Alone, WakeTogether::Together
+            => {wake_together: WakeTogether::Alone}, {wake_together: WakeTogether::Together});
+        // RULE 159: Enhanced's alone.
+        row!("the_quick_start_parts_the_columns";
+            quick_start: QuickStart::Cold, QuickStart::Quick
+            => {quick_start: QuickStart::Cold}, {quick_start: QuickStart::Quick});
+        // RULE 160: Enhanced's alone.
+        row!("the_fall_off_parts_the_columns";
+            range_falloff: RangeFalloff::Whole, RangeFalloff::Falls
+            => {range_falloff: RangeFalloff::Whole}, {range_falloff: RangeFalloff::Falls});
+        // RULE 161: Enhanced's alone.
+        row!("the_long_fire_parts_the_columns";
+            long_fire: LongFire::Listed, LongFire::Long
+            => {long_fire: LongFire::Listed}, {long_fire: LongFire::Long});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

@@ -1795,6 +1795,33 @@ does that drives and gets nowhere**, `Rules::way_out`, 0 it presses on (`Presses
 recording that predates it replays as flown (it presses on). `MERCS_WAY_OUT=presses` gives 0, `backs-off` 1. See
 [0331](0331-an-ai-actor-that-gets-nowhere-backs-off-and-goes-round.md).
 
+Version 158 (a report of sleeping Mechs destroyed from far back on `lut2scn1`, 24 December 2026) appends one byte:
+**whether the held Mechs near one that is hit wake with it**, `Rules::wake_together`, 0 each for itself (`Alone`,
+**Classic's column**, both builds'), 1 those within 600 m on the Luthien missions (`Together`, **Enhanced's column**). A
+save that predates it takes its column's; a recording that predates it replays as flown (each for itself).
+`MERCS_WAKE_TOGETHER=alone` gives 0, `together` 1. See
+[0334](0334-held-mechs-wake-together-and-start-quickly.md).
+
+Version 159 (the same report) appends one byte: **how long a parked Mech woken by an attack takes to start up**,
+`Rules::quick_start`, 0 six to eight seconds, as any start-up (`Cold`, **Classic's column**, both builds'), 1 three
+(`Quick`, **Enhanced's column**). A save that predates it takes its column's; a recording that predates it replays as
+flown (from cold). `MERCS_QUICK_START=cold` gives 0, `quick` 1. See
+[0334](0334-held-mechs-wake-together-and-start-quickly.md).
+
+Version 160 (the same report) appends one byte: **whether a shot does less damage past its listed range**,
+`Rules::range_falloff`, 0 all of it to the end of its flight (`Whole`, **Classic's column**, both builds'), 1 a straight
+line from the listed range to nothing at twice it, a PPC's splash with it and a missile's not (`Falls`, **Enhanced's
+column**). A save that predates it takes its column's; a recording that predates it replays as flown (whole).
+`MERCS_RANGE_FALLOFF=whole` gives 0, `falls` 1. See
+[0335](0335-damage-falls-off-with-distance-and-the-ai-answers.md).
+
+Version 161 (the same report) appends one byte: **whether an AI pilot fires past his weapons' listed range at who
+attacked him**, `Rules::long_fire`, 0 never (`Listed`, **Classic's column**, both builds'), 1 with lasers, PPCs and Gauss
+rifles, to where a quarter of the damage is left (`Long`, **Enhanced's column**). A save that predates it takes its
+column's; a recording that predates it replays as flown (inside the listed range alone). `MERCS_LONG_FIRE=listed` gives
+0, `long` 1. See
+[0335](0335-damage-falls-off-with-distance-and-the-ai-answers.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

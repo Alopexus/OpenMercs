@@ -48,10 +48,12 @@ use crate::world::World;
 mod coming_down;
 mod hired_evasion;
 pub mod lock_sight;
+mod long_shot;
 pub mod pilots;
 pub mod presented;
 pub mod relief_ai;
 pub mod steer_round;
+mod waking;
 mod way_out;
 
 pub use pilots::{Bot, Pilot, PilotReport, Presented};
@@ -2983,6 +2985,29 @@ pub struct MissionRuntime {
     /// 157, ADR 0331): presses on, as both builds, by default. See
     /// [`crate::way_out`].
     pub way_out: crate::way_out::WayOut,
+    /// **Whether the held Mechs near one that is hit wake with it** (`RULE`
+    /// 158, ADR 0334): each for itself, as both builds, by default; the
+    /// assembly sets it on the missions the rule is for. See
+    /// [`crate::wake_together`].
+    pub wake_together: crate::wake_together::WakeTogether,
+    /// The held Mechs hit since the AI last ran, under that rule alone.
+    pub(crate) alarms: crate::wake_together::Alarms,
+    /// **How long a Mech woken by an attack takes to start up** (`RULE` 159,
+    /// ADR 0334): as any start-up, as both builds, by default. See
+    /// [`crate::quick_start`].
+    pub quick_start: crate::quick_start::QuickStart,
+    /// The AI actors about to start up quickly, under that rule alone.
+    pub(crate) quick_starts: Vec<usize>,
+    /// **Whether a shot does less damage past its listed range** (`RULE` 160,
+    /// ADR 0335): all of it, as both builds, by default. See
+    /// [`crate::range_falloff`].
+    pub range_falloff: crate::range_falloff::RangeFalloff,
+    /// **Whether an AI pilot fires past his weapons' listed range** (`RULE`
+    /// 161, ADR 0335): never, as both builds, by default. See
+    /// [`crate::long_fire`].
+    pub long_fire: crate::long_fire::LongFire,
+    /// Which shots' source has hit which group, under that rule alone.
+    pub(crate) attackers: std::collections::BTreeSet<(u8, u32)>,
     /// Each AI actor's way out, under that rule alone.
     pub(crate) way_outs: Vec<crate::way_out::Way>,
     /// The mission second each group of DropShips lost the last that could
@@ -4115,6 +4140,13 @@ impl MissionRuntime {
             craft_arrivals: crate::craft_arrivals::CraftArrivals::Awaited,
             engine_loss: crate::engine_loss::EngineLoss::Hovers,
             way_out: crate::way_out::WayOut::Presses,
+            wake_together: crate::wake_together::WakeTogether::Alone,
+            quick_start: crate::quick_start::QuickStart::Cold,
+            quick_starts: Vec::new(),
+            long_fire: crate::long_fire::LongFire::Listed,
+            attackers: std::collections::BTreeSet::new(),
+            range_falloff: crate::range_falloff::RangeFalloff::Whole,
+            alarms: crate::wake_together::Alarms::default(),
             way_outs: Vec::new(),
             dropships_lost_at: BTreeMap::new(),
             relief_ai: relief_ai::ReliefAiState::default(),
@@ -4344,6 +4376,8 @@ impl MissionRuntime {
         // **Which craft give way to their flight** (`RULE` 145), read once
         // from where every actor stands before any of them moves.
         self.read_craft_spacing();
+        // **The held Mechs near one that was hit** (`RULE` 158).
+        self.step_alarms();
         // **What the hired fighter gets away from** (`RULE` 150).
         self.step_hired_evasion();
         // **The hired fighter's height over the ground** (`RULE` 149).
@@ -6531,12 +6565,6 @@ impl MissionRuntime {
         let Some(kind) = self.live_kind(star, record) else {
             return;
         };
-        let state = ai::classic_record_change_state(kind);
-        let leader = self.group_leader(group);
-        let leader_handle = leader
-            .and_then(|index| self.ai_slot(index))
-            .map_or(0, |slot| TargetHandle::new(TargetFamily::Actor, slot).0);
-        let following = state == AiState::Follow as i16;
         // R15: bet2's tank takes a go-direct order as it comes, its saved
         // excursion cleared (`TankDrive::Ordered`).
         let breaks_off = crate::bet2_tank::breaks_off(self, group, star, record);
@@ -6546,53 +6574,72 @@ impl MissionRuntime {
         }
 
         for index in 0..self.ai.len() {
-            if self.ai[index].group != group {
-                continue;
+            // Woken by a hit near it and still at it, it takes its orders up
+            // later (`RULE` 158).
+            if self.ai[index].group == group && !self.orders_wait(index) {
+                self.take_record(index, (star, record, kind), breaks_off);
             }
-            if self
-                .actor_flags(index)
-                .intersects(ContactFlags(ai::RECORD_CHANGE_REJECTING_FLAGS))
-            {
-                continue;
-            }
-            let is_leader = leader == Some(index);
-            match ai::classic_ai_rule_profile(kind, is_leader) {
-                Some(profile) => {
-                    let table = self.profile_table(profile);
-                    self.ai[index]
-                        .layers
-                        .install(ai_rules::ORDER_TABLE_SLOT, table);
-                }
-                // The `-1` selection installs the null profile, which clears the
-                // slot rather than leaving the previous order's rules in place.
-                None => self.ai[index].layers.clear(ai_rules::ORDER_TABLE_SLOT),
-            }
-
-            // A leader has nobody to follow, so its entry becomes idle with no
-            // target. The other states carry no target at all.
-            let (state, target) = if following {
-                if is_leader {
-                    (AiState::Idle as i16, 0)
-                } else {
-                    (state, leader_handle)
-                }
-            } else {
-                (state, 0)
-            };
-            let layers = std::mem::take(&mut self.ai[index].layers);
-            if breaks_off {
-                self.ai[index].rules.saved.clear();
-            }
-            ai_rules::enter_state_or_hold(&mut self.ai[index].rules, &layers, state, target);
-            self.ai[index].layers = layers;
-            self.apply_state_transition(index);
-            // `0x1000BA52` clears the low two order bits and sets the record's,
-            // after the change (`0x1000BC3B`, then `0x1000BC46`): so a record
-            // that sends a group to `flee` leaves the record's bits, not the
-            // entry's (R19r).
-            self.ai[index].order_flags =
-                (self.ai[index].order_flags & !3) | self.live_order_flags(star, record);
         }
+    }
+
+    /// [`Self::apply_record_change`] for one member of the group: the
+    /// record's rule profile, its state and its order flags.
+    fn take_record(
+        &mut self,
+        index: usize,
+        (star, record, kind): (usize, Option<usize>, u32),
+        breaks_off: bool,
+    ) {
+        let group = self.ai[index].group;
+        let state = ai::classic_record_change_state(kind);
+        let leader = self.group_leader(group);
+        let leader_handle = leader
+            .and_then(|index| self.ai_slot(index))
+            .map_or(0, |slot| TargetHandle::new(TargetFamily::Actor, slot).0);
+        let following = state == AiState::Follow as i16;
+        if self
+            .actor_flags(index)
+            .intersects(ContactFlags(ai::RECORD_CHANGE_REJECTING_FLAGS))
+        {
+            return;
+        }
+        let is_leader = leader == Some(index);
+        match ai::classic_ai_rule_profile(kind, is_leader) {
+            Some(profile) => {
+                let table = self.profile_table(profile);
+                self.ai[index]
+                    .layers
+                    .install(ai_rules::ORDER_TABLE_SLOT, table);
+            }
+            // The `-1` selection installs the null profile, which clears the
+            // slot rather than leaving the previous order's rules in place.
+            None => self.ai[index].layers.clear(ai_rules::ORDER_TABLE_SLOT),
+        }
+
+        // A leader has nobody to follow, so its entry becomes idle with no
+        // target. The other states carry no target at all.
+        let (state, target) = if following {
+            if is_leader {
+                (AiState::Idle as i16, 0)
+            } else {
+                (state, leader_handle)
+            }
+        } else {
+            (state, 0)
+        };
+        let layers = std::mem::take(&mut self.ai[index].layers);
+        if breaks_off {
+            self.ai[index].rules.saved.clear();
+        }
+        ai_rules::enter_state_or_hold(&mut self.ai[index].rules, &layers, state, target);
+        self.ai[index].layers = layers;
+        self.apply_state_transition(index);
+        // `0x1000BA52` clears the low two order bits and sets the record's,
+        // after the change (`0x1000BC3B`, then `0x1000BC46`): so a record
+        // that sends a group to `flee` leaves the record's bits, not the
+        // entry's (R19r).
+        self.ai[index].order_flags =
+            (self.ai[index].order_flags & !3) | self.live_order_flags(star, record);
     }
 
     /// **A bot takes its seat** (phase 2's D11): AI actor `index` stands in
@@ -6923,6 +6970,8 @@ impl MissionRuntime {
                     && !self
                         .actor_flags(*index)
                         .intersects(ContactFlags(ai::ASSIGNMENT_REJECTING_FLAGS))
+                    // Nor one whose orders wait (`RULE` 158).
+                    && !self.has_orders_waiting(*index)
             })
             .collect();
         if available.is_empty() {
@@ -7845,6 +7894,7 @@ impl MissionRuntime {
         {
             return;
         }
+        let parked = self.is_parked(index);
         let layers = std::mem::take(&mut self.ai[index].layers);
         ai_rules::enter_state(
             &mut self.ai[index].rules,
@@ -7855,6 +7905,10 @@ impl MissionRuntime {
         );
         self.ai[index].layers = layers;
         self.apply_state_transition(index);
+        // Attacked where it stood parked, it starts quickly (`RULE` 159).
+        if parked {
+            self.start_quickly(index);
+        }
         // A bot turned on a pilot keeps him for the hold (`RULE` 136).
         if reacts
             && self
@@ -11193,7 +11247,11 @@ impl MissionRuntime {
     /// Guided weapons never repeat on a held trigger, so a cycle opens only
     /// on a tick that came through here.
     fn aim_weapon_or_hold_fire(&mut self, index: usize, distance: f32, target: TargetHandle) {
-        match self.select_ai_weapon(index, distance) {
+        // Nothing offered here: a long shot at who attacked him (`RULE` 161).
+        let selected = self
+            .select_ai_weapon(index, distance)
+            .or_else(|| self.long_shot(index, distance, target));
+        match selected {
             Some(slot) => {
                 self.ai[index].input.selected_weapon = Some(slot);
                 let seated = &self.ai[index].mech.slots[slot];
@@ -13860,6 +13918,7 @@ impl MissionRuntime {
             body_pitch_degrees: self.ai[index].mech.pitch_degrees,
             elevation_degrees: self.elevation_channel(actor_index).unwrap_or(0.0),
         };
+        let falls = self.range_falloff == crate::range_falloff::RangeFalloff::Falls;
         let shots = std::mem::take(&mut self.ai[index].mech.last_shots);
         // Gathered rather than flashed in place, because the loop below holds
         // the actor's weapon list borrowed and the effect pool needs `self`.
@@ -13913,8 +13972,12 @@ impl MissionRuntime {
             // Noting the slot it left from: its launcher, for RULE 101.
             match self.projectiles.spawn_from(spawn, shot.slot) {
                 SpawnOutcome::PoolFull => report.refused_spawns += 1,
-                SpawnOutcome::Created(_) => {
+                SpawnOutcome::Created(entry) => {
                     self.effects.place_tracer(&spawn);
+                    if falls && let Some(mount) = weapons.get(shot.slot) {
+                        let listed = mount.class.maximum_range_units;
+                        self.projectiles.note_muzzle(entry, launch, listed);
+                    }
                     created = true;
                 }
             }
@@ -14939,6 +15002,8 @@ impl MissionRuntime {
             && attacker != self.own_source(struck)
         {
             self.mech_of(struck).last_damaged_by = Some(attacker);
+            self.note_held_hit(struck, attacker);
+            self.note_attacker(struck, attacker);
             if let (Struck::Ai(index), Some(fighter)) = (struck, &mut self.hired_fighter)
                 && fighter.slot == index
             {
@@ -18101,6 +18166,11 @@ impl MissionRuntime {
             let before = state.state;
             let was_off = before == movement::power::OFF;
             advance(&mut state, tick, random);
+            // Woken by an attack (`RULE` 159): the draw is taken as ever.
+            if was_off && let Some(n) = self.quick_starts.iter().position(|&quick| quick == index) {
+                self.quick_starts.swap_remove(n);
+                state.timer_tick = tick + crate::quick_start::QUICK_TICKS;
+            }
             self.ai[index].mech.power = state;
             if !emplacement {
                 flag_steps.push((
@@ -18212,7 +18282,11 @@ impl MissionRuntime {
         // An emplacement's `OFF` arm (`0x10058D58`) takes the draw and sets
         // the timer and plays nothing.
         for index in started {
-            if !self.ai[index].mech.is_emplacement() {
+            // One is heard for all that woke together (`RULE` 158).
+            let unheard = &mut self.alarms.unheard;
+            if let Some(n) = unheard.iter().position(|&other| other == index) {
+                unheard.swap_remove(n);
+            } else if !self.ai[index].mech.is_emplacement() {
                 self.request_startup_sound(index);
             }
         }
@@ -19637,6 +19711,11 @@ impl MissionRuntime {
             } else {
                 crate::audio::SoundCue::Unnamed
             };
+            // A PPC's splash fades with its bolt (`RULE` 160).
+            if usize::try_from(impact.impact_effect) == Ok(crate::range_falloff::PPC_IMPACT) {
+                let left = self.projectiles.damage_left(impact.entry, impact.position);
+                self.effects.fade_next(left);
+            }
             self.spawn_effect_along(
                 impact.impact_effect,
                 impact.position,
@@ -19667,6 +19746,14 @@ impl MissionRuntime {
                 }
                 continue;
             }
+            // **What is left of it past its listed range** (`RULE` 160).
+            let left = self.projectiles.damage_left(impact.entry, impact.position);
+            let whole = impact.damage;
+            let impact = &crate::projectiles::Impact {
+                damage: impact.damage * left,
+                heat_payload: impact.heat_payload * left,
+                ..*impact
+            };
             if impact.target >= THROWN_PART_TARGET_BASE {
                 // A thrown part: the shot's damage comes off its hit points
                 // and the pool's next advance explodes it below zero. The
@@ -19690,13 +19777,15 @@ impl MissionRuntime {
                 if self.relief.as_ref().is_some_and(|r| r.is_relief(index)) {
                     report.relief_impacts += 1;
                 }
-                self.damage_static(
-                    index,
-                    impact.damage,
-                    impact.position,
-                    Some(impact.source),
-                    &mut report,
-                );
+                if left > 0.0 {
+                    self.damage_static(
+                        index,
+                        impact.damage,
+                        impact.position,
+                        Some(impact.source),
+                        &mut report,
+                    );
+                }
                 continue;
             };
             let handle = TargetHandle(raw);
@@ -19832,6 +19921,13 @@ impl MissionRuntime {
                 impact.heat_payload,
                 heat.current + heat.input,
             );
+            // With nothing left it is felt, and does nothing.
+            if left <= 0.0 {
+                if let Struck::Pilot(p) = struck {
+                    self.jolt(p, JoltCause::Projectile, impact.direction);
+                }
+                continue;
+            }
             // **A machine gun's round under `RULE` 138** gates its
             // breach-critical attempts, so a unit's three rounds have
             // today's chance of one ([`crate::machine_gun_rounds`]).
@@ -19839,7 +19935,7 @@ impl MissionRuntime {
                 && crate::machine_gun_rounds::is_machine_gun_round(
                     impact.weapon_type,
                     impact.impact_effect,
-                    impact.damage,
+                    whole,
                 )
             {
                 self.round_gate = Some(salt);
@@ -20475,6 +20571,12 @@ impl MissionRuntime {
                 SpawnOutcome::PoolFull => report.refused_spawns += 1,
                 SpawnOutcome::Created(entry) => {
                     self.effects.place_tracer(&spawn);
+                    if self.range_falloff == crate::range_falloff::RangeFalloff::Falls
+                        && let Some(mount) = self.pilots[p].mech.spec.weapons.get(shot.slot)
+                    {
+                        let listed = mount.class.maximum_range_units;
+                        self.projectiles.note_muzzle(entry, launch, listed);
+                    }
                     // The ordnance camera's latch: the newest player shot,
                     // kept only when it is a missile.
                     self.pilots[p].missile_entry =
@@ -37943,6 +38045,250 @@ mod tests {
         // Beyond every weapon's reach.
         assert_eq!(runtime.select_ai_weapon(0, 500_000.0), None);
         assert_eq!(groups(&runtime), vec![0, 0, 0]);
+    }
+
+    /// Three held Mechs far out of sight, the second 550 m from the first and
+    /// the third 650 m, under `rule`; and what one point of damage from
+    /// `source` on the first does.
+    fn held_company(rule: crate::wake_together::WakeTogether) -> MissionRuntime {
+        let far = 2_000_000.0;
+        let mut runtime = engagement(&[(0.0, far), (0.0, far + 55_000.0), (65_000.0, far)]);
+        let hold = crate::mission::kind::TIMED_ORDER_B;
+        runtime.kinds[0][1] = hold;
+        let record = &mut runtime.mission.spec.stars[0].objectives[1];
+        (record.kind_mask, record.deadline_seconds) = (hold, -1);
+        runtime.wake_together = rule;
+        for _ in 0..3 {
+            runtime.step(&MechInput::default());
+        }
+        for index in 0..3 {
+            assert!(runtime.is_held(index), "{index}");
+            assert!(!runtime.ai[index].mech.power.running(), "{index}");
+        }
+        runtime
+    }
+
+    fn hit_by(runtime: &mut MissionRuntime, index: usize, source: u32) {
+        let hit = ResolvedHit {
+            location: BodyLocation::CenterTorso,
+            facing: damage::ArmorFacing::Front,
+        };
+        let mut report = StepReport::default();
+        runtime.deliver(Struck::Ai(index), 0.0, 1.0, hit, Some(source), &mut report);
+        runtime.step(&MechInput::default());
+    }
+
+    /// **A hit on one held Mech wakes those within 600 m of it** (`RULE`
+    /// 158), who go for whoever shot, and nobody farther; not a hit by one of
+    /// their own; and the woken wake nobody in their turn.
+    #[test]
+    fn a_hit_on_a_held_mech_wakes_those_within_600_m() {
+        use crate::wake_together::WakeTogether;
+        let awake = |runtime: &MissionRuntime| [0, 1, 2].map(|index| !runtime.is_held(index));
+        let mut runtime = held_company(WakeTogether::Alone);
+        let player = runtime.player_shot_source();
+        hit_by(&mut runtime, 0, player);
+        assert_eq!(awake(&runtime), [false; 3], "each for itself");
+
+        let mut runtime = held_company(WakeTogether::Together);
+        let friend = runtime.ai_shot_source(1);
+        hit_by(&mut runtime, 0, friend);
+        assert_eq!(awake(&runtime), [false; 3], "one of their own");
+        hit_by(&mut runtime, 0, player);
+        for _ in 0..200 {
+            runtime.step(&MechInput::default());
+        }
+        assert_eq!(awake(&runtime), [true, true, false]);
+        for index in [0, 1] {
+            let rules = &runtime.ai[index].rules;
+            assert_eq!(rules.state, AiState::Target as i16);
+            assert_eq!(u32::from(rules.targets.working), player);
+        }
+        // The third, hit itself: the others are awake and are left alone.
+        hit_by(&mut runtime, 2, player);
+        assert_eq!(awake(&runtime), [true; 3]);
+
+        // One whose orders make it deaf to attack sleeps on.
+        let mut runtime = held_company(WakeTogether::Together);
+        runtime.ai[1].order_flags |= 1;
+        hit_by(&mut runtime, 0, player);
+        assert_eq!(awake(&runtime), [true, false, false]);
+    }
+
+    /// **Its hold ends while it is still at it: it stays at it**, and takes
+    /// its orders when it has nobody left to go for (`RULE` 158).
+    #[test]
+    fn a_woken_mechs_orders_wait_until_its_fight_is_over() {
+        use crate::wake_together::WakeTogether;
+        let mut runtime = held_company(WakeTogether::Together);
+        let player = runtime.player_shot_source();
+        hit_by(&mut runtime, 0, player);
+        // The third sleeps on, and is sent off with the change.
+        runtime.kinds[0][1] = crate::mission::kind::REACH_TARGET;
+        runtime.apply_record_change(HOSTILE_GROUP, 0, Some(1));
+        let states = |runtime: &MissionRuntime| [0, 1, 2].map(|i| runtime.ai[i].rules.state);
+        let (target, sent) = (AiState::Target as i16, AiState::Follow as i16);
+        assert_eq!(states(&runtime), [target, target, sent]);
+        runtime.step_alarms();
+        assert_eq!(states(&runtime), [target, target, sent]);
+        // A moment between two targets is not the end of it.
+        let idle = AiState::Idle as i16;
+        runtime.ai[1].rules.state = idle;
+        for _ in 1..crate::wake_together::LET_GO_TICKS {
+            runtime.step_alarms();
+        }
+        assert_eq!(states(&runtime), [target, idle, sent]);
+        runtime.step_alarms();
+        assert_eq!(states(&runtime), [target, sent, sent]);
+        // And once is all.
+        runtime.ai[1].rules.state = idle;
+        for _ in 0..2 * crate::wake_together::LET_GO_TICKS {
+            runtime.step_alarms();
+        }
+        assert_eq!(states(&runtime), [target, idle, sent]);
+    }
+
+    /// **Woken by an attack a parked Mech is up in three seconds** (`RULE`
+    /// 159), whether it was hit itself or near one that was; and by a hold's
+    /// end in six to eight, as ever.
+    #[test]
+    fn a_mech_woken_by_an_attack_is_up_in_three_seconds() {
+        use crate::quick_start::{QUICK_TICKS, QuickStart};
+        use crate::wake_together::WakeTogether;
+        let up = |runtime: &mut MissionRuntime, index: usize| {
+            (1..2_000).find(|_| {
+                runtime.step(&MechInput::default());
+                runtime.ai[index].mech.power.running()
+            })
+        };
+        let cold = movement::STARTUP_TICKS..movement::STARTUP_TICKS + 400;
+        for rule in [QuickStart::Cold, QuickStart::Quick] {
+            let quick = rule == QuickStart::Quick;
+            let as_ruled = |ticks: Option<i32>| {
+                let ticks = ticks.expect("it starts");
+                let three = (QUICK_TICKS..=QUICK_TICKS + 4).contains(&ticks);
+                assert!(
+                    three == quick && (quick || cold.contains(&ticks)),
+                    "{rule:?} {ticks}"
+                );
+            };
+            // Beside one that was hit.
+            let mut runtime = held_company(WakeTogether::Together);
+            runtime.quick_start = rule;
+            let player = runtime.player_shot_source();
+            hit_by(&mut runtime, 0, player);
+            as_ruled(up(&mut runtime, 1));
+            // Attacked itself, by the recovered reaction.
+            let mut runtime = held_company(WakeTogether::Alone);
+            runtime.quick_start = rule;
+            runtime.player_attack = crate::player_attack::PlayerAttack::Struck;
+            let struck = runtime.actor_handles[1].expect("in the world");
+            runtime.mark_player_hit(0, 0, struck);
+            as_ruled(up(&mut runtime, 0));
+            // Its hold over.
+            let mut runtime = held_company(WakeTogether::Together);
+            runtime.quick_start = rule;
+            runtime.kinds[0][1] = crate::mission::kind::REACH_TARGET;
+            runtime.apply_record_change(HOSTILE_GROUP, 0, Some(1));
+            assert!(cold.contains(&up(&mut runtime, 0).expect("it starts")));
+        }
+    }
+
+    /// **An AI pilot's long shot** (`RULE` 161): at who hit his group, with a
+    /// laser, a PPC or a Gauss rifle, from past its listed range to where a
+    /// quarter of its damage is left; not while anything he carries is inside
+    /// its range, nor at half his heat, nor with rounds and missiles.
+    #[test]
+    fn a_long_shot_answers_who_hit_him_and_nobody_else() {
+        use crate::long_fire::LongFire;
+        let armed = |names: &[&str]| {
+            let mut spec = multi_weapon_spec();
+            spec.weapons.truncate(names.len());
+            for (mount, name) in spec.weapons.iter_mut().zip(names) {
+                let index = crate::weapon_catalog::index_of(name).expect(name);
+                mount.class = crate::weapon_catalog::class(index).expect("its class");
+            }
+            let mut runtime = actor_with(spec);
+            runtime.long_fire = LongFire::Long;
+            runtime
+        };
+        let target = |runtime: &MissionRuntime| {
+            TargetHandle(u16::try_from(runtime.player_shot_source()).expect("a handle"))
+        };
+        // Two hundred goes at it: the preference draw refuses most.
+        let chosen = |runtime: &mut MissionRuntime, metres: f32| {
+            let at = target(runtime);
+            (0..200).find_map(|_| runtime.long_shot(0, metres * 100.0, at))
+        };
+        let mut runtime = armed(&["MLAS", "erPPC"]);
+        assert_eq!(chosen(&mut runtime, 1_000.0), None, "nobody hit him");
+        // One of his group hit counts as he does.
+        let by = runtime.player_shot_source();
+        runtime.note_attacker(Struck::Ai(0), by);
+        assert_eq!(chosen(&mut runtime, 1_000.0), Some(1), "the ER PPC");
+        assert_eq!(chosen(&mut runtime, 1_207.0), Some(1), "a quarter is left");
+        assert_eq!(chosen(&mut runtime, 1_208.0), None, "less than a quarter");
+        assert_eq!(chosen(&mut runtime, 690.0), None, "the recovered choice's");
+        let stranger = TargetHandle(target(&runtime).0 + 40);
+        assert!((0..200).all(|_| runtime.long_shot(0, 100_000.0, stranger).is_none()));
+        // At half his tolerance of 48 he holds.
+        runtime.ai[0].mech.heat.current = 24.0;
+        assert_eq!(chosen(&mut runtime, 1_000.0), None, "too hot");
+        runtime.ai[0].mech.heat.current = 23.0;
+        assert_eq!(chosen(&mut runtime, 1_000.0), Some(1));
+        // A weapon that is gone is no weapon of his.
+        runtime.ai[0].mech.slots[1].destroyed = true;
+        assert_eq!(chosen(&mut runtime, 1_000.0), None);
+        // Under the rule before, never.
+        let mut runtime = armed(&["MLAS", "erPPC"]);
+        runtime.long_fire = LongFire::Listed;
+        runtime.note_attacker(Struck::Ai(0), by);
+        assert_eq!(chosen(&mut runtime, 1_000.0), None);
+
+        for (names, metres, expected) in [
+            // The LRM is inside its 630 m, so the PPC past its 540 waits.
+            (["LRM20", "PPC"].as_slice(), 600.0, None),
+            (&["LRM20", "PPC"], 700.0, Some(1)),
+            // Rounds and missiles are not thrown away, flamers never.
+            (&["LRM20", "AC10", "FLAMER"], 700.0, None),
+            // The shot that does the most from here: the large laser's 8 at
+            // 1.33 of its range against the medium's 5 at 2.2.
+            (&["MLAS", "LLAS"], 600.0, Some(1)),
+            // No farther than the shot flies: 507 m, not 472.
+            (&["MLAS"], 472.0, Some(0)),
+            (&["MLAS"], 473.0, None),
+        ] {
+            let mut runtime = armed(names);
+            let by = runtime.player_shot_source();
+            runtime.note_attacker(Struck::Ai(0), by);
+            assert_eq!(chosen(&mut runtime, metres), expected, "{names:?} {metres}");
+        }
+    }
+
+    /// **A pilot who strikes with a group fires the one long shot** and not
+    /// the weapons beside it, and the trigger is pulled for it.
+    #[test]
+    fn a_mode_pilots_long_shot_is_alone_in_its_group() {
+        let mut spec = multi_weapon_spec();
+        for (mount, name) in spec.weapons.iter_mut().zip(["MLAS", "erPPC", "MLAS"]) {
+            let index = crate::weapon_catalog::index_of(name).expect(name);
+            mount.class = crate::weapon_catalog::class(index).expect("its class");
+        }
+        let mut runtime = alpha_strike_actor(spec);
+        runtime.long_fire = crate::long_fire::LongFire::Long;
+        let by = runtime.player_shot_source();
+        let target = TargetHandle(u16::try_from(by).expect("a handle"));
+        runtime.note_attacker(Struck::Ai(0), by);
+        for _ in 0..200 {
+            runtime.ai[0].input.fire = true;
+            runtime.aim_weapon_or_hold_fire(0, 100_000.0, target);
+            if runtime.ai[0].input.fire {
+                break;
+            }
+        }
+        assert!(runtime.ai[0].input.fire, "he fires");
+        assert_eq!(runtime.ai[0].input.selected_weapon, Some(1));
+        assert_eq!(groups(&runtime), vec![0, ALPHA_STRIKE_GROUP, 0]);
     }
 
     /// **The band is band 2 alone**, so a target sitting exactly on a weapon's
