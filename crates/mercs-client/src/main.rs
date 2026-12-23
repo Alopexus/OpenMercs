@@ -214,6 +214,8 @@ mod standard_run;
 mod static_box;
 mod store_prop;
 mod target_anchor;
+#[cfg(test)]
+mod target_card_tests;
 mod telemetry;
 mod terrain_tiles;
 #[cfg(test)]
