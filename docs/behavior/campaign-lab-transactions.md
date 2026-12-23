@@ -1028,6 +1028,16 @@ Capacity is checked **before** affordability. The capacity limit of 200 is the
 dropship's carrying capacity expressed in critical slots, and ammunition costs
 exactly one slot regardless of the weapon it feeds.
 
+**This project's capacity is 4,000 slots, in both presets** (decided
+2026-12-23), one constant,
+`career::DROPSHIP_CAPACITY_SLOTS`, for the store, the MechLab's removals, the
+kits and the salvage screen's hold. It is as high as the co-operative lobby
+allows: a player's Mechlab is sent the whole inventory in one record of at most
+64 KiB, 4,368 items at fifteen bytes. A save has no such bound (a chunk an item).
+The screens show the slots used and no longer a figure they are out of; a refusal
+names it. The salvage screen's eighteen parts of a category a visit are
+unchanged.
+
 ### Sell
 
 Selling is not a simple inverse, and one branch destroys player property.
@@ -1536,7 +1546,7 @@ involved.
 | sale factor | `0.6f` = `3F19999A` | store sell undamaged, bay sell |
 | damaged factor | `0.15f` = `3E19999A` | store sell damaged, store repair |
 | purchase factor | `1.0` = `3FF0000000000000` | store buy, bay buy |
-| dropship capacity | 200 critical slots | store buy |
+| dropship capacity | 200 critical slots (this project's: 4,000) | store buy |
 | hangar capacity | 12, tested by equality | bay buy |
 | repair busy-wait | approximately 150 ms | store repair; defect, do not reproduce |
 
@@ -1699,7 +1709,7 @@ within a day of being written and which nothing checks. Grep the name.
 | the valuation, equipment per slot and weapons once | `valuation` |
 | the customisation cost in its recovered operation order | `customisation_cost` |
 | the accept gate and its two vetoes | `accept`, `Accept` |
-| the store's slot cost and the 200-slot capacity | `slot_cost`, `used_capacity` |
+| the store's slot cost and the hold's capacity | `slot_cost`, `used_capacity` |
 | store buy, sell and repair, with the last-match scan | `store_buy`, `store_sell`, `store_repair` |
 | the bay's price, buy, sell and the equality gate at twelve | `bay_price`, `bay_buy`, `bay_sell` |
 | the deficiency, with the clamp in its caller | `deficiency`, `repair_cost` |

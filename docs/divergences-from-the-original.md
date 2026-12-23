@@ -18,6 +18,12 @@ its hand-over and its debrief lines are switched off, and the salvage screen sta
 handed over as the DOS release does it, by every contract whose win can pay a list (44), beside the salvage screen; a
 Mech past the bay's twelve is left behind. **To put Titanium's behaviour back**: `awards::of` returning nothing.
 
+## The hold takes 4,000 slots, both presets, 2026-12-23 — built, unflown
+
+No `RULE`. **In the original** the DropShip holds 200 critical slots of parts and refuses the next purchase, part
+taken off or salvage past them. **Here** it holds 4,000, the most a co-operative player's Mechlab can be sent, and the
+screens show what is used and not what it is out of. **To put the original's back**: `career::DROPSHIP_CAPACITY_SLOTS`.
+
 ## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
 
 [ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single

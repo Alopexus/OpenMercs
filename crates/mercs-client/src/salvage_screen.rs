@@ -201,7 +201,7 @@ pub(super) fn draw(
         muted(
             ui,
             &format!(
-                "Working hangar {} / 12   Storage {} / {HOLD_CAPACITY}   No charge or direct credit",
+                "Working hangar {} / 12   Storage {} slots used   No charge or direct credit",
                 view.hangar_count, view.capacity
             ),
         );

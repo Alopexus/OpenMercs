@@ -109,7 +109,7 @@ pub use stock::{
     StockStop, StoreView,
 };
 
-/// The inventory's capacity, the store's 200 slots.
+/// The inventory's capacity, the store's slots.
 pub const STORAGE_CAPACITY: i32 = mercs_campaign::career::DROPSHIP_CAPACITY_SLOTS;
 
 /// What the hangar says over its FOR SALE list.

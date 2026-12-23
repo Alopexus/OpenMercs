@@ -632,7 +632,7 @@ mod tests {
                 installed: None,
                 damaged: false
             };
-            200
+            DROPSHIP_CAPACITY_SLOTS as usize
         ];
         let mut draft = WorkingCopy::new(&owned, &stock, Mode::MercenaryCommander);
         draft.mech.config.pieces[1].critical_slots[8] = 0; // protected baseline

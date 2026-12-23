@@ -16027,10 +16027,7 @@ mod screens {
                             );
                             figure(
                                 ui,
-                                &format!(
-                                    "Storage              {} / {}",
-                                    bridge.storage_used, bridge.storage_capacity
-                                ),
+                                &format!("Storage              {} slots used", bridge.storage_used),
                             );
                             ui.add_space(12.0);
                             section_label(ui, "Career");

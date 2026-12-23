@@ -115,7 +115,13 @@ pub const CREW_CAPACITY: usize = 8;
 pub const SUPPORT_CAPACITY: usize = 1;
 /// The dropship's carrying capacity in critical slots (lab transactions,
 /// *Equipment store*).
-pub const DROPSHIP_CAPACITY_SLOTS: i32 = 200;
+///
+/// **The original's is 200; this is far higher, in both presets**
+/// (decided 2026-12-23). 4,000 is what the co-operative lobby can carry: it sends a player the
+/// whole inventory in one record of at most 64 KiB
+/// ([`crate::save::coop_inventory_bytes`]), 4,368 items, and a salvage
+/// return and a contract's award may go a little over the limit.
+pub const DROPSHIP_CAPACITY_SLOTS: i32 = 4_000;
 /// The attribute block's width, exported to the simulation as eight `i16`.
 pub const ATTRIBUTE_SLOTS: usize = 8;
 
@@ -814,7 +820,8 @@ mod tests {
         assert_eq!(HANGAR_CAPACITY, 12);
         assert_eq!(CREW_CAPACITY, 8);
         assert_eq!(SUPPORT_CAPACITY, 1);
-        assert_eq!(DROPSHIP_CAPACITY_SLOTS, 200);
+        // The original's is 200.
+        assert_eq!(DROPSHIP_CAPACITY_SLOTS, 4_000);
         assert_eq!(NAMED_SCENARIOS, 23);
     }
 }

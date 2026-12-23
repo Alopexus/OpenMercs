@@ -121,8 +121,9 @@ pub fn category(code: i32) -> Option<SalvageCategory> {
     }
     matches!(code / 10 * 10, 8000 | 8500 | 9550).then_some(SalvageCategory::Equipment)
 }
-/// The DropShip's hold: the take is refused when the slots would reach 201.
-pub const HOLD_CAPACITY: i32 = 200;
+/// The DropShip's hold: the take is refused when the slots would pass it
+/// (201 in the original, whose hold is 200).
+pub const HOLD_CAPACITY: i32 = crate::career::DROPSHIP_CAPACITY_SLOTS;
 /// Parts of one category a visit may take: refused past 17 already taken.
 pub const TAKE_LIMIT: usize = 18;
 /// The hold slots a taken part adds: a weapon's critical slots, one for
@@ -1016,18 +1017,18 @@ mod tests {
             installed: None,
             damaged: false,
         };
-        career.inventory = vec![ammo; 200];
+        career.inventory = vec![ammo; HOLD_CAPACITY as usize];
         let mut session = SalvageSession::new(&career, &[record()], &source);
         let before = session.clone();
         assert!(session.take(0, 12101).is_err());
         assert_eq!(session, before);
         session.leave_item(0).unwrap();
         session.take(0, 12101).unwrap();
-        assert_eq!(used_capacity(&session.working), 200);
+        assert_eq!(used_capacity(&session.working), HOLD_CAPACITY);
         session.return_item(0).unwrap();
         assert_eq!(
             used_capacity(&session.working),
-            201,
+            HOLD_CAPACITY + 1,
             "original return has no capacity veto"
         );
         let intact = Item {

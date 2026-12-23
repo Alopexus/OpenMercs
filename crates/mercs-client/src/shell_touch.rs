@@ -2418,7 +2418,7 @@ fn salvage_page(
                 x,
                 cy,
                 &format!(
-                    "Hangar {} / 12 · storage {} / {HOLD_CAPACITY} · no charge or credit",
+                    "Hangar {} / 12 · storage {} slots · no charge or credit",
                     view.hangar_count, view.capacity
                 ),
                 kit::size::LABEL,
@@ -4080,7 +4080,7 @@ pub(super) fn store(
         line(
             &painter,
             frame.at(x, kit::PAGE_TOP + 8.0),
-            &format!("{} / 200\nstorage slots", view.used),
+            &format!("{} storage\nslots used", view.used),
             kit::size::LABEL,
             Face::Mono,
             0.0,
@@ -4289,7 +4289,7 @@ pub(super) fn store(
                 );
                 para(
                     ui,
-                    &format!("Storage after: {} / 200", quote.capacity_after),
+                    &format!("Storage after: {} slots", quote.capacity_after),
                     kit::size::LABEL,
                     Face::Mono,
                     palette::TEXT_MUTED,

@@ -309,6 +309,64 @@ pub(super) fn critical_label(code: u16, config: &MekConfig) -> String {
     }
 }
 
+/// Where one inventory item fits on the lab's Mech.
+#[derive(Clone)]
+struct Placement {
+    /// Each section's refusal, `None` where the item goes.
+    section_refusals: [Option<&'static str>; 8],
+    /// The open section's refusal in full.
+    place_detail: Option<String>,
+    /// The open section's slots the item would take.
+    destinations: Vec<(usize, usize)>,
+}
+
+/// `item` tried in every section of `bare`, a lab with no inventory.
+fn place_everywhere(
+    bare: &lab::WorkingCopy,
+    item: &mercs_campaign::career::Item,
+    open: usize,
+) -> Placement {
+    let mut destinations = Vec::new();
+    let mut place_detail = None;
+    let section_refusals = std::array::from_fn(|section| {
+        let mut preview = bare.clone();
+        preview.inventory.push(item.clone());
+        let result = preview.place_critical(0, section);
+        if section == open {
+            place_detail = result.err().map(lab::EditRefusal::detail);
+        }
+        if section == open && result.is_ok() {
+            for (section, (after, before)) in preview
+                .mech
+                .config
+                .pieces
+                .iter()
+                .zip(&bare.mech.config.pieces)
+                .enumerate()
+            {
+                for (slot, (&a, &b)) in after
+                    .active_critical_slots()
+                    .iter()
+                    .zip(before.active_critical_slots())
+                    .enumerate()
+                {
+                    // A reserved slot that made way is not where the part
+                    // goes.
+                    if a != 0 && a != b && !lab::switch_reserved(a) {
+                        destinations.push((section, slot));
+                    }
+                }
+            }
+        }
+        result.err().map(lab::EditRefusal::message)
+    });
+    Placement {
+        section_refusals,
+        place_detail,
+        destinations,
+    }
+}
+
 impl Shell {
     /// Build the lab before any screen is drawn. The working record is a session
     /// value; until editing starts this is the owned configuration itself.
@@ -398,6 +456,13 @@ impl Shell {
                     };
                 }
             }
+            // Copies of an item fit alike, so each kind is tried once, on a
+            // copy of the lab that holds nothing else: with the hold's
+            // thousands of records, a copy of them all for every record and
+            // section would be the page's whole time.
+            let mut tried: Vec<(&mercs_campaign::career::Item, Placement)> = Vec::new();
+            let mut bare = draft.clone();
+            bare.inventory.clear();
             view.inventory = draft
                 .inventory
                 .iter()
@@ -430,39 +495,17 @@ impl Shell {
                         }
                         .into(),
                     };
-                    let mut destinations = Vec::new();
-                    let mut place_detail = None;
-                    let section_refusals = std::array::from_fn(|section| {
-                        let mut preview = draft.clone();
-                        let result = preview.place_critical(index, section);
-                        if section == view.selected_section {
-                            place_detail = result.err().map(lab::EditRefusal::detail);
-                        }
-                        if section == view.selected_section && result.is_ok() {
-                            for (section, (after, before)) in preview
-                                .mech
-                                .config
-                                .pieces
-                                .iter()
-                                .zip(&draft.mech.config.pieces)
-                                .enumerate()
-                            {
-                                for (slot, (&a, &b)) in after
-                                    .active_critical_slots()
-                                    .iter()
-                                    .zip(before.active_critical_slots())
-                                    .enumerate()
-                                {
-                                    // A reserved slot that made way is not
-                                    // where the part goes.
-                                    if a != 0 && a != b && !lab::switch_reserved(a) {
-                                        destinations.push((section, slot));
-                                    }
-                                }
-                            }
-                        }
-                        result.err().map(lab::EditRefusal::message)
+                    let at = tried.iter().position(|(kind, _)| *kind == item);
+                    let at = at.unwrap_or_else(|| {
+                        let placement = place_everywhere(&bare, item, view.selected_section);
+                        tried.push((item, placement));
+                        tried.len() - 1
                     });
+                    let Placement {
+                        section_refusals,
+                        place_detail,
+                        destinations,
+                    } = tried[at].1.clone();
                     LabInventoryLine {
                         index,
                         label,
