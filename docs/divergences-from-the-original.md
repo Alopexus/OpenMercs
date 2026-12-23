@@ -8,6 +8,13 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## The Clans' Jenner is the Jenner IIC, both presets, 2026-12-23 — built, unflown
+
+[ADR 0329](decisions/0329-the-clans-jenner-is-the-jenner-iic.md), `RULE` version 155, both columns. **In the
+original**, every release, one Mech of the enemy lance in `MAS6CAM1` carries the Jenner IIC's weapons on the Inner
+Sphere Jenner's body. **Here** it is a Jenner IIC throughout. No other mission has the fault, and no generated contract.
+**To put it back**: `MERCS_CLAN_JENNER=isjenner`.
+
 ## sol1's champions start in their caves, both presets, 2026-12-23 — built, unflown
 
 [ADR 0328](decisions/0328-sol1s-champions-start-in-their-caves.md), `RULE` version 154, both columns. **In the
@@ -5452,6 +5459,7 @@ the GPU plan.
 | `MERCS_MASC=online` | under Classic, a pilot's MASC is MechWarrior Online's, Enhanced's column |
 | `MERCS_TRAP_MARKERS=windows` | in both presets, lut1scn1's two Boom groups stand at their own markers, 1,300 m east of the dummy Atlases, as both Windows releases place them, the rule before `RULE` 146: the trap's blast hurts nobody |
 | `MERCS_TRAP_MARKERS=full` | in both presets, lut1scn1's two Boom groups stand on the dummy Atlases with the nuke effect's whole splash, as the DOS release has them: its spreading fire, about 500 m in ten seconds, destroys the Loki, the LineBacker and the four Elementals too, and the player at his start (18.3 s) or backing away at full throttle (19.8 s) |
+| `MERCS_CLAN_JENNER=isjenner` | in both presets, dom1scn1's Clan Jenner stands on the Inner Sphere Jenner's chassis, as every release has it, the rule before `RULE` 155 |
 | `MERCS_ARENA_STARTS=titanium` | in both presets, sol1scn1's three champions start together in the middle of the arena, as the 16-bit Titanium archive places them, the rule before `RULE` 154 |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |
 | `MERCS_WORLD_COLLISION=before` | the world's collision as before `RULE` 55: a destroyed static's colliders still swept and its surfaces still stood on (mcc1's destroyed wall sections still block), and a polygon of either facing stood on (an actor set on spa3's overhanging cave walls and walked out through them) |

@@ -46,23 +46,23 @@ use crate::career::{
 use crate::ruleset::{
     ActorGravity, ActorGround, ActorRest, AiAim, AiBackoff, AiGroupFire, AiHold, AiLead,
     AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArenaStarts, ArmourFacing,
-    BotReact, Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftArrivals, CraftClimb,
-    CraftCourse, CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade,
-    DeathCard, DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards,
-    EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass,
-    FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake,
-    HiredFighter, HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee,
-    LeadRise, LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels,
-    MekJoin, MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
-    MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes,
-    OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs,
-    PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
-    SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan,
-    Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre,
-    SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour,
-    TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers,
-    TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire, WeaponPace,
-    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    BotReact, Buz1Mesa, ChassisRoots, ClanJenner, CornerMarks, CosmeticDraws, CraftArrivals,
+    CraftClimb, CraftCourse, CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail,
+    DamageShade, DeathCard, DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg,
+    EffectCards, EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap,
+    FlyerClass, FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow,
+    HeldWake, HiredFighter, HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing,
+    LbtFlee, LeadRise, LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait,
+    MechModels, MekJoin, MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock,
+    MissileSight, MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs,
+    ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround,
+    PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor,
+    Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes,
+    SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement,
+    SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
+    StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
+    TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush,
+    WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1153,7 +1153,12 @@ const HEAD_VERSION: u16 = 1;
 /// archive's markers, 1 the DOS release's, each in its cave (both columns 1;
 /// ADR 0328). A save that predates it takes its column's. **A recording that
 /// predates it replays as flown**: in the middle.
-const RULESET_VERSION: u16 = 154;
+/// 155 (dom1scn1's Clan Mech stood on the Inner Sphere Jenner's chassis)
+/// appends one byte: **which chassis a Clan Jenner stands on**, 0 the one its
+/// record names, 1 the Jenner IIC's (both columns 1; ADR 0329). A save that
+/// predates it takes its column's. **A recording that predates it replays as
+/// flown**: the Inner Sphere's.
+const RULESET_VERSION: u16 = 155;
 /// The version from which Classic's column has the original's MASC and
 /// Enhanced's MechWarrior Online's (`RULE` 148).
 const MASC_COLUMNS_VERSION: u16 = 148;
@@ -2567,6 +2572,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         ArenaStarts::Titanium => 0,
         ArenaStarts::Dos => 1,
     });
+    // Version 155: one byte. 0 a Clan Jenner stands on the Inner Sphere's
+    // chassis, 1 on the Jenner IIC's (`mercs_sim::clan_jenner`).
+    body.u8(match rules.clan_jenner {
+        ClanJenner::InnerSphere => 0,
+        ClanJenner::Iic => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3168,6 +3179,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 154: sol1's champions start in the middle.
     if version < 154 {
         ruleset.rules.arena_starts = ArenaStarts::Titanium;
+    }
+    // Flown before version 155: a Clan Jenner is the Inner Sphere's.
+    if version < 155 {
+        ruleset.rules.clan_jenner = ClanJenner::InnerSphere;
     }
     Ok(ruleset)
 }
@@ -4981,6 +4996,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         craft_arrivals: Rules::ENHANCED.craft_arrivals,
         engine_loss: Rules::ENHANCED.engine_loss,
         arena_starts: Rules::ENHANCED.arena_starts,
+        clan_jenner: Rules::ENHANCED.clan_jenner,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6435,6 +6451,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 155: which chassis a Clan Jenner stands on.
+    let clan_jenner = if version >= 155 {
+        Some(cursor.code("clan jenner", |c| match c {
+            0 => Some(ClanJenner::InnerSphere),
+            1 => Some(ClanJenner::Iic),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6592,6 +6618,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         craft_arrivals: craft_arrivals.unwrap_or(Rules::CLASSIC.craft_arrivals),
         engine_loss: engine_loss.unwrap_or(Rules::CLASSIC.engine_loss),
         arena_starts: arena_starts.unwrap_or(Rules::CLASSIC.arena_starts),
+        clan_jenner: clan_jenner.unwrap_or(Rules::CLASSIC.clan_jenner),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6710,6 +6737,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         craft_arrivals: craft_arrivals.unwrap_or(column.craft_arrivals),
         engine_loss: engine_loss.unwrap_or(column.engine_loss),
         arena_starts: arena_starts.unwrap_or(column.arena_starts),
+        clan_jenner: clan_jenner.unwrap_or(column.clan_jenner),
         ..rules
     };
     let as_classic = Presentation {
@@ -7671,7 +7699,8 @@ mod tests {
     /// From `0xdb0d_fce4_1e5b_fbbc` by version 152's byte, the craft arrivals.
     /// From `0x6c11_2367_98b7_9189` by version 153's byte, the engine loss.
     /// From `0x31e2_2283_0dd9_dc88` by version 154's byte, the arena starts.
-    const FIXTURE_FINGERPRINT: u64 = 0x1167_c3ae_8c76_559b;
+    /// From `0x1167_c3ae_8c76_559b` by version 155's byte, the Clan Jenner.
+    const FIXTURE_FINGERPRINT: u64 = 0x40c1_5c74_9bdc_947a;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7693,6 +7722,7 @@ mod tests {
             if tag == TAG_RULESET {
                 assert_eq!(body.pop(), Some(1), "version 153's engine loss, the crash");
                 assert_eq!(body.pop(), Some(1), "version 154's arena starts, the caves");
+                assert_eq!(body.pop(), Some(1), "version 155's Clan Jenner, the IIC");
                 assert_eq!(body.pop(), Some(1), "version 152's craft arrivals, granted");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
@@ -8378,6 +8408,8 @@ mod tests {
                 153 => 1,
                 // Where sol1's champions start (154).
                 154 => 1,
+                // Which chassis a Clan Jenner stands on (155).
+                155 => 1,
                 _ => 1,
             })
             .sum()
@@ -9465,6 +9497,7 @@ mod tests {
                     craft_arrivals: preset.rules.craft_arrivals,
                     engine_loss: preset.rules.engine_loss,
                     arena_starts: preset.rules.arena_starts,
+                    clan_jenner: preset.rules.clan_jenner,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9630,6 +9663,7 @@ mod tests {
                         craft_arrivals: flat_flown.rules.craft_arrivals,
                         engine_loss: flat_flown.rules.engine_loss,
                         arena_starts: flat_flown.rules.arena_starts,
+                        clan_jenner: flat_flown.rules.clan_jenner,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9915,6 +9949,7 @@ mod tests {
                     craft_arrivals: preset.rules.craft_arrivals,
                     engine_loss: preset.rules.engine_loss,
                     arena_starts: preset.rules.arena_starts,
+                    clan_jenner: preset.rules.clan_jenner,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9964,7 +9999,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                154.. => 95,
+                155.. => 96,
+                154 => 95,
                 153 => 94,
                 152 => 93,
                 149..=151 => 92,
@@ -10180,6 +10216,7 @@ mod tests {
                         craft_arrivals: preset.rules.craft_arrivals,
                         engine_loss: preset.rules.engine_loss,
                         arena_starts: preset.rules.arena_starts,
+                        clan_jenner: preset.rules.clan_jenner,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10342,6 +10379,7 @@ mod tests {
                         craft_arrivals: preset.rules.craft_arrivals,
                         engine_loss: preset.rules.engine_loss,
                         arena_starts: preset.rules.arena_starts,
+                        clan_jenner: preset.rules.clan_jenner,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10556,6 +10594,7 @@ mod tests {
                 craft_arrivals: old_enhanced.rules.craft_arrivals,
                 engine_loss: old_enhanced.rules.engine_loss,
                 arena_starts: old_enhanced.rules.arena_starts,
+                clan_jenner: old_enhanced.rules.clan_jenner,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10893,6 +10932,7 @@ mod tests {
                 craft_arrivals: Rules::ENHANCED.craft_arrivals,
                 engine_loss: Rules::ENHANCED.engine_loss,
                 arena_starts: Rules::ENHANCED.arena_starts,
+                clan_jenner: Rules::ENHANCED.clan_jenner,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10926,6 +10966,7 @@ mod tests {
                     craft_arrivals: CraftArrivals::Awaited,
                     engine_loss: EngineLoss::Hovers,
                     arena_starts: ArenaStarts::Titanium,
+                    clan_jenner: ClanJenner::InnerSphere,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10983,6 +11024,7 @@ mod tests {
                     craft_arrivals: Rules::ENHANCED.craft_arrivals,
                     engine_loss: Rules::ENHANCED.engine_loss,
                     arena_starts: Rules::ENHANCED.arena_starts,
+                    clan_jenner: Rules::ENHANCED.clan_jenner,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11763,6 +11805,11 @@ mod tests {
                 1,
                 vec![field!(arena_starts: ArenaStarts; columns ArenaStarts::Dos, ArenaStarts::Dos; stores ArenaStarts::Titanium, ArenaStarts::Dos; replays ArenaStarts::Titanium)],
             ),
+            Rule::since(
+                155,
+                1,
+                vec![field!(clan_jenner: ClanJenner; columns ClanJenner::Iic, ClanJenner::Iic; stores ClanJenner::InnerSphere, ClanJenner::Iic; replays ClanJenner::InnerSphere)],
+            ),
         ]
     }
 
@@ -12014,6 +12061,7 @@ mod tests {
         expected.rules.craft_arrivals = CraftArrivals::Awaited;
         expected.rules.engine_loss = EngineLoss::Hovers;
         expected.rules.arena_starts = ArenaStarts::Titanium;
+        expected.rules.clan_jenner = ClanJenner::InnerSphere;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12041,6 +12089,7 @@ mod tests {
         file.ruleset.rules.craft_arrivals = Rules::ENHANCED.craft_arrivals;
         file.ruleset.rules.engine_loss = Rules::ENHANCED.engine_loss;
         file.ruleset.rules.arena_starts = Rules::ENHANCED.arena_starts;
+        file.ruleset.rules.clan_jenner = Rules::ENHANCED.clan_jenner;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12835,6 +12884,7 @@ mod tests {
             craft_arrivals: CraftArrivals::Awaited,
             engine_loss: EngineLoss::Hovers,
             arena_starts: ArenaStarts::Titanium,
+            clan_jenner: ClanJenner::InnerSphere,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12938,6 +12988,7 @@ mod tests {
             craft_arrivals: CraftArrivals::Awaited,
             engine_loss: EngineLoss::Hovers,
             arena_starts: ArenaStarts::Titanium,
+            clan_jenner: ClanJenner::InnerSphere,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

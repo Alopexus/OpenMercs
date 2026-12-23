@@ -615,6 +615,11 @@ pub struct FlightRules {
     /// in their caves under both presets, together in the middle of the arena
     /// in an older recording. `MERCS_ARENA_STARTS=titanium` for the middle.
     pub arena_starts: mercs_sim::arena_starts::ArenaStarts,
+    /// Which chassis a Clan Jenner stands on
+    /// (`mercs_sim::clan_jenner::ClanJenner`, `RULE` version 155, ADR 0329):
+    /// the Jenner IIC's under both presets, the Inner Sphere's in an older
+    /// recording. `MERCS_CLAN_JENNER=isjenner` for the Inner Sphere's.
+    pub clan_jenner: mercs_sim::clan_jenner::ClanJenner,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1430,6 +1435,12 @@ impl FlightRules {
                 mercs_campaign::ruleset::ArenaStarts::Dos => {
                     mercs_sim::arena_starts::ArenaStarts::Dos
                 }
+            },
+            clan_jenner: match resolved.rules.clan_jenner {
+                mercs_campaign::ruleset::ClanJenner::InnerSphere => {
+                    mercs_sim::clan_jenner::ClanJenner::InnerSphere
+                }
+                mercs_campaign::ruleset::ClanJenner::Iic => mercs_sim::clan_jenner::ClanJenner::Iic,
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

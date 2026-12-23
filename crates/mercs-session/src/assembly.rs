@@ -572,6 +572,10 @@ pub fn start_on(
         // 0328, both presets; an older recording and
         // `MERCS_ARENA_STARTS=titanium` the 16-bit archive's, the middle).
         group_assembly.arena_starts = rules.arena_starts;
+        // **A Clan Jenner on the Jenner IIC's chassis** (`RULE` 155, ADR
+        // 0329, both presets; an older recording and
+        // `MERCS_CLAN_JENNER=isjenner` the Inner Sphere's, as authored).
+        group_assembly.set_clan_jenner(rules.clan_jenner);
         if let Some((runtime, report)) = assembly::assemble_seats(
             bytes,
             &closure,
@@ -592,6 +596,10 @@ pub fn start_on(
             println!(
                 "arena starts: {:?} (Dos: sol1scn1's three champions each in its cave, as the DOS release and the 8-bit Titanium have them, RULE 154; MERCS_ARENA_STARTS=titanium for the 16-bit archive's, together in the middle, the rule before)",
                 rules.arena_starts
+            );
+            println!(
+                "clan jenner: {:?} (Iic: dom1scn1's Clan Mech on the Jenner IIC's chassis, RULE 155; MERCS_CLAN_JENNER=isjenner for the Inner Sphere's, as every release has it, the rule before)",
+                rules.clan_jenner
             );
             println!(
                 "player Mech {} from configuration {}, group {}",

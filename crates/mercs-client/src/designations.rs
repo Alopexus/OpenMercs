@@ -488,7 +488,8 @@ mod tests {
             ("ATLAS", "urb00std", "Crippled Atlas", "ATLAS", true),
             ("ORION", "urb00std", "Damaged Orion", "ORION", true),
             // Two more the rule changes over the archive's spawns: dom1's
-            // Jenner on the Jenner IIC's loadout reads its own chassis; the
+            // Jenner on the Jenner IIC's loadout reads its own chassis (a
+            // recording made before `RULE` 155 alone still flies it); the
             // Elementals' battle armour (`BODYARMR`, the catalog's one
             // non-Mech row, `isb`, which the table does not hold) its label.
             ("ISJENNER", "jnr00std", "Unknown Mech", "JENNER", true),
@@ -512,6 +513,17 @@ mod tests {
                 );
                 assert!(mech || designation.is_none(), "{chassis}/{configuration}");
             }
+        }
+        // **dom1's Jenner as `RULE` 155 has it**, on the Jenner IIC's own
+        // chassis, reads that Mech and is no CUSTOM.
+        for side in [Side::InnerSphere, Side::Clan] {
+            let (name, designation) =
+                card_name("jenner", "jnr00std", "Unknown Mech", &primary("jnr"), side);
+            assert_eq!(name, "JENNER IIC");
+            assert!(
+                designation.as_deref().is_none_or(|d| !d.ends_with(CUSTOM)),
+                "{designation:?}"
+            );
         }
     }
 

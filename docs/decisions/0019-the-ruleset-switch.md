@@ -1761,6 +1761,11 @@ arena (`Titanium`), 1 the DOS release's and the 8-bit Titanium's, each in its ca
 that predates it takes its column's; a recording that predates it replays as flown (the middle).
 `MERCS_ARENA_STARTS=titanium` gives 0, `dos` 1. See [0328](0328-sol1s-champions-start-in-their-caves.md).
 
+Version 155 (a player's report of `MAS6CAM1`, 23 December 2026) appends one byte: **which chassis a Clan Jenner stands
+on**, `Rules::clan_jenner`, 0 the Inner Sphere Jenner's, as every release has dom1scn1's (`InnerSphere`), 1 the Jenner
+IIC's own (`Iic`). **Both columns 1.** A save that predates it takes its column's; a recording that predates it replays
+as flown. `MERCS_CLAN_JENNER=isjenner` gives 0, `iic` 1. See [0329](0329-the-clans-jenner-is-the-jenner-iic.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

@@ -27,6 +27,7 @@ pub mod bet2_lbts;
 pub mod bet2_tank;
 pub mod bot_react;
 pub mod chassis_roots;
+pub mod clan_jenner;
 pub mod collision;
 pub mod command_computer;
 pub mod convergence;

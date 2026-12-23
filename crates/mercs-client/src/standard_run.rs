@@ -926,6 +926,8 @@ mod tests {
                     engine_loss: mercs_campaign::ruleset::EngineLoss::Hovers,
                     // Nor sol1's champions in their caves (154).
                     arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
+                    // Nor a Clan Jenner on its own chassis (155).
+                    clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1231,6 +1233,8 @@ mod tests {
                 engine_loss: mercs_campaign::ruleset::EngineLoss::Hovers,
                 // Nor sol1's champions in their caves (154).
                 arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
+                // Nor a Clan Jenner on its own chassis (155).
+                clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

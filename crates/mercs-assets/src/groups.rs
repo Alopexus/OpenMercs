@@ -230,6 +230,22 @@ fn member_placement(
 }
 
 impl GroupAssembly {
+    /// **Puts a Clan Jenner on the chassis `rule` gives it** (`RULE` version
+    /// 155, [`mercs_sim::clan_jenner`]): the model, the hit shapes, the gait
+    /// and every name that goes by the chassis follow it, the configuration
+    /// and the labels stay. A caller that does not ask keeps the archive's.
+    pub fn set_clan_jenner(&mut self, rule: mercs_sim::clan_jenner::ClanJenner) {
+        for member in &mut self.members {
+            if let Some(chassis) = mercs_sim::clan_jenner::chassis(
+                rule,
+                &member.chassis_resource,
+                &member.configuration,
+            ) {
+                chassis.clone_into(&mut member.chassis_resource);
+            }
+        }
+    }
+
     /// Where every member of one group stands once the group is placed.
     ///
     /// Returns `(actor_index, placement)` in member order. The anchor takes the

@@ -132,6 +132,7 @@ pub struct Overrides {
     pub craft_arrivals: Option<mercs_campaign::ruleset::CraftArrivals>,
     pub engine_loss: Option<mercs_campaign::ruleset::EngineLoss>,
     pub arena_starts: Option<mercs_campaign::ruleset::ArenaStarts>,
+    pub clan_jenner: Option<mercs_campaign::ruleset::ClanJenner>,
     pub texture_filter: Option<TextureFilter>,
     pub fades: Option<Fades>,
     pub eight_bit_look: Option<bool>,
@@ -297,6 +298,7 @@ impl Overrides {
             || self.craft_arrivals.is_some()
             || self.engine_loss.is_some()
             || self.arena_starts.is_some()
+            || self.clan_jenner.is_some()
             || self.texture_filter.is_some()
             || self.fades.is_some()
             || self.eight_bit_look.is_some()
@@ -665,6 +667,9 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.arena_starts {
         rules.arena_starts = v;
+    }
+    if let Some(v) = overrides.clan_jenner {
+        rules.clan_jenner = v;
     }
     // A newly requested triple on the short cadence must finish before
     // the next unit. Leave stored custom 138 combinations alone on replay.

@@ -1363,6 +1363,16 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `isjenner` (or `before`, `original`) a Clan Jenner on the Inner
+        // Sphere's chassis, the rule before `RULE` 155; `iic` (or `on`) on
+        // the Jenner IIC's, both columns'.
+        clan_jenner: if is(CLAN_JENNER_LEVER, &["isjenner", "before", "original"]) {
+            Some(mercs_campaign::ruleset::ClanJenner::InnerSphere)
+        } else if is(CLAN_JENNER_LEVER, &["iic", "on"]) {
+            Some(mercs_campaign::ruleset::ClanJenner::Iic)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2120,6 +2130,13 @@ pub const ENGINE_LOSS_LEVER: &str = "MERCS_ENGINE_LOSS";
 /// `titanium` the 16-bit archive's, together in the middle of the arena, and
 /// every flight's before the version. It makes a flight Custom.
 pub const ARENA_STARTS_LEVER: &str = "MERCS_ARENA_STARTS";
+
+/// **`MERCS_CLAN_JENNER=iic|on` or `isjenner|before|original`**: which
+/// chassis a Clan Jenner stands on (`RULE` 155, ADR 0329,
+/// `mercs_sim::clan_jenner`). `iic` is both columns', the Jenner IIC's own;
+/// `isjenner` the Inner Sphere's, as every release has `dom1scn1`'s, and
+/// every flight's before the version. It makes a flight Custom.
+pub const CLAN_JENNER_LEVER: &str = "MERCS_CLAN_JENNER";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4118,6 +4135,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "the_clans_jenner_is_the_iic_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.clan_jenner),
+                columns: ["Iic", "Iic"],
+                lever: CLAN_JENNER_LEVER,
+                words: &[
+                    ("isjenner before original ISJENNER", "InnerSphere"),
+                    ("iic on IIC", "Iic"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5195,6 +5224,17 @@ mod presentation_tests {
                 at: 153,
                 stored: &[],
                 replays: "Titanium",
+                words: &[],
+            },
+            // RULE 155: a recording at 154 replays a Clan Jenner on the Inner
+            // Sphere's chassis.
+            RecordingRow {
+                test: "the_clans_jenner_is_the_iic_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.clan_jenner),
+                careers: both(),
+                at: 154,
+                stored: &[],
+                replays: "InnerSphere",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

@@ -2285,6 +2285,22 @@ pub enum ArenaStarts {
     Dos,
 }
 
+/// **Which chassis a Clan Jenner stands on** (`RULE` version 155, ADR 0329;
+/// both columns the same): a correction of the original's data. Every
+/// release puts `dom1scn1`'s "Unknown Mech", which carries the Jenner IIC's
+/// weapons, on the Inner Sphere Jenner's chassis. Every recording made
+/// before 155 replays that. `MERCS_CLAN_JENNER=isjenner` (or `before`,
+/// `original`) for it, `iic` (or `on`) for the Jenner IIC's own. See
+/// `mercs_sim::clan_jenner`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClanJenner {
+    /// The Inner Sphere Jenner's, as every release has it, and every
+    /// recording made before `RULE` version 155.
+    InnerSphere,
+    /// The Jenner IIC's own: both columns.
+    Iic,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2799,6 +2815,9 @@ pub struct Rules {
     /// Where `sol1scn1`'s three champions start (`RULE` version 154): in
     /// their caves in both columns.
     pub arena_starts: ArenaStarts,
+    /// Which chassis a Clan Jenner stands on (`RULE` version 155): the
+    /// Jenner IIC's in both columns.
+    pub clan_jenner: ClanJenner,
 }
 
 impl Rules {
@@ -3100,6 +3119,8 @@ impl Rules {
         // sol1's champions start in their caves (RULE 154, ADR 0328), as in
         // the DOS release.
         arena_starts: ArenaStarts::Dos,
+        // A Clan Jenner is the Jenner IIC (RULE 155, ADR 0329).
+        clan_jenner: ClanJenner::Iic,
     };
 
     /// The project's departures, every one: the default.
@@ -3367,6 +3388,8 @@ impl Rules {
         engine_loss: EngineLoss::Crashes,
         // sol1's champions start in their caves (RULE 154, ADR 0328).
         arena_starts: ArenaStarts::Dos,
+        // A Clan Jenner is the Jenner IIC (RULE 155, ADR 0329).
+        clan_jenner: ClanJenner::Iic,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4402,6 +4425,10 @@ mod tests {
         row!("both_presets_start_sol1_s_champions_in_their_caves";
             arena_starts: ArenaStarts::Dos, ArenaStarts::Dos
             => {arena_starts: ArenaStarts::Titanium});
+        // RULE 155's Clan Jenner: both presets the Jenner IIC.
+        row!("both_presets_give_the_clans_jenner_its_own_chassis";
+            clan_jenner: ClanJenner::Iic, ClanJenner::Iic
+            => {clan_jenner: ClanJenner::InnerSphere});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's
