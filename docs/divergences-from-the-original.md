@@ -8,6 +8,15 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## An AI pilot answers fire from past his range, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0335](decisions/0335-damage-falls-off-with-distance-and-the-ai-answers.md), `RULE` version 161, Enhanced's column.
+**In the original** an AI pilot fires a weapon inside its listed range alone, though the player may fire at any distance.
+**Here**, shot at from beyond them, he answers with a laser, a PPC or a Gauss rifle out to where the shot still does a
+quarter of its damage, while his heat is under half of what he puts up with, and keeps closing. Lancemates and MercNet's
+bots do the same. **Classic's hold their fire.** **To put it back**: `MERCS_LONG_FIRE=listed`. **To have it in
+Classic**: `long`.
+
 ## Damage falls off past the listed range, Enhanced, 2026-12-24 — built, unflown
 
 [ADR 0335](decisions/0335-damage-falls-off-with-distance-and-the-ai-answers.md), `RULE` version 160, Enhanced's column.

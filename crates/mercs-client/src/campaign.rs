@@ -1468,6 +1468,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `listed` (or `off`, `before`) the rule before `RULE` 161, `long`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        long_fire: if is(LONG_FIRE_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.long_fire)
+        } else if is(LONG_FIRE_LEVER, &["listed", "off", "before"]) {
+            Some(mercs_campaign::ruleset::LongFire::Listed)
+        } else if is(LONG_FIRE_LEVER, &["long", "on"]) {
+            Some(mercs_campaign::ruleset::LongFire::Long)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2294,6 +2305,13 @@ pub const QUICK_START_LEVER: &str = "MERCS_QUICK_START";
 /// Classic's and every flight's before the version. The other one in either
 /// makes a flight Custom.
 pub const RANGE_FALLOFF_LEVER: &str = "MERCS_RANGE_FALLOFF";
+
+/// **`MERCS_LONG_FIRE=long|on`, `listed|off|before` or `classic`**: whether
+/// an AI pilot fires past his weapons' listed range at who attacked him
+/// (`RULE` 161, ADR 0335, `mercs_sim::long_fire`). `long` is Enhanced's
+/// column, `listed` Classic's and every flight's before the version. The
+/// other one in either makes a flight Custom.
+pub const LONG_FIRE_LEVER: &str = "MERCS_LONG_FIRE";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4403,6 +4421,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "an_ai_pilot_answers_fire_from_past_his_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.long_fire),
+                columns: ["Listed", "Long"],
+                lever: LONG_FIRE_LEVER,
+                words: &[
+                    ("listed off before classic OFF", "Listed"),
+                    ("long on ON", "Long"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5575,6 +5605,17 @@ mod presentation_tests {
                 at: 159,
                 stored: &[],
                 replays: "Whole",
+                words: &[],
+            },
+            // RULE 161: a recording at 160 replays as flown: an AI pilot
+            // fired inside his listed ranges alone.
+            RecordingRow {
+                test: "an_ai_pilot_answers_fire_from_past_his_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.long_fire),
+                careers: both(),
+                at: 160,
+                stored: &[],
+                replays: "Listed",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

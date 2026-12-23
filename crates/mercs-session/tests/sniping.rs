@@ -1,4 +1,4 @@
-//! **A held company shot at from far back** (`RULE` 158 to 160, ADRs 0334
+//! **A held company shot at from far back** (`RULE` 158 to 161, ADRs 0334
 //! and 0335; the report: a player with several ER PPCs stands far back on
 //! `lut2scn1` and destroys the enemy before it powers up).
 //!
@@ -20,6 +20,7 @@ use mercs_campaign::ruleset::{Difficulty, Ruleset};
 use mercs_session::assembly::{self, Assembled};
 use mercs_session::rules::FlightRules;
 use mercs_sim::ai::{ActorAllegiance, AiState};
+use mercs_sim::long_fire::LongFire;
 use mercs_sim::mech::{MechInput, MechState};
 use mercs_sim::mission::Status;
 use mercs_sim::mission_runtime::MissionRuntime;
@@ -290,7 +291,7 @@ fn fly(bytes: &[u8], brawls: bool, draws: u32, set: Set<'_>) -> Flight {
     seen
 }
 
-/// The rules by name: `before` none of them, one alone, or `all`.
+/// The rules by name: `before` none of the four, one alone, or `all`.
 fn rules(name: &str, runtime: &mut MissionRuntime) {
     let on = |rule: &str| name == "all" || name.split('+').any(|one| one == rule);
     runtime.wake_together = if on("158") {
@@ -308,17 +309,22 @@ fn rules(name: &str, runtime: &mut MissionRuntime) {
     } else {
         RangeFalloff::Whole
     };
+    runtime.long_fire = if on("161") {
+        LongFire::Long
+    } else {
+        LongFire::Listed
+    };
 }
 
 /// **The table**: both players, five starts each, under each rule alone and
-/// all of them. `SNIPE_RULES` names the columns (`159+160` two of them together),
+/// all four. `SNIPE_RULES` names the columns (`159+160` two of them together),
 /// `SNIPE_STARTS` the starts, `SNIPE_SCENE` another scene, `SNIPE_DIFFICULTY`
 /// `easy` or `hard`.
 #[test]
 #[ignore = "a measurement: needs the archive (MERCS_PRJ)"]
 fn the_yardstick() {
     let bytes = archive();
-    let named = std::env::var("SNIPE_RULES").unwrap_or("before,158,159,160,all".to_owned());
+    let named = std::env::var("SNIPE_RULES").unwrap_or("before,158,159,160,161,all".to_owned());
     let starts: u32 = std::env::var("SNIPE_STARTS").map_or(5, |n| n.parse().expect("a number"));
     let mut jobs = Vec::new();
     for brawls in [false, true] {
@@ -550,7 +556,7 @@ fn hit_one(bytes: &[u8], scene: &str, set: Set<'_>, which: Option<usize>) -> Wok
     }
 }
 
-/// What the tests fly by: all the rules, or, to see each fail as it did
+/// What the tests fly by: all four rules, or, to see each fail as it did
 /// before them, what `SNIPE_RULES` names.
 fn asked(runtime: &mut MissionRuntime) {
     let name = std::env::var("SNIPE_RULES").unwrap_or("all".to_owned());
@@ -574,6 +580,7 @@ fn enhanced_has_the_rules_and_classic_has_none() {
         assert_eq!(runtime.wake_together == WakeTogether::Together, together);
         assert_eq!(runtime.quick_start == QuickStart::Quick, enhanced);
         assert_eq!(runtime.range_falloff == RangeFalloff::Falls, enhanced);
+        assert_eq!(runtime.long_fire == LongFire::Long, enhanced);
     }
 }
 

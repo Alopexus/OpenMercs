@@ -48,6 +48,7 @@ use crate::world::World;
 mod coming_down;
 mod hired_evasion;
 pub mod lock_sight;
+mod long_shot;
 pub mod pilots;
 pub mod presented;
 pub mod relief_ai;
@@ -3001,6 +3002,12 @@ pub struct MissionRuntime {
     /// ADR 0335): all of it, as both builds, by default. See
     /// [`crate::range_falloff`].
     pub range_falloff: crate::range_falloff::RangeFalloff,
+    /// **Whether an AI pilot fires past his weapons' listed range** (`RULE`
+    /// 161, ADR 0335): never, as both builds, by default. See
+    /// [`crate::long_fire`].
+    pub long_fire: crate::long_fire::LongFire,
+    /// Which shots' source has hit which group, under that rule alone.
+    pub(crate) attackers: std::collections::BTreeSet<(u8, u32)>,
     /// Each AI actor's way out, under that rule alone.
     pub(crate) way_outs: Vec<crate::way_out::Way>,
     /// The mission second each group of DropShips lost the last that could
@@ -4136,6 +4143,8 @@ impl MissionRuntime {
             wake_together: crate::wake_together::WakeTogether::Alone,
             quick_start: crate::quick_start::QuickStart::Cold,
             quick_starts: Vec::new(),
+            long_fire: crate::long_fire::LongFire::Listed,
+            attackers: std::collections::BTreeSet::new(),
             range_falloff: crate::range_falloff::RangeFalloff::Whole,
             alarms: crate::wake_together::Alarms::default(),
             way_outs: Vec::new(),
@@ -11238,7 +11247,11 @@ impl MissionRuntime {
     /// Guided weapons never repeat on a held trigger, so a cycle opens only
     /// on a tick that came through here.
     fn aim_weapon_or_hold_fire(&mut self, index: usize, distance: f32, target: TargetHandle) {
-        match self.select_ai_weapon(index, distance) {
+        // Nothing offered here: a long shot at who attacked him (`RULE` 161).
+        let selected = self
+            .select_ai_weapon(index, distance)
+            .or_else(|| self.long_shot(index, distance, target));
+        match selected {
             Some(slot) => {
                 self.ai[index].input.selected_weapon = Some(slot);
                 let seated = &self.ai[index].mech.slots[slot];
@@ -14990,6 +15003,7 @@ impl MissionRuntime {
         {
             self.mech_of(struck).last_damaged_by = Some(attacker);
             self.note_held_hit(struck, attacker);
+            self.note_attacker(struck, attacker);
             if let (Struck::Ai(index), Some(fighter)) = (struck, &mut self.hired_fighter)
                 && fighter.slot == index
             {
@@ -38178,6 +38192,103 @@ mod tests {
             runtime.apply_record_change(HOSTILE_GROUP, 0, Some(1));
             assert!(cold.contains(&up(&mut runtime, 0).expect("it starts")));
         }
+    }
+
+    /// **An AI pilot's long shot** (`RULE` 161): at who hit his group, with a
+    /// laser, a PPC or a Gauss rifle, from past its listed range to where a
+    /// quarter of its damage is left; not while anything he carries is inside
+    /// its range, nor at half his heat, nor with rounds and missiles.
+    #[test]
+    fn a_long_shot_answers_who_hit_him_and_nobody_else() {
+        use crate::long_fire::LongFire;
+        let armed = |names: &[&str]| {
+            let mut spec = multi_weapon_spec();
+            spec.weapons.truncate(names.len());
+            for (mount, name) in spec.weapons.iter_mut().zip(names) {
+                let index = crate::weapon_catalog::index_of(name).expect(name);
+                mount.class = crate::weapon_catalog::class(index).expect("its class");
+            }
+            let mut runtime = actor_with(spec);
+            runtime.long_fire = LongFire::Long;
+            runtime
+        };
+        let target = |runtime: &MissionRuntime| {
+            TargetHandle(u16::try_from(runtime.player_shot_source()).expect("a handle"))
+        };
+        // Two hundred goes at it: the preference draw refuses most.
+        let chosen = |runtime: &mut MissionRuntime, metres: f32| {
+            let at = target(runtime);
+            (0..200).find_map(|_| runtime.long_shot(0, metres * 100.0, at))
+        };
+        let mut runtime = armed(&["MLAS", "erPPC"]);
+        assert_eq!(chosen(&mut runtime, 1_000.0), None, "nobody hit him");
+        // One of his group hit counts as he does.
+        let by = runtime.player_shot_source();
+        runtime.note_attacker(Struck::Ai(0), by);
+        assert_eq!(chosen(&mut runtime, 1_000.0), Some(1), "the ER PPC");
+        assert_eq!(chosen(&mut runtime, 1_207.0), Some(1), "a quarter is left");
+        assert_eq!(chosen(&mut runtime, 1_208.0), None, "less than a quarter");
+        assert_eq!(chosen(&mut runtime, 690.0), None, "the recovered choice's");
+        let stranger = TargetHandle(target(&runtime).0 + 40);
+        assert!((0..200).all(|_| runtime.long_shot(0, 100_000.0, stranger).is_none()));
+        // At half his tolerance of 48 he holds.
+        runtime.ai[0].mech.heat.current = 24.0;
+        assert_eq!(chosen(&mut runtime, 1_000.0), None, "too hot");
+        runtime.ai[0].mech.heat.current = 23.0;
+        assert_eq!(chosen(&mut runtime, 1_000.0), Some(1));
+        // A weapon that is gone is no weapon of his.
+        runtime.ai[0].mech.slots[1].destroyed = true;
+        assert_eq!(chosen(&mut runtime, 1_000.0), None);
+        // Under the rule before, never.
+        let mut runtime = armed(&["MLAS", "erPPC"]);
+        runtime.long_fire = LongFire::Listed;
+        runtime.note_attacker(Struck::Ai(0), by);
+        assert_eq!(chosen(&mut runtime, 1_000.0), None);
+
+        for (names, metres, expected) in [
+            // The LRM is inside its 630 m, so the PPC past its 540 waits.
+            (["LRM20", "PPC"].as_slice(), 600.0, None),
+            (&["LRM20", "PPC"], 700.0, Some(1)),
+            // Rounds and missiles are not thrown away, flamers never.
+            (&["LRM20", "AC10", "FLAMER"], 700.0, None),
+            // The shot that does the most from here: the large laser's 8 at
+            // 1.33 of its range against the medium's 5 at 2.2.
+            (&["MLAS", "LLAS"], 600.0, Some(1)),
+            // No farther than the shot flies: 507 m, not 472.
+            (&["MLAS"], 472.0, Some(0)),
+            (&["MLAS"], 473.0, None),
+        ] {
+            let mut runtime = armed(names);
+            let by = runtime.player_shot_source();
+            runtime.note_attacker(Struck::Ai(0), by);
+            assert_eq!(chosen(&mut runtime, metres), expected, "{names:?} {metres}");
+        }
+    }
+
+    /// **A pilot who strikes with a group fires the one long shot** and not
+    /// the weapons beside it, and the trigger is pulled for it.
+    #[test]
+    fn a_mode_pilots_long_shot_is_alone_in_its_group() {
+        let mut spec = multi_weapon_spec();
+        for (mount, name) in spec.weapons.iter_mut().zip(["MLAS", "erPPC", "MLAS"]) {
+            let index = crate::weapon_catalog::index_of(name).expect(name);
+            mount.class = crate::weapon_catalog::class(index).expect("its class");
+        }
+        let mut runtime = alpha_strike_actor(spec);
+        runtime.long_fire = crate::long_fire::LongFire::Long;
+        let by = runtime.player_shot_source();
+        let target = TargetHandle(u16::try_from(by).expect("a handle"));
+        runtime.note_attacker(Struck::Ai(0), by);
+        for _ in 0..200 {
+            runtime.ai[0].input.fire = true;
+            runtime.aim_weapon_or_hold_fire(0, 100_000.0, target);
+            if runtime.ai[0].input.fire {
+                break;
+            }
+        }
+        assert!(runtime.ai[0].input.fire, "he fires");
+        assert_eq!(runtime.ai[0].input.selected_weapon, Some(1));
+        assert_eq!(groups(&runtime), vec![0, ALPHA_STRIKE_GROUP, 0]);
     }
 
     /// **The band is band 2 alone**, so a target sitting exactly on a weapon's

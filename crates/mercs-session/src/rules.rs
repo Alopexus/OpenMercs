@@ -664,6 +664,12 @@ pub struct FlightRules {
     /// under Enhanced, all of it to the end of its flight under Classic and
     /// in an older recording. `MERCS_RANGE_FALLOFF=whole` for that.
     pub range_falloff: mercs_sim::range_falloff::RangeFalloff,
+    /// Whether an AI pilot fires past his weapons' listed range at who
+    /// attacked him (`mercs_sim::long_fire::LongFire`, `RULE` version 161,
+    /// ADR 0335): with energy weapons and Gauss rifles, to where the shot
+    /// still does a quarter of its damage under Enhanced, never under Classic
+    /// and in an older recording. `MERCS_LONG_FIRE=listed` for that.
+    pub long_fire: mercs_sim::long_fire::LongFire,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1554,6 +1560,10 @@ impl FlightRules {
                 mercs_campaign::ruleset::RangeFalloff::Falls => {
                     mercs_sim::range_falloff::RangeFalloff::Falls
                 }
+            },
+            long_fire: match resolved.rules.long_fire {
+                mercs_campaign::ruleset::LongFire::Listed => mercs_sim::long_fire::LongFire::Listed,
+                mercs_campaign::ruleset::LongFire::Long => mercs_sim::long_fire::LongFire::Long,
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

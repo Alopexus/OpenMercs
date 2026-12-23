@@ -228,6 +228,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         wake_together,
         quick_start,
         range_falloff,
+        long_fire,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -365,6 +366,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         wake_together,
         quick_start,
         range_falloff,
+        long_fire,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -604,6 +606,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             wake_together: pick!(rules.wake_together),
             quick_start: pick!(rules.quick_start),
             range_falloff: pick!(rules.range_falloff),
+            long_fire: pick!(rules.long_fire),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1185,6 +1188,9 @@ mod tests {
         // RULE 160: a shot does all of its damage to the end of its flight
         // under Classic.
         ("MERCS_RANGE_FALLOFF", "classic"),
+        // RULE 161: an AI pilot fires inside his listed ranges alone under
+        // Classic.
+        ("MERCS_LONG_FIRE", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),

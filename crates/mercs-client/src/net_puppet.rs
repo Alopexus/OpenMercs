@@ -1389,6 +1389,7 @@ pub(crate) mod tests {
                 wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                 quick_start: mercs_campaign::ruleset::QuickStart::Cold,
                 range_falloff: mercs_campaign::ruleset::RangeFalloff::Whole,
+                long_fire: mercs_campaign::ruleset::LongFire::Listed,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

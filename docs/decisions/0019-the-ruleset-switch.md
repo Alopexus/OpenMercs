@@ -1815,6 +1815,13 @@ column**). A save that predates it takes its column's; a recording that predates
 `MERCS_RANGE_FALLOFF=whole` gives 0, `falls` 1. See
 [0335](0335-damage-falls-off-with-distance-and-the-ai-answers.md).
 
+Version 161 (the same report) appends one byte: **whether an AI pilot fires past his weapons' listed range at who
+attacked him**, `Rules::long_fire`, 0 never (`Listed`, **Classic's column**, both builds'), 1 with lasers, PPCs and Gauss
+rifles, to where a quarter of the damage is left (`Long`, **Enhanced's column**). A save that predates it takes its
+column's; a recording that predates it replays as flown (inside the listed range alone). `MERCS_LONG_FIRE=listed` gives
+0, `long` 1. See
+[0335](0335-damage-falls-off-with-distance-and-the-ai-answers.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

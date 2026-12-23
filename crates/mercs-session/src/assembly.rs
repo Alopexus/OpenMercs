@@ -1656,6 +1656,13 @@ pub fn configure(
         "range fall-off: {:?} (Falls: a shot does its full damage to its listed range and a straight line less to nothing at twice it, a PPC's splash with it, RULE 160; Whole: all of it to the end of its flight, Classic's and before RULE 160; MERCS_RANGE_FALLOFF=whole|falls)",
         rules.range_falloff
     );
+    // **An AI pilot answers fire from past his listed range** (`RULE` 161,
+    // ADR 0335, Enhanced's column; Classic's and an older recording's not).
+    runtime.long_fire = rules.long_fire;
+    println!(
+        "long fire: {:?} (Long: an AI pilot fires lasers, PPCs and Gauss rifles past their listed range at who attacked his group, to where a quarter of the damage is left, RULE 161; Listed: inside it alone, Classic's and before RULE 161; MERCS_LONG_FIRE=listed|long)",
+        rules.long_fire
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

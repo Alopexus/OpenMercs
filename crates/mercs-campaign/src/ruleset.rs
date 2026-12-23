@@ -2447,6 +2447,24 @@ pub enum RangeFalloff {
     Falls,
 }
 
+/// **Whether an AI pilot fires past his weapons' listed range at who attacked
+/// him** (`RULE` version 161, Enhanced's column, ADR 0335): with energy
+/// weapons and Gauss rifles, out to where the shot still does a quarter of
+/// its damage, while none of his weapons is inside its listed range and his
+/// heat is under half; he keeps closing. Every recording made before 161
+/// replays as flown: an AI pilot fired inside his listed ranges alone.
+/// `MERCS_LONG_FIRE=listed` (or `off`, `before`), `long` (or `on`). See
+/// `mercs_sim::long_fire`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LongFire {
+    /// Never, as in both original builds: Classic's column, and every
+    /// recording's made before `RULE` version 161.
+    Listed,
+    /// At who attacked him or his group, out to where the shot still does a
+    /// quarter of its damage: Enhanced's column.
+    Long,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2989,6 +3007,9 @@ pub struct Rules {
     /// Whether a shot does less damage past its listed range (`RULE` version
     /// 160): Enhanced's alone.
     pub range_falloff: RangeFalloff,
+    /// Whether an AI pilot fires past his weapons' listed range at who
+    /// attacked him (`RULE` version 161): Enhanced's alone.
+    pub long_fire: LongFire,
 }
 
 impl Rules {
@@ -3309,6 +3330,9 @@ impl Rules {
         // A shot does all of its damage to the end of its flight (RULE 160,
         // ADR 0335).
         range_falloff: RangeFalloff::Whole,
+        // An AI pilot fires inside his listed ranges alone (RULE 161, ADR
+        // 0335).
+        long_fire: LongFire::Listed,
     };
 
     /// The project's departures, every one: the default.
@@ -3596,6 +3620,9 @@ impl Rules {
         quick_start: QuickStart::Quick,
         // A shot does less damage past its listed range (RULE 160, ADR 0335).
         range_falloff: RangeFalloff::Falls,
+        // An AI pilot answers fire from past his weapons' listed range (RULE
+        // 161, ADR 0335).
+        long_fire: LongFire::Long,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4669,6 +4696,10 @@ mod tests {
         row!("the_fall_off_parts_the_columns";
             range_falloff: RangeFalloff::Whole, RangeFalloff::Falls
             => {range_falloff: RangeFalloff::Whole}, {range_falloff: RangeFalloff::Falls});
+        // RULE 161: Enhanced's alone.
+        row!("the_long_fire_parts_the_columns";
+            long_fire: LongFire::Listed, LongFire::Long
+            => {long_fire: LongFire::Listed}, {long_fire: LongFire::Long});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's
