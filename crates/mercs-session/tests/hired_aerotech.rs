@@ -12,6 +12,7 @@ use mercs_app::input::ActionState;
 use mercs_campaign::career::{LanceSlot, Launch, Mech};
 use mercs_campaign::ruleset::{HiredFighter, Ruleset};
 use mercs_campaign::{hired_aerotech, save};
+use mercs_maths::Maths;
 use mercs_session::Session;
 use mercs_session::assembly;
 use mercs_session::flight_record::SimInput;
@@ -112,7 +113,7 @@ fn standing(session: &Session) -> (f32, f32) {
     let runtime = &session.runtime;
     let at = fighter(session).expect("he flies").mech.position;
     let player = runtime.pilots[0].mech.position;
-    let apart = ((at.x - player.x).powi(2) + (at.z - player.z).powi(2)).sqrt() / 100.0;
+    let apart = ((at.x - player.x).squared() + (at.z - player.z).squared()).sqrt() / 100.0;
     let top = mercs_sim::craft_patrol::scenery_top_under(
         &runtime.scenery,
         &runtime.scenery_polygons,
@@ -201,40 +202,6 @@ fn without_the_rule_he_stays_behind() {
     assert!(fighter(&start(&bytes, &nobody)).is_none());
 }
 
-fn near(session: &Session, at: mercs_sim::movement::Vector3) {
-    let runtime = &session.runtime;
-    for (n, t) in runtime.scenery.iter().enumerate() {
-        let gap = |a: f32, lo: f32, hi: f32| (lo - a).max(a - hi).max(0.0);
-        let d = gap(at.x, t.min.x, t.max.x)
-            .max(gap(at.y, t.min.y, t.max.y))
-            .max(gap(at.z, t.min.z, t.max.z));
-        if d < 5_000.0 {
-            let task = runtime
-                .path_tasks
-                .iter()
-                .position(|p| p.colliders.iter().any(|c| c.scenery == n));
-            println!(
-                "   scenery {n} gap {:.0} m task {task:?} box {:?} {:?}",
-                d / 100.0,
-                t.min,
-                t.max
-            );
-        }
-    }
-    for (n, a) in runtime.ai.iter().enumerate() {
-        let p = a.mech.position;
-        let d = ((p.x - at.x).powi(2) + (p.y - at.y).powi(2) + (p.z - at.z).powi(2)).sqrt();
-        if d < 10_000.0 {
-            println!(
-                "   ai {n} {:.0} m class {} state {}",
-                d / 100.0,
-                a.mech.spec.actor_class,
-                a.rules.state
-            );
-        }
-    }
-}
-
 /// What a second of a trace read.
 #[derive(Debug, Clone, Copy)]
 struct Read {
@@ -264,7 +231,6 @@ fn trace(
     let mut session = start(bytes, &launch(bytes, scene, 1, Ruleset::ENHANCED));
     disarm(&mut session);
     let whole = standing_armour(fighter(&session).expect("he flies"));
-    let mut hurt = whole;
     let mut read = Vec::new();
     let (mut before, mut rise) = (None, None);
     println!(
@@ -275,15 +241,15 @@ fn trace(
         let him = fighter(&session).expect("he flies");
         let (y, per_tick) = (
             him.mech.position.y,
-            (him.mech.motion_x.velocity.powi(2) + him.mech.motion_z.velocity.powi(2)).sqrt(),
+            (him.mech.motion_x.velocity.squared() + him.mech.motion_z.velocity.squared()).sqrt(),
         );
         let (state, heading) = (him.rules.state, him.mech.heading_degrees);
         let at = him.mech.position;
         let (apart, over) = standing(&session);
-        if over < 15.5 {
-            println!("LOW {scene} tick {tick}: {over} m over what is under him");
-            near(&session, at);
-        }
+        assert!(
+            over >= 15.5,
+            "{scene} tick {tick}: {over} m over what is under him, at {at:?}"
+        );
         if let Some(before) = before {
             let now: f32 = y - before;
             assert!(
@@ -292,22 +258,14 @@ fn trace(
             );
             if let Some(rise) = rise {
                 let change: f32 = now - rise;
-                if change.abs() > 1.0 {
-                    println!("JUMP {scene} tick {tick}: {change} now {now} over {over}");
-                    near(&session, at);
-                }
+                assert!(
+                    change.abs() <= 1.0,
+                    "{scene} tick {tick}: a jump of {change}"
+                );
             }
             rise = Some(now);
         }
         before = Some(y);
-        let left = standing_armour(fighter(&session).expect("he flies"));
-        if left < hurt {
-            println!(
-                "HURT {scene} tick {tick}: {hurt} to {left} at {at:?} over {over} state {state}"
-            );
-            hurt = left;
-            near(&session, at);
-        }
         if tick % SECOND == SECOND - 1 {
             let second = tick / SECOND + 1;
             let speed = per_tick * SECOND as f32 / 100.0;
@@ -461,7 +419,7 @@ fn nearest_hostile(session: &Session) -> usize {
     let player = runtime.pilots[0].mech.position;
     let far = |slot: &usize| {
         let at = runtime.ai[*slot].mech.position;
-        ((at.x - player.x).powi(2) + (at.z - player.z).powi(2)) as i64
+        ((at.x - player.x).squared() + (at.z - player.z).squared()) as i64
     };
     (0..runtime.ai.len())
         .filter(|&slot| {
@@ -521,7 +479,7 @@ fn he_strikes_the_players_target_and_comes_back() {
         let him = fighter(session).expect("he flies");
         let at = him.mech.position;
         let its = session.runtime.ai[target].mech.position;
-        let to = ((at.x - its.x).powi(2) + (at.z - its.z).powi(2)).sqrt() / 100.0;
+        let to = ((at.x - its.x).squared() + (at.z - its.z).squared()).sqrt() / 100.0;
         let (apart, over) = standing(session);
         let left = standing_armour(&session.runtime.ai[target]);
         println!(
@@ -576,7 +534,7 @@ fn strike(
         let him = fighter(session).unwrap();
         let (at, state) = (him.mech.position, him.rules.state);
         if let Some(to) = session.runtime.world.position(handle) {
-            let far = (at.x - to.x).hypot(at.z - to.z) / 100.0;
+            let far = (at.x - to.x).hypotenuse(at.z - to.z) / 100.0;
             nearest = nearest.min(far);
             if second % 5 == 0 {
                 let (apart, over) = standing(session);
@@ -609,7 +567,7 @@ fn he_strikes_a_building_and_comes_back() {
     let (slot, _) = statics
         .filter(|(_, s)| s.present && s.hit_points > 0)
         .min_by_key(|(_, s)| {
-            ((s.position.x - player.x).powi(2) + (s.position.z - player.z).powi(2)) as i64
+            ((s.position.x - player.x).squared() + (s.position.z - player.z).squared()) as i64
         })
         .expect("a building");
     let building = mercs_sim::ai::TargetHandle::new(

@@ -1950,18 +1950,29 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
     };
     let fighter = |client: &crate::Client| {
         let runtime = &client.runtime;
-        runtime.ai.iter().position(|a| {
-            a.group == runtime.pilots[0].group && a.formation_slot == FORMATION_SLOT
-        })
+        runtime
+            .ai
+            .iter()
+            .position(|a| a.group == runtime.pilots[0].group && a.formation_slot == FORMATION_SLOT)
     };
     for (down, aborted) in [(false, false), (false, true), (true, false)] {
         next_briefing(&mut shell, &source);
         let Effect::Launch(launch) = shell.launch_from(&source) else {
             panic!("a launch: {:?}", shell.take_notice());
         };
-        println!("{}: {} beside {}", launch.scene, pilot.name, launch.lance.len());
+        println!(
+            "{}: {} beside {}",
+            launch.scene,
+            pilot.name,
+            launch.lance.len()
+        );
         assert_eq!(launch.aerotech.as_ref().unwrap().person, Some(identity));
-        assert!(launch.lance.iter().all(|seat| seat.person != Some(identity)));
+        assert!(
+            launch
+                .lance
+                .iter()
+                .all(|seat| seat.person != Some(identity))
+        );
 
         pin_ruleset(Some(Ruleset::CLASSIC));
         let (classic, flight) = build(&launch);

@@ -17630,15 +17630,13 @@ impl App {
             }
             // **`ALT+X` and `ALT+C`**, `AEROTECHSTRIKE` and
             // `AEROTECHSTRIKE_JOIN` (`RULE` 149): the aerotech at the player's
-            // target, and back, whichever point is addressed. Both halves of
-            // the press are theirs, so `C`'s free look stays out of it.
-            KeyCode::KeyX | KeyCode::KeyC if alt => {
-                if down {
-                    self.client.sim_input(SimInput::IssueOrder {
-                        addressee: mercs_sim::command_computer::LEADER_SLOT,
-                        command: if code == KeyCode::KeyX { 2 } else { 3 },
-                    });
-                }
+            // target, and back, whichever point is addressed. The release goes
+            // on to the plain key, which ends a free look `C` began.
+            KeyCode::KeyX | KeyCode::KeyC if alt && down => {
+                self.client.sim_input(SimInput::IssueOrder {
+                    addressee: mercs_sim::command_computer::LEADER_SLOT,
+                    command: if code == KeyCode::KeyX { 2 } else { 3 },
+                });
             }
             // **The `ALT` command shortcuts**, which reach the same six
             // orders as the menu and address whichever point `ALT+1..3`

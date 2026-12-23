@@ -10413,7 +10413,7 @@ impl MissionRuntime {
                 let collider = &self.scenery[*i];
                 (collider.polygons.is_some() || !holds(collider, aim_at))
                     && !own.iter().any(|mine| overlap(mine, collider))
-                    && !(storeys && over_or_under(*i))
+                    && (!storeys || !over_or_under(*i))
                     && crate::projectiles::segment_hit_indexed(
                         from,
                         aim_at,
