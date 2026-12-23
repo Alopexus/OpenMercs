@@ -38,15 +38,27 @@ and a stored wreck kept its damaged parts as if whole.
    one price an item in all of the archive's definitions. The original gives 10,000 for a ferro-fibrous kit sold at
    500,000, MASC at 400,000, an endo steel kit at 200,000 and CASE at 50,000 (`0x1002694A`). Its figure stays where it
    is the higher: a single heat sink, sold at 2,000, comes off worth 50,000, and a double, sold at 6,000, worth 10,000.
-   The lab charges 50,000 for every slot changed, so no part can be fitted and taken off at a profit.
+   The lab charges 50,000 for every slot changed, so no part can be fitted in one visit and taken off in the next at a
+   profit.
 5. **SELL and REPAIR act on the row that is picked**, under Enhanced and a custom ruleset. The original, and Classic,
    sell a damaged copy first when an intact one is picked (`0x10004455`), at 15 % instead of 60 %, and repair the last
    damaged copy whichever is picked.
+6. **A visit to the lab that changes no slot changes no value** (2026-12-24, both rulesets). The charge counts slots that
+   differ from before the visit, and the 50,000 of a single sink was given for any sink taken off. So a sink bought for
+   2,000, fitted and taken off again, or put in the place of one taken off, came back worth 50,000 with nothing charged:
+   28,000 a sink at the store's 60 %, as often as sinks could be bought. The original has the same hole. Now, within one
+   visit, a part taken off is the one put on if there is one of its kind, with that one's value, and a part put on
+   replaces the one taken off (`WorkingCopy::take_off`, `use_up`). It holds for every kind of part. What a visit that
+   does change slots gives is as it was.
 
 ## Consequences
 
 - A Mech stored from a wreck has more empty slots than it did: about a third of its weapons and equipment, by the
   original's own rolls. Each can be repaired for 15 % of its value and fitted.
 - A Mech stored before this keeps what it has.
+- Item 4 opens no profit. Of the 627 Mechs the archive's definitions offer or give, none bought, stripped and sold back
+  comes nearer than a loss of 1.2 million. A wreck had for nothing is worth little more in parts than whole: only a MASC
+  of few slots sells for more than the lab charges to take it off, 184,000 over the 3.7 to 4 million of a Fire Moth sold
+  whole and 16,000 on an Executioner.
 - A part TAKEn from a wreck that is then stored no longer shows as lost on the Mech, waiting for the bay: its slots are
   free.

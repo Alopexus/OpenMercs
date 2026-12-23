@@ -1342,3 +1342,288 @@ fn every_shipped_mech_fits_inside_its_own_chassis() {
         over.len()
     );
 }
+
+/// What the Mech and the stock of `working` sell for, less what the lab
+/// charged. `original` values an equipment part as the original's lab does:
+/// a single heat sink 50,000, anything else 10,000.
+fn proceeds(
+    working: &mercs_campaign::lab::WorkingCopy,
+    owned: &mercs_campaign::career::Mech,
+    year: i32,
+    original: bool,
+) -> i64 {
+    use mercs_campaign::{career::ItemClass, lab};
+    let sixty = |value: i32| i64::from((value as f32 * 0.6).trunc() as i32);
+    let parts: i64 = working
+        .inventory
+        .iter()
+        .map(|item| match (item.class, item.catalog_index) {
+            (ItemClass::Equipment, 1) if original => sixty(50_000),
+            (ItemClass::Equipment, _) if original => sixty(10_000),
+            _ => sixty(item.value),
+        })
+        .sum();
+    sixty(lab::valuation(&working.mech, year)) + parts
+        - i64::from(lab::customisation_cost(&working.mech.config, &owned.config))
+}
+
+/// `owned` with every part off that the lab lets go, or the `only`th alone;
+/// and how many different codes it holds.
+fn strip(
+    owned: &mercs_campaign::career::Mech,
+    only: Option<usize>,
+) -> (mercs_campaign::lab::WorkingCopy, usize) {
+    let mut working = mercs_campaign::lab::WorkingCopy::new(owned, &[], Mode::MercenaryCommander);
+    let mut codes = Vec::new();
+    for (section, piece) in owned.config.pieces.iter().enumerate().take(8) {
+        for (slot, &code) in piece.active_critical_slots().iter().enumerate() {
+            if code == 0 || codes.contains(&code) {
+                continue;
+            }
+            codes.push(code);
+            if only.is_some_and(|n| n + 1 != codes.len()) {
+                continue;
+            }
+            // A part that stays (the engine, the gyro) is refused.
+            let _ = match code / 50 * 50 {
+                9000 => working.set_endo_steel(false),
+                9500 => working.set_ferro_fibrous(false),
+                _ => working.remove_critical(section, slot),
+            };
+        }
+    }
+    let count = codes.len();
+    (working, count)
+}
+
+/// What the best choice of parts to strip adds to a plain sale of `owned`,
+/// at today's values and at the original's.
+fn best_strip(owned: &mercs_campaign::career::Mech, year: i32) -> [i64; 2] {
+    let (_, parts) = strip(owned, None);
+    [false, true].map(|original| {
+        let plain = proceeds(
+            &mercs_campaign::lab::WorkingCopy::new(owned, &[], Mode::MercenaryCommander),
+            owned,
+            year,
+            original,
+        );
+        // Each part's charge, value and price stand alone.
+        (0..parts)
+            .map(|n| (proceeds(&strip(owned, Some(n)).0, owned, year, original) - plain).max(0))
+            .sum()
+    })
+}
+
+/// **No Mech is bought, stripped and sold at a profit** (ADR 0336): every
+/// Mech a definition offers or gives, in its year, stripped whole or of the
+/// parts that pay best. And one had for nothing, a wreck, is worth little
+/// more in parts than whole: only a MASC of few slots, the Fire Moth's or
+/// the Executioner's, sells for more than the lab charges to take it off.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn no_mech_is_bought_stripped_and_sold_at_a_profit() {
+    use mercs_campaign::{career::Mech, lab};
+    let archive = Archive::open();
+    let mut rows = Vec::new();
+    for name in archive.bwd.keys() {
+        let Some(definition) = archive.definition(name) else {
+            continue;
+        };
+        let Ok((contract, given)) = contract_from_definition(name, &definition, &archive) else {
+            continue;
+        };
+        let year = contract.campaign_year;
+        for owned in contract.offered.mechs.iter().chain(&given.mechs) {
+            let price = i64::from(lab::bay_price(owned, year));
+            let net = |working: &lab::WorkingCopy, original| {
+                proceeds(working, owned, year, original) - price
+            };
+            let whole = strip(owned, None).0;
+            let plain = net(
+                &lab::WorkingCopy::new(owned, &[], Mode::MercenaryCommander),
+                false,
+            );
+            let best = best_strip(owned, year);
+            rows.push((
+                plain + best[0],
+                [net(&whole, false), net(&whole, true)],
+                best,
+                price,
+                format!("{} in {name}, {year}", owned.designation),
+            ));
+        }
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row.0));
+    println!(
+        "{} Mechs offered or given; the ten nearest a profit:",
+        rows.len()
+    );
+    println!(
+        "net of the best strip | whole strip now, at the original's values | best strip's gain | price"
+    );
+    for row in rows.iter().take(10) {
+        println!("{row:?}");
+    }
+    assert!(rows.len() > 500);
+    for (best, whole, _, price, name) in &rows {
+        assert!(*best < 0 && whole[0] < 0, "{name} pays {best} at {price}");
+    }
+
+    let mut wrecks = Vec::new();
+    for name in archive.mek.keys() {
+        let (Some(config), Some(chassis)) = (
+            archive.mek(name),
+            mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())]),
+        ) else {
+            continue;
+        };
+        // Two unfinished records with no movement (`01afu`), eight MASCs on
+        // each, stand in no mission and no market (ADR 0274).
+        if chassis.tonnage < 20 || config.tonnage <= 0 || config.movement == 0 {
+            continue;
+        }
+        let owned = Mech {
+            repair_levels: None,
+            repair_config: None,
+            group_fire: Default::default(),
+            weapon_sets: Default::default(),
+            identity: Some(1),
+            chassis_key: chassis.key.into(),
+            designation: name.clone(),
+            era_year: 3050,
+            technology_base: chassis.technology_base,
+            assigned_crew: None,
+            pending_change: false,
+            lab_committed: false,
+            config,
+        };
+        let worth = i64::from(lab::valuation(&owned, 3050)) * 3 / 5;
+        wrecks.push((best_strip(&owned, 3050), worth, name.clone()));
+    }
+    wrecks.sort_by_key(|row| std::cmp::Reverse(row.0[0] - row.0[1]));
+    println!(
+        "{} wrecks; what stripping adds now, at the original's values | sold whole:",
+        wrecks.len()
+    );
+    for row in wrecks.iter().take(10) {
+        println!("{row:?}");
+    }
+    for ([now, before], worth, name) in &wrecks {
+        assert!(
+            now - before <= worth / 10,
+            "{name}: {now}, {before} of {worth}"
+        );
+    }
+}
+
+/// **A part put in the place of its like gains nothing**, nor one fitted in
+/// one visit and taken off in the next, on every Mech the markets offer: a
+/// single heat sink bought for 2,000 came off worth 50,000 (ADR 0336).
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn swapping_a_part_for_its_like_gains_nothing() {
+    use mercs_campaign::career::{Item, ItemClass, Mech};
+    use mercs_campaign::lab::{self, WorkingCopy};
+    let archive = Archive::open();
+    let mut price = BTreeMap::<i32, i32>::new();
+    let mut mechs = BTreeMap::<String, Mech>::new();
+    for name in archive.bwd.keys() {
+        let Some(definition) = archive.definition(name) else {
+            continue;
+        };
+        let Ok((contract, given)) = contract_from_definition(name, &definition, &archive) else {
+            continue;
+        };
+        for item in contract.offered.items {
+            if item.class == ItemClass::Equipment {
+                let least = price.entry(item.catalog_index).or_insert(item.value);
+                *least = (*least).min(item.value);
+            }
+        }
+        for mech in contract.offered.mechs.into_iter().chain(given.mechs) {
+            mechs.insert(mech.designation.clone(), mech);
+        }
+    }
+    let part = |index: i32| Item {
+        class: ItemClass::Equipment,
+        catalog_index: index,
+        value: price[&index],
+        installed: None,
+        damaged: false,
+    };
+    let off = |draft: &mut WorkingCopy, index, section, slot| match index {
+        7 => draft.set_ferro_fibrous(false),
+        8 => draft.set_endo_steel(false),
+        _ => draft.remove_critical(section, slot),
+    };
+    let sale = |draft: &WorkingCopy| i64::from((draft.inventory[0].value as f32 * 0.6) as i32);
+    let charge = |after: &Mech, before: &Mech| {
+        i64::from(lab::customisation_cost(&after.config, &before.config))
+    };
+    let mut worst = BTreeMap::<(&str, i32), i64>::new();
+    let mut note = |what, index, gain: i64| {
+        let most = worst.entry((what, index)).or_insert(i64::MIN);
+        *most = (*most).max(gain);
+    };
+    for owned in mechs.values() {
+        for (section, piece) in owned.config.pieces.iter().enumerate().take(8) {
+            // In the place of its like, in one visit.
+            for (slot, &code) in piece.active_critical_slots().iter().enumerate() {
+                let index = match code / 50 * 50 {
+                    8000 if lab::has_double_heat_sinks(&owned.config) => 2,
+                    8000 => 1,
+                    8500 => 6,
+                    9550 => 5,
+                    7000 => 10,
+                    9000 => 8,
+                    9500 => 7,
+                    _ => continue,
+                };
+                let bought = part(index);
+                let mut draft = WorkingCopy::new(
+                    owned,
+                    std::slice::from_ref(&bought),
+                    Mode::MercenaryCommander,
+                );
+                if off(&mut draft, index, section, slot).is_ok()
+                    && draft.place_critical(0, section).is_ok()
+                {
+                    let paid = i64::from(bought.value) + charge(&draft.mech, owned);
+                    note("swapped", index, sale(&draft) - paid);
+                }
+            }
+            // On in one visit, off in the next.
+            for &index in price.keys().filter(|i| !matches!(i, 3 | 4)) {
+                let bought = part(index);
+                let mut on = WorkingCopy::new(
+                    owned,
+                    std::slice::from_ref(&bought),
+                    Mode::MercenaryCommander,
+                );
+                if on.place_critical(0, section).is_err() {
+                    continue;
+                }
+                let fitted = on.mech.clone();
+                let Some((at, slot)) = (0..8).find_map(|s| {
+                    let old = &owned.config.pieces[s].critical_slots;
+                    let new = fitted.config.pieces[s].active_critical_slots();
+                    Some((s, (0..new.len()).find(|&c| new[c] != old[c])?))
+                }) else {
+                    continue;
+                };
+                let mut draft = WorkingCopy::new(&fitted, &[], Mode::MercenaryCommander);
+                if off(&mut draft, index, at, slot).is_ok() {
+                    let paid = i64::from(bought.value)
+                        + charge(&fitted, owned)
+                        + charge(&draft.mech, &fitted);
+                    note("on and off", index, sale(&draft) - paid);
+                }
+            }
+        }
+    }
+    for (what, gain) in &worst {
+        println!("{what:?}: {gain}");
+    }
+    assert!(worst.len() >= 12, "{worst:?}");
+    assert!(worst.values().all(|gain| *gain <= 0), "{worst:?}");
+}

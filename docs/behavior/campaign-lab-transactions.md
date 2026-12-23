@@ -1955,6 +1955,12 @@ rulesets** ([ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-i
 (`WorkingCopy::fit_kit`) or, where none is named, an intact one (`intact_kit`). A part that comes off is worth no less
 than the markets ask for it (`returned_value`, `catalog::market_equipment_value`).
 
+**One for one within a visit** (both rulesets, 2026-12-24, ADR 0336 item 6). The charge compares the slots before and
+after, so a part fitted and taken off again, or put where one of its kind stood, costs nothing. In the original each
+removal still makes a new record at the table's value, 50,000 for a single sink the markets sell at 2,000. Here a part
+of a kind put on in the visit comes off as that record, and one put on after a removal leaves the picked record in the
+stock and takes the removed one.
+
 ## Related specifications
 
 - [Campaign career state record](campaign-career-state.md)

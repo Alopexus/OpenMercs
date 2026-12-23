@@ -210,7 +210,7 @@ impl WorkingCopy {
         // A sink is as many cells as its kind takes, as the cooling counts.
         let kind = if was_double { 2 } else { 1 };
         for _ in 0..cells / each {
-            self.inventory.push(Item {
+            self.take_off(Item {
                 class: ItemClass::Equipment,
                 catalog_index: kind,
                 value: catalog::CRITICAL_EQUIPMENT[kind as usize].value_per_critical,
@@ -311,9 +311,7 @@ impl WorkingCopy {
             return Err(EditRefusal::AlreadyInstalled);
         }
         self.reserve(code)?;
-        if self.mode == Mode::MercenaryCommander {
-            self.inventory.remove(inventory_index);
-        }
+        self.use_up(inventory_index);
         Ok(())
     }
 
@@ -468,7 +466,7 @@ impl WorkingCopy {
                     let action = if refit.code == 9000 { 8 } else { 7 };
                     let index =
                         intact_kit(&draft.inventory, action).ok_or(EditRefusal::NoSuchItem)?;
-                    draft.inventory.remove(index);
+                    draft.use_up(index);
                 }
                 draft.distribution = None;
                 if refit.code == 9500 {
@@ -528,7 +526,7 @@ impl WorkingCopy {
                 }
             }
         }
-        self.inventory.push(item);
+        self.take_off(item);
         if code == 9500 {
             // Removing the type changes the points-per-ton control, not the
             // already allocated armour. Accept still checks the resulting mass.
