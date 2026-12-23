@@ -4446,7 +4446,7 @@ include!("shell_touch_controls.rs");
 // **Board 4's Options** (`docs/design/touch-shell/touch-board-4.md`), on
 // the whole frame wherever it opens. **No second copy of its logic**: the
 // page draws the desktop's own tab bodies (`menu_pages::gameplay`,
-// `presentation`, `graphics` and `sound_page::music`), whose controls
+// `presentation`, `graphics` and `sound_page::sound`), whose controls
 // (`toggle`, `choice_row`, `stepper`, ...) draw the board's rows instead of
 // the desktop's while this page has asked for them ([`touch_rows`]); every
 // other page, touch or not, keeps its controls as they were.
@@ -4464,9 +4464,10 @@ const OPTION_FULL: &str = "touch-options-full";
 const OPTION_FOCUS_SEEN: &str = "touch-options-focus-seen";
 
 /// Board 4's measures: the tabs at y 16 (GAMEPLAY 136, PRESENTATION 160,
-/// GRAPHICS 128, CONTROLS 128), Graphics' pages at y 72; the rows from 72
-/// (128 under Graphics' pages) to 352, 568 wide beside the 336 panel at
-/// 600, or 912 on the pages whose rows carry no note (decision 6).
+/// GRAPHICS 128, CONTROLS 128; and SOUND and ABOUT, 88 each, so that the
+/// six end short of the page's name), Graphics' pages at y 72; the rows
+/// from 72 (128 under Graphics' pages) to 352, 568 wide beside the 336
+/// panel at 600, or 912 on the pages whose rows carry no note (decision 6).
 const OPTION_TAB_TOP: f32 = 16.0;
 const OPTION_SUBTAB_TOP: f32 = 72.0;
 const OPTION_ROWS_BOTTOM: f32 = 352.0;
@@ -4481,6 +4482,7 @@ fn option_tab_width(name: &str) -> f32 {
     match name {
         "GAMEPLAY" => 136.0,
         "PRESENTATION" => 160.0,
+        "SOUND" | "ABOUT" => 88.0,
         _ => 128.0,
     }
 }
@@ -5124,6 +5126,7 @@ pub(super) fn options(
                             view.ruleset.presentation.hud == HudStyle::Enhanced,
                             view.ruleset.presentation.mech_models == MechModels::Remade,
                         ),
+                        Tab::Sound => super::sound_page::sound(ui, shell, view),
                         // Drawn by `controls_tab` instead.
                         Tab::Controls => {}
                     }
@@ -8851,9 +8854,9 @@ mod tests {
         assert!(!drawn.iter().any(|t| t.contains("0.0.0.0")), "{drawn:?}");
     }
 
-    /// **The volumes on touch**: the pad reaches each of them down the
-    /// Presentation page, a step on one moves it and keeps it chosen, and
-    /// asks for that kind's sample once it is let go.
+    /// **The volumes on touch**: the pad reaches each of them, and the
+    /// music's rows, down the Sound page, a step on one moves it and keeps
+    /// it chosen, and asks for that kind's sample once it is let go.
     #[test]
     fn the_pad_reaches_every_volume_and_moves_it() {
         use crate::sound_settings::{self as sound, Level};
@@ -8861,7 +8864,7 @@ mod tests {
             std::env::temp_dir().join(format!("volumes-{}", std::process::id())),
         ));
         super::super::menu_pages::reset_tab();
-        super::super::menu_pages::show_tab(super::super::menu_pages::Tab::Presentation);
+        super::super::menu_pages::show_tab(super::super::menu_pages::Tab::Sound);
         let mut page = |context: &egui::Context| {
             let view = mercs_shell::shell::OptionsView {
                 ruleset: shell.ruleset,
@@ -8894,7 +8897,13 @@ mod tests {
                 "the walk reaches {level:?}"
             );
         }
-        assert!(walked.contains(&row("Music in the menus")));
+        for music in [
+            "Remade soundtrack",
+            "Loop music without gaps",
+            "Music in the menus",
+        ] {
+            assert!(walked.contains(&row(music)), "the walk reaches {music}");
+        }
         // The interface's, which no other test's sound is of.
         let level = Level::Interface;
         let before = level.now();

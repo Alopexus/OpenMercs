@@ -203,7 +203,7 @@ impl Plan {
             Soundtrack::Originals => match originals {
                 None => {
                     plan.note = Some(
-                        "no original soundtrack folder is set (Options, Presentation, Music; or MERCS_ORIGINAL_MUSIC), so the remade set plays".to_string(),
+                        "no original soundtrack folder is set (Options, Sound, Music; or MERCS_ORIGINAL_MUSIC), so the remade set plays".to_string(),
                     );
                     plan.source = remade_source("");
                 }

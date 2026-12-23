@@ -282,7 +282,7 @@ uncorrelated one. *Gain* is what the conversion applied to the mono.
      takes its own pool's oldest voice, whose tail the new shot's crack
      covers, instead of a voice of the fight's.
 
-7. **The option** (Options, Presentation, after *Music*: section *Weapon and
+7. **The option** (Options, Sound, after *Music*: section *Weapon and
    Mech sounds*, the row *Weapons, Mech deaths and the reactor (Enhanced)*,
    ORIGINAL or REMADE): this machine's setting in `sound.json` (`library`),
    as the music level is, beside the Lightning and Motion rig rows' kind of

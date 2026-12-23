@@ -4203,7 +4203,7 @@ player's own copy of the original's tracks from a folder they name, looped
 as the disc; **with no folder set, Classic plays the remade set too, and
 says so**. The music's level is the original's Music slider, stepped from
 the mission menu's options and kept for the machine. Sound only. Two
-switches in the Options page's Presentation group, *Music*.
+switches in the Options page's Sound tab, *Music*.
 
 **Back to the original:** `MERCS_SOUNDTRACK=originals` with
 `MERCS_ORIGINAL_MUSIC=<a folder of the CD's tracks>` and

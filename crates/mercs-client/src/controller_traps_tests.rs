@@ -3634,7 +3634,7 @@ fn controller_traps_the_labs_buttons_press_counts() {
 // page's three halves, on both desktop sizes and the touch frame.
 
 /// The Options screen's pages, by the names the census prints.
-const OPTIONS_PAGES: [&str; 12] = [
+const OPTIONS_PAGES: [&str; 13] = [
     "gameplay",
     "presentation",
     "graphics:display",
@@ -3643,6 +3643,7 @@ const OPTIONS_PAGES: [&str; 12] = [
     "graphics:hud",
     "graphics:vr",
     "graphics:advanced",
+    "sound",
     "about",
     "controls:controller",
     "controls:keyboard",
@@ -3679,6 +3680,7 @@ fn open_options_page(rig: &mut Rig, page: &str, title: bool) {
         "graphics:hud" => graphics(PageTab::Hud),
         "graphics:vr" => graphics(PageTab::Vr),
         "graphics:advanced" => graphics(PageTab::Advanced),
+        "sound" => screens::show_tab(screens::Tab::Sound),
         "about" => screens::show_tab(screens::Tab::About),
         "controls:controller" => controls(View::Controller),
         "controls:keyboard" => controls(View::KeyboardMouse),

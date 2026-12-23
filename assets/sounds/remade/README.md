@@ -9,7 +9,7 @@ OpenMercs credits before release.
 These are Enhanced's default (the owner, checklist 23). Under Enhanced they
 play in place of the original's sounds for the weapons and events their
 pools name, and everything else plays the original's. *Weapons, Mech deaths
-and the reactor* set to ORIGINAL on the Options page's Presentation tab
+and the reactor* set to ORIGINAL on the Options page's Sound tab
 (or `MERCS_AUDIO_LIBRARY=original` for a run) plays the original's
 throughout. Classic always plays the original's. ADR 0208 has the catalogue
 of every file he sent, how each was converted, and why each pool is what it

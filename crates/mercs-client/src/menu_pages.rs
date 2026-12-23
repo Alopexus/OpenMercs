@@ -653,21 +653,24 @@ fn thumb_height(track: egui::Rect, shown: f32, content: f32) -> f32 {
 type Switch<'a> = (&'a str, bool, &'a dyn Fn(&mut Shell, bool));
 
 /// **The Options page's tabs** (the owner's overhaul, 2026-09-26): the
-/// ruleset, the presentation, this machine's graphics, and the controls,
+/// ruleset, the presentation, this machine's graphics, the sound (since
+/// 2026-12-24, before that the end of the presentation), and the controls,
 /// where the page was one long column with the controls behind a button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Tab {
     Gameplay,
     Presentation,
     Graphics,
+    Sound,
     Controls,
     About,
 }
 
-const TABS: [(Tab, &str); 5] = [
+const TABS: [(Tab, &str); 6] = [
     (Tab::Gameplay, "GAMEPLAY"),
     (Tab::Presentation, "PRESENTATION"),
     (Tab::Graphics, "GRAPHICS"),
+    (Tab::Sound, "SOUND"),
     (Tab::Controls, "CONTROLS"),
     (Tab::About, "ABOUT"),
 ];
@@ -719,7 +722,7 @@ pub(super) fn choose_tab(tab: Tab) {
 }
 
 /// The tab strip's tabs and their names, for the touch page's strip.
-pub(super) const TAB_NAMES: [(Tab, &str); 5] = TABS;
+pub(super) const TAB_NAMES: [(Tab, &str); 6] = TABS;
 
 /// **The tab strip**, across the top of the page: each tab's name in the
 /// title's capitals, the open one bright and underlined in amber.
@@ -771,7 +774,7 @@ pub(super) fn tabs(ui: &mut Ui) {
     ui.add_space(18.0);
 }
 
-/// The ruleset, the presentation and the graphics, a tab at a time; the
+/// The ruleset, the presentation, the graphics and the sound, a tab at a time; the
 /// controls are the controls page, which the caller draws under [`tabs`].
 pub(super) fn options(
     ui: &mut Ui,
@@ -794,6 +797,7 @@ pub(super) fn options(
             view.ruleset.presentation.hud == HudStyle::Enhanced,
             view.ruleset.presentation.mech_models == MechModels::Remade,
         ),
+        Tab::Sound => super::sound_page::sound(ui, shell, view),
         Tab::About => about(ui),
         Tab::Controls => {}
     }
@@ -1446,7 +1450,6 @@ pub(super) fn presentation(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::s
         ui,
         "Changes apply next flight. Environment overrides take priority.",
     );
-    super::sound_page::music(ui, shell, view);
 }
 
 thread_local! {
@@ -3138,4 +3141,9 @@ mod report_tests {
         drop(held);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[cfg(test)]
+mod options_tabs_tests {
+    include!("options_tabs_tests.rs");
 }

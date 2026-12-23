@@ -6730,6 +6730,8 @@ pub fn selftest_screens(bytes: &[u8]) {
     shoot("title-options", &mut shell);
     screens::show_tab(screens::Tab::Graphics);
     shoot("title-options-graphics", &mut shell);
+    screens::show_tab(screens::Tab::Sound);
+    shoot("title-options-sound", &mut shell);
     screens::reset_tab();
     // **Each of the Graphics tab's own tabs whole** (F3b; the tabs of
     // 2026-11-11): its rows and the strip under them alone on the field,
@@ -7519,22 +7521,24 @@ pub fn selftest_screens(bytes: &[u8]) {
         shoot(name, &mut shell);
     }
     shell.set_difficulty(level);
-    // The overhaul's other two tabs (2026-09-26).
+    // The page's other tabs.
     screens::show_tab(screens::Tab::About);
     shoot("options-about", &mut shell);
     screens::show_tab(screens::Tab::Presentation);
     shoot("options-presentation", &mut shell);
-    // The same page at its volumes and its music, on touch by the pad's
-    // focus on the last of the levels.
-    screens::hold_at_volume(true);
+    screens::show_tab(screens::Tab::Sound);
+    shoot("options-sound", &mut shell);
     if touch_frame {
-        focus.set(Some(egui::Id::new(("touch-option-row", "Interface"))));
+        // The music's rows, under the fold there: the pad's focus on one.
+        // Twice: the page moves on the pass after it is asked to.
+        focus.set(Some(egui::Id::new((
+            "touch-option-row",
+            "Music in the menus",
+        ))));
+        shoot("touch-options-sound-music", &mut shell);
+        shoot("touch-options-sound-music", &mut shell);
+        focus.set(None);
     }
-    // Twice: the page moves on the pass after it is asked to.
-    shoot("options-sound", &mut shell);
-    shoot("options-sound", &mut shell);
-    screens::hold_at_volume(false);
-    focus.set(None);
     screens::show_tab(screens::Tab::Graphics);
     shoot("options-graphics", &mut shell);
     if touch_frame {
@@ -14035,12 +14039,11 @@ mod screens {
     }
     use super::*;
     use egui::{Align, Color32, Layout, RichText, Ui};
+    /// The Options page's tabs, for the screen self-test.
     pub(super) use menu_pages::{
         AboutDetail, Tab, close_detail, open_detail, reset_tab, show_graphics_tab, show_tab,
         take_fox_request,
     };
-    /// The Options page's tabs, for the screen self-test.
-    pub(super) use sound_page::hold_at_volume;
 
     /// The touch Hangar's detail tab's context key (0 STATS, 1 CONDITION,
     /// 2 CREW), for the self-test's stills.
@@ -17989,7 +17992,7 @@ mod screens {
                 View::Options(_) => (
                     Choice::Options,
                     "OPTIONS",
-                    "GAMEPLAY, PRESENTATION, GRAPHICS, CONTROLS AND ABOUT",
+                    "GAMEPLAY, PRESENTATION, GRAPHICS, SOUND, CONTROLS AND ABOUT",
                     false,
                 ),
                 _ => (Choice::Close, "", "", false),

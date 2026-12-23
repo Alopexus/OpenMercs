@@ -93,7 +93,7 @@ OpenMercs has two presets. The original game had one way to play. Classic is tha
 Each preset is two things:
 
 - **Rules** (how the game plays): Options, **GAMEPLAY** tab, **Preset**.
-- **Presentation** (how it looks and sounds): Options, **PRESENTATION** tab, **Preset**.
+- **Presentation** (how it looks and sounds): Options, **PRESENTATION** tab, **Preset**. The preset also sets the soundtrack and its loop on the **SOUND** tab.
 
 Each has **CLASSIC**, **ENHANCED** and **CUSTOM**. If you change any single option under a preset, the preset reads **CUSTOM**. You can mix: the original's rules with the modern look, or the reverse.
 
@@ -506,12 +506,14 @@ Co-op is a career with friends. The commander hosts the career, up to three play
 
 ## 10. The options that matter
 
-**Options** has four tabs.
+**Options** has six tabs.
 
 - **GAMEPLAY**: the preset, the difficulty, the combat, AI and ground switches (section 4).
-- **PRESENTATION**: the preset, the Mechs, the picture, the volumes and the music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
+- **PRESENTATION**: the preset, the Mechs, the picture, lightning's flashes, and the motion rig.
 - **GRAPHICS**: this machine's settings, saved in `graphics.json` and not in a career. Six tabs of rows: **DISPLAY** (resolution, window mode, vertical sync, frame cap, render scale, anti-aliasing, bloom, field of view and others), **QUALITY**, **COCKPIT**, **HUD**, **VR** and **ADVANCED**. Each row has a line under it that says what it does and whether a change takes effect at once, at the next flight, or at the next start.
+- **SOUND**: the volumes and the music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
 - **CONTROLS**: section 5.
+- **ABOUT**: the build, the credits and the licences.
 
 **Quality.** A level (Low, Medium, High or Max; High on a fresh install) sets seven rows at once: the world's textures, the ground's variety, the sun's shadows, a blast's own shadows, the window glass, how often the dash's displays redraw, and how far the cockpit's own lights reach. Any of them can still be set by hand, and the page then shows no level. Beside the levels: **render scale** (the scene drawn at 50 to 100 percent of the window and scaled up; the HUD and the menus stay at the window's size), **anti-aliasing**, and the **remade textures' size** (2048, 1024 or 512), with a line saying what the choices take of the video memory. If the game runs slowly, lower the quality level, then the render scale.
 
@@ -529,7 +531,7 @@ Classic's look keeps the original's picture whatever the quality rows say, and t
 
 ### 11.1 The volumes
 
-Options, **PRESENTATION**, **Volume**, each from off to full in steps of 5 percent:
+Options, **SOUND**, **Volume**, each from off to full in steps of 5 percent:
 
 | Volume | What it covers |
 | --- | --- |
@@ -549,7 +551,7 @@ These are this machine's, kept in `sound.json`, and both presets use them.
 
 The original game's music was CD audio. OpenMercs plays either the project's remade soundtrack or your own copy of the original's tracks. The remade set is the default under Enhanced. Classic plays your copy, from a folder you name; if no folder is set, a mission under Classic plays the remade set.
 
-Options, **PRESENTATION**, **Music**:
+Options, **SOUND**, **Music**:
 
 - The switch "Missions play the remade soundtrack" (off: your own copy, from the folder below).
 - **Original soundtrack folder** (this machine): a folder of the original CD's tracks.

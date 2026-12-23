@@ -1,9 +1,9 @@
-// **The Options page's music**, on the Presentation tab (the mission-music
-// ADR): the volume of each kind of sound; the career's two settings, the
-// soundtrack and its loop; then this machine's, whether the shell has music
-// and the original soundtrack's folder, in `sound.json` beside the saves
-// (`sound_settings`); and the sound library Enhanced plays (ADR 0208), this
-// machine's too.
+// **The Options page's Sound tab** (the mission-music ADR; the end of the
+// Presentation tab until 2026-12-24): the volume of each kind of sound; the
+// career's two settings, the soundtrack and its loop; then this machine's,
+// whether the shell has music and the original soundtrack's folder, in
+// `sound.json` beside the saves (`sound_settings`); and the sound library
+// Enhanced plays (ADR 0208), this machine's too.
 //
 // Included into the shell's screens beside `menu_pages`, whose controls it
 // draws with.
@@ -24,23 +24,12 @@ thread_local! {
     /// The level moved and not yet heard: its sample waits for the pointer
     /// to be let go.
     static MOVED: std::cell::Cell<Option<Level>> = const { std::cell::Cell::new(None) };
-    /// The page held at its volumes, for the screen self-test's picture.
-    static AT_VOLUME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Hold the page scrolled to its volumes, or let it go.
-pub(crate) fn hold_at_volume(hold: bool) {
-    AT_VOLUME.with(|at| at.set(hold));
 }
 
 /// **Volume**: a row a level, in one column. A level moved is heard at once
 /// in whatever is sounding, and a short sound of its kind is played when it
 /// is let go.
 fn volume(ui: &mut Ui) {
-    ui.add_space(8.0);
-    if AT_VOLUME.with(std::cell::Cell::get) {
-        ui.scroll_to_cursor_animation(Some(egui::Align::Min), egui::style::ScrollAnimation::none());
-    }
     section(ui, "Volume");
     for level in Level::ALL {
         if level == Level::Music
@@ -92,9 +81,10 @@ fn found(folder: &std::path::Path) -> String {
     })
 }
 
-/// **Volume**, then **Music**: the career's soundtrack and loop, then the
-/// machine's switch for the shell's and its folder.
-pub(super) fn music(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::OptionsView) {
+/// **The tab**: **Volume**; then **Music**, the career's soundtrack and
+/// loop, the machine's switch for the shell's and its folder; then
+/// **Weapon and Mech sounds**.
+pub(super) fn sound(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::OptionsView) {
     volume(ui);
     let p = view.ruleset.presentation;
     ui.add_space(8.0);

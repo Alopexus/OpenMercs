@@ -145,7 +145,7 @@ the weapons' pools of the owner's selections of 2026-12-10: 26 more files
 (autocannons, Gauss, LRMs, SRMs, Arrow IV), cut where each shot goes quiet.
 
 Under Enhanced with *Weapons, Mech deaths and the reactor* at REMADE (the
-Options page's Presentation tab; `MERCS_AUDIO_LIBRARY=remade` for a run), a
+Options page's Sound tab; `MERCS_AUDIO_LIBRARY=remade` for a run), a
 weapon or event with a pool plays one of its samples, drawn so that none
 repeats until the pool is spent, where the original's would have played,
 placed and faded as the original's is. Classic plays the original's.
