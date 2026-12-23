@@ -272,6 +272,22 @@ fn same_kind(a: &Item, b: &Item) -> bool {
     (a.class, a.catalog_index) == (b.class, b.catalog_index)
 }
 
+/// **What a damaged part is worth off its Mech, or fitted**: the market's
+/// price, which TAKE gives the same part of the wreck. The original's higher
+/// figure for a sink ([`returned_value`]) is an intact one's.
+#[must_use]
+pub fn damaged_part_value(class: ItemClass, index: i32) -> i32 {
+    match class {
+        ItemClass::Equipment => {
+            catalog::market_equipment_value(index).unwrap_or_else(|| returned_value(index))
+        }
+        _ => usize::try_from(index)
+            .ok()
+            .and_then(|i| catalog::SHELL_WEAPONS.get(i))
+            .map_or(0, |row| row.purchase_value),
+    }
+}
+
 /// Both halves of the working copy roll back together. No mutation here reaches
 /// an owned record, moves money, or changes time.
 #[derive(Debug, Clone, PartialEq)]
@@ -340,7 +356,17 @@ impl WorkingCopy {
     /// on in this sitting comes off as the record it was. A single heat sink
     /// bought for 2,000, fitted and taken off again, was worth 50,000, and no
     /// slot had changed for the lab to charge (ADR 0336).
+    ///
+    /// A damaged one stays damaged (ADR 0336): it is no part put on in this
+    /// sitting, which takes intact ones alone, and gives none its value.
     fn take_off(&mut self, part: Item) {
+        if part.damaged {
+            self.inventory.push(Item {
+                value: damaged_part_value(part.class, part.catalog_index),
+                ..part
+            });
+            return;
+        }
         let part = match self.put_on.iter().rposition(|i| same_kind(i, &part)) {
             Some(at) => self.put_on.remove(at),
             None => {
@@ -503,7 +529,9 @@ impl WorkingCopy {
     ) -> Result<(), EditRefusal> {
         let mut next = self.clone();
         action(&mut next)?;
+        next.mech.forget_lost_damage();
         if next.mech.config != self.mech.config
+            || next.mech.damaged_parts != self.mech.damaged_parts
             || next.mech.group_fire != self.mech.group_fire
             || next.mech.weapon_sets != self.mech.weapon_sets
             || next.inventory != self.inventory
@@ -836,7 +864,7 @@ impl WorkingCopy {
             catalog_index: index,
             value,
             installed: None,
-            damaged: false,
+            damaged: self.mech.damaged_parts.contains(&code),
         };
         if self.mode == Mode::MercenaryCommander
             && self.inventory.iter().map(slot_cost).sum::<i32>() + removal_space(code)
@@ -1189,6 +1217,7 @@ pub fn restore_fixed_components(mech: &mut Mech, stock: &MekConfig) -> Option<(u
     }
     let returned = std::mem::take(&mut copy.inventory);
     mech.config = copy.mech.config;
+    mech.forget_lost_damage();
     let reference = mech
         .repair_config
         .get_or_insert_with(|| mech.config.clone());

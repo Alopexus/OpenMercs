@@ -166,6 +166,7 @@ impl Draft {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             config,
         };
         let parts = if catalogue {

@@ -163,6 +163,7 @@ pub(crate) fn mech_from_mek(name: &str, config: MekConfig, era_year: i32) -> Mec
         repair_config: None,
         group_fire: Default::default(),
         weapon_sets: Default::default(),
+        damaged_parts: Default::default(),
         identity: None,
         chassis_key,
         designation: name.to_owned(),

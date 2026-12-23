@@ -49,7 +49,7 @@ pub use calendar::{CalendarLine, CalendarView};
 mod career_records;
 mod cinematics;
 mod coop;
-pub use coop::{CoopFlown, CoopLaunch, CoopRefitRefusal, CoopSeat};
+pub use coop::{CoopFlown, CoopLaunch, CoopRefitRefusal, CoopSeat, HOLD_FULL};
 mod design_lab;
 pub use design_lab::{DesignAsk, DesignLab};
 mod debrief_text;
@@ -1194,6 +1194,8 @@ impl Shell {
                 } else {
                     apply_damage(&mut mech.config, &damage.sections);
                 }
+                // A damaged part lost in the mission is lost.
+                mech.forget_lost_damage();
                 if let Some(grouping) = &damage.grouping {
                     mech.regroup(grouping);
                 }
@@ -2230,7 +2232,8 @@ impl Shell {
             damaged: deficiency > 0
                 || reference.as_ref().is_some_and(|r| {
                     (0..8).any(|i| mercs_campaign::combat::section_missing(&mech.config, r, i))
-                }),
+                })
+                || mech.fitted_damaged().next().is_some(),
             pilot: mech.assigned_crew.and_then(|id| {
                 self.career
                     .as_ref()?
@@ -2531,6 +2534,7 @@ impl Shell {
                 source,
             ),
             lance,
+            damaged: career.map(damaged_weapons_told).unwrap_or_default(),
             aerotech: self
                 .career
                 .as_ref()
@@ -2826,6 +2830,37 @@ fn build_launch(career: &Career, contract: &Contract, ruleset: Ruleset) -> Resul
         star_index,
         ruleset,
     })
+}
+
+/// What the launch page says of the damaged weapons of the lance's Mechs, the
+/// player's own first.
+fn damaged_weapons_told(career: &Career) -> Vec<String> {
+    let lance = career
+        .crew
+        .iter()
+        .filter(|p| !p.is_player && p.assigned_mech.is_some())
+        .take(3);
+    career
+        .player()
+        .into_iter()
+        .chain(lance)
+        .filter_map(|person| {
+            let mech = career
+                .hangar
+                .iter()
+                .find(|m| m.identity.is_some() && m.identity == person.assigned_mech)?;
+            let said = match mech.damaged_weapons() {
+                0 => return None,
+                1 => "1 weapon is damaged and will not fire.".to_owned(),
+                n => format!("{n} weapons are damaged and will not fire."),
+            };
+            Some(if person.is_player {
+                said
+            } else {
+                format!("{}: {said}", career.mech_name(mech))
+            })
+        })
+        .collect()
 }
 
 fn apply_damage(config: &mut MekConfig, sections: &[SectionReport; 8]) {
@@ -3365,6 +3400,9 @@ pub struct BriefingView {
     /// What becomes of the company's aerotech pilot on this mission, where
     /// it has one.
     pub aerotech: Option<String>,
+    /// The weapons of the lance that are damaged and will not fire (ADR
+    /// 0336), a line a Mech. It launches all the same.
+    pub damaged: Vec<String>,
     pub can_launch: bool,
     pub refusal: Option<String>,
 }
@@ -4144,6 +4182,7 @@ mod tests {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: None,
             chassis_key: name.chars().take(3).collect(),
             designation: name.into(),

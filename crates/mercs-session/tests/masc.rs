@@ -430,6 +430,7 @@ fn a_mech_has_masc_only_while_it_is_fitted_and_whole() {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: Some(1),
             chassis_key: name[..3].to_owned(),
             designation: name.to_owned(),

@@ -21,6 +21,9 @@ pub struct CriticalLine {
     pub category: LabCategory,
     pub active: bool,
     pub changed: bool,
+    /// **The part is damaged** (ADR 0336): it does nothing in flight, the
+    /// repair bay mends it here, and it comes off damaged.
+    pub damaged: bool,
     pub remove_refusal: Option<&'static str>,
     /// **A reserved slot** of ferro-fibrous armour or endo steel (tester
     /// feedback item 62 in a design's lab, ADR 0295 in a career's): it reads
@@ -104,6 +107,8 @@ pub struct LabWeaponLine {
     /// As [`CriticalLine::technology`].
     pub technology: Option<&'static str>,
     pub category: LabCategory,
+    /// As [`CriticalLine::damaged`]: it will not fire.
+    pub damaged: bool,
     pub group: usize,
     /// **Its groups, a bit a group** (tester feedback item 29): several or
     /// none where the rules give a weapon several
@@ -411,16 +416,21 @@ impl Shell {
                 .map(lab::EditRefusal::message);
             view.ferro_fibrous = lab::has_ferro_fibrous(&draft.mech.config);
             view.endo_steel = lab::has_endo_steel(&draft.mech.config);
+            // A kit returned needs room in the hold as a part does.
+            let words = |why: lab::EditRefusal| {
+                self.players_words(why)
+                    .map_or_else(|| why.detail(), str::to_owned)
+            };
             view.armour_refusal = draft
                 .clone()
                 .set_ferro_fibrous(!view.ferro_fibrous)
                 .err()
-                .map(lab::EditRefusal::detail);
+                .map(words);
             view.structure_refusal = draft
                 .clone()
                 .set_endo_steel(!view.endo_steel)
                 .err()
-                .map(lab::EditRefusal::detail);
+                .map(words);
             view.engine_refusal = draft
                 .clone()
                 .set_alternate_engine(!view.alternate_engine)
@@ -476,7 +486,7 @@ impl Shell {
                             .clone()
                             .remove_critical(section.index, critical.slot)
                             .err()
-                            .map(lab::EditRefusal::message)
+                            .map(|why| self.players_words(why).unwrap_or(why.message()))
                     };
                 }
             }
@@ -713,6 +723,8 @@ impl Shell {
                 ),
                 technology: technology_at(weapon.weapon_class as usize),
                 category: weapon_category(weapon.weapon_class as usize),
+                damaged: u16::try_from(weapon.equipment_code)
+                    .is_ok_and(|code| working.damaged_parts.contains(&code)),
                 group: weapon.constructor_selector() as usize,
                 // Where the rules read one group a weapon, that one: a set
                 // an Enhanced flight left is kept, and not shown as flown.
@@ -755,6 +767,7 @@ impl Shell {
                 let held = held[index];
                 let before = baseline.config.pieces.get(index);
                 let authored = reference.as_ref().and_then(|m| m.pieces.get(index));
+                let hurt = super::repair::damaged_part_in(baseline, index);
                 LabSection {
                     index,
                     name: SECTION_NAMES[index],
@@ -763,15 +776,16 @@ impl Shell {
                     internal: piece.internal,
                     baseline_front: before.map_or(0, |p| p.armor),
                     baseline_rear: before.map_or(0, |p| p.rear_armor),
-                    damaged: before.zip(authored).is_some_and(|(p, r)| {
-                        p.armor < r.armor
-                            || p.rear_armor < r.rear_armor
-                            || p.internal < r.internal
-                            || p.active_critical_slots()
-                                .iter()
-                                .zip(r.active_critical_slots().iter().copied())
-                                .any(|(&live, wanted)| wanted != 0 && live != wanted)
-                    }),
+                    damaged: hurt
+                        || before.zip(authored).is_some_and(|(p, r)| {
+                            p.armor < r.armor
+                                || p.rear_armor < r.rear_armor
+                                || p.internal < r.internal
+                                || p.active_critical_slots()
+                                    .iter()
+                                    .zip(r.active_critical_slots().iter().copied())
+                                    .any(|(&live, wanted)| wanted != 0 && live != wanted)
+                        }),
                     destroyed: before
                         .is_some_and(|p| p.internal <= 0 && p.armor <= 0 && p.rear_armor <= 0),
                     wear: before.zip(authored).map_or(0, |(p, r)| {
@@ -786,7 +800,7 @@ impl Shell {
                             .iter()
                             .zip(r.active_critical_slots().iter().copied())
                             .any(|(&live, wanted)| wanted != 0 && live != wanted);
-                        if lost_equipment {
+                        if lost_equipment || hurt {
                             wear.max(CRITICALS_ONLY_WEAR)
                         } else {
                             wear
@@ -830,6 +844,7 @@ impl Shell {
                                     .map_or(LabCategory::Equipment, weapon_category),
                                 active: slot < piece.active_critical_slots().len(),
                                 changed: before.is_none_or(|p| p.critical_slots[slot] != code),
+                                damaged: code != 0 && working.damaged_parts.contains(&code),
                                 remove_refusal: None,
                                 reserved: held[slot].is_none() && lab::switch_reserved(code),
                             }
@@ -973,8 +988,18 @@ impl Shell {
                 self.notice = None;
                 Effect::None
             }
-            Err(why) => self.refuse(why.detail()),
+            Err(why) => {
+                let words = self.players_words(why).map(str::to_owned);
+                self.refuse(words.unwrap_or_else(|| why.detail()))
+            }
         }
+    }
+
+    /// What a co-op player's lab says of a refusal in place of the
+    /// commander's words: a full hold is one he can neither see nor empty.
+    fn players_words(&self, why: lab::EditRefusal) -> Option<&'static str> {
+        (self.coop_lab.is_some() && why == lab::EditRefusal::Capacity)
+            .then_some(super::coop::HOLD_FULL)
     }
 
     pub fn lab_armour(&mut self, section: usize, side: lab::ArmourSide, delta: i32) -> Effect {

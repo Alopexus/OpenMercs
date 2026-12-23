@@ -23,11 +23,16 @@ pub struct RepairNeed {
     pub charge: i32,
     pub stock_index: Option<usize>,
     pub missing: bool,
+    /// A damaged part mended where it is fitted (ADR 0336), for the store's
+    /// price for the same repair; nothing comes out of the stock.
+    pub mended: bool,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct RepairPlan {
     pub working: MekConfig,
     pub needs: Vec<RepairNeed>,
+    /// The damaged parts it mends or replaces, by critical code.
+    pub mended: Vec<u16>,
     pub structure_charge: i32,
     pub charge: i32,
     pub pending: bool,
@@ -53,7 +58,11 @@ pub fn repair_plan(
         deferred[need.section] |= need.missing;
     }
     let mut plan = plan_sections(career, mech, reference, selected, deferred);
-    for mut need in full.needs.into_iter().filter(|n| deferred[n.section]) {
+    for mut need in full
+        .needs
+        .into_iter()
+        .filter(|n| deferred[n.section] && !n.mended)
+    {
         need.stock_index = None;
         need.charge = 0;
         plan.needs.push(need);
@@ -71,6 +80,7 @@ fn plan_sections(
     let mut plan = RepairPlan {
         working: mech.config.clone(),
         needs: Vec::new(),
+        mended: Vec::new(),
         structure_charge: 0,
         charge: 0,
         pending: false,
@@ -193,9 +203,11 @@ fn plan_sections(
                 charge,
                 stock_index,
                 missing: consumes && stock_index.is_none(),
+                mended: false,
             });
         }
     }
+    mend_in_place(&mut plan, mech, selected, &restored_raw);
     if !lost.is_empty() {
         for piece in &plan.working.pieces {
             for code in piece.active_critical_slots() {
@@ -288,7 +300,7 @@ fn plan_sections(
     }
     plan.working.weapon_count = plan.working.weapons.len() as u32;
     plan.working.ammunition_count = plan.working.ammunition.len() as u32;
-    plan.pending = plan.working != mech.config;
+    plan.pending = plan.working != mech.config || !plan.mended.is_empty();
     // Keep the signed armour/structure difference until equipment is added;
     // the recovered settlement clamps the complete cost, not each family.
     plan.structure_charge =
@@ -318,6 +330,71 @@ fn plan_sections(
     plan
 }
 
+/// **The damaged parts of the selected sections, mended where they are
+/// fitted** (ADR 0336): each once, however many slots it takes, for 15 % of
+/// its value and no replacement. One in a destroyed section was replaced from
+/// the stock with the rest of it, so its mark goes and nothing is charged.
+fn mend_in_place(
+    plan: &mut RepairPlan,
+    mech: &Mech,
+    selected: [bool; 8],
+    replaced: &BTreeSet<u16>,
+) {
+    for code in mech.fitted_damaged() {
+        let fitted_in = |section: usize| {
+            mech.config
+                .pieces
+                .get(section)
+                .is_some_and(|p| p.active_critical_slots().contains(&code))
+        };
+        let Some(section) = (0..8).find(|&s| selected[s] && fitted_in(s)) else {
+            continue;
+        };
+        if replaced.contains(&code) {
+            plan.mended.push(code);
+            continue;
+        }
+        if mech.config.pieces[section].internal <= 0 {
+            continue;
+        }
+        let Some((class, catalog_index)) = part_of(&mech.config, code) else {
+            continue;
+        };
+        plan.mended.push(code);
+        plan.needs.push(RepairNeed {
+            section,
+            code: i32::from(code),
+            class,
+            catalog_index,
+            sourcing: Sourcing::Charged,
+            charge: damaged_price(damaged_part_value(class, catalog_index)),
+            stock_index: None,
+            missing: false,
+            mended: true,
+        });
+    }
+}
+
+/// The stores' name of the part of critical code `code` on `config`: its
+/// class and index. `None` for what no store holds.
+#[must_use]
+pub fn part_of(config: &MekConfig, code: u16) -> Option<(ItemClass, i32)> {
+    if code < 7000 {
+        return Some((ItemClass::Weapon, i32::from(code / 100)));
+    }
+    let index = match code / 50 * 50 {
+        8000 if has_double_heat_sinks(config) => 2,
+        8000 => 1,
+        8500 => 6,
+        9550 => 5,
+        7000 => 10,
+        9000 => 8,
+        9500 => 7,
+        _ => return None,
+    };
+    Some((ItemClass::Equipment, index))
+}
+
 /// Recompute from current durable state at activation. No partial writes on
 /// shortages/affordability refusal, and zero-cost work completes (ADR 0023).
 pub fn repair_commit(
@@ -344,6 +421,9 @@ pub fn repair_commit(
         career.inventory.remove(index);
     }
     career.hangar[index].config = plan.working;
+    for code in plan.mended {
+        career.hangar[index].damaged_parts.remove(&code);
+    }
     career.hangar[index].pending_change = false;
     career.balance = career.balance.wrapping_sub(plan.charge);
     Ok(Receipt {

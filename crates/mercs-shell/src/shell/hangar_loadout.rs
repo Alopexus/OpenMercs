@@ -14,6 +14,8 @@ pub struct LoadoutLine {
     pub technology: &'static str,
     /// Known destroyed mount or missing/exhausted ammunition bin.
     pub destroyed: bool,
+    /// Fitted and damaged (ADR 0336): it does nothing until it is repaired.
+    pub damaged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -45,15 +47,19 @@ impl HangarLoadout {
                         .any(|&slot| u32::from(slot) == code)
             })
         };
-        let group = |classes: Vec<(usize, bool)>| {
+        let hurt = |code: u32| {
+            u16::try_from(code).is_ok_and(|code| mech.fitted_damaged().any(|c| c == code))
+        };
+        let group = |classes: Vec<(usize, bool, bool)>| {
             let mut counts = BTreeMap::new();
             for index in classes {
                 *counts.entry(index).or_insert(0) += 1;
             }
             counts
                 .into_iter()
-                .map(|((index, destroyed), count)| LoadoutLine {
+                .map(|((index, destroyed, damaged), count)| LoadoutLine {
                     destroyed,
+                    damaged,
                     label: weapon_label(index),
                     count,
                     category: weapon_category(index),
@@ -85,6 +91,7 @@ impl HangarLoadout {
                                     .weapons
                                     .iter()
                                     .any(|live| live.equipment_code == w.equipment_code),
+                            hurt(w.equipment_code),
                         )
                     })
                     .collect(),
@@ -101,6 +108,7 @@ impl HangarLoadout {
                                     .ammunition
                                     .iter()
                                     .any(|live| live.ammunition_code == a.ammunition_code),
+                            false,
                         )
                     })
                     .collect(),
@@ -181,6 +189,7 @@ impl HangarLoadout {
                 },
                 technology: "",
                 destroyed: false,
+                damaged: false,
             });
         }
         for (present, label) in [(endo, "Standard structure"), (ferro, "Standard armour")] {
@@ -191,6 +200,36 @@ impl HangarLoadout {
                     category: LabCategory::Equipment,
                     technology: "",
                     destroyed: false,
+                    damaged: false,
+                });
+            }
+        }
+        // The counts above are of what is fitted; the damaged of them again,
+        // by kind.
+        for (family, label) in [
+            (
+                8000,
+                if double {
+                    "Double heat sink"
+                } else {
+                    "Single heat sink"
+                },
+            ),
+            (8500, "Jump jet"),
+            (9550, "CASE"),
+        ] {
+            let count = mech
+                .fitted_damaged()
+                .filter(|code| code / 50 * 50 == family)
+                .count();
+            if count > 0 {
+                view.equipment.push(LoadoutLine {
+                    label: format!("{label}, damaged"),
+                    count,
+                    category: LabCategory::Equipment,
+                    technology: "",
+                    destroyed: false,
+                    damaged: true,
                 });
             }
         }
@@ -202,6 +241,7 @@ impl HangarLoadout {
                 category: LabCategory::Equipment,
                 technology: "",
                 destroyed: false,
+                damaged: false,
             });
         }
         view

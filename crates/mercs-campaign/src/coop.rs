@@ -246,6 +246,7 @@ pub fn loan(mut config: MekConfig) -> Mech {
         repair_config: None,
         group_fire: Default::default(),
         weapon_sets: Default::default(),
+        damaged_parts: Default::default(),
         identity: None,
         chassis_key: LOAN[..3].to_owned(),
         designation: LOAN.to_owned(),
@@ -681,6 +682,7 @@ mod tests {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
         }
     }
 

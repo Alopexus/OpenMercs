@@ -25,6 +25,7 @@ fn slot(bytes: &[u8], identity: i32, configuration: &str, name: &str) -> LanceSl
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: Some(identity),
             chassis_key: configuration[..3].to_owned(),
             designation: configuration.to_owned(),

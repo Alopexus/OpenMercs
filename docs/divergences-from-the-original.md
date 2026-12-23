@@ -154,10 +154,11 @@ intact. Store a wreck as a Mech and every part the salvage screen called damaged
 bought for 500,000 comes back worth 10,000.
 
 **What ours does.** A damaged part cannot be fitted, a fitting uses up the copy picked, and a stored wreck's damaged
-parts go to the stores damaged. A part that comes off is worth no less than a market asks for it. And a single heat
+parts stay on it damaged: they do nothing in flight, the bay repairs them in place for 15% of their value, and one taken
+off is a damaged item. A part that comes off is worth no less than a market asks for it. And a single heat
 sink bought for 2,000 no longer becomes one of 50,000 by going on a Mech and off again, which cost nothing.
 
-**Back to the original:** `intact_kit` without its test, `SalvageSession::store` without the parts it takes off, and
+**Back to the original:** `intact_kit` without its test, `SalvageSession::store` without its marks, and
 `returned_value` without its `max`; `take_off` and `use_up` as a plain push and remove.
 
 ## A player salvages only Mechs, both presets, 2026-12-20 — built, unflown

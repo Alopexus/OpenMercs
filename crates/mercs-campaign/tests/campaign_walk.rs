@@ -118,6 +118,7 @@ fn shipped_refits_keep_cooling_stock_and_distributed_slots_together() {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: Some(1),
             chassis_key: chassis.key.into(),
             designation: name.clone(),
@@ -495,6 +496,7 @@ fn shipped_mechs_switch_armour_and_structure_into_reserved_slots() {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: None,
             chassis_key: chassis.key.into(),
             designation: name.clone(),
@@ -756,6 +758,7 @@ fn shipped_weapon_edits_keep_slots_records_stock_and_mass_together() {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             config: config.clone(),
             identity: Some(1),
             assigned_crew: None,
@@ -1360,6 +1363,7 @@ fn proceeds(
         .map(|item| match (item.class, item.catalog_index) {
             (ItemClass::Equipment, 1) if original => sixty(50_000),
             (ItemClass::Equipment, _) if original => sixty(10_000),
+            _ if item.damaged => i64::from(lab::damaged_price(item.value)),
             _ => sixty(item.value),
         })
         .sum();
@@ -1487,6 +1491,7 @@ fn no_mech_is_bought_stripped_and_sold_at_a_profit() {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: Some(1),
             chassis_key: chassis.key.into(),
             designation: name.clone(),
@@ -1498,7 +1503,40 @@ fn no_mech_is_bought_stripped_and_sold_at_a_profit() {
             config,
         };
         let worth = i64::from(lab::valuation(&owned, 3050)) * 3 / 5;
-        wrecks.push((best_strip(&owned, 3050), worth, name.clone()));
+        // The same Mech with every part damaged that a wreck may have so:
+        // sold whole, stripped of the best or of all, and each part then
+        // repaired in the store, it pays no more than mended on the Mech.
+        let codes = owned
+            .config
+            .pieces
+            .iter()
+            .flat_map(|p| p.active_critical_slots());
+        let hurt = Mech {
+            damaged_parts: codes
+                .copied()
+                .filter(|&c| (1..7000).contains(&c) || matches!(c / 50 * 50, 8000 | 8500 | 9550))
+                .collect(),
+            ..owned.clone()
+        };
+        let value = |code: u16| {
+            let (class, index) = lab::part_of(&hurt.config, code).unwrap();
+            i64::from(lab::damaged_part_value(class, index))
+        };
+        let parts: i64 = hurt.damaged_parts.iter().map(|&code| value(code)).sum();
+        // (Mended, it may be stripped like any other.)
+        let whole = best_strip(&owned, 3050);
+        let mended = worth - parts * 15 / 100;
+        let plain = i64::from(lab::valuation(&hurt, 3050)) * 3 / 5;
+        let stripped = proceeds(&strip(&hurt, None).0, &hurt, 3050, false);
+        let round = [
+            plain + best_strip(&hurt, 3050)[0],
+            stripped + parts * 3 / 10,
+        ];
+        assert!(
+            round.iter().all(|way| *way <= mended + whole[0] + 100),
+            "{name}: {round:?} against {mended} mended, {whole:?} more stripped"
+        );
+        wrecks.push((whole, worth, name.clone()));
     }
     wrecks.sort_by_key(|row| std::cmp::Reverse(row.0[0] - row.0[1]));
     println!(
@@ -1654,6 +1692,7 @@ fn every_shipped_mech_takes_its_remaining_armour() {
                 repair_config: None,
                 group_fire: Default::default(),
                 weapon_sets: Default::default(),
+                damaged_parts: Default::default(),
                 identity: Some(1),
                 chassis_key: chassis.key.into(),
                 designation: name.clone(),

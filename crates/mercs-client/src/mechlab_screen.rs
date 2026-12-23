@@ -93,8 +93,18 @@ fn drag_source(
 /// **A fitted part's name with its technology under it**, in the words of
 /// the inventory's rows, so the mark takes nothing from the name's width; a
 /// part without one is [`equipment_label`]'s. A narrow cell says `IS`.
-fn part_label(ui: &mut Ui, title: &str, tint: theme::Colour, technology: Option<&str>) {
-    let Some(technology) = technology else {
+///
+/// A damaged part says so in its place, in the red of the inventory's damaged
+/// rows, the technology after it (ADR 0336).
+fn part_label(
+    ui: &mut Ui,
+    title: &str,
+    tint: theme::Colour,
+    technology: Option<&str>,
+    damaged: bool,
+) {
+    let told = damaged.then(|| damaged_words(technology.map(short_technology)));
+    let Some(technology) = told.as_deref().or(technology) else {
         equipment_label(ui, title, tint);
         return;
     };
@@ -109,17 +119,33 @@ fn part_label(ui: &mut Ui, title: &str, tint: theme::Colour, technology: Option<
             .layout(Layout::top_down(Align::Min)),
     );
     equipment_name(&mut name, title);
-    let ink = colour(palette::TEXT_MUTED);
+    let ink = colour(if damaged {
+        palette::MONEY_NEG
+    } else {
+        palette::TEXT_MUTED
+    });
     let line = |words: &str| {
         ui.painter()
             .layout_no_wrap(words.to_owned(), ui::font_id(&type_ramp::LIST_SUB), ink)
     };
     let mut mark = line(technology);
     if mark.size().x > place.width() {
-        mark = line(short_technology(technology));
+        mark = line(if damaged {
+            "Damaged"
+        } else {
+            short_technology(technology)
+        });
     }
     let at = egui::pos2(place.left(), place.bottom() - mark.size().y);
     ui.painter().galley(at, mark, ink);
+}
+
+/// What a damaged part's second line says: `Damaged · IS`.
+pub(super) fn damaged_words(technology: Option<&str>) -> String {
+    technology.map_or_else(
+        || "Damaged".to_owned(),
+        |technology| format!("Damaged · {technology}"),
+    )
 }
 
 /// A technology's words where they have no room, as the Hangar's loadout
@@ -408,7 +434,13 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                                         palette::TEXT_MUTED,
                                         &format!("{:02}", critical.slot + 1),
                                     );
-                                    part_label(ui, &title, tint, critical.technology);
+                                    part_label(
+                                        ui,
+                                        &title,
+                                        tint,
+                                        critical.technology,
+                                        critical.damaged,
+                                    );
                                 });
                             };
                             let source = if critical.code != 0 && critical.remove_refusal.is_none()
@@ -1732,14 +1764,22 @@ fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                     &mut |ui| {
                         let tint = category_colour(weapon.category);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        match weapon.technology {
-                            Some(technology) => label_beside(
+                        // A damaged one will not fire, in any group.
+                        let damaged = weapon
+                            .damaged
+                            .then(|| damaged_words(weapon.technology.map(short_technology)));
+                        match damaged.as_deref().or(weapon.technology) {
+                            Some(words) => label_beside(
                                 ui,
                                 &weapon.label,
                                 tint,
-                                technology,
+                                words,
                                 &type_ramp::LIST_SUB,
-                                palette::TEXT_MUTED,
+                                if weapon.damaged {
+                                    palette::MONEY_NEG
+                                } else {
+                                    palette::TEXT_MUTED
+                                },
                             ),
                             None => equipment_label(ui, &weapon.label, tint),
                         }

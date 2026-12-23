@@ -701,3 +701,126 @@ fn lab_cards_armour_stills() {
         rig.still(&seen, &format!("armour-after-{}", display.name()));
     }
 }
+
+/// **A co-op player takes his parts off by every way there is**: the slot's
+/// `−`, two clicks, the pad's X and, on the desktop, a drag to the
+/// inventory, in the lab made from what the lobby sends. With the company's
+/// hold full they stay, and the screen says it is the hold, and whose to
+/// empty.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_co_op_players_parts_come_off_by_every_way() {
+    use mercs_campaign::career::{DROPSHIP_CAPACITY_SLOTS, Item, ItemClass};
+    let archive =
+        Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+    let slow = std::time::Duration::from_millis(600);
+    let ammo = Item {
+        class: ItemClass::Ammunition,
+        catalog_index: catalogue_row("aclrm5"),
+        value: 1_000,
+        installed: None,
+        damaged: false,
+    };
+    let mut wrong = Vec::new();
+    for display in DISPLAYS {
+        // The original's hold full, and this one's.
+        for stock in [100, 200, DROPSHIP_CAPACITY_SLOTS] {
+            let full = stock >= DROPSHIP_CAPACITY_SLOTS;
+            for way in ["minus", "two clicks", "X", "drag"] {
+                let mut rig = Rig::new(&archive, display, &format!("coop-{stock}-{way}"));
+                if way == "drag" && rig.touch() {
+                    continue;
+                }
+                let career = rig.shell.career.clone().unwrap();
+                let (mech, hold) = mercs_campaign::save::encode_coop_mech(
+                    &career.hangar[0],
+                    &vec![ammo.clone(); usize::try_from(stock).unwrap()],
+                );
+                let (mech, hold) = mercs_campaign::save::decode_coop_mech(&mech, &hold).unwrap();
+                let store = SaveStore::new(rig.root.join("coop-lab"));
+                rig.shell = Shell::coop_lab(store, "Company", career.balance, mech, hold, Some(0));
+                SHOWN.with_borrow_mut(|shown| *shown = None);
+                let view = rig.view();
+                // The weapon nearest the top of its list, so it is in sight.
+                let (section, part) = view
+                    .sections
+                    .iter()
+                    .flat_map(|s| s.criticals.iter().map(move |c| (s.index, c.clone())))
+                    .filter(|(_, c)| c.active && (1..7000).contains(&c.code))
+                    .min_by_key(|(_, c)| c.slot)
+                    .expect("a weapon");
+                rig.shell.select_lab_section(section);
+                rig.lab_page(false);
+                let cell = rig.slot_cell(section, part.slot).expect("the slot");
+                let on = cell.left_center() + egui::vec2(40.0, 0.0);
+                let seen = match way {
+                    "minus" | "X" => {
+                        let stop = rig.slot_stop(section, part.slot);
+                        match (way, stop.and_then(|id| Some((id, rig.rect_of(id)?)))) {
+                            ("minus", Some((_, rect))) => rig.click_at(rect.center()),
+                            (_, Some((id, _))) => {
+                                rig.put_focus(id);
+                                rig.pad(&[MenuNav::West])
+                            }
+                            // Dark: the pad and the pointer have the words.
+                            _ => rig.look(),
+                        }
+                    }
+                    "two clicks" => rig.quick_clicks(on, 2),
+                    _ => {
+                        let button = |pos, pressed| egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        };
+                        let row = egui::Id::new(("lab-stock-item", view.inventory[0].index));
+                        let to = rig.rect_of(row).expect("the inventory").center();
+                        for events in [
+                            vec![egui::Event::PointerMoved(on)],
+                            vec![button(on, true)],
+                            vec![egui::Event::PointerMoved(on - egui::vec2(60.0, 0.0))],
+                            vec![egui::Event::PointerMoved(to)],
+                            vec![button(to, false)],
+                            vec![egui::Event::PointerGone],
+                        ] {
+                            rig.host.push_events(events);
+                            rig.look();
+                        }
+                        rig.look()
+                    }
+                };
+                let name = format!("{} hold {stock}, {way}", rig.name);
+                let off = rig.shell.lab_edits().len() == 1
+                    && !rig.view().sections[section]
+                        .criticals
+                        .iter()
+                        .any(|c| c.code == part.code);
+                if off == full {
+                    wrong.push(format!(
+                        "{name}: {} {}: {:?}",
+                        part.label,
+                        if off { "came off" } else { "stayed" },
+                        seen.notice
+                    ));
+                }
+                let told = seen
+                    .texts
+                    .iter()
+                    .any(|t| t.text.contains("The company's hold is full"));
+                if told != full {
+                    wrong.push(format!("{name}: says the hold is full: {told}"));
+                }
+                if way == "two clicks" && full {
+                    rig.still(&seen, &format!("coop-hold-full-{}", display.name()));
+                    let bar = seen.notice.as_deref().unwrap_or_default();
+                    if !bar.contains("The company's hold is full") {
+                        wrong.push(format!("{name}: the bar says {bar:?}"));
+                    }
+                }
+                std::thread::sleep(slow);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
