@@ -38,7 +38,7 @@
 use mercs_formats::bwd_scene::Matrix4;
 
 use crate::chassis_animation::ChassisAnimation;
-use crate::chassis_model::ChassisModel;
+use crate::chassis_model::{ChassisModel, PartNode};
 use crate::pose::{self, Channel, Pose};
 
 use super::cycle::{self, LoopTiming};
@@ -136,6 +136,25 @@ pub struct Tuning {
     /// Commando at 2,209; at 2,200 the Commando keeps its lean and the Atlas
     /// takes half.
     pub run_lean_speed: f32,
+    /// **How far the body is carried under the walk's own height**, a share
+    /// of the leg, walking and running alike (zero standing): lower, a leg
+    /// reaches a longer step still bent. For a remade Mech whose own hips the
+    /// original's walk carries too high for a stride of its size
+    /// (2026-12-23: the Summoner, the Assassin and the Javelin took "lots of
+    /// short small footsteps", 0.6 s a stride, to keep their legs from
+    /// straightening). Zero for every other.
+    pub crouch: f32,
+    /// **Above zero, the hips are fastened to the torso**: drawn as one piece
+    /// with it, whatever turns either (the torso's twist and tilt, the step's
+    /// sway, the turn toward the way the body goes, [`Self::drift_hips`]),
+    /// each leg turning in its own hip joint instead. For a Mech whose arms
+    /// hang outside its legs on the hips' axle (the owner of the Nova,
+    /// 2026-12-23: "the hip pivot needs to be locked to the torso for this
+    /// mech and instead the thighs of the legs need to be able to pivot on
+    /// their ball joints"). Given the torso's twist alone, the hips still
+    /// swung with the legs in a turn at speed, "clipping out of the body and
+    /// exposing the connecting points of the arms". Zero for every other.
+    pub hips_lock: f32,
 
     // The feet.
     /// The least stance share at a creep, where the seed's own duty is
@@ -206,6 +225,28 @@ pub struct Tuning {
     /// How far ahead of its home a foot's moving neutral is led, a share of
     /// a stride's stance (half: the stance straddles the hip).
     pub lead: f32,
+
+    // Going backwards. The walk's stride and lead were tuned going forward
+    // and taken into the reverse as they were (the owner, 2026-12-23: "The
+    // summoner bobs up and down strangely when reversing"): its reverse loop
+    // stands behind the hip already, so led by 0.9 of a stance the Summoner's
+    // foot went from 91 to 371 behind the hip on a leg of 422, and the body
+    // sank 281 every stride to reach it. Each is 1 for a Mech that names
+    // none, its reverse as it was.
+    /// The stride in reverse, times the walk's.
+    pub reverse_stride: f32,
+    /// The lead in reverse, times [`Self::lead`]: with
+    /// [`Self::reverse_centre`] at 0, the one that makes it a half has the
+    /// stance straddle the foot's home.
+    pub reverse_lead: f32,
+    /// The share of the reverse loop's own stance middle kept, which stands
+    /// behind the foot's home.
+    pub reverse_centre: f32,
+    /// The most stance share in reverse: below a half, both feet are off the
+    /// ground for part of each stride, a backward trot.
+    pub reverse_duty: f32,
+    /// The share of [`Self::bob`] kept in reverse.
+    pub reverse_bob: f32,
 
     // Turning, slopes and stops.
     /// The radius a turn in place steps through, a share of the walk's
@@ -515,6 +556,8 @@ impl Default for Tuning {
             lean_down: 0.0,
             descent_shift: 0.5,
             descent_crouch: 0.0,
+            crouch: 0.0,
+            hips_lock: 0.0,
             descent_lift: 0.6,
             ease_height: EASE_HEIGHT,
             ease_lean: EASE_LEAN,
@@ -545,6 +588,11 @@ impl Default for Tuning {
             abduct_limit: 0.6,
             creep_lift: 0.4,
             lead: 0.5,
+            reverse_stride: 1.0,
+            reverse_lead: 1.0,
+            reverse_centre: 1.0,
+            reverse_duty: 1.0,
+            reverse_bob: 1.0,
             turn_radius: 0.5,
             hip_yaw_limit: 0.0,
             turn_carry: 1.0,
@@ -697,6 +745,8 @@ pub struct GaitRig {
     /// Per part, whether it is the upper body: the torso's parts, less the
     /// legs' and the hips'.
     upper: Vec<bool>,
+    /// The torso's own part, which [`Tuning::hips_lock`] fastens the hips to.
+    torso_part: Option<usize>,
     /// Per part, the leg it belongs to, if any.
     leg_of: Vec<Option<usize>>,
     /// The creep cadence, cycles a second: half the original's walk tempo.
@@ -899,6 +949,10 @@ impl GaitRig {
                 leg_of[p] = Some(i);
             }
         }
+        let torso_part = model.torso_node().and_then(|node| {
+            let of = |n: &PartNode| n.node_key - model.node_namespace_base == node;
+            model.part_nodes.iter().position(of)
+        });
         let mut upper = vec![false; model.part_nodes.len()];
         for p in model
             .torso_node()
@@ -934,6 +988,7 @@ impl GaitRig {
             knee_rest,
             body_root,
             upper,
+            torso_part,
             leg_of,
             hz_floor,
         })
@@ -2366,10 +2421,14 @@ impl Gait {
         // the level or going up, one at 45 degrees down. The slope's pitch
         // is positive where the ground ahead is lower.
         let travel = 2.0 * self.forward - 1.0;
+        // How far it goes backwards, 0 to 1, and the stride's share of that.
+        let backing = 1.0 - self.forward;
+        let backward_stride = lerp(1.0, tuning.reverse_stride.max(0.05), backing);
         let down = (eased * travel).max(0.0).to_radians().tan().min(1.0);
         let stride = (mix.stride
             * tuning.stride.max(0.05)
             * lerp(1.0, tuning.run_stride.max(0.05), self.forward * self.run)
+            * backward_stride
             / (1.0 + tuning.slope_step * steep)
             / (1.0 + tuning.descent_shift * down))
             .max(1.0);
@@ -2419,8 +2478,9 @@ impl Gait {
         let stride = if ramp > 0.0 && tuning.ramp_stride != 0.0 {
             let flat = (mix.stride
                 * tuning.stride.max(0.05)
-                * lerp(1.0, tuning.run_stride.max(0.05), self.forward * self.run))
-            .max(1.0);
+                * lerp(1.0, tuning.run_stride.max(0.05), self.forward * self.run)
+                * backward_stride)
+                .max(1.0);
             lerp(stride, flat, tuning.ramp_stride * ramp).max(1.0)
         } else {
             stride
@@ -2687,6 +2747,7 @@ impl Gait {
             mix.duty.min(tuning.run_duty),
             self.forward * self.run,
         );
+        let gait_duty = lerp(gait_duty, gait_duty.min(tuning.reverse_duty), backing);
         let unstretched = lerp(tuning.duty_floor.max(gait_duty), gait_duty, low);
         // A stretched stride's stance shortened, so its sweep past the hip
         // (the stance's share of the stride) stays as long as at the run the
@@ -2739,7 +2800,20 @@ impl Gait {
         } else {
             middle_target
         };
-        let lead = tuning.lead * (speed / hz) * duty;
+        let lead_share = tuning.lead * lerp(1.0, tuning.reverse_lead, backing);
+        let centre_share = lerp(1.0, tuning.reverse_centre, backing);
+        let lead = lead_share * (speed / hz) * duty;
+        // The torso as drawn, which the hips are fastened to (`hips_lock`),
+        // and how far ahead it carries each hip: walking, the leg's stance
+        // goes with its hip; standing, the feet stay and the legs reach.
+        let locked = rig
+            .torso_part
+            .filter(|_| tuning.hips_lock > 0.0 && !rig.body_root)
+            .map(|part| seed_pose.transforms[part]);
+        let hip_ahead = [0, 1].map(|i| {
+            let hip = rig.legs[i].joints[0].rest;
+            locked.map_or(0.0, |torso| point(&torso, hip)[2] - hip[2])
+        });
         let mut neutral = [[0.0_f32; 3]; 2];
         // Landed: each foot set down as it came to the ground (a footstep
         // each, below), or where it is should it not have come to it in
@@ -2950,7 +3024,7 @@ impl Gait {
             // not at once: dropped in a frame as the speed fell under the
             // moving threshold, it jumped a swinging foot's foothold (the
             // Catapult's reverse loop stands 137 back: 50 in a frame).
-            let centre = mix.centre[i] * self.motion * self.stance_middle;
+            let centre = mix.centre[i] * centre_share * self.motion * self.stance_middle;
             // Home and the stance's middle turned with the hips about the
             // pelvis.
             let (mut x, mut z) = (home[0], home[2] + centre);
@@ -2966,9 +3040,17 @@ impl Gait {
             }
             if turn_yaw != 0.0 {
                 let (sin, cos) = turn_yaw.to_radians().sin_cos();
-                let (dx, dz) = (x - rig.pelvis[0], z - rig.pelvis[2]);
-                x = rig.pelvis[0] + dx * cos + dz * sin;
-                z = rig.pelvis[2] - dx * sin + dz * cos;
+                // Its hips fastened to the torso, a leg turns about its hip.
+                let about = match locked {
+                    Some(_) => rig.legs[i].joints[0].rest,
+                    None => rig.pelvis,
+                };
+                let (dx, dz) = (x - about[0], z - about[2]);
+                x = about[0] + dx * cos + dz * sin;
+                z = about[2] - dx * sin + dz * cos;
+            }
+            if hip_ahead[i] != 0.0 {
+                z += hip_ahead[i] * self.motion * self.stance_middle;
             }
             // Led by the way the foot goes back past the body: round a turn
             // at its own speed (the turn's centre out on model +x for a
@@ -2976,12 +3058,12 @@ impl Gait {
             // body's drift.
             let omega = self.turning.to_radians() * tuning.turn_lead;
             let lead = if tuning.turn_lead > 0.0 {
-                tuning.lead * ((speed - omega * x) / hz) * duty
+                lead_share * ((speed - omega * x) / hz) * duty
             } else {
                 lead
             };
             if drift != 0.0 {
-                x += tuning.lead * ((drift + tuning.drift_step * omega * z) / hz) * duty;
+                x += lead_share * ((drift + tuning.drift_step * omega * z) / hz) * duty;
             }
             let mut local = [x, z + lead];
             // Setting off from standing (`first_step`), a swing comes down no
@@ -3272,7 +3354,23 @@ impl Gait {
                             // from it and held a swing that was in reach.
                             let h = hip[1] - foot.target[1] - rig.foot_offset[i][1];
                             let r = rig.legs[i].chain_length() * RUN_CARRY_REACH;
-                            let back = (r * r - h * h).max(0.0).sqrt();
+                            // On a slope the ground a trailing foot stands
+                            // on falls away behind (or rises, going down), so
+                            // how far back it may be and how far below the hip
+                            // it then is are found together. Read off the
+                            // last frame's height alone, each frame's answer
+                            // undid the one before: running up 22 degrees the
+                            // Stalker's trailing foot jumped 100 to and fro
+                            // every frame and its thigh shook by 18 degrees
+                            // (the owner, 2026-12-23: "a small wobble in each
+                            // of it's thighs while walking up-hill").
+                            let rises = -eased.to_radians().tan();
+                            let back = if rises == 0.0 {
+                                (r * r - h * h).max(0.0).sqrt()
+                            } else {
+                                let now = rest[2] - place.to_model(foot.target)[2];
+                                carry_back(r, h - rises * now, rises)
+                            };
                             // The travel that leaves it `back` behind the
                             // hip; none where it lifted further back.
                             let most = (az - rest[2] + back).max(0.0);
@@ -3399,6 +3497,7 @@ impl Gait {
             * self.motion
             * tuning.bob
             * lerp(1.0, tuning.run_bob, running)
+            * lerp(1.0, tuning.reverse_bob, backing)
             * mix.hips_bob
             * 2.0
             * (0.5 - dip);
@@ -3408,7 +3507,7 @@ impl Gait {
         let hump = 0.5 - 0.5 * (std::f32::consts::TAU * (2.0 * self.phase - duty)).cos();
         let arc =
             walked * self.motion * running * chain * (tuning.run_rise * hump - tuning.run_compress);
-        let crouch = walked * self.motion * mix.hips_mean;
+        let crouch = walked * self.motion * (mix.hips_mean - tuning.crouch * chain);
         self.knee_base = lowest + crouch;
         let height_target =
             lowest + self.knee_rise + crouch - self.motion * tuning.descent_crouch * chain * down;
@@ -3667,6 +3766,33 @@ impl Gait {
                 (into.multiply(&body), legs.map(|l| into.multiply(&l)))
             } else {
                 (body, legs)
+            };
+            // Its hips fastened to the torso (`hips_lock`): one piece with it,
+            // each leg hung from the hip where that leaves it, upright as
+            // above and turned about it by the turn's yaw.
+            let (body, legs) = match &locked {
+                None => (body, legs),
+                Some(torso) => {
+                    let body = upper.multiply(torso);
+                    let (sin, cos) = turn_yaw.to_radians().sin_cos();
+                    let legs = [0, 1].map(|i| {
+                        let hip = rig.legs[i].joints[0].rest;
+                        let at = point(&body, hip);
+                        let moved = sub3(at, point(&base, hip));
+                        // Across the leg's own plane, less what its foothold
+                        // goes ahead with it (`hip_ahead`).
+                        let aside = (moved[0] * across[0] + moved[1] * across[1]) * cos
+                            - (moved[2] - hip_ahead[i]) * sin;
+                        let drop = (hip[1] - rig.sole[i][1]).max(1.0);
+                        let out = (-aside / drop).clamp(-1.0, 1.0).asin().to_degrees();
+                        Matrix4::translation(to_f64(at))
+                            .multiply(&Matrix4::rotation_y(f64::from(turn_yaw)))
+                            .multiply(&Matrix4::rotation_z(f64::from(body_roll + out)))
+                            .multiply(&Matrix4::rotation_x(f64::from(pitch)))
+                            .multiply(&Matrix4::translation(to_f64(scale3(hip, -1.0))))
+                    });
+                    (body, legs)
+                }
             };
             out = Pose {
                 transforms: seed_pose
@@ -4533,6 +4659,17 @@ fn tip_clearance(
         .fold(f32::MAX, f32::min)
 }
 
+/// **How far behind its hip a foot on a slope is at the leg's reach**: the
+/// ground rising ahead by `rises` a unit, a foot `b` behind stands
+/// `under + rises * b` below the hip, and `r` from it. None where no place
+/// on the slope is in reach.
+fn carry_back(r: f32, under: f32, rises: f32) -> f32 {
+    let a = 1.0 + rises * rises;
+    let half = under * rises;
+    let within = half * half - a * (under * under - r * r);
+    ((within.max(0.0).sqrt() - half) / a).max(0.0)
+}
+
 /// `matrix` applied to the model point `p`.
 fn point(matrix: &Matrix4, p: [f32; 3]) -> [f32; 3] {
     #[allow(clippy::cast_possible_truncation)]
@@ -5343,6 +5480,40 @@ fn to_f32(p: [f64; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A trailing foot's place on a slope is its leg's reach from the
+    /// hip**, on the level the plain one, and the same answer however the
+    /// foot stood the frame before: read off that frame's height, a run up a
+    /// steep slope threw the foot to and fro (2026-12-23, the Stalker).
+    #[test]
+    fn a_trailing_foot_on_a_slope_settles_at_its_reach() {
+        let (r, under) = (700.0_f32, 620.0_f32);
+        let flat = (r * r - under * under).sqrt();
+        assert!((carry_back(r, under, 0.0) - flat).abs() < 1e-2);
+        for degrees in [-22.0_f32, -8.0, 8.0, 15.0, 22.0, 30.0] {
+            let rises = degrees.to_radians().tan();
+            let b = carry_back(r, under, rises);
+            let below = under + rises * b;
+            assert!(
+                b > 0.0 && (b.hypot(below) - r).abs() < 0.1,
+                "{degrees}: {b}"
+            );
+            // The old way, from two places the foot might have stood.
+            let old = |b: f32| (r * r - (under + rises * b).powi(2)).max(0.0).sqrt();
+            assert!((old(b) - b).abs() < 1.0, "{degrees}: the same place");
+        }
+        // Up 22 degrees the old way never settled there.
+        let rises = 22.0_f32.to_radians().tan();
+        let old = |b: f32| (r * r - (under + rises * b).powi(2)).max(0.0).sqrt();
+        let b = carry_back(r, under, rises);
+        let mut at = b + 5.0;
+        for _ in 0..20 {
+            at = old(at);
+        }
+        assert!((at - b).abs() > 40.0, "the control: {at} against {b}");
+        // Out of reach altogether: under the hip.
+        assert_eq!(carry_back(500.0, 620.0, 0.2), 0.0);
+    }
 
     #[test]
     fn a_turn_matrix_carries_from_to_to_and_turns_about_its_axis() {

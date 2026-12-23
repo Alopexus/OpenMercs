@@ -74,3 +74,52 @@ column. The lever `MERCS_MECH_GAIT=recovered|planted` overrides the rule;
 - The drawn arms swing a little differently from the static muzzles: the
   gap existed before (project notes) and is not widened.
 - Jumps, falls, limps and death poses are later milestones (M2 to M4).
+
+## Amended 2026-12-23: a lower body, hips fastened to the torso, a reverse of its own, and a steady foot uphill
+
+The owner flew eight newly remade Mechs, twice. These things in the walk came of it.
+
+**A lower body** (`Tuning::crouch`, a share of the leg, 0 for every Mech whose package does not say). Of the
+Summoner, the Flashman and the Assassin: "Lots of short small footsteps currently"; of the Javelin: "could use longer
+strides, more time with both legs in the air at a running pace". Their walks had been tuned only to keep a leg under 97
+percent of its length, and had bought it with a stride of 0.57 to 0.80 s where the Mechs he likes take 1.1 to 2.2. The
+original's own walk carries the hips at a height that leaves a remade leg no longer step. The body may now be carried
+lower by a share of the leg, moving only. Their packages carry the new walks: at half and full throttle a stride of 1.42
+and 1.18 s (Flashman), 1.18 and 1.15 (Summoner), 0.78 and 0.99 (Assassin), 0.94 and 1.13 (Javelin), none past 97 percent
+on the level.
+
+**Hips fastened to the torso** (`Tuning::hips_lock`, 0 for every Mech but the Nova). Of the Nova: "the hip pivot needs to
+be locked to the torso for this mech and instead the thighs of the legs need to be able to pivot on their ball joints".
+Its arms hang outside its legs on the hips' axle but turn with the torso, so whatever turned the hips parted the arms
+from their shoulders. Taking the torso's twist alone was not enough: "turning while moving forward or reverse at speed
+still has the hips cylinder rotating and clipping out of the body", for in a turn the hips and legs also turn toward the
+way the body goes (`drift_hips`), 45 degrees from the torso at full stick. The hips are now drawn as one piece with the
+torso, whatever turns either; each leg hangs from its end of the axle and turns there, about its own hip. The
+simulation's torso, its fire origins and its aim are as they were.
+
+**The reverse's own step** (`reverse_stride`, `reverse_lead`, `reverse_centre`, `reverse_duty`, `reverse_bob`; 1 for a
+Mech that names none). "The summoner bobs up and down strangely when reversing", and the Assassin and the Javelin "might
+need a look also". The stride and lead tuned going forward were taken into the reverse, whose loop already stands behind
+the hip: the Summoner's foot went from 91 to 371 behind its hip on a leg of 422, and the body sank 281 each stride to
+reach it. Told apart, its body moves 37; the Assassin's and the Javelin's full reverse stride takes 0.80 s where it took
+0.50 and 0.57. The Flashman had the Summoner's fault (a third of its leg) and the Nova's is steadier in a turn. Nothing
+going forward changes, to the bit.
+
+**A shorter step in a hard turn** (`turn_stride`, there since 2026-11-01 at 0): the Summoner's and the Flashman's
+lengthened strides ran out of reach with the stick hard over at speed, and the body jumped 22 percent of a leg in a
+frame. 0.4 and 0.3 bring that to 2 and 7; the Stalker's 0.2 cures a smaller one to one side. Straight ahead it does
+nothing.
+
+**A steady foot uphill** (every Mech). Of the Stalker: "a small wobble in each of it's thighs while walking up-hill".
+At a run a trailing foot is carried on with the body once it is as far behind its hip as the leg reaches
+(`run_carry`), and how far that is was read from the foot's height at the last frame. On a slope the height is what the
+answer changes, so up a steep one each frame undid the last: the Stalker's foot went 100 units to and fro every frame
+at 22 degrees and its thigh 18 degrees, the Nova's shin 33. The place on the slope at the leg's reach is now found
+directly (`carry_back`): 0.6 and 0.3 degrees. The level is unchanged to the bit.
+
+Left as it is: going down a hill steeper than about 25 degrees the body is raised in one frame for a leg folded too
+tight, which moves a thigh by about 3 degrees on every Mech, those flown and passed among them.
+
+Each is a lab slider and a lever (`MERCS_MECH_GAIT_CROUCH`, `MERCS_MECH_GAIT_HIPS_LOCK`,
+`MERCS_MECH_GAIT_REVERSE_STRIDE` and so on). Presentation only: no
+`RULE`, nothing in a recording.

@@ -148,6 +148,22 @@ pub fn fields() -> Vec<Field> {
             "going down, how far the body crouches, a share of the leg at a 45 degree descent"
         ),
         field!(
+            crouch,
+            BODY,
+            0.0,
+            0.3,
+            0.005,
+            "how far the body is carried under the walk's own height, a share of the leg: lower, a longer step still bends"
+        ),
+        field!(
+            hips_lock,
+            BODY,
+            0.0,
+            1.0,
+            1.0,
+            "above zero, the hips fastened to the torso, the thighs turning in their own hip joints (the Nova)"
+        ),
+        field!(
             ease_height,
             BODY,
             0.01,
@@ -339,6 +355,46 @@ pub fn fields() -> Vec<Field> {
             1.0,
             0.01,
             "how far ahead of home a foot's moving neutral is led, a share of a stride's stance"
+        ),
+        field!(
+            reverse_stride,
+            FEET,
+            0.3,
+            2.5,
+            0.01,
+            "the stride in reverse, times the walk's"
+        ),
+        field!(
+            reverse_lead,
+            FEET,
+            0.0,
+            2.0,
+            0.01,
+            "the lead in reverse, times the lead"
+        ),
+        field!(
+            reverse_centre,
+            FEET,
+            0.0,
+            1.0,
+            0.01,
+            "the share kept of the reverse loop's stance middle, which stands behind the hip"
+        ),
+        field!(
+            reverse_duty,
+            FEET,
+            0.2,
+            1.0,
+            0.01,
+            "the most stance share in reverse: below a half, both feet leave the ground"
+        ),
+        field!(
+            reverse_bob,
+            FEET,
+            0.0,
+            1.0,
+            0.01,
+            "the share of the bob kept in reverse"
         ),
         // Turning, slopes and stops.
         field!(

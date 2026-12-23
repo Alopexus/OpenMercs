@@ -516,6 +516,159 @@ fn a_turn_in_place_keeps_its_feet() {
     assert!(worst[0].1 < 260.0, "{:?}", worst[0]);
 }
 
+/// **The Nova's hips are fastened to its torso, its legs turning in their
+/// own joints** ([`Tuning::hips_lock`]; the owner, 2026-12-23: "the hip pivot
+/// needs to be locked to the torso for this mech and instead the thighs of
+/// the legs need to be able to pivot on their ball joints", and of a lock to
+/// the torso's twist alone: "turning while moving forward or reverse at speed
+/// still has the hips cylinder rotating and clipping out of the body"):
+/// standing, walking, running and reversing, its torso twisted and tilted and
+/// its body sliding through a turn, the hips' part goes everywhere as one
+/// piece with the torso's, each thigh stays on the axle's end and the feet
+/// stay on the ground. Without it, the control, the turn swings the hips away.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_novas_hips_are_fastened_to_its_torso() {
+    let bytes = archive();
+    let model = chassis_model::geometry(&bytes, "nova", chassis_model::NEAREST_DETAIL_LEVEL);
+    let animation = chassis_animation::animation(&bytes, "nova").expect("its walk");
+    let rig = GaitRig::new(&model, &animation).expect("its legs");
+    let part = |name: &str| model.part_names.iter().position(|n| n == name).unwrap();
+    let (hips, head) = (part("NV1_HIPS"), part("NV1_HEAD"));
+    let thighs = [part("NV1LULEG"), part("NV1RULEG")];
+    let flat = |_x: f32, _z: f32| 0.0_f32;
+    let soles = soles(&model, &rig.legs);
+    #[allow(clippy::cast_possible_truncation)]
+    let at = |pose: &Pose, part: usize, p: [f32; 3]| {
+        pose.transforms[part]
+            .transform_point(p.map(f64::from))
+            .map(|v| v as f32)
+    };
+    let apart =
+        |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+    // The speed along the heading, the slide across it, the turn, the run's
+    // share: as the simulation turns it at its full throttle either way.
+    let drives = [
+        (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32),
+        (400.0, 0.0, 0.0, 0.0),
+        (1200.0, -900.0, 90.0, 1.0),
+        (1200.0, 900.0, -90.0, 1.0),
+        (-600.0, -450.0, 90.0, 0.0),
+        (-600.0, 450.0, -90.0, 0.0),
+    ];
+    for (twist, tilt) in [(0.0_f32, 0.0_f32), (15.0, 8.0), (-15.0, -8.0)] {
+        let torso = mercs_assets::pose::torso_channels(&model, tilt, twist);
+        for (speed, drift, turn_rate, run_share) in drives {
+            for lock in [1.0_f32, 0.0] {
+                let tuning = Tuning {
+                    hips_lock: lock,
+                    ..Tuning::default()
+                };
+                let mut gait = Gait::new();
+                let (mut heading, mut x, mut z) = (0.0_f32, 0.0_f32, 0.0_f32);
+                let (mut parted, mut off_axle, mut foot) = (0.0_f32, 0.0_f32, 0.0_f32);
+                for frame in 0..240 {
+                    let (sin, cos) = heading.to_radians().sin_cos();
+                    x += (speed * sin + drift * cos) * DT;
+                    z += (speed * cos - drift * sin) * DT;
+                    heading += turn_rate * DT;
+                    let input = GaitInput {
+                        dt: DT,
+                        position: [x, 0.0, z],
+                        heading_degrees: heading,
+                        speed,
+                        drift,
+                        turn_rate,
+                        run_share,
+                        commanded: speed,
+                        jets: false,
+                        supported: true,
+                        climb: 0.0,
+                        torso: &torso,
+                    };
+                    let (pose, out) = gait.step(&rig, &model, &animation, &input, &flat, &tuning);
+                    if frame < 60 {
+                        continue;
+                    }
+                    for k in [0, 1] {
+                        let hip = rig.legs[k].joints[0].rest;
+                        let on_hips = at(&pose, hips, hip);
+                        parted = parted.max(apart(on_hips, at(&pose, head, hip)));
+                        off_axle = off_axle.max(apart(on_hips, at(&pose, thighs[k], hip)));
+                        if out.down[k] {
+                            foot = foot.max(sole_at(&pose, &soles[k]).0[1].abs());
+                        }
+                    }
+                }
+                let what = format!("twist {twist} tilt {tilt} at {speed}/{drift}, lock {lock}");
+                println!("{what}: parted {parted:.1}, off the axle {off_axle:.1}, foot {foot:.1}");
+                if lock > 0.0 {
+                    assert!(parted < 0.5, "{what}: the hips {parted} from the torso");
+                    assert!(off_axle < 1.0, "{what}: a thigh {off_axle} off the axle");
+                    assert!(foot < 12.0, "{what}: a foot {foot} off the ground");
+                } else if drift != 0.0 {
+                    assert!(parted > 100.0, "{what}: the control parted {parted}");
+                }
+            }
+        }
+    }
+}
+
+/// **The reverse's settings move nothing going forward**: the Summoner walked
+/// and run with every one of them set, against none, to the last bit.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn the_reverse_settings_leave_the_forward_walk_alone() {
+    let bytes = archive();
+    let model = chassis_model::geometry(&bytes, "summoner", chassis_model::NEAREST_DETAIL_LEVEL);
+    let animation = chassis_animation::animation(&bytes, "summoner").expect("its walk");
+    let rig = GaitRig::new(&model, &animation).expect("its legs");
+    let flat = |_x: f32, _z: f32| 0.0_f32;
+    let walk = |speed: f32, run_share: f32, tuning: &Tuning| {
+        let mut gait = Gait::new();
+        let mut poses = Vec::new();
+        for frame in 0..180 {
+            let input = GaitInput {
+                dt: DT,
+                position: [0.0, 0.0, speed * DT * frame as f32],
+                heading_degrees: 0.0,
+                speed,
+                drift: 0.0,
+                turn_rate: 0.0,
+                run_share,
+                commanded: speed,
+                jets: false,
+                supported: true,
+                climb: 0.0,
+                torso: &[],
+            };
+            let (pose, _) = gait.step(&rig, &model, &animation, &input, &flat, tuning);
+            poses.extend(pose.transforms.iter().map(|t| t.rows));
+        }
+        poses
+    };
+    let set = Tuning {
+        reverse_stride: 1.4,
+        reverse_lead: 0.6,
+        reverse_centre: 0.0,
+        reverse_duty: 0.45,
+        reverse_bob: 0.5,
+        ..Tuning::default()
+    };
+    for (speed, run_share) in [(400.0, 0.0), (1500.0, 1.0)] {
+        assert_eq!(
+            walk(speed, run_share, &set),
+            walk(speed, run_share, &Tuning::default()),
+            "forward at {speed}"
+        );
+    }
+    assert_ne!(
+        walk(-600.0, 0.0, &set),
+        walk(-600.0, 0.0, &Tuning::default()),
+        "the control: the reverse moves"
+    );
+}
+
 /// **A foot across a step's riser** (M1b, the bench's third fault): every
 /// walking chassis walked over the bench's steps (five risers 80 high, 320
 /// apart, up and then down), each foot down measured against the ground
