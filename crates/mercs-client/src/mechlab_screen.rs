@@ -977,12 +977,16 @@ fn step_response(ui: &mut Ui, text: &str, refusal: Option<&str>) -> egui::Respon
 /// A cell of the weapon groups' grid: lit when it is the choice, dark
 /// with its reason while the lab's edits are refused.
 fn group_cell(ui: &mut Ui, text: &str, lit: bool, refusal: Option<&str>, hint: &str) -> bool {
+    // Exactly a column wide: the kit's padding made CHAIN wider than G1, and
+    // put the columns after it out of line with the rows below.
+    let padding = std::mem::replace(&mut ui.spacing_mut().button_padding.x, 0.0);
     let response = ui.add_enabled(
         refusal.is_none(),
         egui::Button::new(text)
             .selected(lit)
             .min_size(egui::vec2(GROUP_CELL, GROUP_ROW)),
     );
+    ui.spacing_mut().button_padding.x = padding;
     let response = ui::follow_focus(response);
     if let Some(reason) = refusal {
         ui::explain_on_focus(ui, &response, reason);
@@ -991,8 +995,9 @@ fn group_cell(ui: &mut Ui, text: &str, lit: bool, refusal: Option<&str>, hint: &
     response.on_hover_text(hint).clicked()
 }
 
-/// The weapon groups' grid: five cells to a row beside the row's name.
-const GROUP_CELL: f32 = 60.0;
+/// The weapon groups' grid: five cells to a row beside the row's name, each
+/// as wide as a heading of two figures ("G1 \u{b7} 14").
+const GROUP_CELL: f32 = 76.0;
 const GROUP_ROW: f32 = 28.0;
 const GROUP_GAP: f32 = 4.0;
 /// The most of the weapons' rows shown before they scroll.
@@ -1000,7 +1005,7 @@ const GROUP_ROWS_SHOWN: f32 = 10.0;
 /// The weapon groups' strip at the right column's foot, its panel's height.
 const GROUPS_STRIP: f32 = 64.0;
 /// The weapon groups' window, and whether it is open (a context key).
-const GROUPS_WINDOW_WIDTH: f32 = 660.0;
+const GROUPS_WINDOW_WIDTH: f32 = 700.0;
 const WEAPON_GROUPS_OPEN: &str = "lab-weapon-groups-open";
 /// The Fitting costs window, open, and the pass it was last drawn.
 const COST_DETAILS_OPEN: &str = "lab-cost-details";
@@ -1600,7 +1605,12 @@ fn groups_strip(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
             muted(ui, &fire);
         });
     });
+    // Its own opaque ground: the kit's window is glass, and a grid of small
+    // cells cannot be read over the cards and the Mech behind it.
+    let ground =
+        egui::Frame::window(&context.style()).fill(colour(palette::PANEL_GLASS).to_opaque());
     let shown = egui::Window::new("Weapon groups")
+        .frame(ground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -3665,6 +3675,103 @@ mod tests {
                     && !cost.is_some_and(|c| c.1)
                 {
                     wrong.push(format!("{at}: COST DETAILS out of sight, {cost:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// **The weapon groups' window is a grid**: at every desktop size each
+    /// group's heading, its fire mode and its button on every weapon's row
+    /// have one centre, five columns evenly apart, no word over another, and
+    /// the window's ground hides the page behind it.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_weapon_groups_window_keeps_its_columns() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut wrong = Vec::new();
+        for size in DESKS {
+            let at = format!("{}x{}", size.0, size.1);
+            let (_, mut shell) = lab_states(&archive).remove(0);
+            shell.lab_group_fire(1, true);
+            let view = shell.mechlab_view(&archive);
+            assert!(view.weapons.len() > 1, "{at}: weapons to list");
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(theme::frame::HEIGHT);
+            let (mut notice, mut effect) = (None, None);
+            let mut texts = Vec::new();
+            let mut opaque = false;
+            for _ in 0..30 {
+                host.run(size, |context| {
+                    let pass = context.cumulative_pass_nr();
+                    context.data_mut(|d| {
+                        d.insert_temp(egui::Id::new(WEAPON_GROUPS_OPEN), (true, pass));
+                    });
+                    super::super::draw(context, &mut shell, &archive, &mut notice, &mut effect);
+                    texts = shown(context);
+                    let window =
+                        egui::LayerId::new(egui::Order::Middle, egui::Id::new("Weapon groups"));
+                    opaque = context.graphics(|g| {
+                        g.get(window).is_some_and(|list| {
+                            list.all_entries().any(|c| match &c.shape {
+                                egui::Shape::Rect(r) => r.rect.width() > 600.0 && r.fill.a() == 255,
+                                egui::Shape::Vec(all) => all.iter().any(|s| {
+                                    matches!(s, egui::Shape::Rect(r)
+                                        if r.rect.width() > 600.0 && r.fill.a() == 255)
+                                }),
+                                _ => false,
+                            })
+                        })
+                    });
+                });
+            }
+            let mut columns: [Vec<egui::Rect>; 5] = Default::default();
+            for (group, column) in columns.iter_mut().enumerate() {
+                let count = view.weapons.iter().filter(|w| w.in_group(group)).count();
+                let heading = format!("G{} · {count}", group + 1);
+                let button = format!("G{}", group + 1);
+                column.extend(
+                    texts
+                        .iter()
+                        .filter(|(said, _, seen)| *seen && (*said == heading || *said == button))
+                        .map(|t| t.1),
+                );
+            }
+            let mut modes: Vec<egui::Rect> = texts
+                .iter()
+                .filter(|(said, _, seen)| *seen && (said == "CHAIN" || said == "GROUP"))
+                .map(|t| t.1)
+                // The row's own name is GROUP too.
+                .filter(|r| r.left() > columns[0][0].left() - 20.0)
+                .collect();
+            modes.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            if modes.len() != 5 || !opaque {
+                wrong.push(format!("{at}: modes {modes:?}, an opaque ground {opaque}"));
+                continue;
+            }
+            if modes
+                .iter()
+                .any(|r| (r.center().y - modes[0].center().y).abs() > 0.5)
+            {
+                wrong.push(format!("{at}: the modes are not level: {modes:?}"));
+            }
+            for (group, column) in columns.iter_mut().enumerate() {
+                column.push(modes[group]);
+                let centre = modes[0].center().x + 80.0 * group as f32;
+                let off = column
+                    .iter()
+                    .map(|r| (r.center().x - centre).abs())
+                    .fold(0.0, f32::max);
+                // The heading, the mode and a button a weapon shown.
+                if column.len() < 4 || off > 1.5 {
+                    wrong.push(format!("{at}: G{} is {off} out: {column:?}", group + 1));
+                }
+                if column.iter().any(|r| r.width() > 78.0) {
+                    wrong.push(format!(
+                        "{at}: G{} runs into the next: {column:?}",
+                        group + 1
+                    ));
                 }
             }
         }
