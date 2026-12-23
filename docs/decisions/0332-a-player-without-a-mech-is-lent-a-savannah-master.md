@@ -17,16 +17,18 @@ flies four.
 
 ## Decision
 
-Decided 23 December 2026: in co-op, on any mission, whenever the commander has no Mech to give a player, he flies a
-free Savannah Master. It is never kept, sold or salvaged, and losing it costs nothing.
+Decided 23 December 2026: in co-op, on any mission, whenever a player has no Mech at the launch, he flies a free
+Savannah Master. It is never kept, sold or salvaged, and losing it costs nothing.
 
-1. **Who.** Each connected player without a Mech, less one for each Mech standing free in the bay (crewed by nobody and
-   not a wreck), in the roster's order (`mercs_campaign::coop::owed_a_loan`). A free Mech is the commander's to assign:
-   his page says so under the player it is free for, who can ask for it, and who stays behind if nobody assigns it, as
-   before. Never the commander himself, and never an AI lance mate.
+1. **Who.** Each connected player without a Mech, in the roster's order (`mercs_campaign::coop::owed_a_loan`), **also
+   while a Mech stands free in the bay** (crewed by nobody and not a wreck): nobody is left behind because the
+   commander forgot to assign it. His page then says under the player that one stands free to assign, and that the
+   player flies the loan if he does not; the player's own page says he can ask for it. Never the commander himself, and
+   never an AI lance mate. (As first built, a free Mech took the loan from one player, who stayed behind if nobody
+   assigned it. Changed the same day.)
 2. **When.** The lobby shows it from the moment the player is admitted, as "Savannah Master (on loan)", on every page.
    It is worked out again whenever the bay or its crews change, so a Mech bought or freed before the launch can be
-   asked for and taken. A player's own Mech always goes before it: the three lance places are filled by players with a
+   asked for and taken, and an assigned one replaces the loan. A player's own Mech always goes before it: the three lance places are filled by players with a
    Mech, then by players on the loan, then by the career's AI pilots.
 3. **It is nobody's.** The lance place carries the archive's configuration with **no identity**, and the seating calls
    it a craft of the archive's (`SeatCraft::Configuration`), as it calls the Pegasuses of `sig2scn1`. Everything that
@@ -44,5 +46,4 @@ A 33 client cannot read the new row, so 33 and 34 refuse each other at the hello
 ## Consequences
 
 - A contract can be flown with friends from a career's first day.
-- **To take it away**: `CoopLobby`'s `loan` set to `None`. **To lend it whether or not a Mech stands free**:
-  `owed_a_loan` without its `skip`.
+- **To take it away**: `CoopLobby`'s `loan` set to `None`.

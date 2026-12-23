@@ -412,11 +412,11 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
     assert_eq!(&saved.career, career);
 }
 
-/// **A player the commander has no Mech for flies the loan** (ADR 0332), on
+/// **A player the commander gave no Mech flies the loan** (ADR 0332), on
 /// the loopback: two players join a company whose one Mech is the
-/// commander's, and each is shown the Savannah Master at once. A Mech bought
-/// for the bay is one of theirs to be given, and nothing but the bay said so.
-/// Natasha gets it, Kurt flies the loan and is struck through the centre
+/// commander's, and each is shown the Savannah Master at once. With a Mech
+/// bought for the bay and not yet given, both still fly it, and the
+/// commander is told one stands free. Natasha gets it, Kurt flies the loan and is struck through the centre
 /// torso. The company settles without a line about it: the same bay, no
 /// wreck, no name in the save; Kurt keeps his place and his record.
 #[test]
@@ -490,15 +490,16 @@ fn a_player_without_a_mech_is_lent_one_for_the_mission() {
     let lent = ("Savannah Master (on loan)".to_owned(), Some(LOAN_NOTE));
     assert_eq!(shown(&lobby, &shell, natasha), lent);
     assert_eq!(shown(&lobby, &shell, kurt), lent);
-    // A Mech in the bay is the commander's to give: the first in the roster
-    // is the one it is free for, and the other still flies the loan.
+    // A Mech in the bay is the commander's to give, and leaves nobody behind
+    // while he has not.
     let catapult = bay_mech(&mut shell, &bytes, "cat00std");
     lobby.pump(&mut shell);
-    assert_eq!(
-        shown(&lobby, &shell, natasha),
-        ("no Mech".to_owned(), Some(FREE_MECH_NOTE))
-    );
-    assert_eq!(shown(&lobby, &shell, kurt), lent);
+    for key in [natasha, kurt] {
+        assert_eq!(
+            shown(&lobby, &shell, key),
+            (lent.0.clone(), Some(FREE_MECH_NOTE))
+        );
+    }
     assert!(lobby.assign(&mut shell, &natasha, catapult));
     assert_eq!(shown(&lobby, &shell, natasha).1, None);
     assert_eq!(shown(&lobby, &shell, kurt), lent);

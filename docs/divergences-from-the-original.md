@@ -11,7 +11,7 @@ to put the original's behaviour back.
 ## A co-op player without a Mech is lent a Savannah Master, both presets, 2026-12-23 — built, unflown
 
 [ADR 0332](decisions/0332-a-player-without-a-mech-is-lent-a-savannah-master.md), no `RULE`, protocol 34. **The original
-has no co-operative campaign.** A player the commander has no Mech for flies the archive's Savannah Master
+has no co-operative campaign.** A player without a Mech at the launch flies the archive's Savannah Master
 (`sva00std`), on any mission that does not supply its own craft. It is in no bay, save or price list, leaves no wreck,
 and losing it costs nothing. Single player is untouched. **To take it away**: `CoopLobby`'s `loan` set to `None`.
 

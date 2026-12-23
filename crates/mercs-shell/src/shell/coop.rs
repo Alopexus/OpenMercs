@@ -221,7 +221,7 @@ impl Shell {
     /// and the same state as [`Shell::launch`], which is not edited: with no
     /// player in the roster the launch is single player's own.
     ///
-    /// A player the commander has no Mech for flies `loan`, the archive's
+    /// A player the commander gave no Mech flies `loan`, the archive's
     /// Savannah Master ([`rules::owed_a_loan`], ADR 0332), after the players
     /// with a Mech and before the AI; `None` (an archive without one) leaves
     /// them behind.
@@ -870,9 +870,9 @@ mod tests {
     }
 
     /// **The loan** (ADR 0332): the player with no Mech flies it after the
-    /// players who have one and before the AI, only while no Mech stands
-    /// free, and never where the contract supplies the craft; and the
-    /// company settles as if it had not flown.
+    /// players who have one and before the AI, a Mech standing free or not,
+    /// and never where the contract supplies the craft; and the company
+    /// settles as if it had not flown.
     #[test]
     fn a_player_with_no_mech_flies_the_loan_and_the_company_never_owns_it() {
         let lent = rules::loan(config("UM-R60"));
@@ -884,14 +884,9 @@ mod tests {
             rules::unassign(career, &key(1)).unwrap();
             (shell, company.natasha, company.kurt, company.ai)
         };
-        // Natasha's own Mech stands free now: it is the commander's to give.
+        // Natasha's own Mech stands free now, and the commander forgot it:
+        // she flies all the same, and her Mech stays home.
         let (mut shell, natasha, kurt, ai) = unassigned("bet1scn1");
-        let coop = shell.coop_launch(&[key(1), key(2)], Some(&lent)).unwrap();
-        assert_eq!(lance_mechs(&coop.launch), [kurt.1, ai.1]);
-        // Sold, there is none for her.
-        let (mut shell, _, kurt, ai) = unassigned("bet1scn1");
-        let career = shell.career.as_mut().unwrap();
-        career.hangar.retain(|m| m.identity != Some(natasha.1));
         let coop = shell.coop_launch(&[key(1), key(2)], Some(&lent)).unwrap();
         let flies = |index: usize| &coop.launch.lance[index];
         assert_eq!(

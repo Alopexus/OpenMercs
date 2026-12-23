@@ -174,8 +174,14 @@ fn own_mech(
             );
             note(
                 ui,
-                "The commander has no Mech for you, so you fly this hovercraft for the mission. Losing it costs nothing.",
+                "The commander has given you no Mech, so you fly this hovercraft for the mission. Losing it costs nothing.",
             );
+            if state.bay.iter().any(|b| b.crewed_by.is_empty()) {
+                note(
+                    ui,
+                    "The company has a Mech nobody crews: you can ask for it.",
+                );
+            }
         }
         Some((_, name)) => note(ui, name),
         None if state
