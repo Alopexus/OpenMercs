@@ -15971,6 +15971,17 @@ impl MissionRuntime {
         index
     }
 
+    /// Empties `index`'s place in each of [`Self::seat_actor`]'s tables that
+    /// the assembly fills from a chassis.
+    pub fn clear_actor_tables(&mut self, index: usize) {
+        self.section_throws[index] = Default::default();
+        self.scatter_throws[index] = Default::default();
+        self.muzzle_carriers[index] = Default::default();
+        self.torso_pivots[index] = None;
+        self.tilt_pivots[index] = None;
+        self.landing_nodes[index] = [None; 2];
+    }
+
     /// The lengths of the tables [`Self::seat_actor`] keeps as long as
     /// [`Self::actors`], by name.
     #[must_use]

@@ -53,6 +53,11 @@ a Mech with no part box), lost no limb to be seen, and left nothing at its death
    co-op seating both use it, and nothing else pushes to `actors`.
 2. `tables_agree` reads the runtime's tables too (`MissionRuntime::actor_tables`),
    so one missed again is said at the launch and stops a debug build.
+3. **The hired aerotech's fighter keeps what he had**, empty places
+   (`MissionRuntime::clear_actor_tables` in `assembly::configure`). `RULE` 150's
+   conduct and the seven maps he is lost on were measured with the spread, his own
+   hit area is being decided with it (ADR 0322), and a recording of `RULE` 149 holds
+   the second he is lost: with part boxes, 45 on `gra2scn1` and not 48.
 
 ## Consequences
 
@@ -60,7 +65,8 @@ a Mech with no part box), lost no limb to be seen, and left nothing at its death
   shots, his torso carries its boxes as it turns, a weapon whose muzzle went with
   an arm goes with it (`RULE` 95), a fall tests his two body nodes, and his death
   throws his pieces. He no longer loses his head to a shot at his leg.
-- The hired aerotech's fighter is seated the same way and gains the same.
+- The hired aerotech's fighter still takes his hits by the spread and throws no
+  pieces, until his hit area is decided.
 - A flight recorded with a lance before this can part from its recording once a
   lancemate is hit. Flights with no lance do not move.
 - In co-op both sides must be the same build, as they must already.
