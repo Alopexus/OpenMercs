@@ -6,8 +6,8 @@
 //! due, and a thread that waits on the GPU half of each frame looks half idle
 //! to it.
 //!
-//! Two levers, both off by default and both Android's alone (elsewhere every
-//! function here does nothing):
+//! Two levers, both Android's alone (elsewhere every function here does
+//! nothing):
 //!
 //! - `MERCS_ANDROID_HINT=on` (or a target in milliseconds, `=8`): a
 //!   **performance hint session** (Android's ADPF, `APerformanceHint_*` in
@@ -15,9 +15,11 @@
 //!   which reports each frame's CPU work against the target, so the system
 //!   raises the clock, or moves the thread to a bigger core, to meet it.
 //!   `on` is a target of 16.67 ms. The functions are found with `dlsym`, so
-//!   an older Android only says it has none.
+//!   an older Android only says it has none. **Unset: 8 ms on Android** (the
+//!   owner, 2026-12-23; [`DEFAULT_TARGET`]); `off` for none.
 //! - `MERCS_ANDROID_CORES=7` or `4-7` or `4,5,6,7`: the calling thread kept
-//!   to those cores (`sched_setaffinity`), from [`pin_this_thread`].
+//!   to those cores (`sched_setaffinity`), from [`pin_this_thread`]. Off by
+//!   default.
 
 // Off Android only the tests read the levers' words.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -41,6 +43,24 @@ fn target_of(word: Option<&str>) -> Option<Duration> {
     (0.5..=100.0)
         .contains(&ms)
         .then(|| Duration::from_secs_f64(ms / 1000.0))
+}
+
+/// **The target with the lever unset, on Android.** Android's governor held
+/// the main thread to about half of what the fastest core gives in most
+/// flights, for the whole flight. With this target all of eight 70 s flights
+/// kept the fastest core, and their share of frames over 20 ms fell: `sig2scn1` 14 to 10 %,
+/// the city 8.5 to 7, a staged fight 14 to 11, at the same heat
+/// (`docs/perf/MALI_REMADE_WORLD.md`). A 16.67 ms target made it worse: the
+/// governor takes the slack for leave to slow down.
+pub const DEFAULT_TARGET: Duration = Duration::from_millis(8);
+
+/// The hint's target a flight takes: the lever's word, or unset or blank
+/// [`DEFAULT_TARGET`] where the build is Android's.
+fn flight_target(word: Option<&str>, android: bool) -> Option<Duration> {
+    match word.map(str::trim) {
+        None | Some("") => android.then_some(DEFAULT_TARGET),
+        word => target_of(word),
+    }
 }
 
 /// The cores a lever's word names (`7`, `4-7`, `0,4-6`), in 0..64.
@@ -77,7 +97,7 @@ pub fn pin_this_thread() {
 
 #[cfg(target_os = "android")]
 mod android {
-    use super::{CORES_LEVER, HINT_LEVER, cores_of, target_of};
+    use super::{CORES_LEVER, HINT_LEVER, cores_of, flight_target};
     use std::cell::RefCell;
     use std::ffi::{CStr, c_void};
     use std::time::Duration;
@@ -111,7 +131,7 @@ mod android {
     }
 
     fn open() -> Option<Session> {
-        let target = target_of(std::env::var(HINT_LEVER).ok().as_deref())?;
+        let target = flight_target(std::env::var(HINT_LEVER).ok().as_deref(), true)?;
         // SAFETY: a library name and RTLD_NOW (2); the handle is kept for the
         // process, as libandroid is loaded already.
         let handle = unsafe { dlopen(c"libandroid.so".as_ptr(), 2) };
@@ -205,6 +225,21 @@ mod tests {
         assert_eq!(target_of(Some("8")), Some(Duration::from_millis(8)));
         assert_eq!(target_of(Some("0.1")), None);
         assert_eq!(target_of(Some("500")), None);
+    }
+
+    /// Unset is the default on Android and nothing elsewhere; a word is its
+    /// own anywhere, `off` among them.
+    #[test]
+    fn a_flight_on_android_asks_for_eight_milliseconds_unless_told() {
+        for word in [None, Some(""), Some("  ")] {
+            assert_eq!(flight_target(word, true), Some(DEFAULT_TARGET), "{word:?}");
+            assert_eq!(flight_target(word, false), None, "{word:?}");
+        }
+        assert_eq!(flight_target(Some("off"), true), None);
+        assert_eq!(
+            flight_target(Some("12"), true),
+            Some(Duration::from_millis(12))
+        );
     }
 
     /// Single cores, ranges and lists, each core once.

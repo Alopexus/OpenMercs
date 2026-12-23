@@ -19143,6 +19143,13 @@ impl App {
             .hardware
             .as_ref()
             .map_or(0.0, hardware::Hardware::acquire_seconds);
+        // The frame's own work on this thread, its waits left out, to
+        // Android's performance hint (`cpu_hint`).
+        cpu_hint::frame_work(
+            composed
+                .saturating_duration_since(now)
+                .saturating_sub(std::time::Duration::from_secs_f64(acquire.max(0.0))),
+        );
         // Asked for at the present (`hardware::late_acquire`), the image's
         // wait is inside the present, which the meter counts as waiting
         // already; at the frame's start it was inside the frame.

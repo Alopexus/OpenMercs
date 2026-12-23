@@ -895,3 +895,18 @@ it (40, 45 and 49 ms), about 100 MB less memory at the peak.
 cap, each started cool: 55.8 frames a second without it, 55.6 with, the same heat. Short flights one after another
 said otherwise in both directions: their share of late frames follows the phone's heat, not the build. And the shadow
 map recorded on a second thread: encoding it is 0.20 to 0.28 ms of a frame's 8 to 11.
+
+## The processor hint, on by default (2026-12-23)
+
+`MERCS_ANDROID_HINT` unset is 8 ms on Android (`cpu_hint::DEFAULT_TARGET`), on the owner's word; `off` for none. Flights
+of 70 s at the 60 cap, High, each started from the same temperature, the order turned. The share of frames over 20 ms:
+
+| | Without | With 8 ms |
+| --- | --- | --- |
+| `sig2scn1`, four each | 14.1, 14.0, 16.2, 13.5 % | 8.0, 10.1, 12.6, 10.2 % |
+| `bet1scn1`, two each | 8.0, 9.0 % | 7.1, 6.6 % |
+| The staged fight, two each | 16.1, 12.3 % | 11.1, 10.5 % |
+
+The mean rate hardly moves under a cap (`sig2scn1` 58.2 to 58.9): judge by the late frames. The processor's temperature
+is the same to a degree. One phone (Dimensity 9500); on a second one, short uncapped flights had shown no gain. A target
+of 16.67 ms is worse than none: the governor takes the slack for leave to slow down.
