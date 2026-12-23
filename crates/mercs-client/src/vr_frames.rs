@@ -3161,6 +3161,7 @@ mod eye_tests {
                     shell_behind: false,
                     campaign: false,
                     flies_again: false,
+                    coop: None,
                     over: false,
                     cockpit: Some(crate::cockpit_modes::Mode::Active),
                     displays_in_view: true,

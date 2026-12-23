@@ -1292,14 +1292,21 @@ fn enter_match(
     let mut play = NetPlay::new(client, welcome, predictor, table, own, args);
     play.design_archive = design_archive;
     play.durability = durability;
+    if !settings.coop_people.is_empty() {
+        play.coop = Some(crate::mission_menu::Coop::Guest);
+    }
     if slot == 0 && !settings.coop_people.is_empty() {
         let fingerprint = play.net.server_fingerprint();
-        play.objectives = crate::coop_host::with(|host| {
-            host.lobby()?
+        let (objectives, flies_again) = crate::coop_host::with(|host| {
+            let mission = host
+                .lobby()?
                 .mission()
-                .filter(|mission| mission.fingerprint() == fingerprint)?
-                .objectives()
-        });
+                .filter(|mission| mission.fingerprint() == fingerprint)?;
+            Some((mission.objectives(), mission.flies_again()))
+        })
+        .unwrap_or_default();
+        play.objectives = objectives;
+        play.coop = Some(crate::mission_menu::Coop::Commander { flies_again });
     }
     built.client.net = Some(Box::new(play));
     if let (Some(note), Some(net)) = (mech_note, built.client.net.as_mut()) {
@@ -1826,6 +1833,8 @@ impl HisSecond {
 pub(crate) struct NetPlay {
     /// Only the commander shares a process with this mission's host.
     objectives: Option<mercs_server::host::CoopObjectives>,
+    /// Who this player is in a co-op mission, for the mission menu.
+    pub(crate) coop: Option<crate::mission_menu::Coop>,
     net: NetClient,
     clock: ServerClock,
     interp: Interpolator,
@@ -2040,6 +2049,7 @@ impl NetPlay {
         let now = Instant::now();
         Self {
             objectives: None,
+            coop: None,
             team,
             net,
             clock: ServerClock::default(),

@@ -7471,12 +7471,15 @@ pub fn selftest_screens(bytes: &[u8]) {
     }
     shell.screen = mercs_shell::Screen::Ending;
     shoot("ending", &mut shell);
-    // **And one that ended on a mission it lost** (ADR 0327).
-    if let Ok(mut lost) = mercs_campaign::progression::load_definition("sig2cam1", &archive) {
-        lost.last_mission_success = false;
-        let was = shell.contract.replace(lost);
-        shoot("ending-defeated", &mut shell);
-        shell.contract = was;
+    // **And ones that ended on a mission they lost** (ADR 0327): executed,
+    // captured, and the story's last battle.
+    for name in ["sig2cam1", "iva3cam1", "lut4cam1"] {
+        if let Ok(mut lost) = mercs_campaign::progression::load_definition(name, &archive) {
+            lost.last_mission_success = false;
+            let was = shell.contract.replace(lost);
+            shoot(&format!("ending-defeated-{name}"), &mut shell);
+            shell.contract = was;
+        }
     }
     // **Instant Action's setup page** (ADR 0274; `MERCS_INSTANT_ACTION=setup`
     // opens it from the title), on a fixed seed, its planets from the
@@ -7941,6 +7944,7 @@ pub fn selftest_coop_join(bytes: Vec<u8>, path: String) {
         log: true,
         strikes: Vec::new(),
         end_after: None,
+        enemies_fall: None,
     }) {
         Ok(lobby) => lobby,
         Err(error) => return say(format!("the lobby: {error}")),
@@ -8702,8 +8706,8 @@ pub fn selftest_coop_page(bytes: &[u8]) {
     // **A second player in this client**, whose own page of the lobby is a
     // picture too (`MERCS_NET_IDENTITY`, a file of the run's own): the
     // company has no Mech for either, so both fly the loan (ADR 0332).
+    let mut player_page = Shell::new(SaveStore::new(out.join("coop-page-player-saves")));
     if std::env::var_os("MERCS_NET_IDENTITY").is_some() {
-        let mut player = Shell::new(SaveStore::new(out.join("coop-page-player-saves")));
         crate::net_shell::NO_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
         let nobody = std::net::UdpSocket::bind("127.0.0.1:0").expect("a loopback socket");
         let quiet = mercs_net::discovery::BrowserOptions {
@@ -8733,11 +8737,38 @@ pub fn selftest_coop_page(bytes: &[u8]) {
             }
         });
         let _ = pump_until(&mut shell, &|_| told());
-        shoot("guest", &mut player);
+        shoot("guest", &mut player_page);
     }
     shoot("lance", &mut shell);
     crate::coop_host::with(|h| h.assigning = Some(key));
     shoot("assign", &mut shell);
+    // **A last chance launched and called off** (ADR 0327): the commander's
+    // page and the second player's, both still in the lobby.
+    if std::env::var_os("MERCS_NET_IDENTITY").is_some()
+        && let Ok(chance) = mercs_campaign::progression::load_definition("gra4cam1", &archive)
+        && let Some(career) = &mut shell.career
+    {
+        career.deployment.dock();
+        let _ = career.deployment.depart(chance.definition.clone());
+        shell.contract = Some(chance);
+        let called_off = crate::coop_host::with(|h| {
+            h.assigning = None;
+            let _ = h.launch(&mut shell, &archive);
+            let _ = h.take_flight();
+            h.finish(&mut shell)
+        });
+        println!("selftest-coop-page: called off: {called_off:?}");
+        let _ = pump_until(&mut shell, &|_| {
+            crate::coop_remote::with(|l| {
+                l.pump(Instant::now());
+                l.remote().is_some_and(|r| r.called_off())
+            })
+        });
+        let _ = crate::net_shell::take_join();
+        shoot("called-off-guest", &mut player_page);
+        shell.select_tab(mercs_shell::Tab::Coop);
+        shoot("called-off", &mut shell);
+    }
     // `MERCS_COOP_STAY_HOSTING=1`: the run ends still hosting, as a player
     // closing the game does (the owner's first flight's crash).
     if std::env::var("MERCS_COOP_STAY_HOSTING").is_err() {
@@ -13712,6 +13743,23 @@ mod screens {
     mod salvage_screen {
         include!("salvage_screen.rs");
     }
+
+    /// What the ending says of the company: how its defeat came out (ADR
+    /// 0327), or what it was worth.
+    fn ending_verdict(ending: &mercs_shell::shell::EndingView) -> String {
+        match (ending.defeat, ending.mode) {
+            (Some(line), _) => line.to_owned(),
+            (None, Mode::Mercenary) => "The linear campaign is over.".to_owned(),
+            (None, Mode::MercenaryCommander) if ending.net_worth >= ending.threshold => format!(
+                "Rich: the company's worth clears {}.",
+                money(ending.threshold)
+            ),
+            (None, Mode::MercenaryCommander) => format!(
+                "Poor: the company's worth falls short of {}.",
+                money(ending.threshold)
+            ),
+        }
+    }
     mod roster_screen {
         include!("roster_screen.rs");
     }
@@ -16923,26 +16971,7 @@ mod screens {
                             &format!("Net worth            {}", money(ending.net_worth)),
                         );
                         ui.add_space(16.0);
-                        let verdict = match ending.mode {
-                            Mode::Mercenary => "The linear campaign is over.".to_owned(),
-                            Mode::MercenaryCommander if ending.defeated => {
-                                mercs_campaign::ending::DEFEAT_LINE.to_owned()
-                            }
-                            Mode::MercenaryCommander => {
-                                if ending.net_worth >= ending.threshold {
-                                    format!(
-                                        "Rich: the company's worth clears {}.",
-                                        money(ending.threshold)
-                                    )
-                                } else {
-                                    format!(
-                                        "Poor: the company's worth falls short of {}.",
-                                        money(ending.threshold)
-                                    )
-                                }
-                            }
-                        };
-                        reading(ui, &verdict);
+                        reading(ui, &ending_verdict(&ending));
                         crate::media::draw(ui, 280.0);
                         ui.add_space(32.0);
                         if primary(ui, "MAIN MENU") {
@@ -17063,20 +17092,6 @@ mod screens {
                 shell_touch::movie(context, MovieSkip::Movie, &words)
             }
             View::Ending(ending) => {
-                let verdict = match ending.mode {
-                    Mode::Mercenary => "The linear campaign is over.".to_owned(),
-                    Mode::MercenaryCommander if ending.defeated => {
-                        mercs_campaign::ending::DEFEAT_LINE.to_owned()
-                    }
-                    Mode::MercenaryCommander if ending.net_worth >= ending.threshold => format!(
-                        "Rich: the company's worth clears {}.",
-                        money(ending.threshold)
-                    ),
-                    Mode::MercenaryCommander => format!(
-                        "Poor: the company's worth falls short of {}.",
-                        money(ending.threshold)
-                    ),
-                };
                 let mut words = vec![(
                     format!("THE {} STAND DOWN", ending.unit_name.to_uppercase()),
                     palette::TEXT_TITLE,
@@ -17097,7 +17112,7 @@ mod screens {
                         14.0,
                     ));
                 }
-                words.push((verdict, palette::AMBER, 16.0));
+                words.push((ending_verdict(ending), palette::AMBER, 16.0));
                 shell_touch::movie(context, MovieSkip::MainMenu, &words)
             }
             // Board 4: Options on the whole frame, from the title or the

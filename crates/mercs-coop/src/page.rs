@@ -38,6 +38,10 @@ pub const LOAN_NOTE: &str = "You have no Mech for this player: a hovercraft is l
 /// Under a player who flies the loan while a Mech stands free in the bay.
 pub const FREE_MECH_NOTE: &str = "A Mech stands free in your bay. Assign it, or this player flies the hovercraft lent for the mission.";
 
+/// What a player's page of the lobby says once the commander has called a
+/// mission off (ADR 0327).
+pub const CALLED_OFF: &str = "The commander called the mission off. Nothing of it was recorded, and it can be flown again: mark READY for it.";
+
 /// A roster row's Mech as every page writes it.
 #[must_use]
 pub fn mech_words(row: &RosterRow) -> String {

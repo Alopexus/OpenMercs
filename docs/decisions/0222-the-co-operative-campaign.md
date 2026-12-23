@@ -187,7 +187,9 @@ as single player's: `apply_launch` is not edited.
   **A co-op Mech is never destroyed for its pilot leaving.**
 - **The commander dropping** ends the session for everyone. The career on
   disk is the one saved before the launch (no save is made inside a mission,
-  ADR 0020), so it resumes from there.
+  ADR 0020), so it resumes from there. An abort goes back there too, with the
+  lobby open, where the contract's failure would end the career; any other's
+  counts as a failure ([ADR 0327](0327-an-abort-is-not-the-end-of-a-career.md)).
 
 ### 9. The end: who comes home, and in what state
 

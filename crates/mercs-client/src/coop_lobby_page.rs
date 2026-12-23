@@ -47,6 +47,7 @@ pub(super) fn body(ui: &mut Ui) {
             return;
         };
         let debrief = remote.debrief().cloned();
+        let called_off = remote.called_off();
         let chat = remote.chat().to_vec();
         let refit = remote.refit().cloned();
         let waiting = remote.refit_waiting();
@@ -65,6 +66,15 @@ pub(super) fn body(ui: &mut Ui) {
         if let Some(changed) = &changed {
             ui.label(
                 RichText::new(changed)
+                    .font(ui::font_id(&type_ramp::BODY))
+                    .color(colour(palette::AMBER)),
+            );
+            ui.add_space(8.0);
+        }
+        // He called the last mission off: said until it launches again.
+        if called_off {
+            ui.label(
+                RichText::new(mercs_coop::page::CALLED_OFF)
                     .font(ui::font_id(&type_ramp::BODY))
                     .color(colour(palette::AMBER)),
             );

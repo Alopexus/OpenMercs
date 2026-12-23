@@ -16,7 +16,7 @@ use mercs_campaign::career::{Mech, Mode};
 use mercs_campaign::coop::{self as rules, Allowance, LabEdit};
 use mercs_campaign::lab::ArmourSide;
 use mercs_campaign::ruleset::Preset;
-use mercs_coop::lobby::{CoopLobby, LobbyConfig};
+use mercs_coop::lobby::{CoopDebrief, CoopLobby, LobbyConfig};
 use mercs_coop::player::{self, PlayerConfig, PlayerReport};
 use mercs_net::coop::MechHome;
 use mercs_net::identity::Identity;
@@ -168,6 +168,7 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
             (2, Duration::from_secs(13), 2, Some(500.0)),
         ],
         end_after: Some(Duration::from_secs(22)),
+        enemies_fall: None,
     })
     .expect("the lobby starts");
 
@@ -315,7 +316,10 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
         pump_until(&mut lobby, &mut shell, 90, |l, _| l.mission_over()),
         "the mission ends"
     );
-    let debrief = lobby.settle(&mut shell).expect("the mission settles");
+    let debrief = lobby
+        .settle(&mut shell)
+        .expect("the mission settles")
+        .expect("a debrief");
     println!("debrief {debrief:?}");
     let commander_report = commander_flies.join().expect("the commander's thread");
     assert_eq!(commander_report.welcome.as_ref().map(|w| w.slot), Some(0));
@@ -449,6 +453,7 @@ fn a_player_without_a_mech_is_lent_one_for_the_mission() {
         log: true,
         strikes: vec![(2, Duration::from_secs(12), 2, Some(500.0))],
         end_after: Some(Duration::from_secs(18)),
+        enemies_fall: None,
     })
     .expect("the lobby starts");
     let (at, fingerprint) = (lobby.local_addr(), lobby.fingerprint());
@@ -527,7 +532,10 @@ fn a_player_without_a_mech_is_lent_one_for_the_mission() {
         pump_until(&mut lobby, &mut shell, 90, |l, _| l.mission_over()),
         "the mission ends"
     );
-    let debrief = lobby.settle(&mut shell).expect("the mission settles");
+    let debrief = lobby
+        .settle(&mut shell)
+        .expect("the mission settles")
+        .expect("a debrief");
     println!("debrief {debrief:?}");
     commander_flies.join().expect("the commander's thread");
     let _ = pump_until(&mut lobby, &mut shell, 10, |l, _| l.connected().is_empty());
@@ -579,4 +587,214 @@ fn a_player_without_a_mech_is_lent_one_for_the_mission() {
         let has = |words: &[u8]| save.windows(words.len()).any(|w| w == words);
         assert!(!has(b"sva00std") && !has(b"Savannah"), "no save names it");
     }
+}
+
+/// A company with one Catapult free, both friends in its lobby and the
+/// story's last battle open: a contract whose failure ends the career, won
+/// by felling every enemy Mech.
+struct LastBattle {
+    shell: Shell,
+    store: SaveStore,
+    lobby: CoopLobby,
+    commander_file: PathBuf,
+    terms: HandshakeTerms,
+    bytes: Arc<Vec<u8>>,
+    natasha: rules::PlayerKey,
+    kurt: rules::PlayerKey,
+    players: Vec<std::thread::JoinHandle<std::io::Result<PlayerReport>>>,
+}
+
+impl LastBattle {
+    fn new(
+        name: &str,
+        strikes: Vec<(usize, Duration, usize, Option<f32>)>,
+        enemies_fall: Option<Duration>,
+    ) -> Self {
+        let bytes = Arc::new(archive_bytes());
+        let source = Archive::open(bytes.to_vec()).expect("the archive indexes");
+        let dir = scratch(name);
+        let store = SaveStore::new(dir.join("saves"));
+        let mut shell = career(&source, store.clone());
+        let catapult = bay_mech(&mut shell, &bytes, "cat00std");
+        let (commander_file, commander) = key_file(&dir, "commander");
+        let (natasha_file, natasha) = key_file(&dir, "natasha");
+        let (kurt_file, kurt) = key_file(&dir, "kurt");
+        let terms = HandshakeTerms {
+            build: mercs_server::host::BUILD.to_owned(),
+            prj_hash: mercs_server::archive_hash(&bytes),
+            mwm_hash: [0; 32],
+            packages: Vec::new(),
+        };
+        let loopback = SocketAddr::from(([127, 0, 0, 1], 0));
+        let mut lobby = CoopLobby::start(LobbyConfig {
+            bind: loopback,
+            match_bind: loopback,
+            terms: terms.clone(),
+            password: None,
+            commander,
+            auto_admit: true,
+            archive: bytes.clone(),
+            transport: TransportOptions::default(),
+            log: true,
+            strikes,
+            end_after: None,
+            enemies_fall,
+        })
+        .expect("the lobby starts");
+        let mut players = Vec::new();
+        // Kurt leaves each flight by himself after a few seconds.
+        for (count, (name, file, seconds)) in
+            [("Natasha", &natasha_file, 60.0), ("Kurt", &kurt_file, 6.0)]
+                .into_iter()
+                .enumerate()
+        {
+            let config = PlayerConfig {
+                lobby: lobby.local_addr(),
+                fingerprint: Some(lobby.fingerprint()),
+                name: name.to_owned(),
+                identity: file.clone(),
+                prj_hash: terms.prj_hash,
+                build: terms.build.clone(),
+                password: None,
+                archive: bytes.clone(),
+                flight: None,
+                seconds,
+                refit: Vec::new(),
+                ask_for: None,
+                missions: 1,
+                patience: Duration::from_secs(200),
+                log: true,
+            };
+            players.push(std::thread::spawn(move || player::run(&config)));
+            assert!(pump_until(&mut lobby, &mut shell, 30, |l, _| {
+                l.connected().len() == count + 1
+            }));
+        }
+        assert!(lobby.assign(&mut shell, &natasha, catapult));
+        let last = mercs_campaign::progression::load_definition("lut4cam1", &source)
+            .expect("the story's last battle");
+        let career = shell.career.as_mut().unwrap();
+        career.deployment.depart(last.definition.clone()).unwrap();
+        shell.contract = Some(last);
+        lobby.pump(&mut shell);
+        Self {
+            shell,
+            store,
+            lobby,
+            commander_file,
+            terms,
+            bytes,
+            natasha,
+            kurt,
+            players,
+        }
+    }
+
+    /// Launch, the commander flying for `seconds` and then leaving; the
+    /// mission settled as his client settles it.
+    fn fly(&mut self, seconds: f64) -> Option<CoopDebrief> {
+        let (at, fingerprint) = {
+            let mission = self.lobby.launch(&mut self.shell).expect("the launch");
+            assert_eq!(mission.seating().pilots, [(1, 0), (2, 1)]);
+            assert!(mission.flies_again());
+            assert!(rules::is_loan(&mission.launch().lance[1].mech), "lent");
+            (mission.local_addr(), mission.fingerprint())
+        };
+        let mut c = BotConfig::new(at, "Commander", self.terms.prj_hash);
+        c.fingerprint = Some(fingerprint);
+        c.identity = Some(self.commander_file.clone());
+        c.predict = Some(self.bytes.clone());
+        c.seconds = seconds;
+        let flies = std::thread::spawn(move || bot::run(&c).expect("the commander flies"));
+        assert!(pump_until(&mut self.lobby, &mut self.shell, 120, |_, _| {
+            flies.is_finished()
+        }));
+        flies.join().unwrap();
+        if !self.lobby.mission_over() {
+            self.lobby.end_mission();
+        }
+        assert!(pump_until(&mut self.lobby, &mut self.shell, 30, |l, _| {
+            l.mission_over()
+        }));
+        self.lobby.settle(&mut self.shell).expect("it settles")
+    }
+
+    fn reports(self) -> Vec<PlayerReport> {
+        let Self {
+            mut shell,
+            mut lobby,
+            players,
+            ..
+        } = self;
+        let _ = pump_until(&mut lobby, &mut shell, 20, |l, _| l.connected().is_empty());
+        players
+            .into_iter()
+            .map(|p| p.join().unwrap().expect("the player plays"))
+            .collect()
+    }
+}
+
+/// **The commander calls his mission off, and all three fly it again** (ADR
+/// 0327): after the abort the career, the contract and the autosave are what
+/// they were before the launch, both friends are still in the lobby and were
+/// told, and Kurt is lent his hovercraft again. Won, it pays once; and Kurt,
+/// who leaves each flight by himself, ends nothing for the others.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_commanders_abort_goes_back_before_the_mission_for_everyone() {
+    let mut battle = LastBattle::new("called-off", Vec::new(), Some(Duration::from_secs(25)));
+    let before = battle.shell.career.clone().unwrap();
+    let contract = battle.shell.contract.clone();
+    assert_eq!(battle.fly(8.0), None, "called off");
+    assert_eq!(battle.shell.career.as_ref(), Some(&before));
+    assert_eq!(battle.shell.contract, contract);
+    assert!(battle.shell.deployed() && battle.shell.debrief.is_none());
+    let saved = battle.store.load(mercs_shell::saves::AUTOSAVE).unwrap();
+    assert_eq!(saved.career, before);
+    assert_eq!(battle.lobby.connected().len(), 2, "the lobby stays open");
+
+    let debrief = battle.fly(60.0).expect("a debrief");
+    assert!(debrief.success, "won: {debrief:?}");
+    let career = battle.shell.career.as_ref().unwrap();
+    let paid = &battle.shell.debrief.as_ref().unwrap().settlement;
+    println!(
+        "before {}, now {}, {paid:?}",
+        before.balance, career.balance
+    );
+    let award = contract.unwrap().award_a;
+    let gained = career.balance - before.balance;
+    assert!(
+        gained > award / 2 && gained < award * 2,
+        "paid once: {gained}"
+    );
+    assert_eq!(career.records.missions_flown, 1);
+    for key in [battle.natasha, battle.kurt] {
+        assert_eq!(career.coop.by_key(&key).unwrap().missions, 1);
+    }
+    let saved = battle.store.load(mercs_shell::saves::AUTOSAVE).unwrap();
+    assert_eq!(&saved.career, career);
+    for report in battle.reports() {
+        assert_eq!(report.called_off, 1, "told of the abort");
+        assert_eq!(report.flights.len(), 2);
+        assert_eq!(report.debriefs, [(true, debrief.lines.clone())]);
+    }
+}
+
+/// **A mission lost with everyone down is a defeat**, not an abort: it ends
+/// the career, on the ending that fits it.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_last_battle_lost_with_everyone_down_ends_the_career() {
+    let strikes = (0..3)
+        .map(|p| (p, Duration::from_secs(20), 2, Some(500.0)))
+        .collect();
+    let mut battle = LastBattle::new("all-down", strikes, None);
+    let debrief = battle.fly(60.0).expect("a debrief");
+    assert!(!debrief.success);
+    let source = Archive::open(battle.bytes.to_vec()).unwrap();
+    battle.shell.continue_from_debrief(&source);
+    assert_eq!(battle.shell.screen, Screen::Ending);
+    assert_eq!(battle.shell.ending_film(), Some("mpoorw"));
+    assert!(battle.shell.career.as_ref().unwrap().terminated);
+    battle.reports();
 }

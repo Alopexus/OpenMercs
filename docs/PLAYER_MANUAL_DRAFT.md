@@ -417,7 +417,7 @@ Your lancemates take orders from the Command Computer (`B`). You can address all
 
 ### 6.7 The mission menu
 
-`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign), and Quit game. After a mission is over, Abort reads "Leave mission".
+`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign, except under Enhanced on a contract whose loss would end the career: there you go back to before the mission and can fly it again), and Quit game. In co-op the commander's abort ends the mission for everyone; a guest who leaves ends it for himself alone. After a mission is over, Abort reads "Leave mission".
 
 ---
 

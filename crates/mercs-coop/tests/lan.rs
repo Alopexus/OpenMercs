@@ -79,6 +79,7 @@ fn a_lobby_answers_the_lan_search_and_is_joined_at_the_address_its_row_names() {
         log: false,
         strikes: Vec::new(),
         end_after: None,
+        enemies_fall: None,
     })
     .unwrap();
     let info = lobby.lan_info(&shell);

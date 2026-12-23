@@ -1324,13 +1324,17 @@ impl Shell {
         else {
             return self.refuse("There is no settled mission to continue from.");
         };
-        if career.mode == Mode::MercenaryCommander && career.balance < 0 {
+        // A defeat with an ending of its own is that ending, in debt or not,
+        // and on the story's last battle too (ADR 0327).
+        let defeated = self.ends_in_defeat(career, contract, success);
+        if career.mode == Mode::MercenaryCommander && career.balance < 0 && !defeated {
             self.play_cinematic(Cinematic::Insolvency, AfterCinematic::EndSession);
             return Effect::None;
         }
         // The story's end, once: a free-play `LUT4CAM1` settles below like
         // any contract that ends on the board (ADR 0297, 2026-12-20).
         if cinematics::ends_the_story(career, contract)
+            && !defeated
             && (career.mode == Mode::MercenaryCommander || success)
         {
             let after = if career.mode == Mode::MercenaryCommander {
@@ -1346,6 +1350,8 @@ impl Shell {
         let free_play_story_end = cinematics::free_play_story_end(career, contract);
         let next = if free_play_story_end {
             Next::Board
+        } else if defeated {
+            Next::Ending
         } else {
             match progression::after_debrief(career, contract, success) {
                 Ok(next) => next,
@@ -2593,7 +2599,7 @@ impl Shell {
             net_worth: ending::net_worth(career, year),
             threshold: ending::RICH_THRESHOLD,
             resource: self.ending_film().unwrap_or(ending::POOR_ENDING),
-            defeated: self.ended_in_defeat(),
+            defeat: self.defeat().map(|(defeat, loss)| defeat.line(loss)),
             contracts_completed: self.contracts_completed(),
             missions_flown: self.missions_flown(),
         }
@@ -3430,9 +3436,9 @@ pub struct EndingView {
     pub net_worth: i32,
     pub threshold: i32,
     pub resource: &'static str,
-    /// The career ended on a mission it lost, and the ending says so in
-    /// place of the company's worth (never under Classic).
-    pub defeated: bool,
+    /// What became of the pilot, where the career ended on a mission it
+    /// lost: said in place of the company's worth (never under Classic).
+    pub defeat: Option<&'static str>,
     pub contracts_completed: u32,
     pub missions_flown: u32,
 }
@@ -3447,7 +3453,7 @@ impl Default for EndingView {
             net_worth: 0,
             threshold: ending::RICH_THRESHOLD,
             resource: ending::POOR_ENDING,
-            defeated: false,
+            defeat: None,
             contracts_completed: 0,
             missions_flown: 0,
         }

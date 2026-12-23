@@ -72,6 +72,8 @@ impl Shell {
     /// cleanup takes no crew with it, single player's settlement, then each
     /// player's Mech lost or brought home by its centre torso, the players'
     /// missions and kills recorded, and the autosave written again.
+    ///
+    /// Called off (`coop_called_off`), there is nothing to settle.
     pub fn coop_mission_returned(
         &mut self,
         mut returned: MissionReturn,
@@ -331,6 +333,22 @@ impl Shell {
         self.aerotech_barred = self.aerotech_stays_in_coop();
         self.screen = Screen::Mission;
         Ok(CoopLaunch { launch, seats })
+    }
+}
+
+impl Shell {
+    /// **The commander called his mission off** (ADR 0327): it goes back to
+    /// before the launch for him and for every player, as an abort in single
+    /// player does. Nothing is settled, paid, charged or counted, and the
+    /// contract waits aboard the DropShip.
+    pub fn coop_called_off(&mut self) -> Effect {
+        if self.cinematic.is_some()
+            || self.progression_pending()
+            || !self.contract.as_ref().is_some_and(|c| c.mission_pending)
+        {
+            return self.refuse("No unsettled mission is awaiting this result.");
+        }
+        self.back_before_the_mission()
     }
 }
 

@@ -788,6 +788,7 @@ mod tests {
         shell_behind: true,
         campaign: true,
         flies_again: false,
+        coop: None,
         over: false,
         cockpit: Some(crate::cockpit_modes::Mode::Active),
         displays_in_view: true,

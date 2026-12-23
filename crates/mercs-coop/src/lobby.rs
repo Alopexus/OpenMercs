@@ -66,6 +66,9 @@ pub struct LobbyConfig {
     /// the host this long after it starts. Empty and `None` in play.
     pub strikes: Vec<(usize, std::time::Duration, usize, Option<f32>)>,
     pub end_after: Option<std::time::Duration>,
+    /// Another: every enemy Mech felled this long after the match starts
+    /// ([`HostConfig::kills`]), which wins a mission that asks for that.
+    pub enemies_fall: Option<std::time::Duration>,
 }
 
 /// A player connected to the lobby.
@@ -101,9 +104,20 @@ pub struct Mission {
     people: Vec<(usize, PlayerKey)>,
     closure: Vec<(String, Vec<u8>)>,
     report: AssemblyReport,
+    /// Calling it off goes back to before it ([`Shell::abort_flies_again`]).
+    flies_again: bool,
+    /// The commander left it before it was over.
+    left: bool,
 }
 
 impl Mission {
+    /// Whether the commander's abort goes back to before the mission, for
+    /// him and for every player (ADR 0327): what his mission menu says.
+    #[must_use]
+    pub fn flies_again(&self) -> bool {
+        self.flies_again
+    }
+
     /// A read handle for the commander's in-process match presentation.
     #[must_use]
     pub fn objectives(&self) -> Option<mercs_server::host::CoopObjectives> {
@@ -348,9 +362,10 @@ impl CoopLobby {
 
     /// **The commander has left his mission** (ADR 0222 §8: his dropping
     /// ends the session for everyone): its match ended now, to be settled.
-    pub fn end_mission(&self) {
-        if let Some(mission) = &self.mission {
+    pub fn end_mission(&mut self) {
+        if let Some(mission) = &mut self.mission {
             say(&self.config, "the commander left: the match ends");
+            mission.left = true;
             mission.host.end_match();
         }
     }
@@ -782,6 +797,7 @@ impl CoopLobby {
             return Err("A mission is already in flight.".into());
         }
         let connected = self.connected();
+        let flies_again = shell.abort_flies_again();
         let coop = shell
             .coop_launch(&connected, self.loan.as_ref())
             .map_err(|effect| {
@@ -829,6 +845,16 @@ impl CoopLobby {
                 (view.pilot_actor(&assembled.session, p), at, section, past)
             })
             .collect();
+        if let Some(after) = self.config.enemies_fall {
+            let runtime = &assembled.session.runtime;
+            config.kills = runtime
+                .ai
+                .iter()
+                .filter(|a| a.group != runtime.pilots[0].group)
+                .filter_map(|a| runtime.actor_handles.get(a.actor_index).copied().flatten())
+                .map(|handle| (u32::from(handle.0), after, false))
+                .collect();
+        }
         let mercs_session::assembly::Assembled {
             session,
             closure,
@@ -853,6 +879,8 @@ impl CoopLobby {
             people,
             closure,
             report,
+            flies_again,
+            left: false,
         };
         let notice = launching(&mission);
         for (&conn, member) in &self.members {
@@ -873,7 +901,10 @@ impl CoopLobby {
     /// **The commander settles the mission** once its match host has
     /// stopped (ADR 0222 §9): the return made from the session, the shell's
     /// co-op settlement, the shared debrief told to every admitted player.
-    pub fn settle(&mut self, shell: &mut Shell) -> Result<CoopDebrief, String> {
+    ///
+    /// `None` where he called off one that can be flown again (ADR 0327):
+    /// nothing is settled, and every admitted player is told that.
+    pub fn settle(&mut self, shell: &mut Shell) -> Result<Option<CoopDebrief>, String> {
         let mission = self.mission.take().ok_or("No mission is in flight.")?;
         let Mission {
             host,
@@ -882,10 +913,31 @@ impl CoopLobby {
             people,
             closure,
             report,
+            flies_again,
+            left,
         } = mission;
         let (_, finished) = host.join_coop();
         let finished = finished.ok_or("the match host gave no session back")?;
         let session = &finished.session;
+        // Without an outcome, the mission was lost if everyone who flew it
+        // was down, and otherwise the commander left it: himself still up,
+        // or down with a player flying on.
+        let commander_up = !finished.fallen.contains_key(&0);
+        if flies_again
+            && session.runtime.mission.outcome().is_none()
+            && (commander_up || (left && !finished.all_down))
+        {
+            let effect = shell.coop_called_off();
+            if !matches!(effect, Effect::Saved(_)) {
+                return Err(shell
+                    .take_notice()
+                    .unwrap_or_else(|| format!("the return: {effect:?}")));
+            }
+            say(&self.config, "called off: nothing is recorded");
+            self.tell_admitted(&CoopNotice::CalledOff);
+            self.publish(shell);
+            return Ok(None);
+        }
         let launched_under = shell.ruleset;
         let back = crate::mission_return::coop_return(
             &session.runtime,
@@ -956,13 +1008,17 @@ impl CoopLobby {
             success: debrief.success,
             lines: debrief.lines.clone(),
         };
+        self.tell_admitted(&notice);
+        self.publish(shell);
+        Ok(Some(debrief))
+    }
+
+    fn tell_admitted(&self, notice: &CoopNotice) {
         for (&conn, member) in &self.members {
             if member.admitted {
-                self.send(conn, &notice);
+                self.send(conn, notice);
             }
         }
-        self.publish(shell);
-        Ok(debrief)
     }
 }
 

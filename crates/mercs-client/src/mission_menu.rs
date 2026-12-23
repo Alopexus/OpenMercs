@@ -39,6 +39,18 @@ use mercs_shell::theme::{self, palette, type_ramp};
 #[path = "mission_menu_touch.rs"]
 mod touch;
 
+/// Who the player is in a co-op mission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Coop {
+    /// The commander, whose leaving ends the mission for everyone.
+    Commander {
+        /// It then goes back to before the mission (ADR 0327).
+        flies_again: bool,
+    },
+    /// A guest, whose leaving ends nothing for the others.
+    Guest,
+}
+
 /// What stands behind the mission, which decides what the rows can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Situation {
@@ -51,6 +63,9 @@ pub struct Situation {
     /// **Leaving it early is not a result but a return to before it** (ADR
     /// 0327): a contract whose failure would end the career, outside Classic.
     pub flies_again: bool,
+    /// A co-op mission, and the player's part in it. A commander's is
+    /// [`Self::campaign`] too.
+    pub coop: Option<Coop>,
     /// The mission has already ended — the viewpoint hold — so leaving it
     /// loses nothing and is not a failure.
     pub over: bool,
@@ -613,7 +628,7 @@ pub fn row_label(row: Row, situation: Situation) -> &'static str {
             Some(Side::Enhanced) => "Restart as Enhanced",
             _ => "Restart as Classic",
         },
-        Row::Abort if situation.over => "Leave mission",
+        Row::Abort if situation.over || situation.coop == Some(Coop::Guest) => "Leave mission",
         Row::Abort => "Abort mission",
         Row::Quit => "Quit game",
     }
@@ -628,6 +643,12 @@ pub fn row_note(row: Row, situation: Situation) -> &'static str {
         Row::Restart if situation.campaign => "From the start; this attempt is not recorded",
         Row::Restart => "The mission again from its start",
         Row::Abort if situation.over && situation.campaign => "On to the debrief",
+        Row::Abort if situation.over && situation.coop.is_some() => "Back to the lobby",
+        Row::Abort if situation.coop == Some(Coop::Guest) => "The others fly on",
+        Row::Abort if situation.coop.is_some() && situation.flies_again => {
+            "Everyone back before the mission"
+        }
+        Row::Abort if situation.coop.is_some() => "Ends it for everyone, as a failure",
         Row::Abort if situation.over => "Back to the main menu",
         Row::Abort if situation.flies_again => "Back before the mission; not recorded",
         Row::Abort if situation.campaign => "Counts as a failed mission",
@@ -784,6 +805,11 @@ pub const fn tab_about(tab: Tab) -> &'static str {
 /// button's label.
 #[must_use]
 pub fn question(row: Row, situation: Situation) -> (&'static str, &'static str, &'static str) {
+    if let Some(coop) = situation.coop
+        && let Some(asked) = coop_question(row, coop, situation.over)
+    {
+        return asked;
+    }
     match row {
         Row::Quit if situation.flies_again && !situation.over => (
             "Quit the game?",
@@ -821,6 +847,49 @@ pub fn question(row: Row, situation: Situation) -> (&'static str, &'static str, 
             "Abort mission",
         ),
     }
+}
+
+/// What leaving a co-op mission asks: a commander's ends it for everyone, a
+/// guest's for himself. `None` where single player's words say it.
+fn coop_question(
+    row: Row,
+    coop: Coop,
+    over: bool,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    let (words, quit) = match (row, coop, over) {
+        (Row::Quit, Coop::Guest, false) => (
+            "The others fly on without you. You leave the lobby too, and the game closes.",
+            true,
+        ),
+        (Row::Quit, Coop::Guest, true) => ("You leave the lobby, and the game closes.", true),
+        (Row::Abort, Coop::Guest, false) => (
+            "The others fly on without you, and your Mech stands where you left it. You go back to the lobby.",
+            false,
+        ),
+        (Row::Abort, Coop::Guest, true) => ("You go back to the lobby.", false),
+        (Row::Quit, Coop::Commander { flies_again: true }, false) => (
+            "The mission is called off for every player and not recorded. The career is saved as it was before it, and the lobby and the game close.",
+            true,
+        ),
+        (Row::Quit, Coop::Commander { .. }, false) => (
+            "The mission ends for every player and is recorded as a failure. The career is saved, and the lobby and the game close.",
+            true,
+        ),
+        (Row::Abort, Coop::Commander { flies_again: true }, false) => (
+            "The mission is called off for every player, and you can all fly it again. This attempt is not recorded: no failure and no repair bill.",
+            false,
+        ),
+        (Row::Abort, Coop::Commander { .. }, false) => (
+            "The mission ends for every player. The contract records it as a failure, and you go on to the debrief.",
+            false,
+        ),
+        _ => return None,
+    };
+    Some(match (quit, coop) {
+        (true, _) => ("Quit the game?", words, "Quit game"),
+        (false, Coop::Guest) => ("Leave the mission?", words, "Leave mission"),
+        (false, Coop::Commander { .. }) => ("Abort the mission?", words, "Abort mission"),
+    })
 }
 
 /// **What a restart asks** (X1): the same mission from its start under the
@@ -1735,6 +1804,7 @@ mod tests {
         shell_behind: true,
         campaign: true,
         flies_again: false,
+        coop: None,
         over: false,
         cockpit: Some(crate::cockpit_modes::Mode::Active),
         displays_in_view: true,
@@ -1747,6 +1817,7 @@ mod tests {
         shell_behind: false,
         campaign: false,
         flies_again: false,
+        coop: None,
         over: false,
         cockpit: Some(crate::cockpit_modes::Mode::Active),
         displays_in_view: true,
@@ -1786,6 +1857,50 @@ mod tests {
         };
         assert_eq!(row_note(Row::Abort, over), "On to the debrief");
     }
+    /// **In co-op the menu says whose mission it ends**: the commander's
+    /// words are of every player, a contract's failure or its return; a
+    /// guest's are of himself, and never of the contract.
+    #[test]
+    fn a_coop_missions_words_fit_the_commander_and_a_guest() {
+        let commander = |flies_again| Situation {
+            flies_again,
+            coop: Some(Coop::Commander { flies_again }),
+            ..CAMPAIGN
+        };
+        let guest = Situation {
+            campaign: false,
+            coop: Some(Coop::Guest),
+            ..CAMPAIGN
+        };
+        for row in [Row::Abort, Row::Quit] {
+            for flies_again in [true, false] {
+                let (_, words, _) = question(row, commander(flies_again));
+                assert!(words.contains("every player"), "{words}");
+                assert_eq!(words.contains("not recorded"), flies_again, "{words}");
+                assert_eq!(words.contains("as a failure"), !flies_again, "{words}");
+            }
+            let (_, words, _) = question(row, guest);
+            assert!(words.contains("The others fly on"), "{words}");
+            assert!(!words.contains("recorded"), "{words}");
+        }
+        assert_eq!(row_label(Row::Abort, guest), "Leave mission");
+        assert_eq!(row_note(Row::Abort, guest), "The others fly on");
+        assert_eq!(row_label(Row::Abort, commander(true)), "Abort mission");
+        assert_eq!(
+            row_note(Row::Abort, commander(true)),
+            "Everyone back before the mission"
+        );
+        let over = |situation| Situation {
+            over: true,
+            ..situation
+        };
+        assert_eq!(row_note(Row::Abort, over(guest)), "Back to the lobby");
+        assert_eq!(
+            row_note(Row::Abort, over(commander(true))),
+            "On to the debrief"
+        );
+    }
+
     /// The same flight in a headset.
     const HEADSET: Situation = Situation {
         vr: true,

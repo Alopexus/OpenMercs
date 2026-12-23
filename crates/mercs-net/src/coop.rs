@@ -191,6 +191,9 @@ pub enum CoopNotice {
         success: bool,
         lines: Vec<DebriefLine>,
     },
+    /// The commander called the mission off and nothing of it is recorded:
+    /// the contract can be flown again (protocol 34).
+    CalledOff,
     Chat {
         from: String,
         text: String,
@@ -519,6 +522,7 @@ impl CoopNotice {
                     w.write_bits(line.mech.code(), 3);
                 }
             }
+            Self::CalledOff => w.write_bits(8, 4),
             Self::Chat { from, text } => {
                 w.write_bits(7, 4);
                 w.write_str(from);
@@ -566,6 +570,7 @@ impl CoopNotice {
                 from: r.read_str(MAX_NAME_BYTES)?,
                 text: r.read_str(MAX_CHAT_BYTES)?,
             },
+            8 => Self::CalledOff,
             _ => return Err(BitError::Invalid),
         };
         end(&r)?;
@@ -702,6 +707,7 @@ mod tests {
                 from: "Commander".into(),
                 text: "Launching.".into(),
             },
+            CoopNotice::CalledOff,
         ];
         notices.extend(CoopRefusal::ALL.map(CoopNotice::Refused));
         notices

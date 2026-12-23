@@ -65,6 +65,7 @@ pub enum Heard {
     Refit(Result<i32, String>),
     Launch(Launch),
     Debrief,
+    CalledOff,
     Chat { from: String, text: String },
     Unreadable,
 }
@@ -83,6 +84,7 @@ pub struct CoopRemote {
     refit_waiting: bool,
     launch: Option<Launch>,
     debrief: Option<(bool, Vec<DebriefLine>)>,
+    called_off: bool,
     chat: Vec<(String, String)>,
     ready: bool,
     /// The commander changed the player's Mech: said on their page.
@@ -132,6 +134,7 @@ impl CoopRemote {
             refit_waiting: false,
             launch: None,
             debrief: None,
+            called_off: false,
             chat: Vec::new(),
             ready: false,
             changed: None,
@@ -214,6 +217,7 @@ impl CoopRemote {
                         != state.contract.as_ref()
                 {
                     self.debrief = None;
+                    self.called_off = false;
                 }
                 self.state = Some(*state);
                 Heard::State
@@ -234,13 +238,20 @@ impl CoopRemote {
                     scene,
                 };
                 self.launch = Some(launch.clone());
+                self.called_off = false;
                 // The lobby clears every Ready mark at a launch.
                 self.ready = false;
                 Heard::Launch(launch)
             }
             CoopNotice::Debrief { success, lines } => {
                 self.debrief = Some((success, lines));
+                self.called_off = false;
                 Heard::Debrief
+            }
+            CoopNotice::CalledOff => {
+                self.debrief = None;
+                self.called_off = true;
+                Heard::CalledOff
             }
             CoopNotice::Chat { from, text } => {
                 self.chat.push((from.clone(), text.clone()));
@@ -279,6 +290,13 @@ impl CoopRemote {
     #[must_use]
     pub fn debrief(&self) -> Option<&(bool, Vec<DebriefLine>)> {
         self.debrief.as_ref()
+    }
+
+    /// The commander called the last mission off, and it can be flown again:
+    /// until it launches, or another contract is chosen.
+    #[must_use]
+    pub fn called_off(&self) -> bool {
+        self.called_off
     }
 
     #[must_use]

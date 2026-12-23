@@ -150,24 +150,39 @@ impl Shell {
         self.screen = Screen::Bridge;
         match self.write_slot(AUTOSAVE) {
             Ok(path) => {
-                self.notice = Some(
-                    "Mission aborted. The attempt is not recorded: the contract can be flown again."
-                        .into(),
-                );
+                self.notice = Some("Mission aborted: it can be flown again.".into());
                 Effect::Saved(path)
             }
             Err(notice) => self.refuse(notice),
         }
     }
 
-    pub(super) fn ended_in_defeat(&self) -> bool {
-        self.career
-            .as_ref()
-            .zip(self.contract.as_ref())
-            .is_some_and(|(career, contract)| {
-                ending::defeat_plays_the_death_film(self.ruleset.rules.preset())
-                    && ending::by_defeat(career, contract)
-            })
+    /// Whether a debrief with `success` ends the career in a defeat that has
+    /// its own ending (ADR 0327): a Commander's last chance lost, outside
+    /// Classic and not in free play's last battle, which ends on the board.
+    pub(super) fn ends_in_defeat(
+        &self,
+        career: &Career,
+        contract: &Contract,
+        success: bool,
+    ) -> bool {
+        !success
+            && career.mode == Mode::MercenaryCommander
+            && ending::defeat_has_its_own_ending(self.ruleset.rules.preset())
+            && ending::defeat_is_the_end(contract)
+            && !free_play_story_end(career, contract)
+    }
+
+    /// The defeat this career ended in, and how it was lost; `None` for a
+    /// retirement, and under Classic.
+    #[must_use]
+    pub(super) fn defeat(&self) -> Option<(ending::Defeat, ending::Loss)> {
+        let (career, contract) = (self.career.as_ref()?, self.contract.as_ref()?);
+        if !ending::defeat_has_its_own_ending(self.ruleset.rules.preset()) {
+            return None;
+        }
+        let loss = ending::loss(career, contract)?;
+        Some((ending::defeat_of(&contract.definition), loss))
     }
 
     /// The film the ending plays: a defeat's outside Classic, else the one
@@ -175,8 +190,8 @@ impl Shell {
     #[must_use]
     pub fn ending_film(&self) -> Option<&'static str> {
         let career = self.career.as_ref()?;
-        if self.ended_in_defeat() {
-            return Some(ending::DEFEAT_ENDING);
+        if let Some((defeat, _)) = self.defeat() {
+            return Some(defeat.film);
         }
         let year = self.contract.as_ref().map_or(3050, |c| c.campaign_year);
         Some(ending::resource(career, year))
@@ -737,26 +752,96 @@ mod tests {
         assert!(s.career.as_ref().unwrap().terminated);
     }
 
-    /// **A real defeat there still ends the career**, on the death film
-    /// under Enhanced whatever the company is worth, and on the film its
-    /// worth picks under Classic. A career ended so and loaded again shows
-    /// the same.
+    /// The eleven contracts a defeat ends a career on, and the film that
+    /// fits what the original's own report says became of the pilot.
+    const LAST_CHANCES: [(&str, &str); 11] = [
+        ("sig2cam1", "mdeath"),
+        ("sig3cam1", "mdeath"),
+        ("sig4cam1", "mdeath"),
+        ("sig5cam1", "mdeath"),
+        ("gra4cam1", "mpoorw"),
+        ("iva3cam1", "mpoorw"),
+        ("iva5cam1", "mpoorw"),
+        ("masbcam1", "mdeath"),
+        ("spa1cam1", "mdeath"),
+        ("spa2cam1", "mdeath"),
+        ("lut4cam1", "mpoorw"),
+    ];
+
+    /// **A defeat there ends the career on the film that fits it** (ADR
+    /// 0327), however the mission was lost and whatever the company is
+    /// worth, in debt too; under Classic on the film its worth picks. One
+    /// ended so and loaded again shows the same, and a contract nobody
+    /// listed takes the poor film.
     #[test]
-    fn a_defeat_that_ends_the_career_plays_the_death_film() {
-        for (ruleset, film) in [(Ruleset::ENHANCED, "mdeath"), (Ruleset::CLASSIC, "mrich")] {
-            for outcome in [3, 4] {
+    fn a_defeat_that_ends_the_career_plays_the_film_that_fits() {
+        let mut cases: Vec<_> = LAST_CHANCES
+            .iter()
+            .flat_map(|&(name, film)| {
+                [(PILOT_ALIVE, 3), (PILOT_ALIVE, 4), (PILOT_EJECTED, 3)]
+                    .map(|end| (Ruleset::ENHANCED, name, end, film))
+            })
+            .collect();
+        cases.push((Ruleset::ENHANCED, "mymod", (PILOT_ALIVE, 3), "mpoorw"));
+        cases.push((Ruleset::CLASSIC, "sig2cam1", (PILOT_ALIVE, 3), "mrich"));
+        for (ruleset, name, (status, outcome), film) in cases {
+            for balance in [90_000_000, -90_000_000] {
+                if ruleset == Ruleset::CLASSIC && balance < 0 {
+                    continue;
+                }
                 let mut s = last_chance(ruleset);
-                s.mission_returned(returned(PILOT_ALIVE, outcome));
+                s.career.as_mut().unwrap().balance = balance;
+                let contract = s.contract.as_mut().unwrap();
+                contract.definition = name.into();
+                if name == "lut4cam1" {
+                    contract.campaign_type_selector = 4;
+                }
+                s.mission_returned(returned(status, outcome));
+                if status == PILOT_EJECTED {
+                    assert_eq!(s.cinematic(), Some(Cinematic::Ejection));
+                    s.finish_cinematic();
+                }
                 assert_eq!(s.screen, Screen::Debrief);
                 s.continue_from_debrief(&Source);
-                assert_eq!(s.screen, Screen::Ending);
-                assert_eq!(s.ending_view().resource, film);
+                assert_eq!(s.screen, Screen::Ending, "{name} {balance}");
+                assert_eq!(s.ending_view().resource, film, "{name}");
+                let line = s.ending_view().defeat;
+                assert_eq!(line.is_some(), ruleset != Ruleset::CLASSIC, "{name}");
                 let file = s.store.load(AUTOSAVE).unwrap();
                 let mut again = Shell::new(s.store.clone());
                 again.install(file);
                 assert_eq!(again.ending_view().resource, film, "loaded");
+                assert_eq!(again.ending_view().defeat, line, "loaded");
             }
         }
+    }
+
+    /// **A pilot killed there sees the death film once**, and is back at the
+    /// main menu: no debrief, and no ending with a film of its own.
+    #[test]
+    fn a_pilot_killed_on_a_last_chance_sees_the_death_film_once() {
+        for (name, _) in LAST_CHANCES {
+            let mut s = last_chance(Ruleset::ENHANCED);
+            s.contract.as_mut().unwrap().definition = name.into();
+            s.mission_returned(returned(PILOT_DEAD, 3));
+            assert_eq!(s.cinematic(), Some(Cinematic::Death));
+            s.finish_cinematic();
+            assert_eq!(s.screen, Screen::Title);
+            assert!(s.career.is_none() && s.ending_film().is_none());
+        }
+    }
+
+    /// The story's last battle lost in free play ends on the board, as it
+    /// did: no career ends there.
+    #[test]
+    fn the_last_battle_lost_in_free_play_opens_the_board() {
+        let mut s = last_chance(Ruleset::ENHANCED);
+        s.career.as_mut().unwrap().free_play_unlocked = true;
+        s.contract.as_mut().unwrap().campaign_type_selector = 4;
+        s.mission_returned(returned(PILOT_ALIVE, 3));
+        s.continue_from_debrief(&Source);
+        assert_eq!(s.cinematic(), Some(Cinematic::Landing));
+        assert!(!s.career.as_ref().unwrap().terminated);
     }
 
     /// An aborted mission whose failure leads on is a failure, as ever, and
@@ -774,8 +859,9 @@ mod tests {
         s.career.as_mut().unwrap().balance = 90_000_000;
         s.contract.as_mut().unwrap().campaign_type_selector = 4;
         s.contract.as_mut().unwrap().failure_successors = vec![progression::DEATH.into()];
-        s.mission_returned(returned(PILOT_ALIVE, 3));
+        s.mission_returned(returned(PILOT_ALIVE, 2));
         s.continue_from_debrief(&Source);
+        assert_eq!(s.cinematic(), Some(Cinematic::StoryComplete));
         s.finish_cinematic();
         s.finish_story(false, &Source);
         assert_eq!(s.screen, Screen::Ending);

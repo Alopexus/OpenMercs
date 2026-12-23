@@ -328,7 +328,7 @@ Built as `mercs_campaign::ending`: the threshold, the three names, and
 the net worth as the balance plus the lab's valuation of each Mech and
 each item's stored value. The score record is not reproduced; the counters
 the plan's section 11 keeps outside the compatibility kernel carry what it
-recorded. Under Enhanced a defeat's ending is another film, and an abort is not
+recorded. Under Enhanced a defeat has an ending of its own, and an abort is not
 one: [ADR 0327](../decisions/0327-an-abort-is-not-the-end-of-a-career.md).
 
 ## What a won contract hands over

@@ -268,6 +268,8 @@ pub struct CoopFinished {
     /// hits, and the owner's rule recovers the Mech "in whatever state it
     /// was in when it was destroyed" (ADR 0222 §9).
     pub fallen: BTreeMap<usize, mercs_sim::mech::MechState>,
+    /// The host ended the mission because no connected pilot still flew.
+    pub all_down: bool,
 }
 
 /// **A co-op mission's seats** (ADR 0222 §8).
@@ -1034,6 +1036,8 @@ struct Host {
     finished_session: Arc<Mutex<Option<CoopFinished>>>,
     /// A co-op mission has had a pilot in play (its end waits for one).
     coop_flown: bool,
+    /// [`CoopFinished::all_down`].
+    ended_all_down: bool,
     /// A co-op mission's pilots' Mechs latched as each fell.
     fallen: BTreeMap<usize, mercs_sim::mech::MechState>,
     started: Instant,
@@ -1121,6 +1125,7 @@ impl Host {
             published: Arc::default(),
             finished_session: Arc::default(),
             coop_flown: false,
+            ended_all_down: false,
             fallen: BTreeMap::new(),
             started: Instant::now(),
             connections: 0,
@@ -1250,6 +1255,7 @@ impl Host {
             self.latch_fallen();
             if !end_asked && self.coop_all_down() {
                 end_asked = true;
+                self.ended_all_down = true;
                 self.world.end_match(&mut self.session);
                 if self.config.log {
                     crate::say!(
@@ -1328,6 +1334,7 @@ impl Host {
             *slot = Some(CoopFinished {
                 session: self.session,
                 fallen: std::mem::take(&mut self.fallen),
+                all_down: self.ended_all_down,
             });
         }
         report

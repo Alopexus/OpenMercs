@@ -19312,10 +19312,16 @@ impl App {
 
     /// What stands behind this mission, for the menu's rows.
     fn menu_situation(&self) -> mission_menu::Situation {
+        let coop = self.client.net.as_ref().and_then(|net| net.coop);
         mission_menu::Situation {
             shell_behind: self.shell_behind,
-            campaign: self.campaign.is_some(),
-            flies_again: self.campaign.as_ref().is_some_and(|f| f.flies_again),
+            // A co-op commander's mission is his contract's, flown over the
+            // net (ADR 0222 §11).
+            campaign: self.campaign.is_some()
+                || matches!(coop, Some(mission_menu::Coop::Commander { .. })),
+            flies_again: self.campaign.as_ref().is_some_and(|f| f.flies_again)
+                || coop == Some(mission_menu::Coop::Commander { flies_again: true }),
+            coop,
             over: self.client.runtime.mission_over(),
             cockpit: enhanced_hud::enabled().then_some(self.client.cockpit_mode),
             displays_in_view: self.client.displays_in_view.get(),
@@ -25896,6 +25902,7 @@ fn main() {
                 shell_behind: true,
                 campaign: true,
                 flies_again: false,
+                coop: None,
                 over: false,
                 // The cockpit's row under the Enhanced HUD only, in the run's
                 // mode, as a flight's menu has it (`menu_situation`), so a
@@ -25913,6 +25920,17 @@ fn main() {
             // `mission-menu-again-quit.png`.
             let again = mission_menu::Situation {
                 flies_again: true,
+                ..situation
+            };
+            // **And a co-op mission's** for its commander, whose abort goes
+            // back for everyone, and for a guest, who leaves alone.
+            let commander = mission_menu::Situation {
+                coop: Some(mission_menu::Coop::Commander { flies_again: true }),
+                ..again
+            };
+            let guest = mission_menu::Situation {
+                campaign: false,
+                coop: Some(mission_menu::Coop::Guest),
                 ..situation
             };
             // **And the restart as the other preset** (X1): its row on the
@@ -25954,6 +25972,10 @@ fn main() {
                 "mission-menu-again",
                 "mission-menu-again-abort",
                 "mission-menu-again-quit",
+                "mission-menu-coop-commander",
+                "mission-menu-coop-commander-abort",
+                "mission-menu-coop-guest",
+                "mission-menu-coop-guest-abort",
                 "mission-menu-restart",
                 "mission-menu-restart-ask",
                 "mission-menu-switching",
@@ -26002,6 +26024,24 @@ fn main() {
                         menu.open();
                         menu.take(3, again);
                         again
+                    }
+                    "mission-menu-coop-commander" => {
+                        menu.open();
+                        menu.hover(2, commander);
+                        commander
+                    }
+                    "mission-menu-coop-commander-abort" => {
+                        menu.take(2, commander);
+                        commander
+                    }
+                    "mission-menu-coop-guest" => {
+                        menu.open();
+                        menu.hover(2, guest);
+                        guest
+                    }
+                    "mission-menu-coop-guest-abort" => {
+                        menu.take(2, guest);
+                        guest
                     }
                     "mission-menu-restart" => {
                         menu.open();
