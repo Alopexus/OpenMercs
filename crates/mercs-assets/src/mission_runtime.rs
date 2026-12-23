@@ -757,6 +757,23 @@ pub fn player_mech<C: WeaponCatalog>(
     None
 }
 
+/// `sol1scn1`'s three champions' markers, in the resource `name`, where the
+/// DOS release has them under `RULE` 154 (`mercs_sim::arena_starts`): the
+/// position alone, as authored, before the resource's own placement.
+fn set_arena_starts(
+    rule: mercs_sim::arena_starts::ArenaStarts,
+    name: &str,
+    records: &mut [bwd::NavigationMarkerRecord],
+) {
+    if let Some([x, y, z]) = mercs_sim::arena_starts::position(rule, name) {
+        for record in records {
+            record.position_x = x;
+            record.position_y = y;
+            record.position_z = z;
+        }
+    }
+}
+
 /// Assemble a runnable mission from one scene's closure.
 ///
 /// Returns `None` only when no spawn in the closure names a buildable Mech, since
@@ -900,6 +917,7 @@ pub fn assemble_seats<C: WeaponCatalog>(
             continue;
         };
         if let Ok(mut records) = bwd::navigation_markers(resource, &file) {
+            set_arena_starts(assembly.arena_starts, name, &mut records);
             if let Some(resolution) = &resolved.resolution {
                 scene::transform_markers(&mut records, resolution);
             }
@@ -1090,6 +1108,7 @@ pub fn assemble_seats<C: WeaponCatalog>(
             .unwrap_or_default();
         let markers_by_offset: BTreeMap<u64, _> = bwd::navigation_markers(resource, &file)
             .map(|mut records| {
+                set_arena_starts(assembly.arena_starts, name, &mut records);
                 if let Some(resolution) = &resolved.resolution {
                     scene::transform_markers(&mut records, resolution);
                 }

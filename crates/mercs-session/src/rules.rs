@@ -610,6 +610,11 @@ pub struct FlightRules {
     /// it crashes under Enhanced and hovers under Classic and in an older
     /// recording. `MERCS_ENGINE_LOSS=hovers` for the hover.
     pub engine_loss: mercs_sim::engine_loss::EngineLoss,
+    /// Where `sol1scn1`'s three champions start
+    /// (`mercs_sim::arena_starts::ArenaStarts`, `RULE` version 154, ADR 0328):
+    /// in their caves under both presets, together in the middle of the arena
+    /// in an older recording. `MERCS_ARENA_STARTS=titanium` for the middle.
+    pub arena_starts: mercs_sim::arena_starts::ArenaStarts,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1416,6 +1421,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::EngineLoss::Crashes => {
                     mercs_sim::engine_loss::EngineLoss::Crashes
+                }
+            },
+            arena_starts: match resolved.rules.arena_starts {
+                mercs_campaign::ruleset::ArenaStarts::Titanium => {
+                    mercs_sim::arena_starts::ArenaStarts::Titanium
+                }
+                mercs_campaign::ruleset::ArenaStarts::Dos => {
+                    mercs_sim::arena_starts::ArenaStarts::Dos
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

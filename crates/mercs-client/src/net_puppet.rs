@@ -1366,13 +1366,15 @@ pub(crate) mod tests {
         // `target`; Classic's column turns the torso. And one made before
         // `RULE` 144 the repairs alone (gra5 runs on); Classic's column
         // closes its protect. And one made before `RULE` 146 lut1's trap at
-        // its own markers; Classic's column sets it on its bait.
+        // its own markers; Classic's column sets it on its bait. And one
+        // made before `RULE` 154 sol1's champions in the middle of the arena.
         let classic_then = Ruleset {
             rules: mercs_campaign::ruleset::Rules {
                 target_aim: mercs_campaign::ruleset::TargetAim::Legs,
                 objective_repairs: mercs_campaign::ruleset::ObjectiveRepairs::Corrected,
                 trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
                 masc: mercs_campaign::ruleset::Masc::Absent,
+                arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

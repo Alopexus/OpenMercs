@@ -568,6 +568,10 @@ pub fn start_on(
         // `MERCS_TRAP_MARKERS=windows` keep both Windows releases' markers,
         // 1,300 m east of it, and `full` the DOS release's whole effect).
         group_assembly.trap_markers = rules.trap_markers;
+        // **sol1scn1's three champions in their caves** (`RULE` 154, ADR
+        // 0328, both presets; an older recording and
+        // `MERCS_ARENA_STARTS=titanium` the 16-bit archive's, the middle).
+        group_assembly.arena_starts = rules.arena_starts;
         if let Some((runtime, report)) = assembly::assemble_seats(
             bytes,
             &closure,
@@ -584,6 +588,10 @@ pub fn start_on(
             println!(
                 "trap markers: {:?} (Dos: lut1scn1's Boom groups on the bait, the DOS release's, their nukes' 100 m sweep alone dealing damage, RULE 146; MERCS_TRAP_MARKERS=windows for both Windows releases' markers, 1,300 m east, the rule before; full for the DOS release's whole effect)",
                 rules.trap_markers
+            );
+            println!(
+                "arena starts: {:?} (Dos: sol1scn1's three champions each in its cave, as the DOS release and the 8-bit Titanium have them, RULE 154; MERCS_ARENA_STARTS=titanium for the 16-bit archive's, together in the middle, the rule before)",
+                rules.arena_starts
             );
             println!(
                 "player Mech {} from configuration {}, group {}",

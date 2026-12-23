@@ -206,6 +206,11 @@ pub struct GroupAssembly {
     /// asks for the DOS release's, on the bait, with its nukes' sweep alone
     /// (the columns') or the whole effect.
     pub trap_markers: mercs_sim::trap_markers::TrapMarkers,
+    /// **Where `sol1scn1`'s three champions start**
+    /// ([`mercs_sim::arena_starts::ArenaStarts`]; `RULE` version 154): at the
+    /// archive's own markers unless a caller asks for the DOS release's, in
+    /// the arena's caves (the columns').
+    pub arena_starts: mercs_sim::arena_starts::ArenaStarts,
 }
 
 /// A non-anchor member's placement from its slot: the slot taken into the
@@ -376,6 +381,7 @@ where
         report: GroupReport::default(),
         formation_frame: FormationFrame::Scene,
         trap_markers: mercs_sim::trap_markers::TrapMarkers::Windows,
+        arena_starts: mercs_sim::arena_starts::ArenaStarts::Titanium,
     };
 
     // Pass one: templates, groups and members, in ingest order. The three are

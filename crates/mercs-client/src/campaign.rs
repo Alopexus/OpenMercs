@@ -1353,6 +1353,16 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `titanium` (or `before`, `windows`) sol1's champions in the middle
+        // of the arena, the rule before `RULE` 154; `dos` (or `caves`, `on`)
+        // in their caves, both columns'.
+        arena_starts: if is(ARENA_STARTS_LEVER, &["titanium", "before", "windows"]) {
+            Some(mercs_campaign::ruleset::ArenaStarts::Titanium)
+        } else if is(ARENA_STARTS_LEVER, &["dos", "caves", "on"]) {
+            Some(mercs_campaign::ruleset::ArenaStarts::Dos)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2103,6 +2113,13 @@ pub const CRAFT_ARRIVALS_LEVER: &str = "MERCS_CRAFT_ARRIVALS";
 /// Classic's and every flight's before the version. The other one in either
 /// makes a flight Custom.
 pub const ENGINE_LOSS_LEVER: &str = "MERCS_ENGINE_LOSS";
+
+/// **`MERCS_ARENA_STARTS=dos|caves|on` or `titanium|before|windows`**: where
+/// `sol1scn1`'s three champions start (`RULE` 154, ADR 0328,
+/// `mercs_sim::arena_starts`). `dos` is both columns', each in its cave;
+/// `titanium` the 16-bit archive's, together in the middle of the arena, and
+/// every flight's before the version. It makes a flight Custom.
+pub const ARENA_STARTS_LEVER: &str = "MERCS_ARENA_STARTS";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4089,6 +4106,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "sol1_s_champions_start_in_their_caves_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.arena_starts),
+                columns: ["Dos", "Dos"],
+                lever: ARENA_STARTS_LEVER,
+                words: &[
+                    ("titanium before windows TITANIUM", "Titanium"),
+                    ("dos caves on", "Dos"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5155,6 +5184,17 @@ mod presentation_tests {
                 at: 152,
                 stored: &[],
                 replays: "Hovers",
+                words: &[],
+            },
+            // RULE 154: a recording at 153 replays sol1's champions in the
+            // middle of the arena.
+            RecordingRow {
+                test: "sol1_s_champions_start_in_their_caves_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.arena_starts),
+                careers: both(),
+                at: 153,
+                stored: &[],
+                replays: "Titanium",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

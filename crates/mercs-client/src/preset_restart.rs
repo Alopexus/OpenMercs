@@ -218,6 +218,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         hired_fighter,
         craft_arrivals,
         engine_loss,
+        arena_starts,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -345,6 +346,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         hired_fighter,
         craft_arrivals,
         engine_loss,
+        arena_starts,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -574,6 +576,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             hired_fighter: pick!(rules.hired_fighter),
             craft_arrivals: pick!(rules.craft_arrivals),
             engine_loss: pick!(rules.engine_loss),
+            arena_starts: pick!(rules.arena_starts),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),

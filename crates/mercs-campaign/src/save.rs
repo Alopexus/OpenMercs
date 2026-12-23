@@ -45,10 +45,10 @@ use crate::career::{
 };
 use crate::ruleset::{
     ActorGravity, ActorGround, ActorRest, AiAim, AiBackoff, AiGroupFire, AiHold, AiLead,
-    AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArmourFacing, BotReact,
-    Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftArrivals, CraftClimb, CraftCourse,
-    CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard,
-    DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards,
+    AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArenaStarts, ArmourFacing,
+    BotReact, Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftArrivals, CraftClimb,
+    CraftCourse, CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade,
+    DeathCard, DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards,
     EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass,
     FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake,
     HiredFighter, HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee,
@@ -1148,7 +1148,12 @@ const HEAD_VERSION: u16 = 1;
 /// 0 it hovers, 1 it comes down and is destroyed (Classic 0, Enhanced 1; ADR
 /// 0325). A save that predates it takes its column's. **A recording that
 /// predates it replays as flown**: it hovers.
-const RULESET_VERSION: u16 = 153;
+/// 154 (sol1scn1's three champions started together in the middle of the
+/// arena) appends one byte: **where they start**, 0 the 16-bit Titanium
+/// archive's markers, 1 the DOS release's, each in its cave (both columns 1;
+/// ADR 0328). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: in the middle.
+const RULESET_VERSION: u16 = 154;
 /// The version from which Classic's column has the original's MASC and
 /// Enhanced's MechWarrior Online's (`RULE` 148).
 const MASC_COLUMNS_VERSION: u16 = 148;
@@ -2556,6 +2561,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         EngineLoss::Hovers => 0,
         EngineLoss::Crashes => 1,
     });
+    // Version 154: one byte. 0 sol1's champions start in the middle of the
+    // arena, 1 in their caves (`mercs_sim::arena_starts`).
+    body.u8(match rules.arena_starts {
+        ArenaStarts::Titanium => 0,
+        ArenaStarts::Dos => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3153,6 +3164,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 153: a fighter without its engines hovers.
     if version < 153 {
         ruleset.rules.engine_loss = EngineLoss::Hovers;
+    }
+    // Flown before version 154: sol1's champions start in the middle.
+    if version < 154 {
+        ruleset.rules.arena_starts = ArenaStarts::Titanium;
     }
     Ok(ruleset)
 }
@@ -4965,6 +4980,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         hired_fighter: Rules::ENHANCED.hired_fighter,
         craft_arrivals: Rules::ENHANCED.craft_arrivals,
         engine_loss: Rules::ENHANCED.engine_loss,
+        arena_starts: Rules::ENHANCED.arena_starts,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6409,6 +6425,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 154: where sol1's champions start.
+    let arena_starts = if version >= 154 {
+        Some(cursor.code("arena starts", |c| match c {
+            0 => Some(ArenaStarts::Titanium),
+            1 => Some(ArenaStarts::Dos),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6565,6 +6591,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
         craft_arrivals: craft_arrivals.unwrap_or(Rules::CLASSIC.craft_arrivals),
         engine_loss: engine_loss.unwrap_or(Rules::CLASSIC.engine_loss),
+        arena_starts: arena_starts.unwrap_or(Rules::CLASSIC.arena_starts),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6682,6 +6709,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
         craft_arrivals: craft_arrivals.unwrap_or(column.craft_arrivals),
         engine_loss: engine_loss.unwrap_or(column.engine_loss),
+        arena_starts: arena_starts.unwrap_or(column.arena_starts),
         ..rules
     };
     let as_classic = Presentation {
@@ -7642,7 +7670,8 @@ mod tests {
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
     /// From `0xdb0d_fce4_1e5b_fbbc` by version 152's byte, the craft arrivals.
     /// From `0x6c11_2367_98b7_9189` by version 153's byte, the engine loss.
-    const FIXTURE_FINGERPRINT: u64 = 0x31e2_2283_0dd9_dc88;
+    /// From `0x31e2_2283_0dd9_dc88` by version 154's byte, the arena starts.
+    const FIXTURE_FINGERPRINT: u64 = 0x1167_c3ae_8c76_559b;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7663,6 +7692,7 @@ mod tests {
             }
             if tag == TAG_RULESET {
                 assert_eq!(body.pop(), Some(1), "version 153's engine loss, the crash");
+                assert_eq!(body.pop(), Some(1), "version 154's arena starts, the caves");
                 assert_eq!(body.pop(), Some(1), "version 152's craft arrivals, granted");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
@@ -8346,6 +8376,8 @@ mod tests {
                 152 => 1,
                 // What a fighter without its engines does (153).
                 153 => 1,
+                // Where sol1's champions start (154).
+                154 => 1,
                 _ => 1,
             })
             .sum()
@@ -9432,6 +9464,7 @@ mod tests {
                     hired_fighter: preset.rules.hired_fighter,
                     craft_arrivals: preset.rules.craft_arrivals,
                     engine_loss: preset.rules.engine_loss,
+                    arena_starts: preset.rules.arena_starts,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9596,6 +9629,7 @@ mod tests {
                         hired_fighter: flat_flown.rules.hired_fighter,
                         craft_arrivals: flat_flown.rules.craft_arrivals,
                         engine_loss: flat_flown.rules.engine_loss,
+                        arena_starts: flat_flown.rules.arena_starts,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9880,6 +9914,7 @@ mod tests {
                     hired_fighter: preset.rules.hired_fighter,
                     craft_arrivals: preset.rules.craft_arrivals,
                     engine_loss: preset.rules.engine_loss,
+                    arena_starts: preset.rules.arena_starts,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9929,7 +9964,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                153.. => 94,
+                154.. => 95,
+                153 => 94,
                 152 => 93,
                 149..=151 => 92,
                 147..=148 => 91,
@@ -10143,6 +10179,7 @@ mod tests {
                         hired_fighter: preset.rules.hired_fighter,
                         craft_arrivals: preset.rules.craft_arrivals,
                         engine_loss: preset.rules.engine_loss,
+                        arena_starts: preset.rules.arena_starts,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10304,6 +10341,7 @@ mod tests {
                         hired_fighter: preset.rules.hired_fighter,
                         craft_arrivals: preset.rules.craft_arrivals,
                         engine_loss: preset.rules.engine_loss,
+                        arena_starts: preset.rules.arena_starts,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10517,6 +10555,7 @@ mod tests {
                 hired_fighter: old_enhanced.rules.hired_fighter,
                 craft_arrivals: old_enhanced.rules.craft_arrivals,
                 engine_loss: old_enhanced.rules.engine_loss,
+                arena_starts: old_enhanced.rules.arena_starts,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10853,6 +10892,7 @@ mod tests {
                 hired_fighter: Rules::ENHANCED.hired_fighter,
                 craft_arrivals: Rules::ENHANCED.craft_arrivals,
                 engine_loss: Rules::ENHANCED.engine_loss,
+                arena_starts: Rules::ENHANCED.arena_starts,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10885,6 +10925,7 @@ mod tests {
                     hired_fighter: HiredFighter::Absent,
                     craft_arrivals: CraftArrivals::Awaited,
                     engine_loss: EngineLoss::Hovers,
+                    arena_starts: ArenaStarts::Titanium,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10941,6 +10982,7 @@ mod tests {
                     hired_fighter: Rules::ENHANCED.hired_fighter,
                     craft_arrivals: Rules::ENHANCED.craft_arrivals,
                     engine_loss: Rules::ENHANCED.engine_loss,
+                    arena_starts: Rules::ENHANCED.arena_starts,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11716,6 +11758,11 @@ mod tests {
                 1,
                 vec![field!(engine_loss: EngineLoss; columns EngineLoss::Hovers, EngineLoss::Crashes; stores EngineLoss::Hovers, EngineLoss::Crashes; replays EngineLoss::Hovers)],
             ),
+            Rule::since(
+                154,
+                1,
+                vec![field!(arena_starts: ArenaStarts; columns ArenaStarts::Dos, ArenaStarts::Dos; stores ArenaStarts::Titanium, ArenaStarts::Dos; replays ArenaStarts::Titanium)],
+            ),
         ]
     }
 
@@ -11966,6 +12013,7 @@ mod tests {
         expected.rules.hired_fighter = HiredFighter::Absent;
         expected.rules.craft_arrivals = CraftArrivals::Awaited;
         expected.rules.engine_loss = EngineLoss::Hovers;
+        expected.rules.arena_starts = ArenaStarts::Titanium;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11992,6 +12040,7 @@ mod tests {
         file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
         file.ruleset.rules.craft_arrivals = Rules::ENHANCED.craft_arrivals;
         file.ruleset.rules.engine_loss = Rules::ENHANCED.engine_loss;
+        file.ruleset.rules.arena_starts = Rules::ENHANCED.arena_starts;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12785,6 +12834,7 @@ mod tests {
             hired_fighter: HiredFighter::Absent,
             craft_arrivals: CraftArrivals::Awaited,
             engine_loss: EngineLoss::Hovers,
+            arena_starts: ArenaStarts::Titanium,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12887,6 +12937,7 @@ mod tests {
             hired_fighter: HiredFighter::Absent,
             craft_arrivals: CraftArrivals::Awaited,
             engine_loss: EngineLoss::Hovers,
+            arena_starts: ArenaStarts::Titanium,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

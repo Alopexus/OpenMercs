@@ -1755,6 +1755,12 @@ builds'), 1 it falls and is destroyed where it lands, in an atmosphere (`Crashes
 predates it takes its column's; a recording that predates it replays as flown (it hangs). `MERCS_ENGINE_LOSS=hovers`
 gives 0, `crashes` 1. See [0325](0325-a-fighter-without-its-engines-comes-down.md).
 
+Version 154 (a player's report of the first Solaris mission, 23 December 2026) appends one byte: **where sol1scn1's
+three champions start**, `Rules::arena_starts`, 0 the 16-bit Titanium archive's markers, together in the middle of the
+arena (`Titanium`), 1 the DOS release's and the 8-bit Titanium's, each in its cave (`Dos`). **Both columns 1.** A save
+that predates it takes its column's; a recording that predates it replays as flown (the middle).
+`MERCS_ARENA_STARTS=titanium` gives 0, `dos` 1. See [0328](0328-sol1s-champions-start-in-their-caves.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

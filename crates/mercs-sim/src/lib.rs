@@ -21,6 +21,7 @@ pub mod aim_distance;
 pub mod ammunition;
 pub mod animation;
 pub mod anti_missile;
+pub mod arena_starts;
 pub mod audio;
 pub mod bet2_lbts;
 pub mod bet2_tank;

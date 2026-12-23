@@ -2268,6 +2268,23 @@ pub enum EngineLoss {
     Crashes,
 }
 
+/// **Where `sol1scn1`'s three champions start** (`RULE` version 154, ADR
+/// 0328; both columns the same): a correction of the original's data. The
+/// 16-bit Titanium archive's three markers stand together in the middle of
+/// the arena; the DOS release's and the 8-bit Titanium's in the three caves
+/// the player's own start leaves free. Every recording made before 154
+/// replays the middle. `MERCS_ARENA_STARTS=titanium` (or `before`,
+/// `windows`) for it, `dos` (or `caves`, `on`) for the caves. See
+/// `mercs_sim::arena_starts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArenaStarts {
+    /// Together in the middle: the 16-bit Titanium archive's, and every
+    /// recording made before `RULE` version 154.
+    Titanium,
+    /// Each in its cave, as the DOS release has them: both columns.
+    Dos,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2779,6 +2796,9 @@ pub struct Rules {
     /// What an aerotech fighter without its engines does (`RULE` version
     /// 153): hovers in Classic, crashes in Enhanced.
     pub engine_loss: EngineLoss,
+    /// Where `sol1scn1`'s three champions start (`RULE` version 154): in
+    /// their caves in both columns.
+    pub arena_starts: ArenaStarts,
 }
 
 impl Rules {
@@ -3077,6 +3097,9 @@ impl Rules {
         // A fighter without its engines hovers (RULE 153, ADR 0325), as in
         // both builds: `Crashes` here gives Classic the crash.
         engine_loss: EngineLoss::Hovers,
+        // sol1's champions start in their caves (RULE 154, ADR 0328), as in
+        // the DOS release.
+        arena_starts: ArenaStarts::Dos,
     };
 
     /// The project's departures, every one: the default.
@@ -3342,6 +3365,8 @@ impl Rules {
         craft_arrivals: CraftArrivals::Granted,
         // A fighter without its engines crashes (RULE 153, ADR 0325).
         engine_loss: EngineLoss::Crashes,
+        // sol1's champions start in their caves (RULE 154, ADR 0328).
+        arena_starts: ArenaStarts::Dos,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4373,6 +4398,10 @@ mod tests {
         row!("the_engine_loss_parts_the_columns";
             engine_loss: EngineLoss::Hovers, EngineLoss::Crashes
             => {engine_loss: EngineLoss::Hovers}, {engine_loss: EngineLoss::Crashes});
+        // RULE 154's arena starts: both presets in the caves.
+        row!("both_presets_start_sol1_s_champions_in_their_caves";
+            arena_starts: ArenaStarts::Dos, ArenaStarts::Dos
+            => {arena_starts: ArenaStarts::Titanium});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's
