@@ -121,6 +121,67 @@ impl Shell {
         }
     }
 
+    /// **Whether aborting the mission under way goes back to before it**
+    /// (ADR 0327): a Commander's, whose failure would end the career, outside
+    /// Classic. Free play's last contract ends on the board either way, so
+    /// its abort is a failure as any other's.
+    #[must_use]
+    pub fn abort_flies_again(&self) -> bool {
+        let (Some(career), Some(contract)) = (&self.career, &self.contract) else {
+            return false;
+        };
+        career.mode == Mode::MercenaryCommander
+            && ending::abort_flies_again(self.ruleset.rules.preset())
+            && ending::failure_is_the_end(contract)
+            && !free_play_story_end(career, contract)
+    }
+
+    /// The aborted attempt is not recorded: the contract waits aboard the
+    /// DropShip as it did before the launch, and the autosave holds that.
+    pub(super) fn back_before_the_mission(&mut self) -> Effect {
+        self.aerotech_barred = false;
+        self.launched.clear();
+        if let Some(career) = &mut self.career {
+            career.deployment.launched.clear();
+        }
+        if let Some(contract) = &mut self.contract {
+            contract.mission_pending = false;
+        }
+        self.screen = Screen::Bridge;
+        match self.write_slot(AUTOSAVE) {
+            Ok(path) => {
+                self.notice = Some(
+                    "Mission aborted. The attempt is not recorded: the contract can be flown again."
+                        .into(),
+                );
+                Effect::Saved(path)
+            }
+            Err(notice) => self.refuse(notice),
+        }
+    }
+
+    pub(super) fn ended_in_defeat(&self) -> bool {
+        self.career
+            .as_ref()
+            .zip(self.contract.as_ref())
+            .is_some_and(|(career, contract)| {
+                ending::defeat_plays_the_death_film(self.ruleset.rules.preset())
+                    && ending::by_defeat(career, contract)
+            })
+    }
+
+    /// The film the ending plays: a defeat's outside Classic, else the one
+    /// the company's worth picks.
+    #[must_use]
+    pub fn ending_film(&self) -> Option<&'static str> {
+        let career = self.career.as_ref()?;
+        if self.ended_in_defeat() {
+            return Some(ending::DEFEAT_ENDING);
+        }
+        let year = self.contract.as_ref().map_or(3050, |c| c.campaign_year);
+        Some(ending::resource(career, year))
+    }
+
     pub(super) fn story_completion_pending(&self) -> bool {
         self.progression_pending()
             && match (&self.career, &self.contract) {
@@ -623,5 +684,101 @@ mod tests {
         s.finish_cinematic();
         assert_eq!(s.career, before);
         assert!(s.cinematic().is_none());
+    }
+
+    /// A Commander flying a contract whose failure ends the career, as
+    /// `SIG2CAM1` and `SIG3CAM1` do (`DEATH` after a failure), under
+    /// `ruleset`.
+    fn last_chance(ruleset: Ruleset) -> Shell {
+        let mut s = flying(Mode::MercenaryCommander);
+        s.ruleset = ruleset;
+        // Rich: what the original's ending would show at any loss.
+        s.career.as_mut().unwrap().balance = 90_000_000;
+        let contract = s.contract.as_mut().unwrap();
+        contract.campaign_type_selector = 1;
+        contract.failure_successors = vec![progression::DEATH.into()];
+        s
+    }
+
+    /// **Aborted under Enhanced, such a mission is there to be flown
+    /// again**: nothing settled, nothing paid or lost, the career as it was
+    /// before the launch in its autosave, and the launch open. Under Classic
+    /// the abort is the failure the original makes it.
+    #[test]
+    fn an_abort_that_would_end_the_career_goes_back_before_the_mission() {
+        let mut s = last_chance(Ruleset::ENHANCED);
+        let before = s.career.clone().unwrap();
+        assert!(matches!(
+            s.mission_returned(returned(PILOT_ALIVE, 0)),
+            Effect::Saved(_)
+        ));
+        assert_eq!(s.screen, Screen::Bridge);
+        assert!(s.debrief.is_none() && s.cinematic().is_none());
+        assert!(!s.progression_pending() && s.deployed());
+        let after = s.career.clone().unwrap();
+        assert_eq!(
+            (after.balance, &after.hangar, &after.crew, &after.records),
+            (
+                before.balance,
+                &before.hangar,
+                &before.crew,
+                &before.records
+            )
+        );
+        assert!(!after.terminated);
+        assert_eq!(s.store.load(AUTOSAVE).unwrap().career, after);
+        assert!(s.notice.is_some(), "and it says so");
+        assert!(matches!(s.launch(), Effect::Launch(_)), "{:?}", s.notice);
+
+        let mut s = last_chance(Ruleset::CLASSIC);
+        s.mission_returned(returned(PILOT_ALIVE, 0));
+        assert_eq!(s.screen, Screen::Debrief);
+        s.continue_from_debrief(&Source);
+        assert!(s.career.as_ref().unwrap().terminated);
+    }
+
+    /// **A real defeat there still ends the career**, on the death film
+    /// under Enhanced whatever the company is worth, and on the film its
+    /// worth picks under Classic. A career ended so and loaded again shows
+    /// the same.
+    #[test]
+    fn a_defeat_that_ends_the_career_plays_the_death_film() {
+        for (ruleset, film) in [(Ruleset::ENHANCED, "mdeath"), (Ruleset::CLASSIC, "mrich")] {
+            for outcome in [3, 4] {
+                let mut s = last_chance(ruleset);
+                s.mission_returned(returned(PILOT_ALIVE, outcome));
+                assert_eq!(s.screen, Screen::Debrief);
+                s.continue_from_debrief(&Source);
+                assert_eq!(s.screen, Screen::Ending);
+                assert_eq!(s.ending_view().resource, film);
+                let file = s.store.load(AUTOSAVE).unwrap();
+                let mut again = Shell::new(s.store.clone());
+                again.install(file);
+                assert_eq!(again.ending_view().resource, film, "loaded");
+            }
+        }
+    }
+
+    /// An aborted mission whose failure leads on is a failure, as ever, and
+    /// a company that retires after the story is judged by its worth.
+    #[test]
+    fn other_aborts_and_retirement_are_as_they_were() {
+        let mut s = flying(Mode::MercenaryCommander);
+        s.ruleset = Ruleset::ENHANCED;
+        s.contract.as_mut().unwrap().failure_successors = vec!["NEXT".into()];
+        s.mission_returned(returned(PILOT_ALIVE, 0));
+        assert_eq!(s.screen, Screen::Debrief);
+
+        let mut s = flying(Mode::MercenaryCommander);
+        s.ruleset = Ruleset::ENHANCED;
+        s.career.as_mut().unwrap().balance = 90_000_000;
+        s.contract.as_mut().unwrap().campaign_type_selector = 4;
+        s.contract.as_mut().unwrap().failure_successors = vec![progression::DEATH.into()];
+        s.mission_returned(returned(PILOT_ALIVE, 3));
+        s.continue_from_debrief(&Source);
+        s.finish_cinematic();
+        s.finish_story(false, &Source);
+        assert_eq!(s.screen, Screen::Ending);
+        assert_eq!(s.ending_view().resource, "mrich");
     }
 }

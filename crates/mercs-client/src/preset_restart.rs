@@ -1000,6 +1000,7 @@ pub(crate) fn restart(
     let flight = flight.map(|flight| crate::campaign::Flight {
         career_flies: crate::campaign::career_lance_reaches(&built.closure),
         abandoned: false,
+        flies_again: false,
         over_since: None,
         launch: launch.unwrap_or(flight.launch),
     });

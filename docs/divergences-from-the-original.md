@@ -18,6 +18,14 @@ its hand-over and its debrief lines are switched off, and the salvage screen sta
 handed over as the DOS release does it, by every contract whose win can pay a list (44), beside the salvage screen; a
 Mech past the bay's twelve is left behind. **To put Titanium's behaviour back**: `awards::of` returning nothing.
 
+## An abort does not end the career, and a defeat plays the death film, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0327](decisions/0327-an-abort-is-not-the-end-of-a-career.md), no `RULE`. **In the original** eleven contracts
+(`SIG2CAM1` and `SIG3CAM1` among them) end the career on any failure, an abort is a failure, and the film is the rich
+or the poor ending by the company's worth. **Here**, under Enhanced, aborting one goes back to before the mission with
+nothing recorded, to fly it again, and losing one ends the career on the death film. **Classic is the original's.** **To
+put that back in Enhanced**: `ending::abort_flies_again` and `ending::defeat_plays_the_death_film`.
+
 ## The hold takes 4,000 slots, both presets, 2026-12-23 — built, unflown
 
 No `RULE`. **In the original** the DropShip holds 200 critical slots of parts and refuses the next purchase, part

@@ -1107,6 +1107,14 @@ impl Shell {
         {
             return self.refuse("No unsettled mission is awaiting this result.");
         }
+        // Aborted: the client's result has no outcome (code 0) and the pilot
+        // is alive, where a mission lost says 3 and one out of time 4.
+        if self.abort_flies_again()
+            && returned.result.outcome_code == 0
+            && returned.handoff.status == PILOT_ALIVE
+        {
+            return self.back_before_the_mission();
+        }
         let Some(career) = &self.career else {
             return self.refuse("No career is open.");
         };
@@ -2584,7 +2592,8 @@ impl Shell {
             balance: career.balance,
             net_worth: ending::net_worth(career, year),
             threshold: ending::RICH_THRESHOLD,
-            resource: ending::resource(career, year),
+            resource: self.ending_film().unwrap_or(ending::POOR_ENDING),
+            defeated: self.ended_in_defeat(),
             contracts_completed: self.contracts_completed(),
             missions_flown: self.missions_flown(),
         }
@@ -3421,6 +3430,9 @@ pub struct EndingView {
     pub net_worth: i32,
     pub threshold: i32,
     pub resource: &'static str,
+    /// The career ended on a mission it lost, and the ending says so in
+    /// place of the company's worth (never under Classic).
+    pub defeated: bool,
     pub contracts_completed: u32,
     pub missions_flown: u32,
 }
@@ -3435,6 +3447,7 @@ impl Default for EndingView {
             net_worth: 0,
             threshold: ending::RICH_THRESHOLD,
             resource: ending::POOR_ENDING,
+            defeated: false,
             contracts_completed: 0,
             missions_flown: 0,
         }

@@ -133,7 +133,7 @@ fn random_contract_board_settlement_and_free_play_keep_saved_offers() {
         assert_eq!(launch.generated, Some(snapshot.clone()));
         let result = MissionResult {
             tag: *b"MRES",
-            outcome_code: if success { OUTCOME_SUCCESS } else { 0 },
+            outcome_code: if success { OUTCOME_SUCCESS } else { 3 },
             unknown_08: -1,
             unknown_0c: -1,
             objectives: Vec::new(),

@@ -48,6 +48,9 @@ pub struct Situation {
     pub shell_behind: bool,
     /// The mission is a campaign contract's, so leaving it early is a result.
     pub campaign: bool,
+    /// **Leaving it early is not a result but a return to before it** (ADR
+    /// 0327): a contract whose failure would end the career, outside Classic.
+    pub flies_again: bool,
     /// The mission has already ended — the viewpoint hold — so leaving it
     /// loses nothing and is not a failure.
     pub over: bool,
@@ -626,6 +629,7 @@ pub fn row_note(row: Row, situation: Situation) -> &'static str {
         Row::Restart => "The mission again from its start",
         Row::Abort if situation.over && situation.campaign => "On to the debrief",
         Row::Abort if situation.over => "Back to the main menu",
+        Row::Abort if situation.flies_again => "Back before the mission; not recorded",
         Row::Abort if situation.campaign => "Counts as a failed mission",
         Row::Abort => "Back to the main menu",
         Row::Quit if situation.shell_behind => "Close the game",
@@ -781,6 +785,11 @@ pub const fn tab_about(tab: Tab) -> &'static str {
 #[must_use]
 pub fn question(row: Row, situation: Situation) -> (&'static str, &'static str, &'static str) {
     match row {
+        Row::Quit if situation.flies_again && !situation.over => (
+            "Quit the game?",
+            "This attempt is not recorded. The career is saved as it was before the mission, and the game closes.",
+            "Quit game",
+        ),
         Row::Quit if situation.campaign && !situation.over => (
             "Quit the game?",
             "The mission is recorded as a failure and the career is saved before the game closes.",
@@ -795,6 +804,11 @@ pub fn question(row: Row, situation: Situation) -> (&'static str, &'static str, 
         Row::Restart => restart_question(
             situation.restart_as.unwrap_or(Side::Classic),
             situation.campaign,
+        ),
+        _ if situation.flies_again => (
+            "Abort the mission?",
+            "You go back to before the mission and can fly it again. This attempt is not recorded: no failure and no repair bill.",
+            "Abort mission",
         ),
         _ if situation.campaign => (
             "Abort the mission?",
@@ -1720,6 +1734,7 @@ mod tests {
     const CAMPAIGN: Situation = Situation {
         shell_behind: true,
         campaign: true,
+        flies_again: false,
         over: false,
         cockpit: Some(crate::cockpit_modes::Mode::Active),
         displays_in_view: true,
@@ -1731,6 +1746,7 @@ mod tests {
     const STANDALONE: Situation = Situation {
         shell_behind: false,
         campaign: false,
+        flies_again: false,
         over: false,
         cockpit: Some(crate::cockpit_modes::Mode::Active),
         displays_in_view: true,
@@ -1744,6 +1760,32 @@ mod tests {
         restart_as: Some(Side::Classic),
         ..CAMPAIGN
     };
+    /// A contract whose failure would end the career, outside Classic.
+    const FLIES_AGAIN: Situation = Situation {
+        flies_again: true,
+        ..CAMPAIGN
+    };
+
+    /// **The menu says what leaving such a mission does** (ADR 0327): the
+    /// row and both questions promise the mission back and no failure, and
+    /// every other contract's say what they said.
+    #[test]
+    fn a_mission_that_can_be_flown_again_says_so() {
+        for row in [Row::Abort, Row::Quit] {
+            let (_, words, _) = question(row, FLIES_AGAIN);
+            assert!(words.contains("not recorded"), "{words}");
+            assert!(!words.contains("as a failure"), "{words}");
+            let (_, words, _) = question(row, CAMPAIGN);
+            assert!(words.contains("as a failure"), "{words}");
+        }
+        assert!(row_note(Row::Abort, FLIES_AGAIN).contains("not recorded"));
+        assert_eq!(row_note(Row::Abort, CAMPAIGN), "Counts as a failed mission");
+        let over = Situation {
+            over: true,
+            ..FLIES_AGAIN
+        };
+        assert_eq!(row_note(Row::Abort, over), "On to the debrief");
+    }
     /// The same flight in a headset.
     const HEADSET: Situation = Situation {
         vr: true,

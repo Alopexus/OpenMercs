@@ -3049,6 +3049,7 @@ fn a_restarted_contract_settles_as_the_same_result_from_a_fresh_launch() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&built.closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         (App::new(built.client, None, Some(flight)), built.closure)

@@ -115,6 +115,15 @@ logs: `out/fmv-followup-callers.log`, `out/fmv-followup-routes.log`,
   C03A and retirement is not offered. The Commander's death and insolvency
   still end a free-play career, before this test.
 
+## An abort and a defeat that would end the career (OpenMercs, Enhanced, 2026-12-23)
+
+Where a contract's first failure successor is `DEATH`, the original ends the
+career on an abort as on a defeat, and plays `MRICH` or `MPOORW` by worth. Under
+Enhanced an abort (outcome code 0, the pilot alive) goes back to before the
+mission with nothing settled, and a defeat (3, or 4 out of time) plays `MDEATH`.
+Classic is the original's. No `MEND` plays on either path; it is selector 4's
+alone. See [ADR 0327](../decisions/0327-an-abort-is-not-the-end-of-a-career.md).
+
 ## Integration contract
 
 Pilot return movies precede settlement. Commander death discards only the

@@ -3160,6 +3160,7 @@ mod eye_tests {
                 let situation = crate::mission_menu::Situation {
                     shell_behind: false,
                     campaign: false,
+                    flies_again: false,
                     over: false,
                     cockpit: Some(crate::cockpit_modes::Mode::Active),
                     displays_in_view: true,

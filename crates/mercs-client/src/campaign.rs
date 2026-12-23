@@ -87,6 +87,9 @@ pub struct Flight {
     pub career_flies: bool,
     /// Escape was pressed: the mission counts as failed.
     pub abandoned: bool,
+    /// Abandoning it is not a failure but a return to before it
+    /// (`Shell::abort_flies_again`), and the mission menu says so.
+    pub flies_again: bool,
     /// When the runtime reported the mission over.
     pub over_since: Option<Instant>,
 }
@@ -11015,6 +11018,7 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         launch: *launch,
         career_flies: career_lance_reaches(&closure),
         abandoned: false,
+        flies_again: shell.abort_flies_again(),
         over_since: (ending.trim() == "hold").then(Instant::now),
     };
     let mut app = App::new(client, window.take(), Some(flight));
@@ -11414,6 +11418,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     launch: launch.clone(),
                     career_flies: career_lance_reaches(&closure),
                     abandoned: false,
+                    flies_again: shell.abort_flies_again(),
                     over_since: None,
                 };
                 let mut app = App::new(client, window.take(), Some(flight));
@@ -16867,6 +16872,9 @@ mod screens {
                         ui.add_space(16.0);
                         let verdict = match ending.mode {
                             Mode::Mercenary => "The linear campaign is over.".to_owned(),
+                            Mode::MercenaryCommander if ending.defeated => {
+                                mercs_campaign::ending::DEFEAT_LINE.to_owned()
+                            }
                             Mode::MercenaryCommander => {
                                 if ending.net_worth >= ending.threshold {
                                     format!(
@@ -17004,6 +17012,9 @@ mod screens {
             View::Ending(ending) => {
                 let verdict = match ending.mode {
                     Mode::Mercenary => "The linear campaign is over.".to_owned(),
+                    Mode::MercenaryCommander if ending.defeated => {
+                        mercs_campaign::ending::DEFEAT_LINE.to_owned()
+                    }
                     Mode::MercenaryCommander if ending.net_worth >= ending.threshold => format!(
                         "Rich: the company's worth clears {}.",
                         money(ending.threshold)

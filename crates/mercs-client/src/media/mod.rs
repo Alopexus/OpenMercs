@@ -58,13 +58,7 @@ pub fn requested(shell: &mercs_shell::Shell) -> Option<String> {
             .contract
             .as_ref()
             .map(|c| mercs_shell::shell::briefing_clip(c).to_owned()),
-        mercs_shell::Screen::Ending => shell.career.as_ref().map(|c| {
-            mercs_campaign::ending::resource(
-                c,
-                shell.contract.as_ref().map_or(3050, |c| c.campaign_year),
-            )
-            .to_owned()
-        }),
+        mercs_shell::Screen::Ending => shell.ending_film().map(str::to_owned),
         _ => None,
     }
 }

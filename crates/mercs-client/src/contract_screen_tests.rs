@@ -430,7 +430,7 @@ fn result(success: bool) -> MissionReturn {
             outcome_code: if success {
                 mercs_sim::result::OUTCOME_SUCCESS
             } else {
-                0
+                3
             },
             unknown_08: -1,
             unknown_0c: -1,

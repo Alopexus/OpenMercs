@@ -1210,6 +1210,7 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         let others = shell
@@ -1518,6 +1519,7 @@ fn the_groups_set_in_flight_come_home_with_the_mech() {
             launch: *launch,
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         assert!(
@@ -1820,6 +1822,7 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             launch,
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         // The player's Mech, the first two of the player group's slots and
@@ -1944,6 +1947,7 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         (client, flight)

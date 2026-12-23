@@ -19306,6 +19306,7 @@ impl App {
         mission_menu::Situation {
             shell_behind: self.shell_behind,
             campaign: self.campaign.is_some(),
+            flies_again: self.campaign.as_ref().is_some_and(|f| f.flies_again),
             over: self.client.runtime.mission_over(),
             cockpit: enhanced_hud::enabled().then_some(self.client.cockpit_mode),
             displays_in_view: self.client.displays_in_view.get(),
@@ -20154,7 +20155,9 @@ impl App {
                 println!(
                     "mission: {} from the mission menu{}",
                     if self.quit_requested { "quit" } else { "left" },
-                    if self.campaign.is_some() && !over {
+                    if self.campaign.as_ref().is_some_and(|f| f.flies_again) && !over {
+                        ", back to before the mission"
+                    } else if self.campaign.is_some() && !over {
                         ", counted as a failure"
                     } else {
                         ""
@@ -25883,6 +25886,7 @@ fn main() {
             let situation = mission_menu::Situation {
                 shell_behind: true,
                 campaign: true,
+                flies_again: false,
                 over: false,
                 // The cockpit's row under the Enhanced HUD only, in the run's
                 // mode, as a flight's menu has it (`menu_situation`), so a

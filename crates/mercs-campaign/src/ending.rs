@@ -12,6 +12,8 @@
 
 use crate::career::{Career, Contract, Mode};
 use crate::lab;
+use crate::progression::DEATH;
+use crate::ruleset::Preset;
 
 /// The threshold between the two career endings.
 pub const RICH_THRESHOLD: i32 = 15_000_000;
@@ -20,6 +22,48 @@ pub const RICH_THRESHOLD: i32 = 15_000_000;
 pub const RICH_ENDING: &str = "mrich";
 pub const POOR_ENDING: &str = "mpoorw";
 pub const LINEAR_ENDING: &str = "mend";
+/// What a defeat that ends the career plays outside Classic (ADR 0327).
+pub const DEFEAT_ENDING: &str = "mdeath";
+/// What the ending says of it, where the others name the company's worth.
+pub const DEFEAT_LINE: &str = "Defeated: the company did not survive its last mission.";
+
+/// **Whether an abort of a mission whose failure ends the career goes back
+/// to before it**, on this one line (ADR 0327). Classic's abort is the
+/// original's: a failure, and the career's end.
+#[must_use]
+pub const fn abort_flies_again(preset: Preset) -> bool {
+    !matches!(preset, Preset::Classic)
+}
+
+/// **Whether a defeat that ends the career plays [`DEFEAT_ENDING`]**, on
+/// this one line (ADR 0327). The original picks by the company's worth.
+#[must_use]
+pub const fn defeat_plays_the_death_film(preset: Preset) -> bool {
+    !matches!(preset, Preset::Classic)
+}
+
+/// Whether losing `contract` is the end: its first failure successor is
+/// `DEATH`. In the archive, `SIG2CAM1` to `SIG5CAM1`, `GRA4`, `IVA3`, `IVA5`,
+/// `MASB`, `SPA1`, `SPA2` and the story's last, `LUT4`.
+#[must_use]
+pub fn failure_is_the_end(contract: &Contract) -> bool {
+    contract
+        .failure_successors
+        .first()
+        .is_some_and(|name| name.eq_ignore_ascii_case(DEATH))
+}
+
+/// Whether `career` ended on a mission it lost, and not by retiring once
+/// the story was over (selector 4, which asks). Read from what the save
+/// keeps, so a finished career loaded again answers the same.
+#[must_use]
+pub fn by_defeat(career: &Career, contract: &Contract) -> bool {
+    career.terminated
+        && career.mode == Mode::MercenaryCommander
+        && contract.campaign_type_selector != 4
+        && !contract.last_mission_success
+        && failure_is_the_end(contract)
+}
 
 /// The net worth the ending is judged on, `0x1004A8F8` plus the balance:
 /// every owned Mech at the lab's valuation for the career's year, and

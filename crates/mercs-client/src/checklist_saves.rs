@@ -669,7 +669,7 @@ pub(crate) fn scene_result(
         outcome_code: if succeed {
             mercs_sim::result::OUTCOME_SUCCESS
         } else {
-            0
+            3
         },
         unknown_08: -1,
         unknown_0c: -1,
