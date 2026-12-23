@@ -37,7 +37,7 @@ they can block an XL engine or a weapon, and taking any one out clears the whole
 4. **Shown as what they are**: a reserved slot reads as its kind, dimmed and marked "moves", on the desktop and
    the touch lab, takes a dropped part, and the section's count says how many it holds.
 5. **Not taken out by hand.** The refusal names the control. **RETURN KIT**, a row of the Whole Mech panel
-   (desktop: ARMOUR FERRO-FIBROUS / STRUCTURE ENDO STEEL, each with RETURN KIT, shown only for a kind the Mech
+   (desktop: ARMOUR FERRO and STRUCTURE ENDO on one line, each with RETURN KIT, shown only for a kind the Mech
    has) and of the touch lab's ENGINE step (a pad stop each), clears every slot of the kind and hands the kit back
    to the stock, as taking one out did: the same capacity gate, and for ferro-fibrous the allowance's tonnage
    becomes the armour's standard mass with the points kept. It is the lab edit a design's switch to standard

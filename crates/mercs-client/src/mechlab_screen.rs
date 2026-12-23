@@ -142,6 +142,15 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
     }
     ui.add_space(4.0);
     let width = (ui.available_width() - 6.0) / 2.0;
+    let minus_width = {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let glyph = ui.fonts(|f| {
+            f.layout_no_wrap("−".to_owned(), font, egui::Color32::WHITE)
+                .size()
+                .x
+        });
+        (glyph + 2.0 * ui.spacing().button_padding.x).max(28.0)
+    };
     let dragged = dragged_stock(ui.ctx(), view);
     let mut first_off = None;
     egui::Grid::new("critical-grid")
@@ -186,7 +195,9 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                         ui.set_width(width - 14.0);
                         ui.set_height(theme::mechlab::CRITICAL_CELL_HEIGHT - 14.0);
                         ui.horizontal(|ui| {
-                            let source_width = (width - 54.0).max(60.0);
+                            // What the part's button leaves of the cell, so
+                            // the cell, and the card with it, keep their width.
+                            let source_width = (width - 22.0 - minus_width).max(60.0);
                             let contents = |ui: &mut Ui| {
                                 ui.set_width(source_width);
                                 ui.horizontal(|ui| {
@@ -287,7 +298,11 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
     // to a hover.
     let mut refused: Vec<(&str, Vec<&str>)> = Vec::new();
     for critical in active.iter().filter(|c| c.code != 0 && !c.reserved) {
-        if let Some(why) = critical.remove_refusal {
+        // The whole lab shut is the Whole Mech panel's to say, and the bar's.
+        if let Some(why) = critical
+            .remove_refusal
+            .filter(|why| Some(*why) != view.edit_refusal)
+        {
             match refused.iter_mut().find(|(w, _)| *w == why) {
                 Some((_, names)) => {
                     if !names.contains(&critical.label.as_str()) {
@@ -368,6 +383,13 @@ fn lab_panel(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) -> egui::Respo
             add(ui);
         })
         .response
+}
+
+/// A card of the right column, where a test finds it.
+#[cfg(test)]
+fn right_card(ui: &Ui, name: &str, rect: egui::Rect) {
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new(("lab-right-card", name)), rect));
 }
 
 fn region(context: &egui::Context, id: &str, x: f32, width: f32, add: impl FnOnce(&mut Ui)) {
@@ -1137,6 +1159,111 @@ fn discard_question(context: &egui::Context, shell: &mut Shell, view: &MechLabVi
     }
     if answer.is_some() {
         context.request_repaint();
+    }
+}
+
+/// One row of the Whole Mech panel: in a card too narrow for it (a 5:4
+/// screen's) it wraps rather than widen the card, and in one narrower than
+/// 16:9 gives, its controls stand a little closer.
+fn whole_mech_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let room = ui.available_width();
+    let add = |ui: &mut Ui| {
+        if room < NARROW_CARD {
+            ui.spacing_mut().item_spacing.x = 5.0;
+        }
+        add(ui);
+    };
+    if room < 440.0 {
+        ui.horizontal_wrapped(add);
+    } else {
+        ui.horizontal(add);
+    }
+}
+
+/// The room in the Whole Mech panel under which its rows are drawn closer:
+/// a 16:9 screen's has 510.
+const NARROW_CARD: f32 = 500.0;
+
+/// **The armour's kind and the structure's, on one line** (the owner, 23
+/// December 2026: "so that they're not forced to a hidden row"), STRUCTURE
+/// from the card's middle. In a design's lab each is a switch (ADR 0286);
+/// in a career's a kit fits the kind, and its button hands it back (ADR
+/// 0295), since its reserved slots are not taken out one at a time, so a
+/// kind not fitted is not named. The words are short for the line to hold:
+/// FERRO, ENDO and TO STANDARD, whole on a hover; on a screen narrower than
+/// 16:9 the kinds take the small type too. Why a button is refused is under
+/// the line, once where both say the same.
+fn kinds_line(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
+    let room = ui.available_width();
+    let narrow = room < NARROW_CARD;
+    let mut reasons: Vec<&str> = Vec::new();
+    whole_mech_row(ui, |ui| {
+        let from = ui.cursor().left();
+        for armour in [true, false] {
+            let (title, kind, whole, fitted, refusal) = if armour {
+                (
+                    "ARMOUR",
+                    "FERRO",
+                    "ferro-fibrous armour",
+                    view.ferro_fibrous,
+                    view.armour_refusal.as_deref(),
+                )
+            } else {
+                (
+                    "STRUCTURE",
+                    "ENDO",
+                    "endo steel structure",
+                    view.endo_steel,
+                    view.structure_refusal.as_deref(),
+                )
+            };
+            if !view.sink_switch && !fitted {
+                continue;
+            }
+            if !armour && !narrow {
+                ui.add_space((from + room * 0.5 - ui.cursor().left()).max(0.0));
+            }
+            muted(ui, title);
+            let style = if narrow {
+                &type_ramp::LIST_SUB
+            } else {
+                &type_ramp::DATA
+            };
+            let kind_now = if fitted { kind } else { "STANDARD" };
+            label(ui, style, palette::TEXT, kind_now);
+            let (words, hint) = if !view.sink_switch {
+                (
+                    "RETURN KIT".to_owned(),
+                    format!("Return the kit of this {whole}."),
+                )
+            } else if fitted {
+                (
+                    "TO STANDARD".to_owned(),
+                    format!("Switch from {whole} to standard."),
+                )
+            } else {
+                (format!("TO {kind}"), format!("Switch to {whole}."))
+            };
+            let button = step_response(ui, &words, refusal);
+            if button.clicked() {
+                if armour {
+                    shell.lab_ferro_fibrous(!fitted);
+                } else {
+                    shell.lab_endo_steel(!fitted);
+                }
+            }
+            if refusal.is_none() {
+                button.on_hover_text(hint);
+            }
+            if let Some(why) = refusal
+                && !reasons.contains(&why)
+            {
+                reasons.push(why);
+            }
+        }
+    });
+    for reason in reasons {
+        muted(ui, reason);
     }
 }
 
@@ -2230,7 +2357,7 @@ pub(super) fn draw(
             .max_height(room)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                lab_panel(
+                let _card = lab_panel(
                     ui,
                     view.sections
                         .get(view.selected_section)
@@ -2260,10 +2387,12 @@ pub(super) fn draw(
                         }
                     },
                 );
+                #[cfg(test)]
+                right_card(ui, "section", _card.rect);
                 ui.add_space(8.0);
                 if view.distribution.is_none() {
-                    lab_panel(ui, "Whole Mech", |ui| {
-                        ui.horizontal(|ui| {
+                    let _card = lab_panel(ui, "Whole Mech", |ui| {
+                        whole_mech_row(ui, |ui| {
                             muted(ui, "WALK");
                             if let Some(by) = value_steps(ui, view.movement_refusals, |ui| {
                                 data(
@@ -2285,10 +2414,17 @@ pub(super) fn draw(
                                 shell.lab_engine_type(!view.alternate_engine);
                             }
                         });
-                        if let Some(reason)=view.engine_refusal.as_deref() {
+                        // The whole lab shut is said once, under the
+                        // armour and the structure where they stand.
+                        let kinds = view.sink_switch || view.ferro_fibrous || view.endo_steel;
+                        if let Some(reason) = view
+                            .engine_refusal
+                            .as_deref()
+                            .filter(|why| !kinds || Some(*why) != view.edit_refusal)
+                        {
                             muted(ui,reason);
                         }
-                        ui.horizontal(|ui| {
+                        whole_mech_row(ui, |ui| {
                             muted(ui, "ARMOUR SPACE");
                             if let Some(by) = value_steps(ui, view.allowance_refusals, |ui| {
                                 data(
@@ -2312,9 +2448,9 @@ pub(super) fn draw(
                                 && step(
                                     ui,
                                     if view.double_heat_sinks {
-                                        "SWITCH TO SINGLES"
+                                        "TO SINGLES"
                                     } else {
-                                        "SWITCH TO DOUBLES"
+                                        "TO DOUBLES"
                                     },
                                     view.sink_refusal,
                                 )
@@ -2322,95 +2458,7 @@ pub(super) fn draw(
                                 shell.lab_heat_sinks(!view.double_heat_sinks);
                             }
                         });
-                        // The armour and the structure are a design's switches
-                        // too (ADR 0286); a career's lab fits a kit for each.
-                        if view.sink_switch {
-                            for (title, kind, label, refusal, armour) in [
-                                (
-                                    "ARMOUR",
-                                    if view.ferro_fibrous {
-                                        "FERRO-FIBROUS"
-                                    } else {
-                                        "STANDARD"
-                                    },
-                                    if view.ferro_fibrous {
-                                        "SWITCH TO STANDARD"
-                                    } else {
-                                        "SWITCH TO FERRO-FIBROUS"
-                                    },
-                                    view.armour_refusal.as_deref(),
-                                    true,
-                                ),
-                                (
-                                    "STRUCTURE",
-                                    if view.endo_steel {
-                                        "ENDO STEEL"
-                                    } else {
-                                        "STANDARD"
-                                    },
-                                    if view.endo_steel {
-                                        "SWITCH TO STANDARD"
-                                    } else {
-                                        "SWITCH TO ENDO STEEL"
-                                    },
-                                    view.structure_refusal.as_deref(),
-                                    false,
-                                ),
-                            ] {
-                                ui.horizontal(|ui| {
-                                    muted(ui, title);
-                                    data(ui, kind);
-                                    if step(ui, label, refusal) {
-                                        if armour {
-                                            shell.lab_ferro_fibrous(!view.ferro_fibrous);
-                                        } else {
-                                            shell.lab_endo_steel(!view.endo_steel);
-                                        }
-                                    }
-                                });
-                                if let Some(reason) = refusal {
-                                    muted(ui, reason);
-                                }
-                            }
-                        } else {
-                            // A career's lab: its kit fits the kind, and the kind's
-                            // row hands it back (ADR 0295), since its reserved
-                            // slots are not taken out one at a time.
-                            for (title, kind, fitted, refusal, armour) in [
-                                (
-                                    "ARMOUR",
-                                    "FERRO-FIBROUS",
-                                    view.ferro_fibrous,
-                                    view.armour_refusal.as_deref(),
-                                    true,
-                                ),
-                                (
-                                    "STRUCTURE",
-                                    "ENDO STEEL",
-                                    view.endo_steel,
-                                    view.structure_refusal.as_deref(),
-                                    false,
-                                ),
-                            ] {
-                                if !fitted {
-                                    continue;
-                                }
-                                ui.horizontal(|ui| {
-                                    muted(ui, title);
-                                    data(ui, kind);
-                                    if step(ui, "RETURN KIT", refusal) {
-                                        if armour {
-                                            shell.lab_ferro_fibrous(false);
-                                        } else {
-                                            shell.lab_endo_steel(false);
-                                        }
-                                    }
-                                    if let Some(reason) = refusal {
-                                        muted(ui, reason);
-                                    }
-                                });
-                            }
-                        }
+                        kinds_line(ui, shell, view);
                         muted(
                             ui,
                             &format!(
@@ -2441,6 +2489,8 @@ pub(super) fn draw(
                         }
                         context.data_mut(|d| d.insert_temp(cost_id, (open, pass)));
                     });
+                    #[cfg(test)]
+                    right_card(ui, "whole", _card.rect);
                 }
                 ui.add_space(8.0);
                 if view.shows_balance {
@@ -2477,6 +2527,8 @@ pub(super) fn draw(
             .response;
         // One panel of the pad's with the column over it.
         ui::pad_panel(ui, "lab-right", groups.rect);
+        #[cfg(test)]
+        right_card(ui, "groups", groups.rect);
         #[cfg(test)]
         context.data_mut(|d| d.insert_temp(egui::Id::new("lab-right-column"), scroll.inner_rect));
     });
@@ -2932,20 +2984,13 @@ mod tests {
         })
     }
 
-    /// **WEAPON GROUPS is on the screen without scrolling**, whatever the
-    /// Mech holds and whatever the lab says: the founding Mech, the fullest
-    /// one (both kits' reserved slots, fourteen weapons over the five
-    /// groups, each in group fire, the longest name, a refused edit), that
-    /// one aboard, and a design's lab with its switches, at 1920 by 1080,
-    /// 1280 by 720, 2560 by 1440 and a 16:10 desk, and the touch lab's
-    /// GROUPS on a phone. With `MERCS_RENDER_OUT` each is written as a
-    /// picture.
-    #[test]
-    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
-    fn the_weapon_groups_button_is_in_sight_without_scrolling() {
+    /// The lab's states its layout is held in: the founding Mech; the
+    /// fullest one (both kits' reserved slots, fourteen weapons over the
+    /// five groups, each in group fire, the longest name, a refused edit);
+    /// that one aboard; its working copy as a design; and a design with
+    /// both kinds standard, open and (every slot taken) refused.
+    fn lab_states(archive: &Archive) -> Vec<(&'static str, Shell)> {
         use mercs_campaign::career::{Item, ItemClass};
-        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
-        let archive = Archive::open(bytes.clone()).unwrap();
         let store = |name: &str| {
             mercs_shell::saves::SaveStore::new(
                 std::env::temp_dir().join(format!("mercs-lab-sight-{name}-{}", std::process::id())),
@@ -2956,7 +3001,7 @@ mod tests {
             shell.new_career();
             shell.form.unit_name = "Sight test".into();
             shell.form.player_name = "Kell".into();
-            shell.found_company(&archive);
+            shell.found_company(archive);
             shell.finish_cinematic();
             shell.select_tab(mercs_shell::Tab::MechLab);
             shell.choose_lab_mech(shell.selection.mech);
@@ -2977,7 +3022,7 @@ mod tests {
             shell.discard_mechlab();
             shell.choose_lab_mech(0);
             for kit in ["Endo steel", "Ferro-fibrous armour"] {
-                let view = shell.mechlab_view(&archive);
+                let view = shell.mechlab_view(archive);
                 let at = view
                     .inventory
                     .iter()
@@ -3007,7 +3052,7 @@ mod tests {
             shell
         };
         let fullest_section = |shell: &mut Shell| {
-            let view = shell.mechlab_view(&archive);
+            let view = shell.mechlab_view(archive);
             let section = view
                 .sections
                 .iter()
@@ -3043,18 +3088,216 @@ mod tests {
         let mech = fullest.career.as_ref().unwrap().hangar[0].clone();
         let mut design = Shell::design_lab(store("design"), mech, Vec::new(), "YOU", "stock");
         fullest_section(&mut design);
+        // A lean design: both kinds standard, room for either.
+        let mech = plain.career.as_ref().unwrap().hangar[0].clone();
+        let standard =
+            Shell::design_lab(store("standard"), mech.clone(), Vec::new(), "YOU", "stock");
+        // And one with a single heat sink in every empty slot: no room.
+        let mut packed = mech;
+        for piece in &mut packed.config.pieces {
+            let count = piece.critical_slot_count as usize;
+            for code in piece.critical_slots.iter_mut().take(count) {
+                if *code == 0 {
+                    *code = 8001;
+                }
+            }
+        }
+        let refused = Shell::design_lab(store("refused"), packed, Vec::new(), "YOU", "stock");
+        let view = refused.mechlab_view(archive);
+        assert!(view.armour_refusal.is_some() && view.structure_refusal.is_some());
+        vec![
+            ("founding", plain),
+            ("fullest", fullest),
+            ("aboard", aboard),
+            ("design", design),
+            ("design-standard", standard),
+            ("design-refused", refused),
+        ]
+    }
 
+    /// Every text of the pass, its place, and whether all of it shows.
+    fn shown(context: &egui::Context) -> Vec<(String, egui::Rect, bool)> {
+        fn walk(shape: &egui::Shape, seen: egui::Rect, out: &mut Vec<(String, egui::Rect, bool)>) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    out.push((text.galley.job.text.clone(), rect, seen.contains_rect(rect)));
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, seen, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let screen = context.screen_rect();
+        let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        layers.push(egui::LayerId::background());
+        let mut out = Vec::new();
+        context.graphics(|graphics| {
+            for layer in layers {
+                if let Some(list) = graphics.get(layer) {
+                    for c in list.all_entries() {
+                        walk(&c.shape, c.clip_rect.intersect(screen), &mut out);
+                    }
+                }
+            }
+        });
+        out
+    }
+
+    /// **The right column's cards share their edges, and ARMOUR and
+    /// STRUCTURE one line** (the owner, 23 December 2026): in each of
+    /// [`lab_states`], at the desktop sizes, the section's card, the whole
+    /// Mech's and the weapon groups' have one left and one right edge, the
+    /// column scrolled or not with the pointer over its bar. The two kinds
+    /// stand on one line, ARMOUR first, no text over another or out of the
+    /// card, in sight without scrolling at 1920 by 1080 and 1280 by 720;
+    /// and a refused switch's reason is drawn in the card's width.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_right_columns_cards_line_up_and_the_two_kinds_share_a_line() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut wrong = Vec::new();
+        for (name, mut shell) in lab_states(&archive) {
+            for size in [
+                (1920, 1080),
+                (1280, 720),
+                (2560, 1440),
+                (3440, 1440),
+                (1920, 1200),
+                (1280, 1024),
+            ] {
+                let at = format!("{name} {}x{}", size.0, size.1);
+                let mut host = crate::ui::UiHost::new();
+                host.set_reference_height(theme::frame::HEIGHT);
+                let (mut notice, mut effect) = (None, None);
+                let mut texts = Vec::new();
+                let mut cards = Vec::new();
+                let mut look = |host: &mut crate::ui::UiHost, shell: &mut Shell| {
+                    for _ in 0..4 {
+                        host.run(size, |context| {
+                            super::super::draw(context, shell, &archive, &mut notice, &mut effect);
+                            texts = shown(context);
+                            cards = ["section", "whole", "groups"]
+                                .map(|card| {
+                                    let id = egui::Id::new(("lab-right-card", card));
+                                    context.data(|d| d.get_temp::<egui::Rect>(id)).unwrap()
+                                })
+                                .to_vec();
+                        });
+                    }
+                    (texts.clone(), cards.clone())
+                };
+                let (texts, cards) = look(&mut host, &mut shell);
+                let edges = |cards: &[egui::Rect]| {
+                    let spread = |side: fn(&egui::Rect) -> f32| {
+                        let sides: Vec<f32> = cards.iter().map(side).collect();
+                        sides.iter().fold(f32::MIN, |a, b| a.max(*b))
+                            - sides.iter().fold(f32::MAX, |a, b| a.min(*b))
+                    };
+                    spread(egui::Rect::left).max(spread(egui::Rect::right))
+                };
+                if edges(&cards) > 0.5 {
+                    let sides: Vec<_> = cards.iter().map(|c| (c.left(), c.right())).collect();
+                    wrong.push(format!("{at}: the cards' edges {sides:?}"));
+                }
+                let view = shell.mechlab_view(&archive);
+                let whole = cards[1];
+                let inside = |rect: &egui::Rect| {
+                    whole.top() <= rect.top()
+                        && rect.bottom() <= whole.bottom()
+                        && whole.left() <= rect.left()
+                };
+                let title = |words: &str| {
+                    texts
+                        .iter()
+                        .find(|(said, rect, _)| said == words && inside(rect))
+                        .map(|(_, rect, _)| *rect)
+                };
+                // A 5:4 screen's card is too narrow for the line.
+                let kinds = view.sink_switch || (view.ferro_fibrous && view.endo_steel);
+                if kinds && size != (1280, 1024) {
+                    let (Some(armour), Some(structure)) = (title("ARMOUR"), title("STRUCTURE"))
+                    else {
+                        wrong.push(format!("{at}: no ARMOUR or no STRUCTURE"));
+                        continue;
+                    };
+                    let mut line: Vec<_> = texts
+                        .iter()
+                        .filter(|(_, rect, _)| {
+                            inside(rect) && (rect.center().y - armour.center().y).abs() < 12.0
+                        })
+                        .collect();
+                    line.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+                    let words: Vec<&str> = line.iter().map(|t| t.0.as_str()).collect();
+                    let one = (armour.center().y - structure.center().y).abs() < 3.0
+                        && armour.right() < structure.left()
+                        && words.len() == 6
+                        && line.windows(2).all(|w| w[0].1.right() < w[1].1.left())
+                        && line.iter().all(|t| t.1.right() <= whole.right() - 24.0);
+                    let sight = line.iter().all(|t| t.2);
+                    println!("{at}: {words:?}, one line {one}, in sight {sight}");
+                    if !one || (!sight && [1080, 720].contains(&size.1)) {
+                        wrong.push(format!("{at}: {words:?}, one line {one}, in sight {sight}"));
+                    }
+                    for reason in [&view.armour_refusal, &view.structure_refusal]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if !texts.iter().any(|(said, rect, _)| {
+                            said == reason && inside(rect) && rect.right() <= whole.right() - 24.0
+                        }) {
+                            wrong.push(format!("{at}: {reason:?} not in the card"));
+                        }
+                    }
+                }
+                if size == (1920, 1080) {
+                    let under: Vec<&str> = texts
+                        .iter()
+                        .filter(|(_, rect, seen)| !seen && rect.left() >= whole.left())
+                        .map(|(said, ..)| said.as_str())
+                        .collect();
+                    println!("{at}: under the fold {under:?}");
+                }
+                // The pointer over the scroll bar, the column at its foot.
+                let over = egui::pos2(cards[0].right() - 2.0, cards[0].center().y);
+                host.push_event(egui::Event::PointerMoved(over));
+                host.push_event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -2000.0),
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let (_, cards) = look(&mut host, &mut shell);
+                if edges(&cards) > 0.5 {
+                    wrong.push(format!("{at}: scrolled, the cards' edges {cards:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// **WEAPON GROUPS is on the screen without scrolling**, whatever the
+    /// Mech holds and whatever the lab says: the founding Mech, the fullest
+    /// one (both kits' reserved slots, fourteen weapons over the five
+    /// groups, each in group fire, the longest name, a refused edit), that
+    /// one aboard, and a design's lab with its switches, at 1920 by 1080,
+    /// 1280 by 720, 2560 by 1440 and a 16:10 desk, and the touch lab's
+    /// GROUPS on a phone. With `MERCS_RENDER_OUT` each is written as a
+    /// picture.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_weapon_groups_button_is_in_sight_without_scrolling() {
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let archive = Archive::open(bytes.clone()).unwrap();
         let out = std::env::var_os("MERCS_RENDER_OUT").map(std::path::PathBuf::from);
         let hall = out.as_ref().map(|_| {
             crate::hangar::build(&bytes, &[]).unwrap_or_else(crate::hangar::Hangar::empty)
         });
         let mut hidden = Vec::new();
-        for (name, mut shell) in [
-            ("founding", plain),
-            ("fullest", fullest),
-            ("aboard", aboard),
-            ("design", design),
-        ] {
+        for (name, mut shell) in lab_states(&archive) {
             for (size, density) in [
                 ((1920, 1080), None),
                 ((1280, 720), None),

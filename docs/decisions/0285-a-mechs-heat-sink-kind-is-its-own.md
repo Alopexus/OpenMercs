@@ -29,8 +29,8 @@ A tester upgraded a Mech to double heat sinks, could not fit doubles and could s
 3. **In a career a kit changes it.** *Upgrade heat sinks* makes it double, *Downgrade heat sinks* makes it
    single. This is the career's lab, the novice career's and a co-op crew member's refit.
 4. **In a design's lab a switch changes it.** A design's working copy (Instant Action and a net game's custom
-   Mechs) charges nothing and holds no kits, so its Whole Mech panel carries the switch: SWITCH TO DOUBLES or
-   SWITCH TO SINGLES on the desktop, a HEAT SINKS row on the touch lab's ENGINE step.
+   Mechs) charges nothing and holds no kits, so its Whole Mech panel carries the switch: TO DOUBLES or
+   TO SINGLES on the desktop (SWITCH TO ... until 2026-12-23), a HEAT SINKS row on the touch lab's ENGINE step.
 5. **Either way, every fitted sink comes off and is handed back as what it was.** Singles come back as
    singles; each double comes back as one double, whatever cells it took. The Mech is left of the new kind with
    none fitted: cooling 20 as doubles, 10 as singles. Sinks of the new kind are the player's to own and fit.

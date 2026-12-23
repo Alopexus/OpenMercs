@@ -239,5 +239,7 @@ as the original. As in MechWarrior Online and MechWarrior 5.
   Classic, co-op); `mercs-campaign`, the lost weapon's record; `mercs-client`, the restart's launch
   and (archive, `the_groups_set_in_flight_come_home_with_the_mech`) four missions of one career;
   `mercs-coop/tests/own_roster.rs` (archive), a guest's.
-- `the_weapon_groups_button_is_in_sight_without_scrolling` (archive): four states of the lab at four
+- `the_right_columns_cards_line_up_and_the_two_kinds_share_a_line` (archive): the strip as wide as the
+  cards over it, in six states at six sizes, scrolled and not.
+- `the_weapon_groups_button_is_in_sight_without_scrolling` (archive): six states of the lab at four
   desktop sizes and on a phone, and with `MERCS_RENDER_OUT` a picture of each.

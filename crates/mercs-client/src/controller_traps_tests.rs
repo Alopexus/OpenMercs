@@ -1173,6 +1173,81 @@ fn controller_traps_a_pad_walks_the_lab_column_to_cost_details() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// **The Mechlab's ARMOUR and STRUCTURE line**: the pad steps from the one's
+/// button to the other's with Right and back with Left, in a career's lab
+/// (RETURN KIT) and in a design's, at 1920x1080 and 1280x720.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_the_armour_and_structure_line_is_walked_across() {
+    use mercs_campaign::career::{Item, ItemClass};
+    let archive = archive();
+    let mut failures = Vec::new();
+    for (width, height) in [(1920, 1080), (1280, 720)] {
+        for design in [false, true] {
+            let mut rig = Rig::new(&archive, Display::Desktop(width, height), "kinds");
+            for catalog_index in [8, 7] {
+                rig.shell.career.as_mut().unwrap().inventory.push(Item {
+                    class: ItemClass::Equipment,
+                    catalog_index,
+                    value: 10_000,
+                    installed: None,
+                    damaged: false,
+                });
+            }
+            rig.lab();
+            if design {
+                rig.design();
+            } else {
+                for kit in ["Endo steel", "Ferro-fibrous armour"] {
+                    let view = rig.view();
+                    let at = view.inventory.iter().find(|i| i.label == kit).unwrap();
+                    rig.shell.lab_place(at.index, 0);
+                }
+            }
+            let name = format!("{} {}", rig.name, if design { "design" } else { "career" });
+            let seen = rig.look();
+            let title = |words: &str| {
+                seen.texts
+                    .iter()
+                    .filter(|t| t.text == words && t.rect.left() > seen.screen.width() * 0.68)
+                    .map(|t| t.rect)
+                    .next_back()
+            };
+            let (Some(armour), Some(structure)) = (title("ARMOUR"), title("STRUCTURE")) else {
+                failures.push(format!("{name}: no ARMOUR or no STRUCTURE"));
+                continue;
+            };
+            // Each kind's button: the first right of its title on its line.
+            let button = |rig: &Rig, from: egui::Rect| {
+                (0..60).find_map(|step| {
+                    let left = from.right() + step as f32 * 8.0;
+                    let cell = egui::Rect::from_min_max(
+                        egui::pos2(left, from.center().y - 14.0),
+                        egui::pos2(left + 16.0, from.center().y + 14.0),
+                    );
+                    rig.stop_in(cell)
+                })
+            };
+            let (Some(first), Some(second)) = (button(&rig, armour), button(&rig, structure))
+            else {
+                failures.push(format!("{name}: a kind has no button"));
+                continue;
+            };
+            rig.put_focus(first);
+            rig.pad(&[MenuNav::Right]);
+            let over = rig.focus();
+            rig.pad(&[MenuNav::Left]);
+            let back = rig.focus();
+            if first == second || over != Some(second) || back != Some(first) {
+                failures.push(format!(
+                    "{name}: Right from ARMOUR's button to {over:?} (STRUCTURE's {second:?}), Left back to {back:?} ({first:?})"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
 /// **Trap five on the shell's other lists**: Options, Personnel and the
 /// saved games, at 1280x720 and on the touch frame. On each, the scroll
 /// area that hides the most controls under its fold is walked down from

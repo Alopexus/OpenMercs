@@ -21,8 +21,8 @@ the kit; for ferro-fibrous the allowance's tonnage is then the armour's standard
 ## The rule
 
 1. **A design's working copy has two switches beside the heat-sink one** (ADR 0285): ARMOUR, standard or
-   ferro-fibrous, and STRUCTURE, standard or endo steel. On the desktop they are rows of the Whole Mech panel,
-   SWITCH TO FERRO-FIBROUS / SWITCH TO ENDO STEEL / SWITCH TO STANDARD; on the touch lab they are rows of the
+   ferro-fibrous, and STRUCTURE, standard or endo steel. On the desktop they share one line of the Whole Mech
+   panel, TO FERRO / TO ENDO / TO STANDARD (rows of their own with longer words until 2026-12-23); on the touch lab they are rows of the
    ENGINE step, TO FERRO / TO ENDO STEEL / TO STANDARD.
 2. **On, a switch reserves the kit's 7 or 14 slots in one edit**, each in the next free slot by the reserved
    slots' order (below), never the head. On the archive's shipped Mechs a career's lab that fits the kit and
