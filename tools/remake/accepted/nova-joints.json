@@ -1,0 +1,26 @@
+{
+  "node_4": {
+    "part": "NV1LLLEG",
+    "away": 41.4,
+    "seat": 9.0,
+    "why": "the hinge is on the thigh's knee disc, fitted to its ring (radius 25, spread under 1); the finder takes the shin's many-sided head for a round form 39 away. The seat reads 9, and the posed close-ups show the head turning flat behind the disc. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_9": {
+    "part": "NV1RLLEG",
+    "away": 41.4,
+    "seat": 9.0,
+    "why": "as the left knee. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_5": {
+    "part": "NV1LFOOT",
+    "away": 12.4,
+    "seat": 53.0,
+    "why": "the hinge is on the foot's drawn ankle disc (35 from the game's). The reading is the shin's front skirt lifting off the foot's neck as the foot points down; the domed joint under it stays closed. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_10": {
+    "part": "NV1RFOOT",
+    "away": 12.4,
+    "seat": 49.0,
+    "why": "as the left ankle. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}
