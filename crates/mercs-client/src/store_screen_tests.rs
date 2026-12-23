@@ -105,6 +105,14 @@ impl Look {
             .map(|shown| shown.rect)
     }
 
+    /// Where `text` is drawn within `rect`.
+    fn lowest_near(&self, text: &str, rect: egui::Rect) -> Option<egui::Rect> {
+        self.texts
+            .iter()
+            .find(|shown| shown.text == text && rect.contains(shown.rect.center()))
+            .map(|shown| shown.rect)
+    }
+
     /// The lowest place `text` is drawn: a commit button under its title.
     fn lowest(&self, text: &str) -> Option<egui::Rect> {
         self.texts

@@ -618,6 +618,8 @@ fn calendar_lines(ui: &mut Ui, calendar: &mercs_shell::shell::CalendarView) {
 #[derive(Clone, Copy)]
 struct Words<'a> {
     text: &'a str,
+    /// Words of damage after them, in red.
+    damage: &'a str,
     size: f32,
     face: Face,
     ink: theme::Colour,
@@ -626,6 +628,7 @@ struct Words<'a> {
 fn mono_sub(text: &str, ink: theme::Colour) -> Words<'_> {
     Words {
         text,
+        damage: "",
         size: kit::size::LABEL,
         face: Face::Mono,
         ink,
@@ -635,9 +638,19 @@ fn mono_sub(text: &str, ink: theme::Colour) -> Words<'_> {
 fn row_title(text: &str, ink: theme::Colour) -> Words<'_> {
     Words {
         text,
+        damage: "",
         size: kit::size::BUTTON,
         face: Face::Condensed,
         ink,
+    }
+}
+
+/// A salvage part's condition as its line's word of damage, or its plain one.
+fn condition_words(condition: &str) -> [&str; 2] {
+    if condition == "DAMAGED" {
+        [condition, ""]
+    } else {
+        ["", condition]
     }
 }
 
@@ -680,8 +693,12 @@ fn row_two(
             kit::colour(palette::AMBER),
         );
     }
-    let one = kit::text(&painter, first.text, first.size, first.face, 0.0, None);
-    let two = kit::text(&painter, second.text, second.size, second.face, 0.0, None);
+    let [one, two] = [first, second].map(|words| {
+        painter.layout_job(super::damage_line(
+            [words.text, words.damage, ""],
+            &kit::format(words.size, words.face, 0.0),
+        ))
+    });
     let top = rect.center().y - (one.size().y + 4.0 + two.size().y) * 0.5;
     let text = painter.with_clip_rect(
         rect.shrink2(egui::vec2(12.0, 0.0))
@@ -2523,13 +2540,17 @@ fn salvage_page(
                         egui::vec2(SALVAGE_ROWS - 96.0, kit::ROW_TWO),
                     );
                     let id = egui::Id::new(("touch-salvage-part", part.candidate, part.code));
-                    let sub = format!("{} · {} · {}", part.wreck, part.sections, part.condition);
+                    let [damage, condition] = condition_words(part.condition);
+                    let sub = format!("{} · {} · {condition}", part.wreck, part.sections);
                     let picked = row_two(
                         ui,
                         id,
                         row,
                         row_title(&part.label, palette::TEXT_TITLE),
-                        mono_sub(&sub, palette::TEXT_MUTED),
+                        Words {
+                            damage,
+                            ..mono_sub(&sub, palette::TEXT_MUTED)
+                        },
                         view.selected == Some(index),
                     );
                     if let Some(bar) = category_bar(part.category) {
@@ -2595,17 +2616,27 @@ fn salvage_page(
                     return;
                 };
                 read_line(ui, &touch_ramp().title, palette::TEXT_TITLE, &part.label);
-                read_line(
-                    ui,
-                    &touch_ramp().data,
-                    palette::TEXT_MUTED,
-                    &format!(
-                        "{} · {} · store value {}",
-                        part.condition,
-                        part.category.label(),
-                        figure(part.value)
-                    ),
+                let [damage, condition] = condition_words(part.condition);
+                let style = touch_ramp().data;
+                let line = super::damage_line(
+                    [
+                        "",
+                        damage,
+                        &format!(
+                            "{condition} · {} · store value {}",
+                            part.category.label(),
+                            figure(part.value)
+                        ),
+                    ],
+                    &egui::TextFormat {
+                        extra_letter_spacing: style.tracking * style.size,
+                        ..egui::TextFormat::simple(
+                            crate::ui::font_id(&style),
+                            kit::colour(palette::TEXT_MUTED),
+                        )
+                    },
                 );
+                ui.add(egui::Label::new(line).wrap());
                 ui.add_space(4.0);
                 let wreck = view.wrecks.get(part.candidate);
                 let taken = view
@@ -2833,10 +2864,12 @@ fn salvage_wrecks(
     );
     scroll_region(ui, inside, "touch-salvage-hold", |ui| {
         let width = inside.width() - 12.0;
-        let mut rows: Vec<(String, String, &str, Kind, Act, egui::Id)> = Vec::new();
+        // Its name (its word of damage apart), its line, and its button.
+        type HoldRow = ([String; 3], String, &'static str, Kind, Act, egui::Id);
+        let mut rows: Vec<HoldRow> = Vec::new();
         for (index, name) in &view.mechs {
             rows.push((
-                name.clone(),
+                [name.clone(), String::new(), String::new()],
                 format!("Mech · hangar {} / 12", view.hangar_count),
                 "LEAVE MECH",
                 Kind::Danger,
@@ -2847,7 +2880,7 @@ fn salvage_wrecks(
         // An item's row by its place, which it keeps while a copy is left.
         for (place, line) in view.inventory.iter().enumerate() {
             rows.push((
-                line.title(),
+                line.title_words(),
                 "item".to_owned(),
                 "LEAVE ITEM",
                 Kind::Glass,
@@ -2857,7 +2890,7 @@ fn salvage_wrecks(
         }
         for (place, line) in view.discarded.iter().enumerate() {
             rows.push((
-                line.title(),
+                line.title_words(),
                 "left behind".to_owned(),
                 "TAKE BACK",
                 Kind::Glass,
@@ -2877,15 +2910,14 @@ fn salvage_wrecks(
                 rect.min,
                 egui::pos2(rect.right() - 136.0, rect.bottom()),
             ));
-            line(
-                &text,
+            let name = text.layout_job(super::damage_line(
+                name.each_ref().map(String::as_str),
+                &kit::format(kit::size::BUTTON, Face::Condensed, 0.0),
+            ));
+            text.galley(
                 rect.min + egui::vec2(0.0, 10.0),
-                &name,
-                kit::size::BUTTON,
-                Face::Condensed,
-                0.0,
-                palette::TEXT_TITLE,
-                None,
+                name,
+                kit::colour(palette::TEXT_TITLE),
             );
             line(
                 &text,
@@ -4938,6 +4970,40 @@ pub(super) fn step_row(
         OptionChange::Step(by) => Some(by),
         _ => None,
     }
+}
+
+/// **A on the number's row `label`, away from its default** ([`step_row`],
+/// just drawn): whether it was pressed with the ring there. While the pad's
+/// pictures show, A's and DEFAULT stand under the figure, which has the room.
+pub(super) fn returned_to_default(ui: &Ui, label: &str) -> bool {
+    use crate::pad::PadButton;
+    use crate::pad_badges;
+    let context = ui.ctx();
+    let id = egui::Id::new(("touch-option-row", label));
+    if !ui.is_enabled() || !context.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    let row = context.read_response(id).map(|row| row.rect);
+    if let (Some(row), Some(set)) = (row, pad_badges::shown(context))
+        && pad_badges::has(set, PadButton::South)
+    {
+        const HINT: f32 = 14.0;
+        let painter = ui.painter();
+        let cy = row.center().y;
+        let [_, figure, _] = kit::stepper_rects(row.right() - 12.0, cy);
+        let words = kit::text(painter, "DEFAULT", 11.0, Face::CondensedLight, 0.06, None);
+        let size = pad_badges::size(context, set, PadButton::South, HINT);
+        let left = figure.center().x - (size.x + 4.0 + words.size().x) * 0.5;
+        let middle = cy + 18.0;
+        let badge = egui::Rect::from_min_size(egui::pos2(left, middle - size.y * 0.5), size);
+        pad_badges::paint(painter, set, PadButton::South, badge);
+        painter.galley(
+            egui::pos2(badge.right() + 4.0, middle - words.size().y * 0.5),
+            words,
+            kit::colour(palette::TEXT_MUTED),
+        );
+    }
+    ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
 /// A switch's row (`toggle`): whether it was flipped.

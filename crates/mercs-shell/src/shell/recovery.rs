@@ -142,7 +142,25 @@ impl SalvageStoreLine {
             self.name.clone()
         }
     }
+
+    /// [`Self::title`] in three: what stands before a damaged item's word,
+    /// the word, and what follows it. An intact item is all in the first.
+    #[must_use]
+    pub fn title_words(&self) -> [String; 3] {
+        let title = self.title();
+        match self.name.strip_suffix(DAMAGED) {
+            Some(before) => [
+                before.to_owned(),
+                DAMAGED.to_owned(),
+                title[self.name.len()..].to_owned(),
+            ],
+            None => [title, String::new(), String::new()],
+        }
+    }
 }
+
+/// A damaged item's word in the stores' names.
+const DAMAGED: &str = "DAMAGED";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SalvageWreckLine {
@@ -557,7 +575,7 @@ impl Shell {
                         .iter()
                         .position(|c| Some(*c) == salvage::item_category(item));
                     let name = stock::item_label(item);
-                    let state = if item.damaged { "DAMAGED" } else { "INTACT" };
+                    let state = if item.damaged { DAMAGED } else { "INTACT" };
                     let line = SalvageStoreLine {
                         index: row.first,
                         name: format!("{name} / {state}"),

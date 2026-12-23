@@ -103,11 +103,40 @@ fn damaged_rows_a_stored_wreck_keeps_its_damaged_parts_and_says_so() {
                     name: None,
                 }];
             rig.shell.open_salvage(&archive);
+            // Every part's badge, the picked part's, and the stores' word.
+            let mercs_shell::shell::View::Salvage(view) = rig.shell.view(&archive) else {
+                panic!("not the salvage screen: {:?}", rig.shell.screen);
+            };
+            let part = view.parts[0].clone();
+            rig.shell.select_salvage_part(part.candidate, part.code);
+            let mut seen = rig.settled();
+            let mut badges: Vec<String> = Vec::new();
+            let mut plain = |seen: &Look| {
+                badges.extend(
+                    seen.texts
+                        .iter()
+                        .filter(|t| t.text.contains("DAMAGED") && !t.red.contains("DAMAGED"))
+                        .map(|t| t.text.clone()),
+                );
+                seen.texts
+                    .iter()
+                    .filter(|t| t.red.contains("DAMAGED"))
+                    .count()
+            };
+            let mut red = plain(&seen);
             if rig.touch() {
-                let at = rig.settled().lowest("WRECKS AND HOLD").expect("the step");
+                rig.still(&seen, &format!("salvage-parts-{preset}-touch"));
+                let at = seen.lowest("WRECKS AND HOLD").expect("the step");
                 rig.click_at(at.center());
+                seen = rig.settled();
+                red += plain(&seen);
             }
-            let seen = rig.settled();
+            if !badges.is_empty() || red < 3 {
+                failures.push(format!(
+                    "{preset} {}: {red} damaged in red, not in red: {badges:?}",
+                    rig.name
+                ));
+            }
             let counted = in_sight_red(&seen, " damaged");
             if preset == "Enhanced" {
                 rig.still(&seen, &format!("salvage-before-{}", display.name()));

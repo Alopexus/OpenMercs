@@ -8,11 +8,11 @@ const PARTS_SHARE: f32 = 0.44;
 /// The TAKE button beside each part row.
 const TAKE_WIDTH: f32 = 92.0;
 
-/// A part's condition colour, as the repair bay colours a section.
+/// A part's condition colour: a damaged one's the red it has in every list.
 fn tint(condition: &str) -> theme::Colour {
     match condition {
         "INTACT" => palette::MONEY_POS,
-        "DAMAGED" => palette::AMBER,
+        "DAMAGED" => palette::MONEY_NEG,
         _ => palette::TEXT_MUTED,
     }
 }
@@ -536,11 +536,17 @@ fn wrecks(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
 }
 
 /// A list row with its name and one button on the right.
-fn company_row(ui: &mut Ui, name: &str, button: impl FnOnce(&mut Ui)) {
+fn company_row(ui: &mut Ui, name: [&str; 3], button: impl FnOnce(&mut Ui)) {
     row(ui, false, |ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal(|ui| {
-            body(ui, name);
+            ui.label(damage_line(
+                name,
+                &egui::TextFormat::simple(
+                    ui::font_id(&type_ramp::BODY),
+                    colour(palette::TEXT),
+                ),
+            ));
             ui.with_layout(Layout::right_to_left(Align::Center), button);
         });
     });
@@ -563,7 +569,7 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 for (index, name) in &view.mechs {
                     ui.push_id(("mech", index), |ui| {
-                        company_row(ui, name, |ui| {
+                        company_row(ui, [name, "", ""], |ui| {
                             if danger(ui, "LEAVE MECH") {
                                 shell.leave_salvage_mech(*index);
                             }
@@ -589,7 +595,8 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 // A row by its place, which it keeps while a copy is left.
                 for (place, line) in view.inventory.iter().enumerate() {
                     ui.push_id(("owned", place), |ui| {
-                        company_row(ui, &line.title(), |ui| {
+                        let words = line.title_words();
+                        company_row(ui, words.each_ref().map(String::as_str), |ui| {
                             if roster_screen::action(
                                 ui,
                                 &format!("salvage-leave-item-{place}"),
@@ -617,7 +624,8 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 }
                 for (place, line) in view.discarded.iter().enumerate() {
                     ui.push_id(("discard", place), |ui| {
-                        company_row(ui, &line.title(), |ui| {
+                        let words = line.title_words();
+                        company_row(ui, words.each_ref().map(String::as_str), |ui| {
                             if roster_screen::action(
                                 ui,
                                 &format!("salvage-return-{place}"),

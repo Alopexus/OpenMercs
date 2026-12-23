@@ -203,3 +203,66 @@ fn the_sound_rows_are_on_the_sound_tab_alone() {
     let presentation = desktop(&mut shell, "PRESENTATION", 904.0);
     assert!(presentation.iter().any(|(t, _)| t == "MOTION RIG"));
 }
+
+/// **The number's row that SOUND and every page of GRAPHICS share**: Enter
+/// (the pad's A) on one away from its default asks for the default, on one
+/// that stands there for nothing; and the row is the one stop, its DEFAULT
+/// key the pointer's alone.
+#[test]
+fn a_numbers_row_returns_to_its_default_on_enter() {
+    let context = egui::Context::default();
+    crate::ui::install_theme(&context);
+    let frame = |value: f32, key: Option<egui::Key>| {
+        let mut asked = None;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 300.0),
+            )),
+            events: key
+                .map(|key| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .into_iter()
+                .collect(),
+            ..egui::RawInput::default()
+        };
+        let _ = context.run(input, |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                asked = stepper_with(
+                    ui,
+                    "Field of view",
+                    value,
+                    60.0..=120.0,
+                    1.0,
+                    "100",
+                    Some(90.0),
+                    None,
+                    SETTING_HEIGHT,
+                );
+            });
+        });
+        asked
+    };
+    frame(100.0, None);
+    frame(100.0, Some(egui::Key::Tab));
+    frame(100.0, None);
+    let row = context.memory(egui::Memory::focused);
+    assert!(row.is_some());
+    assert_eq!(frame(100.0, Some(egui::Key::Enter)), Some(90.0));
+    assert_eq!(frame(90.0, Some(egui::Key::Enter)), None);
+    frame(100.0, None);
+    let stops = context.viewport(|viewport| {
+        let widgets = &viewport.prev_pass.widgets;
+        widgets
+            .layers()
+            .flat_map(|(_, layer)| layer.iter())
+            .filter(|w| w.enabled && w.sense.is_focusable())
+            .count()
+    });
+    assert_eq!(stops, 1, "the DEFAULT key is no stop");
+}
