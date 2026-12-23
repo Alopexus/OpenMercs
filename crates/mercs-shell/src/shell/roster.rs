@@ -204,7 +204,7 @@ impl Shell {
     /// (`RULE` 149), said before the launch: the original left him behind
     /// without a word.
     pub(super) fn aerotech_line(&self, source: &impl ResourceSource) -> String {
-        use mercs_campaign::ruleset::HiredFighter;
+        use mercs_campaign::ruleset::{HiredConduct, HiredFighter};
         let (Some(career), Some(contract)) = (&self.career, &self.contract) else {
             return String::new();
         };
@@ -231,6 +231,11 @@ impl Shell {
             );
         }
         match pilot {
+            Some(p) if p.selected && self.ruleset.rules.hired_conduct == HiredConduct::Defends => {
+                format!(
+                    "{name} flies this mission: until you send him he answers only aircraft and DropShips."
+                )
+            }
             Some(p) if p.selected => {
                 format!("{name} flies this mission and holds his fire until you send him.")
             }

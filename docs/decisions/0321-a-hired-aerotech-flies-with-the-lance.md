@@ -2,8 +2,8 @@
 
 - Status: **built, unflown** (2026-12-23), Enhanced's column, single player. `RULE` version 149, one byte. The launch
   record's version 4, written only for a launch he is in. No protocol and no career-save change.
-- **Open for the owner: Classic too?** The original has him. Classic keeps flying without him; it is one value in its
-  column, and his height would then be a choice of its own (below).
+- **Amended the same day by [ADR 0322](0322-the-hired-fighter-answers-craft-and-flies-in-classic.md)** (`RULE` 150):
+  Classic has him too, 45 m over the ground; under Enhanced he answers an aircraft or a DropShip that comes after him.
 - Related: [hired aerotech pilots](../behavior/hired-aerotechs.md) (the reading),
   [the Command Computer](../behavior/command-computer.md),
   [ADR 0087](0087-the-flying-craft-climb-at-their-rate-circle-while-they-wait-and-fly-their-course.md) (the waiting
@@ -73,7 +73,7 @@ three-wingmen lance is the owner's decision of 23 September 2026.
 ## Not taken
 
 - **Each pilot in the fighter his record names.** The archive has all eight models, and all eight configurations are
-  the same bytes, so only the look would change. That is a look for the owner to decide.
+  the same bytes, so only the look would change. That is a look for the owner to decide: ADR 0322 has it behind a lever.
 - **Classic at 45 m over the map's zero.** If the owner wants him in Classic, that height is the original's and is
   wrong on eight maps; the correction is the recommendation there too.
 
