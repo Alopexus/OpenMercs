@@ -1,0 +1,32 @@
+{
+  "node_12": {
+    "part": "SU1_HEAD",
+    "away": 56.9,
+    "seat": 5.2,
+    "why": "the archive's waist hinge, 21 behind the middle of the drawn bellows; the body only turns about the upright axis there, on a flat ring; the round form 57 off is a pipe of the hip block's. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_2": {
+    "part": "SU1LULEG",
+    "away": 6.7,
+    "seat": 13.4,
+    "why": "the hinge is on the middle of the drawn hub (moved 17 onto it); the hub stands a little askew, so the finder's own circle lies 7 lower. The seat 13 is under the look of 16. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_7": {
+    "part": "SU1RULEG",
+    "away": 6.7,
+    "seat": 13.4,
+    "why": "the same as node_2, mirrored. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_21": {
+    "part": "SU1_LARM",
+    "away": 23.1,
+    "seat": 8.4,
+    "why": "the archive's shoulder hinge, unmoved (moving it would move the arm's line of fire); the drawn shoulder disc's middle is 23 off, the arm swings 14 degrees at most and shears along a flat cut. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_23": {
+    "part": "SU1_RARM",
+    "away": 46.8,
+    "seat": 11.4,
+    "why": "the archive's shoulder hinge, unmoved (moving it would move the arm's line of fire); the round form 47 off is a hose of the strut's; the arm swings 14 degrees at most and shears along a flat cut. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}

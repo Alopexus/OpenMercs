@@ -1,0 +1,761 @@
+{
+  "about": "The Summoner's cockpit (ADR 0044), fitted by tools/remake/cockpit_layout.py; written by imports/remake/summoner/session-scripts/summoner_layout.py (the Warhawk's generator). Every `at` is relative to the eye, in the Mech's frame: x its own left, -y ahead, z up, in archive units. The block on the right shoulder is the cabin, its window a band round the front and both sides, symmetric about the eye's own plane; a room (`fit.room`), the window cut along the rays out through the pane. Clan (`style`).",
+  "model": "chain9-painted/painted.blend",
+  "head": "SU1_HEAD",
+  "glass": "SU1WINSH",
+  "style": "clan",
+  "drop_no_area": true,
+  "fit": {
+    "over_hull": 30.0,
+    "clear_behind_glass": 9,
+    "symmetric": "left",
+    "sill_samples": 240,
+    "smoothing": 0,
+    "overlap": 2.0,
+    "not_drawn": [
+      "SU1_DECL"
+    ],
+    "room": {
+      "profile": [
+        [
+          -96.0,
+          -102
+        ],
+        [
+          70.0,
+          -102
+        ],
+        [
+          70.0,
+          34
+        ],
+        [
+          -52.5,
+          34
+        ],
+        [
+          -60.5,
+          28.9
+        ],
+        [
+          -100.0,
+          -30
+        ]
+      ],
+      "width": 150.0,
+      "thick": 4,
+      "mat": "satin",
+      "samples": 72,
+      "near": 0.85,
+      "far": 5.0,
+      "glass_in_walls": true,
+      "solver": "MANIFOLD",
+      "glass_cuts": 0,
+      "glass_creases": true
+    },
+    "coaming": {
+      "width": 3,
+      "thick": 2.5,
+      "inset": 1.2,
+      "mat": "gloss"
+    },
+    "clean_window": {
+      "points": 240,
+      "smoothing": 6,
+      "flat_front": 48.0,
+      "flat_blend": 12.0,
+      "median": 3,
+      "flat_top": 12.4,
+      "sides": 80.0
+    }
+  },
+  "lights": [],
+  "pieces": [
+    {
+      "name": "seat",
+      "piece": "clan seat",
+      "at": [
+        0,
+        12,
+        -102
+      ],
+      "on": [
+        "tub",
+        "floor runner"
+      ]
+    },
+    {
+      "name": "left console",
+      "piece": "clan console",
+      "args": {
+        "w": 40,
+        "d": 82,
+        "inner": -1
+      },
+      "at": [
+        53.0,
+        3,
+        -102
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "right console",
+      "piece": "clan console",
+      "args": {
+        "w": 40,
+        "d": 82,
+        "inner": 1
+      },
+      "at": [
+        -53.0,
+        3,
+        -102
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "throttle",
+      "piece": "throttle",
+      "as": "throttle",
+      "at": [
+        47.0,
+        -6,
+        -61
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "left console"
+      ]
+    },
+    {
+      "name": "stick",
+      "piece": "stick",
+      "as": "stick",
+      "at": [
+        -47.0,
+        -7,
+        -61
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "right console"
+      ]
+    },
+    {
+      "name": "pedals",
+      "piece": "clan pedals",
+      "at": [
+        0,
+        -84,
+        -102
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "tub",
+        "floor runner"
+      ]
+    },
+    {
+      "name": "brow mount",
+      "prism": {
+        "profile": [
+          [
+            -61.3,
+            14.95
+          ],
+          [
+            -58.16,
+            24.45
+          ],
+          [
+            -62.7,
+            26.0
+          ],
+          [
+            -71.1,
+            13.5
+          ]
+        ],
+        "width": 60.0,
+        "mat": "satin",
+        "chamfer": 0.5
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "band",
+      "piece": "clan brow",
+      "as": "dash_centre",
+      "args": {
+        "part": "centre"
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "brow mount",
+        "tub"
+      ]
+    },
+    {
+      "name": "band left",
+      "piece": "clan brow",
+      "as": "dash_left",
+      "args": {
+        "part": "left"
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "band"
+      ]
+    },
+    {
+      "name": "band right",
+      "piece": "clan brow",
+      "as": "dash_right",
+      "args": {
+        "part": "right"
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "band"
+      ]
+    },
+    {
+      "name": "blade",
+      "piece": "clan blade",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ]
+    },
+    {
+      "name": "key rail",
+      "piece": "clan key rail",
+      "as": "keys_console",
+      "args": {
+        "part": "centre",
+        "span": 35.0
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "blade"
+      ]
+    },
+    {
+      "name": "standby",
+      "piece": "clan standby",
+      "as": "standby",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "blade",
+        "key rail"
+      ]
+    },
+    {
+      "name": "switch power",
+      "piece": "clan guarded switch",
+      "as": "guard_power",
+      "args": {
+        "word": "POWER",
+        "colour": "blue"
+      },
+      "at": [
+        20.41,
+        -38.4,
+        -45.03
+      ],
+      "face_eye": true,
+      "on": [
+        "blade"
+      ]
+    },
+    {
+      "name": "switch override",
+      "piece": "clan guarded switch",
+      "as": "guard_override",
+      "args": {
+        "word": "OVERRIDE",
+        "colour": "amber"
+      },
+      "at": [
+        14.16,
+        -41.12,
+        -45.03
+      ],
+      "face_eye": true,
+      "on": [
+        "blade"
+      ]
+    },
+    {
+      "name": "switch jettison",
+      "piece": "clan guarded switch",
+      "as": "guard_jettison",
+      "args": {
+        "word": "JETT\nAMMO",
+        "colour": "amber"
+      },
+      "at": [
+        -14.16,
+        -41.12,
+        -45.03
+      ],
+      "face_eye": true,
+      "on": [
+        "blade"
+      ]
+    },
+    {
+      "name": "switch eject",
+      "piece": "clan guarded switch",
+      "as": "guard_eject",
+      "args": {
+        "word": "EJECT",
+        "colour": "red"
+      },
+      "at": [
+        -20.41,
+        -38.4,
+        -45.03
+      ],
+      "face_eye": true,
+      "on": [
+        "blade"
+      ]
+    },
+    {
+      "name": "throttle rest",
+      "piece": "clan armrest",
+      "args": {
+        "length": 16
+      },
+      "at": [
+        47.0,
+        34,
+        -60.5
+      ],
+      "on": [
+        "left console"
+      ]
+    },
+    {
+      "name": "stick rest",
+      "piece": "clan armrest",
+      "args": {
+        "length": 18
+      },
+      "at": [
+        -47.0,
+        15,
+        -60.5
+      ],
+      "on": [
+        "right console"
+      ]
+    },
+    {
+      "name": "floor runner",
+      "box": {
+        "size": [
+          30,
+          130,
+          1.6
+        ],
+        "mat": "gloss",
+        "chamfer": 0.6
+      },
+      "at": [
+        0,
+        -28,
+        -101.2
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "plate front left",
+      "piece": "clan wall plate",
+      "args": {
+        "w": 32,
+        "h": 32
+      },
+      "at": [
+        75.0,
+        4,
+        -47
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "plate rear left",
+      "piece": "clan wall plate",
+      "args": {
+        "w": 32,
+        "h": 32
+      },
+      "at": [
+        75.0,
+        40,
+        -47
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "vent left",
+      "piece": "clan vent",
+      "args": {
+        "w": 20,
+        "h": 8
+      },
+      "at": [
+        75.0,
+        57,
+        -80
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "plate front right",
+      "piece": "clan wall plate",
+      "args": {
+        "w": 32,
+        "h": 32
+      },
+      "at": [
+        -75.0,
+        4,
+        -47
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "plate rear right",
+      "piece": "clan wall plate",
+      "args": {
+        "w": 32,
+        "h": 32
+      },
+      "at": [
+        -75.0,
+        40,
+        -47
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "vent right",
+      "piece": "clan vent",
+      "args": {
+        "w": 20,
+        "h": 8
+      },
+      "at": [
+        -75.0,
+        57,
+        -80
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "stack",
+      "piece": "clan stack",
+      "as": "stack",
+      "at": [
+        75.0,
+        4,
+        -39.45
+      ],
+      "wall": {
+        "offset": 1.7
+      },
+      "on": [
+        "plate front left"
+      ]
+    },
+    {
+      "name": "backup keys left",
+      "piece": "clan touch keys",
+      "as": "keys_wall_left",
+      "args": {
+        "words": [
+          "SYS",
+          "HEAT",
+          "DMG",
+          "RADAR",
+          "NAV",
+          "GRP1",
+          "GRP2",
+          "GRP3",
+          "CHAIN",
+          "ALPHA"
+        ]
+      },
+      "at": [
+        75.0,
+        4,
+        -56.45
+      ],
+      "wall": {
+        "offset": 1.7
+      },
+      "on": [
+        "plate front left"
+      ]
+    },
+    {
+      "name": "medical cabinet",
+      "piece": "clan cabinet",
+      "args": {
+        "label": "MEDICAL",
+        "w": 22,
+        "h": 28
+      },
+      "at": [
+        75.0,
+        40,
+        -47
+      ],
+      "wall": {
+        "offset": 1.7
+      },
+      "on": [
+        "plate rear left"
+      ]
+    },
+    {
+      "name": "keypad",
+      "piece": "clan keypad",
+      "as": "keypad",
+      "at": [
+        -75.0,
+        4,
+        -40.7
+      ],
+      "wall": {
+        "offset": 1.7
+      },
+      "on": [
+        "plate front right"
+      ]
+    },
+    {
+      "name": "backup keys right",
+      "piece": "clan touch keys",
+      "as": "keys_wall_right",
+      "args": {
+        "words": [
+          "TGT",
+          "NEXT",
+          "PREV",
+          "ALLY",
+          "INSP",
+          "LAMP",
+          "ENH",
+          "AUTO",
+          "COMMS",
+          "RESET"
+        ]
+      },
+      "at": [
+        -75.0,
+        4,
+        -56.45
+      ],
+      "wall": {
+        "offset": 1.7
+      },
+      "on": [
+        "plate front right"
+      ]
+    },
+    {
+      "name": "umbilical port",
+      "piece": "clan umbilical port",
+      "as": "umbilical",
+      "at": [
+        -75.0,
+        40,
+        -41.5
+      ],
+      "wall": {
+        "offset": 1.7
+      },
+      "on": [
+        "plate rear right"
+      ]
+    },
+    {
+      "name": "ladder",
+      "piece": "clan ladder",
+      "args": {
+        "length": 72
+      },
+      "at": [
+        52,
+        70.0,
+        -51
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "canopy release",
+      "piece": "clan canopy release",
+      "at": [
+        35,
+        70.0,
+        -18.5
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "sidearm cabinet",
+      "piece": "clan cabinet",
+      "as": "sidearm",
+      "args": {
+        "label": "EMERGENCY SIDEARM",
+        "w": 24,
+        "h": 30,
+        "sealed": true
+      },
+      "at": [
+        -52,
+        70.0,
+        -27
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "survival cabinet",
+      "piece": "clan cabinet",
+      "args": {
+        "label": "SURVIVAL KIT",
+        "w": 24,
+        "h": 26
+      },
+      "at": [
+        -52,
+        70.0,
+        -59
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    },
+    {
+      "name": "vent rear",
+      "piece": "clan vent",
+      "args": {
+        "w": 28,
+        "h": 10
+      },
+      "at": [
+        0,
+        70.0,
+        22.0
+      ],
+      "wall": {
+        "offset": 0.5
+      }
+    }
+  ],
+  "eye_offset": [
+    0,
+    -22.0,
+    -20.0
+  ],
+  "weapons_low_left": true,
+  "display": "brow"
+}

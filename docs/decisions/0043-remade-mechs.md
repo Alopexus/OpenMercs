@@ -311,6 +311,11 @@ barrel: lasers, tracers, flamers and missiles, with their lights, smoke and
 sparks, as well as PPCs and Gauss slugs. An origin with one drawn muzzle keeps
 to PPCs and Gauss slugs, as above. The simulation is not touched.
 
+**Eight more (2026-12-23).** The Stalker, the Nova, the Flashman, the Javelin, the Hunchback, the Awesome, the Assassin
+and the Summoner are drawn from packages of their own, each with a first cockpit; the owner flew them that day and passed
+them. A shaft runs through each of the Nova's thighs from its hip's cylinder to its arm (`tools/remake/axle_core.py`, run
+after every export), since its hips are fastened to its torso and its thighs turn (ADR 0109).
+
 **Barrels that recoil and heat (amended 2026-12-23, the Warhawk).** The owner,
 after flying it: "Could we have each of the weapon (PPC) barrels recoil on each
 shot before resetting to their correct position half a second later? ... We
