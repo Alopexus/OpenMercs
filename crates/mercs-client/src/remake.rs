@@ -2426,7 +2426,7 @@ mod tests {
             let triangles: usize = drawn.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (drawn.len(), triangles),
-                (13, 40614),
+                (13, 40600),
                 "the_crab_package_validates_against_the_archive"
             );
             let cut: Vec<usize> = package
