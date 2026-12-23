@@ -105,7 +105,10 @@ signed, so the dates charged are the ones the departure review showed.
 
 The contracts board shows two kinds of line beside the picked offer: its own (its dates, the
 wait, the projected return, that one outcome ends the career, that it leads on to the story's
-last mission), and what taking it does to the other offers and to the board. The departure
+last mission), and what taking it does to the other offers, each by its title: that it leaves
+the board, is offered again only on some outcomes, or is offered again afterwards, with its
+dates. How boards work in general (that taking a job replaces the board, and that generated jobs
+are drawn afresh) was two more lines there until 2026-12-24 and is no longer said. The departure
 review shows the first kind alone (since 2026-12-24): there the player signs one contract, and a
 line that named another offer read as one of its terms. Both come from `Shell::offer_lines`;
 `BOARD_NOTES` and `DEPARTURE_NOTES` in `crates/mercs-shell/src/shell/calendar.rs` say which

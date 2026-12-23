@@ -140,7 +140,7 @@ enum Notes {
     /// What is about that contract alone: its dates, the wait, the return,
     /// and whether it ends the career or the story.
     OwnTerms,
-    /// Those, and what taking it does to the other offers and the board.
+    /// Those, and what taking it does to the other offers.
     WithTheBoard,
 }
 
@@ -268,8 +268,8 @@ impl Shell {
 
     /// **What taking the offer at `index` would mean**: when it starts and
     /// when the company would be back, how that return sits against the
-    /// other offers' listed starts, and what the story's branch does to the
-    /// board. Nothing is changed and nothing is generated.
+    /// other offers' listed starts, and which of them the story's branch
+    /// takes off the board. Nothing is changed and nothing is generated.
     pub(super) fn offer_calendar(
         &self,
         index: usize,
@@ -336,7 +336,6 @@ impl Shell {
             (!career.free_play_unlocked).then(|| progression::aftermath(&offer.definition, source));
         let with_the_board = notes == Notes::WithTheBoard;
         let mut planning_note = false;
-        let mut redrawn = false;
         let others: &[Offer] = if with_the_board {
             &contract.offers
         } else {
@@ -347,7 +346,6 @@ impl Shell {
                 continue;
             }
             if other.random {
-                redrawn = true;
                 continue;
             }
             let title = offer_title(other, source);
@@ -434,18 +432,10 @@ impl Shell {
             if with_the_board && unknown {
                 view.lines
                     .push(info("What follows this contract is not on record."));
-            } else if with_the_board && !after.boards.is_empty() {
-                view.lines.push(info(
-                    "Taking a job replaces this board with the one its story branch opens.",
-                ));
             }
         } else if with_the_board {
             view.lines
                 .push(info("Free play: the board is drawn again after every job."));
-        }
-        if redrawn && after.is_some() {
-            view.lines
-                .push(info("Generated jobs are drawn afresh for the next board."));
         }
         view
     }

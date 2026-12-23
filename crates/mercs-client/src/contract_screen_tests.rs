@@ -572,7 +572,25 @@ fn the_departure_screen_names_no_other_contract() {
     let mut shell = company(&archive, &["out1cam1", "mas7cam1", "ran4cam1"], "out1");
     shell.select_tab(Tab::Contracts);
     shell.select_offer(0);
-    both(&mut shell, &archive, "out1-board");
+    // The board names the offer it takes away and says nothing of boards; on
+    // touch those lines are under the pane's fold, so it is scrolled to them.
+    let [desktop, _] = both(&mut shell, &archive, "out1-board");
+    let down = |context: &egui::Context| {
+        let next = egui::Id::new("touch-scroll-next").with("touch-offer");
+        context.data_mut(|d| d.insert_temp(next, Some(200.0_f32)));
+    };
+    let still = board_stills().map(|folder| folder.join("out1-board-touch-scrolled.png"));
+    let touch = drawn_prepared(&mut shell, &archive, true, &[], still.as_deref(), &down);
+    for texts in [desktop, touch] {
+        let says = |words: &str| texts.iter().any(|t| t.contains(words));
+        assert!(
+            says("leaves the board when this job is taken."),
+            "{texts:?}"
+        );
+        for general in ["replaces this board", "drawn afresh"] {
+            assert!(!says(general), "{general}: {texts:?}");
+        }
+    }
     shell.accept_offer(&archive);
     assert_eq!(shell.screen, Screen::Departure, "{:?}", shell.notice);
     let departure = both(&mut shell, &archive, "out1-departure");

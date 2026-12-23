@@ -5406,11 +5406,6 @@ mod tests {
                     "A listed start is a planning date. The contract data names no application deadline.",
                 ),
                 line(true, "One outcome of this contract ends the career."),
-                line(
-                    false,
-                    "Taking a job replaces this board with the one its story branch opens.",
-                ),
-                line(false, "Generated jobs are drawn afresh for the next board."),
             ],
         }
     }

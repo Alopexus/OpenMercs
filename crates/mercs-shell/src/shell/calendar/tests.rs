@@ -414,13 +414,7 @@ fn the_departure_says_nothing_of_the_other_offers() {
     shell.select_offer(0);
     let view = board_view(&shell, &source);
     let beside = lines(&view.calendar).join("\n");
-    for of_the_board in [
-        "CAMPAIGN CONTRACT ",
-        "Taking a job replaces this board",
-        "Generated jobs are drawn afresh",
-    ] {
-        assert!(beside.contains(of_the_board), "{of_the_board}: {beside}");
-    }
+    assert!(beside.contains("CAMPAIGN CONTRACT "), "{beside}");
     assert_eq!(
         departure_lines(&mut shell, &source, 0),
         [
@@ -457,6 +451,42 @@ fn the_departure_says_nothing_of_the_other_offers() {
             "Its listed period is behind the current date. The date would not move.",
         ]
     );
+}
+
+/// **The board speaks of its offers, not of how boards work**: with a
+/// generated job beside a story contract that leaves on taking either, the
+/// lines are the picked offer's own and one for each authored offer.
+#[test]
+fn the_board_says_nothing_of_how_boards_work() {
+    let mut source = Source::story();
+    source.add(
+        "ran3cam1",
+        2,
+        "ran0scn1",
+        &["mcc1cam1", "ran4cam1"],
+        &["mcc1cam1", "ran4cam1"],
+        Vec::new(),
+    );
+    let mut shell = board(
+        Calendar::known(date(3044, 3, 1)),
+        vec![generated_offer("ran3cam1"), authored_offer("betvcam1")],
+    );
+    shell.select_offer(0);
+    assert_eq!(
+        lines(&board_view(&shell, &source).calendar),
+        [
+            "A generated mission takes one calendar month.",
+            "Projected return: 1 April 3044.",
+            "COUNTER-INSURGENCY CAMPAIGN leaves the board when this job is taken.",
+        ]
+    );
+    // The generated job goes unspoken of beside the story's contract.
+    shell.select_offer(1);
+    for line in lines(&board_view(&shell, &source).calendar) {
+        for general in ["replaces this board", "drawn afresh"] {
+            assert!(!line.contains(general), "{line}");
+        }
+    }
 }
 
 /// **An estimated month is written plainly wherever the date is shown**
@@ -536,7 +566,7 @@ fn a_safe_gap_an_equal_boundary_and_a_later_start_read_differently() {
 /// board after the training campaign, the generated job's successors do not
 /// carry the dated contract at all.
 #[test]
-fn a_job_that_replaces_the_board_says_so_whatever_the_dates() {
+fn an_offer_the_job_takes_away_is_named_whatever_the_dates() {
     let mut source = Source::story();
     source.add(
         "ran3cam1",
@@ -555,10 +585,6 @@ fn a_job_that_replaces_the_board_says_so_whatever_the_dates() {
     assert_eq!(
         warnings(&view.calendar),
         ["COUNTER-INSURGENCY CAMPAIGN leaves the board when this job is taken."]
-    );
-    assert!(
-        lines(&view.calendar)
-            .contains(&"Taking a job replaces this board with the one its story branch opens.")
     );
     // An offer kept on one outcome only is said to depend on the outcome.
     source.add(
