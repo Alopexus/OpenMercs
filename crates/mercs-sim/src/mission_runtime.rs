@@ -15948,6 +15948,45 @@ impl MissionRuntime {
         }
     }
 
+    /// **An actor seated after the mission was built** (the career's lance, a
+    /// person in a co-op game; ADR 0337): his placement and his world handle,
+    /// and an empty place for him in every table [`Self::new`] made as long
+    /// as the mission's own actors, which the assembly then fills from his
+    /// chassis. Without the places it filled nothing: he threw no parts, had
+    /// no part boxes to be struck on and no pivot for them to turn about.
+    /// Returns his index. The volumes, the fire origins and the nuke markers
+    /// are not here: `mercs_app::geometry` gives each of those whole.
+    pub fn seat_actor(&mut self, placement: MemberPlacement, handle: TargetHandle) -> usize {
+        let index = self.actors.len();
+        self.actors.push(placement);
+        self.actor_handles.push(Some(handle));
+        let length = self.actors.len();
+        self.section_throws.resize_with(length, Default::default);
+        self.scatter_throws.resize_with(length, Default::default);
+        self.muzzle_carriers.resize_with(length, Default::default);
+        self.torso_pivots.resize(length, None);
+        self.tilt_pivots.resize(length, None);
+        self.landing_nodes.resize(length, [None; 2]);
+        self.thrown_nodes.resize_with(length, Default::default);
+        index
+    }
+
+    /// The lengths of the tables [`Self::seat_actor`] keeps as long as
+    /// [`Self::actors`], by name.
+    #[must_use]
+    pub fn actor_tables(&self) -> [(&'static str, usize); 8] {
+        [
+            ("handles", self.actor_handles.len()),
+            ("section throws", self.section_throws.len()),
+            ("scatter throws", self.scatter_throws.len()),
+            ("muzzle carriers", self.muzzle_carriers.len()),
+            ("torso pivots", self.torso_pivots.len()),
+            ("tilt pivots", self.tilt_pivots.len()),
+            ("landing nodes", self.landing_nodes.len()),
+            ("thrown nodes", self.thrown_nodes.len()),
+        ]
+    }
+
     /// The world handle a Mech is placed under, for its flags.
     fn handle_of(&self, struck: Struck) -> Option<TargetHandle> {
         let index = match struck {
