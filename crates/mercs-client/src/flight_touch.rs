@@ -1186,10 +1186,7 @@ impl crate::App {
                 }
                 if self.client.typing() != mode.typing {
                     self.client.deck.clear();
-                    self.keys = crate::Keys {
-                        reverse: self.keys.reverse,
-                        ..Default::default()
-                    };
+                    self.keys = self.keys.released();
                     self.mouse_delta = (0., 0.);
                 }
             }

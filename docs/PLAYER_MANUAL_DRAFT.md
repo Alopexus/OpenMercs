@@ -346,6 +346,8 @@ Options, **CONTROLS**, rebinds every button of a controller, and each axis and b
 
 **The keyboard and mouse** are on the launcher's **CONTROLS** page and in Options, **CONTROLS**. Pick a binding, then press the key or button. `Shift` and `Alt` can be part of it, and the wheel can drive an action that is one press. `Esc` stops waiting. If another action has the key already, the row asks: **Keep both** leaves it on the two, and one press then does both; **Replace** moves it; **Cancel** changes nothing. **Toggle** makes a held action stay on until you press again. The sliders set the mouse's sensitivity. The launcher and the game share these settings.
 
+**Decrease throttle also reverses** is a setting on the same page, off until you tick it. With it on, Decrease throttle slows you to a stop and waits there. Let go and press it again to back up; the longer you hold it, the faster you go. Increase throttle brings you back the same way: it stops at zero, and a second press goes ahead. Holding Forward or Reverse still takes over, and leaves you stopped when you let go. Full stop stops you. **Toggle reverse** turns you round at the speed you have.
+
 ### 5.5 Android and touch
 
 **The first run.** Under **Game files**, choose your Titanium folder or a ZIP of it. The app copies what it needs into its own storage, about 170 MB, and leaves your files alone. Then open **Updates**, press **Choose release folder** and pick the folder with the manifest, signature and numbered packs. An update is the same two steps: the new APK first, then its data.

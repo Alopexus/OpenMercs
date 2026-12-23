@@ -5137,6 +5137,10 @@ fn controller_traps_the_keyboard_list_keeps_its_place_while_a_key_is_chosen() {
                 let name = format!("{} {place} {answer}", display.name());
                 open_options_page(&mut rig, "controls:keyboard", title);
                 let mut seen = rig.rest(100);
+                if answer == "Cancel" {
+                    seen = rig.rest(900);
+                    rig.still(&seen, &format!("{name} 0 top").replace(' ', "-"));
+                }
                 let middle = seen.screen.center();
                 for _ in 0..60 {
                     let by = row(&seen, ACTION).map_or(-250.0, |r| middle.y - r.center().y);
@@ -5152,6 +5156,13 @@ fn controller_traps_the_keyboard_list_keeps_its_place_while_a_key_is_chosen() {
                         },
                     ]);
                     seen = rig.rest(250);
+                }
+                // The wheel's scroll eases by the clock: wait until it is done,
+                // however slow the machine.
+                let mut was = None;
+                while was != row(&seen, ACTION).map(|r| r.min.y) {
+                    was = row(&seen, ACTION).map(|r| r.min.y);
+                    seen = rig.rest(300);
                 }
                 let before = row(&seen, ACTION).unwrap_or_else(|| panic!("{name}: no row"));
                 let key = seen

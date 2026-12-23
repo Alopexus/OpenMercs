@@ -219,6 +219,7 @@ mod terrain_tiles;
 #[cfg(test)]
 mod test_switches;
 mod thermal_glass;
+mod throttle_through_zero;
 mod title_scene;
 mod topography;
 mod turbines;
@@ -806,6 +807,8 @@ struct Keys {
     reverse: bool,
     /// S was driving backwards and the throttle ramp has not settled yet.
     braking_from_reverse: bool,
+    /// The setting that takes the throttle keys through zero, while on.
+    through_zero: throttle_through_zero::ThroughZero,
 }
 
 /// **The discrete flight commands the keyboard and the pad share**, so one
@@ -1039,8 +1042,14 @@ impl Keys {
         match code {
             KeyCode::KeyW => self.forward = down,
             KeyCode::KeyS => self.back = down,
-            KeyCode::Equal | KeyCode::NumpadAdd => self.throttle_up = down,
-            KeyCode::Minus | KeyCode::NumpadSubtract => self.throttle_down = down,
+            KeyCode::Equal | KeyCode::NumpadAdd => {
+                self.throttle_up = down;
+                self.through_zero.pressed(true);
+            }
+            KeyCode::Minus | KeyCode::NumpadSubtract => {
+                self.throttle_down = down;
+                self.through_zero.pressed(false);
+            }
             _ => {}
         }
     }
@@ -17223,10 +17232,7 @@ impl ApplicationHandler for App {
                 }
                 if !typing && self.client.typing() {
                     self.keyboard_mouse.clear();
-                    self.keys = Keys {
-                        reverse: self.keys.reverse,
-                        ..Default::default()
-                    };
+                    self.keys = self.keys.released();
                     self.mouse_delta = (0.0, 0.0);
                 }
                 return;
@@ -17291,10 +17297,7 @@ impl ApplicationHandler for App {
                 self.focused = focused;
                 self.keyboard_mouse.clear();
                 self.mouse_delta = (0.0, 0.0);
-                self.keys = Keys {
-                    reverse: self.keys.reverse,
-                    ..Keys::default()
-                };
+                self.keys = self.keys.released();
                 self.pad_latch.swallow_next_frame();
                 // A window left may draw no more frames to still the pad.
                 if !focused {
@@ -18454,7 +18457,7 @@ impl App {
         // A lever with a reverse zone sets the latch on the frames it
         // moves; Backspace and the pad's Reverse flip it between.
         if let Some(reverse) = device_frame.reverse_set {
-            self.keys.reverse = reverse;
+            self.keys.set_reverse(reverse);
         }
         self.client.steer_head(
             hat,
@@ -18513,6 +18516,18 @@ impl App {
         } else {
             0.0
         };
+        // **Throttle down through zero into reverse**, where the player has
+        // it on (Options, *Keyboard & mouse*). A Mech destroyed ends it, so
+        // the next one does not back away from where it is set down.
+        if self.client.runtime.pilots[0].mech.destroyed {
+            self.keys.stop_astern(&mut self.aim);
+        }
+        let torso_keys = self.keys.throttle_through_zero(
+            self.keyboard_mouse.throttle_through_zero(),
+            torso_keys,
+            &mut self.aim,
+            frame_seconds,
+        );
         self.aim
             .advance(torso_keys, mouse, frame_seconds, pan_limit, tilt_range);
         // **The camera leaves the cockpit at the Mech's destruction** (E9,
@@ -18551,6 +18566,12 @@ impl App {
             .client
             .deck
             .frame((self.frame.width, self.frame.height));
+        let sticks = self.keys.before_sticks(
+            &mut self.aim,
+            (&touch_frame, touch_reverse),
+            &pad_frame,
+            &device_frame,
+        );
         self.aim
             .follow_pad(&touch_frame, frame_seconds, pan_limit, tilt_range);
         vr_stall::mark(vr_stall::Mark::PadEnd);
@@ -18558,6 +18579,7 @@ impl App {
             .follow_pad(&pad_frame, frame_seconds, pan_limit, tilt_range);
         self.aim
             .follow_devices(&device_frame, frame_seconds, pan_limit, tilt_range);
+        self.keys.after_sticks(sticks, &mut self.aim);
 
         self.frames_drawn += 1;
         // **The frame rate, once every five seconds.** Nothing said it, and
@@ -18692,6 +18714,7 @@ impl App {
         if latch != self.adopted_throttle_latch {
             if let Some(latch) = latch {
                 self.aim.throttle = latch.value.clamp(0.0, 1.0);
+                self.keys.autopilot_took_the_lever();
             }
             self.adopted_throttle_latch = latch;
         }
@@ -19289,10 +19312,7 @@ impl App {
             net.touch_chat(KeyCode::Escape, None);
         }
         self.keyboard_mouse.clear();
-        self.keys = Keys {
-            reverse: self.keys.reverse,
-            ..Keys::default()
-        };
+        self.keys = self.keys.released();
         self.menu.open();
         self.menu_repaint = true;
         self.menu_paused = self.session.phase() == Phase::Running;
@@ -19579,8 +19599,11 @@ impl App {
                 }
             }
             FlightCommand::ToggleGroupFire => self.keys.toggle_group_fire = true,
-            FlightCommand::FullStop => self.aim.throttle = 0.0,
-            FlightCommand::Reverse => self.keys.reverse = !self.keys.reverse,
+            FlightCommand::FullStop => {
+                self.aim.throttle = 0.0;
+                self.keys.stop_astern(&mut self.aim);
+            }
+            FlightCommand::Reverse => self.keys.set_reverse(!self.keys.reverse),
             // The press goes to the simulation with the next step's input,
             // which turns the legs and tells the aim when it has arrived.
             FlightCommand::AlignLegs => self.keys.feet_to_torso = true,
@@ -20270,10 +20293,7 @@ impl App {
     /// or back to the aim with it.
     fn toggle_ui(&mut self) {
         self.keyboard_mouse.clear();
-        self.keys = Keys {
-            reverse: self.keys.reverse,
-            ..Keys::default()
-        };
+        self.keys = self.keys.released();
         self.ui_shown = !self.ui_shown;
         if let Some(window) = &self.window {
             window.set_cursor_visible(self.ui_shown);

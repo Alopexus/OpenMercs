@@ -338,6 +338,10 @@ struct Profile {
     zoom: f64,
     invert_y: bool,
     smoothing: bool,
+    /// **Throttle down goes on past zero into reverse** on a second press
+    /// (`throttle_through_zero.rs`). A file from before it reads off, and a
+    /// build from before it passes over it.
+    throttle_through_zero: bool,
     assignments: BTreeMap<String, [Option<Binding>; 2]>,
 }
 
@@ -351,6 +355,7 @@ impl Default for Profile {
             zoom: 1.,
             invert_y: false,
             smoothing: false,
+            throttle_through_zero: false,
             assignments: BTreeMap::new(),
         }
     }
@@ -630,6 +635,11 @@ impl Flight {
         }
     }
 
+    /// Whether throttle down goes on past zero into reverse.
+    pub fn throttle_through_zero(&self) -> bool {
+        self.profile.throttle_through_zero
+    }
+
     pub fn motion(&mut self, delta: (f64, f64), zoomed: bool, seconds: f32) -> (f64, f64) {
         let p = &self.profile;
         let gain = p.sensitivity * if zoomed { p.zoom } else { 1. };
@@ -674,6 +684,10 @@ fn label(input: &str) -> String {
         .replace("Numpad", "Pad ")
         .replace("Control", "Ctrl ")
 }
+
+/// **The throttle keys' setting** and what the page says of it.
+const THROUGH_ZERO: &str = "Decrease throttle also reverses";
+const THROUGH_ZERO_HINT: &str = "Decrease throttle stops at zero. Press it again to back up. Increase throttle comes back the same way.";
 
 /// The actions `rows` names, as a sentence lists them.
 fn names(rows: &[(usize, usize)]) -> String {
@@ -918,6 +932,7 @@ impl Editor {
             if pad(ui.button("Reset mouse")).clicked() {
                 self.profile = Profile {
                     assignments: std::mem::take(&mut self.profile.assignments),
+                    throttle_through_zero: self.profile.throttle_through_zero,
                     ..Profile::default()
                 };
                 self.dirty = true;
@@ -943,6 +958,14 @@ impl Editor {
             })
             .inner;
         pad(axes.header_response);
+        ui.horizontal_wrapped(|ui| {
+            if !free {
+                ui.disable();
+            }
+            let on = &mut self.profile.throttle_through_zero;
+            self.dirty |= pad(ui.checkbox(on, THROUGH_ZERO)).changed();
+            ui.weak(THROUGH_ZERO_HINT);
+        });
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             // *Reset all* asks on its own line.
@@ -1965,5 +1988,62 @@ mod tests {
             }
             assert_eq!(focused(&page), Some(slot), "{input}");
         }
+    }
+
+    /// **The throttle's setting is off until it is ticked**, on the page as
+    /// a player does it: ticked, it is saved, the flight that loads the file
+    /// has it, and *Reset mouse* leaves it. A file from before it loads with
+    /// it off and its keys as they were.
+    #[test]
+    fn the_throttle_setting_is_off_until_ticked() {
+        let mut page = Drawn::new("through-zero", egui::vec2(1600., 700.));
+        let saved = |page: &Drawn| -> serde_json::Value {
+            serde_json::from_slice(&fs::read(&page.file).unwrap()).unwrap()
+        };
+        assert!(!Flight::load().throttle_through_zero(), "no file yet");
+        page.answer("Decrease throttle also reverses");
+        assert_eq!(saved(&page)["throttle_through_zero"], true);
+        assert!(Flight::load().throttle_through_zero());
+        page.answer("Reset mouse");
+        assert_eq!(saved(&page)["throttle_through_zero"], true);
+        page.answer("Decrease throttle also reverses");
+        assert_eq!(saved(&page)["throttle_through_zero"], false);
+        let old =
+            r#"{"version":1,"sensitivity":1.5,"assignments":{"Forward":[{"input":"KeyI"},null]}}"#;
+        fs::write(&page.file, old).unwrap();
+        let flight = Flight::load();
+        assert!(!flight.throttle_through_zero());
+        assert_eq!(flight.profile.find("KeyI"), Some((row("Forward"), 0)));
+    }
+
+    /// **A build from before the setting reads a file that has it**: the
+    /// profile as that build declared it, over a file saved by this one.
+    #[test]
+    fn an_older_build_reads_a_file_with_the_throttle_setting() {
+        #[derive(Deserialize, Default)]
+        #[serde(default)]
+        struct Before {
+            version: u8,
+            sensitivity: f64,
+            horizontal: f64,
+            vertical: f64,
+            zoom: f64,
+            invert_y: bool,
+            smoothing: bool,
+            assignments: BTreeMap<String, [Option<Binding>; 2]>,
+        }
+        let mut profile = Profile {
+            throttle_through_zero: true,
+            invert_y: true,
+            ..Profile::default()
+        };
+        *profile.slot_mut(row("Forward"), 0) = binding("KeyI");
+        let file = serde_json::to_vec(&profile).unwrap();
+        let old: Before = serde_json::from_slice(&file).unwrap();
+        assert_eq!(old.version, 1, "the version it accepts");
+        let mouse = [old.sensitivity, old.horizontal, old.vertical, old.zoom];
+        assert_eq!(mouse, [1.0; 4]);
+        assert_eq!((old.invert_y, old.smoothing), (true, false));
+        assert_eq!(old.assignments, profile.assignments);
     }
 }
