@@ -529,6 +529,7 @@ mod tests {
         use mercs_sim::movement::Vector3;
         let controller = mercs_app::controller::PlayerController::new(90.0);
         let sources = hud::HudSources {
+            scene: "",
             actor_names: &[],
             actor_pilots: &[],
             player_chassis: "",

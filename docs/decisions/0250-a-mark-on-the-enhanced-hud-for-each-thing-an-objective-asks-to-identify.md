@@ -16,6 +16,8 @@
   (element 19) is no longer drawn under the Enhanced F12 list
   (`hud_original.rs`: it was the one pane round it that the `replaced` flag did
   not skip). No lever: the panes round it have none.
+- **Amended 2026-12-24** ([below](#amendment-2026-12-24-no-mark-where-finding-the-thing-is-the-task)):
+  where finding the thing is the task, nothing marks it before it is identified.
 - Related: [ADR 0038](0038-one-press-takes-the-target-at-the-reticle.md)
   (the reticle key holds an unflagged static, which is how rec2scn1's ships are held); `docs/behavior/player-command-block.md`
   (the identification step).
@@ -139,3 +141,64 @@ unit test draws it).
   until it is held: there is no world-space mark on a thing that is not the
   target, because the Enhanced HUD has none for any contact.
 - Not timed on the GTX 960 or the M2 Mac; not flown.
+
+## Amendment, 2026-12-24: no mark where finding the thing is the task
+
+A tester's report: on `tra3scn1` the pilot is to scan six trucks for the two that
+carry ammunition, and only those two said NOT SCANNED 0 OF 2, so there was nothing
+left to scan for. The same held for the Rising Sun Hotel and for the Mechs a mission
+asks him to pick out, whose contacts wore the ring. The mark was made for things
+whose place is known (rec2scn1's DropShips). The decision: keep it there, and leave
+it out where the thing is what the mission asks the pilot to find.
+
+**The rule.** Each of the 24 records is a *search* or a *known* thing
+(`mercs_app::identify::SORTED`, one table with a reason beside each entry).
+
+- **A search's thing is told from its neighbours by nothing before it is
+  identified:** no words on the target box, no ring on the radar or the compass, no
+  count on its line. Once identified it has its green IDENTIFIED and the count of
+  those found, `1 OF 2`, and its line counts from the first found (tra3scn1's
+  "Identify Trucks with Ammo", which its record 29 completes from 7 and 8).
+- **A known thing is marked as before**, from the start.
+- **A record the table does not hold is a search**: an add-on's scene, or one an
+  add-on adds to an archive scene.
+
+| scene | records | side | why |
+|---|---|---|---|
+| tra3scn1 | 7, 8 | search | two of six Hover Trucks, "Identify the trucks carrying ammunition" |
+| bet3scn1 | 7, 8 | search | "Identify and destroy the rebel leaders": one of three SRM Carriers, and a Panther, among the rebels |
+| bet5scn1 | 7, 8 | search | "identify and target the rebel leaders": the same two |
+| dom1scn1 | 18 | search | "Identify and destroy the force commander": one of five Mechs that all read Unknown Mech |
+| lut3scn1 | 1 | search | "Search the nav points. Find the Smoke Jaguar Commander": one of six Jaguar Mechs |
+| lut6scn1 | 1 | search | "Find the Jaguar Commander": one of five Jaguar Mechs |
+| mcc2scn1 | 3 | search | "Find Sho-Sa Varus by inspecting buildings and 'Mechs" |
+| mcc4scn1, mcc7scn1 | 10, 10 | search | the briefing names the Rising Sun Hotel and not its place, in a city of buildings |
+| med1scn1 | 1 | search | one of six Supply Vehicles carries the explosives |
+| wol3scn1 | 10 | search | "Find the Clan Commander", who must not be destroyed: one of five Jaguar Mechs |
+| rec2scn1 | 2 to 5 | known | all four DropShips, sent to at Nav Alpha; nothing else there looks like one |
+| wou1scn1 | 1 to 3 | known | "Identify the damaged 'Mechs near Nav Alpha": the scene's nav point (its Nav Beta) stands on them, and all three of its Rasalhague Mechs are asked for |
+| gra2scn1 | 6 | known | the briefing and the line name the Mech, the Legion's only Catapult |
+| gra5scn1 | 1 | known | the liner's hull is the place, and the crates are the one thing in it, beside three Mechs, that can be a target |
+| sur1scn1 | 5 | known | Nav Alpha stands 48 m from it, and the line and the readout both name it |
+
+**It can still be finished, and the pilot is told.** An inspection from inside the
+range plays the same tone on anything; what tells him is the readout, which for two
+seconds says what the thing carries or who flies it. Every search's thing has a
+telling word there: Ammunition, Unreported Shipment!, Sho-Sa Varus, SJ Commander,
+Jaguar Commander, Commander, Rebel Leader Evers, Tank Leader, and Rebels for the
+hotel. Then the green mark stays on it.
+
+**Two pages gave the contents away to anyone who held a target**, scanned or not: a
+Clan cockpit's INSP page and its keypad's scratchpad wrote CONTENTS AMMUNITION in
+green from the moment a truck was held, at any distance. They now say NOT SCANNED
+until the scan, as the Enhanced scratchpad does, and the state that the HUDs draw
+from no longer carries the contents before one. A nav point reads NAV POINT and
+REACHED there, not CONTENTS and nothing.
+
+Names are as the archive writes them and are not changed: the hotel's readout says
+Rising-Sun Hotel once it is held. The simulation, the target keys' order, the lock
+and every recording are as they were. The original's HUD never had the mark.
+
+Tests: `identify_marks::` (`mercs-app`, needs the archive) holds the table to the
+archive's 24 records, tra3's six trucks to one HUD state before a scan, rec2 to what
+it was, and finishes every search by inspecting it; `clan_pages::tests::a_targets_contents_wait_for_its_scan`.

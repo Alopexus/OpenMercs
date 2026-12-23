@@ -75,7 +75,7 @@ impl Probe {
 /// The player stood at `at`, standing, as the archive tests place a pilot
 /// (`mercs-server`'s `freb_bridges`): his Mech, its integrated and
 /// previous places, his placement and his target.
-fn place(runtime: &mut MissionRuntime, at: Vector3) {
+pub fn place(runtime: &mut MissionRuntime, at: Vector3) {
     {
         let pilot = &mut runtime.pilots[0];
         pilot.mech.position = at;

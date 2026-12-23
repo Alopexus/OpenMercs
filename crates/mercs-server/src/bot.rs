@@ -1174,6 +1174,7 @@ fn weapons_list(p: &Predictor) -> String {
         runtime,
         None,
         &mercs_app::hud::HudSources {
+            scene: "",
             actor_names: &[],
             actor_pilots: &[],
             player_chassis: "",

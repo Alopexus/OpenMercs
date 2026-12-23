@@ -28,6 +28,9 @@ use mercs_sim::weapons::SlotPhase;
 
 /// What the client knows that the runtime does not, for the original's HUD.
 pub struct HudSources<'a> {
+    /// The mission scene flown (`tra3scn1`), which says how its things to
+    /// identify are marked ([`crate::identify`]). Empty where none is known.
+    pub scene: &'a str,
     /// Each placed actor's chassis name, by actor index, for the target
     /// readout; the original prints the object's own name at `+0x126`.
     pub actor_names: &'a [String],
@@ -229,7 +232,7 @@ pub fn state_from_runtime(
         *into = byte;
     }
     let identify = if identify_mark_on() {
-        identify_groups(runtime, sources.objective_tables)
+        identify_groups(runtime, sources.scene, sources.objective_tables)
     } else {
         Identify::default()
     };
@@ -518,8 +521,17 @@ fn target_state(
         .inspection_readout
         .filter(|swap| swap.shows(handle, runtime.tick));
     let name = readout_line(&runtime.world, handle, &labels, swap);
+    // Nothing that draws has what an inspection finds before there was one.
+    let identified = runtime
+        .world
+        .flags(handle)
+        .is_some_and(|flags| flags.contains(ContactFlags::IDENTIFIED));
     let mut contents = [0; TARGET_NAME];
-    let authored = labels.contents.as_deref().map_or("", str::trim);
+    let authored = labels
+        .contents
+        .as_deref()
+        .filter(|_| identified)
+        .map_or("", str::trim);
     for (into, byte) in contents.iter_mut().zip(authored.bytes()) {
         *into = byte;
     }
@@ -551,10 +563,7 @@ fn target_state(
         destroyed,
         // The `0x20` bit on whichever family the handle names; for a marker
         // it is *reached*, and the target pane draws a different shape by it.
-        identified: runtime
-            .world
-            .flags(handle)
-            .is_some_and(|flags| flags.contains(ContactFlags::IDENTIFIED)),
+        identified,
     };
     Some((target, inspection))
 }
@@ -1130,10 +1139,12 @@ pub fn identify_mark_on() -> bool {
 /// **One record's links**, what the owner search of [`identify_owners`]
 /// reads: whether it asks for things to be identified, whether it has a line
 /// of its own in the objectives list (a description), the records it
-/// depends on and the record it controls.
+/// depends on and the record it controls; and whether finding its things is
+/// the task ([`crate::identify::finding`]).
 #[derive(Debug, Clone, Default)]
 pub struct RecordLinks {
     pub identifies: bool,
+    pub search: bool,
     pub listed: bool,
     pub depends_on: Vec<usize>,
     pub controls: Option<usize>,
@@ -1197,6 +1208,8 @@ pub fn identify_owners(records: &[RecordLinks]) -> Vec<Option<Owner>> {
 /// **What the player's identification objectives name**: every thing bound to
 /// an identification record of the player's star, once, with its state and the
 /// count of the objective it belongs to; and each listed record's own count.
+/// A thing whose finding is the task is named only once it is identified, and
+/// its line counts nothing before the first.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Identify {
     pub marks: [Option<IdentifyMark>; IDENTIFY_MARKS],
@@ -1210,6 +1223,7 @@ pub struct Identify {
 #[must_use]
 pub fn identify_groups(
     runtime: &MissionRuntime,
+    scene: &str,
     tables: &[mercs_formats::mtbl::MissionTable],
 ) -> Identify {
     use mercs_sim::mission::kind;
@@ -1230,6 +1244,7 @@ pub fn identify_groups(
         .map(|(record, objective)| RecordLinks {
             identifies: objective.kind_mask & (kind::TARGETS_DISCOVERED | kind::GROUP_DISCOVERY)
                 != 0,
+            search: crate::identify::finding(scene, record) == crate::identify::Finding::Search,
             listed: table
                 .and_then(|table| table.records.get(record))
                 .is_some_and(|record| !record.description.trim().is_empty()),
@@ -1271,9 +1286,10 @@ pub fn identify_from(
         anchor: None,
     };
     let owners = identify_owners(links);
-    // Each owner's distinct things, in record order; a nav point is none of
-    // them (reaching one is the nav point's own mark).
-    let mut groups: Vec<(Owner, Vec<TargetHandle>)> = Vec::new();
+    // Each owner's distinct things, in record order, each with whether finding
+    // it is the task; a nav point is none of them (reaching one is the nav
+    // point's own mark).
+    let mut groups: Vec<(Owner, Vec<(TargetHandle, bool)>)> = Vec::new();
     for (record, owner) in owners.iter().enumerate() {
         let Some(owner) = *owner else { continue };
         let at = groups
@@ -1285,9 +1301,11 @@ pub fn identify_from(
             });
         for &handle in bound.get(record).map_or(&[][..], Vec::as_slice) {
             if handle.family() != Some(TargetFamily::NavigationMarker)
-                && !groups.iter().any(|(_, things)| things.contains(&handle))
+                && !groups
+                    .iter()
+                    .any(|(_, things)| things.iter().any(|(thing, _)| *thing == handle))
             {
-                groups[at].1.push(handle);
+                groups[at].1.push((handle, links[record].search));
             }
         }
     }
@@ -1296,19 +1314,24 @@ pub fn identify_from(
     for (owner, things) in &groups {
         let state: Vec<bool> = things
             .iter()
-            .map(|handle| answer(world, Question::Identified, *handle, observer))
+            .map(|(handle, _)| answer(world, Question::Identified, *handle, observer))
             .collect();
         let count = IdentifyCount {
             done: u8::try_from(state.iter().filter(|s| **s).count()).unwrap_or(u8::MAX),
             total: u8::try_from(things.len()).unwrap_or(u8::MAX),
         };
+        // A line whose things are searched for counts from the first found.
+        let counted = count.done > 0 || things.iter().any(|(_, search)| !search);
         if let (Owner::Listed(record), Some(slot), true) =
-            (*owner, out.counts.get_mut(next_count), count.total > 0)
+            (*owner, out.counts.get_mut(next_count), counted)
         {
             *slot = Some((u8::try_from(record).unwrap_or(u8::MAX), count));
             next_count += 1;
         }
-        for (handle, identified) in things.iter().zip(state) {
+        for ((handle, search), identified) in things.iter().zip(state) {
+            if *search && !identified {
+                continue;
+            }
             if let Some(slot) = out.marks.get_mut(next_mark) {
                 *slot = Some(IdentifyMark {
                     id: handle.0,
@@ -2468,6 +2491,7 @@ mod tests {
         let nav = TargetHandle::new(TargetFamily::NavigationMarker, 0);
         let link = |identifies, listed, depends_on: &[usize], controls| RecordLinks {
             identifies,
+            search: false,
             listed,
             depends_on: depends_on.to_vec(),
             controls,
@@ -2536,6 +2560,20 @@ mod tests {
         );
         assert_eq!(marks[0], (ships[0].0, true, 2, 4));
         assert_eq!(marks[4], (cache.0, true, 1, 1));
+        // **Where finding them is the task** only the found are named, and a
+        // line with none found counts nothing.
+        for link in &mut links[2..=5] {
+            link.search = true;
+        }
+        links[9].search = true;
+        world.set_flags(cache, ContactFlags::NONE);
+        let found = identify_from(&world, 0, &links, &bound);
+        let ids: Vec<_> = found.marks.iter().flatten().map(|m| m.id).collect();
+        assert_eq!(ids, vec![ships[0].0, ships[1].0]);
+        assert!(found.marks.iter().flatten().all(|m| m.identified));
+        let counts: Vec<_> = found.counts.iter().flatten().collect();
+        assert_eq!(counts.len(), 1, "the ships' line, not the cache's");
+        assert_eq!((counts[0].0, counts[0].1.done), (6, 2));
         assert!(identify_mark_lever_off(Some("off")) && identify_mark_lever_off(Some(" 0 ")));
         assert!(!identify_mark_lever_off(None) && !identify_mark_lever_off(Some("on")));
     }

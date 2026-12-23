@@ -406,7 +406,7 @@ In Classic, `F2` steps the radar through three modes, `F3` shows the radar map, 
 
 ### 6.5 Objectives
 
-`F12` shows the mission's objectives (on a controller, hold View and press Menu). Some missions cannot be completed until you inspect a target: hold it as your target, come within about 274 metres, and press `I`.
+`F12` shows the mission's objectives (on a controller, hold View and press Menu). Some missions cannot be completed until you inspect a target: hold it as your target, come within about 274 metres, and press `I`. The target box then shows for two seconds what the thing carries or who flies it. Where the mission sends you to something known, the Enhanced HUD marks it NOT SCANNED from the start; where finding it is the task, inspect what you meet, and the right one is marked IDENTIFIED once you have.
 
 ### 6.6 Your lance
 

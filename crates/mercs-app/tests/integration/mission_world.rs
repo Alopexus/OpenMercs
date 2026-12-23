@@ -1101,6 +1101,7 @@ fn the_parked_fighters_are_enemy_targets_on_the_radar() {
     );
 
     let sources = mercs_app::hud::HudSources {
+        scene: "",
         actor_names: &report.actor_labels,
         actor_pilots: &report.actor_pilots,
         player_chassis: "",

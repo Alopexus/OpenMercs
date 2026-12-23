@@ -2849,6 +2849,7 @@ fn a_campaign_lance_takes_its_groups_record_profile() {
             &client.runtime,
             None,
             &mercs_app::hud::HudSources {
+                scene: "",
                 actor_names: &[],
                 actor_pilots: &[],
                 player_chassis: "",
