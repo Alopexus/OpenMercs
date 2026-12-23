@@ -492,6 +492,15 @@ pub fn barrel_of<L: PartialEq>(locations: &[Option<L>], slot: usize, barrels: us
     before % barrels.max(1)
 }
 
+/// **Which of a launcher's `tubes` a missile leaves**: a salvo's take them in
+/// turn from the one its weapon has ([`barrel_of`], `first`), each by the tick
+/// it left at, `cadence` ticks after the one before it.
+#[must_use]
+pub fn tube_of(first: usize, left: i32, cadence: i32, tubes: usize) -> usize {
+    let along = left.max(0) / cadence.max(1);
+    (first + usize::try_from(along).unwrap_or(0)) % tubes.max(1)
+}
+
 /// **What a remade Mech wears**: a scheme by name, a unit number, an
 /// insignia, and its windscreen's coating by name. The player's choices for
 /// an owned Mech (ADR 0043, section 8); [`Dress::market`] for one nobody owns.
@@ -1828,6 +1837,23 @@ mod tests {
         assert_eq!(of(2), [0, 0, 1, 1, 0, 0, 0]);
         assert_eq!(of(1), [0; 7]);
         assert_eq!(barrel_of(&at, 99, 2), 0);
+    }
+
+    /// **A salvo leaves its launcher's tubes in turn**: from its weapon's
+    /// own, one on for each missile, round again past the last; missiles
+    /// that leave together share a tube, and one tube is everyone's.
+    #[test]
+    fn a_salvo_takes_its_launchers_tubes_in_turn() {
+        let of = |first, tubes| -> Vec<usize> {
+            (0..6)
+                .map(|n| tube_of(first, 1_000 + 10 * n, 10, tubes))
+                .collect()
+        };
+        assert_eq!(of(0, 4), [0, 1, 2, 3, 0, 1]);
+        assert_eq!(of(3, 4), [3, 0, 1, 2, 3, 0]);
+        assert_eq!(of(0, 1), [0; 6]);
+        assert_eq!(tube_of(1, 1_000, 0, 4), 1);
+        assert_eq!(tube_of(1, -5, 10, 4), 1);
     }
 
     /// **A drawn muzzle is taken only on the archive's terms**: on a fire
