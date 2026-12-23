@@ -1,5 +1,5 @@
-//! **The waking of a held company** (`RULE` 158, ADR 0334): the runtime's
-//! half of [`crate::wake_together`].
+//! **The waking of a held company** (`RULE` 158 and 159, ADR 0334): the
+//! runtime's half of [`crate::wake_together`] and [`crate::quick_start`].
 
 use mercs_maths::Maths;
 
@@ -7,13 +7,13 @@ use super::{ActorAllegiance, MissionRuntime, Struck};
 use crate::ai::AiState;
 use crate::ai_rules::{self, OnEntry};
 use crate::mission::kind;
+use crate::quick_start::QuickStart;
 use crate::wake_together::{LET_GO_TICKS, REACH, WakeTogether, Woken};
 
 impl MissionRuntime {
-    /// **Whether AI actor `index` is a Mech held powered down**: alive, in
-    /// one of the two parked states, its group's live record a hold.
-    #[must_use]
-    pub fn is_held(&self, index: usize) -> bool {
+    /// **Whether AI actor `index` is a Mech parked powered down**: alive, in
+    /// one of the two parked states.
+    pub(super) fn is_parked(&self, index: usize) -> bool {
         let actor = &self.ai[index];
         let state = actor.rules.state;
         (state == AiState::Shutdown as i16 || state == AiState::Dead as i16)
@@ -21,6 +21,24 @@ impl MissionRuntime {
             && actor.mech.spec.actor_class == 1
             // Not the unseen anchor of a scripted nuke.
             && self.nuke_markers.get(actor.actor_index) != Some(&true)
+    }
+
+    /// **AI actor `index` was woken by an attack**: its start-up, begun at
+    /// the next power update, is the quick one (`RULE` 159).
+    pub(super) fn start_quickly(&mut self, index: usize) {
+        if self.quick_start == QuickStart::Quick
+            && self.ai[index].mech.power.state == crate::movement::power::OFF
+        {
+            self.quick_starts.push(index);
+        }
+    }
+
+    /// **Whether AI actor `index` is a Mech held powered down**: parked, its
+    /// group's live record a hold.
+    #[must_use]
+    pub fn is_held(&self, index: usize) -> bool {
+        let actor = &self.ai[index];
+        self.is_parked(index)
             && self
                 .star_of_group(actor.group)
                 .and_then(|star| {
@@ -95,6 +113,7 @@ impl MissionRuntime {
                     waiting: false,
                     idle: 0,
                 });
+                self.start_quickly(index);
                 // One start-up is heard for all of them.
                 if heard {
                     self.alarms.unheard.push(index);

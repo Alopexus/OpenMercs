@@ -1802,6 +1802,12 @@ save that predates it takes its column's; a recording that predates it replays a
 `MERCS_WAKE_TOGETHER=alone` gives 0, `together` 1. See
 [0334](0334-held-mechs-wake-together-and-start-quickly.md).
 
+Version 159 (the same report) appends one byte: **how long a parked Mech woken by an attack takes to start up**,
+`Rules::quick_start`, 0 six to eight seconds, as any start-up (`Cold`, **Classic's column**, both builds'), 1 three
+(`Quick`, **Enhanced's column**). A save that predates it takes its column's; a recording that predates it replays as
+flown (from cold). `MERCS_QUICK_START=cold` gives 0, `quick` 1. See
+[0334](0334-held-mechs-wake-together-and-start-quickly.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

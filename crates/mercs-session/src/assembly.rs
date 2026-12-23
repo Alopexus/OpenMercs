@@ -1642,6 +1642,13 @@ pub fn configure(
         "waking: {:?} on {scene} (Together: a held Mech the player's side hits wakes the held ones within 600 m of it, RULE 158, the Luthien missions; Alone: each for itself, Classic's and before RULE 158; MERCS_WAKE_TOGETHER=alone|together)",
         runtime.wake_together
     );
+    // **A Mech woken by an attack starts quickly** (`RULE` 159, ADR 0334,
+    // Enhanced's column; Classic's and an older recording's from cold).
+    runtime.quick_start = rules.quick_start;
+    println!(
+        "quick start: {:?} (Quick: a parked Mech woken by an attack is up in 3 s, RULE 159; Cold: in 6 to 8 as any start-up, Classic's and before RULE 159; MERCS_QUICK_START=cold|quick)",
+        rules.quick_start
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

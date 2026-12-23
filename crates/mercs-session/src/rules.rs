@@ -652,6 +652,12 @@ pub struct FlightRules {
     /// Enhanced, each wakes for itself under Classic and in an older
     /// recording. `MERCS_WAKE_TOGETHER=alone` for that.
     pub wake_together: mercs_sim::wake_together::WakeTogether,
+    /// How long a held Mech woken by an attack takes to start up
+    /// (`mercs_sim::quick_start::QuickStart`, `RULE` version 159, ADR 0334):
+    /// three seconds under Enhanced, the six to eight seconds of any start-up
+    /// under Classic and in an older recording. `MERCS_QUICK_START=cold` for
+    /// that.
+    pub quick_start: mercs_sim::quick_start::QuickStart,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1525,6 +1531,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::WakeTogether::Together => {
                     mercs_sim::wake_together::WakeTogether::Together
+                }
+            },
+            quick_start: match resolved.rules.quick_start {
+                mercs_campaign::ruleset::QuickStart::Cold => {
+                    mercs_sim::quick_start::QuickStart::Cold
+                }
+                mercs_campaign::ruleset::QuickStart::Quick => {
+                    mercs_sim::quick_start::QuickStart::Quick
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

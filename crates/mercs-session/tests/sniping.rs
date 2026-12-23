@@ -1,4 +1,4 @@
-//! **A held company shot at from far back** (`RULE` 158, ADR 0334; the report: a player with several ER PPCs stands far back on
+//! **A held company shot at from far back** (`RULE` 158 and 159, ADR 0334; the report: a player with several ER PPCs stands far back on
 //! `lut2scn1` and destroys the enemy before it powers up).
 //!
 //! The scene is flown with nothing drawn by a scripted player with four ER
@@ -23,6 +23,7 @@ use mercs_sim::mech::{MechInput, MechState};
 use mercs_sim::mission::Status;
 use mercs_sim::mission_runtime::MissionRuntime;
 use mercs_sim::movement::Vector3;
+use mercs_sim::quick_start::QuickStart;
 use mercs_sim::wake_together::WakeTogether;
 use mercs_sim::weapons::{SlotPhase, WeaponMount, WeaponSlot};
 
@@ -295,6 +296,11 @@ fn rules(name: &str, runtime: &mut MissionRuntime) {
     } else {
         WakeTogether::Alone
     };
+    runtime.quick_start = if on("159") {
+        QuickStart::Quick
+    } else {
+        QuickStart::Cold
+    };
 }
 
 /// **The table**: both players, five starts each, under each rule alone and
@@ -305,7 +311,7 @@ fn rules(name: &str, runtime: &mut MissionRuntime) {
 #[ignore = "a measurement: needs the archive (MERCS_PRJ)"]
 fn the_yardstick() {
     let bytes = archive();
-    let named = std::env::var("SNIPE_RULES").unwrap_or("before,158,all".to_owned());
+    let named = std::env::var("SNIPE_RULES").unwrap_or("before,158,159,all".to_owned());
     let starts: u32 = std::env::var("SNIPE_STARTS").map_or(5, |n| n.parse().expect("a number"));
     let mut jobs = Vec::new();
     for brawls in [false, true] {
@@ -555,16 +561,19 @@ fn enhanced_has_the_rules_and_classic_has_none() {
         ("wol1scn1", Ruleset::ENHANCED, false),
         ("lut2scn1", Ruleset::CLASSIC, false),
     ] {
+        let enhanced = preset == Ruleset::ENHANCED;
         let flight = start(&bytes, scene, preset);
         let runtime = &flight.session.runtime;
         assert_eq!(runtime.wake_together == WakeTogether::Together, together);
+        assert_eq!(runtime.quick_start == QuickStart::Quick, enhanced);
     }
 }
 
 /// **One hit wakes a held company on the Luthien missions, and each mission
-/// goes on as it would** (`RULE` 158): for each held Mech in turn,
+/// goes on as it would** (`RULE` 158 and 159): for each held Mech in turn,
 /// every held one within 600 m of it is after the player a second later (but
 /// for `lut1`'s two ambushes, deaf to attack) and none farther off;
+/// it walks three seconds after the hit;
 /// one start-up is heard; when its own hold ends it does not stand idle; and
 /// with every enemy destroyed at the same second the player's records end no
 /// worse than where nobody was hit.
@@ -604,6 +613,11 @@ fn a_hit_wakes_the_company_and_the_luthien_missions_go_on() {
                 woken.woke, woken.up, woken.idle, woken.heard
             );
             assert_eq!(woken.woke, near, "{scene} {struck}");
+            assert!(
+                woken.up.iter().all(|up| (0.0..3.2).contains(up)),
+                "{:?}",
+                woken.up
+            );
             assert!(
                 woken.idle.iter().all(|idle| *idle <= 10),
                 "{:?}",

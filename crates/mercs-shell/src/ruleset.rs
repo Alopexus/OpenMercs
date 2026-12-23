@@ -139,6 +139,7 @@ pub struct Overrides {
     pub scene_formations: Option<mercs_campaign::ruleset::SceneFormations>,
     pub way_out: Option<mercs_campaign::ruleset::WayOut>,
     pub wake_together: Option<mercs_campaign::ruleset::WakeTogether>,
+    pub quick_start: Option<mercs_campaign::ruleset::QuickStart>,
     pub texture_filter: Option<TextureFilter>,
     pub fades: Option<Fades>,
     pub eight_bit_look: Option<bool>,
@@ -311,6 +312,7 @@ impl Overrides {
             || self.scene_formations.is_some()
             || self.way_out.is_some()
             || self.wake_together.is_some()
+            || self.quick_start.is_some()
             || self.texture_filter.is_some()
             || self.fades.is_some()
             || self.eight_bit_look.is_some()
@@ -700,6 +702,9 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.wake_together {
         rules.wake_together = v;
+    }
+    if let Some(v) = overrides.quick_start {
+        rules.quick_start = v;
     }
     // A newly requested triple on the short cadence must finish before
     // the next unit. Leave stored custom 138 combinations alone on replay.

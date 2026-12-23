@@ -937,6 +937,8 @@ mod tests {
                     way_out: mercs_campaign::ruleset::WayOut::Presses,
                     // Nor the held Mechs near one that is hit woken with it (158).
                     wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
+                    // Nor a Mech woken by an attack started quickly (159).
+                    quick_start: mercs_campaign::ruleset::QuickStart::Cold,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1253,6 +1255,8 @@ mod tests {
                 way_out: mercs_campaign::ruleset::WayOut::Presses,
                 // Nor the held Mechs near one that is hit woken with it (158).
                 wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
+                // Nor a Mech woken by an attack started quickly (159).
+                quick_start: mercs_campaign::ruleset::QuickStart::Cold,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

@@ -98,6 +98,7 @@ pub mod player_attack;
 pub mod player_threat;
 pub mod polygon_grid;
 pub mod projectiles;
+pub mod quick_start;
 pub mod random;
 pub mod relief;
 pub mod result;

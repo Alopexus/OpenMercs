@@ -2413,6 +2413,22 @@ pub enum WakeTogether {
     Together,
 }
 
+/// **How long a held Mech woken by an attack takes to start up** (`RULE`
+/// version 159, Enhanced's column, ADR 0334): three seconds from the hit to
+/// walking and firing; a start-up nobody attacked for keeps its six to eight.
+/// Every recording made before 159 replays as flown: a held Mech woken by an
+/// attack started from cold. `MERCS_QUICK_START=cold` (or `off`, `before`),
+/// `quick` (or `on`). See `mercs_sim::quick_start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickStart {
+    /// Six to eight seconds, as any start-up in both original builds:
+    /// Classic's column, and every recording's made before `RULE` version
+    /// 159.
+    Cold,
+    /// Three seconds: Enhanced's column.
+    Quick,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2949,6 +2965,9 @@ pub struct Rules {
     /// Whether the held Mechs near one that is hit wake with it (`RULE`
     /// version 158): Enhanced's alone.
     pub wake_together: WakeTogether,
+    /// How long a held Mech woken by an attack takes to start up (`RULE`
+    /// version 159): Enhanced's alone.
+    pub quick_start: QuickStart,
 }
 
 impl Rules {
@@ -3264,6 +3283,8 @@ impl Rules {
         way_out: WayOut::Presses,
         // A held Mech wakes alone (RULE 158, ADR 0334).
         wake_together: WakeTogether::Alone,
+        // A Mech woken by an attack starts from cold (RULE 159, ADR 0334).
+        quick_start: QuickStart::Cold,
     };
 
     /// The project's departures, every one: the default.
@@ -3546,6 +3567,9 @@ impl Rules {
         // The held Mechs near one that is hit wake with it (RULE 158, ADR
         // 0334).
         wake_together: WakeTogether::Together,
+        // A Mech woken by an attack starts in three seconds (RULE 159, ADR
+        // 0334).
+        quick_start: QuickStart::Quick,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4611,6 +4635,10 @@ mod tests {
         row!("waking_together_parts_the_columns";
             wake_together: WakeTogether::Alone, WakeTogether::Together
             => {wake_together: WakeTogether::Alone}, {wake_together: WakeTogether::Together});
+        // RULE 159: Enhanced's alone.
+        row!("the_quick_start_parts_the_columns";
+            quick_start: QuickStart::Cold, QuickStart::Quick
+            => {quick_start: QuickStart::Cold}, {quick_start: QuickStart::Quick});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

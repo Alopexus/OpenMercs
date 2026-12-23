@@ -57,13 +57,13 @@ use crate::ruleset::{
     MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
     NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
     PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
-    ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SceneFormations, SealedBoxes,
-    SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack,
-    Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd,
-    SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive,
-    TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes,
-    UnboundTargets, ViewPitch, WakeTogether, WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace,
-    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    QuickStart, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SceneFormations,
+    SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan,
+    Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre,
+    SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour,
+    TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers,
+    TurnedBoxes, UnboundTargets, ViewPitch, WakeTogether, WalkOff, WalkOffPush, WayOut, WeaponFire,
+    WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1192,7 +1192,13 @@ const HEAD_VERSION: u16 = 1;
 /// the Luthien missions (Enhanced's; ADR 0334). A save that predates it takes
 /// its column's. **A recording that predates it replays as flown**: each held
 /// Mech woke for itself.
-const RULESET_VERSION: u16 = 158;
+/// 159 (a Mech shot asleep takes six to eight seconds to answer) appends one
+/// byte: **how long a held Mech woken by an attack takes to start up**, 0 the
+/// six to eight seconds of any start-up (Classic's), 1 three seconds
+/// (Enhanced's; ADR 0334). A save that predates it takes its column's. **A
+/// recording that predates it replays as flown**: a held Mech woken by an
+/// attack started from cold.
+const RULESET_VERSION: u16 = 159;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2657,6 +2663,13 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         WakeTogether::Alone => 0,
         WakeTogether::Together => 1,
     });
+    // Version 159: one byte. How long a held Mech woken by an attack takes to
+    // start up: 0 the six to eight seconds of any start-up, 1 three seconds
+    // (`mercs_sim::quick_start`).
+    body.u8(match rules.quick_start {
+        QuickStart::Cold => 0,
+        QuickStart::Quick => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3283,6 +3296,11 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 158: each held Mech woke for itself.
     if version < 158 {
         ruleset.rules.wake_together = WakeTogether::Alone;
+    }
+    // Flown before version 159: a held Mech woken by an attack started from
+    // cold.
+    if version < 159 {
+        ruleset.rules.quick_start = QuickStart::Cold;
     }
     Ok(ruleset)
 }
@@ -4680,6 +4698,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.wake_together
         },
+        // Nor, from before 159, its rule.
+        quick_start: if version < 159 {
+            Rules::CLASSIC.quick_start
+        } else {
+            ruleset.rules.quick_start
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4697,6 +4721,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.engine_loss = as_classic_now.engine_loss;
         ruleset.rules.way_out = as_classic_now.way_out;
         ruleset.rules.wake_together = as_classic_now.wake_together;
+        ruleset.rules.quick_start = as_classic_now.quick_start;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -5135,6 +5160,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         scene_formations: Rules::ENHANCED.scene_formations,
         way_out: Rules::ENHANCED.way_out,
         wake_together: Rules::ENHANCED.wake_together,
+        quick_start: Rules::ENHANCED.quick_start,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6660,6 +6686,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 159: how long a held Mech woken by an attack takes to start up.
+    let quick_start = if version >= 159 {
+        Some(cursor.code("quick start", |c| match c {
+            0 => Some(QuickStart::Cold),
+            1 => Some(QuickStart::Quick),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6824,6 +6860,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         scene_formations: scene_formations.unwrap_or(Rules::CLASSIC.scene_formations),
         way_out: way_out.unwrap_or(Rules::CLASSIC.way_out),
         wake_together: wake_together.unwrap_or(Rules::CLASSIC.wake_together),
+        quick_start: quick_start.unwrap_or(Rules::CLASSIC.quick_start),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6949,6 +6986,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         scene_formations: scene_formations.unwrap_or(column.scene_formations),
         way_out: way_out.unwrap_or(column.way_out),
         wake_together: wake_together.unwrap_or(column.wake_together),
+        quick_start: quick_start.unwrap_or(column.quick_start),
         ..rules
     };
     let as_classic = Presentation {
@@ -7914,7 +7952,8 @@ mod tests {
     /// From `0x8a27_74eb_cfa9_f645` by version 157's byte, the way out.
     /// From `0x632b_3789_5c67_c154` by version 150's column, he evades in his own.
     /// From `0x2eeb_75b6_124e_e506` by version 158's byte, waking together.
-    const FIXTURE_FINGERPRINT: u64 = 0x2c1a_0901_ec66_af8d;
+    /// From `0x2c1a_0901_ec66_af8d` by version 159's byte, the quick start.
+    const FIXTURE_FINGERPRINT: u64 = 0x9c00_962d_846a_08e4;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7934,6 +7973,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 159's quick start");
                 assert_eq!(body.pop(), Some(1), "version 158's waking together");
                 assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
                 assert_eq!(
@@ -8645,6 +8685,9 @@ mod tests {
                 // Whether the held Mechs near one that is hit wake with it
                 // (158).
                 158 => 1,
+                // How long a held Mech woken by an attack takes to start up
+                // (159).
+                159 => 1,
                 _ => 1,
             })
             .sum()
@@ -9739,6 +9782,7 @@ mod tests {
                     scene_formations: preset.rules.scene_formations,
                     way_out: preset.rules.way_out,
                     wake_together: preset.rules.wake_together,
+                    quick_start: preset.rules.quick_start,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9911,6 +9955,7 @@ mod tests {
                         scene_formations: flat_flown.rules.scene_formations,
                         way_out: flat_flown.rules.way_out,
                         wake_together: flat_flown.rules.wake_together,
+                        quick_start: flat_flown.rules.quick_start,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -10203,6 +10248,7 @@ mod tests {
                     scene_formations: preset.rules.scene_formations,
                     way_out: preset.rules.way_out,
                     wake_together: preset.rules.wake_together,
+                    quick_start: preset.rules.quick_start,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -10252,7 +10298,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                158.. => 101,
+                159.. => 102,
+                158 => 101,
                 157 => 100,
                 156 => 99,
                 155 => 98,
@@ -10481,6 +10528,7 @@ mod tests {
                         scene_formations: preset.rules.scene_formations,
                         way_out: preset.rules.way_out,
                         wake_together: preset.rules.wake_together,
+                        quick_start: preset.rules.quick_start,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10650,6 +10698,7 @@ mod tests {
                         scene_formations: preset.rules.scene_formations,
                         way_out: preset.rules.way_out,
                         wake_together: preset.rules.wake_together,
+                        quick_start: preset.rules.quick_start,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10871,6 +10920,7 @@ mod tests {
                 scene_formations: old_enhanced.rules.scene_formations,
                 way_out: old_enhanced.rules.way_out,
                 wake_together: old_enhanced.rules.wake_together,
+                quick_start: old_enhanced.rules.quick_start,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -11215,6 +11265,7 @@ mod tests {
                 scene_formations: Rules::ENHANCED.scene_formations,
                 way_out: Rules::ENHANCED.way_out,
                 wake_together: Rules::ENHANCED.wake_together,
+                quick_start: Rules::ENHANCED.quick_start,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -11255,6 +11306,7 @@ mod tests {
                     scene_formations: SceneFormations::Authored,
                     way_out: WayOut::Presses,
                     wake_together: WakeTogether::Alone,
+                    quick_start: QuickStart::Cold,
                     ..flown
                 },
                 "a recording at {version}"
@@ -11319,6 +11371,7 @@ mod tests {
                     scene_formations: Rules::ENHANCED.scene_formations,
                     way_out: Rules::ENHANCED.way_out,
                     wake_together: Rules::ENHANCED.wake_together,
+                    quick_start: Rules::ENHANCED.quick_start,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -12130,6 +12183,11 @@ mod tests {
                 1,
                 vec![field!(wake_together: WakeTogether; columns WakeTogether::Alone, WakeTogether::Together; stores WakeTogether::Alone, WakeTogether::Together; replays WakeTogether::Alone)],
             ),
+            Rule::since(
+                159,
+                1,
+                vec![field!(quick_start: QuickStart; columns QuickStart::Cold, QuickStart::Quick; stores QuickStart::Cold, QuickStart::Quick; replays QuickStart::Cold)],
+            ),
         ]
     }
 
@@ -12429,6 +12487,7 @@ mod tests {
         expected.rules.scene_formations = SceneFormations::Authored;
         expected.rules.way_out = WayOut::Presses;
         expected.rules.wake_together = WakeTogether::Alone;
+        expected.rules.quick_start = QuickStart::Cold;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12463,6 +12522,7 @@ mod tests {
         file.ruleset.rules.scene_formations = Rules::ENHANCED.scene_formations;
         file.ruleset.rules.way_out = Rules::ENHANCED.way_out;
         file.ruleset.rules.wake_together = Rules::ENHANCED.wake_together;
+        file.ruleset.rules.quick_start = Rules::ENHANCED.quick_start;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -13280,6 +13340,7 @@ mod tests {
             scene_formations: SceneFormations::Authored,
             way_out: WayOut::Presses,
             wake_together: WakeTogether::Alone,
+            quick_start: QuickStart::Cold,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13390,6 +13451,7 @@ mod tests {
             scene_formations: SceneFormations::Authored,
             way_out: WayOut::Presses,
             wake_together: WakeTogether::Alone,
+            quick_start: QuickStart::Cold,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

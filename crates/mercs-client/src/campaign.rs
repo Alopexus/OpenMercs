@@ -1446,6 +1446,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `cold` (or `off`, `before`) the rule before `RULE` 159, `quick` (or
+        // `on`) Enhanced's; `classic` Classic's column.
+        quick_start: if is(QUICK_START_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.quick_start)
+        } else if is(QUICK_START_LEVER, &["cold", "off", "before"]) {
+            Some(mercs_campaign::ruleset::QuickStart::Cold)
+        } else if is(QUICK_START_LEVER, &["quick", "on"]) {
+            Some(mercs_campaign::ruleset::QuickStart::Quick)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2258,6 +2269,13 @@ pub const WAY_OUT_LEVER: &str = "MERCS_WAY_OUT";
 /// `alone` Classic's and every flight's before the version. The other one in
 /// either makes a flight Custom.
 pub const WAKE_TOGETHER_LEVER: &str = "MERCS_WAKE_TOGETHER";
+
+/// **`MERCS_QUICK_START=quick|on`, `cold|off|before` or `classic`**: how long
+/// a held Mech woken by an attack takes to start up (`RULE` 159, ADR 0334,
+/// `mercs_sim::quick_start`). `quick` is Enhanced's column, `cold` Classic's
+/// and every flight's before the version. The other one in either makes a
+/// flight Custom.
+pub const QUICK_START_LEVER: &str = "MERCS_QUICK_START";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4343,6 +4361,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_mech_woken_by_an_attack_starts_quickly_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.quick_start),
+                columns: ["Cold", "Quick"],
+                lever: QUICK_START_LEVER,
+                words: &[
+                    ("cold off before classic OFF", "Cold"),
+                    ("quick on ON", "Quick"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5493,6 +5523,17 @@ mod presentation_tests {
                 at: 157,
                 stored: &[],
                 replays: "Alone",
+                words: &[],
+            },
+            // RULE 159: a recording at 158 replays as flown: a held Mech
+            // woken by an attack started from cold.
+            RecordingRow {
+                test: "a_mech_woken_by_an_attack_starts_quickly_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.quick_start),
+                careers: both(),
+                at: 158,
+                stored: &[],
+                replays: "Cold",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

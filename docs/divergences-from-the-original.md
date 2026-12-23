@@ -8,6 +8,13 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A Mech woken by an attack starts in three seconds, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0334](decisions/0334-held-mechs-wake-together-and-start-quickly.md), `RULE` version 159, Enhanced's column. **In the
+original** a Mech that was parked powered down starts from cold when it is attacked, and stands for six to eight seconds
+where it is shot. **Here** it walks and fires three seconds after the hit. Every other start-up keeps its time.
+**Classic's start from cold.** **To put it back**: `MERCS_QUICK_START=cold`. **To have it in Classic**: `quick`.
+
 ## The held Mechs near one that is hit wake with it, Enhanced, 2026-12-24 — built, unflown
 
 [ADR 0334](decisions/0334-held-mechs-wake-together-and-start-quickly.md), `RULE` version 158, Enhanced's column. **In the

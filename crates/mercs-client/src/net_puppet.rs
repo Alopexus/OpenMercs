@@ -1387,6 +1387,7 @@ pub(crate) mod tests {
                 scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                 way_out: mercs_campaign::ruleset::WayOut::Presses,
                 wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
+                quick_start: mercs_campaign::ruleset::QuickStart::Cold,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

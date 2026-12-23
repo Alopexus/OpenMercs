@@ -2991,6 +2991,12 @@ pub struct MissionRuntime {
     pub wake_together: crate::wake_together::WakeTogether,
     /// The held Mechs hit since the AI last ran, under that rule alone.
     pub(crate) alarms: crate::wake_together::Alarms,
+    /// **How long a Mech woken by an attack takes to start up** (`RULE` 159,
+    /// ADR 0334): as any start-up, as both builds, by default. See
+    /// [`crate::quick_start`].
+    pub quick_start: crate::quick_start::QuickStart,
+    /// The AI actors about to start up quickly, under that rule alone.
+    pub(crate) quick_starts: Vec<usize>,
     /// Each AI actor's way out, under that rule alone.
     pub(crate) way_outs: Vec<crate::way_out::Way>,
     /// The mission second each group of DropShips lost the last that could
@@ -4124,6 +4130,8 @@ impl MissionRuntime {
             engine_loss: crate::engine_loss::EngineLoss::Hovers,
             way_out: crate::way_out::WayOut::Presses,
             wake_together: crate::wake_together::WakeTogether::Alone,
+            quick_start: crate::quick_start::QuickStart::Cold,
+            quick_starts: Vec::new(),
             alarms: crate::wake_together::Alarms::default(),
             way_outs: Vec::new(),
             dropships_lost_at: BTreeMap::new(),
@@ -7872,6 +7880,7 @@ impl MissionRuntime {
         {
             return;
         }
+        let parked = self.is_parked(index);
         let layers = std::mem::take(&mut self.ai[index].layers);
         ai_rules::enter_state(
             &mut self.ai[index].rules,
@@ -7882,6 +7891,10 @@ impl MissionRuntime {
         );
         self.ai[index].layers = layers;
         self.apply_state_transition(index);
+        // Attacked where it stood parked, it starts quickly (`RULE` 159).
+        if parked {
+            self.start_quickly(index);
+        }
         // A bot turned on a pilot keeps him for the hold (`RULE` 136).
         if reacts
             && self
@@ -18129,6 +18142,11 @@ impl MissionRuntime {
             let before = state.state;
             let was_off = before == movement::power::OFF;
             advance(&mut state, tick, random);
+            // Woken by an attack (`RULE` 159): the draw is taken as ever.
+            if was_off && let Some(n) = self.quick_starts.iter().position(|&quick| quick == index) {
+                self.quick_starts.swap_remove(n);
+                state.timer_tick = tick + crate::quick_start::QUICK_TICKS;
+            }
             self.ai[index].mech.power = state;
             if !emplacement {
                 flag_steps.push((
@@ -38076,6 +38094,52 @@ mod tests {
             runtime.step_alarms();
         }
         assert_eq!(states(&runtime), [target, idle, sent]);
+    }
+
+    /// **Woken by an attack a parked Mech is up in three seconds** (`RULE`
+    /// 159), whether it was hit itself or near one that was; and by a hold's
+    /// end in six to eight, as ever.
+    #[test]
+    fn a_mech_woken_by_an_attack_is_up_in_three_seconds() {
+        use crate::quick_start::{QUICK_TICKS, QuickStart};
+        use crate::wake_together::WakeTogether;
+        let up = |runtime: &mut MissionRuntime, index: usize| {
+            (1..2_000).find(|_| {
+                runtime.step(&MechInput::default());
+                runtime.ai[index].mech.power.running()
+            })
+        };
+        let cold = movement::STARTUP_TICKS..movement::STARTUP_TICKS + 400;
+        for rule in [QuickStart::Cold, QuickStart::Quick] {
+            let quick = rule == QuickStart::Quick;
+            let as_ruled = |ticks: Option<i32>| {
+                let ticks = ticks.expect("it starts");
+                let three = (QUICK_TICKS..=QUICK_TICKS + 4).contains(&ticks);
+                assert!(
+                    three == quick && (quick || cold.contains(&ticks)),
+                    "{rule:?} {ticks}"
+                );
+            };
+            // Beside one that was hit.
+            let mut runtime = held_company(WakeTogether::Together);
+            runtime.quick_start = rule;
+            let player = runtime.player_shot_source();
+            hit_by(&mut runtime, 0, player);
+            as_ruled(up(&mut runtime, 1));
+            // Attacked itself, by the recovered reaction.
+            let mut runtime = held_company(WakeTogether::Alone);
+            runtime.quick_start = rule;
+            runtime.player_attack = crate::player_attack::PlayerAttack::Struck;
+            let struck = runtime.actor_handles[1].expect("in the world");
+            runtime.mark_player_hit(0, 0, struck);
+            as_ruled(up(&mut runtime, 0));
+            // Its hold over.
+            let mut runtime = held_company(WakeTogether::Together);
+            runtime.quick_start = rule;
+            runtime.kinds[0][1] = crate::mission::kind::REACH_TARGET;
+            runtime.apply_record_change(HOSTILE_GROUP, 0, Some(1));
+            assert!(cold.contains(&up(&mut runtime, 0).expect("it starts")));
+        }
     }
 
     /// **The band is band 2 alone**, so a target sitting exactly on a weapon's
