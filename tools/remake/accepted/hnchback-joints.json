@@ -1,0 +1,26 @@
+{
+  "node_3": {
+    "part": "HK1LLLEG",
+    "away": 58.2,
+    "seat": 54.0,
+    "why": "the hinge is on the knee's wheel: a true solid of revolution on the shin, its centre fitted to Meshy's own wheel (spread under 1 unit), 20 from the game's hinge. The finder takes a curve at the thigh's upper end (radius 44) for the socket. The wheel turns inside the thigh's slot and shows no gap from 20 to 108 degrees in the posed close-ups. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_6": {
+    "part": "HK1RLLEG",
+    "away": 58.2,
+    "seat": 54.0,
+    "why": "as the left knee. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_4": {
+    "part": "HK1LFOOT",
+    "away": 51.4,
+    "seat": 10.0,
+    "why": "the hinge is where the game has it, at the foot's rim, and a ball about it closes the joint under the pistons. The finder takes a curve up in the shin's pistons (radius 43) for the joint. The seat reads 10. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_7": {
+    "part": "HK1RFOOT",
+    "away": 51.4,
+    "seat": 10.0,
+    "why": "as the left ankle. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}

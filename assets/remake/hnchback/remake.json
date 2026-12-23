@@ -1,0 +1,217 @@
+{
+ "format": "mercs-remake-package/1",
+ "chassis": "hnchback",
+ "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
+ "triangles": 40676,
+ "parts": {
+  "HK1DECLF": {
+   "node": 65546,
+   "triangles": 0,
+   "drawn": false
+  },
+  "HK1LFOOT": {
+   "node": 65540,
+   "triangles": 1992,
+   "drawn": true
+  },
+  "HK1LLLEG": {
+   "node": 65539,
+   "triangles": 5092,
+   "drawn": true
+  },
+  "HK1LULEG": {
+   "node": 65538,
+   "triangles": 2094,
+   "drawn": true
+  },
+  "HK1RFOOT": {
+   "node": 65543,
+   "triangles": 1992,
+   "drawn": true
+  },
+  "HK1RLLEG": {
+   "node": 65542,
+   "triangles": 5092,
+   "drawn": true
+  },
+  "HK1RULEG": {
+   "node": 65541,
+   "triangles": 2094,
+   "drawn": true
+  },
+  "HK1WINSH": {
+   "node": 65545,
+   "triangles": 400,
+   "drawn": true
+  },
+  "HK1_HEAD": {
+   "node": 65544,
+   "triangles": 13594,
+   "drawn": true
+  },
+  "HK1_HIPS": {
+   "node": 65537,
+   "triangles": 2706,
+   "drawn": true
+  },
+  "HK1_LARM": {
+   "node": 65557,
+   "triangles": 2810,
+   "drawn": true
+  },
+  "HK1_RARM": {
+   "node": 65555,
+   "triangles": 2810,
+   "drawn": true
+  }
+ },
+ "cockpit_parts": {
+  "HK1_HEAD": {
+   "node": 65544,
+   "triangles": 13337
+  }
+ },
+ "moved_nodes": {
+  "65538": {
+   "authored_key": 2,
+   "position": [
+    100.0,
+    564.8,
+    -0.0
+   ]
+  },
+  "65539": {
+   "authored_key": 3,
+   "position": [
+    180.0,
+    419.9,
+    -0.0
+   ]
+  },
+  "65541": {
+   "authored_key": 5,
+   "position": [
+    -100.0,
+    564.8,
+    -0.0
+   ]
+  },
+  "65542": {
+   "authored_key": 6,
+   "position": [
+    -180.0,
+    419.9,
+    -0.0
+   ]
+  }
+ },
+ "drawn_muzzles": {
+  "65550": {
+   "authored_key": 14,
+   "position": [
+    -106.9,
+    1012.5,
+    155.5
+   ]
+  },
+  "65556": {
+   "authored_key": 20,
+   "position": [
+    -338.7,
+    744.8,
+    306.7
+   ]
+  },
+  "65558": {
+   "authored_key": 22,
+   "position": [
+    338.7,
+    744.8,
+    306.7
+   ]
+  }
+ },
+ "gait": {
+  "bob": 0.28,
+  "lead": 0.62,
+  "run_bob": 0.5,
+  "run_compress": 0.04,
+  "run_duty": 0.32,
+  "run_lift": 0.6,
+  "run_rise": 0.04,
+  "run_stride": 1.3,
+  "stride": 0.8
+ },
+ "maps": {
+  "albedo.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ],
+  "camo.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "number.png": [
+   2048,
+   2048
+  ],
+  "insignia.png": [
+   2048,
+   2048
+  ]
+ },
+ "rig_check": {
+  "watched": {
+   "fire origin centre_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin head": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "the eye": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   }
+  },
+  "limit": 10.0,
+  "forced": false
+ }
+}

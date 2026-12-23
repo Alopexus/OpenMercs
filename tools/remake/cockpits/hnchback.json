@@ -1,0 +1,143 @@
+{
+  "about": "The Hunchback's first cockpit (ADR 0044; the night of 2026-12-23, not yet seen by the owner), fitted by tools/remake/cockpit_layout.py. Every `at` is relative to the cockpit's eye, in the Mech's frame: x its own left, -y ahead, z up, in archive units. The eye behind the visor's middle: 24.0 down from the archive's, which stands over the pane's top edge, to the middle of the flat pane, and 40 behind the glass's middle (`eye_offset`). A room 128 wide, the window cut along the rays out through the slot, symmetric about the eye with its front's top and foot straight. The Inner Sphere kit. Written by imports/remake/hnchback/session-scripts/hnchback_layout.py cockpit/cockpit-layout81.json --glass-creases --full --display-scale 0.6 --pedals -75 --trim-behind -3 --model chain17-painted/painted.blend --ceiling 50 --flat-front 0 --dash-at 17 --top-level 34 --row 12.9,23.75",
+  "model": "chain17-painted/painted.blend",
+  "head": "HK1_HEAD",
+  "glass": "HK1WINSH",
+  "eye_offset": [
+    22.0,
+    -24.0,
+    13.7
+  ],
+  "drop_no_area": true,
+  "fit": {
+    "over_hull": 6.0,
+    "clear_behind_glass": 9,
+    "trim_behind": -3.0,
+    "sill_samples": 240,
+    "smoothing": 0,
+    "overlap": 2.0,
+    "not_drawn": [
+      "HK1DECLF"
+    ],
+    "room": {
+      "profile": [
+        [
+          -59.3,
+          -102.0
+        ],
+        [
+          66.0,
+          -102.0
+        ],
+        [
+          66.0,
+          50.0
+        ],
+        [
+          -59.3,
+          50.0
+        ]
+      ],
+      "width": 128.0,
+      "thick": 4,
+      "mat": "panel",
+      "samples": 72,
+      "near": 0.85,
+      "far": 3.2,
+      "glass_in_walls": true,
+      "solver": "MANIFOLD",
+      "glass_cuts": 0,
+      "glass_creases": true,
+      "footwell": {
+        "profile": [
+          [
+            -59.3,
+            -102.0
+          ],
+          [
+            -84,
+            -102.0
+          ],
+          [
+            -84,
+            -42
+          ],
+          [
+            -59.3,
+            -42
+          ]
+        ],
+        "width": 88
+      }
+    },
+    "coaming": {
+      "width": 3,
+      "thick": 2.5,
+      "inset": 1.2
+    },
+    "structure": {
+      "every": 3,
+      "width": 3.2,
+      "depth": 2.6,
+      "inset": 1.6,
+      "above_sill": 0,
+      "stringers": [
+        -71,
+        -41
+      ]
+    },
+    "clean_window": {
+      "points": 240,
+      "smoothing": 6,
+      "median": 16,
+      "bridge": 40.0,
+      "right": 30.0,
+      "top_level": [
+        34.0,
+        59.3,
+        64.0
+      ]
+    }
+  },
+  "lights": [
+    {"why": "the footwell's emergency light (the Catapult's, 240): over the pedals", "at": [0, -55, -44], "toward": [0, -0.2, -1], "colour": [1.0, 0.12, 0.05], "strength": 240, "area": 6},
+    {"why": "the red warning light (the Catapult's, 1500; dark until the game lights it by its channel): on the ceiling over the slot, washing the front wall", "channel": "warning", "at": [0, -8, 49.0], "toward": [0, -0.6, -0.8], "colour": [1.0, 0.08, 0.04], "strength": 1500, "area": 10}
+  ],
+  "pieces": [
+    {"piece": "seat", "at": [0, 16.5, -100.4], "scale": 1.35, "on": ["tub"]},
+    {"name": "left console", "box": {"size": [16, 34, 40], "mat": "hull", "chamfer": 0.6}, "at": [52.0, -7, -82.0], "on": ["tub", "frames"]},
+    {"name": "right console", "box": {"size": [16, 34, 40], "mat": "hull", "chamfer": 0.6}, "at": [-52.0, -7, -82.0], "on": ["tub", "frames"]},
+    {"piece": "throttle", "as": "throttle", "at": [49.0, -15, -62.0], "turn": [0, 0, 172], "on": ["left console"]},
+    {"piece": "stick", "as": "stick", "at": [-49.0, -10, -62.0], "turn": [0, 0, 188], "on": ["right console"]},
+    {"piece": "pedals", "at": [0, -75.0, -90.0], "turn": [0, 0, 180], "on": ["tub"]},
+    {"name": "dash", "prism": {"profile": [[-24.802, -33.626], [-30.0, -9.172], [-32.934, -9.796], [-27.737, -34.249]], "width": 96.0, "mat": "hull", "chamfer": 0.5}, "at": [0, 0, 0], "on": ["frames", "tub"]},
+    {"piece": "display slim", "as": "dash_centre", "args": {"depth": 3.0}, "at": [0.0, -28.685, -12.471], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "display slim", "as": "dash_left", "args": {"depth": 3.0}, "at": [12.9, -28.685, -12.471], "face": [-0.14, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "display slim", "as": "dash_right", "args": {"depth": 3.0}, "at": [-12.9, -28.685, -12.471], "face": [0.14, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "digital gauge", "as": "speed", "at": [23.75, -28.602, -12.862], "face": [-0.2, 0.9781, 0.2079], "scale": 0.4, "glow": 0.35, "on": ["dash"]},
+    {"piece": "digital gauge", "as": "heat", "at": [-23.75, -28.602, -12.862], "face": [0.2, 0.9781, 0.2079], "scale": 0.4, "glow": 0.35, "on": ["dash"]},
+    {"piece": "bar gauge", "as": "ballistic_ammo", "at": [-43.0, -28.805, -13.11], "face": [0.2, 0.9781, 0.2079], "scale": 0.27, "glow": 0.25, "on": ["dash"]},
+    {"piece": "stencil", "args": {"text": "AC/20", "size": 0.8, "width": 6, "plate": true}, "at": [-43.0, -27.775, -19.638], "face": [-0.0, 0.9781, 0.2079], "on": ["dash"]},
+    {"piece": "stencil", "args": {"text": "LASERS", "size": 0.8, "width": 7, "plate": true}, "at": [42.5, -29.064, -13.574], "face": [-0.0, 0.9781, 0.2079], "on": ["dash"]},
+    {"piece": "master lamps", "as": "master", "at": [-14.0, -27.734, -19.834], "face": [-0.0, 0.9781, 0.2079], "scale": 0.32, "on": ["dash"]},
+    {"piece": "heading display", "as": "heading", "at": [0, -27.734, -19.834], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "annunciator panel", "as": "dash", "at": [14.5, -27.692, -20.029], "face": [-0.0, 0.9781, 0.2079], "scale": 0.3, "on": ["dash"]},
+    {"piece": "guarded switches", "at": [29.0, -27.526, -20.812], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "guarded switches", "at": [-29.0, -27.526, -20.812], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "rocker bank", "at": [-14.0, -26.029, -27.855], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [0.0, -26.029, -27.855], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "placard", "at": [14.5, -26.029, -27.855], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [30.0, -25.946, -28.246], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [-30.0, -25.946, -28.246], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "annunciator panel", "as": "weapons", "at": [70.0, 16, 8], "wall": {"offset": 4.5}, "scale": 0.6},
+    {"name": "centre stack", "piece": "centre stack", "as": "stack", "at": [70.0, 18, -36], "wall": {"offset": 4.2}, "scale": 0.6, "on": ["frames"], "into": ["tub"]},
+    {"piece": "function keys", "as": "keys_right", "at": [-70.0, 16, -8], "wall": {"offset": 4.5}, "scale": 0.5},
+    {"piece": "keypad", "as": "keypad", "at": [-70.0, 20, -36], "wall": {"offset": 6.5}, "scale": 0.7},
+    {"piece": "nameplate", "args": {"text": "HUNCHBACK", "maker": "HBK-4G", "width": 30}, "at": [-70.0, 30, -62], "wall": {"offset": 3}},
+    {"piece": "comms panel", "as": "comms", "at": [-70.0, -14, -2], "wall": {"offset": 4.5}, "scale": 0.6},
+    {"piece": "bulkhead panel", "at": [0, 66.0, -20], "wall": {"offset": 5}, "scale": 0.8},
+    {"piece": "helmet junction", "at": [0, 14, 50.0], "face": [0, 0, -1], "on": ["tub"]},
+    {"name": "warning lamp", "box": {"size": [12, 5, 2.5], "mat": "bezel", "chamfer": 0.4}, "at": [0, -8, 48.75], "on": ["tub"]},
+    {"name": "window post", "box": {"size": [15, 7, 108.0], "mat": "hull", "chamfer": 0.8}, "at": [55.0, -52.3, -4.0], "turn": [0, 0, 46.4], "on": ["tub", "frames"]}
+  ]
+}
