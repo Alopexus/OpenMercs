@@ -2411,7 +2411,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (14, 40222),
+                (14, 44682),
                 "the_kit_fox_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2423,6 +2423,12 @@ mod tests {
                 package.moved.len(),
                 6,
                 "the_kit_fox_package_validates_against_the_archive"
+            );
+            // Each arm's gun mouth, 77 and 73 behind the archive's points.
+            assert_eq!(
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [1, 1],
+                "the_kit_fox_package_validates_against_the_archive: the arms' mouths"
             );
         }
         // the_crab_package_validates_against_the_archive
