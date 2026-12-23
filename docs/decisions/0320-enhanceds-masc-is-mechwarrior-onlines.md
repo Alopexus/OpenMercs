@@ -62,27 +62,37 @@ at every weight. A test holds the two together. A Mech is Clan by its chassis.
 nothing here by themselves. Each half second takes the share of a leg it would take there (3.06 to 3.74 of 40 points for
 the 95-ton Executioner, 7.7 to 9.4 %) from this Mech's own legs, armour untouched, a draw a leg from the mission's shared
 random stream. It then goes the way any loss of structure goes: Enhanced holds a leg that fails once, at half its
-structure with the Mech limping, and takes it the next time; the second leg is the Mech. A death goes to the last unit
-that hurt him, as a hard landing's does, else to nobody. It rolls no critical hits.
+structure with the Mech limping, and takes it the next time. It rolls no critical hits.
 
-**How long a leg lasts**, from an empty gauge and whole legs, the key pressed once and left on. The first 7.5 seconds
-cost nothing. The spread is over the weights of each mark, the lightest Mech of a mark first to go:
+**It switches itself off as a leg gives way** (his word, 23 December 2026: "yes to both, auto shut-off and structural leg
+damage"; not MechWarrior Online's as far as its patch notes say). The damage that empties a leg switches MASC off there
+and then, before the other leg is struck, and it is heard to stop. For a second after that a press of the key is spent
+and switches nothing on: a pilot reaching for it at that moment means to switch it off. After that he may switch it on
+again on purpose, and the same rule applies, at once while the gauge is still past the mark. **With a leg lost, MASC is
+gone**, whoever took the leg. So MASC can cost one leg and never the Mech.
 
-| Mark | A leg gives way, the Mech limps | A leg is lost |
-| --- | --- | --- |
-| Inner Sphere I | 12.0 to 14.5 s | 14.5 to 18.5 s |
-| II | 13.0 to 16.5 s | 16.0 to 21.5 s |
-| III | 12.5 to 14.0 s | 15.5 to 17.5 s |
-| IV | 12.0 to 13.0 s | 14.5 to 16.5 s |
-| V | 12.5 to 13.0 s | 15.5 to 16.0 s |
-| Clan I | 12.0 to 17.0 s | 14.5 to 22.5 s |
-| II | 14.5 to 17.0 s | 18.5 to 22.5 s |
-| III | 13.0 to 14.0 s | 16.0 to 18.0 s |
-| IV | 13.0 to 13.5 s | 16.0 to 17.0 s |
+**How long that takes**, from an empty gauge and whole legs, the key pressed once. The first 7.5 seconds cost nothing.
+The spread is over the weights of each mark:
 
-Both legs pay alike, so **the Mech is destroyed within a second of losing the first**: a pilot who never looks at the
-gauge is dead in 15 to 23 seconds. That is the rule as MechWarrior Online has it. Going 7.5 seconds in every 45 costs
-nothing at all.
+| Mark | Switches itself off, the Mech limping |
+| --- | --- |
+| Inner Sphere I | 12.0 to 14.5 s |
+| II | 13.0 to 16.5 s |
+| III | 12.5 to 14.0 s |
+| IV | 12.0 to 13.0 s |
+| V | 12.5 to 13.0 s |
+| Clan I | 12.0 to 17.0 s |
+| II | 14.5 to 17.0 s |
+| III | 13.0 to 14.0 s |
+| IV | 13.0 to 13.5 s |
+
+Switched on again with a full gauge it goes off again within half a second, as the second leg gives way, and a third
+press costs the leg after 1.5 to 4 seconds. Going 7.5 seconds in every 45 costs nothing at all.
+
+**The own Mech's figure shows the structure.** The Enhanced HUD coloured it by armour, which MASC's damage does not
+touch, so the legs stayed green until one failed. Each section now takes the colour of the worse of its armour and its
+structure, in the colours and steps it had, an ammunition explosion's damage among it. The dash's DAMAGE and status
+pages and the Clan cockpit's follow. The numbers beside the figures, the target's figure and the Classic HUD do not.
 
 **Classic's column is the original's MASC**, on his word: 0319 in full, the surge with the stride included, because that
 is the original. A lost slot takes nothing from it and there is no gauge.
@@ -90,7 +100,8 @@ is the original. A lost slot takes nothing from it and there is no gauge.
 **What the pilot sees and hears under Enhanced.** The speed bar's scale and its top figure are the MASC's while it is on.
 A narrow gauge stands along the bar's inner side while it holds any charge, ticked at 75 %, amber, red from there; the
 word over the bar turns red with it, and the dash's lamp. The Clan cockpit's systems page gives the per cent. The touch
-button carries the gauge along its foot, and is there only while the Mech has a MASC that works. The warning at 75 % is
+button stands beside PAUSE, out of the way of JUMP (his word: "it's not a toggle that needs to be reached often"), carries
+the gauge along its foot, and is there only while the Mech has a MASC that works. The warning at 75 % is
 the original's own malfunction sound (`0xDA`), which this rule has no other use for.
 
 ## The net game
@@ -112,7 +123,10 @@ Classic). A Classic or Enhanced career saved at 147 moves with its column; a Cus
   Nine tenths of the speed comes in 75 ticks and not 208, a tenth of it in 83 and not 208, by the drive alone.
 - **On `bet1scn1`'s hills**, the Executioner Prime, 25 seconds at full throttle: 347 m against 287 m, and the readout
   moves at most 4 km/h within a second, against 7 with MASC off. The jets' charge is untouched.
-- **The legs**, on the same Mech: the times above, the kill going to whoever last hurt it and to nobody when nobody has.
+- **The legs**, on the same Mech and in a test over every weight: the times above, a late press spent, one leg lost at the
+  most however often the key is pressed, the Mech never destroyed.
+- **The net game, left on**: it switches itself off in one correction, the limp, the switch and the second's wait being
+  the server's, and no snapshot after it differs.
 - **The net game** (`mercs-server/tests/masc.rs`): ten seconds of MASC and ten without, past the threshold for two and a
   half: 606 of 607 snapshots agree, the other being a MASC slot shot away on the server. The same under Classic's rule,
   the other there being its malfunction.

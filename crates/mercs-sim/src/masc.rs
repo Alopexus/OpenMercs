@@ -32,8 +32,13 @@
 //!   every half second. The amounts are MechWarrior Online's points, whose
 //!   legs hold twice the board game's structure, so each is taken as **its
 //!   share of a leg** there ([`leg_share`]) and lands on this Mech's own leg.
+//! - **It looks after the Mech** (the owner's, not MechWarrior Online's):
+//!   the damage that makes a leg give way switches it off
+//!   ([`MascState::held_off`]). Engaged again on purpose, the same rule
+//!   applies, at once when the gauge is still past the threshold.
 //! - **It is equipment**: with any of its slots destroyed it is gone
-//!   ([`intact`]). A shutdown switches it off.
+//!   ([`intact`]), and with a leg lost, whoever took it, so it can cost a
+//!   leg and never the Mech. A shutdown switches it off.
 //!
 //! # What the original does
 //!
@@ -174,6 +179,11 @@ pub const CHARGE_A_TICK: i32 = 5;
 pub const THRESHOLD: i32 = 6_826;
 /// Half a second, between one damage and the next.
 pub const DAMAGE_TICKS: i32 = 91;
+/// **How long a press is not taken after MASC has switched itself off**: a
+/// second. A pilot reaching for the key as a leg gives way means to switch it
+/// off, and the same press a moment late would switch it on again. Ours, a
+/// stand-in for how long a hand takes.
+pub const HELD_OFF_TICKS: i32 = 182;
 /// How finely a damage is drawn across its range, off the shared stream.
 const DAMAGE_STEPS: i32 = 101;
 
@@ -280,6 +290,9 @@ pub struct MascState {
     /// Ticks until the legs may be damaged again. It runs down whether MASC
     /// is active or not, so switching off and on again saves nothing.
     pub damage_wait: i32,
+    /// Ticks until the key is taken again, after MASC switched itself off
+    /// ([`HELD_OFF_TICKS`]).
+    pub held_off: i32,
 }
 
 impl MascState {
@@ -362,6 +375,7 @@ impl MechState {
             masc.requested = false;
         }
         masc.damage_wait = (masc.damage_wait - 1).max(0);
+        masc.held_off = (masc.held_off - 1).max(0);
         let below = !masc.over_threshold();
         masc.charge = if masc.engaged {
             (masc.charge + CHARGE_A_TICK).min(FULL_CHARGE)

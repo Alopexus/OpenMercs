@@ -1475,12 +1475,19 @@ fn own_name(r: &Readings, mechs: &Mechs<'_>) -> String {
     )
 }
 
+/// **The own Mech's sections as its figure shows them**, each by the worse of
+/// its armour and its structure (`enhanced_hud::own_figure`): its card's boxes,
+/// and the DMG page's with the per cent beside each, so the two agree.
+fn own_condition(hud: &HudState) -> [i32; SECTIONS] {
+    crate::enhanced_hud::own_figure(&hud.sections).map(|s| q(s.armour))
+}
+
 /// The own Mech's card.
 fn own_face(r: &Readings, mechs: &Mechs<'_>, look: Look) -> Face {
     let hud = &r.hud;
     Face::Own {
         name: own_name(r, mechs),
-        sections: hud.sections.map(|s| q(s.armour)),
+        sections: own_condition(hud),
         heat: q(heat_share(hud.heat)),
         heat_colour: heat_colour(heat_share(hud.heat), look),
         armour: q(hud.sections.iter().map(|s| s.armour).sum::<f32>() / SECTIONS as f32),
@@ -2856,7 +2863,7 @@ pub fn wing_view(part: Part, r: &Readings, mechs: &Mechs<'_>, look: Look) -> Win
                 rows
             },
         },
-        Page::Dmg => Body::Damage(Box::new(hud.sections.map(|s| q(s.armour)))),
+        Page::Dmg => Body::Damage(Box::new(own_condition(hud))),
         Page::Log => Body::Lines(
             r.log
                 .iter()
@@ -4160,6 +4167,21 @@ mod tests {
         let mut canvas = Canvas::new(size, &mut atlas);
         draw(&mut canvas);
         canvas.instances.len()
+    }
+
+    /// The own Mech's boxes and the DMG page's per cents are the figure's: a
+    /// leg at 40 % of its structure behind whole armour reads 40 %.
+    #[test]
+    fn the_own_card_shows_a_leg_hurt_behind_its_armour() {
+        let mut hud = HudState::default();
+        for section in &mut hud.sections {
+            (section.armour, section.internal) = (1.0, 1.0);
+        }
+        assert_eq!(own_condition(&hud), [200; SECTIONS]);
+        hud.sections[6].internal = 0.4;
+        hud.sections[2].armour = 0.3;
+        let shown = own_condition(&hud);
+        assert_eq!((shown[6], shown[2], shown[7]), (80, 60, 200));
     }
 
     #[test]

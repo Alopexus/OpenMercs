@@ -180,4 +180,4 @@ at a time, in the order the runtime takes them:
 4. The gauge: +5 of 9,101 while on, -1 while off (ten seconds and fifty at 5,494 microseconds a tick), the warning as it
    reaches 6,826.
 5. At 6,826 or over while on, and 91 ticks since the last: each leg's structure loses its share, one leg settled before
-   the other is struck.
+   the other is struck. A leg that gives way ends it: the switch goes off, and a press is not taken for 182 ticks.

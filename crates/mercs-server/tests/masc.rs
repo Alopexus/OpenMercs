@@ -190,6 +190,25 @@ fn a_masc_run_is_predicted_gauge_and_all() {
     assert!(seen[0].agreed > 550);
 }
 
+/// **Left on, it switches itself off in one correction** (`RULE` 148): the
+/// server's damage makes a leg give way, which his prediction cannot know
+/// until it is told; then the limp, the switch and the second in which the
+/// key is not taken are the server's, and no snapshot after it differs. His
+/// press a moment after, meant to switch it off, switches nothing on.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn a_masc_left_on_switches_off_in_one_correction() {
+    // 13.0 s for the Executioner; the late press half a second after.
+    let late = 13 * 182 + 100;
+    let (seen, engaged) = fly(&archive(), Ruleset::ENHANCED, &[0, late], |_| {}, false);
+    assert_eq!(engaged, [Some(false), None]);
+    println!("corrections: {:?}", seen[0].corrections);
+    assert_eq!(seen[0].corrections.len(), 1, "{:?}", seen[0].corrections);
+    let fields = &seen[0].corrections[0].1;
+    assert!(fields.contains(&"masc") && fields.contains(&"impairment"));
+    assert!(seen[0].agreed > 550);
+}
+
 /// **Classic's too**, the original's rule: the push follows the stride on
 /// both sides, and the malfunction is one correction.
 #[test]

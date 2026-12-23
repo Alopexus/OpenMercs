@@ -335,36 +335,52 @@ fn a_masc_mech_covers_more_of_bet1scn1_and_keeps_its_jets() {
     }
 }
 
-/// **MASC left on destroys the Mech, and whoever last hurt it has the kill**
-/// (`RULE` 148), under Enhanced's own leg rule on the archive's Mech; with
-/// nobody's blow on it the kill is nobody's.
+/// **MASC left on switches itself off, and pressed again and again takes one
+/// leg and never the Mech** (`RULE` 148), under Enhanced's own leg rule on the
+/// archive's Mech.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
-fn a_masc_left_on_is_a_death_and_is_credited() {
+fn a_masc_left_on_switches_off_and_never_destroys_the_mech() {
     let bytes = archive();
-    for hurt_by in [None, Some(4_321)] {
-        let mut session = seated(&bytes, Ruleset::ENHANCED, "exe00std");
-        session.runtime.pilots[0].mech.last_damaged_by = hurt_by;
-        let mut limps = None;
-        let mut died = None;
-        for tick in 0..40 * SECOND {
-            session.step(&drive(0.0, tick == 0));
-            let mech = &session.runtime.pilots[0].mech;
-            let seconds = tick as f32 * 5_494.0e-6;
-            if limps.is_none() && mech.impairment < 1.0 {
-                limps = Some(seconds);
-            }
-            if mech.destroyed {
-                died = Some(seconds);
-                break;
-            }
+    let mut session = seated(&bytes, Ruleset::ENHANCED, "exe00std");
+    let mut presses = Vec::new();
+    let mut said = String::new();
+    // Pressed again five seconds after each time it is found off; a press on
+    // a leg nearly gone may switch it off within its own tick.
+    let mut off_since = 0;
+    let mut press = true;
+    for tick in 0..120 * SECOND {
+        session.step(&drive(0.0, press));
+        let mech = &session.runtime.pilots[0].mech;
+        let seconds = tick as f32 * 5_494.0e-6;
+        if press {
+            presses.push(seconds);
         }
-        let (limps, died) = (limps.expect("it limps"), died.expect("it goes"));
-        println!("exe00std, MASC left on: limps at {limps:.1} s, destroyed at {died:.1} s");
-        assert!((12.0..15.0).contains(&limps) && (15.0..19.0).contains(&died));
-        let kills: Vec<_> = session.runtime.killed_by.values().copied().collect();
-        assert_eq!(kills, [hurt_by], "whose kill");
+        assert!(!mech.destroyed, "at {seconds}");
+        let now = format!(
+            "MASC {}, structure {:.0} % and {:.0} %",
+            mech.masc
+                .map_or("gone", |masc| if masc.engaged { "on" } else { "off" }),
+            mech.sections[6].internal / mech.undamaged[6].internal * 100.0,
+            mech.sections[7].internal / mech.undamaged[7].internal * 100.0,
+        );
+        if now != said {
+            println!("  {seconds:5.1} s: {now}");
+            said = now;
+        }
+        if mech.masc.is_some_and(|masc| masc.engaged) {
+            off_since = tick;
+        }
+        press = mech.masc.is_some() && tick - off_since == 5 * SECOND;
+        if press {
+            off_since = tick;
+        }
     }
+    let mech = &session.runtime.pilots[0].mech;
+    println!("exe00std: pressed at {presses:.1?} s");
+    assert!(mech.masc.is_none(), "gone with the leg");
+    assert_eq!(mech.destroyed_marks.iter().filter(|lost| **lost).count(), 1);
+    assert!(session.runtime.killed_by.is_empty(), "nobody's kill");
 }
 
 /// **A Clan chassis is one by name** (the archive's own; the campaign's

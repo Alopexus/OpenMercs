@@ -206,6 +206,7 @@ fn masc_of(masc: MascState, cycle: Option<&GaitCycle>) -> MotionMasc {
         rate: phase.map_or(0, |p| p.rate),
         key_ticks: phase.map_or(0, |p| p.key_ticks),
         charge: masc.charge,
+        held_off: masc.held_off,
     }
 }
 
@@ -219,6 +220,7 @@ fn apply_masc(m: &mut MechState, told: Option<MotionMasc>) {
     masc.engaged = told.engaged;
     masc.requested = told.requested;
     masc.charge = told.charge;
+    masc.held_off = told.held_off;
     if masc.tier.is_some() {
         return;
     }

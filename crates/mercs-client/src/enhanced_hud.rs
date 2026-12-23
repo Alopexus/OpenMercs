@@ -3085,6 +3085,27 @@ fn weight_class(tons: i32) -> &'static str {
     }
 }
 
+/// **The player's own Mech as its figure is coloured** (the owner,
+/// 2026-12-23: "yes to both, auto shut-off and structural leg damage"): each
+/// section by the worse of its armour and its structure, front and rear alike,
+/// so what goes past the armour shows, MASC's cost to the legs and an
+/// ammunition explosion among it. The colours and their steps are the
+/// figure's as they were. For the figures and their section marks alone: the
+/// numbers beside them stay the armour's and the structure's own, and a
+/// target's figure stays its armour's.
+#[must_use]
+pub(crate) fn own_figure(sections: &[SectionState; SECTIONS]) -> [SectionState; SECTIONS] {
+    sections.map(|section| {
+        let structure = section.internal.clamp(0.0, 1.0);
+        SectionState {
+            armour: section.armour.min(structure),
+            front_armour: section.front_armour.min(section.front_built * structure),
+            rear_armour: section.rear_armour.min(section.rear_built * structure),
+            ..section
+        }
+    })
+}
+
 /// **A section's share of its armour as a view shows it**: a torso's front
 /// or rear armour from the front or behind, the rest's whole armour.
 fn section_share(section: &SectionState, index: usize, view: usize) -> f32 {
@@ -3231,6 +3252,7 @@ fn silhouettes(
 /// `L REAR R`; beside them its weight class and tonnage, and RANGE with
 /// the band its loadout fights at lit.
 fn own_mech(pen: &mut Pen<'_, '_>, hud: &HudState, card: &Card<'_>) {
+    let figure = own_figure(&hud.sections);
     let size = pen.c.size;
     let scale = std::mem::replace(&mut pen.s, 1.0);
     pen.c.enter(mech_plane(size, true, 1.0));
@@ -3241,7 +3263,7 @@ fn own_mech(pen: &mut Pen<'_, '_>, hud: &HudState, card: &Card<'_>) {
         pen,
         true,
         card.silhouette,
-        &hud.sections,
+        &figure,
         OWN_BOXES,
         true,
         OWN_LABELS,
@@ -3842,6 +3864,12 @@ fn hollow_triangle(pen: &mut Pen<'_, '_>, at: [f32; 2], size: f32, colour: Colou
     }
 }
 
+/// How far the compass's ground runs either side of the frame's middle, in
+/// pixels: what the touch controls along the top keep clear of.
+pub(crate) fn compass_half(size: (u32, u32)) -> f32 {
+    (COMPASS_SPAN * PER_DEGREE + COMPASS_GROUND[0]) * size.1 as f32 / 1080.0
+}
+
 /// **The compass**, the reference's, at the frame's top centre: the
 /// bearings either side of the torso's, a thin tick every 10 degrees
 /// numbered over it, the cardinals lettered, a short thick one between, all
@@ -3968,7 +3996,7 @@ fn compass(pen: &mut Pen<'_, '_>, hud: &HudState) {
     );
     // The ground: the strip's band, its numbers and the legs' caret, and
     // the box's own under it.
-    let half = (COMPASS_SPAN * PER_DEGREE + COMPASS_GROUND[0]) * s;
+    let half = compass_half(pen.c.size);
     let (top, foot) = (COMPASS_GROUND[1] * s, COMPASS_GROUND[2] * s);
     let e = 3.0 * s;
     pen.ground(
@@ -5117,7 +5145,7 @@ pub fn damage_page(
         &mut pen,
         DAMAGE_MODEL.map(|v| v * unit),
         card.and_then(|c| c.silhouette).filter(|_| !modelled),
-        Some(&hud.sections),
+        Some(&own_figure(&hud.sections)),
     );
     for (words, x, align) in [
         ("SEC", 236.0, Align::Left),
@@ -5246,6 +5274,7 @@ pub fn status_page(
                     .and_then(|c| c.silhouette)
                     .filter(|_| !modelled[0]),
                 target.sections.as_ref(),
+                target.sections.as_ref(),
                 mirrored,
             );
         }
@@ -5290,6 +5319,7 @@ pub fn status_page(
         STATUS_OWN_MODEL,
         own_card.and_then(|c| c.silhouette).filter(|_| !modelled[1]),
         Some(&hud.sections),
+        Some(&own_figure(&hud.sections)),
         own_card
             .and_then(|c| c.silhouette)
             .is_some_and(|s| s.mirrored),
@@ -5310,22 +5340,23 @@ fn status_row(
     model: [f32; 4],
     shape: Option<&Silhouette>,
     sections: Option<&[SectionState; SECTIONS]>,
+    figure: Option<&[SectionState; SECTIONS]>,
     mirrored: bool,
 ) {
     let at = |x: f32, y: f32| [x * unit, (top + y) * unit];
     let size = PAGE_HEAD * unit;
     page_words(pen, at(16.0, 22.0), size, label, LABEL, Align::Left);
     page_words(pen, at(496.0, 22.0), size, right, GREEN, Align::Right);
-    page_model(pen, model.map(|v| v * unit), shape, sections);
+    page_model(pen, model.map(|v| v * unit), shape, figure);
     let (words, name_size) = fitted(pen, name, PAGE_NAME * unit, 20.0 * unit, 300.0 * unit);
     page_words(pen, at(196.0, 60.0), name_size, &words, ink, Align::Left);
     pen.line(at(196.0, 80.0), at(496.0, 80.0), 2.0 * unit, ink);
-    let Some(sections) = sections else {
+    let (Some(sections), Some(figure)) = (sections, figure) else {
         page_words(pen, at(346.0, 128.0), size, "NO SCAN", DIM, Align::Centre);
         return;
     };
     for (k, (tag, index)) in DAMAGE_ROWS.into_iter().enumerate() {
-        let section = &sections[crate::mech_silhouette::named_by_side(index, mirrored)];
+        let section = &figure[crate::mech_silhouette::named_by_side(index, mirrored)];
         let cell_ink = if section.destroyed {
             RED
         } else {
@@ -6851,6 +6882,81 @@ mod tests {
             .iter()
             .filter(|i| i.kind == crate::instrument::RECT && i.colour == colour)
             .count()
+    }
+
+    /// **The own Mech's figure shows structure lost behind whole armour** (the
+    /// owner, 2026-12-23), in every section, front and rear, in the figure's
+    /// own colours and steps; armour lost shows as it did; a section with both
+    /// takes the worse. The numbers beside it are not touched, and the target's
+    /// figure is not asked.
+    #[test]
+    fn the_own_figure_is_coloured_by_the_worse_of_armour_and_structure() {
+        let whole = SectionState {
+            armour: 1.0,
+            internal: 1.0,
+            front_armour: 40.0,
+            front_built: 40.0,
+            rear_armour: 10.0,
+            rear_built: 10.0,
+            ..SectionState::default()
+        };
+        let colour = |section: SectionState, index: usize, view: usize| {
+            let mut sections = [whole; SECTIONS];
+            sections[index] = section;
+            armour_colour(section_share(&own_figure(&sections)[index], index, view))
+        };
+        for index in 0..SECTIONS {
+            for view in [FRONT, REAR] {
+                assert_eq!(colour(whole, index, view), GREEN, "{index}");
+                for (internal, expected) in [(0.9, GREEN), (0.5, YELLOW), (0.1, RED)] {
+                    let hurt = SectionState { internal, ..whole };
+                    assert_eq!(colour(hurt, index, view), expected, "{index} {internal}");
+                    // Armour worse still is the armour's.
+                    let bare = SectionState {
+                        armour: 0.0,
+                        front_armour: 0.0,
+                        rear_armour: 0.0,
+                        ..hurt
+                    };
+                    assert_eq!(colour(bare, index, view), RED);
+                }
+                let worn = SectionState {
+                    armour: 0.5,
+                    front_armour: 20.0,
+                    rear_armour: 5.0,
+                    ..whole
+                };
+                assert_eq!(colour(worn, index, view), YELLOW, "armour as before");
+            }
+        }
+    }
+
+    /// **And the drawn HUD follows it**: a leg's structure alone changes what
+    /// the own figure draws, and the same loss on the target changes nothing of
+    /// the target's; the dash's DAMAGE and status pages are drawn again for it.
+    #[test]
+    fn a_leg_hurt_behind_its_armour_changes_the_figure() {
+        let mut hurt = HudState::default();
+        for section in &mut hurt.sections {
+            *section = SectionState {
+                armour: 1.0,
+                internal: 1.0,
+                ..SectionState::default()
+            };
+        }
+        let whole = hurt;
+        hurt.sections[6].internal = 0.4;
+        let dolls = |hud: &HudState| doll_colours(&own_figure(&hud.sections));
+        assert_ne!(dolls(&whole), dolls(&hurt));
+        assert_eq!(dolls(&whole)[7], dolls(&hurt)[7], "the other leg as it was");
+        // The target's figure reads its sections as they are.
+        assert_eq!(doll_colours(&whole.sections), doll_colours(&hurt.sections));
+        let key = |hud: &HudState| {
+            let mut key = PageKey::new();
+            damage_page_key(&mut key, hud, None);
+            key
+        };
+        assert!(key(&whole) != key(&hurt), "the page is drawn again");
     }
 
     /// Audit step: 2 tests folded into one; each block is one of them, named in its

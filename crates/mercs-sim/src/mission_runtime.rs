@@ -4919,7 +4919,8 @@ impl MissionRuntime {
     /// **Pilot `p`'s MASC seated** ([`crate::masc::MascState`]) on a Mech
     /// built with it, under a rule that works it, and on no other. Under
     /// [`crate::masc::Masc::Online`] it is equipment, and one with a slot of
-    /// it destroyed is taken away; the original never asks again.
+    /// it destroyed is taken away, as on a Mech with a leg lost, which it
+    /// could only destroy; the original never asks again.
     fn seat_masc(&mut self, p: usize) {
         use crate::masc::{self, Masc, MascState};
         let rule = self.masc;
@@ -4927,10 +4928,18 @@ impl MissionRuntime {
         let has = match rule {
             Masc::Absent => false,
             Masc::Original => masc::fitted(&mech.spec.critical_slots),
-            Masc::Online => masc::intact(&mech.spec.critical_slots, &mech.critical_slots),
+            Masc::Online => {
+                masc::intact(&mech.spec.critical_slots, &mech.critical_slots)
+                    && [LEFT_LEG, RIGHT_LEG]
+                        .iter()
+                        .all(|leg| mech.sections[*leg].internal > 0.0)
+            }
         };
         if !has {
-            mech.masc = None;
+            // Taken away while it ran, it is heard to stop.
+            if mech.masc.take().is_some_and(|masc| masc.engaged) && rule == Masc::Online {
+                self.request_sound_to(p, crate::audio::MASC_OFF_SOUND, 0, None);
+            }
             return;
         }
         // The mark every time: a prediction told of a MASC it did not hold
@@ -4948,7 +4957,11 @@ impl MissionRuntime {
     /// leg it empties is held once or lost by the flight's own leg rule, and
     /// a death is credited as a hard landing's is, to the last unit whose
     /// damage reached the Mech. It rolls no critical hits. One leg is settled
-    /// before the other is struck, so two legs never go in one blow.
+    /// before the other is struck, and **a leg that gives way switches MASC
+    /// off there and then** (the owner, 2026-12-23), the other leg left as it
+    /// stands. That sound is placed at the Mech, as nothing of the pilot's own
+    /// making is, so a net game's client knows it for the server's
+    /// (`mercs_netclient::told::told_sound`).
     fn step_masc_charge(&mut self, p: usize, report: &mut StepReport) {
         use crate::masc;
         if self.pilots[p].mech.step_masc_charge() {
@@ -4969,12 +4982,25 @@ impl MissionRuntime {
             if mech.destroyed || mech.sections[leg].internal <= 0.0 {
                 continue;
             }
+            let held_before = mech.hobbled[leg];
             let share =
                 masc::leg_share(tier, mech.spec.tonnage, masc::draw_damage(&mut self.random));
             let left = mech.sections[leg].internal - share * mech.undamaged[leg].internal;
             self.set_internal(who, leg, left.max(0.0));
             report.masc_leg_damages += 1;
             self.settle_destroyed_sections(who, by, report);
+            let mech = &mut self.pilots[p].mech;
+            let gave_way =
+                mech.destroyed_marks[leg] || (mech.hobbled[leg] && !held_before) || left <= 0.0;
+            if gave_way {
+                if let Some(masc) = mech.masc.as_mut() {
+                    masc.engaged = false;
+                    masc.held_off = masc::HELD_OFF_TICKS;
+                }
+                let at = mech.position;
+                self.request_sound_to(p, crate::audio::MASC_OFF_SOUND, 0, Some(at));
+                return;
+            }
         }
     }
 
@@ -5018,6 +5044,10 @@ impl MissionRuntime {
             return;
         }
         masc.requested = false;
+        // The press that was meant to switch it off, a moment late.
+        if masc.held_off > 0 {
+            return;
+        }
         masc.engaged = !masc.engaged;
         if masc.engaged {
             self.request_sound_to(p, crate::audio::MASC_ON_SOUND, 0, None);
@@ -21495,57 +21525,122 @@ mod tests {
         assert_eq!(masc.charge, full - 1_001, "a fiftieth a second");
     }
 
-    /// **How long a leg lasts**, each mark's heaviest and lightest Mech, from
-    /// a cold gauge with the key pressed once and left on, under Enhanced's
-    /// leg rule: the first time a leg fails it is held at half its structure
-    /// and the Mech limps, the next time it is lost. Printed for the ADR; the
-    /// death goes to whoever last hurt the Mech.
+    /// **MASC switches itself off as a leg gives way** (the owner,
+    /// 2026-12-23: "yes to both, auto shut-off"), for every weight of either
+    /// technology, from a cold gauge with the key pressed once: heard, the
+    /// other leg not struck again, and nothing more taken however long he
+    /// waits. A press within a second of it is spent and switches nothing on.
+    /// Pressed on purpose after that, with the gauge still past the
+    /// threshold, it runs until the next leg gives way, and at a leg lost it
+    /// is gone. **MASC never destroys the Mech.** The seconds are printed for
+    /// the ADR.
     #[test]
-    fn a_masc_left_on_takes_a_leg_in_a_quarter_of_a_minute() {
+    fn masc_switches_itself_off_as_a_leg_gives_way() {
+        use crate::audio::MASC_OFF_SOUND;
+        const TICK: f32 = 5_494.0e-6;
         for clan in [false, true] {
             for tonnage in (20..=100).step_by(5) {
                 let mut runtime = online_runtime();
                 let mech = &mut runtime.pilots[0].mech;
                 mech.spec.tonnage = tonnage;
                 mech.clan = clan;
-                mech.last_damaged_by = Some(77);
-                let mut limps = None;
-                let mut lost = None;
-                let mut dead = None;
-                for tick in 0..12_000 {
-                    runtime.step_pilots(&[masc_input(0.0, tick == 0)]);
-                    let mech = &runtime.pilots[0].mech;
-                    let at = Some(tick as f32 * 5_494.0e-6);
-                    if limps.is_none() && mech.impairment < 1.0 {
-                        limps = at;
+                let engaged = |runtime: &MissionRuntime| {
+                    runtime.pilots[0].mech.masc.is_some_and(|masc| masc.engaged)
+                };
+                let legs = |runtime: &MissionRuntime| {
+                    [LEFT_LEG, RIGHT_LEG].map(|leg| runtime.pilots[0].mech.sections[leg].internal)
+                };
+                // The ticks one press runs for, until it is off or gone.
+                let run = |runtime: &mut MissionRuntime| {
+                    for tick in 0..6_000 {
+                        runtime.step_pilots(&[masc_input(0.0, tick == 0)]);
+                        if tick > 0 && !engaged(runtime) {
+                            return tick;
+                        }
+                        if tick == 0 && !engaged(runtime) {
+                            return 0;
+                        }
                     }
-                    if lost.is_none()
-                        && [LEFT_LEG, RIGHT_LEG]
-                            .iter()
-                            .any(|leg| mech.destroyed_marks[*leg])
-                    {
-                        lost = at;
-                    }
-                    if mech.destroyed {
-                        dead = at;
-                        break;
-                    }
-                }
-                let mark = crate::masc::tier(tonnage, clan).mark;
-                let of = |t: Option<f32>| t.map_or("-".into(), |t| format!("{t:.1}"));
-                println!(
-                    "{} Mk {mark} {tonnage} t: limps {} s, a leg lost {} s, destroyed {} s",
-                    if clan { "Clan" } else { "IS" },
-                    of(limps),
-                    of(lost),
-                    of(dead)
+                    panic!("{tonnage} t: left on");
+                };
+                let mut runs = vec![run(&mut runtime)];
+                let heard = runtime
+                    .sounds_of(0)
+                    .iter()
+                    .filter(|s| s.resource == MASC_OFF_SOUND && s.position.is_some())
+                    .count();
+                assert_eq!(heard, 1, "{tonnage} t: it is heard to go off");
+                let mech = &runtime.pilots[0].mech;
+                assert_eq!(
+                    mech.impairment, 0.2,
+                    "{tonnage} t: a leg held, and he limps"
                 );
-                let limps = limps.expect("a leg fails");
-                let lost = lost.expect("and goes");
-                assert!((11.0..18.0).contains(&limps), "{tonnage} t: {limps}");
-                assert!((1.5..6.0).contains(&(lost - limps)), "{tonnage} t: {lost}");
+                assert!(mech.masc.unwrap().over_threshold());
+                // A press in the second after it is the one that meant off.
+                let after = legs(&runtime);
+                assert_eq!(run(&mut runtime), 0, "{tonnage} t: a late press");
+                for _ in 0..1_000 {
+                    runtime.step_pilots(&[masc_input(0.0, false)]);
+                }
+                assert_eq!(legs(&runtime), after, "{tonnage} t: nothing more is taken");
+                // On purpose, at the threshold or over, until it is gone.
+                while runtime.pilots[0].mech.masc.is_some() {
+                    runtime.pilots[0].mech.masc.as_mut().unwrap().charge = crate::masc::FULL_CHARGE;
+                    runs.push(run(&mut runtime));
+                    for _ in 0..200 {
+                        runtime.step_pilots(&[masc_input(0.0, false)]);
+                    }
+                    assert!(runs.len() < 6, "{tonnage} t: {runs:?}");
+                }
+                let mech = &runtime.pilots[0].mech;
+                assert!(!mech.destroyed, "{tonnage} t: MASC never destroys the Mech");
+                let lost = [LEFT_LEG, RIGHT_LEG]
+                    .iter()
+                    .filter(|leg| mech.destroyed_marks[**leg])
+                    .count();
+                assert_eq!(lost, 1, "{tonnage} t: one leg at the most");
+                // And with a leg gone the key does nothing at all.
+                let after = legs(&runtime);
+                for tick in 0..2_000 {
+                    runtime.step_pilots(&[masc_input(0.0, tick % 300 == 0)]);
+                }
+                assert_eq!(legs(&runtime), after);
+                assert!(!runtime.pilots[0].mech.destroyed);
+                println!(
+                    "{} Mk {} {tonnage} t: off by itself after {:.1} s; pressed again at a full gauge, {:?} s, and the last takes the leg",
+                    if clan { "Clan" } else { "IS" },
+                    crate::masc::tier(tonnage, clan).mark,
+                    runs[0] as f32 * TICK,
+                    runs[1..]
+                        .iter()
+                        .map(|ticks| (*ticks as f32 * TICK * 10.0).round() / 10.0)
+                        .collect::<Vec<_>>()
+                );
+                assert!((11.0..18.0).contains(&(runs[0] as f32 * TICK)));
             }
         }
+    }
+
+    /// **A leg somebody else takes ends it too**, heard once, before MASC
+    /// could take the other.
+    #[test]
+    fn a_leg_shot_away_ends_masc() {
+        let mut runtime = online_runtime();
+        runtime.step_pilots(&[masc_input(0.0, true)]);
+        runtime.pilots[0].mech.masc.as_mut().unwrap().charge = crate::masc::FULL_CHARGE;
+        runtime.pilots[0].mech.hobbled[LEFT_LEG] = true;
+        runtime.set_internal(Struck::Pilot(0), LEFT_LEG, 0.0);
+        let other = runtime.pilots[0].mech.sections[RIGHT_LEG].internal;
+        runtime.step_pilots(&[masc_input(0.0, false)]);
+        assert!(runtime.pilots[0].mech.masc.is_none());
+        assert_eq!(runtime.pilots[0].mech.sections[RIGHT_LEG].internal, other);
+        assert!(
+            runtime
+                .sounds_of(0)
+                .iter()
+                .any(|s| s.resource == crate::audio::MASC_OFF_SOUND)
+        );
+        assert!(!runtime.pilots[0].mech.destroyed);
     }
 
     /// **It is equipment** (ADR 0320): a slot of it destroyed ends it, and a

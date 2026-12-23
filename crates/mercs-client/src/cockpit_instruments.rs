@@ -3017,7 +3017,8 @@ fn target_doll<'m>(
     ))
 }
 
-/// **The own Mech's 3D model** in the page's rectangle `rect`.
+/// **The own Mech's 3D model** in the page's rectangle `rect`, coloured as
+/// its figure on the HUD is (`enhanced_hud::own_figure`).
 fn own_doll<'m>(
     r: &Readings,
     mechs: &'m crate::enhanced_hud::Mechs<'m>,
@@ -3025,7 +3026,7 @@ fn own_doll<'m>(
 ) -> Option<Doll<'m>> {
     Some((
         shape_of(mechs.own.as_ref())?,
-        r.hud.sections,
+        crate::enhanced_hud::own_figure(&r.hud.sections),
         rect,
         mechs.own.as_ref().and_then(|c| c.posed.as_deref()),
     ))

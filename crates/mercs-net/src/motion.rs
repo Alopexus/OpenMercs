@@ -75,6 +75,9 @@ pub struct MotionMasc {
     pub key_ticks: i32,
     /// The gauge, `mercs_sim::masc::MascState::charge`.
     pub charge: i32,
+    /// Ticks until the key is taken again after MASC switched itself off
+    /// (`mercs_sim::masc::MascState::held_off`), one byte at rest.
+    pub held_off: i32,
 }
 
 impl MotionMasc {
@@ -85,6 +88,7 @@ impl MotionMasc {
             key: 0,
             ticks_left: 0,
             charge: 0,
+            held_off: 0,
             ..*self
         }
     }
@@ -104,6 +108,7 @@ impl MotionMasc {
         w.write_var_signed(i64::from(self.key));
         w.write_var_signed(i64::from(self.ticks_left));
         w.write_var_signed(i64::from(self.charge) - base.map_or(0, |b| i64::from(b.charge)));
+        w.write_var_signed(i64::from(self.held_off));
     }
 
     fn read(r: &mut BitReader, base: Option<&Self>) -> Result<Self, BitError> {
@@ -131,6 +136,7 @@ impl MotionMasc {
                 .ok_or(BitError::Invalid)?,
         )
         .map_err(|_| BitError::Invalid)?;
+        read.held_off = read_i32(r)?;
         Ok(read)
     }
 
@@ -872,6 +878,7 @@ mod tests {
             rate: 3,
             key_ticks: 32,
             charge: 6_826,
+            held_off: 181,
         });
         let (back, _) = round_trip(&fast);
         assert_eq!(back, fast);

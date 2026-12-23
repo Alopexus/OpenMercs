@@ -86,13 +86,16 @@ fn at_him(at: Vector3, his: Vector3) -> bool {
 /// **Whether a sound asked for a pilot whose Mech stands at `his` is the
 /// server's to tell him**: one of [`TOLD_SOUNDS`]; one of
 /// [`ANOTHERS_SOUNDS`] placed away from him; the crash of his own fall
-/// (another Mech's fall the client's copy topples and sounds itself).
+/// (another Mech's fall the client's copy topples and sounds itself); his MASC
+/// switching itself off, which is placed at him where his own switching is
+/// not placed at all (`RULE` 148).
 #[must_use]
 pub fn told_sound(request: &SoundRequest, his: Vector3) -> bool {
     let placed_at_him = request.position.map(|at| at_him(at, his));
     TOLD_SOUNDS.contains(&request.resource)
         || (ANOTHERS_SOUNDS.contains(&request.resource) && placed_at_him == Some(false))
-        || (request.resource == audio::CRASH_SOUND && placed_at_him == Some(true))
+        || ([audio::CRASH_SOUND, audio::MASC_OFF_SOUND].contains(&request.resource)
+            && placed_at_him == Some(true))
 }
 
 /// **Whether a sound the prediction asked for is left to the server**: one
@@ -379,6 +382,10 @@ mod tests {
         assert!(told_sound(&request(audio::CRASH_SOUND, Some(his)), his));
         assert!(!told_sound(&request(audio::CRASH_SOUND, Some(there)), his));
         assert!(left_to_server(audio::CRASH_SOUND));
+        // His MASC switching itself off is told; his own switch is his own.
+        assert!(told_sound(&request(audio::MASC_OFF_SOUND, Some(his)), his));
+        assert!(!told_sound(&request(audio::MASC_OFF_SOUND, None), his));
+        assert!(!left_to_server(audio::MASC_OFF_SOUND));
         // The server's alone, wherever.
         for resource in TOLD_SOUNDS {
             assert!(told_sound(&request(resource, None), his));

@@ -9,6 +9,10 @@ fn limited(v: Vec2, max: f32) -> Vec2 {
     v.normalized() * v.length().min(max)
 }
 
+/// The least height MASC's button keeps beside PAUSE, in points: enough for
+/// its word and its gauge, and for a finger.
+const MASC_LEAST: f32 = 36.;
+
 const HOLD: Duration = Duration::from_millis(300);
 /// How long a tap of OPTICS waits for the palette's step to take it before
 /// the line says the thermal view is unavailable.
@@ -350,17 +354,35 @@ impl Deck {
             l + 64. - 40. * k
         };
         button(Jump, "JUMP", jump_x, z - 12. - 80. * k, 80. * k, 80. * k);
-        // **MASC** (`RULE` 147), on a Mech that has one: beside the jets,
-        // under the driving hand, feet level with theirs.
+        // **MASC** (`RULE` 147), on a Mech that has one: in PAUSE's row, its
+        // size and the row's gap (the owner, 2026-12-23: "up beside the pause
+        // button as it's not a toggle that needs to be reached often and clear
+        // access to the jump control is more important"). Where JUMP reaches up
+        // into the row it is a little shorter and higher, not at JUMP's side;
+        // only where too little is left of it, the largest size on a short
+        // screen, does it stand past JUMP, or where it would then meet the
+        // compass, under PAUSE.
         if mode.masc.is_some() {
-            button(
-                Command(Cmd::ToggleMasc),
-                "MASC",
-                jump_x + 80. * k + 12.,
-                z - 60.,
-                64.,
-                48.,
-            );
+            let (wide, tall, gap) = (56., 48., 8.);
+            let compass = w / 2. - crate::enhanced_hud::compass_half(size) / unit;
+            let jump = [jump_x, z - 12. - 80. * k, jump_x + 80. * k];
+            let beside = l + wide + gap;
+            let over_jump = beside < jump[2] && beside + wide > jump[0];
+            // Its foot 4 clear of JUMP, and up to 8 higher than PAUSE for it.
+            let foot = if over_jump {
+                (jump[1] - 4.).min(12. + tall)
+            } else {
+                12. + tall
+            };
+            let top = (foot - 40.).clamp(4., 12.);
+            let (x, y, tall) = if foot - top >= MASC_LEAST && beside + wide <= compass {
+                (beside, top, foot - top)
+            } else if jump[2] + gap + wide <= compass {
+                (jump[2] + gap, 12., tall)
+            } else {
+                (l, 12. + tall + gap, tall)
+            };
+            button(Command(Cmd::ToggleMasc), "MASC", x, y, wide, tall);
         }
         button(Command(Cmd::TargetNext), "NEXT", r - 64., z - 60., 64., 48.);
         button(
@@ -1517,6 +1539,94 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(d.hit(size, mode, at), Some(MASC));
+        }
+    }
+
+    /// **The MASC's button stands beside PAUSE** (the owner, 2026-12-23) on
+    /// the screens the game is played on, in either hand and at every size:
+    /// PAUSE's size, its row, the row's gap; clear of the compass and of every
+    /// other control; every other control where a Mech without MASC has it.
+    #[test]
+    fn flight_touch_masc_stands_beside_pause() {
+        const MASC: Key = Key::Command(Cmd::ToggleMasc);
+        const PAUSE: Key = Key::Command(Cmd::MissionMenu);
+        // The phone, by its own density and by the frame's; a 16:9 phone; a
+        // 4:3 and a 16:10 tablet.
+        for (size, density) in [
+            ((2772, 1272), 0.),
+            ((2772, 1272), 3.),
+            ((2772, 1272), 3.5),
+            ((1920, 1080), 0.),
+            ((1920, 1080), 2.625),
+            ((2048, 1536), 0.),
+            ((2048, 1536), 2.),
+            ((2560, 1600), 0.),
+            ((2560, 1600), 2.),
+        ] {
+            for scale in 0..3 {
+                for left in [false, true] {
+                    let case = format!("{size:?} at {density}, size {scale}, left {left}");
+                    let d = Deck {
+                        density,
+                        prefs: Preferences {
+                            scale,
+                            left,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    };
+                    let layout = |masc: Option<Masc>| {
+                        let mode = Mode {
+                            masc,
+                            hot: true,
+                            over: true,
+                            ..Default::default()
+                        };
+                        let mut all = Vec::<Button>::new();
+                        d.layout(size, mode, |b| all.push(b));
+                        all
+                    };
+                    let with = layout(Some(Masc::default()));
+                    let without = layout(None);
+                    let find = |key| with.iter().find(|b| b.key == key).unwrap().rect;
+                    let (masc, pause, u) = (find(MASC), find(PAUSE), d.unit(size));
+                    assert!((masc.width() - pause.width()).abs() < 0.1, "{case}");
+                    let gap = if left {
+                        pause.left() - masc.right()
+                    } else {
+                        masc.left() - pause.right()
+                    };
+                    let above = (pause.top() - masc.top()) / u;
+                    let beside = (gap / u - 8.).abs() < 0.1 && (-0.1..8.1).contains(&above);
+                    // Beside PAUSE at every size but the largest, whose JUMP can
+                    // leave too little of the row.
+                    assert!(beside || scale == 2, "{case}: {masc:?} by {pause:?}");
+                    let tall = masc.height() / u;
+                    assert!((36. ..=48.1).contains(&tall), "{case}: {tall} tall");
+                    assert!(beside || (tall - 48.).abs() < 0.1, "{case}: {tall} tall");
+                    println!("{case}: beside {beside}, {tall:.0} tall");
+                    let half = crate::enhanced_hud::compass_half(size);
+                    let middle = size.0 as f32 / 2.;
+                    assert!(
+                        masc.right() <= middle - half || masc.left() >= middle + half,
+                        "{case}: {masc:?} on the compass, {half}"
+                    );
+                    for other in with.iter().filter(|b| b.key != MASC) {
+                        assert!(
+                            !masc.shrink(0.1).intersects(other.rect),
+                            "{case}: meets {:?}",
+                            other.key
+                        );
+                    }
+                    let rest: Vec<_> = with
+                        .iter()
+                        .filter(|b| b.key != MASC)
+                        .map(|b| (b.key, b.rect))
+                        .collect();
+                    let plain: Vec<_> = without.iter().map(|b| (b.key, b.rect)).collect();
+                    assert_eq!(rest, plain, "{case}: the rest as without it");
+                }
+            }
         }
     }
 

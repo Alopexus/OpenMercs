@@ -16,7 +16,7 @@ Mech built with MASC toggles it on `v`: a push on two of a stride's six keys, ab
 the stride, and now and then a malfunction that puts it off and adds half the Mech's heat. It has no timer, a lost slot
 takes nothing from it, and the AI never uses it. **Here, under Enhanced**, it is steady: 10 to 20 % more speed by the
 Mech's weight and technology, a quicker drive and a quarter more turn, and a gauge that fills in ten seconds and drains
-in fifty. From three quarters on, each half second takes structure from both legs. A lost slot ends it. The AI has none
+in fifty. From three quarters on, each half second takes structure from both legs, and it switches itself off as one gives way. A lost slot or a lost leg ends it. The AI has none
 here either. In both presets the key is `J`, because `V` switches the view, and in a net game each pilot has his own
 switch and the server draws what it costs. **To put the original's back in Enhanced**: `MERCS_MASC=original`; `off` for
 none.
