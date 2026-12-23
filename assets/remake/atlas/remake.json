@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "atlas",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 49808,
+ "triangles": 49294,
  "parts": {
   "AT1DECLF": {
    "node": 65550,
@@ -21,42 +21,42 @@
   },
   "AT1LFTOE": {
    "node": 65541,
-   "triangles": 604,
+   "triangles": 492,
    "drawn": true
   },
   "AT1LLLEG": {
    "node": 65539,
-   "triangles": 3272,
+   "triangles": 3254,
    "drawn": true
   },
   "AT1LRTOE": {
    "node": 65542,
-   "triangles": 688,
+   "triangles": 720,
    "drawn": true
   },
   "AT1LULEG": {
    "node": 65538,
-   "triangles": 4602,
+   "triangles": 3378,
    "drawn": true
   },
   "AT1RFTOE": {
    "node": 65546,
-   "triangles": 604,
+   "triangles": 492,
    "drawn": true
   },
   "AT1RLLEG": {
    "node": 65544,
-   "triangles": 3272,
+   "triangles": 3254,
    "drawn": true
   },
   "AT1RRTOE": {
    "node": 65547,
-   "triangles": 688,
+   "triangles": 720,
    "drawn": true
   },
   "AT1RULEG": {
    "node": 65543,
-   "triangles": 4602,
+   "triangles": 3378,
    "drawn": true
   },
   "AT1WINSH": {
@@ -66,22 +66,22 @@
   },
   "AT1_HEAD": {
    "node": 65548,
-   "triangles": 17754,
+   "triangles": 18944,
    "drawn": true
   },
   "AT1_HIPS": {
    "node": 65537,
-   "triangles": 2322,
+   "triangles": 2366,
    "drawn": true
   },
   "AT1_LARM": {
    "node": 65559,
-   "triangles": 4800,
+   "triangles": 5248,
    "drawn": true
   },
   "AT1_RARM": {
    "node": 65561,
-   "triangles": 4800,
+   "triangles": 5248,
    "drawn": true
   }
  },
@@ -100,6 +100,31 @@
     -186.0,
     50.0,
     50.0
+   ]
+  }
+ },
+ "drawn_muzzles": {
+  "65556": {
+   "authored_key": 20,
+   "position": [
+    231.28,
+    1159.5,
+    245.8
+   ]
+  },
+  "65557": {
+   "authored_key": 21,
+   "position": [
+    -236.28,
+    1159.5,
+    245.8
+   ],
+   "more": [
+    [
+     -178.08,
+     1159.5,
+     245.8
+    ]
    ]
   }
  },

@@ -97,6 +97,7 @@ mod hangar;
 mod hardware;
 mod head_look;
 mod held_craft;
+mod hired_fighter_look;
 mod hit_jolt;
 mod hud_static;
 mod incline;
@@ -7766,9 +7767,11 @@ impl Client {
     /// remade package, from a fire location the package names a drawn
     /// muzzle for (`remake::Package::muzzles`, the Panther's PPC), the
     /// barrel's tip as drawn now (the remade pivots, the planted walk, the
-    /// drawn placement; `RemadeMission::anchor`) less that slot's origin as
-    /// the simulation poses it now (`MissionRuntime::posed_muzzle`), both
-    /// carried by the Mech alike. The slot is the one the pool noted the
+    /// drawn placement; `RemadeMission::anchor`) less the place the shot
+    /// was fired from: so its tail stays on the barrel while the Mech moves
+    /// on or turns under it. A missile's, whose way is not its start's, is
+    /// less that slot's origin as the simulation poses it now
+    /// (`MissionRuntime::posed_muzzle`) instead. The slot is the one the pool noted the
     /// shot left from (`ProjectilePool::launcher`), else the one whose origin
     /// lies nearest where the shot started. A ground vehicle carries that posed
     /// origin through its hull inclination instead. `None` for every other shot, under
@@ -7776,9 +7779,11 @@ impl Client {
     /// list. The simulation's shot is untouched (ADR 0043).
     ///
     /// **An arm of several barrels** (the Warhawk's two) gives each of its
-    /// weapons one, in turn (`remake::barrel_of`), and there every weapon is
-    /// drawn from its barrel. A single barrel is a PPC's or a Gauss rifle's
-    /// alone, as it was.
+    /// weapons one, in turn (`remake::barrel_of`). **A launcher of several
+    /// tubes** (several mouths, no gun barrel among them) gives a salvo's
+    /// missiles its tubes in turn, by when each left (`remake::tube_of`).
+    /// Every kind of weapon is drawn from its muzzle (the owner,
+    /// 2026-12-23).
     fn drawn_muzzle_shift(
         &self,
         entry: usize,
@@ -7799,8 +7804,9 @@ impl Client {
         if incline.is_none() && muzzles.is_none() {
             return None;
         }
-        let single = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
-        if !single && !muzzles.is_some_and(|m| m.values().any(|barrels| barrels.len() > 1)) {
+        // (A vehicle's inclined hull carries a PPC's or a Gauss rifle's alone.)
+        let bolt = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
+        if incline.is_some() && !bolt {
             return None;
         }
         let model = self.models.get(name)?;
@@ -7838,13 +7844,19 @@ impl Client {
             .iter()
             .map(|w| w.location_under(self.runtime.mek_join))
             .collect();
-        let location = (*locations.get(slot)?)?;
+        let location = usize::from((*locations.get(slot)?)?);
         let mission = self.remade.as_ref()?;
-        let barrels = muzzles?.get(&usize::from(location))?;
-        if barrels.len() < 2 && !single {
-            return None;
-        }
-        let muzzle = barrels.get(remake::barrel_of(&locations, slot, barrels.len()))?;
+        let barrels = muzzles?.get(&location)?;
+        let missile = bolts::is_missile(shot.weapon_type);
+        let nth = remake::barrel_of(&locations, slot, barrels.len());
+        let nth = if missile && !mission.barrels(name).iter().any(|b| b.location == location) {
+            let cadence = mech.spec.weapons[slot].class.cadence_ticks;
+            let left = self.runtime.tick - shot.elapsed_ticks;
+            remake::tube_of(nth, left, cadence, barrels.len())
+        } else {
+            nth
+        };
+        let muzzle = barrels.get(nth)?;
         let channels = if self.is_local_pilot(index) {
             self.player_channels(model)
         } else {
@@ -7897,12 +7909,15 @@ impl Client {
                 own.map(|o| o.map(|c| (c * 10.0).round() / 10.0)),
             );
         }
+        let from = if missile {
+            [sim.x, sim.y, sim.z]
+        } else {
+            start
+        };
         #[allow(clippy::cast_possible_truncation)]
-        Some([
-            (drawn[0] - f64::from(sim.x)) as f32,
-            (drawn[1] - f64::from(sim.y)) as f32,
-            (drawn[2] - f64::from(sim.z)) as f32,
-        ])
+        Some(std::array::from_fn(|i| {
+            (drawn[i] - f64::from(from[i])) as f32
+        }))
     }
 
     /// **One actor drawn from its remade package**, or `None` where the
@@ -21179,6 +21194,7 @@ fn build_mission(
         &rules,
         &effects,
     );
+    hired_fighter_look::dress(bytes, launch, &runtime, &mut report, &mut models);
     // The walk cycle for each chassis that binds one. Loaded here rather than
     // lazily because it reads the archive, and the archive is open exactly once.
     let animations: HashMap<String, mercs_assets::chassis_animation::ChassisAnimation> = models

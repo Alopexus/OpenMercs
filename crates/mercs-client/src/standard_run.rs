@@ -920,6 +920,8 @@ mod tests {
                     masc: mercs_campaign::ruleset::Masc::Absent,
                     // Nor a hired fighter (149).
                     hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                    hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
+                    leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                     // Nor a lost arrival granted (152).
                     craft_arrivals: mercs_campaign::ruleset::CraftArrivals::Awaited,
                     // Nor a fighter's crash without its engines (153).
@@ -1227,6 +1229,8 @@ mod tests {
                 masc: mercs_campaign::ruleset::Masc::Absent,
                 // Nor a hired fighter (149).
                 hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
+                leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                 // Nor a lost arrival granted (152).
                 craft_arrivals: mercs_campaign::ruleset::CraftArrivals::Awaited,
                 // Nor a fighter's crash without its engines (153).

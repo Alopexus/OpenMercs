@@ -1366,15 +1366,18 @@ pub(crate) mod tests {
         // `target`; Classic's column turns the torso. And one made before
         // `RULE` 144 the repairs alone (gra5 runs on); Classic's column
         // closes its protect. And one made before `RULE` 146 lut1's trap at
-        // its own markers; Classic's column sets it on its bait. And one
-        // made before `RULE` 154 sol1's champions in the middle of the arena,
-        // and before 155 a Clan Jenner on the Inner Sphere's chassis.
+        // its own markers; Classic's column sets it on its bait. And one made
+        // before 149 no hired fighter, and before 151 the raw leader's word.
+        // Before 154 sol1's champions start in the middle of the arena, and
+        // before 155 a Clan Jenner stands on the Inner Sphere's chassis.
         let classic_then = Ruleset {
             rules: mercs_campaign::ruleset::Rules {
                 target_aim: mercs_campaign::ruleset::TargetAim::Legs,
                 objective_repairs: mercs_campaign::ruleset::ObjectiveRepairs::Corrected,
                 trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
                 masc: mercs_campaign::ruleset::Masc::Absent,
+                hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                 arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
                 clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
                 ..Ruleset::CLASSIC.rules

@@ -79,3 +79,10 @@ branches in one shader its row cost 1.4 ms more with no light lit.
   `the_light_law_is_the_career_s_and_the_lever_overrides_it`
   (`mercs-client`; since 2026-12-08 a row of
   `each_look_is_the_career_s_and_its_lever_overrides_it`).
+
+## Amended 2026-12-23: trees and plants beside a blast
+
+The ground holds its light at full; the dressing (trees, plants, cars, street furniture) added every flash to the last
+without an end, so at night a tree beside a blast took several times its own colour and burnt to flat yellow and white (the
+action shots of that day; the owner: "I do agree with the faults"). Up to full nothing changes. Past it the light now eases
+off toward 1.8, its colour kept (`instanced.wgsl`, `shouldered`). Every light still weighs what it did.

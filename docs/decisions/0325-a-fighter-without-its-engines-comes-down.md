@@ -1,7 +1,7 @@
 # ADR 0325: A fighter without its engines comes down (RULE 153)
 
-Status: built, unflown (2026-12-23). `RULE` version 153, **Enhanced's column**; whether Classic takes it too awaits
-the owner's answer, and is one line (`Rules::CLASSIC`'s `engine_loss`). One byte appended after 152's,
+Status: built, unflown (2026-12-23). `RULE` version 153, **Enhanced's column alone, decided
+2026-12-23**: Classic's fighter hangs, as the original's. One byte appended after 152's,
 `Rules::engine_loss`, 0 `Hovers`, 1 `Crashes`.
 
 ## The report
@@ -54,7 +54,8 @@ down and circling included.
 
 - **In an atmosphere alone.** A map of less than half a g is in space: the three stations (0.30 g), and no other of
   the archive's 68 planets, whose least is 0.7. There a fighter without its engines hangs as before.
-- **Every fighter**, the player's hired one too.
+- **Every fighter**, the player's hired one too, whether he circles the player or answers a craft that came after him.
+  His lift over the ground goes with his engines: over `gra4scn1`'s hills he had come to rest on it, 158 m up.
 - **Not the DropShips and not the helicopters**, which hang the same way when they lose their engines (`DROPA`,
   `DROPZ`, `AIRCRFTA`): reported, not changed.
 

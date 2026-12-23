@@ -216,6 +216,8 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         trap_markers,
         masc,
         hired_fighter,
+        hired_conduct,
+        leader_selector,
         craft_arrivals,
         engine_loss,
         arena_starts,
@@ -345,6 +347,8 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         trap_markers,
         masc,
         hired_fighter,
+        hired_conduct,
+        leader_selector,
         craft_arrivals,
         engine_loss,
         arena_starts,
@@ -576,6 +580,8 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             trap_markers: pick!(rules.trap_markers),
             masc: pick!(rules.masc),
             hired_fighter: pick!(rules.hired_fighter),
+            hired_conduct: pick!(rules.hired_conduct),
+            leader_selector: pick!(rules.leader_selector),
             craft_arrivals: pick!(rules.craft_arrivals),
             engine_loss: pick!(rules.engine_loss),
             arena_starts: pick!(rules.arena_starts),
@@ -1146,8 +1152,8 @@ mod tests {
         ("MERCS_CRAFT_SPACING", "classic"),
         // RULE 148: the original's MASC under Classic.
         ("MERCS_MASC", "classic"),
-        // RULE 149: no hired fighter under Classic.
-        ("MERCS_HIRED_FIGHTER", "classic"),
+        // RULE 150: a hired fighter flies under Classic, answering nobody.
+        ("MERCS_HIRED_CONDUCT", "classic"),
         // RULE 152: a lost arrival is waited for under Classic.
         ("MERCS_CRAFT_ARRIVALS", "classic"),
         // RULE 153: a fighter without its engines hovers under Classic.

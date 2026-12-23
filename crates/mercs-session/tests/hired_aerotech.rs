@@ -10,7 +10,7 @@
 
 use mercs_app::input::ActionState;
 use mercs_campaign::career::{LanceSlot, Launch, Mech};
-use mercs_campaign::ruleset::{HiredFighter, Ruleset};
+use mercs_campaign::ruleset::{EngineLoss, HiredConduct, HiredFighter, Ruleset};
 use mercs_campaign::{hired_aerotech, save};
 use mercs_maths::Maths;
 use mercs_session::Session;
@@ -185,18 +185,16 @@ fn he_takes_the_leaders_slot_whatever_the_lance() {
     }
 }
 
-/// **Without the rule he stays behind**: Classic, a flight at the rule's
-/// other value, and a launch that carries nobody.
+/// **Without the rule he stays behind**: a flight at the rule's other value,
+/// and a launch that carries nobody.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
 fn without_the_rule_he_stays_behind() {
     let bytes = archive();
     let mut off = Ruleset::ENHANCED;
     off.rules.hired_fighter = HiredFighter::Absent;
-    for ruleset in [Ruleset::CLASSIC, off] {
-        let launch = launch(&bytes, "bet1scn1", 2, ruleset);
-        assert!(fighter(&start(&bytes, &launch)).is_none());
-    }
+    let absent = launch(&bytes, "bet1scn1", 2, off);
+    assert!(fighter(&start(&bytes, &absent)).is_none());
     let mut nobody = launch(&bytes, "bet1scn1", 2, Ruleset::ENHANCED);
     nobody.aerotech = None;
     assert!(fighter(&start(&bytes, &nobody)).is_none());
@@ -345,38 +343,92 @@ fn he_follows_a_player_who_walks_turns_and_stands() {
 }
 
 /// **A DropShip that hunts him does not lead him off**: `gra2scn1`'s attacks
-/// him on his way in, armed as it is, and he flies on to the player.
+/// him on his way in, armed as it is, for five minutes, and is then brought
+/// down. Answering nobody (`RULE` 149) he flies on to the player; answering it
+/// (150) he goes back and forth. The ship rams him as well, and shoves him
+/// over a kilometre off, his own course set for the player all the while; under
+/// either he is back in his circle within two minutes of its end.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
 fn a_dropship_after_him_does_not_lead_him_away() {
     let bytes = archive();
-    let mut session = start(&bytes, &launch(&bytes, "gra2scn1", 1, Ruleset::ENHANCED));
+    for conduct in [HiredConduct::Escort, HiredConduct::Defends] {
+        hunted_by_a_dropship(&bytes, conduct);
+    }
+}
+
+fn hunted_by_a_dropship(bytes: &[u8], conduct: HiredConduct) {
+    let mut ruleset = Ruleset::ENHANCED;
+    ruleset.rules.hired_conduct = conduct;
+    let mut session = start(bytes, &launch(bytes, "gra2scn1", 1, ruleset));
     let slot = session.runtime.hired_fighter.expect("he flies").slot;
     let index = session.runtime.ai[slot].actor_index;
     let him = session.runtime.actor_handles[index].expect("in the world");
     let (mut hunted, mut nearest) = (0, f32::MAX);
-    for second in 0..150 {
-        for _ in 0..SECOND {
-            session.step(&ActionState::default());
-            // He is kept whole: what is asked is where he flies.
-            for section in &mut session.runtime.ai[slot].mech.sections {
-                section.internal = section.internal.max(10.0);
-                section.front_armor = section.front_armor.max(10.0);
-                section.rear_armor = section.rear_armor.max(10.0);
+    // The farthest from the player once he had been within 800 m of him.
+    let mut farthest: Option<f32> = None;
+    // What is asked is where he flies, so he is kept whole, in more armour
+    // than its volley of 28 to one section, which brings him down at once.
+    let mut whole = session.runtime.ai[slot].mech.sections;
+    for section in &mut whole {
+        (section.internal, section.front_armor, section.rear_armor) = (1e3, 1e3, 1e3);
+    }
+    let player = session.runtime.pilots[0].mech.sections;
+    let mut touched = 0;
+    for second in 0..420 {
+        if second == 300 {
+            for actor in &mut session.runtime.ai {
+                if actor.mech.spec.actor_class == 8 {
+                    let head = &mut actor.mech.sections[0];
+                    (head.internal, head.front_armor, head.rear_armor) = (0.0, 0.0, 0.0);
+                }
             }
         }
+        for _ in 0..SECOND {
+            session.runtime.ai[slot].mech.sections = whole;
+            session.runtime.pilots[0].mech.sections = player;
+            session.step(&ActionState::default());
+            touched += i32::from(session.runtime.ai[slot].collision.collided());
+        }
+        assert!(
+            !session.runtime.ai[slot].mech.destroyed,
+            "{conduct:?}: {second}"
+        );
         let (apart, over) = standing(&session);
         nearest = nearest.min(apart);
+        if apart <= 800.0 || farthest.is_some() {
+            farthest = Some(farthest.unwrap_or(0.0).max(apart));
+        }
         let hunter = session.runtime.ai.iter().any(|a| {
             a.mech.spec.actor_class == 8 && a.rules.targets.working == him.0 && a.rules.state == 3
         });
         hunted += i32::from(hunter);
         if second % 5 == 4 {
-            println!("gra2scn1\t{second}\t{apart:.0}\t{over:.1}\thunted {hunter}");
+            let state = session.runtime.ai[slot].rules.state;
+            println!(
+                "HUNT\t{conduct:?}\t{second}\t{apart:.0}\t{over:.1}\tstate {state}\thunted {hunter}"
+            );
         }
     }
     assert!(hunted > 0, "the DropShip comes after him");
-    assert!(nearest < 320.0, "he comes to the player: {nearest} m");
+    println!(
+        "{conduct:?}: nearest {nearest:.0} m, farthest after {farthest:?}, hunted {hunted} s, touching {touched} ticks"
+    );
+    if conduct == HiredConduct::Escort {
+        assert!(nearest < 320.0, "he comes to the player: {nearest} m");
+    }
+    let (apart, _) = standing(&session);
+    let rules = &session.runtime.ai[slot].rules;
+    assert_eq!(rules.state, FOLLOW, "{conduct:?}");
+    assert_eq!(
+        rules.targets.working,
+        player_handle(&session),
+        "{conduct:?}"
+    );
+    assert!(
+        (200.0..320.0).contains(&apart),
+        "{conduct:?}: back at {apart} m"
+    );
 }
 
 /// **No record of the player's group sends him anywhere**, on any map that
@@ -387,9 +439,12 @@ fn a_dropship_after_him_does_not_lead_him_away() {
 fn no_record_of_the_players_group_sends_him_away() {
     let bytes = archive();
     let (mut scenes, mut records) = (0, 0);
+    // Not what comes after him by itself: that he answers.
+    let mut ruleset = Ruleset::ENHANCED;
+    ruleset.rules.hired_conduct = HiredConduct::Escort;
     for scene in SCENES {
         for wingmen in [0, 1] {
-            let mut session = start(&bytes, &launch(&bytes, scene, wingmen, Ruleset::ENHANCED));
+            let mut session = start(&bytes, &launch(&bytes, scene, wingmen, ruleset));
             let player = player_handle(&session);
             let group = session.runtime.pilots[0].group;
             let star = session.runtime.mission.spec.stars.iter();
@@ -745,4 +800,390 @@ fn the_missions_records_do_not_count_him() {
         assert!(with.1.is_none() || with.1 == without.1, "{scene}");
     }
     println!("{} scenes differ: {differ:?}", differ.len());
+}
+
+/// How one armed flight went for him, the player never sending him.
+#[derive(Debug, Clone, Copy)]
+struct Life {
+    /// The second he was shot down.
+    lost: Option<i32>,
+    /// Seconds he spent in `target` or `attack`.
+    answering: i32,
+    shots: usize,
+    /// The farthest from the player after he had first come up, metres.
+    farthest: f32,
+    /// Seconds with the player (200 to 320 m) of those after he came up in
+    /// which he was answering nobody.
+    with_him: i32,
+    quiet: i32,
+}
+
+/// Fly `scene` for four minutes, everybody armed: the player walks for two
+/// and stands for two, kept whole where `MERCS_AERO_PLAYER` is `whole`: shot
+/// down, he ends the flight, as he does on six of these maps.
+fn live(bytes: &[u8], scene: &str, ruleset: Ruleset) -> Life {
+    let mut session = start(bytes, &launch(bytes, scene, 1, ruleset));
+    let slot = session.runtime.hired_fighter.expect("he flies").slot;
+    let mut life = Life {
+        lost: None,
+        answering: 0,
+        shots: 0,
+        farthest: 0.0,
+        with_him: 0,
+        quiet: 0,
+    };
+    let mut came_up = false;
+    let whole = std::env::var("MERCS_AERO_PLAYER").is_ok_and(|v| v == "whole");
+    let sections = session.runtime.pilots[0].mech.sections;
+    for second in 0..240 {
+        let drive = ActionState {
+            throttle: if second < 120 { 1.0 } else { 0.0 },
+            ..ActionState::default()
+        };
+        for _ in 0..SECOND {
+            session.step(&drive);
+            life.shots += session.runtime.ai[slot].mech.last_shots.len();
+            if whole {
+                let mech = &mut session.runtime.pilots[0].mech;
+                mech.sections = sections;
+            }
+        }
+        let him = &session.runtime.ai[slot];
+        if him.mech.destroyed {
+            life.lost = Some(second + 1);
+            break;
+        }
+        let state = him.rules.state;
+        let (apart, over) = standing(&session);
+        came_up |= apart < 320.0;
+        life.answering += i32::from(state != FOLLOW);
+        if came_up {
+            life.farthest = life.farthest.max(apart);
+            if state == FOLLOW {
+                life.quiet += 1;
+                life.with_him += i32::from((200.0..320.0).contains(&apart));
+            }
+        }
+        if std::env::var_os("MERCS_AERO_TRACE").is_some() {
+            let after: Vec<_> = after_him(&session);
+            println!(
+                "{scene}\t{}\tstate {state}\tapart {apart:.0}\tover {over:.0}\tshots {}\tleft {:.0}\tafter him {after:?}",
+                second + 1,
+                life.shots,
+                standing_armour(him),
+            );
+        }
+    }
+    life
+}
+
+/// Who is after him: each actor's class, state and metres from him.
+fn after_him(session: &Session) -> Vec<(i32, i16, i32)> {
+    let runtime = &session.runtime;
+    let him = fighter(session).expect("he flies");
+    let handle = runtime.actor_handles[him.actor_index].expect("in the world");
+    let hunters = runtime.ai.iter().filter(|a| {
+        !a.mech.destroyed && a.rules.targets.working == handle.0 && matches!(a.rules.state, 2 | 3)
+    });
+    hunters
+        .map(|a| {
+            let far = (a.mech.position.x - him.mech.position.x)
+                .hypotenuse(a.mech.position.z - him.mech.position.z);
+            (a.mech.spec.actor_class, a.rules.state, (far / 100.0) as i32)
+        })
+        .collect()
+}
+
+/// The maps an unsent fighter was shot down on in four minutes at `RULE` 149,
+/// soonest first, and one where nothing is wrong.
+const LOST_AT_149: [&str; 8] = [
+    "gra2scn1", "wol1scn1", "lut3scn1", "wol4scn1", "mcc1scn1", "lut6scn1", "mcc5scn1", "bet1scn1",
+];
+
+/// The preset `MERCS_AERO_PRESET` names (`classic`, else Enhanced's), with the
+/// conduct `MERCS_AERO_CONDUCT` names, else its own.
+fn asked_ruleset() -> Ruleset {
+    let mut ruleset = match std::env::var("MERCS_AERO_PRESET").as_deref() {
+        Ok("classic") => Ruleset::CLASSIC,
+        _ => Ruleset::ENHANCED,
+    };
+    match std::env::var("MERCS_AERO_CONDUCT").as_deref() {
+        Ok("escort") => ruleset.rules.hired_conduct = HiredConduct::Escort,
+        Ok("defends") => ruleset.rules.hired_conduct = HiredConduct::Defends,
+        Ok("direct") => ruleset.rules.hired_conduct = HiredConduct::Direct,
+        _ => {}
+    }
+    ruleset
+}
+
+/// **What he touches beside the player**, a line a map: nobody shoots, the
+/// player walks for 80 seconds, turns for 40 and stands for 120.
+/// `MERCS_AERO_PRESET` and `MERCS_AERO_CONDUCT` choose how he flies.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ); a census"]
+fn what_he_touches_beside_the_player() {
+    let bytes = archive();
+    let only = std::env::var("MERCS_AERO_SCENE").ok();
+    let mut touched = 0;
+    for scene in SCENES
+        .into_iter()
+        .filter(|scene| only.as_deref().is_none_or(|one| one == *scene))
+    {
+        let mut session = start(&bytes, &launch(&bytes, scene, 1, asked_ruleset()));
+        disarm(&mut session);
+        let slot = session.runtime.hired_fighter.expect("he flies").slot;
+        let whole = standing_armour(&session.runtime.ai[slot]);
+        let (mut least, mut nearest, mut first) = (f32::MAX, f32::MAX, None);
+        let mut speeds = Vec::new();
+        // The seconds he touched something in: an actor's class, or the world.
+        let mut contacts: Vec<(i32, Option<i32>)> = Vec::new();
+        for second in 0..240 {
+            let drive = match second {
+                0..80 => ActionState {
+                    throttle: 1.0,
+                    ..ActionState::default()
+                },
+                80..120 => ActionState {
+                    throttle: 0.6,
+                    turn: 0.5,
+                    ..ActionState::default()
+                },
+                _ => ActionState::default(),
+            };
+            for _ in 0..SECOND {
+                session.step(&drive);
+                if session.runtime.ai[slot].mech.destroyed {
+                    break;
+                }
+                least = least.min(standing(&session).1);
+                let contact = &session.runtime.ai[slot].collision;
+                if contact.collided() && contacts.last().is_none_or(|(at, _)| *at != second) {
+                    let ai = session.runtime.ai.iter();
+                    let class = contact.partner.map(|with| {
+                        let mut with = ai.filter(|a| a.actor_index == with);
+                        with.next().map_or(0, |a| a.mech.spec.actor_class)
+                    });
+                    contacts.push((second, class));
+                }
+            }
+            let him = &session.runtime.ai[slot].mech;
+            if him.destroyed {
+                break;
+            }
+            let (at, player) = (him.position, session.runtime.pilots[0].mech.position);
+            if second >= 120 {
+                let far = (at.x - player.x)
+                    .hypotenuse(at.z - player.z)
+                    .hypotenuse(at.y - player.y);
+                nearest = nearest.min(far / 100.0);
+                speeds.push(
+                    him.motion_x.velocity.hypotenuse(him.motion_z.velocity) * SECOND as f32 / 100.0,
+                );
+            }
+            if standing_armour(&session.runtime.ai[slot]) < whole {
+                first.get_or_insert(second + 1);
+            }
+        }
+        speeds.sort_by(f32::total_cmp);
+        let left = standing_armour(&session.runtime.ai[slot]);
+        touched += i32::from(left < whole);
+        println!(
+            "TOUCH\t{scene}\tleft {left:.0} of {whole:.0}\tfirst {first:?}\tleast over {least:.1}\tnearest {nearest:.0}\tspeed {:.0} to {:.0}\tcontacts {} {:?}",
+            speeds.first().copied().unwrap_or_default(),
+            speeds.last().copied().unwrap_or_default(),
+            contacts.len(),
+            &contacts[..contacts.len().min(6)],
+        );
+    }
+    println!("{touched} maps touched him");
+}
+
+/// **How long he lives unsent**: a print, a line a map.
+/// `MERCS_AERO_SCENE` names one map, or `all`.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ); a census"]
+fn how_long_he_lives_unsent() {
+    let bytes = archive();
+    let only = std::env::var("MERCS_AERO_SCENE").ok();
+    let scenes: Vec<&str> = match only.as_deref() {
+        Some("all") => SCENES.to_vec(),
+        Some(one) => SCENES.into_iter().filter(|s| *s == one).collect(),
+        None => LOST_AT_149.to_vec(),
+    };
+    let ruleset = asked_ruleset();
+    for scene in scenes {
+        println!("LIFE\t{scene}\t{:?}", live(&bytes, scene, ruleset));
+    }
+}
+
+/// **He turns on a DropShip that comes after him, and is back with the player
+/// once it is gone** (`RULE` 150): `gra2scn1`'s, on his way in. He is kept
+/// whole, and the DropShip is brought down two minutes in.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn he_answers_a_dropship_and_comes_back() {
+    let bytes = archive();
+    let mut session = start(&bytes, &launch(&bytes, "gra2scn1", 1, Ruleset::ENHANCED));
+    let slot = session.runtime.hired_fighter.expect("he flies").slot;
+    let (mut answered, mut shots) = (0, 0);
+    let mut hunter = None;
+    let mut farthest = 0.0f32;
+    for second in 0..300 {
+        for _ in 0..SECOND {
+            session.step(&ActionState::default());
+            shots += session.runtime.ai[slot].mech.last_shots.len();
+            let sections = |mech: &mut mercs_sim::mech::MechState, left: f32| {
+                for section in &mut mech.sections {
+                    section.internal = left;
+                    section.front_armor = left;
+                    section.rear_armor = left;
+                }
+            };
+            sections(&mut session.runtime.ai[slot].mech, 20.0);
+            if second == 120 {
+                let ship: usize = hunter.expect("the DropShip came after him");
+                sections(&mut session.runtime.ai[ship].mech, 0.0);
+            }
+        }
+        let him = &session.runtime.ai[slot];
+        let state = him.rules.state;
+        let (apart, _) = standing(&session);
+        if state != FOLLOW {
+            answered += 1;
+            farthest = farthest.max(apart);
+            let at = him.rules.targets.working;
+            let target = session.runtime.ai.iter().position(|a| {
+                session.runtime.actor_handles[a.actor_index].is_some_and(|h| h.0 == at)
+            });
+            let target = target.expect("he answers an actor");
+            assert_eq!(session.runtime.ai[target].mech.spec.actor_class, 8);
+            hunter = Some(target);
+        }
+        if second % 5 == 4 {
+            println!("gra2scn1\t{second}\tstate {state}\tapart {apart:.0}\tshots {shots}");
+        }
+        if second > 260 {
+            assert_eq!(state, FOLLOW, "{second}");
+            assert!((200.0..320.0).contains(&apart), "{second}: {apart} m");
+        }
+    }
+    println!("answered {answered} seconds, {shots} shots, to {farthest:.0} m");
+    assert!(answered > 0 && shots > 0);
+    assert!(farthest < 850.0, "he does not chase it: {farthest} m");
+}
+
+/// The flights of `RULE` 149 are as they were: a recording's rule, he
+/// answers nobody.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn under_the_rule_before_he_answers_nobody() {
+    let mut before = Ruleset::ENHANCED;
+    before.rules.hired_conduct = HiredConduct::Escort;
+    let life = live(&archive(), "gra2scn1", before);
+    assert_eq!((life.lost, life.answering, life.shots), (Some(48), 0, 0));
+}
+
+/// **His engines shot out while he answers a DropShip, he comes down**
+/// (`RULE` 153 with 150): nothing of his defence holds him up, and nobody
+/// flies on in his slot. With the engines' rule at the original's he hangs.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn without_his_engines_he_comes_down_though_he_defends_himself() {
+    let bytes = archive();
+    // Seconds to the ground, and metres over what is under him at the end.
+    let fly = |engine_loss: EngineLoss| -> (Option<f32>, f32) {
+        let mut ruleset = Ruleset::ENHANCED;
+        ruleset.rules.engine_loss = engine_loss;
+        let mut session = start(&bytes, &launch(&bytes, "gra2scn1", 1, ruleset));
+        session.runtime.open_damage_gate();
+        let slot = session.runtime.hired_fighter.expect("he flies").slot;
+        let whole = session.runtime.ai[slot].mech.undamaged;
+        let mut answering = 0;
+        for _ in 0..120 * SECOND {
+            session.step(&ActionState::default());
+            session.runtime.ai[slot].mech.sections = whole;
+            answering += i32::from(session.runtime.ai[slot].rules.state != FOLLOW);
+            if answering > SECOND {
+                break;
+            }
+        }
+        assert!(answering > SECOND, "a DropShip came after him");
+        let up = standing(&session).1;
+        assert!(up > 20.0, "he is in the air: {up} m");
+        // The DropShip out of his way: he flies at it, and falling into it is
+        // the end of him too.
+        let runtime = &mut session.runtime;
+        let hunter = runtime.ai[slot].rules.targets.working;
+        for actor in &mut runtime.ai {
+            if runtime.actor_handles[actor.actor_index].is_some_and(|h| h.0 == hunter) {
+                actor.mech.position.x += 300_000.0;
+                actor.mech.motion_x.position = actor.mech.position.x;
+            }
+        }
+        let mech = &mut session.runtime.ai[slot].mech;
+        let engine = &mut mech.sections[mercs_sim::damage::BodyLocation::LeftLeg.section_index()];
+        (engine.internal, engine.front_armor) = (0.0, 0.0);
+        let mut down = None;
+        for tick in 0..60 * SECOND {
+            session.step(&ActionState::default());
+            let mech = &session.runtime.ai[slot].mech;
+            if mech.destroyed && down.is_none() {
+                down = Some(tick as f32 / SECOND as f32);
+            }
+            // The DropShip's shots do not end him: the ground does.
+            let mech = &mut session.runtime.ai[slot].mech;
+            if !mech.destroyed {
+                for (now, whole) in mech.sections.iter_mut().zip(whole).skip(1) {
+                    if now.internal > 0.0 {
+                        *now = whole;
+                    }
+                }
+                mech.sections[0] = whole[0];
+            }
+        }
+        let over = standing(&session).1;
+        println!("{engine_loss:?}: from {up:.0} m, down after {down:?} s, {over:.0} m at the end");
+        if down.is_some() {
+            assert!(session.runtime.ai[slot].mech.scattered, "he comes apart");
+            assert!(session.runtime.hired_fighter.is_none(), "nobody flies on");
+        }
+        (down, over)
+    };
+    let (down, over) = fly(EngineLoss::Crashes);
+    assert!(down.is_some_and(|seconds| seconds < 25.0), "{down:?}");
+    assert!(over < 20.0, "on the ground, within his own size: {over} m");
+    assert_eq!(fly(EngineLoss::Hovers).0, None, "the original's hangs");
+}
+
+/// **Over high ground too**: circling the player on `gra4scn1`, whose start
+/// is 240 m up, he is held that much higher by his lift over the ground, and
+/// it goes with his engines.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn without_his_engines_he_comes_down_over_high_ground() {
+    let bytes = archive();
+    let mut session = start(&bytes, &launch(&bytes, "gra4scn1", 1, Ruleset::ENHANCED));
+    session.runtime.open_damage_gate();
+    disarm(&mut session);
+    let slot = session.runtime.hired_fighter.expect("he flies").slot;
+    for _ in 0..60 * SECOND {
+        session.step(&ActionState::default());
+    }
+    let lift = session.runtime.ai[slot].mech.craft_lift / 100.0;
+    let up = standing(&session).1;
+    let engine = mercs_sim::damage::BodyLocation::LeftLeg.section_index();
+    let engine = &mut session.runtime.ai[slot].mech.sections[engine];
+    (engine.internal, engine.front_armor) = (0.0, 0.0);
+    let mut down = None;
+    for tick in 0..60 * SECOND {
+        session.step(&ActionState::default());
+        if session.runtime.ai[slot].mech.destroyed && down.is_none() {
+            down = Some(tick as f32 / SECOND as f32);
+        }
+    }
+    let over = standing(&session).1;
+    println!("gra4scn1: lift {lift:.0} m, from {up:.0} m, down after {down:?} s, {over:.0} m over");
+    assert!(lift > 100.0, "{lift} m");
+    assert!(down.is_some_and(|seconds| seconds < 25.0), "{down:?}");
+    assert!(over < 20.0, "on the ground, within his own size: {over} m");
 }

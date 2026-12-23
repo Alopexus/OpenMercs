@@ -129,6 +129,8 @@ pub struct Overrides {
     pub trap_markers: Option<mercs_campaign::ruleset::TrapMarkers>,
     pub masc: Option<mercs_campaign::ruleset::Masc>,
     pub hired_fighter: Option<mercs_campaign::ruleset::HiredFighter>,
+    pub hired_conduct: Option<mercs_campaign::ruleset::HiredConduct>,
+    pub leader_selector: Option<mercs_campaign::ruleset::LeaderSelector>,
     pub craft_arrivals: Option<mercs_campaign::ruleset::CraftArrivals>,
     pub engine_loss: Option<mercs_campaign::ruleset::EngineLoss>,
     pub arena_starts: Option<mercs_campaign::ruleset::ArenaStarts>,
@@ -295,6 +297,8 @@ impl Overrides {
             || self.trap_markers.is_some()
             || self.masc.is_some()
             || self.hired_fighter.is_some()
+            || self.hired_conduct.is_some()
+            || self.leader_selector.is_some()
             || self.craft_arrivals.is_some()
             || self.engine_loss.is_some()
             || self.arena_starts.is_some()
@@ -658,6 +662,12 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.hired_fighter {
         rules.hired_fighter = v;
+    }
+    if let Some(v) = overrides.hired_conduct {
+        rules.hired_conduct = v;
+    }
+    if let Some(v) = overrides.leader_selector {
+        rules.leader_selector = v;
     }
     if let Some(v) = overrides.craft_arrivals {
         rules.craft_arrivals = v;

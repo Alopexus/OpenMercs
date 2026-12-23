@@ -398,14 +398,13 @@ fn spawn_mate(
         return None;
     };
 
-    let actor_index = runtime.actors.len();
-    runtime.actors.push(mercs_sim::formation::MemberPlacement {
+    let placed = mercs_sim::formation::MemberPlacement {
         x: position.x,
         y: position.y,
         z: position.z,
         heading_degrees,
-    });
-    runtime.actor_handles.push(Some(handle));
+    };
+    let actor_index = runtime.seat_actor(placed, handle);
     // Parallel to `actors`, and what the client draws this Mech from.
     report.actor_chassis.push(chassis.to_owned());
     // **And what the HUD calls it**, which is not the same thing.
@@ -459,15 +458,17 @@ fn tables_agree(runtime: &MissionRuntime, report: &assembly::AssemblyReport) {
     //
     // **This check was written with three of the four in it**, and the one it
     // left out was `actor_labels`, so every spawned lance mate read *Mech* on
-    // the HUD until the owner said so. The list below is the whole of what is
-    // parallel to `actors`; a fifth table is a fifth line here.
-    let lengths = [
-        ("placements", runtime.actors.len()),
-        ("handles", runtime.actor_handles.len()),
+    // the HUD until the owner said so. **And it knew nothing of the runtime's
+    // own tables** (ADR 0337), so no lance mate threw a part. The report's
+    // tables are below and the runtime's in `MissionRuntime::actor_tables`; a
+    // new one is a new line in its list.
+    let mut lengths = vec![("placements", runtime.actors.len())];
+    lengths.extend(runtime.actor_tables());
+    lengths.extend([
         ("chassis", report.actor_chassis.len()),
         ("labels", report.actor_labels.len()),
         ("pilots", report.actor_pilots.len()),
-    ];
+    ]);
     let placements = lengths[0].1;
     for (what, length) in &lengths[1..] {
         if *length != placements {

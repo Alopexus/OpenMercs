@@ -127,7 +127,7 @@ const TRACER_COLOUR: [f32; 3] = [1.0, 0.7, 0.35];
 /// **A shot drawn from a remade barrel** (`remake::Package::muzzles`; the
 /// owner, 2026-11-16, of the Panther's PPC: "I want the shots to come from
 /// the barrel"). The simulation fires from the archive's origin and keeps
-/// it (ADR 0043); what is drawn of a PPC bolt or a Gauss slug is moved by
+/// it (ADR 0043); what is drawn of the shot is moved by
 /// the drawn muzzle's offset from it, all of it at the muzzle and none from
 /// this far along the flight on, smoothly between: its head eases onto the
 /// simulation's shot over its first 30 m, its trail's tail stays at the
@@ -195,34 +195,100 @@ pub fn drawn_head(entry: usize, shot: &Projectile, drawn: DrawnShift<'_>) -> [f3
     )
 }
 
-/// **A bolt's drawn head, length and way**: its head at the shot moved by
-/// the eased shift, its tail `trail` behind along the shot's way moved by
-/// the shift eased at the tail's place in the flight.
-fn drawn_bolt(
+/// How far behind its drawn muzzle a shot that still reaches back to it
+/// begins, inside the barrel, so that it leaves the bore while the barrel is
+/// slid back (`crate::barrels`, 60 for a PPC) and is not seen thinning to
+/// its end in front of it.
+const INSIDE: f32 = 60.0;
+
+/// **A shot's drawn head, length and way**: its head `ahead` of the shot,
+/// moved by the eased shift, its tail `back` behind the shot along its way,
+/// moved by the shift eased at the tail's place in the flight. A shot with a
+/// drawn muzzle has nothing drawn behind it but the [`INSIDE`] of its barrel
+/// (a laser's beam is longer than the shot has flown for its first 6.6 m).
+#[must_use]
+pub fn drawn_line(
     entry: usize,
     shot: &Projectile,
-    trail: f32,
+    (back, ahead): (f32, f32),
     drawn: DrawnShift<'_>,
 ) -> ([f32; 3], f32, [f32; 3]) {
     let way = way(shot);
     let p = [shot.position.x, shot.position.y, shot.position.z];
+    let at = |by: f32| -> [f32; 3] { std::array::from_fn(|i| p[i] + way[i] * by) };
     let flown = flown(shot);
-    let shift = shift_from(entry, shot, drawn, flown - trail);
-    let head = moved_by(p, shift, flown);
+    let from = flown - back;
+    let shift = shift_from(entry, shot, drawn, from);
+    let head = moved_by(at(ahead), shift, flown + ahead);
     if shift.is_none() {
-        return (head, trail, way);
+        return (head, back + ahead, way);
     }
-    let tail = moved_by(
-        std::array::from_fn(|i| p[i] - way[i] * trail),
-        shift,
-        flown - trail,
-    );
+    let from = if from <= 0.0 { -INSIDE } else { from };
+    let tail = moved_by(at(from - flown), shift, from);
     let d: [f32; 3] = std::array::from_fn(|i| head[i] - tail[i]);
     let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if length < 1.0 {
-        return (head, trail, way);
+        return (head, back + ahead, way);
     }
     (head, length, d.map(|c| c / length))
+}
+
+/// How far behind a shot its light reaches and how far ahead: a laser's beam
+/// half of it either way, a PPC's and a Gauss slug's trail and a tracer as
+/// far as it has flown, to its most.
+#[must_use]
+pub fn reach_of(shot: &Projectile) -> (f32, f32) {
+    match shot.weapon_type {
+        PPC_TYPE => (flown(shot).min(PPC_TRAIL), 0.0),
+        GAUSS_TYPE => (flown(shot).min(SLUG_TRAIL), 0.0),
+        BALLISTIC_TYPE => (flown(shot).min(tracer(shot.damage).1), 0.0),
+        kind if laser(kind).is_some() => (LENGTH * 0.5, LENGTH * 0.5),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// **A bolt leaving its barrel.** A PPC's beam and a Gauss slug's streak
+/// fade to nothing at their tails, so for its first frames a bolt's first
+/// metres could not be seen and it seemed to begin beside the barrel, over
+/// the canopy or on the chest (measured 2026-12-23: the tail stood on the
+/// muzzle to the unit, the light on it was nothing). While a bolt with a
+/// drawn muzzle is this near, a beam [`LEAVING_THICK`] of its thickness and
+/// as bright at the barrel as further out, runs from the bore along it, no
+/// longer than [`LEAVING`]'s first, whole until its second and thinned away
+/// by its third. It lies over the bolt's own light, so it has only
+/// [`LEAVING_SHADE`] of its colour, the blue most: at 0.45 of the thickness
+/// and the whole colour the muzzle was a plain white cone, wider than the
+/// barrel, with the arcs lost in it.
+const LEAVING: (f32, f32, f32) = (1_200.0, 1_500.0, 5_000.0);
+const LEAVING_THICK: f32 = 0.25;
+const LEAVING_SHADE: [f32; 3] = [0.3, 0.42, 0.6];
+
+fn leaving(entry: usize, shot: &Projectile, eye: [f64; 3], drawn: DrawnShift<'_>) -> Option<Plume> {
+    let flown = flown(shot);
+    let (thick, colour) = match shot.weapon_type {
+        PPC_TYPE => (PPC_THICK, PPC_COLOUR),
+        GAUSS_TYPE => (SLUG, SLUG_COLOUR),
+        _ => return None,
+    };
+    if flown >= LEAVING.2 {
+        return None;
+    }
+    shift_from(entry, shot, drawn, 0.0)?;
+    let (head, length, way) = drawn_line(entry, shot, reach_of(shot), drawn);
+    let held = (length - INSIDE).clamp(0.0, LEAVING.0) + INSIDE;
+    let t = ((flown - LEAVING.1) / (LEAVING.2 - LEAVING.1)).clamp(0.0, 1.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(Plume {
+        base: std::array::from_fn(|i| {
+            (f64::from(head[i] - way[i] * (length - held)) - eye[i]) as f32
+        }),
+        width: held,
+        height: thick * LEAVING_THICK * (1.0 - t * t * (3.0 - 2.0 * t)),
+        kind: PlumeKind::Beam(std::array::from_fn(|i| {
+            (colour[i] * LEAVING_SHADE[i] * 255.0) as u8
+        })),
+        seed: seed_of(way, shot),
+    })
 }
 
 /// A round's tracer by its damage: its core and its length.
@@ -519,9 +585,8 @@ fn way(shot: &Projectile) -> [f32; 3] {
 /// length back along its way; each PPC's bolt, plasma ball and tendrils;
 /// each Gauss slug and its streak. A plume's way rides in its seed's low 24
 /// bits (a streak's bearing and climb), a flicker's phase in its top 8. A
-/// PPC's and a Gauss slug's from a remade barrel are drawn from it
-/// (`drawn`, [`DRAWN_MUZZLE_EASE`]), and so is every other shot `drawn`
-/// gives a shift for (an arm of several barrels).
+/// shot from a remade barrel is drawn from it (`drawn`,
+/// [`DRAWN_MUZZLE_EASE`]), a bolt with its light at it ([`leaving`]).
 #[must_use]
 pub fn plumes(
     runtime: &MissionRuntime,
@@ -551,12 +616,13 @@ pub fn plumes(
             }
             // A ballistic round's tracer: back from where it is.
             if shot.weapon_type == BALLISTIC_TYPE {
-                let (core, length) = tracer(shot.damage);
-                let head = drawn_head(entry, shot, drawn).map(f64::from);
+                let (core, _) = tracer(shot.damage);
+                let (head, length, way) = drawn_line(entry, shot, reach_of(shot), drawn);
+                let head = head.map(f64::from);
                 #[allow(clippy::cast_possible_truncation)]
                 return Some(Plume {
                     base: std::array::from_fn(|i| (head[i] - eye[i]) as f32),
-                    width: flown(shot).min(length).max(core * 4.0),
+                    width: length.max(core * 4.0),
                     height: core,
                     kind: PlumeKind::Beam(TRACER),
                     seed: seed_of(way, shot),
@@ -566,8 +632,7 @@ pub fn plumes(
             // long as it has flown, to its most.
             if matches!(shot.weapon_type, PPC_TYPE | GAUSS_TYPE) {
                 let ppc = shot.weapon_type == PPC_TYPE;
-                let trail = flown(shot).min(if ppc { PPC_TRAIL } else { SLUG_TRAIL });
-                let (head, width, way) = drawn_bolt(entry, shot, trail, drawn);
+                let (head, width, way) = drawn_line(entry, shot, reach_of(shot), drawn);
                 let head = head.map(f64::from);
                 #[allow(clippy::cast_possible_truncation)]
                 return Some(Plume {
@@ -579,21 +644,24 @@ pub fn plumes(
                 });
             }
             let size = laser(shot.weapon_type)?;
-            let head = drawn_head(entry, shot, drawn)
-                .iter()
-                .zip(way)
-                .map(|(p, w)| f64::from(*p + w * LENGTH * 0.5))
-                .collect::<Vec<_>>();
+            let (head, width, way) = drawn_line(entry, shot, reach_of(shot), drawn);
+            let head = head.map(f64::from);
             #[allow(clippy::cast_possible_truncation)]
             Some(Plume {
                 base: std::array::from_fn(|i| (head[i] - eye[i]) as f32),
-                width: LENGTH,
+                width,
                 height: CORE[size],
                 kind: PlumeKind::Beam(colours[size]),
                 seed: seed_of(way, shot),
             })
         })
         .collect();
+    plumes.extend(
+        runtime
+            .projectiles
+            .live_entries()
+            .filter_map(|(entry, shot)| leaving(entry, shot, eye, drawn)),
+    );
     // The missiles' exhaust: a brand's flame back from the nozzle (the
     // owner: the first flame "would have looked correct if that geometry
     // wasn't there", the model's own flame faces, `trailing_faces`).
@@ -1085,8 +1153,9 @@ mod tests {
         assert!(close(drawn_head(0, &fired, &none), [0.0; 3]));
         // 10 m out: the tail at the barrel, the head part way onto the line.
         let out = ppc(10);
-        let bolt = drawn_bolt(0, &out, flown(&out), &from);
-        assert!(close(tail(bolt), shift));
+        let bolt = drawn_line(0, &out, reach_of(&out), &from);
+        let bore = [shift[0], shift[1], shift[2] - INSIDE];
+        assert!(close(tail(bolt), bore));
         let e = eased(1_000.0);
         assert!(e > 0.0 && e < 1.0);
         assert!(close(
@@ -1094,22 +1163,93 @@ mod tests {
             [shift[0] * e, shift[1] * e, 1_000.0 + shift[2] * e]
         ));
         assert!(close(
-            tail(drawn_bolt(0, &out, flown(&out), &none)),
+            tail(drawn_line(0, &out, reach_of(&out), &none)),
             [0.0; 3]
         ));
         // 40 m out: the head on the simulation's shot, the tail at the barrel.
         let on = ppc(40);
-        let bolt = drawn_bolt(0, &on, flown(&on), &from);
+        let bolt = drawn_line(0, &on, reach_of(&on), &from);
         assert!(close(bolt.0, [0.0, 0.0, 4_000.0]));
-        assert!(close(tail(bolt), shift));
+        assert!(close(tail(bolt), bore));
         // 200 m out, its 120 m trail let go 80 m ago: the simulation's.
         let far = ppc(200);
         let asked =
             |_: usize, _: &Projectile| -> Option<[f32; 3]> { panic!("asked past the ease") };
-        let bolt = drawn_bolt(0, &far, PPC_TRAIL, &asked);
-        assert_eq!(bolt, drawn_bolt(0, &far, PPC_TRAIL, &none));
+        let bolt = drawn_line(0, &far, reach_of(&far), &asked);
+        assert_eq!(bolt, drawn_line(0, &far, reach_of(&far), &none));
         assert!(close(tail(bolt), [0.0, 0.0, 20_000.0 - PPC_TRAIL]));
         assert!(close(drawn_head(0, &far, &asked), [0.0, 0.0, 20_000.0]));
+    }
+
+    /// **A laser and a tracer leave the barrel too, and nothing of them is
+    /// drawn behind it** (the owner, 2026-12-23: "fix up a few of the shot
+    /// origin locations"): a beam is 13.2 m long and drawn half behind its
+    /// shot, so for its first 6.6 m it reached back through the Mech. The
+    /// control, with no drawn muzzle, is the whole beam as it was.
+    #[test]
+    fn a_laser_and_a_tracer_leave_the_bore_with_nothing_behind_it() {
+        let shift = [-62.7, -2.5, -61.5];
+        let from = |_: usize, _: &Projectile| Some(shift);
+        let none = |_: usize, _: &Projectile| None;
+        let bore = [shift[0], shift[1], shift[2] - INSIDE];
+        let tail = |(head, width, way): ([f32; 3], f32, [f32; 3])| -> [f32; 3] {
+            std::array::from_fn(|i| head[i] - way[i] * width)
+        };
+        for weapon_type in [0, 1, 2, BALLISTIC_TYPE] {
+            for ticks in [0, 2, 4] {
+                let shot = Projectile {
+                    weapon_type,
+                    ..ppc(ticks)
+                };
+                let back = tail(drawn_line(0, &shot, reach_of(&shot), &from));
+                assert!(
+                    (0..3).all(|i| (back[i] - bore[i]).abs() < 0.01),
+                    "type {weapon_type}, {ticks} ticks: {back:?}"
+                );
+            }
+        }
+        let laser = Projectile {
+            weapon_type: 1,
+            ..ppc(2)
+        };
+        let (head, length, _) = drawn_line(0, &laser, reach_of(&laser), &none);
+        assert_eq!((head[2], length), (200.0 + LENGTH * 0.5, LENGTH));
+        // Past its own length it has let go of the barrel: whole again.
+        let out = Projectile {
+            weapon_type: 1,
+            ..ppc(40)
+        };
+        assert_eq!(drawn_line(0, &out, reach_of(&out), &from).1, LENGTH);
+    }
+
+    /// **A PPC's bolt can be seen at its barrel**: its own light fades to
+    /// nothing at its tail, so while it is near a beam of its colour starts
+    /// in the bore, along it, and is gone by [`LEAVING`]'s last; none for a
+    /// shot with no drawn muzzle, or a laser, whose light does not fade.
+    #[test]
+    fn a_bolt_near_its_barrel_is_bright_at_it() {
+        let shift = [-62.7, -2.5, -61.5];
+        let from = |_: usize, _: &Projectile| Some(shift);
+        let none = |_: usize, _: &Projectile| None;
+        let eye = [0.0; 3];
+        let near = leaving(0, &ppc(9), eye, &from).expect("a bolt 9 m out");
+        assert_eq!(near.kind, PlumeKind::Beam([42, 77, 153]));
+        // 9 m and the bore, and what the muzzle lies behind the origin less
+        // what the head has eased onto the line.
+        let width = 900.0 + INSIDE + 61.5 * (1.0 - eased(900.0));
+        assert!((near.width - width).abs() < 1.0, "{}", near.width);
+        assert!((near.height - PPC_THICK * LEAVING_THICK).abs() < 1e-3);
+        assert!((near.base[2] - near.width + 60.0 + 61.5).abs() < 5.0);
+        let going = leaving(0, &ppc(33), eye, &from).expect("a bolt 33 m out");
+        assert!((going.width - LEAVING.0 - INSIDE).abs() < 1e-2);
+        assert!(going.height < near.height * 0.5, "{}", going.height);
+        assert!(leaving(0, &ppc(50), eye, &from).is_none());
+        assert!(leaving(0, &ppc(9), eye, &none).is_none());
+        let laser = Projectile {
+            weapon_type: 1,
+            ..ppc(9)
+        };
+        assert!(leaving(0, &laser, eye, &from).is_none());
     }
 
     #[test]

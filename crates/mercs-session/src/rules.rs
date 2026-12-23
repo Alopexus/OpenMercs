@@ -597,9 +597,20 @@ pub struct FlightRules {
     pub masc: mercs_sim::masc::Masc,
     /// Whether a hired aerotech pilot flies
     /// (`mercs_sim::hired_fighter::HiredFighter`, `RULE` version 149, ADR
-    /// 0321): he does under Enhanced, not under Classic nor in an older
+    /// 0321): he does, under Classic from 150, and not in an older
     /// recording. `MERCS_HIRED_FIGHTER=off` for none.
     pub hired_fighter: mercs_sim::hired_fighter::HiredFighter,
+    /// What he does while he has no order
+    /// (`mercs_sim::hired_fighter::HiredConduct`, `RULE` version 150, ADR
+    /// 0322): under Enhanced he answers a craft that comes after him.
+    /// `MERCS_HIRED_CONDUCT=escort` for nobody.
+    pub hired_conduct: mercs_sim::hired_fighter::HiredConduct,
+    /// Whose rules send an actor to its group's leader where they name him
+    /// (`mercs_sim::leader_selector::LeaderSelector`, `RULE` version 151, ADR
+    /// 0323): the player's group's in both columns, so that a wingman comes
+    /// back to the player after a kill; nobody's in an older recording.
+    /// `MERCS_LEADER_SELECTOR=slot` for that.
+    pub leader_selector: mercs_sim::leader_selector::LeaderSelector,
     /// Whether an order that waits for a lost DropShip goes on
     /// (`mercs_sim::craft_arrivals::CraftArrivals`, `RULE` version 152, ADR
     /// 0324): it does under Enhanced, not under Classic nor in an older
@@ -1410,6 +1421,28 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredFighter::Flown => {
                     mercs_sim::hired_fighter::HiredFighter::Flown
+                }
+            },
+            leader_selector: match resolved.rules.leader_selector {
+                mercs_campaign::ruleset::LeaderSelector::WorldSlot => {
+                    mercs_sim::leader_selector::LeaderSelector::WorldSlot
+                }
+                mercs_campaign::ruleset::LeaderSelector::PlayersGroup => {
+                    mercs_sim::leader_selector::LeaderSelector::PlayersGroup
+                }
+                mercs_campaign::ruleset::LeaderSelector::EveryGroup => {
+                    mercs_sim::leader_selector::LeaderSelector::EveryGroup
+                }
+            },
+            hired_conduct: match resolved.rules.hired_conduct {
+                mercs_campaign::ruleset::HiredConduct::Escort => {
+                    mercs_sim::hired_fighter::HiredConduct::Escort
+                }
+                mercs_campaign::ruleset::HiredConduct::Defends => {
+                    mercs_sim::hired_fighter::HiredConduct::Defends
+                }
+                mercs_campaign::ruleset::HiredConduct::Direct => {
+                    mercs_sim::hired_fighter::HiredConduct::Direct
                 }
             },
             craft_arrivals: match resolved.rules.craft_arrivals {

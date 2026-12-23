@@ -19,6 +19,10 @@ impl MissionRuntime {
         if lost_its_engines(mech) {
             mech.wreck_falls = true;
             mech.supported = false;
+            // Nothing holds it up: a lift left standing (a hired fighter's
+            // over the ground, a route's over a building) is where it would
+            // land, in the air.
+            mech.craft_lift = 0.0;
             mech.engines_shot_by = mech.last_damaged_by;
         }
         if !is_coming_down(mech) {

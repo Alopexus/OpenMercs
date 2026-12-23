@@ -563,14 +563,13 @@ fn seat_own_roster(
             seating.unseated.push(place);
             continue;
         };
-        let actor_index = runtime.actors.len();
-        runtime.actors.push(mercs_sim::formation::MemberPlacement {
+        let placed = mercs_sim::formation::MemberPlacement {
             x: position.x,
             y: position.y,
             z: position.z,
             heading_degrees,
-        });
-        runtime.actor_handles.push(Some(handle));
+        };
+        let actor_index = runtime.seat_actor(placed, handle);
         report.actor_chassis.push(chassis.clone());
         report
             .actor_labels

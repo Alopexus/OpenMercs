@@ -39,17 +39,28 @@ is destroyed; with both DropShips shot down first, or their engines shot off, no
 sends each star when its DropShip would have arrived. No other mission is touched. **Classic waits**, as the original.
 **To put it back**: `MERCS_CRAFT_ARRIVALS=awaited`.
 
-## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
+## A hired aerotech flies with the lance, in both presets, 2026-12-23 — built, unflown
 
-[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single
-player. **In the original** the support pilot assigned to a mission flies a Stuka from 2 km behind the player, sent
+[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md) and
+[ADR 0322](decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md), `RULE` versions 149 (Enhanced) and
+150 (Classic), single player. **In the original** the support pilot assigned to a mission flies a Stuka from 2 km behind the player, sent
 with `ALT+X` and recalled with `ALT+C`, but only beside a lance of at most one wingman, on another pilot's attributes,
-and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, Enhanced flies him beside any lance,
+and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, he flies beside any lance,
 on his own attributes, 45 m over the ground under him, and he circles the player 250 m out where the original's turns
-about over his head. Where a mission bars him, the roster says so and his salary is not charged for it; the original
-charges it. He does not come to co-op. **Classic's column has none**, as this project has flown it until now, so this
-is a gap in Classic until the owner's word closes it. **To put it back**: `MERCS_HIRED_FIGHTER=off`. **To have him in
-Classic**: `MERCS_HIRED_FIGHTER=flown`.
+about over his head and into Mechs and craft there. Where a mission bars him, the roster says so and his salary is not
+charged for it; the original charges it. He does not come to co-op. **Under Enhanced** he also answers an aircraft or a
+DropShip that comes after him before he is sent; the original's answers nobody, and so does Classic's. **To put it
+back**: `MERCS_HIRED_CONDUCT=escort` for one who answers nobody, `direct` for the original's way beside the player,
+`MERCS_HIRED_FIGHTER=off` for none.
+
+## An enemy sent back to its group's leader may walk to another actor, 2026-12-23 — a known gap, both presets
+
+[ADR 0323](decisions/0323-a-wingman-comes-back-to-the-player.md), `RULE` version 151. **In the original** an actor whose
+rules send it to its group's leader goes to him, in every group. **Here** that holds for the player's group from 151, so
+a wingman comes back to the player after a kill. In every other group the word still reads as whoever stands in the
+world's first slot after the player's; in five-minute fights on the 108 scenes an enemy stood on it on 13. Correcting it
+moves enemies and waits for the owner's word. **To have the original's**: `MERCS_LEADER_SELECTOR=every`; `slot` for the
+rule before.
 
 ## A pilot's MASC is MechWarrior Online's, Enhanced; the original's in Classic, 2026-12-23 — built, unflown
 
