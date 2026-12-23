@@ -36,7 +36,8 @@ the starmate limits and the fighter's configuration are the same in both.
 - **He flies at a fixed 45 m above the map's zero height**, not above the
   ground. Where the ground is higher, he is inside it or far under it.
 - **This project flies him** beside any lance, over the ground under him, in
-  both presets. Under Enhanced he answers a craft that comes after him.
+  both presets. Under Enhanced he answers a craft that comes after him, and
+  gets away from anything else that shoots at him.
 
 ## Before the mission
 
@@ -236,6 +237,7 @@ recording from before its preset had him, and co-op, fly without him.
 | His height and his circle | `mercs_sim::hired_fighter` |
 | Staying with the player until he is sent | `MissionRuntime::keep_hired_fighter_on_the_player` |
 | Answering an aircraft or a DropShip after him (Enhanced, `RULE` 150) | `hired_fighter::Defence`, `MissionRuntime::step_hired_defence` |
+| Getting away from anything else that shoots at him, unless he was sent (Enhanced, `RULE` 150) | `mercs_sim::hired_evasion`, `MissionRuntime::step_hired_evasion` |
 | Each pilot drawn in his own fighter (a lever, off) | `hired_fighter_look.rs` (client) |
 | Orders | `command_computer::leader_takes`: attack and join, addressed alone |
 | The keys | `Alt+X`, `Alt+C`; *Aerotech strike* and *Aerotech recall* on the Controls page |
@@ -246,6 +248,12 @@ recording from before its preset had him, and co-op, fly without him.
 **He is never an entry of `Launch::lance`.** The client and the co-op return both
 find a mate's record as `lance[formation_slot - 1]`, so slot 4 would read
 entry 3.
+
+**Shot at, he climbs to 395 m over the ground and keeps his distance**, up to 800 m from the player, weaving, until
+nothing has shot at him for five seconds; then he comes back. Unsent over four armed minutes on each of the 38 scenes he
+is shot down on one and loses his engines on another, where he was shot down on seven while he only answered craft
+([ADR 0322](../decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md)). Sent by the player he stays at
+the target, and is lost on all seven.
 
 **The hazard after his death does not arise**: the group's orders walk the
 living actors of the group, and nothing keeps a leader's place.

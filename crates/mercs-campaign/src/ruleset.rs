@@ -2263,21 +2263,25 @@ pub enum LeaderSelector {
 /// **What a hired aerotech pilot does while he has no order** (`RULE` version
 /// 150, ADR 0322). The owner, 23 December 2026, asked whether he should
 /// defend himself before he is sent, answering "aircraft and DropShips only,
-/// then return to you": "yes to all". Enhanced's column; a recording made
-/// before 150 has him answer nobody.
-/// `MERCS_HIRED_CONDUCT=defends` (or `on`), `escort` (or `off`, `before`) or
-/// `direct` (or `original`). See `mercs_sim::hired_fighter::HiredConduct`.
+/// then return to you": "yes to all"; and shot at by anything else "he should
+/// attempt to distance himself while evading the attacker", unless he has an
+/// order to attack. A recording made before 150 has him do neither.
+/// `MERCS_HIRED_CONDUCT=evades` (or `on`), `defends`, `escort` (or `off`,
+/// `before`) or `direct` (or `original`). See `mercs_sim::hired_fighter::HiredConduct`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HiredConduct {
     /// He circles the player and answers nobody: every recording made before
     /// `RULE` version 150.
     Escort,
     /// He circles the player, and answers an aircraft or a DropShip that
-    /// comes after him: Enhanced's column.
+    /// comes after him.
     Defends,
     /// He flies at the player and turns about over his head, as the
     /// original's does, and answers nobody.
     Direct,
+    /// He answers as he does under `Defends`, and gets away from anything
+    /// else that shoots at him: Enhanced's column.
+    Evades,
 }
 
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
@@ -3348,10 +3352,11 @@ impl Rules {
         trap_markers: TrapMarkers::Dos,
         // A pilot's MASC, MechWarrior Online's (RULE 148, ADR 0320).
         masc: Masc::Online,
-        // The hired aerotech pilot flies (RULE 149, ADR 0321), and answers a
-        // craft that comes after him (RULE 150, ADR 0322).
+        // The hired aerotech pilot flies (RULE 149, ADR 0321), answers a
+        // craft that comes after him and gets away from anything else that
+        // shoots at him (RULE 150, ADR 0322).
         hired_fighter: HiredFighter::Flown,
-        hired_conduct: HiredConduct::Defends,
+        hired_conduct: HiredConduct::Evades,
         // A wingman is sent back to the player (RULE 151, ADR 0323).
         leader_selector: LeaderSelector::PlayersGroup,
     };
@@ -4382,11 +4387,11 @@ mod tests {
             leader_selector: LeaderSelector::PlayersGroup, LeaderSelector::PlayersGroup
             => {leader_selector: LeaderSelector::WorldSlot},
                {leader_selector: LeaderSelector::EveryGroup});
-        // RULE 150's conduct: he answers a craft in Enhanced alone.
+        // RULE 150's conduct: he answers a craft and evades in Enhanced alone.
         row!("the_hired_conduct_parts_the_columns";
-            hired_conduct: HiredConduct::Escort, HiredConduct::Defends
+            hired_conduct: HiredConduct::Escort, HiredConduct::Evades
             => {hired_conduct: HiredConduct::Escort}, {hired_conduct: HiredConduct::Defends},
-               {hired_conduct: HiredConduct::Direct});
+               {hired_conduct: HiredConduct::Direct}, {hired_conduct: HiredConduct::Evades});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

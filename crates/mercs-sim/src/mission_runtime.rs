@@ -45,6 +45,7 @@ use crate::steering::{
 use crate::targets::BoundTargets;
 use crate::world::World;
 
+mod hired_evasion;
 pub mod lock_sight;
 pub mod pilots;
 pub mod presented;
@@ -4320,6 +4321,8 @@ impl MissionRuntime {
         // **Which craft give way to their flight** (`RULE` 145), read once
         // from where every actor stands before any of them moves.
         self.read_craft_spacing();
+        // **What the hired fighter gets away from** (`RULE` 150).
+        self.step_hired_evasion();
         // **The hired fighter's height over the ground** (`RULE` 149).
         self.step_hired_fighter();
 
@@ -6380,11 +6383,11 @@ impl MissionRuntime {
     /// 150, [`crate::hired_fighter::Defence`]), as the player's own order to
     /// attack it would send him. Whether he is to go back to the player now.
     fn step_hired_defence(&mut self, index: usize) -> bool {
-        use crate::hired_fighter::{ANSWER_WITHIN, HiredConduct, Turn};
+        use crate::hired_fighter::{ANSWER_WITHIN, Turn};
         let Some(mut fighter) = self.hired_fighter else {
             return false;
         };
-        if fighter.conduct != HiredConduct::Defends {
+        if !fighter.conduct.answers() {
             return false;
         }
         let (Some(actor), Some(slot)) = (self.ai.get(index), self.ai_slot(index)) else {
@@ -6416,7 +6419,14 @@ impl MissionRuntime {
             .filter(|(_, far)| *far <= ANSWER_WITHIN)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(craft, _)| craft);
-        let turn = fighter.defence.step(after, still, apart);
+        // Shot at by something else he gets away from that, and answers
+        // nothing meanwhile.
+        let turn = if fighter.evasion.from_others {
+            let was = fighter.defence.answering.take();
+            was.map_or(Turn::Stay, |_| Turn::Return)
+        } else {
+            fighter.defence.step(after, still, apart)
+        };
         self.hired_fighter = Some(fighter);
         if let Turn::Answer(craft) = turn
             && let Some(order) = crate::command_computer::ORDERS
@@ -7316,7 +7326,10 @@ impl MissionRuntime {
         let circling = (circles && actor.rules.state == AiState::Follow as i16)
             .then(|| circle(Orbit::for_speed(speed), from))
             .flatten();
-        let wanted = circling.unwrap_or(mech.heading_degrees);
+        // Away from what shoots at him before the circle (`RULE` 150).
+        let away = self.hired_fighter.and_then(|f| f.evasion.heading);
+        let course = away.or(circling);
+        let wanted = course.unwrap_or(mech.heading_degrees);
         // The nearest craft first: it is the one he may not head for.
         let craft = self
             .craft_in_the_air(index)
@@ -7324,7 +7337,7 @@ impl MissionRuntime {
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let heading = craft
             .and_then(|(out, far)| round_craft(wanted, mech.heading_degrees, out, far, speed))
-            .or(circling)?;
+            .or(course)?;
         let error = Self::bearing_error(heading, mech.heading_degrees);
         Some(ai::classic_ai_yaw_command(error) / crate::movement::LEG_PAN_INPUT_RANGE)
     }
@@ -14888,6 +14901,11 @@ impl MissionRuntime {
             && attacker != self.own_source(struck)
         {
             self.mech_of(struck).last_damaged_by = Some(attacker);
+            if let (Struck::Ai(index), Some(fighter)) = (struck, &mut self.hired_fighter)
+                && fighter.slot == index
+            {
+                fighter.evasion.struck_by = Some(attacker);
+            }
             // **Who hurt an AI actor** (phase 2's D2, the owner's rule): a
             // pilot's or a bot's blow, never another AI Mech's, kept for
             // its `PlayerActor`. A net game's alone.
@@ -23077,6 +23095,8 @@ mod tests {
             (8, HiredConduct::Defends, true),
             (1, HiredConduct::Defends, false),
             (3, HiredConduct::Defends, false),
+            (2, HiredConduct::Evades, true),
+            (1, HiredConduct::Evades, false),
             (2, HiredConduct::Escort, false),
             (8, HiredConduct::Direct, false),
         ] {
@@ -23140,6 +23160,116 @@ mod tests {
                 runtime.step_group_orders();
                 assert_eq!(state(&runtime), at_it, "the player's strike");
             }
+        }
+    }
+
+    /// **He gets away from what shoots at him** (`RULE` 150): a Mech
+    /// attacking him within its reach, or one whose blow has landed; and from
+    /// a craft he was called back from. Not from one out of its reach, nor
+    /// one after somebody else, nor while he is on the player's strike, nor
+    /// under another conduct, nor as a wreck.
+    #[test]
+    fn the_hired_fighter_gets_away_from_what_shoots_at_him() {
+        use crate::command_computer::LEADER_SLOT;
+        use crate::hired_evasion::{CLIMB, QUIET_TICKS};
+        use crate::hired_fighter::{Fighter, HiredConduct};
+        let hired = |conduct: HiredConduct, class: i32, z: f32| {
+            let mut runtime = engagement(&[(0.0, 10_000.0), (0.0, z)]);
+            let his = runtime.actor_handles[1].unwrap();
+            runtime.ai[0].group = PLAYER_GROUP;
+            runtime.ai[0].formation_slot = LEADER_SLOT;
+            runtime.ai[0].engage_at_will = false;
+            let actor = runtime.world.actors.get_mut(i32::from(his.slot())).unwrap();
+            actor.allegiance = Some(ActorAllegiance::PlayerAligned);
+            actor.group = u32::from(PLAYER_GROUP);
+            let mut fighter = Fighter::new(0);
+            fighter.conduct = conduct;
+            runtime.hired_fighter = Some(fighter);
+            runtime.ai[1].mech.spec.actor_class = class;
+            runtime.step_group_orders();
+            runtime
+        };
+        let attack = |runtime: &mut MissionRuntime, at: u16| {
+            let rules = &mut runtime.ai[1].rules;
+            rules.state = AiState::Attack as i16;
+            rules.targets.working = at;
+        };
+        let tick = |runtime: &mut MissionRuntime| {
+            runtime.step_group_orders();
+            runtime.step_hired_evasion();
+            runtime.hired_fighter.unwrap().evasion
+        };
+        let reach = 20_000.0;
+        let mut runtime = hired(HiredConduct::Evades, 1, reach);
+        for slot in &mut runtime.ai[1].mech.slots {
+            slot.mount.class.maximum_range_units = 15_000.0;
+        }
+        let (player, his) = (
+            runtime.actor_handles[0].unwrap().0,
+            runtime.actor_handles[1].unwrap().0,
+        );
+        attack(&mut runtime, player);
+        assert_eq!(tick(&mut runtime).heading, None, "after the player");
+        attack(&mut runtime, his);
+        let evasion = tick(&mut runtime);
+        // The Mech is north of him: he goes south, to one side of it.
+        let heading = evasion.heading.expect("he gets away");
+        assert!((heading - 180.0).abs() < 60.0, "{heading}");
+        assert_eq!(evasion.climb(), CLIMB);
+        // It leaves him alone: he comes back, and not before.
+        attack(&mut runtime, player);
+        for _ in 0..QUIET_TICKS - 1 {
+            assert!(tick(&mut runtime).heading.is_some());
+        }
+        let evasion = tick(&mut runtime);
+        assert_eq!((evasion.heading, evasion.climb()), (None, 0.0));
+        // Sent, he stays at it; called back, he gets away again.
+        attack(&mut runtime, his);
+        assert!(tick(&mut runtime).heading.is_some());
+        runtime.pilots[0].lock = runtime.actor_handles[2];
+        assert_eq!(runtime.issue_order(0, LEADER_SLOT, 2), 1);
+        for _ in 0..QUIET_TICKS {
+            assert_eq!(tick(&mut runtime).heading, None, "sent");
+            assert_ne!(runtime.ai[0].rules.state, AiState::Follow as i16);
+        }
+        assert_eq!(runtime.issue_order(0, LEADER_SLOT, 3), 1);
+        assert!(tick(&mut runtime).heading.is_some(), "called back");
+        runtime.ai[0].mech.destroyed = true;
+        assert_eq!(tick(&mut runtime).heading, None, "a wreck");
+
+        // Out of its reach, and then its blow lands.
+        let mut runtime = hired(HiredConduct::Evades, 1, 60_000.0);
+        for slot in &mut runtime.ai[1].mech.slots {
+            slot.mount.class.maximum_range_units = 15_000.0;
+        }
+        attack(&mut runtime, his);
+        assert_eq!(tick(&mut runtime).heading, None, "out of reach");
+        attack(&mut runtime, player);
+        let by = runtime.ai_shot_source(1);
+        let hit = ResolvedHit {
+            location: BodyLocation::CenterTorso,
+            facing: damage::ArmorFacing::Front,
+        };
+        runtime.damage_live = true;
+        let mut report = StepReport::default();
+        runtime.deliver(Struck::Ai(0), 0.0, 1.0, hit, Some(by), &mut report);
+        assert!(tick(&mut runtime).heading.is_some(), "struck");
+        assert!(tick(&mut runtime).heading.is_some(), "and the tick after");
+
+        // A craft he was called back from, and the conducts that do not.
+        let mut runtime = hired(HiredConduct::Evades, 2, reach);
+        attack(&mut runtime, his);
+        assert_eq!(tick(&mut runtime).heading, None, "he answers it");
+        assert_eq!(runtime.issue_order(0, LEADER_SLOT, 3), 1);
+        assert!(tick(&mut runtime).heading.is_some(), "called back from it");
+        for conduct in [
+            HiredConduct::Defends,
+            HiredConduct::Escort,
+            HiredConduct::Direct,
+        ] {
+            let mut runtime = hired(conduct, 1, reach);
+            attack(&mut runtime, his);
+            assert_eq!(tick(&mut runtime).heading, None, "{conduct:?}");
         }
     }
 

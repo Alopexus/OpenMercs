@@ -231,7 +231,13 @@ impl Shell {
             );
         }
         match pilot {
-            Some(p) if p.selected && self.ruleset.rules.hired_conduct == HiredConduct::Defends => {
+            Some(p)
+                if p.selected
+                    && matches!(
+                        self.ruleset.rules.hired_conduct,
+                        HiredConduct::Defends | HiredConduct::Evades
+                    ) =>
+            {
                 format!(
                     "{name} flies this mission: until you send him he answers only aircraft and DropShips."
                 )

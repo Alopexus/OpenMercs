@@ -1,9 +1,10 @@
-# ADR 0322: The hired fighter answers aircraft and DropShips, and flies in Classic (RULE 150)
+# ADR 0322: The hired fighter answers aircraft and DropShips, gets away from the rest, and flies in Classic (RULE 150)
 
 - Status: **built, unflown** (2026-12-23). `RULE` version 150, one byte after 149's. No protocol and no save-format
   change.
-- **Open for the owner**: whether he should answer Mechs too (below: that is what kills him), and the picture of
-  each pilot's own fighter.
+- **Amended the same day, before any build of 150 was handed out**: shot at by anything he does not answer, he gets away
+  from it (below). The conduct byte's value 3, now Enhanced's column.
+- **Open for the owner**: the picture of each pilot's own fighter.
 - Related: [ADR 0321](0321-a-hired-aerotech-flies-with-the-lance.md) (the fighter),
   [hired aerotech pilots](../behavior/hired-aerotechs.md).
 
@@ -36,30 +37,77 @@ and DropShips on two, on `mcc5scn1` in eighteen of the seconds and on `wol2scn1`
 Mech on one, a DropShip on one and a building on three (`mcc5scn1` for seven seconds). His speed over the player's head falls to 9 m/s; circling it is
 25 to 37. The original's way stays as `MERCS_HIRED_CONDUCT=direct`.
 
-## It does not make him live longer
+## Answering craft does not make him live longer; getting away does
 
-Four armed minutes, the player walking for two of them and never sending him:
+Four armed minutes, the player walking for two of them and never sending him. "Answers" is the first build of 150
+(`MERCS_HIRED_CONDUCT=defends`), "gets away" Enhanced's column now:
 
-| Map | Shot down at 149 | At 150 | By |
-| --- | ---: | ---: | --- |
-| `gra2scn1` | 48 s | 48 s | a DropShip, before he is with the player |
-| `wol1scn1` | 91 s | 91 s | Mechs |
-| `lut3scn1` | 115 s | 115 s | Mechs |
-| `wol4scn1` | 119 s | 119 s | Mechs |
-| `mcc1scn1` | 141 s | 141 s | a Mech |
-| `lut6scn1` | 142 s | 142 s | Mechs |
-| `mcc5scn1` | 236 s | 233 s | Mechs, and an aircraft at the end |
-| the other 31 | lives | lives | |
+| Map | Shot down at 149 | Answers | Gets away | By | Away from the player (over 320 m) |
+| --- | ---: | ---: | ---: | --- | --- |
+| `gra2scn1` | 48 s | 48 s | lives | a DropShip, before he is with the player | still coming and going |
+| `wol1scn1` | 91 s | 91 s | lives | Mechs | turns back 425 m out |
+| `lut3scn1` | 115 s | 115 s | 187 s | Mechs | 86 s, to 816 m |
+| `wol4scn1` | 119 s | 119 s | lives | Mechs | 148 s, to 814 m |
+| `mcc1scn1` | 141 s | 141 s | lives | a Mech | 24 s, to 607 m, and back |
+| `lut6scn1` | 142 s | 142 s | lives, but without engines from 151 s | Mechs | 93 s, to 382 m |
+| `mcc5scn1` | 236 s | 233 s | lives | Mechs, and an aircraft at the end | 47 s, to 828 m |
+| the other 31 | lives | lives | lives | | |
 
-With the player kept whole for the four minutes it is eight maps under either rule, at the same seconds. A craft came
-after him within reach on two maps in all: `mcc5scn1` (he answers for five seconds and fires once) and `spa1scn1`
-(27 seconds, no shot). Six of the seven are Mechs', which circle under him and shoot up.
+On `lut6scn1` he is hit as he climbs, loses his engines and hangs in the air where he was: he outlives the four minutes
+and is of no more use. The player, who fights nobody here, is shot down himself on five of these maps (`wol4scn1` 79 s,
+`wol1scn1` 81, `lut3scn1` 121, `mcc5scn1` 191, `gra2scn1` 226), and from then on the fighter comes back to nobody.
 
-Where nothing is wrong nothing changed: he keeps 200 to 320 m from the player in every second he answers nobody.
+With the player kept whole for the four minutes, eight are lost while he answers alone, and four while he gets away
+(and `lut6scn1` as above; `lut4scn1` 173 s for 142, `wol5scn1` 177 for 146, `wol3scn1` 211 for 132, and `wol1scn1`, whole at the 148th second
+and gone in the 149th, as he was a second later before).
 
-**What would help is a choice of the owner's**: answering a Mech that shoots at him, or climbing and widening his circle
-under fire. Flown at the player's head he lives longer (five of the 38 against eight), because a Mech close under him
-cannot raise its guns that far.
+**Sent, he does none of it.** Sent at the nearest hostile whenever he is back, he is shot down on the same seven at the
+same seconds as before, but for `lut3scn1` (117 s for 113: between two orders he is not sent, and gets away).
+
+## How he gets away
+
+Asked what he should do about a Mech, the recommendation was to climb and keep his distance until it stops, untested; the
+owner's answer: "I agree with your recommendation. Unless he has an instruction to attack already, he should attempt to
+distance himself while evading the attacker."
+
+- **What counts as being shot at**: an actor of another side attacking him within the reach of its guns; a shot in the
+  air that will pass within 30 m of him in the next second, or a missile after him; a blow that has landed.
+- **He climbs to 395 m over the ground, flies away from the attacker, 40 degrees to one side and then to the other in turns of
+  three seconds, and no farther than 800 m from the player.** There he turns along that circle, and past it back in.
+- **Five seconds after the last of it he turns back** to the player, his circle and his height. In a flight on `lut3scn1`
+  he was away for 133 seconds, 820 m at the most; its Mechs disarmed, he was on his circle 25 seconds later and at his
+  height after 60.
+- **From a craft he is not answering** (he broke off, was called back, or is on his way in) he gets away toward the
+  player, for he answers it beside him. Kept 800 m out by `gra2scn1`'s DropShip instead, he never came back near enough
+  to answer it while it lived.
+- **While he gets away from anything else he answers no craft.** Staying at an aircraft with two Mechs shooting at him
+  is what lost him on `mcc5scn1`.
+
+**Height is what saves him.** An AI actor opens fire inside 350 m, measured up as well as along, and raises its guns 45
+degrees. The shapes tried, on the seven maps and on ten with the player kept whole:
+
+| Shape | Lost of 7 | Lost of 10 |
+| --- | ---: | ---: |
+| none (answers craft alone) | 7 | 8 |
+| away and weaving to 600 m, **no climb** | 7 | not flown |
+| climb 200 m, on his circle | 4 | not flown |
+| climb 200 m, a circle of 500 m | 5 | not flown |
+| climb 200 m, away to 800 m | 5 | 7 |
+| climb 300 m, on his circle | 4 | not flown |
+| climb 300 m, a circle of 700 m | 3 | not flown |
+| climb 300 m, away to 600 m | 3 | 5 |
+| climb 300 m, away to 800 m, the weave 20 degrees | 2 | 5 |
+| climb 300 m, across its line of fire, to 800 m | 2 | 5 |
+| climb 300 m, away to 800 m | 2 | 5 |
+| **climb 350 m, away to 800 m** | **1** | **4** |
+
+They were flown while it was built, the first of them without the last two points above. One flight a map: a difference of one is chance. That climbing matters, and distance without it does nothing, is not.
+
+**How it looks.** The highest he came to is 663 m over the map's zero (`gra2scn1`; on `spa1scn1` and `spa2scn1`, whose decks lie at
+1,998 m, 135 m over the deck); the remade sky's skyline stands 940 m high on `bet1scn1`. He takes 14 seconds to climb and
+about a minute to come down. Beside hills he keeps his height over the highest ground near him, so he can be 600 m over
+the valley he is in. At 800 m he is small and well into the haze of a
+map whose fog ends at 1,250 m, as `bet1scn1`'s.
 
 ## Each pilot in his own fighter: off, for the owner to see
 
@@ -88,9 +136,15 @@ theirs if he chooses the pictures.
 
 ## Known limits
 
-- **He is not saved by it** (above). One volley of the DropShip's on `gra2scn1` takes 28 points from one section, enough
+- **A volley can still take him at once.** One volley of the DropShip's on `gra2scn1` takes 28 points from one section, enough
   to bring down a whole fighter at once, whether he answers or not.
-- **He fires little.** Kept alive against that DropShip he answers it for 41 seconds and fires 16 shots.
+- **He fires little.** Kept alive against that DropShip he answered it for 41 seconds and fired 16 shots.
+- **Hunted, he may be gone for minutes**: on `lut3scn1`, the player kept whole, the Mechs keep after him and he does not
+  come back in the flight's last 133 seconds. He comes back when they are dead or let him go.
+- **What hunted him may turn on the player.** On `wol2scn1` the player, who does not fight in these flights, is brought
+  down at the 153rd second where he was not, on `lut2scn1` at the 78th for the 82nd; on `mcc1scn1` he is no longer brought
+  down (94 s), and on `mcc2scn1` later (167 s for 130).
+- **With the player's Mech destroyed he stops where he is** once he is not getting away: his orders name nobody. So at 149.
 - **While a craft hunts him and lives he goes out and back** between the player and 800 m, and does not settle into his
   circle until it is gone or has let him go.
 - **A DropShip that rams him shoves him along**, under 149's conduct as well: kept alive against `gra2scn1`'s for five
@@ -104,7 +158,8 @@ Simulated flights on the archive; nobody has flown it by hand yet.
 
 | What | Result |
 | --- | --- |
-| `gra2scn1`'s DropShip, brought down after two minutes, he kept alive | he answers it, never farther than 798 m, and is back at 200 to 320 m |
+| `gra2scn1`'s DropShip, brought down after three minutes, he kept alive | he answers it, never farther than 850 m, and is back at 200 to 320 m |
+| `lut3scn1`'s Mechs, disarmed after four minutes, he kept alive | never a kilometre from the player, and back at 200 to 320 m |
 | The same flights under 149's conduct | second for second as flown by a build of 149, on three maps |
 | Hired, launched, home, saved, reloaded, shot down, debriefed | in Enhanced and in Classic |
 | A Classic career of 139, 146, 148 and 149 | takes him; a recording of 149 keeps what it stored |
@@ -117,5 +172,6 @@ keeps that.
 
 ## To put it back
 
-`MERCS_HIRED_CONDUCT=escort` for `RULE` 149's fighter in Enhanced; `MERCS_HIRED_FIGHTER=off` for none in either preset.
+`MERCS_HIRED_CONDUCT=defends` for one who answers craft and gets away from nothing, `escort` for `RULE` 149's fighter in
+Enhanced; `MERCS_HIRED_FIGHTER=off` for none in either preset.
 Either makes a flight Custom.

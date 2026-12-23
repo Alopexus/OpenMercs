@@ -1331,12 +1331,15 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
-        // `defends` (or `on`) he answers a craft after him (`RULE` 150);
-        // `escort` (or `off`, `before`) nobody; `direct` (or `original`) he
+        // `evades` (or `on`) he answers a craft after him and gets away from
+        // anything else that shoots at him (`RULE` 150); `defends` the first
+        // alone; `escort` (or `off`, `before`) nobody; `direct` (or `original`) he
         // flies at the player; `classic` Classic's column.
         hired_conduct: if is(HIRED_CONDUCT_LEVER, &["classic"]) {
             Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_conduct)
-        } else if is(HIRED_CONDUCT_LEVER, &["defends", "on"]) {
+        } else if is(HIRED_CONDUCT_LEVER, &["evades", "on"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Evades)
+        } else if is(HIRED_CONDUCT_LEVER, &["defends"]) {
             Some(mercs_campaign::ruleset::HiredConduct::Defends)
         } else if is(HIRED_CONDUCT_LEVER, &["escort", "off", "before"]) {
             Some(mercs_campaign::ruleset::HiredConduct::Escort)
@@ -2094,11 +2097,12 @@ pub const MASC_LEVER: &str = "MERCS_MASC";
 /// Custom.
 pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
 
-/// **`MERCS_HIRED_CONDUCT=defends|on`, `escort|off|before`,
+/// **`MERCS_HIRED_CONDUCT=evades|on`, `defends`, `escort|off|before`,
 /// `direct|original` or `classic`**: what a hired aerotech pilot does while
 /// he has no order (`RULE` 150, ADR 0322,
-/// `mercs_sim::hired_fighter::HiredConduct`). `defends`, Enhanced's column:
-/// he answers an aircraft or a DropShip that comes after him. `escort`: he
+/// `mercs_sim::hired_fighter::HiredConduct`). `evades`, Enhanced's column: he
+/// answers an aircraft or a DropShip that comes after him, and gets away from
+/// anything else that shoots at him. `defends`: only the first. `escort`: he
 /// circles the player and answers nobody. `direct`: he flies at the player
 /// and turns about over his head, as the original's. Another than the
 /// column's makes a flight Custom.
@@ -4088,11 +4092,12 @@ mod presentation_tests {
             LeverRow {
                 test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_conduct),
-                columns: ["Escort", "Defends"],
+                columns: ["Escort", "Evades"],
                 lever: HIRED_CONDUCT_LEVER,
                 words: &[
                     ("escort off before classic OFF", "Escort"),
-                    ("defends on ON", "Defends"),
+                    ("evades on ON", "Evades"),
+                    ("defends", "Defends"),
                     ("direct original", "Direct"),
                     ("nonsense", COLUMN),
                 ],

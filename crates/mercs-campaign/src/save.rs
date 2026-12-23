@@ -1142,7 +1142,8 @@ const HEAD_VERSION: u16 = 1;
 /// return to you", and "Should Classic get him too?", "yes to all") appends
 /// one byte: **what a hired fighter does while he has no order**, 0 circles
 /// the player and answers nobody, 1 answers a craft that comes after him, 2
-/// flies at the player as the original's does (Enhanced 1; ADR 0322); and
+/// flies at the player as the original's does, 3 answers as 1 and gets away
+/// from anything else that shoots at him (Enhanced 3; ADR 0322); and
 /// Classic's column in 149's byte is 1, he flies. A Classic career saved at
 /// 149, which stored 0 as its column, takes 1 ([`take_corrections`]). A save
 /// that predates it takes its column's. **A recording that predates it
@@ -2554,11 +2555,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
     });
     // Version 150: one byte. 0 with no order he circles the player and
     // answers nobody; 1 he answers a craft after him; 2 he flies at the
-    // player (`mercs_sim::hired_fighter::HiredConduct`).
+    // player; 3 he answers a craft and evades the rest (`mercs_sim::hired_fighter::HiredConduct`).
     body.u8(match rules.hired_conduct {
         HiredConduct::Escort => 0,
         HiredConduct::Defends => 1,
         HiredConduct::Direct => 2,
+        HiredConduct::Evades => 3,
     });
     // Version 151: one byte. Whose rules send an actor to its group's leader
     // where they name him: 0 nobody's, 1 the player's group's, 2 every
@@ -6404,6 +6406,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
             0 => Some(HiredConduct::Escort),
             1 => Some(HiredConduct::Defends),
             2 => Some(HiredConduct::Direct),
+            3 => Some(HiredConduct::Evades),
             _ => None,
         })?)
     } else {
@@ -7653,7 +7656,8 @@ mod tests {
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
     /// From `0xdb0d_fce4_1e5b_fbbc` by version 150's byte, his conduct.
     /// From `0x8cc6_f016_8c82_ab53` by version 151's byte, the leader.
-    const FIXTURE_FINGERPRINT: u64 = 0x67cb_a578_cd2d_313a;
+    /// From `0x67cb_a578_cd2d_313a` by version 150's column, he evades.
+    const FIXTURE_FINGERPRINT: u64 = 0x5eae_8f19_426e_9c90;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7674,7 +7678,7 @@ mod tests {
             }
             if tag == TAG_RULESET {
                 assert_eq!(body.pop(), Some(1), "version 151's leader, our group's");
-                assert_eq!(body.pop(), Some(1), "version 150's conduct, defends");
+                assert_eq!(body.pop(), Some(3), "version 150's conduct, evades");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
                 assert_eq!(body.pop(), Some(1), "version 146's trap markers, the bait");
@@ -11714,7 +11718,7 @@ mod tests {
             Rule::since(
                 150,
                 1,
-                vec![field!(hired_conduct: HiredConduct; columns HiredConduct::Escort, HiredConduct::Defends; stores HiredConduct::Direct; replays HiredConduct::Escort)],
+                vec![field!(hired_conduct: HiredConduct; columns HiredConduct::Escort, HiredConduct::Evades; stores HiredConduct::Defends, HiredConduct::Direct; replays HiredConduct::Escort)],
             ),
             Rule::since(
                 151,

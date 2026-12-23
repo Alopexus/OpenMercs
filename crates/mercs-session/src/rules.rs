@@ -602,8 +602,9 @@ pub struct FlightRules {
     pub hired_fighter: mercs_sim::hired_fighter::HiredFighter,
     /// What he does while he has no order
     /// (`mercs_sim::hired_fighter::HiredConduct`, `RULE` version 150, ADR
-    /// 0322): under Enhanced he answers a craft that comes after him.
-    /// `MERCS_HIRED_CONDUCT=escort` for nobody.
+    /// 0322): under Enhanced he answers a craft that comes after him and gets
+    /// away from anything else that shoots at him.
+    /// `MERCS_HIRED_CONDUCT=escort` for neither.
     pub hired_conduct: mercs_sim::hired_fighter::HiredConduct,
     /// Whose rules send an actor to its group's leader where they name him
     /// (`mercs_sim::leader_selector::LeaderSelector`, `RULE` version 151, ADR
@@ -1423,6 +1424,9 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredConduct::Direct => {
                     mercs_sim::hired_fighter::HiredConduct::Direct
+                }
+                mercs_campaign::ruleset::HiredConduct::Evades => {
+                    mercs_sim::hired_fighter::HiredConduct::Evades
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

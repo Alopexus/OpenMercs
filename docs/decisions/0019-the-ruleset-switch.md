@@ -1745,10 +1745,11 @@ predates it takes its column's; a recording that predates it replays as flown (w
 
 Version 150 (the owner, the same day: "yes to all") appends one byte: **what a hired fighter does while he has no
 order**, `Rules::hired_conduct`, 0 he circles the player and answers nobody (`Escort`, **Classic's column**), 1 he
-answers an aircraft or a DropShip that comes after him (`Defends`, **Enhanced's column**), 2 he flies at the player as
-the original's (`Direct`). And **Classic's column in 149's byte is 1**, he flies: a Classic career saved at 149, which
+answers an aircraft or a DropShip that comes after him (`Defends`), 2 he flies at the player as the
+original's (`Direct`), 3 he answers as 1 and gets away from anything else that shoots at him (`Evades`, **Enhanced's
+column**). And **Classic's column in 149's byte is 1**, he flies: a Classic career saved at 149, which
 stored 0 as its column, takes 1. A save that predates it takes its column's; a recording that predates it replays as
-flown (0, and 149's byte as stored). `MERCS_HIRED_CONDUCT=escort` gives 0, `defends` 1, `direct` 2, `classic` Classic's
+flown (0, and 149's byte as stored). `MERCS_HIRED_CONDUCT=escort` gives 0, `defends` 1, `direct` 2, `evades` or `on` 3, `classic` Classic's
 column. See [0322](0322-the-hired-fighter-answers-craft-and-flies-in-classic.md).
 
 Version 151 (the owner, the same day) appends one byte: **whose rules send an actor to its group's leader where they
