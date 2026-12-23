@@ -636,6 +636,11 @@ pub struct FlightRules {
     /// ADR 0330): it has under both presets, and none in an older recording.
     /// `MERCS_SCENE_FORMATIONS=authored` for none.
     pub scene_formations: mercs_sim::scene_formations::SceneFormations,
+    /// What an AI ground actor does that drives and gets nowhere
+    /// (`mercs_sim::way_out::WayOut`, `RULE` version 157, ADR 0331): it backs
+    /// off and goes round under Enhanced, and presses on under Classic and in
+    /// an older recording. `MERCS_WAY_OUT=presses` for that.
+    pub way_out: mercs_sim::way_out::WayOut,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1487,6 +1492,10 @@ impl FlightRules {
                 mercs_campaign::ruleset::SceneFormations::Standard => {
                     mercs_sim::scene_formations::SceneFormations::Standard
                 }
+            },
+            way_out: match resolved.rules.way_out {
+                mercs_campaign::ruleset::WayOut::Presses => mercs_sim::way_out::WayOut::Presses,
+                mercs_campaign::ruleset::WayOut::BacksOff => mercs_sim::way_out::WayOut::BacksOff,
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

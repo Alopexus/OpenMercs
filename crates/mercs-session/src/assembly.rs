@@ -1623,6 +1623,13 @@ pub fn configure(
         "engine loss: {:?} (Crashes: a fighter or a helicopter without its engines falls and is destroyed where it lands, in an atmosphere, RULE 153; Hovers: it hangs where it lost them, Classic's and before RULE 153; MERCS_ENGINE_LOSS=hovers|crashes)",
         rules.engine_loss
     );
+    // **An AI ground actor that gets nowhere** (`RULE` 157, ADR 0331,
+    // Enhanced's column; Classic's and an older recording's presses on).
+    runtime.way_out = rules.way_out;
+    println!(
+        "way out: {:?} (BacksOff: an AI ground actor that drives and gets nowhere backs off and goes round, RULE 157; Presses: it presses on, Classic's and before RULE 157; MERCS_WAY_OUT=presses|backs-off)",
+        rules.way_out
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

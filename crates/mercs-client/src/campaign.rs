@@ -1409,6 +1409,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `presses` (or `off`, `before`) the rule before `RULE` 157,
+        // `backs-off` (or `on`) Enhanced's; `classic` Classic's column.
+        way_out: if is(WAY_OUT_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.way_out)
+        } else if is(WAY_OUT_LEVER, &["presses", "off", "before"]) {
+            Some(mercs_campaign::ruleset::WayOut::Presses)
+        } else if is(WAY_OUT_LEVER, &["backs-off", "on"]) {
+            Some(mercs_campaign::ruleset::WayOut::BacksOff)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2198,6 +2209,13 @@ pub const CLAN_JENNER_LEVER: &str = "MERCS_CLAN_JENNER";
 /// columns'; `authored` none, as every release has `wou1scn1`, and every
 /// flight's before the version. It makes a flight Custom.
 pub const SCENE_FORMATIONS_LEVER: &str = "MERCS_SCENE_FORMATIONS";
+
+/// **`MERCS_WAY_OUT=backs-off|on`, `presses|off|before` or `classic`**: what
+/// an AI ground actor does that drives and gets nowhere (`RULE` 157, ADR
+/// 0331, `mercs_sim::way_out`). `backs-off` is Enhanced's column, `presses`
+/// Classic's and every flight's before the version. The other one in either
+/// makes a flight Custom.
+pub const WAY_OUT_LEVER: &str = "MERCS_WAY_OUT";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4246,6 +4264,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_pressed_actor_backs_off_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.way_out),
+                columns: ["Presses", "BacksOff"],
+                lever: WAY_OUT_LEVER,
+                words: &[
+                    ("presses off before classic OFF", "Presses"),
+                    ("backs-off on ON", "BacksOff"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5365,6 +5395,16 @@ mod presentation_tests {
                 at: 155,
                 stored: &[],
                 replays: "Authored",
+                words: &[],
+            },
+            // RULE 157: a recording at 156 replays its actors pressing on.
+            RecordingRow {
+                test: "a_pressed_actor_backs_off_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.way_out),
+                careers: both(),
+                at: 156,
+                stored: &[],
+                replays: "Presses",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

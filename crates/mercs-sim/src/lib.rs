@@ -131,6 +131,7 @@ pub mod walk_off;
 pub mod walkoff_push;
 pub mod water_cooling;
 pub mod water_seeking;
+pub mod way_out;
 pub mod weapon_catalog;
 pub mod weapons;
 pub mod world;

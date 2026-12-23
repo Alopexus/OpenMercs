@@ -215,6 +215,14 @@ the avoidance pass. Measured on `bet3scn1` under the horizontal-velocity snap:
 the welded actor spends all forty thousand ticks in `target`, avoiding for
 38,731 of them, and no manoeuvre arm is ever selected for it.
 
+**Nor does it free a hovercraft in `attack`**: it backs away by the reverse
+byte, which the drive takes from the walk cycle's reverse gait, and a
+hovercraft has no walk cycle, so it drives on into what holds it for the
+arm's eight seconds. `iva1scn1`'s Savannah Masters stood against its hills so.
+**A departure above both, Enhanced's** (`RULE` 157, ADR 0331): any AI ground
+actor that has driven for three seconds and got nowhere backs off and goes
+round, in any state (`mercs_sim::way_out`).
+
 ### What this project builds
 
 `ai::classic_state_entry_goes_dormant`, `classic_state_entry_clears_throttle`

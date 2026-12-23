@@ -62,7 +62,7 @@ use crate::ruleset::{
     SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere,
     StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter,
     Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch,
-    WalkOff, WalkOffPush, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
+    WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
     WreckClearance, WreckParts,
 };
 
@@ -1179,7 +1179,12 @@ const HEAD_VERSION: u16 = 1;
 /// has the archive's standard ones**, 0 no, 1 yes (both columns 1; ADR 0330).
 /// A save that predates it takes its column's. **A recording that predates it
 /// replays as flown**: without.
-const RULESET_VERSION: u16 = 156;
+/// 157 (iva1scn1's Savannah Masters stuck on its hills) appends one byte:
+/// **what an AI ground actor does that drives and gets nowhere**, 0 it
+/// presses on (Classic's), 1 it backs off and goes round (Enhanced's; ADR
+/// 0331). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: pressing on.
+const RULESET_VERSION: u16 = 157;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2624,6 +2629,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         SceneFormations::Authored => 0,
         SceneFormations::Standard => 1,
     });
+    // Version 157: one byte. 0 an actor that gets nowhere presses on, 1 it
+    // backs off and goes round (`mercs_sim::way_out`).
+    body.u8(match rules.way_out {
+        WayOut::Presses => 0,
+        WayOut::BacksOff => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3241,6 +3252,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 156: wou1's lance had no formation.
     if version < 156 {
         ruleset.rules.scene_formations = SceneFormations::Authored;
+    }
+    // Flown before version 157: an actor that gets nowhere presses on.
+    if version < 157 {
+        ruleset.rules.way_out = WayOut::Presses;
     }
     Ok(ruleset)
 }
@@ -4620,6 +4635,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.engine_loss
         },
+        // Nor, from before 157, the way out of an actor that gets nowhere.
+        way_out: if version < 157 {
+            Rules::CLASSIC.way_out
+        } else {
+            ruleset.rules.way_out
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4634,6 +4655,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.hired_conduct = as_classic_now.hired_conduct;
         ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
         ruleset.rules.engine_loss = as_classic_now.engine_loss;
+        ruleset.rules.way_out = as_classic_now.way_out;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -5069,6 +5091,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         arena_starts: Rules::ENHANCED.arena_starts,
         clan_jenner: Rules::ENHANCED.clan_jenner,
         scene_formations: Rules::ENHANCED.scene_formations,
+        way_out: Rules::ENHANCED.way_out,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6565,6 +6588,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 157: what an actor that gets nowhere does.
+    let way_out = if version >= 157 {
+        Some(cursor.code("way out", |c| match c {
+            0 => Some(WayOut::Presses),
+            1 => Some(WayOut::BacksOff),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6726,6 +6759,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         arena_starts: arena_starts.unwrap_or(Rules::CLASSIC.arena_starts),
         clan_jenner: clan_jenner.unwrap_or(Rules::CLASSIC.clan_jenner),
         scene_formations: scene_formations.unwrap_or(Rules::CLASSIC.scene_formations),
+        way_out: way_out.unwrap_or(Rules::CLASSIC.way_out),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6848,6 +6882,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         arena_starts: arena_starts.unwrap_or(column.arena_starts),
         clan_jenner: clan_jenner.unwrap_or(column.clan_jenner),
         scene_formations: scene_formations.unwrap_or(column.scene_formations),
+        way_out: way_out.unwrap_or(column.way_out),
         ..rules
     };
     let as_classic = Presentation {
@@ -7810,7 +7845,8 @@ mod tests {
     /// From `0x8cc6_f016_8c82_ab53` by version 151's byte, the leader.
     /// From `0x67cb_a578_cd2d_313a` by the four bytes of versions 152 to 155.
     /// From `0xba8e_8c10_0c0a_ea5e` by version 156's byte, the formations.
-    const FIXTURE_FINGERPRINT: u64 = 0x8a27_74eb_cfa9_f645;
+    /// From `0x8a27_74eb_cfa9_f645` by version 157's byte, the way out.
+    const FIXTURE_FINGERPRINT: u64 = 0x632b_3789_5c67_c154;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7830,6 +7866,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
                 assert_eq!(body.pop(), Some(1), "version 151's leader, our group's");
                 assert_eq!(body.pop(), Some(1), "version 150's conduct, defends");
                 assert_eq!(
@@ -8530,6 +8567,8 @@ mod tests {
                 155 => 1,
                 // Whether a scene without formations has the standard (156).
                 156 => 1,
+                // What an actor that gets nowhere does (157).
+                157 => 1,
                 _ => 1,
             })
             .sum()
@@ -9621,6 +9660,7 @@ mod tests {
                     arena_starts: preset.rules.arena_starts,
                     clan_jenner: preset.rules.clan_jenner,
                     scene_formations: preset.rules.scene_formations,
+                    way_out: preset.rules.way_out,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9790,6 +9830,7 @@ mod tests {
                         arena_starts: flat_flown.rules.arena_starts,
                         clan_jenner: flat_flown.rules.clan_jenner,
                         scene_formations: flat_flown.rules.scene_formations,
+                        way_out: flat_flown.rules.way_out,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -10079,6 +10120,7 @@ mod tests {
                     arena_starts: preset.rules.arena_starts,
                     clan_jenner: preset.rules.clan_jenner,
                     scene_formations: preset.rules.scene_formations,
+                    way_out: preset.rules.way_out,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -10128,7 +10170,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                156.. => 99,
+                157.. => 100,
+                156 => 99,
                 155 => 98,
                 154 => 97,
                 153 => 96,
@@ -10352,6 +10395,7 @@ mod tests {
                         arena_starts: preset.rules.arena_starts,
                         clan_jenner: preset.rules.clan_jenner,
                         scene_formations: preset.rules.scene_formations,
+                        way_out: preset.rules.way_out,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10518,6 +10562,7 @@ mod tests {
                         arena_starts: preset.rules.arena_starts,
                         clan_jenner: preset.rules.clan_jenner,
                         scene_formations: preset.rules.scene_formations,
+                        way_out: preset.rules.way_out,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10736,6 +10781,7 @@ mod tests {
                 arena_starts: old_enhanced.rules.arena_starts,
                 clan_jenner: old_enhanced.rules.clan_jenner,
                 scene_formations: old_enhanced.rules.scene_formations,
+                way_out: old_enhanced.rules.way_out,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -11077,6 +11123,7 @@ mod tests {
                 arena_starts: Rules::ENHANCED.arena_starts,
                 clan_jenner: Rules::ENHANCED.clan_jenner,
                 scene_formations: Rules::ENHANCED.scene_formations,
+                way_out: Rules::ENHANCED.way_out,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -11114,6 +11161,7 @@ mod tests {
                     arena_starts: ArenaStarts::Titanium,
                     clan_jenner: ClanJenner::InnerSphere,
                     scene_formations: SceneFormations::Authored,
+                    way_out: WayOut::Presses,
                     ..flown
                 },
                 "a recording at {version}"
@@ -11175,6 +11223,7 @@ mod tests {
                     arena_starts: Rules::ENHANCED.arena_starts,
                     clan_jenner: Rules::ENHANCED.clan_jenner,
                     scene_formations: Rules::ENHANCED.scene_formations,
+                    way_out: Rules::ENHANCED.way_out,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11975,6 +12024,11 @@ mod tests {
                 1,
                 vec![field!(scene_formations: SceneFormations; columns SceneFormations::Standard, SceneFormations::Standard; stores SceneFormations::Authored, SceneFormations::Standard; replays SceneFormations::Authored)],
             ),
+            Rule::since(
+                157,
+                1,
+                vec![field!(way_out: WayOut; columns WayOut::Presses, WayOut::BacksOff; stores WayOut::Presses, WayOut::BacksOff; replays WayOut::Presses)],
+            ),
         ]
     }
 
@@ -12230,6 +12284,7 @@ mod tests {
         expected.rules.arena_starts = ArenaStarts::Titanium;
         expected.rules.clan_jenner = ClanJenner::InnerSphere;
         expected.rules.scene_formations = SceneFormations::Authored;
+        expected.rules.way_out = WayOut::Presses;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12261,6 +12316,7 @@ mod tests {
         file.ruleset.rules.arena_starts = Rules::ENHANCED.arena_starts;
         file.ruleset.rules.clan_jenner = Rules::ENHANCED.clan_jenner;
         file.ruleset.rules.scene_formations = Rules::ENHANCED.scene_formations;
+        file.ruleset.rules.way_out = Rules::ENHANCED.way_out;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -13075,6 +13131,7 @@ mod tests {
             arena_starts: ArenaStarts::Titanium,
             clan_jenner: ClanJenner::InnerSphere,
             scene_formations: SceneFormations::Authored,
+            way_out: WayOut::Presses,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13182,6 +13239,7 @@ mod tests {
             arena_starts: ArenaStarts::Titanium,
             clan_jenner: ClanJenner::InnerSphere,
             scene_formations: SceneFormations::Authored,
+            way_out: WayOut::Presses,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

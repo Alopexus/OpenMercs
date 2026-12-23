@@ -51,6 +51,7 @@ pub mod pilots;
 pub mod presented;
 pub mod relief_ai;
 pub mod steer_round;
+mod way_out;
 
 pub use pilots::{Bot, Pilot, PilotReport, Presented};
 
@@ -2977,6 +2978,12 @@ pub struct MissionRuntime {
     /// **What a craft without its engines does** (`RULE` 153, ADR 0325):
     /// hovers, as both builds, by default. See [`crate::engine_loss`].
     pub engine_loss: crate::engine_loss::EngineLoss,
+    /// **What an AI ground actor does that drives and gets nowhere** (`RULE`
+    /// 157, ADR 0331): presses on, as both builds, by default. See
+    /// [`crate::way_out`].
+    pub way_out: crate::way_out::WayOut,
+    /// Each AI actor's way out, under that rule alone.
+    pub(crate) way_outs: Vec<crate::way_out::Way>,
     /// The mission second each group of DropShips lost the last that could
     /// fly, by group; written under that rule alone.
     pub(crate) dropships_lost_at: BTreeMap<u8, i32>,
@@ -4106,6 +4113,8 @@ impl MissionRuntime {
             disable_on_leg: crate::disable_on_leg::DisableOnLeg::Deadline,
             craft_arrivals: crate::craft_arrivals::CraftArrivals::Awaited,
             engine_loss: crate::engine_loss::EngineLoss::Hovers,
+            way_out: crate::way_out::WayOut::Presses,
+            way_outs: Vec::new(),
             dropships_lost_at: BTreeMap::new(),
             relief_ai: relief_ai::ReliefAiState::default(),
             pair_frame: crate::actor_pair_frame::PairFrame::Origins,
@@ -7180,6 +7189,8 @@ impl MissionRuntime {
         if cooling.is_some() {
             report.water_seeking_steps += 1;
         }
+        // Held where it drives, it backs off and goes round (`RULE` 157).
+        let way_out = self.way_out_legs(index);
         self.shed_class8_trail(index, report);
 
         // **What its shots converge on: the original's point, under either
@@ -7224,6 +7235,13 @@ impl MissionRuntime {
             input.turn = turn;
             input.throttle = throttle;
             input.reverse = false;
+        }
+        if clearing.is_none()
+            && let Some((turn, reverse)) = way_out
+        {
+            input.turn = turn;
+            input.throttle = 1.0;
+            input.reverse = reverse;
         }
         Self::integrate(
             &mut self.ai[index].mech,

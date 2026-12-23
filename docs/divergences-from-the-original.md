@@ -8,6 +8,14 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## An AI actor that gets nowhere backs off and goes round, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0331](decisions/0331-an-ai-actor-that-gets-nowhere-backs-off-and-goes-round.md), `RULE` version 157, Enhanced's
+column. **In the original** an AI vehicle held against a hill or a wall drives on at it until its orders change, and a
+hovercraft cannot back away at all: `iva1scn1`'s Savannah Masters stood against its hills for minutes. **Here**,
+Enhanced's backs off after three seconds and goes round, whatever holds it. **Classic's press on**, as the original's.
+**To put it back**: `MERCS_WAY_OUT=presses`. **To have it in Classic**: `MERCS_WAY_OUT=backs-off`.
+
 ## A mission takes the lancemates its briefing allows, and MAS7's stand clear, both presets, 2026-12-24 — built, unflown
 
 [ADR 0330](decisions/0330-a-mission-takes-the-lancemates-its-briefing-allows.md). **In the original** a mission's

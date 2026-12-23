@@ -1786,6 +1786,12 @@ inside the player (`Authored`), 1 yes (`Standard`). **Both columns 1.** A save t
 recording that predates it replays as flown. `MERCS_SCENE_FORMATIONS=authored` gives 0, `standard` 1. See
 [0330](0330-a-mission-takes-the-lancemates-its-briefing-allows.md).
 
+Version 157 (a report of `iva1scn1`'s Savannah Masters, 24 December 2026) appends one byte: **what an AI ground actor
+does that drives and gets nowhere**, `Rules::way_out`, 0 it presses on (`Presses`, **Classic's column**, both builds'),
+1 it backs off and goes round (`BacksOff`, **Enhanced's column**). A save that predates it takes its column's; a
+recording that predates it replays as flown (it presses on). `MERCS_WAY_OUT=presses` gives 0, `backs-off` 1. See
+[0331](0331-an-ai-actor-that-gets-nowhere-backs-off-and-goes-round.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

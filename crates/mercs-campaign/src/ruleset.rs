@@ -2361,6 +2361,22 @@ pub enum SceneFormations {
     Standard,
 }
 
+/// **What an AI ground actor does that drives and gets nowhere** (`RULE`
+/// version 157, Enhanced's column, ADR 0331): it backs off and goes round
+/// what holds it, whatever its state. Classic's presses on, as in both
+/// original builds, and so does every recording's made before 157.
+/// **Classic's value is one line, [`Rules::CLASSIC`]'s.**
+/// `MERCS_WAY_OUT=presses` (or `off`, `before`), `backs-off` (or `on`). See
+/// `mercs_sim::way_out`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WayOut {
+    /// It presses on: Classic's column and every recording made before
+    /// `RULE` version 157.
+    Presses,
+    /// It backs off and goes round: Enhanced's column.
+    BacksOff,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2888,6 +2904,9 @@ pub struct Rules {
     /// Whether a scene that loads no formations has the standard ones
     /// (`RULE` version 156): it has in both columns.
     pub scene_formations: SceneFormations,
+    /// What an AI ground actor does that drives and gets nowhere (`RULE`
+    /// version 157): presses on in Classic, backs off in Enhanced.
+    pub way_out: WayOut,
 }
 
 impl Rules {
@@ -3197,6 +3216,9 @@ impl Rules {
         clan_jenner: ClanJenner::Iic,
         // wou1's lance stands in its formation (RULE 156, ADR 0330).
         scene_formations: SceneFormations::Standard,
+        // An actor that gets nowhere presses on (RULE 157, ADR 0331), as in
+        // both builds: `BacksOff` here gives Classic the way out.
+        way_out: WayOut::Presses,
     };
 
     /// The project's departures, every one: the default.
@@ -3472,6 +3494,8 @@ impl Rules {
         clan_jenner: ClanJenner::Iic,
         // wou1's lance stands in its formation (RULE 156, ADR 0330).
         scene_formations: SceneFormations::Standard,
+        // An actor that gets nowhere backs off (RULE 157, ADR 0331).
+        way_out: WayOut::BacksOff,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4525,6 +4549,10 @@ mod tests {
         row!("both_presets_give_wou1_the_standard_formations";
             scene_formations: SceneFormations::Standard, SceneFormations::Standard
             => {scene_formations: SceneFormations::Authored});
+        // RULE 157's way out: Enhanced's alone.
+        row!("the_way_out_parts_the_columns";
+            way_out: WayOut::Presses, WayOut::BacksOff
+            => {way_out: WayOut::Presses}, {way_out: WayOut::BacksOff});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's
