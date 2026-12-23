@@ -1,0 +1,38 @@
+{
+  "node_2": {
+    "part": "FL1LULEG",
+    "away": 60.0,
+    "seat": 44.0,
+    "why": "the hinge kept where the game has it: the drawn hip drum, 60 down and behind, would leave the thigh 114 long and the standing leg at 98.7 percent of its reach; a round hub about the game's hinge stands on the hip block instead. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_5": {
+    "part": "FL1RULEG",
+    "away": 60.0,
+    "seat": 44.0,
+    "why": "as node_2. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_3": {
+    "part": "FL1LLLEG",
+    "away": 60.0,
+    "seat": 27.0,
+    "why": "the hinge is on the drawn knee disc, 53.7 from the game's; the shin is cut concentric with it; what leaves its seat is the front plates folding past the housing. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_6": {
+    "part": "FL1RLLEG",
+    "away": 60.0,
+    "seat": 27.0,
+    "why": "as node_3. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_4": {
+    "part": "FL1LFOOT",
+    "away": 30.0,
+    "seat": 16.0,
+    "why": "the hinge is on the drawn ankle drum, 49.3 from the game's; the round form the finder takes 28 off is the foot's cradle, no socket. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_7": {
+    "part": "FL1RFOOT",
+    "away": 30.0,
+    "seat": 16.0,
+    "why": "as node_4. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}
