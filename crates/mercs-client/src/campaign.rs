@@ -6252,6 +6252,10 @@ pub fn selftest_screens(bytes: &[u8]) {
     } else {
         archive
     };
+    // `MERCS_SELFTEST_COOP`: the co-op pages alone.
+    if std::env::var_os("MERCS_SELFTEST_COOP").is_some() {
+        return selftest_coop_page(bytes);
+    }
     let root = std::env::temp_dir().join(format!("mercs-shell-selftest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut shell = Shell::new(SaveStore::new(root.clone()));
@@ -8579,6 +8583,7 @@ pub fn selftest_coop_page(bytes: &[u8]) {
         let mut host = host.borrow_mut();
         for _ in 0..3 {
             let (painted, _) = host.run(size, |context| {
+                context.data_mut(|d| d.insert_temp(egui::Id::new(screens::TITLE_STILL), true));
                 screens::draw(context, shell, &archive, &mut notice, &mut effect);
             });
             paint = Some(painted);
@@ -8694,6 +8699,42 @@ pub fn selftest_coop_page(bytes: &[u8]) {
     let _ = pump_until(&mut shell, &|p| {
         p.lance.iter().any(|r| r.key == Some(key) && r.row.ready)
     });
+    // **A second player in this client**, whose own page of the lobby is a
+    // picture too (`MERCS_NET_IDENTITY`, a file of the run's own): the
+    // company has no Mech for either, so both fly the loan (ADR 0332).
+    if std::env::var_os("MERCS_NET_IDENTITY").is_some() {
+        let mut player = Shell::new(SaveStore::new(out.join("coop-page-player-saves")));
+        crate::net_shell::NO_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+        let nobody = std::net::UdpSocket::bind("127.0.0.1:0").expect("a loopback socket");
+        let quiet = mercs_net::discovery::BrowserOptions {
+            targets: vec![nobody.local_addr().expect("its address")],
+            ..mercs_net::discovery::BrowserOptions::default()
+        };
+        crate::net_shell::with(|page| page.open_at(bytes, quiet));
+        let hash = mercs_server::archive_hash(bytes);
+        crate::coop_remote::with(|l| l.join(&at.to_string(), "Holt", hash, ""));
+        let told = || {
+            crate::coop_remote::with(|l| {
+                l.pump(Instant::now());
+                l.remote().is_some_and(|r| r.state().is_some())
+            })
+        };
+        let _ = pump_until(&mut shell, &|p| {
+            told();
+            !p.waiting.is_empty()
+        });
+        crate::coop_host::with(|h| {
+            if let Some(holt) = h
+                .page(&shell)
+                .and_then(|p| p.waiting.first().map(|w| w.key))
+                && let Some(lobby) = h.lobby()
+            {
+                lobby.admit(&mut shell, &holt);
+            }
+        });
+        let _ = pump_until(&mut shell, &|_| told());
+        shoot("guest", &mut player);
+    }
     shoot("lance", &mut shell);
     crate::coop_host::with(|h| h.assigning = Some(key));
     shoot("assign", &mut shell);

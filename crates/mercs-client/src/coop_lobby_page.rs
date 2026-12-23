@@ -143,7 +143,7 @@ pub(crate) fn lance_line(row: &RosterRow) -> String {
     } else {
         format!("{} (AI)", row.name)
     };
-    let mech = row.mech.as_ref().map_or("no Mech", |(_, d)| d.as_str());
+    let mech = mercs_coop::page::mech_words(row);
     let mark = match (row.player, row.connected, row.ready) {
         (false, ..) => "",
         (true, false, _) => "  offline",
@@ -167,6 +167,16 @@ fn own_mech(
     section(ui, "Your Mech");
     let me = guest(state, crew);
     match me.and_then(|r| r.mech.as_ref()) {
+        Some(_) if me.is_some_and(|row| row.loan) => {
+            note(
+                ui,
+                &me.map(mercs_coop::page::mech_words).unwrap_or_default(),
+            );
+            note(
+                ui,
+                "The commander has no Mech for you, so you fly this hovercraft for the mission. Losing it costs nothing.",
+            );
+        }
         Some((_, name)) => note(ui, name),
         None if state
             .contract
@@ -264,6 +274,7 @@ fn contract(
                 MechHome::Destroyed => "Mech destroyed, home for repair",
                 MechHome::Lost => "Mech lost: its engine destroyed",
                 MechHome::Contract => "Flew the contract's own Mech",
+                MechHome::Loan => "Flew the Savannah Master on loan",
             };
             note(ui, &format!("{}: {} kills. {fate}.", line.name, line.kills));
         }

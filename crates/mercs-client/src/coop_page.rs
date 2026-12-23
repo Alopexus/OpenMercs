@@ -250,8 +250,7 @@ fn lance_row(
             format!("{} (AI)", r.name)
         };
         body(ui, &who);
-        let mech = r.mech.as_ref().map_or("no Mech", |(_, d)| d.as_str());
-        data(ui, mech);
+        data(ui, &mercs_coop::page::mech_words(r));
         if r.player {
             let mark = match (r.connected, r.ready) {
                 (false, _) => "offline",
@@ -264,6 +263,9 @@ fn lance_row(
     let Some(key) = row.key else {
         return;
     };
+    if let Some(words) = row.note {
+        muted(ui, words);
+    }
     ui.horizontal(|ui| {
         let allowance = row.allowance.unwrap_or(Allowance::Limit(0));
         muted(ui, "allowance");
@@ -384,6 +386,7 @@ pub(super) fn debrief_panel(context: &egui::Context) {
                         MechHome::Destroyed => ("Mech destroyed, home for repair", palette::AMBER),
                         MechHome::Lost => ("Mech lost: its engine destroyed", palette::MONEY_NEG),
                         MechHome::Contract => ("Flew the contract's own Mech", palette::TEXT_MUTED),
+                        MechHome::Loan => ("Flew the Savannah Master on loan", palette::TEXT_MUTED),
                     };
                     label(ui, &type_ramp::BODY_SMALL, ink, fate);
                     ui.add_space(6.0);

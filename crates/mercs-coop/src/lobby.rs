@@ -22,7 +22,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use mercs_assets::mission_runtime::AssemblyReport;
-use mercs_campaign::career::{Career, Identity, Launch};
+use mercs_campaign::career::{Career, Identity, Launch, Mech};
 use mercs_campaign::coop::{self as rules, PlayerKey};
 use mercs_net::coop::{
     BayRow, CoopHello, CoopNotice, CoopRefusal, CoopRequest, CoopState, DebriefLine, MechHome,
@@ -157,6 +157,12 @@ pub struct CoopLobby {
     arrivals: u64,
     // The commander can switch contracts without a network event.
     last_contract: Option<(String, String, String)>,
+    /// The bay's Mechs and who crews each, as last told: he buys, sells and
+    /// reassigns on his own pages, and a player's loan turns on it.
+    last_bay: Vec<(Option<Identity>, Option<Identity>)>,
+    /// The hovercraft a player flies when there is no Mech for them (ADR
+    /// 0332), from the archive; `None` when it holds none.
+    loan: Option<Mech>,
 }
 
 fn say(config: &LobbyConfig, line: impl AsRef<str>) {
@@ -171,6 +177,8 @@ impl CoopLobby {
         let cert = ServerCert::generate()?;
         let server = Server::bind(config.bind, &cert, config.transport)?;
         say(&config, format!("listening on {}", server.local_addr()));
+        let loan = mercs_assets::mission_runtime::authored_config(&config.archive, rules::LOAN)
+            .map(rules::loan);
         Ok(Self {
             config,
             server,
@@ -181,6 +189,8 @@ impl CoopLobby {
             chat: Vec::new(),
             arrivals: 0,
             last_contract: None,
+            last_bay: Vec::new(),
+            loan,
         })
     }
 
@@ -378,6 +388,14 @@ impl CoopLobby {
         });
         let mut changed = self.last_contract != contract;
         self.last_contract = contract;
+        let bay: Vec<_> = shell.career.as_ref().map_or_else(Vec::new, |c| {
+            c.hangar
+                .iter()
+                .map(|m| (m.identity, m.assigned_crew))
+                .collect()
+        });
+        changed |= self.last_bay != bay;
+        self.last_bay = bay;
         while let Some(event) = self.server.poll() {
             changed |= self.on_event(shell, event);
         }
@@ -715,8 +733,24 @@ impl CoopLobby {
     }
 
     /// The roster as every player sees it (the commander's page's lance).
-    pub(crate) fn roster(&self, career: &Career) -> Vec<RosterRow> {
-        roster_rows(career, &self.members)
+    pub(crate) fn roster(&self, career: &Career, shell: &Shell) -> Vec<RosterRow> {
+        roster_rows(career, &self.members, &self.loans(career, shell))
+    }
+
+    /// The crew records of the connected players who would fly the loan if
+    /// the commander launched now; none where the contract supplies craft.
+    fn loans(&self, career: &Career, shell: &Shell) -> Vec<Identity> {
+        let supplied = shell
+            .contract
+            .as_ref()
+            .is_some_and(|c| Shell::coop_supplies_craft(&c.scenario));
+        if self.loan.is_none() || supplied {
+            return Vec::new();
+        }
+        rules::owed_a_loan(career, &self.connected())
+            .iter()
+            .filter_map(|key| rules::crew_of(career, key))
+            .collect()
     }
 
     /// **The lobby as each admitted player sees it**, sent to each.
@@ -725,6 +759,7 @@ impl CoopLobby {
             return;
         };
         let contract = std::cell::OnceCell::new();
+        let roster = self.roster(career, shell);
         for (&conn, member) in &self.members {
             let Some(key) = member.key.filter(|_| member.admitted) else {
                 continue;
@@ -733,7 +768,7 @@ impl CoopLobby {
                 let (scene, text) = shell.coop_briefing(&self.config.archive)?;
                 Some((scene, bounded_briefing(text)))
             });
-            let state = state_for(career, shell, &self.members, &key, briefing.clone());
+            let state = state_for(career, shell, roster.clone(), &key, briefing.clone());
             self.send(conn, &CoopNotice::State(Box::new(state)));
         }
     }
@@ -747,11 +782,13 @@ impl CoopLobby {
             return Err("A mission is already in flight.".into());
         }
         let connected = self.connected();
-        let coop = shell.coop_launch(&connected).map_err(|effect| {
-            shell
-                .take_notice()
-                .unwrap_or_else(|| format!("the shell did not launch: {effect:?}"))
-        })?;
+        let coop = shell
+            .coop_launch(&connected, self.loan.as_ref())
+            .map_err(|effect| {
+                shell
+                    .take_notice()
+                    .unwrap_or_else(|| format!("the shell did not launch: {effect:?}"))
+            })?;
         let places: Vec<usize> = coop.seats.iter().map(|s| s.lance_index).collect();
         let settings = MatchSettings::new(coop.launch.clone()).with_coop_people(places.clone());
         let (assembled, seating) =
@@ -871,10 +908,13 @@ impl CoopLobby {
         // Who flew which Mech, for the debrief's lines: `None` for one who
         // flew the contract's own (the commander on the four scenes that
         // author their own player, sig2's and sig4's guests; ADR 0222 §12).
+        // A loan is said as one ([`MechHome::Loan`]).
         let flies = mercs_session::launch::career_lance_reaches(&closure);
-        let mut flew: Vec<(String, Option<Option<Identity>>, u32)> = vec![(
+        let mut flew: Vec<(String, Result<Option<Identity>, MechHome>, u32)> = vec![(
             launch.player.person_name.clone(),
-            flies.then_some(launch.player.mech.identity),
+            flies
+                .then_some(launch.player.mech.identity)
+                .ok_or(MechHome::Contract),
             session.runtime.confirmed_kills(),
         )];
         for &(place, kills) in &back.people {
@@ -882,11 +922,14 @@ impl CoopLobby {
                 let career = seating
                     .pilot_of(place)
                     .is_none_or(|p| *seating.craft_of(p) == mercs_session::coop::SeatCraft::Career);
-                flew.push((
-                    seat.person_name.clone(),
-                    career.then_some(seat.mech.identity),
-                    kills,
-                ));
+                let home = if rules::is_loan(&seat.mech) {
+                    Err(MechHome::Loan)
+                } else {
+                    career
+                        .then_some(seat.mech.identity)
+                        .ok_or(MechHome::Contract)
+                };
+                flew.push((seat.person_name.clone(), home, kills));
             }
         }
         let effect = shell.coop_mission_returned(back.returned, &flown);
@@ -901,7 +944,7 @@ impl CoopLobby {
             .map(|(name, mech, kills)| DebriefLine {
                 name,
                 kills,
-                mech: mech.map_or(MechHome::Contract, |mech| home_of(career, mech)),
+                mech: mech.map_or_else(|home| home, |mech| home_of(career, mech)),
             })
             .collect();
         let debrief = CoopDebrief {
@@ -959,11 +1002,10 @@ fn coop_briefing_stops_before_a_split_character() {
 fn state_for(
     career: &Career,
     shell: &Shell,
-    members: &BTreeMap<ConnId, Member>,
+    roster: Vec<RosterRow>,
     key: &PlayerKey,
     contract: Option<(String, String)>,
 ) -> CoopState {
-    let roster = roster_rows(career, members);
     let bay = bay_rows(career);
     let (own_mech, inventory) = rules::mech_of(career, key)
         .and_then(|id| career.hangar.iter().find(|m| m.identity == Some(id)))
@@ -984,8 +1026,12 @@ fn state_for(
 }
 
 /// The lance's rows: the commander, the players, and the crew who have a
-/// Mech.
-fn roster_rows(career: &Career, members: &BTreeMap<ConnId, Member>) -> Vec<RosterRow> {
+/// Mech. `loans` are the crew records of the players flying the loan.
+fn roster_rows(
+    career: &Career,
+    members: &BTreeMap<ConnId, Member>,
+    loans: &[Identity],
+) -> Vec<RosterRow> {
     let connected = |crew: Option<Identity>| {
         members.values().any(|m| {
             m.admitted
@@ -1018,6 +1064,7 @@ fn roster_rows(career: &Career, members: &BTreeMap<ConnId, Member>) -> Vec<Roste
         })
         .map(|p| {
             let joiner = p.identity.and_then(|id| career.coop.by_crew(id));
+            let loan = p.identity.is_some_and(|id| loans.contains(&id));
             RosterRow {
                 crew: p.identity.unwrap_or(-1),
                 name: p.name.clone(),
@@ -1025,7 +1072,9 @@ fn roster_rows(career: &Career, members: &BTreeMap<ConnId, Member>) -> Vec<Roste
                 player: joiner.is_some(),
                 connected: p.is_player || connected(p.identity),
                 ready: ready(p.identity),
-                mech: mech_line(p.assigned_mech),
+                mech: mech_line(p.assigned_mech)
+                    .or_else(|| loan.then(|| (-1, rules::LOAN_NAME.to_owned()))),
+                loan,
                 allowance_left: joiner.and_then(rules::Joiner::allowance_left),
             }
         })
@@ -1097,7 +1146,7 @@ fn the_pages_call_a_mech_by_the_name_its_commander_gave_it() {
     career.crew[0].assigned_mech = Some(identity);
     let names = |career: &Career| {
         let bay = bay_rows(career)[0].designation.clone();
-        let roster = roster_rows(career, &BTreeMap::new())[0]
+        let roster = roster_rows(career, &BTreeMap::new(), &[])[0]
             .mech
             .clone()
             .map(|(_, m)| m);

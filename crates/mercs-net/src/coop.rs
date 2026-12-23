@@ -102,8 +102,11 @@ pub struct RosterRow {
     pub player: bool,
     pub connected: bool,
     pub ready: bool,
-    /// Their Mech's identity and designation, if they have one.
+    /// Their Mech's identity and designation, if they have one; the loan's
+    /// name under no Mech's identity (-1) with [`Self::loan`].
     pub mech: Option<(i32, String)>,
+    /// The commander has no Mech for them: they fly the loan (protocol 34).
+    pub loan: bool,
     /// What their refit allowance has left this contract; `None` unlimited.
     pub allowance_left: Option<i32>,
 }
@@ -149,6 +152,9 @@ pub enum MechHome {
     /// that author their own player have the commander, and sig2's and
     /// sig4's guests (ADR 0222 §12); theirs stayed home as it was.
     Contract,
+    /// They flew the loan, which is nobody's: whole or lost, nothing comes
+    /// home and nothing is owed (protocol 34).
+    Loan,
 }
 
 /// One line of the shared debrief.
@@ -362,6 +368,7 @@ impl MechHome {
             Self::Destroyed => 1,
             Self::Lost => 2,
             Self::Contract => 3,
+            Self::Loan => 4,
         }
     }
 
@@ -371,6 +378,7 @@ impl MechHome {
             1 => Self::Destroyed,
             2 => Self::Lost,
             3 => Self::Contract,
+            4 => Self::Loan,
             _ => return Err(BitError::Invalid),
         })
     }
@@ -392,6 +400,7 @@ fn write_state(w: &mut BitWriter, s: &CoopState) {
             write_i32(w, *mech);
             w.write_str(designation);
         }
+        w.write_bool(row.loan);
         write_option_i32(w, row.allowance_left);
     }
     w.write_var(s.bay.len().min(MAX_BAY) as u64);
@@ -428,6 +437,7 @@ fn read_state(r: &mut BitReader) -> Result<CoopState, BitError> {
             } else {
                 None
             },
+            loan: r.read_bool()?,
             allowance_left: read_option_i32(r)?,
         });
     }
@@ -506,7 +516,7 @@ impl CoopNotice {
                 for line in lines.iter().take(MAX_DEBRIEF) {
                     w.write_str(&line.name);
                     w.write_var(u64::from(line.kills));
-                    w.write_bits(line.mech.code(), 2);
+                    w.write_bits(line.mech.code(), 3);
                 }
             }
             Self::Chat { from, text } => {
@@ -547,7 +557,7 @@ impl CoopNotice {
                         name: r.read_str(MAX_NAME_BYTES)?,
                         kills: u32::try_from(r.read_var_max(u64::from(u32::MAX))?)
                             .map_err(|_| BitError::TooLong)?,
-                        mech: MechHome::from_code(r.read_bits(2)?)?,
+                        mech: MechHome::from_code(r.read_bits(3)?)?,
                     });
                 }
                 Self::Debrief { success, lines }
@@ -616,6 +626,7 @@ mod tests {
                     connected: true,
                     ready: true,
                     mech: Some((3, "TBR-Prime".into())),
+                    loan: false,
                     allowance_left: None,
                 },
                 RosterRow {
@@ -625,7 +636,8 @@ mod tests {
                     player: true,
                     connected: false,
                     ready: false,
-                    mech: None,
+                    mech: Some((-1, "Savannah Master".into())),
+                    loan: true,
                     allowance_left: Some(250_000),
                 },
             ],
@@ -657,7 +669,7 @@ mod tests {
         lines.push(DebriefLine {
             name: "Commander".into(),
             kills: 1,
-            mech: MechHome::Whole,
+            mech: MechHome::Loan,
         });
         lines.push(DebriefLine {
             name: "Mitch".into(),
@@ -761,25 +773,32 @@ mod tests {
         w.write_bits(2, 4);
         w.write_u8(CoopRefusal::ALL.len() as u8);
         assert_eq!(CoopNotice::decode(&w.finish()), Err(BitError::Invalid));
-        // The home's two bits are all used since coop Q1 (code 3: the
-        // contract's own Mech flown).
-        let mut w = BitWriter::new();
-        w.write_bits(6, 4);
-        w.write_bool(true);
-        w.write_var(1);
-        w.write_str("x");
-        w.write_var(0);
-        w.write_bits(3, 2);
-        assert_eq!(
-            CoopNotice::decode(&w.finish()),
-            Ok(CoopNotice::Debrief {
-                success: true,
-                lines: vec![DebriefLine {
-                    name: "x".into(),
-                    kills: 0,
-                    mech: MechHome::Contract,
-                }],
+        // Three bits for the home since protocol 34, five codes used.
+        let home = |code: u64| {
+            let mut w = BitWriter::new();
+            w.write_bits(6, 4);
+            w.write_bool(true);
+            w.write_var(1);
+            w.write_str("x");
+            w.write_var(0);
+            w.write_bits(code, 3);
+            CoopNotice::decode(&w.finish()).map(|notice| match notice {
+                CoopNotice::Debrief { lines, .. } => lines[0].mech,
+                other => panic!("{other:?}"),
             })
+        };
+        assert_eq!(
+            (0..8).map(home).collect::<Vec<_>>(),
+            [
+                Ok(MechHome::Whole),
+                Ok(MechHome::Destroyed),
+                Ok(MechHome::Lost),
+                Ok(MechHome::Contract),
+                Ok(MechHome::Loan),
+                Err(BitError::Invalid),
+                Err(BitError::Invalid),
+                Err(BitError::Invalid),
+            ]
         );
     }
 }

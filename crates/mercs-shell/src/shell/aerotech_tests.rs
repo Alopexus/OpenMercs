@@ -228,7 +228,7 @@ fn he_is_lost_with_his_fighter_and_kept_with_it() {
 fn he_stays_behind_in_co_op() {
     let mut shell = company();
     assert!(shell.aerotech_stays_in_coop());
-    let coop = shell.coop_launch(&[]).expect("the mission launches");
+    let coop = shell.coop_launch(&[], None).expect("the mission launches");
     assert!(coop.launch.aerotech.is_none());
     returned(&mut shell, None);
     assert_eq!(shell.debrief.as_ref().unwrap().expense_breakdown.support, 0);

@@ -15950,12 +15950,21 @@ fn cards_for(client: &Client, pose_dolls: bool) -> enhanced_hud::Mechs<'_> {
         }?;
         shape.posed(&pose)
     };
+    // The loan by its name (ADR 0332), where its chassis says "savanna".
+    let own_name = if client
+        .player_configuration
+        .eq_ignore_ascii_case(mercs_campaign::coop::LOAN)
+    {
+        mercs_campaign::coop::LOAN_NAME
+    } else {
+        &client.player_chassis
+    };
     let own = enhanced_hud::Card {
         posed: posed(&client.player_chassis, None),
         ..card(
             &client.player_chassis,
             &client.player_configuration,
-            &client.player_chassis,
+            own_name,
             &runtime.pilots[0].mech,
         )
     };

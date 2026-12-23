@@ -49,7 +49,8 @@ the only way to turn.
 Enhanced's column; Classic has none, and every recording made before `RULE` 143 replays none. The law is
 `mercs_sim::hover_strafe` and the drive in `MechState::step_over_sloped_support`; ADR 0283 has it whole.
 
-- **Who.** A pilot seated in a hovercraft (`PEGASUS`, `SAVANNA`, `VEHICLEI`; only `sig2scn1` seats one), armed at
+- **Who.** A pilot seated in a hovercraft (`PEGASUS`, `SAVANNA`, `VEHICLEI`; `sig2scn1` seats the
+  first, and a co-op player lent a Mech the second, ADR 0332), armed at
   `install_world` for single player, a co-op host, a net game's server and each client's prediction. No AI actor.
 - **What.** `strafe`, a signed demand (left positive), builds a sideways command along the pilot's left to
   `side_share` of the full-throttle forward speed over `build_ticks`, and decays at the same rate. The drive

@@ -411,3 +411,171 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
         .expect("the autosave");
     assert_eq!(&saved.career, career);
 }
+
+/// **A player the commander has no Mech for flies the loan** (ADR 0332), on
+/// the loopback: two players join a company whose one Mech is the
+/// commander's, and each is shown the Savannah Master at once. A Mech bought
+/// for the bay is one of theirs to be given, and nothing but the bay said so.
+/// Natasha gets it, Kurt flies the loan and is struck through the centre
+/// torso. The company settles without a line about it: the same bay, no
+/// wreck, no name in the save; Kurt keeps his place and his record.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_player_without_a_mech_is_lent_one_for_the_mission() {
+    let bytes = Arc::new(archive_bytes());
+    let source = Archive::open(bytes.to_vec()).expect("the archive indexes");
+    let dir = scratch("loan");
+    let store = SaveStore::new(dir.join("saves"));
+    let mut shell = career(&source, store.clone());
+    let (commander_file, commander) = key_file(&dir, "commander");
+    let (natasha_file, natasha) = key_file(&dir, "natasha");
+    let (kurt_file, kurt) = key_file(&dir, "kurt");
+    let terms = HandshakeTerms {
+        build: mercs_server::host::BUILD.to_owned(),
+        prj_hash: mercs_server::archive_hash(&bytes),
+        mwm_hash: [0; 32],
+        packages: Vec::new(),
+    };
+    let loopback = SocketAddr::from(([127, 0, 0, 1], 0));
+    let mut lobby = CoopLobby::start(LobbyConfig {
+        bind: loopback,
+        match_bind: loopback,
+        terms: terms.clone(),
+        password: None,
+        commander,
+        auto_admit: true,
+        archive: bytes.clone(),
+        transport: TransportOptions::default(),
+        log: true,
+        strikes: vec![(2, Duration::from_secs(12), 2, Some(500.0))],
+        end_after: Some(Duration::from_secs(18)),
+    })
+    .expect("the lobby starts");
+    let (at, fingerprint) = (lobby.local_addr(), lobby.fingerprint());
+    let player = |name: &str, file: &PathBuf| PlayerConfig {
+        lobby: at,
+        fingerprint: Some(fingerprint),
+        name: name.to_owned(),
+        identity: file.clone(),
+        prj_hash: terms.prj_hash,
+        build: terms.build.clone(),
+        password: None,
+        archive: bytes.clone(),
+        flight: None,
+        seconds: 40.0,
+        refit: Vec::new(),
+        ask_for: None,
+        missions: 1,
+        patience: Duration::from_secs(150),
+        log: true,
+    };
+    // One after the other, so that the roster's order is known.
+    let mut players = Vec::new();
+    for (count, (name, file)) in [("Natasha", &natasha_file), ("Kurt", &kurt_file)]
+        .into_iter()
+        .enumerate()
+    {
+        let config = player(name, file);
+        players.push(std::thread::spawn(move || player::run(&config)));
+        assert!(pump_until(&mut lobby, &mut shell, 30, |l, _| {
+            l.connected().len() == count + 1
+        }));
+    }
+    let shown = |lobby: &CoopLobby, shell: &Shell, key| {
+        let page = lobby.page(shell);
+        let row = page.lance.iter().find(|r| r.key == Some(key)).unwrap();
+        (mercs_coop::page::mech_words(&row.row), row.note)
+    };
+    use mercs_coop::page::{FREE_MECH_NOTE, LOAN_NOTE};
+    let lent = ("Savannah Master (on loan)".to_owned(), Some(LOAN_NOTE));
+    assert_eq!(shown(&lobby, &shell, natasha), lent);
+    assert_eq!(shown(&lobby, &shell, kurt), lent);
+    // A Mech in the bay is the commander's to give: the first in the roster
+    // is the one it is free for, and the other still flies the loan.
+    let catapult = bay_mech(&mut shell, &bytes, "cat00std");
+    lobby.pump(&mut shell);
+    assert_eq!(
+        shown(&lobby, &shell, natasha),
+        ("no Mech".to_owned(), Some(FREE_MECH_NOTE))
+    );
+    assert_eq!(shown(&lobby, &shell, kurt), lent);
+    assert!(lobby.assign(&mut shell, &natasha, catapult));
+    assert_eq!(shown(&lobby, &shell, natasha).1, None);
+    assert_eq!(shown(&lobby, &shell, kurt), lent);
+
+    to_briefing(&mut shell, &source);
+    lobby.pump(&mut shell);
+    let bay = |shell: &Shell| -> Vec<_> {
+        let career = shell.career.as_ref().unwrap();
+        career.hangar.iter().map(|m| m.identity).collect()
+    };
+    let before = bay(&shell);
+    let (match_addr, match_fp) = {
+        let mission = lobby.launch(&mut shell).expect("the co-op launch");
+        assert_eq!(mission.seating().pilots, [(1, 0), (2, 1)]);
+        assert!(rules::is_loan(&mission.launch().lance[1].mech));
+        (mission.local_addr(), mission.fingerprint())
+    };
+    let mut c = BotConfig::new(match_addr, "Commander", terms.prj_hash);
+    c.fingerprint = Some(match_fp);
+    c.identity = Some(commander_file.clone());
+    c.predict = Some(bytes.clone());
+    c.seconds = 40.0;
+    let commander_flies = std::thread::spawn(move || bot::run(&c).expect("the commander flies"));
+    assert!(
+        pump_until(&mut lobby, &mut shell, 90, |l, _| l.mission_over()),
+        "the mission ends"
+    );
+    let debrief = lobby.settle(&mut shell).expect("the mission settles");
+    println!("debrief {debrief:?}");
+    commander_flies.join().expect("the commander's thread");
+    let _ = pump_until(&mut lobby, &mut shell, 10, |l, _| l.connected().is_empty());
+    let reports: Vec<PlayerReport> = players
+        .into_iter()
+        .map(|p| p.join().unwrap().expect("the player plays"))
+        .collect();
+
+    let line = |name: &str| debrief.lines.iter().find(|l| l.name == name).unwrap().mech;
+    assert_eq!(line("Natasha"), MechHome::Whole);
+    assert_eq!(line("Kurt"), MechHome::Loan);
+    let career = shell.career.as_ref().unwrap();
+    assert_eq!(bay(&shell), before, "the bay is as it was");
+    assert!(
+        career
+            .pending_salvage
+            .iter()
+            .all(|w| !w.chassis.to_ascii_lowercase().starts_with("sva")),
+        "no wreck of it: {:?}",
+        career.pending_salvage
+    );
+    let told = shell.debrief.as_ref().unwrap();
+    assert!(told.mechs_lost.is_empty(), "{:?}", told.mechs_lost);
+    assert!(told.crew_lost.is_empty(), "{:?}", told.crew_lost);
+    assert!(rules::crew_of(career, &kurt).is_some());
+    assert_eq!(rules::mech_of(career, &kurt), None);
+    assert_eq!(career.coop.by_key(&kurt).unwrap().missions, 1);
+    let kurts = &reports[1];
+    assert_eq!(kurts.flights.len(), 1, "Kurt flew the mission");
+    assert_eq!(kurts.debriefs[0].1, debrief.lines);
+    assert!(kurts.own_mechs.is_empty(), "nothing for him to refit");
+    // His copy steps his craft as the host does, up to the strike.
+    let predicted = kurts.flights[0].prediction.as_ref().expect("predicted");
+    let before = predicted.corrections.iter().filter(|c| c.at < 11.0).count();
+    println!("Kurt's prediction: {:?}, {before} before", predicted.stats);
+    assert!(before <= 2, "his copy is the host's mission: {before}");
+    let row = kurts.last_state.as_ref().unwrap();
+    let row = row.roster.iter().find(|r| r.name == "Kurt").unwrap();
+    assert!(
+        row.loan,
+        "the next mission has none for him either: {row:?}"
+    );
+    let saved = store
+        .load(mercs_shell::saves::AUTOSAVE)
+        .expect("the autosave");
+    assert_eq!(&saved.career, career);
+    for file in std::fs::read_dir(dir.join("saves")).unwrap() {
+        let save = std::fs::read(file.unwrap().path()).unwrap();
+        let has = |words: &[u8]| save.windows(words.len()).any(|w| w == words);
+        assert!(!has(b"sva00std") && !has(b"Savannah"), "no save names it");
+    }
+}

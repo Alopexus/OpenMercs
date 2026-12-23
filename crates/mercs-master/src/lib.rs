@@ -161,8 +161,8 @@ mod tests {
         );
         // Protocol 28 added the negotiated gameplay digest and team
         // capability. The listing names the protocol this build speaks,
-        // 33 today, so servers of another protocol are told apart.
-        assert!(v.contains("-p33-"), "{v}");
+        // 34 today, so servers of another protocol are told apart.
+        assert!(v.contains("-p34-"), "{v}");
     }
 
     #[test]
