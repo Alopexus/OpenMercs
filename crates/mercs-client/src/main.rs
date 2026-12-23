@@ -15781,6 +15781,13 @@ fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle>
 /// its chassis's silhouettes, its name and designation as a pilot on `side`
 /// names it, its tonnage, its range band and its weapons in the chassis's
 /// order. No faction or rank: [`mech_cards`] gives the target those.
+///
+/// **A unit whose model authors no muzzle at all lists no weapons**: the
+/// trucks (`VEHICLEI`) and the scripted nuke's marker (`DUMBFUCK`). The
+/// archive builds each on some Mech's or tank's loadout (`sig2scn1`'s Hover
+/// Truck on the Pegasus's: two SRM 6 and a medium laser), and in the
+/// original a weapon with no muzzle never fires
+/// (`docs/behavior/weapons-without-a-muzzle.md`).
 fn card_of<'a>(
     client: &'a Client,
     chassis: &str,
@@ -15790,9 +15797,14 @@ fn card_of<'a>(
     side: designations::Side,
 ) -> enhanced_hud::Card<'a> {
     use mercs_sim::weapon_catalog::entry_at;
+    let gunless = client
+        .models
+        .get(chassis)
+        .is_some_and(|model| model.fire_origins.iter().all(Option::is_none));
     let mounted: Vec<_> = mech
         .slots
         .iter()
+        .filter(|_| !gunless)
         .filter_map(|slot| {
             let index = slot.mount.catalog_index?;
             Some((index, entry_at(index)?, slot.destroyed))

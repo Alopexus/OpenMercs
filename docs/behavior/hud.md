@@ -1036,6 +1036,15 @@ wireframe's `0`; the two displays do not agree and each is followed.
   The silhouette and the 3D model stay: they are what the pilot sees through
   the glass.
 
+  **A unit whose model authors no muzzle lists no weapons** (`card_of`): the
+  eight trucks (`VEHICLEI` on `iva2scn1`, `iva4scn1`, `mcc1scn1`, `mcc4scn1`
+  and `sig2scn1`) and the scripted nukes' markers (`DUMBFUCK`). The archive
+  builds them on another unit's loadout; `sig2scn1`'s *Hover Truck* is on
+  the Pegasus hovertank's (`peg00std`) and listed its two SRM 6 and medium
+  laser once scanned. In the original a weapon with no muzzle never fires
+  ([weapons without a muzzle](weapons-without-a-muzzle.md)). An armed
+  vehicle, a helicopter and a turret author one and keep their lists.
+
   **The colours, re-read 2026-09-06** (`0x10065E8C`–`0x10065F40`). This
   document had them as *14, 6 or 10 by relation (friendly, enemy,
   neutral)*, and the middle two are the wrong way round: the arms are
