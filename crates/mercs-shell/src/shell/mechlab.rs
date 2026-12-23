@@ -213,6 +213,8 @@ pub struct MechLabView {
     pub armour_points: i32,
     pub armour_points_allowed: i32,
     pub allowance_refusals: [Option<&'static str>; 2],
+    /// Why ALLOCATE REMAINING has nothing to do ([`Shell::lab_fill_armour`]).
+    pub fill_refusal: Option<&'static str>,
     pub movement_refusals: [Option<&'static str>; 2],
     pub engine_refusal: Option<String>,
     pub double_heat_sinks: bool,
@@ -281,6 +283,7 @@ impl Default for MechLabView {
             armour_points: 0,
             armour_points_allowed: 0,
             allowance_refusals: [None; 2],
+            fill_refusal: None,
             movement_refusals: [None; 2],
             engine_refusal: None,
             sink_switch: false,
@@ -377,6 +380,7 @@ impl Shell {
             view.armour_allowance = draft.armour_allowance;
             view.armour_points = draft.armour_points();
             view.armour_points_allowed = draft.armour_points_allowed();
+            view.fill_refusal = draft.fill_armour().err().map(lab::EditRefusal::message);
             for (index, delta) in [-1, 1].into_iter().enumerate() {
                 view.allowance_refusals[index] = draft
                     .clone()
@@ -600,6 +604,7 @@ impl Shell {
                 Some(reason)
             };
             view.allowance_refusals = [Some(reason); 2];
+            view.fill_refusal = Some(reason);
             view.movement_refusals = [Some(reason); 2];
             view.engine_refusal = Some(reason.into());
             view.sink_refusal = Some(reason);
@@ -838,6 +843,10 @@ impl Shell {
     }
 }
 
+/// The most edits one co-op refit or stored design carries
+/// (`mercs_net::coop::MAX_EDITS`).
+const SENT_EDITS: usize = 512;
+
 impl Shell {
     pub(super) fn begin_mechlab(&mut self) {
         if self.lab_working.is_some() {
@@ -943,6 +952,44 @@ impl Shell {
     pub fn lab_armour_allowance(&mut self, delta: i32) -> Effect {
         self.mutate_lab(LabEdit::ArmourAllowance { delta })
     }
+
+    /// **ALLOCATE REMAINING**: all the armour the Mech can still take, on
+    /// its front, in one press ([`lab::WorkingCopy::fill_armour`]). All of
+    /// it or none, and recorded as the armour edits it is made of, which a
+    /// co-op refit and a design hold already.
+    pub fn lab_fill_armour(&mut self) -> Effect {
+        if let Some(reason) = self.customise_refusal() {
+            return self.refuse(reason);
+        }
+        if self.screen != Screen::MechLab {
+            return self.refuse("Open the MechLab first.");
+        }
+        self.begin_mechlab();
+        let Some(working) = &self.lab_working else {
+            return self.refuse("There is no owned Mech to customise.");
+        };
+        let edits = match working.fill_armour() {
+            Ok(edits) => edits,
+            Err(why) => return self.refuse(why.message()),
+        };
+        // What a refit sent to a commander, or a stored design, may hold.
+        let sent = self.coop_lab.is_some() || self.design_lab.is_some();
+        if sent && self.lab_edits.len() + edits.len() > SENT_EDITS {
+            return self.refuse("This refit holds too many changes. Accept or discard it first.");
+        }
+        let mut next = working.clone();
+        for edit in &edits {
+            if let Err(why) = edit.apply(&mut next) {
+                return self.refuse(why.detail());
+            }
+        }
+        self.lab_trim_cursor = next.trim_cursor;
+        self.lab_working = Some(next);
+        self.lab_edits.extend(edits);
+        self.notice = None;
+        Effect::None
+    }
+
     pub fn lab_movement(&mut self, movement: i32) -> Effect {
         self.mutate_lab(LabEdit::Movement { movement })
     }

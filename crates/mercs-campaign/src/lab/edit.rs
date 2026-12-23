@@ -2,6 +2,7 @@
 use super::*;
 use mercs_formats::mek::{MekAmmunition, MekWeapon};
 
+mod armour;
 mod refit;
 pub use refit::{DistributedRefit, finish_partial_refits};
 
@@ -127,6 +128,12 @@ pub enum EditRefusal {
     AlreadyInstalled,
     MovementLimit,
     ArmourLimit,
+    /// ALLOCATE REMAINING: every front location is at its maximum.
+    ArmourFull,
+    /// ALLOCATE REMAINING: no half ton is free for more armour.
+    NoArmourTonnage,
+    /// ALLOCATE REMAINING: one point is left, and only a pair could take it.
+    OddArmourPoint,
     IncompleteRefit,
     NotARefit,
     /// No fitted weapon at that place in the configuration's list.
@@ -233,6 +240,9 @@ impl EditRefusal {
             Self::AlreadyInstalled => "This equipment is already installed.",
             Self::MovementLimit => "The engine rating must remain within 10 to 400.",
             Self::ArmourLimit => "This armour allocation is at its limit.",
+            Self::ArmourFull => "Every front location is at its maximum.",
+            Self::NoArmourTonnage => "No tonnage is free for more armour.",
+            Self::OddArmourPoint => "One point is left, too few for both sides.",
             Self::IncompleteRefit => "Finish assigning this refit, or discard the lab work.",
             Self::NotARefit => "Use the whole-Mech controls for this action.",
             Self::NoSuchWeapon => "This weapon is no longer fitted.",
@@ -598,6 +608,11 @@ impl WorkingCopy {
     }
 
     fn allowance_from_mass(&self) -> i32 {
+        self.points_in(self.armour_allowance)
+    }
+
+    /// The points `mass` of this Mech's kind of armour gives.
+    fn points_in(&self, mass: i32) -> i32 {
         let alternate = self
             .mech
             .config
@@ -614,7 +629,7 @@ impl WorkingCopy {
         } else {
             16.0
         };
-        (f64::from(self.armour_allowance) * points / 100.0) as i32
+        (f64::from(mass) * points / 100.0) as i32
     }
 
     #[must_use]

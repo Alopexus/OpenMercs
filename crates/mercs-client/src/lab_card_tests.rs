@@ -561,3 +561,143 @@ fn lab_cards_stills() {
         rig.still(&seen, &format!("groups-{}", display.name()));
     }
 }
+
+/// A lab whose first Mech has lost its arms' armour, with tonnage free.
+fn short_of_armour<'a>(
+    archive: &'a Archive,
+    display: Display,
+    tag: &str,
+    ruleset: mercs_campaign::ruleset::Ruleset,
+) -> Rig<'a> {
+    use mercs_campaign::lab::ArmourSide;
+    let mut rig = bare_lab(archive, display, tag, ruleset);
+    for section in [4, 5] {
+        while rig.view().sections[section].front > 1 {
+            rig.shell.lab_armour(section, ArmourSide::Front, -1);
+        }
+    }
+    if rig.touch() {
+        rig.touch_step(3);
+    }
+    rig.settled();
+    rig
+}
+
+/// Its words on this display.
+fn fill_words(rig: &Rig) -> &'static str {
+    if rig.touch() {
+        "ALLOCATE REMAINING"
+    } else {
+        "ALLOCATE REMAINING ARMOUR"
+    }
+}
+
+/// **ALLOCATE REMAINING places all the armour the Mech can still take**, by
+/// pointer and by pad: the front alone, the sides alike, within the tonnage;
+/// then it is dark with its reason; and DISCARD undoes the whole of it.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn lab_cards_the_remaining_armour_is_one_press() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    for (preset, ruleset) in [
+        ("classic", mercs_campaign::ruleset::Ruleset::CLASSIC),
+        ("enhanced", mercs_campaign::ruleset::Ruleset::ENHANCED),
+    ] {
+        for display in DISPLAYS {
+            for pad in [false, true] {
+                let mut rig = short_of_armour(&archive, display, "fill-armour", ruleset);
+                let name = format!(
+                    "{preset} {} {}",
+                    rig.name,
+                    if pad { "pad" } else { "pointer" }
+                );
+                let words = fill_words(&rig);
+                let Some(stop) = rig.stop_of(words, false) else {
+                    failures.push(format!("{name}: no button in sight"));
+                    continue;
+                };
+                let before = rig.view();
+                if pad {
+                    match rig.walk(&|rig, _| rig.focus() == Some(stop)) {
+                        Ok(_) => {
+                            rig.pad(&[MenuNav::Accept]);
+                        }
+                        Err(seen) => {
+                            failures.push(format!("{name}: not reached in {} stops", seen.len()));
+                            continue;
+                        }
+                    }
+                } else {
+                    let at = rig.rect_of(stop).expect("the button").center();
+                    rig.click_at(at);
+                }
+                let seen = rig.settled();
+                let after = rig.view();
+                let front = |v: &mercs_shell::shell::MechLabView| -> Vec<i32> {
+                    v.sections.iter().map(|s| s.front).collect()
+                };
+                let rear = |v: &mercs_shell::shell::MechLabView| -> Vec<i32> {
+                    v.sections.iter().map(|s| s.rear).collect()
+                };
+                println!(
+                    "fill-armour: {name}: {:?} to {:?}, {} t left",
+                    front(&before),
+                    front(&after),
+                    f64::from(after.remaining) / 100.0
+                );
+                let (from, to) = (front(&before), front(&after));
+                let sides = [(1, 3), (4, 5), (6, 7)]
+                    .iter()
+                    .all(|&(a, b)| from[a] != from[b] || to[a] == to[b]);
+                if after.armour_points <= before.armour_points
+                    || rear(&before) != rear(&after)
+                    || !sides
+                    || after.remaining < 0
+                {
+                    failures.push(format!(
+                        "{name}: {from:?} to {to:?}, {} left",
+                        after.remaining
+                    ));
+                }
+                if after.fill_refusal.is_none() || rig.stop_of(words, false) == Some(stop) && !pad {
+                    failures.push(format!("{name}: it is not dark: {:?}", after.fill_refusal));
+                }
+                // The touch frame has no hover: the reason stands on the row.
+                if rig.touch()
+                    && !after
+                        .fill_refusal
+                        .is_some_and(|why| seen.texts.iter().any(|t| t.text == why))
+                {
+                    failures.push(format!("{name}: no reason beside it"));
+                }
+                rig.shell.discard_mechlab();
+                rig.lab();
+                let back = rig.view();
+                if back.pending || back.armour_points == after.armour_points {
+                    failures.push(format!("{name}: DISCARD left {}", back.armour_points));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Its pictures, before the press and after, into `MERCS_TRAPS_STILLS`.
+#[test]
+#[ignore = "needs original MW2.PRJ and MERCS_TRAPS_STILLS"]
+fn lab_cards_armour_stills() {
+    if std::env::var_os("MERCS_TRAPS_STILLS").is_none() {
+        return;
+    }
+    let archive = archive();
+    for display in DISPLAYS {
+        let ruleset = mercs_campaign::ruleset::Ruleset::ENHANCED;
+        let mut rig = short_of_armour(&archive, display, "fill-stills", ruleset);
+        let seen = rig.settled();
+        rig.still(&seen, &format!("armour-before-{}", display.name()));
+        rig.shell.lab_fill_armour();
+        let seen = rig.settled();
+        rig.still(&seen, &format!("armour-after-{}", display.name()));
+    }
+}

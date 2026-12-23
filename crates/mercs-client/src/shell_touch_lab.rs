@@ -1413,7 +1413,17 @@ fn lab_engine(
             let clip = painter.with_clip_rect(
                 egui::Rect::from_min_max(
                     row.min,
-                    egui::pos2(right - kit::STEPPER_WIDTH - 16.0, row.bottom()),
+                    egui::pos2(
+                        right
+                            - kit::STEPPER_WIDTH
+                            - 16.0
+                            - if matches!(control, Control::Allowance) {
+                                FILL_WIDTH + 12.0
+                            } else {
+                                0.0
+                            },
+                        row.bottom(),
+                    ),
                 )
                 .intersect(ui.clip_rect()),
             );
@@ -1433,6 +1443,47 @@ fn lab_engine(
                 false,
             );
             let cy = row.center().y;
+            // ARMOUR SPACE has two controls: the stepper, and before it the
+            // button that places what is left, its reason beside the title.
+            if matches!(control, Control::Allowance) {
+                let id = egui::Id::new("touch-lab-fill-armour");
+                let button = egui::Rect::from_min_size(
+                    egui::pos2(right - kit::STEPPER_WIDTH - 16.0 - FILL_WIDTH, cy - 24.0),
+                    egui::vec2(FILL_WIDTH, 48.0),
+                );
+                seen_in_scroll(ui.ctx(), id, button);
+                let may = view.fill_refusal.is_none();
+                let pressed = kit::button(ui, id, button, "ALLOCATE REMAINING", Kind::Glass, may);
+                if pressed.clicked() {
+                    *act = Some(Act::LabFillArmour);
+                }
+                if let Some(why) = view.fill_refusal.filter(|_| why.is_none()) {
+                    let stop = id.with("explained");
+                    let _ = crate::ui::follow_focus(ui.interact(
+                        pressed.rect,
+                        stop,
+                        egui::Sense::focusable_noninteractive(),
+                    ));
+                    seen_in_scroll(ui.ctx(), stop, button);
+                    line_mid(
+                        &painter.with_clip_rect(
+                            egui::Rect::from_min_max(
+                                row.min,
+                                egui::pos2(button.left() - 12.0, row.bottom()),
+                            )
+                            .intersect(ui.clip_rect()),
+                        ),
+                        row.left() + 132.0,
+                        row.center().y - 9.0,
+                        why,
+                        kit::size::LABEL,
+                        Face::Body,
+                        0.0,
+                        palette::TEXT_MUTED,
+                        false,
+                    );
+                }
+            }
             let id = egui::Id::new(("touch-lab-engine", i));
             let button = egui::Rect::from_min_size(
                 egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
@@ -1502,6 +1553,9 @@ fn lab_engine(
     });
     start
 }
+
+/// The ENGINE step's ALLOCATE REMAINING, left of ARMOUR SPACE's stepper.
+const FILL_WIDTH: f32 = 208.0;
 
 /// The ENGINE step's rows: the kit's two-line row and a gap of 8.
 const ENGINE_PITCH: f32 = 64.0;

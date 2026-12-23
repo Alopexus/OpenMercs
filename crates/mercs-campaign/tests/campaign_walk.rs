@@ -1627,3 +1627,94 @@ fn swapping_a_part_for_its_like_gains_nothing() {
     assert!(worst.len() >= 12, "{worst:?}");
     assert!(worst.values().all(|gain| *gain <= 0), "{worst:?}");
 }
+
+/// **ALLOCATE REMAINING on every shipped Mech**, as it is, with its front
+/// stripped and with two tons of armour off: within every maximum and the
+/// tonnage, the rear as it was, equal sides still equal, and nothing left
+/// that a second press could place.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_shipped_mech_takes_its_remaining_armour() {
+    use mercs_campaign::{career::Mech, lab};
+    let archive = Archive::open();
+    let (mut pressed, mut full, mut refused) = (0, 0, 0);
+    for name in archive.mek.keys() {
+        let (Some(config), Some(chassis)) = (
+            archive.mek(name),
+            mercs_campaign::catalog::chassis_by_key(&name[..3.min(name.len())]),
+        ) else {
+            continue;
+        };
+        if chassis.tonnage < 20 || config.tonnage <= 0 {
+            continue;
+        }
+        for off in [0, 4, i32::MAX] {
+            let mut mech = Mech {
+                repair_levels: None,
+                repair_config: None,
+                group_fire: Default::default(),
+                weapon_sets: Default::default(),
+                identity: Some(1),
+                chassis_key: chassis.key.into(),
+                designation: name.clone(),
+                era_year: 3050,
+                technology_base: chassis.technology_base,
+                assigned_crew: None,
+                pending_change: false,
+                lab_committed: false,
+                config: config.clone(),
+            };
+            for piece in mech.config.pieces.iter_mut().filter(|p| p.armor > 0) {
+                piece.armor = (piece.armor - off).max(0);
+            }
+            let before = lab::WorkingCopy::new(&mech, &[], Mode::MercenaryCommander);
+            let edits = match before.fill_armour() {
+                Ok(edits) => edits,
+                Err(why) => {
+                    full += usize::from(why == lab::EditRefusal::ArmourFull);
+                    refused += 1;
+                    continue;
+                }
+            };
+            assert!(edits.len() < 400, "{name}: {} edits", edits.len());
+            let mut after = before.clone();
+            for edit in edits {
+                edit.apply(&mut after).unwrap();
+            }
+            pressed += 1;
+            let (was, now) = (&before.mech.config, &after.mech.config);
+            assert!(after.armour_points() > before.armour_points(), "{name}");
+            assert!(
+                lab::remaining_tonnage(now, chassis.technology_base) >= 0,
+                "{name}"
+            );
+            for (section, piece) in now.pieces.iter().enumerate().take(8) {
+                let most = lab::armour_ceiling(now.tonnage, section).unwrap();
+                let before = &was.pieces[section];
+                assert_eq!(piece.rear_armor, before.rear_armor, "{name} {section}");
+                assert!(piece.armor >= before.armor, "{name} {section}");
+                assert!(
+                    piece.armor == before.armor || piece.armor + piece.rear_armor.max(0) <= most,
+                    "{name} {section}"
+                );
+            }
+            for (a, b) in [(1, 3), (4, 5), (6, 7)] {
+                let same = |p: &MekConfig| {
+                    (
+                        p.pieces[a].armor,
+                        p.pieces[a].rear_armor,
+                        p.pieces[a].internal > 0,
+                    ) == (
+                        p.pieces[b].armor,
+                        p.pieces[b].rear_armor,
+                        p.pieces[b].internal > 0,
+                    )
+                };
+                assert!(!same(was) || same(now), "{name}: {a} and {b} parted");
+            }
+            assert!(after.fill_armour().is_err(), "{name}: a second press");
+        }
+    }
+    println!("{pressed} pressed; {refused} refused, {full} of them full");
+    assert!(pressed > 300 && refused > 0);
+}

@@ -17330,6 +17330,7 @@ mod screens {
             Some(Act::LabFerroFibrous(on)) => shell.lab_ferro_fibrous(on),
             Some(Act::LabEndoSteel(on)) => shell.lab_endo_steel(on),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
+            Some(Act::LabFillArmour) => shell.lab_fill_armour(),
             Some(Act::LabPaint(row, by)) => mechlab_screen::step_paint(shell, archive, row, by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),

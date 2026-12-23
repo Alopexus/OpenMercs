@@ -141,6 +141,8 @@ pub(super) enum Act {
     LabEndoSteel(bool),
     /// MechLab: ARMOUR SPACE's step (`lab_armour_allowance`).
     LabAllowance(i32),
+    /// MechLab: ALLOCATE REMAINING beside it (`lab_fill_armour`).
+    LabFillArmour,
     /// A design's MechLab, PAINT: a row's step (ADR 0287,
     /// `mechlab_screen::step_paint`).
     LabPaint(mechlab_screen::PaintRow, i8),

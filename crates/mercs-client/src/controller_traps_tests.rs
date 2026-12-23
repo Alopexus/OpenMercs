@@ -1100,9 +1100,10 @@ fn controller_traps_a_pad_walks_a_long_list() {
 /// **Trap five, the Mechlab's right column**: at 1280x720 the column
 /// scrolls above the bar (ADR 0295), COST DETAILS under its fold when the
 /// section's rows are many. With each of the Mech's eight sections chosen,
-/// the pad's walk down from the column's first stop reaches COST DETAILS,
-/// shown, before it leaves the column; which sections had it under the
-/// fold is printed. Before, the walk stopped on a greyed armour step's
+/// the pad's walk down from the column's first stop reaches the line of
+/// ALLOCATE REMAINING ARMOUR and COST DETAILS before it leaves the column,
+/// and Right steps from the one, live or dark, to the other; which sections
+/// had the line under the fold is printed. Before, the walk stopped on a greyed armour step's
 /// tooltip text, and could not pass the fold.
 #[test]
 #[ignore = "needs original MW2.PRJ"]
@@ -1163,11 +1164,20 @@ fn controller_traps_a_pad_walks_the_lab_column_to_cost_details() {
                 .read_response(id)
                 .is_some_and(|r| r.rect.left() >= left)
         };
-        let stops = rig.walk_down(start, &[], 80, &|rig, stops| {
-            stops
-                .last()
-                .is_some_and(|s| on(&Some(s.2.clone()), "COST DETAILS") || !in_column(rig, s.0))
+        let fill = "ALLOCATE REMAINING ARMOUR";
+        let mut stops = rig.walk_down(start, &[], 80, &|rig, stops| {
+            stops.last().is_some_and(|s| {
+                let here = Some(s.2.clone());
+                on(&here, "COST DETAILS") || on(&here, fill) || !in_column(rig, s.0)
+            })
         });
+        if stops.last().is_some_and(|s| on(&Some(s.2.clone()), fill)) {
+            rig.pad(&[MenuNav::Right]);
+            let seen = rig.settled();
+            if let Some(id) = rig.focus() {
+                stops.push((id, None, seen.focus.unwrap_or_default()));
+            }
+        }
         let words: Vec<&str> = stops.iter().map(|s| s.2.as_str()).collect();
         let reached = stops
             .last()

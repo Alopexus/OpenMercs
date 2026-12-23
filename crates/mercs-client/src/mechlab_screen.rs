@@ -1452,6 +1452,10 @@ fn refused_in_bar(ui: &mut Ui, notice: &Option<String>, reason: Option<&str>) {
     );
 }
 
+/// What ALLOCATE REMAINING ARMOUR does.
+const FILL_ARMOUR_HINT: &str = "Spread the armour the free tonnage allows evenly over the front. \
+     Rear armour stays as it is.";
+
 /// One row of the Whole Mech panel: in a card too narrow for it (a 5:4
 /// screen's) it wraps rather than widen the card, and in one narrower than
 /// 16:9 gives, its controls stand a little closer.
@@ -1495,6 +1499,9 @@ const NARROW_CARD: f32 = 500.0;
 /// 16:9 the kinds take the small type too. Why a button is refused is under
 /// the line, once where both say the same.
 fn kinds_line(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
+    if !(view.sink_switch || view.ferro_fibrous || view.endo_steel) {
+        return;
+    }
     let room = ui.available_width();
     let narrow = room < NARROW_CARD;
     let mut reasons: Vec<&str> = Vec::new();
@@ -2797,9 +2804,19 @@ pub(super) fn draw(
                         let mut open = context
                             .data(|d| d.get_temp::<(bool, u64)>(cost_id))
                             .is_some_and(|(open, _)| open);
-                        if ui.small_button("COST DETAILS").clicked() {
-                            open = true;
-                        }
+                        whole_mech_row(ui, |ui| {
+                            let fill =
+                                step_response(ui, "ALLOCATE REMAINING ARMOUR", view.fill_refusal);
+                            if fill.clicked() {
+                                shell.lab_fill_armour();
+                            }
+                            if view.fill_refusal.is_none() {
+                                fill.on_hover_text(FILL_ARMOUR_HINT);
+                            }
+                            if ui.small_button("COST DETAILS").clicked() {
+                                open = true;
+                            }
+                        });
                         let shown = egui::Window::new("Fitting costs")
                             .open(&mut open)
                             .collapsible(false)
@@ -3613,6 +3630,17 @@ mod tests {
                     ));
                 }
                 let cost = find("COST DETAILS").0;
+                // ALLOCATE REMAINING ARMOUR stands on its line, in the card
+                // and in sight where it is, live or dark.
+                match find("ALLOCATE REMAINING ARMOUR") {
+                    (Some((fill, seen)), 0)
+                        if seen == cost.is_some_and(|c| c.1)
+                            && fill.left() > whole.left()
+                            && fill.right() < whole.right() - 24.0 => {}
+                    // Scrolled out of the column together.
+                    (None, 0) if cost.is_none() => {}
+                    found => wrong.push(format!("{at}: the armour button {found:?}, {cost:?}")),
+                }
                 println!("{at}: {words:?}; COST DETAILS {:?}", cost.map(|c| c.1));
                 // The hint over the slots is one line inside its card, and with
                 // it COST DETAILS is in sight at the two 16:9 sizes players

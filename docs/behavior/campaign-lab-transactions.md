@@ -1961,6 +1961,22 @@ removal still makes a new record at the table's value, 50,000 for a single sink 
 of a kind put on in the visit comes off as that record, and one put on after a removal leaves the picked record in the
 stock and takes the removed one.
 
+## All the remaining armour in one press (OpenMercs, 2026-12-24)
+
+The original places armour a point at a time. **ALLOCATE REMAINING ARMOUR**, in the Whole Mech panel and on the touch
+frame's ARMOUR SPACE row, places all that the Mech can still take on its front (`WorkingCopy::fill_armour`). Presentation
+only, in both presets: it is made of the lab's own armour edits, so a co-op refit and a stored design hold nothing new.
+
+- **What is left** is the points the armour space allows already and that wait to be placed, then what whole half tons
+  of free tonnage buy at the kind's points a ton. The space grows only as far as the points need. The mass's rounding to
+  the nearest half ton is not used to gain points.
+- **Shared** one point at a time round every front location below its maximum, the head included. In a last round too
+  short for all, an odd point goes to the centre torso, then a point a side to the side torsos, the legs and the arms.
+  A last point that only a pair could take is left over, so sides that began equal end equal.
+- **Rear armour** is neither raised nor lowered; it counts towards its section's maximum. A destroyed section gets none.
+- **One step**: all of it or nothing. The lab has no undo but DISCARD, which returns the Mech as it was. With nothing to
+  do the button is dark and says why. The charge is the lab's 625 a point.
+
 ## Related specifications
 
 - [Campaign career state record](campaign-career-state.md)
