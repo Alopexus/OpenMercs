@@ -818,6 +818,9 @@ fn the_linear_mode_starts_with_its_bulk_hire_and_no_money() {
 }
 
 fn to_briefing(shell: &mut Shell, source: &Archive) {
+    if shell.contract_to_choose() {
+        shell.select_offer(0);
+    }
     shell.accept_offer(source);
     if shell.screen == Screen::Departure {
         assert!(

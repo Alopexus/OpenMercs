@@ -157,7 +157,10 @@ pub(super) fn draw(
             || mercs_campaign::authored::search_key(&p.biography).contains(&query)
     };
     let person = owned.get(selected).filter(visible);
-    let hire = offered.get(roster.selected_offered).filter(visible);
+    let hire = roster
+        .selected_offered
+        .and_then(|at| offered.get(at))
+        .filter(visible);
     store_screen::region(context, "roster-filter", [32.0, 96.0, 1856.0, 64.0], |ui| {
         ui.horizontal(|ui| {
             for (family, title) in [
@@ -403,7 +406,12 @@ ui::pad_scroll(ui);
                             for (index, p) in offered.iter().enumerate().filter(|(_, p)| visible(p))
                             {
                                 let standing = (!crew).then_some("FOR HIRE");
-                                if person_row(ui, p, index == roster.selected_offered, standing) {
+                                if person_row(
+                                    ui,
+                                    p,
+                                    Some(index) == roster.selected_offered,
+                                    standing,
+                                ) {
                                     shell.select_offered_person(index);
                                 }
                             }
@@ -418,11 +426,12 @@ ui::pad_scroll(ui);
                         "HIRE",
                         hire.is_some() && owned.len() < capacity,
                         true,
-                    ) {
+                    ) && let Some(at) = roster.selected_offered
+                    {
                         let e = if crew {
-                            shell.hire_crew(roster.selected_offered)
+                            shell.hire_crew(at)
                         } else {
-                            shell.hire_support(roster.selected_offered)
+                            shell.hire_support(at)
                         };
                         act(shell, e, effect);
                     }

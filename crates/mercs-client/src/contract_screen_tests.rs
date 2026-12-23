@@ -133,16 +133,24 @@ fn drawn_prepared(
     } else {
         let mut host = crate::ui::UiHost::new();
         host.set_reference_height(theme::frame::HEIGHT);
-        (host, (960, 600))
+        // A picture is painted at the size the screen is flown at.
+        let size = if still.is_some() {
+            (1920, 1080)
+        } else {
+            (960, 600)
+        };
+        (host, size)
     };
     let mut out = Vec::new();
+    // The notice stays up from pass to pass, as the client keeps it.
+    let mut notice = None;
     for pass in 0..2 {
         let (paint, _) = host.run(size, |context| {
             for (key, value) in flags {
                 context.data_mut(|d| d.insert_temp(egui::Id::new(*key), *value));
             }
             prepare(context);
-            screens::draw(context, shell, archive, &mut None, &mut None);
+            screens::draw(context, shell, archive, &mut notice, &mut None);
             // What this pass laid down, read before it ends.
             out.clear();
             let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
@@ -416,6 +424,185 @@ fn gra1_reads_its_whole_contract_and_its_mission_pay() {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Where the pictures of the board and of the departure go, if anywhere.
+fn board_stills() -> Option<std::path::PathBuf> {
+    std::env::var_os("MERCS_BOARD_STILLS").map(std::path::PathBuf::from)
+}
+
+/// Every text the shell's screen draws, desktop then touch, each also
+/// painted as `<name>-desktop.png` and `<name>-touch.png`.
+fn both(shell: &mut Shell, archive: &Archive, name: &str) -> [Vec<String>; 2] {
+    let notice = shell.notice.clone();
+    [false, true].map(|touch| {
+        shell.notice.clone_from(&notice);
+        let still = board_stills().map(|folder| {
+            let kind = if touch { "touch" } else { "desktop" };
+            folder.join(format!("{name}-{kind}.png"))
+        });
+        drawn_still(shell, archive, touch, &[], still.as_deref())
+    })
+}
+
+/// **A loaded career's board has nothing picked** (desktop and touch, both
+/// presets): the board asks for a contract, Starport's REVIEW DEPARTURE
+/// opens none and says the same, and the contract the player then picks is
+/// the one the departure shows. A contract he has departed on loads as
+/// itself.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn a_loaded_careers_board_waits_for_a_pick() {
+    use mercs_campaign::career::Mode;
+    use mercs_campaign::ruleset::Preset;
+    let archive = archive();
+    for preset in [Preset::Classic, Preset::Enhanced] {
+        let tag = format!("no-pick-{preset:?}");
+        let offers = ["gra1cam1", "bet1cam1", "mas1cam1"];
+        let mut shell = company_as(&archive, &offers, &tag, Mode::MercenaryCommander, preset);
+        let load = |shell: &mut Shell| {
+            shell.set_slot_name("Picked");
+            assert!(matches!(shell.save_here(), Effect::Saved(_)));
+            let mut loaded = Shell::new(SaveStore::new(store_of(&tag)));
+            loaded.open_saves();
+            let slots = SaveStore::new(store_of(&tag)).slots();
+            loaded.select_slot(slots.iter().position(|s| s.slot == "Picked").unwrap());
+            assert!(matches!(loaded.load_selected(), Effect::Loaded(_)));
+            loaded.notice = None;
+            loaded
+        };
+        shell.select_offer(2);
+        let mut loaded = load(&mut shell);
+        loaded.select_tab(Tab::Contracts);
+        let board = both(&mut loaded, &archive, "board-after-a-load");
+        loaded.select_tab(Tab::Bridge);
+        both(&mut loaded, &archive, "starport-after-a-load");
+        loaded.accept_offer(&archive);
+        let pressed = both(&mut loaded, &archive, "review-departure-pressed");
+        assert_eq!(loaded.screen, Screen::Bridge, "{:?}", loaded.notice);
+        for (touch, texts) in board.iter().chain(&pressed).enumerate() {
+            assert!(
+                texts.iter().any(|t| t == "Choose a contract."),
+                "{preset:?} {touch}: {texts:?}"
+            );
+        }
+        loaded.select_tab(Tab::Contracts);
+        loaded.select_offer(2);
+        for texts in both(&mut loaded, &archive, "board-picked") {
+            assert!(
+                !texts.iter().any(|t| t == "Choose a contract."),
+                "{texts:?}"
+            );
+        }
+        deploy(&mut loaded, &archive, 2);
+        let mut aboard = load(&mut loaded);
+        assert!(aboard.deployed());
+        assert_eq!(aboard.contract.as_ref().unwrap().definition, "mas1cam1");
+        aboard.accept_offer(&archive);
+        assert_eq!(aboard.screen, Screen::Briefing, "{:?}", aboard.notice);
+    }
+}
+
+/// **The ring starts on the board's first row and picks nothing by it**, the
+/// pad's step and the keyboard's arrow alike, on the desktop and on touch;
+/// it starts on the picked row once there is one.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn the_ring_starts_on_the_first_row_and_picks_nothing() {
+    use crate::pad_bindings::MenuNav;
+    let archive = archive();
+    let mut shell = company(&archive, &["gra1cam1", "bet1cam1", "mas1cam1"], "ring");
+    shell.select_tab(Tab::Contracts);
+    // The height of the control the first step lands on; with `press`, A
+    // is pressed on it.
+    let start = |touch: bool, key: bool, press: bool, shell: &mut Shell| {
+        let (mut host, size) = if touch {
+            let (size, density) = crate::ui::touch::kit::DISPLAYS[0];
+            (crate::ui::touch::kit::test_host(720.0, density), size)
+        } else {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(theme::frame::HEIGHT);
+            (host, (960, 600))
+        };
+        for pass in 0..5 {
+            match pass {
+                2 if key => host.push_window_key(egui::Key::ArrowDown, true, false),
+                2 => host.push_pad_step(MenuNav::Down),
+                3 if press => host.push_pad_step(MenuNav::Accept),
+                _ => {}
+            }
+            host.run(size, |context| {
+                screens::draw(context, shell, &archive, &mut None, &mut None);
+            });
+        }
+        let id = host.context().memory(egui::Memory::focused).unwrap();
+        host.context().read_response(id).unwrap().rect.center().y
+    };
+    for (touch, key) in [(false, false), (false, true), (true, false), (true, true)] {
+        shell.select_tab(Tab::Bridge);
+        shell.select_tab(Tab::Contracts);
+        let first = start(touch, key, false, &mut shell);
+        assert_eq!(shell.picked_offer(), None);
+        start(touch, key, true, &mut shell);
+        assert_eq!(shell.picked_offer(), Some(0), "the first row's own press");
+        shell.select_offer(2);
+        let third = start(touch, key, false, &mut shell);
+        assert_eq!(shell.picked_offer(), Some(2));
+        assert!(third > first + 40.0, "{touch} {key}: {first} {third}");
+        let mut again = Shell::new(shell.store().clone());
+        shell.set_slot_name("Ring");
+        assert!(matches!(shell.save_here(), Effect::Saved(_)));
+        again.open_saves();
+        let slots = again.store().slots();
+        again.select_slot(slots.iter().position(|s| s.slot == "Ring").unwrap());
+        assert!(matches!(again.load_selected(), Effect::Loaded(_)));
+        shell = again;
+    }
+}
+
+/// **The departure screen speaks of the contract being signed alone**: no
+/// other offer's name and nothing about how boards work, on the desktop and
+/// on touch, for `OUT1CAM1` from a board that also offers `MAS7CAM1`.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn the_departure_screen_names_no_other_contract() {
+    let archive = archive();
+    let mut shell = company(&archive, &["out1cam1", "mas7cam1", "ran4cam1"], "out1");
+    shell.select_tab(Tab::Contracts);
+    shell.select_offer(0);
+    both(&mut shell, &archive, "out1-board");
+    shell.accept_offer(&archive);
+    assert_eq!(shell.screen, Screen::Departure, "{:?}", shell.notice);
+    let departure = both(&mut shell, &archive, "out1-departure");
+    for texts in departure {
+        for own in ["OUT1CAM1", "Runs ", "Projected return"] {
+            assert!(texts.iter().any(|t| t.contains(own)), "{own}: {texts:?}");
+        }
+        for other in [
+            "EXTRACTION",
+            "the board",
+            "this board",
+            "next board",
+            "planning date",
+        ] {
+            assert!(
+                !texts.iter().any(|t| t.contains(other)),
+                "{other}: {texts:?}"
+            );
+        }
+    }
+    // A contract's own two lines beside its dates.
+    for (name, own) in [
+        ("lut1cam1", "leads on to the story's last mission"),
+        ("gra1cam1", "ends the career"),
+    ] {
+        let mut shell = company(&archive, &[name, "mas8cam1"], name);
+        shell.select_offer(0);
+        shell.accept_offer(&archive);
+        for texts in both(&mut shell, &archive, &format!("{name}-departure")) {
+            assert!(texts.iter().any(|t| t.contains(own)), "{own}: {texts:?}");
         }
     }
 }

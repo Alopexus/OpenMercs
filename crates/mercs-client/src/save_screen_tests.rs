@@ -364,7 +364,11 @@ fn sixty_saves_keep_the_buttons_on_screen_and_the_last_loads_by_pad() {
             let View::SaveLoad(view) = shell.view(&archive) else {
                 panic!("{name}: A on a row left the screen");
             };
-            assert_eq!(view.selected, count - 1, "{name}: A picks the last save");
+            assert_eq!(
+                view.selected,
+                Some(count - 1),
+                "{name}: A picks the last save"
+            );
             // On to LOAD, by right and then down (up from under the
             // footer), pressing nothing else.
             let mut moves = 0;

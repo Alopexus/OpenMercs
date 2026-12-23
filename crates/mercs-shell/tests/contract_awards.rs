@@ -202,7 +202,7 @@ fn the_debrief_lists_them_and_a_loaded_one_pays_once() {
     let mut again = Shell::new(store.clone());
     store.save("autosave", &saved).unwrap();
     again.open_saves();
-    again.selection.slot = 0;
+    again.select_slot(0);
     assert!(matches!(again.load_selected(), Effect::Loaded(_)));
     assert!(again.progression_pending() && again.debrief.is_none());
     assert!(matches!(

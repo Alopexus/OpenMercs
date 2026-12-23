@@ -181,7 +181,7 @@ fn open_board(shell: &mut Shell, offers: Vec<Offer>) {
     contract.board_open = true;
     contract.campaign_year = 3044;
     contract.offers = offers;
-    shell.selection.offer = 0;
+    shell.select_offer(0);
     shell.screen = Screen::Contracts;
 }
 
@@ -316,14 +316,22 @@ fn a_generated_job_shows_its_return_and_the_start_it_would_miss() {
         "its failure branch reaches DEATH"
     );
 
-    // The departure review says the same thing before the signature.
+    // The departure review says what is this job's own before the
+    // signature, and nothing of the other offer.
     shell.select_offer(0);
     let before = (shell.career.clone(), shell.contract.clone());
     shell.accept_offer(&source);
     let View::Departure(departure) = shell.view(&source) else {
         panic!("not the departure review");
     };
-    assert_eq!(departure.calendar, board_view_of(&before, &source).calendar);
+    assert_eq!(departure.calendar.date, "15 July 3044");
+    assert_eq!(
+        lines(&departure.calendar),
+        [
+            "A generated mission takes one calendar month.",
+            "Projected return: 15 August 3044.",
+        ]
+    );
     // Declined: the board, the funds and the date are as they were.
     shell.stand_down();
     assert_eq!((shell.career.clone(), shell.contract.clone()), before);
@@ -367,13 +375,88 @@ fn a_generated_job_shows_its_return_and_the_start_it_would_miss() {
     assert_eq!(reloaded.career.balance, settled);
 }
 
-/// The board's view for a saved state, so a test can compare screens.
-fn board_view_of(state: &(Option<Career>, Option<Contract>), source: &Source) -> ContractsView {
-    let mut shell = fixture();
-    shell.career.clone_from(&state.0);
-    shell.contract.clone_from(&state.1);
+fn departure_lines(shell: &mut Shell, source: &Source, index: usize) -> Vec<String> {
     shell.screen = Screen::Contracts;
-    board_view(&shell, source)
+    shell.select_offer(index);
+    shell.accept_offer(source);
+    let View::Departure(view) = shell.view(source) else {
+        panic!("not the departure review: {:?}", shell.notice);
+    };
+    lines(&view.calendar)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// **The departure speaks of the contract being signed alone**: its dates,
+/// the wait, the return, and whether it ends the career or the story. The
+/// board, for the same offer, still says what becomes of the others.
+#[test]
+fn the_departure_says_nothing_of_the_other_offers() {
+    let mut source = Source::story();
+    source.add(
+        "lut1cam1",
+        4,
+        "lut1scn1",
+        &[],
+        &[],
+        dated_body("LUTHIEN", "January 15, 3052", "June 15, 3052"),
+    );
+    let offers = || {
+        vec![
+            authored_offer("betvcam1"),
+            authored_offer("mcc1cam1"),
+            generated_offer("ran3cam1"),
+            authored_offer("lut1cam1"),
+        ]
+    };
+    let mut shell = board(Calendar::known(date(3044, 7, 15)), offers());
+    shell.select_offer(0);
+    let view = board_view(&shell, &source);
+    let beside = lines(&view.calendar).join("\n");
+    for of_the_board in [
+        "CAMPAIGN CONTRACT ",
+        "Taking a job replaces this board",
+        "Generated jobs are drawn afresh",
+    ] {
+        assert!(beside.contains(of_the_board), "{of_the_board}: {beside}");
+    }
+    assert_eq!(
+        departure_lines(&mut shell, &source, 0),
+        [
+            "Runs 1 August 3044 to 15 December 3044.",
+            "The company waits 17 days for the start.",
+            "Projected return: 15 December 3044.",
+            "One outcome of this contract ends the career.",
+        ]
+    );
+    // A job that would miss another's start: the warning and the note on
+    // planning dates are the board's.
+    assert_eq!(
+        departure_lines(&mut shell, &source, 2),
+        [
+            "A generated mission takes one calendar month.",
+            "Projected return: 15 August 3044.",
+        ]
+    );
+    let last = departure_lines(&mut shell, &source, 3);
+    assert_eq!(last.len(), 4, "{last:?}");
+    assert_eq!(last[0], "Runs 15 January 3052 to 15 June 3052.");
+    assert_eq!(
+        last[3],
+        "This contract leads on to the story's last mission."
+    );
+    // Free play, and a period already behind the company.
+    let mut free = board(Calendar::known(date(3052, 7, 1)), offers());
+    free.career.as_mut().unwrap().free_play_unlocked = true;
+    assert_eq!(
+        departure_lines(&mut free, &source, 0),
+        [
+            "Runs 1 August 3044 to 15 December 3044.",
+            "Its listed start, 1 August 3044, has passed.",
+            "Its listed period is behind the current date. The date would not move.",
+        ]
+    );
 }
 
 /// **An estimated month is written plainly wherever the date is shown**
@@ -724,6 +807,7 @@ fn a_career_from_before_the_calendar_gets_an_estimate_and_keeps_its_offers() {
         loaded.prepare_calendar(&source);
         assert_eq!(label(&loaded), "December 3044");
         assert_eq!(loaded.contract.as_ref().unwrap().offers, offers);
+        assert_eq!(loaded.picked_offer(), None);
         let view = board_view(&loaded, &source);
         assert!(view.offers.iter().all(|offer| offer.launchable));
     }

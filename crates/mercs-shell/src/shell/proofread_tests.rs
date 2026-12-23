@@ -65,6 +65,7 @@ fn the_board_the_briefing_the_dispatch_and_the_history_agree() {
     };
     contract.offers = vec![offer("bet4cam1"), offer("bet1cam1")];
     shell.screen = Screen::Contracts;
+    shell.select_offer(0);
     let View::Contracts(board) = shell.view(&Source) else {
         panic!("not the board");
     };
