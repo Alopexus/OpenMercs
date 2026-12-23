@@ -1,0 +1,56 @@
+{
+  "node_12": {
+    "part": "JV1RFTOE",
+    "away": 34.0,
+    "seat": 9.6,
+    "why": "the archive's own ankle hinge, on the top of the front plate, unmoved: the round form 34 off is the plate's flat outline, no disc (looked at in close4\\sheet2.png). A drawn block under the ankle fills the joint. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_13": {
+    "part": "JV1RRTOE",
+    "away": 49.3,
+    "seat": 22.9,
+    "why": "the archive's own heel hinge, unmoved: the round form 49 off is the heel plate's outline, no disc. The seat's 23 is the walk's 45 degree heel flex in the original's keys; the game's walk keeps the foot flat. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_14": {
+    "part": "JV1_HEAD",
+    "away": 51.9,
+    "seat": 6.4,
+    "why": "the archive's waist hinge, on the middle of the drawn waist rings (0.2 off); the round form 52 off is the hip block's. The seat 6 is under the look. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_22": {
+    "part": "JV1_LARM",
+    "away": 7.3,
+    "seat": 11.9,
+    "why": "the archive's shoulder hinge, inside the shoulder cap; the round form 7 off is the cap's own chamfer, the arms swing 14 degrees at most. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_24": {
+    "part": "JV1_RARM",
+    "away": 7.3,
+    "seat": 12.1,
+    "why": "the archive's shoulder hinge, inside the shoulder cap; the round form 7 off is the cap's own chamfer, the arms swing 14 degrees at most. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_4": {
+    "part": "JV1LULEG",
+    "away": 42.0,
+    "seat": 16.2,
+    "why": "the hinge is on the middle of the drawn hip flange (moved 3.4), a ball about that axis fills the joint; the round form 42 off is on the thigh's own plate. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_7": {
+    "part": "JV1LFTOE",
+    "away": 34.0,
+    "seat": 10.7,
+    "why": "the archive's own ankle hinge, on the top of the front plate, unmoved: the round form 34 off is the plate's flat outline, no disc (looked at in close4\\sheet2.png). A drawn block under the ankle fills the joint. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_8": {
+    "part": "JV1LRTOE",
+    "away": 49.3,
+    "seat": 23.7,
+    "why": "the archive's own heel hinge, unmoved: the round form 49 off is the heel plate's outline, no disc. The seat's 23 is the walk's 45 degree heel flex in the original's keys; the game's walk keeps the foot flat. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_9": {
+    "part": "JV1RULEG",
+    "away": 42.0,
+    "seat": 16.2,
+    "why": "the hinge is on the middle of the drawn hip flange (moved 3.4), a ball about that axis fills the joint; the round form 42 off is on the thigh's own plate. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}

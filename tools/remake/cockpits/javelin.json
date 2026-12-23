@@ -1,0 +1,140 @@
+{
+  "about": "The Javelin's cockpit (ADR 0044; the night of 2026-12-23), a first one, not yet seen by the owner, fitted by tools/remake/cockpit_layout.py. Every `at` is relative to the cockpit's eye, in the Mech's frame: x its own left, -y ahead, z up, in archive units. The eye behind the pane under the helmet's brow: 14 down from the archive's and 34 behind the glass's middle (`eye_offset`). A room 134 wide, the Centurion's, with its Inner Sphere pieces. Written by imports/remake/javelin/session-scripts/javelin_layout.py javelin/cockpit/cockpit-layout17.json --back 34 --window-top 18.5 --overhead-row 40,0.5,15,30 --dash-raise 0 --glass-creases --flat-front 36 --flat-blend 16 --full --overhead row --swap-row --compass-scale 0.45 --ammo-bars --dash-fill --clear-hud --width 134",
+  "model": "chain9-painted/painted.blend",
+  "head": "JV1_HEAD",
+  "glass": "JV1WINSH",
+  "eye_offset": [
+    0,
+    -14.0,
+    11.0
+  ],
+  "drop_no_area": true,
+  "fit": {
+    "over_hull": 30.0,
+    "clear_behind_glass": 9.0,
+    "trim_behind": -3,
+    "sill_samples": 240,
+    "smoothing": 0,
+    "overlap": 2.0,
+    "not_drawn": [
+      "JV1DECLL",
+      "JV1DECLR"
+    ],
+    "room": {
+      "profile": [
+        [
+          -48.6,
+          -102.0
+        ],
+        [
+          66.0,
+          -102.0
+        ],
+        [
+          66.0,
+          30.0
+        ],
+        [
+          -48.6,
+          30.0
+        ]
+      ],
+      "width": 134.0,
+      "thick": 4,
+      "mat": "panel",
+      "samples": 72,
+      "near": 0.85,
+      "far": 3.2,
+      "glass_in_walls": true,
+      "solver": "MANIFOLD",
+      "glass_cuts": 0,
+      "glass_creases": true,
+      "footwell": {
+        "profile": [
+          [
+            -48.6,
+            -102.0
+          ],
+          [
+            -84,
+            -102.0
+          ],
+          [
+            -84,
+            -42
+          ],
+          [
+            -48.6,
+            -42
+          ]
+        ],
+        "width": 88
+      }
+    },
+    "coaming": {
+      "width": 3,
+      "thick": 2.5,
+      "inset": 1.2
+    },
+    "structure": {
+      "every": 3,
+      "width": 3.2,
+      "depth": 2.6,
+      "inset": 1.6,
+      "above_sill": 0,
+      "stringers": [
+        -71,
+        -41
+      ]
+    },
+    "symmetric": "left",
+    "clean_window": {
+      "points": 240,
+      "smoothing": 6,
+      "median": 16,
+      "flat_front": 36.0,
+      "flat_blend": 16.0
+    }
+  },
+  "lights": [
+    {"why": "the footwell's emergency light (the Catapult's, 240): over the pedals", "at": [0, -55, -44], "toward": [0, -0.2, -1], "colour": [1.0, 0.12, 0.05], "strength": 240, "area": 6},
+    {"why": "the red warning light (the Catapult's, 1500; dark until the game lights it by its channel): on the ceiling over the slot, washing the front wall", "channel": "warning", "at": [0, -8, 29.0], "toward": [0, -0.6, -0.8], "colour": [1.0, 0.08, 0.04], "strength": 1500, "area": 10}
+  ],
+  "pieces": [
+    {"piece": "seat", "at": [0, 16.5, -100.4], "scale": 1.35, "on": ["tub"]},
+    {"name": "left console", "box": {"size": [16, 34, 40], "mat": "hull", "chamfer": 0.6}, "at": [52.0, -7, -82.0], "on": ["tub", "frames"]},
+    {"name": "right console", "box": {"size": [16, 34, 40], "mat": "hull", "chamfer": 0.6}, "at": [-52.0, -7, -82.0], "on": ["tub", "frames"]},
+    {"piece": "throttle", "as": "throttle", "at": [49.0, -15, -62.0], "turn": [0, 0, 172], "on": ["left console"]},
+    {"piece": "stick", "as": "stick", "at": [-49.0, -10, -62.0], "turn": [0, 0, 188], "on": ["right console"]},
+    {"piece": "pedals", "at": [0, -70, -90.0], "turn": [0, 0, 180], "on": ["tub"]},
+    {"name": "dash", "prism": {"profile": [[-18.802, -32.623], [-24.0, -8.169], [-26.934, -8.793], [-21.737, -33.246]], "width": 96.0, "mat": "hull", "chamfer": 0.5}, "at": [0, 0, 0], "on": ["frames", "tub"]},
+    {"piece": "display slim", "as": "dash_centre", "args": {"depth": 3.0}, "at": [11.0, -22.935, -10.294], "face": [-0.14, 0.9781, 0.2079], "scale": 0.48, "on": ["dash"]},
+    {"piece": "display slim", "as": "dash_right", "args": {"depth": 3.0}, "at": [-11.0, -22.935, -10.294], "face": [0.14, 0.9781, 0.2079], "scale": 0.48, "on": ["dash"]},
+    {"piece": "master lamps", "as": "master", "at": [0, -23.771, -9.245], "face": [-0.0, 0.9781, 0.2079], "scale": 0.28, "on": ["dash"]},
+    {"piece": "annunciator panel", "as": "dash", "at": [0, -23.054, -12.62], "face": [-0.0, 0.9781, 0.2079], "scale": 0.26, "on": ["dash"]},
+    {"piece": "bar gauge", "as": "missile_ammo", "at": [18.0, -23.034, -11.031], "face": [-0.2, 0.9781, 0.2079], "scale": 0.24, "glow": 0.25, "on": ["dash"]},
+    {"piece": "bar gauge", "as": "jump", "at": [-18.0, -23.034, -11.031], "face": [0.2, 0.9781, 0.2079], "scale": 0.24, "glow": 0.25, "on": ["dash"]},
+    {"piece": "digital gauge", "as": "speed", "at": [22.3, -22.893, -10.49], "face": [-0.2, 0.9781, 0.2079], "scale": 0.34, "glow": 0.35, "on": ["dash"]},
+    {"piece": "digital gauge", "as": "heat", "at": [-22.3, -22.893, -10.49], "face": [0.2, 0.9781, 0.2079], "scale": 0.34, "glow": 0.35, "on": ["dash"]},
+    {"name": "overhead bracket", "box": {"size": [4.0, 3.0, 8.44], "mat": "hull", "chamfer": 0.4}, "at": [30.0, -40.14, 25.78], "on": ["tub"]},
+    {"piece": "display slim", "as": "dash_left", "args": {"depth": 3.0}, "at": [30.0, -38.82, 18.17], "face": [0.0, 0.9659, -0.2588], "scale": 0.7, "on": ["overhead bracket", "tub"]},
+    {"piece": "stencil", "args": {"text": "SRM", "size": 0.8, "width": 6, "plate": true}, "at": [17.0, -22.15, -16.875], "face": [-0.0, 0.9781, 0.2079], "on": ["dash"]},
+    {"piece": "guarded switches", "at": [17.0, -21.214, -21.276], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "stencil", "args": {"text": "JUMP", "size": 0.8, "width": 6, "plate": true}, "at": [-17.0, -22.15, -16.875], "face": [-0.0, 0.9781, 0.2079], "on": ["dash"]},
+    {"piece": "guarded switches", "at": [-17.0, -21.214, -21.276], "face": [-0.0, 0.9781, 0.2079], "scale": 0.45, "on": ["dash"]},
+    {"piece": "rocker bank", "at": [-16.5, -19.779, -28.025], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "placard", "at": [15.0, -19.779, -28.025], "face": [-0.0, 0.9781, 0.2079], "scale": 0.6, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [33.0, -21.089, -21.863], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "breaker panel", "args": {"rows": 2, "columns": 6}, "at": [-33.0, -21.089, -21.863], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "heading display", "as": "heading", "at": [0, -22.066, -17.266], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "comms panel", "as": "comms", "at": [0, -20.694, -23.722], "face": [-0.0, 0.9781, 0.2079], "scale": 0.5, "on": ["dash"]},
+    {"piece": "annunciator panel", "as": "weapons", "at": [73.0, 16, 8], "wall": {"offset": 4.5}, "scale": 0.6},
+    {"name": "centre stack", "piece": "centre stack", "as": "stack", "at": [73.0, 18, -36], "wall": {"offset": 4.2}, "scale": 0.6, "on": ["frames"], "into": ["tub"]},
+    {"piece": "function keys", "as": "keys_right", "at": [-73.0, 16, -8], "wall": {"offset": 4.5}, "scale": 0.5},
+    {"piece": "keypad", "as": "keypad", "at": [-73.0, 20, -36], "wall": {"offset": 6.5}, "scale": 0.7},
+    {"piece": "nameplate", "args": {"text": "JAVELIN", "maker": "JVN-10N", "width": 30}, "at": [-73.0, 30, -62], "wall": {"offset": 3}},
+    {"piece": "bulkhead panel", "at": [0, 66.0, -20], "wall": {"offset": 5}, "scale": 0.8},
+    {"piece": "helmet junction", "at": [0, 14, 30.0], "face": [0, 0, -1], "on": ["tub"]},
+    {"name": "warning lamp", "box": {"size": [12, 5, 2.5], "mat": "bezel", "chamfer": 0.4}, "at": [0, -8, 28.75], "on": ["tub"]}
+  ]
+}
