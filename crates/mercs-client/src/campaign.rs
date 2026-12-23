@@ -8381,6 +8381,7 @@ pub fn selftest_coop_join(bytes: Vec<u8>, path: String) {
         &path,
         &arguments,
         sound,
+        crate::net_play::own_music(&player),
     );
     drop(window);
     say(format!(
@@ -11495,8 +11496,16 @@ fn fly_coop(
     let sound = crate::audio::SoundHost::open(archive.bytes());
     let arguments = flight.arguments(extra);
     println!("coop: the commander flies at {}", flight.at);
-    let outcome =
-        crate::net_play::play(event_loop, window, archive.bytes(), path, &arguments, sound);
+    let music = crate::net_play::own_music(shell);
+    let outcome = crate::net_play::play(
+        event_loop,
+        window,
+        archive.bytes(),
+        path,
+        &arguments,
+        sound,
+        music,
+    );
     let quit = matches!(outcome, Ok(true));
     let refused = outcome.err().map(|n| n.console());
     if let Err(why) = crate::coop_host::with(|h| h.finish(shell)) {
@@ -11585,6 +11594,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                 &path,
                 &arguments,
                 sound,
+                crate::net_play::own_music(&shell),
             );
             let quit = matches!(outcome, Ok(true));
             crate::net_shell::with(|page| page.returned(outcome.err()));

@@ -18912,10 +18912,10 @@ impl App {
         lit_split::skip();
         // **The mission's track**, as the original's CD: live from the first
         // step, held while the menu is up, the mission is paused or the
-        // window is not the player's (`0x10047A1D`), and playing on through
-        // the ending until the window closes.
-        self.music
-            .update(self.session.steps() > 0, held, elapsed.as_secs_f32());
+        // window is not the player's (`0x10047A1D`; never in a net game),
+        // and playing on through the ending until the window closes.
+        let (live, held) = self.music_cue(held);
+        self.music.update(live, held, elapsed.as_secs_f32());
 
         // **The rumble, once a frame**: the steps' cues into the mixer and
         // its two levels to the pad. Still while the mission is paused or
@@ -19336,6 +19336,20 @@ impl App {
         // ticks. Last in the frame, so the shot above is not owed either.
         if self.frames_drawn == 1 {
             self.last = Instant::now();
+        }
+    }
+
+    /// **Whether the mission is live for its track, and whether the track is
+    /// held** while the flight is `held` (a menu, the pause, a lost focus).
+    ///
+    /// **A net game is never the session's to step or hold**: its ticks are
+    /// the server clock's (ADR 0114), so the session's count stays at none
+    /// and no net flight had music; and the original never holds the disc in
+    /// a network game (`[0x100A6C88]` at `0x10047A1D`).
+    fn music_cue(&self, held: bool) -> (bool, bool) {
+        match &self.client.net {
+            Some(net) => (net.live(), false),
+            None => (self.session.steps() > 0, held),
         }
     }
 
