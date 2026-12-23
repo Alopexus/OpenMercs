@@ -45,7 +45,14 @@ pub(super) fn action(
         .data_mut(|d| d.insert_temp(egui::Id::new(id), response.rect));
     response.clicked()
 }
-fn person_row(ui: &mut Ui, person: &PersonLine, selected: bool) -> bool {
+/// One person of a list. `standing` is what a support pilot is told by, who
+/// has no Mech to be assigned to.
+fn person_row(
+    ui: &mut Ui,
+    person: &PersonLine,
+    selected: bool,
+    standing: Option<&'static str>,
+) -> bool {
     row_pick(ui, selected, |ui| {
         ui.set_min_width(ui.available_width());
         label(
@@ -59,7 +66,8 @@ fn person_row(ui: &mut Ui, person: &PersonLine, selected: bool) -> bool {
             if person.is_player {
                 "COMMANDER"
             } else {
-                person.assigned.as_deref().unwrap_or("UNASSIGNED")
+                let assigned = person.assigned.as_deref();
+                assigned.or(standing).unwrap_or("UNASSIGNED")
             },
         );
         muted(ui, &format!("Salary rate {}", money(person.salary)));
@@ -198,7 +206,12 @@ pub(super) fn draw(
                 .min_scrolled_height(320.0)
                 .show(ui, |ui| {
                     for (index, p) in owned.iter().enumerate().filter(|(_, p)| visible(p)) {
-                        if person_row(ui, p, selected == index) {
+                        let standing = (!crew).then_some(if p.support_selected {
+                            "SELECTED"
+                        } else {
+                            "NOT SELECTED"
+                        });
+                        if person_row(ui, p, selected == index, standing) {
                             if crew {
                                 shell.select_person(index);
                             } else {
@@ -389,7 +402,8 @@ ui::pad_scroll(ui);
                         .show(ui, |ui| {
                             for (index, p) in offered.iter().enumerate().filter(|(_, p)| visible(p))
                             {
-                                if person_row(ui, p, index == roster.selected_offered) {
+                                let standing = (!crew).then_some("FOR HIRE");
+                                if person_row(ui, p, index == roster.selected_offered, standing) {
                                     shell.select_offered_person(index);
                                 }
                             }

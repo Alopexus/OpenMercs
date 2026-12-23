@@ -143,7 +143,11 @@ fn a_launch_for_the_self_test() {
         return;
     };
     let scene = std::env::var("MERCS_AEROTECH_SCENE").unwrap_or_else(|_| "bet1scn1".into());
-    let launch = launch(&archive(), &scene, 2, Ruleset::ENHANCED);
+    let mut launch = launch(&archive(), &scene, 2, Ruleset::ENHANCED);
+    // As `hired_aerotech::seat` names him.
+    let him = launch.aerotech.as_mut().expect("he flies");
+    him.mech.config.display_name = "Stuka".into();
+    him.person_name = "Gutierrez".into();
     std::fs::write(file, save::encode_launch(&launch)).expect("the launch is written");
 }
 

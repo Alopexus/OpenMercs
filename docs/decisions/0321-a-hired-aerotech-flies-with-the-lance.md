@@ -61,6 +61,15 @@ three-wingmen lance is the owner's decision of 23 September 2026.
 **A field beside the lance, not a fourth lance entry**: the client and the co-op return look a mate up as
 `lance[formation slot - 1]`.
 
+## Known limits
+
+- **He does not answer fire until he is sent.** Four armed minutes on each of the 38 maps, the player walking for two
+  of them and never sending him: he is shot down on seven, soonest by `gra2scn1`'s DropShip, 47 seconds in and before
+  he reached the player (then `wol1scn1` 90 s, `lut3scn1` 114, `wol4scn1` 118, `mcc1scn1` 140, `lut6scn1` 141,
+  `mcc5scn1` 235).
+- **He hits little.** He passes over a Mech at 27 m/s and fires as every AI pilot of his skill does: 24 shots in
+  three minutes on `bet1scn1`.
+
 ## Not taken
 
 - **Each pilot in the fighter his record names.** The archive has all eight models, and all eight configurations are
@@ -70,7 +79,19 @@ three-wingmen lance is the owner's decision of 23 September 2026.
 
 ## Checked
 
-CHECKED
+Simulated flights on the archive (`mercs-session`'s `hired_aerotech` tests, every other actor's weapons out unless
+said); nobody has flown it by hand yet.
+
+| What | Result |
+| --- | --- |
+| Four minutes behind a player who walks 80 s, turns 40 s and stands 120 s | `bet1scn1`, `wol2scn1`, `gra4scn1`: with him from the 78th to the 89th second, then 200 to 320 m from him every second, over 25 m/s, nothing touched |
+| The eight high maps, three minutes each | nothing touched; his height never jumps |
+| Every record of the player's group made live in turn, on the 38 maps that let him come, with no and one wingman | 1,362 records: he follows the player through all of them |
+| The strike | a Mech 1,600 m off hit from 360 m; a tower's ground floor brought down in four and a half minutes; no target, no strike |
+| His target dies, or `ALT+C` | back beside the player by himself, within 260 m |
+| Two idle minutes on those 38 maps, with him and without | no record bound to him; none of the player's fails because of him; 36 maps end alike, on `mcc2scn1` and `wol4scn1` enemies turn on him first |
+| Hiring to debrief in the client's own build | home, he flies again after a save and a reload; an attempt before a restart settles nothing; an aborted mission keeps him; shot down, he is gone |
+| Classic, and every recording from before 149 | without him |
 
 ## To put it back
 
