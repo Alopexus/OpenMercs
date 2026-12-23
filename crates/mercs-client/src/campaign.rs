@@ -1320,6 +1320,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `off` (or `absent`, `before`) no hired fighter, the rule before
+        // `RULE` 149; `flown` (or `on`) him; `classic` Classic's column.
+        hired_fighter: if is(HIRED_FIGHTER_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_fighter)
+        } else if is(HIRED_FIGHTER_LEVER, &["off", "absent", "before"]) {
+            Some(mercs_campaign::ruleset::HiredFighter::Absent)
+        } else if is(HIRED_FIGHTER_LEVER, &["flown", "on"]) {
+            Some(mercs_campaign::ruleset::HiredFighter::Flown)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2049,6 +2060,13 @@ pub const TRAP_MARKERS_LEVER: &str = "MERCS_TRAP_MARKERS";
 /// Enhanced's column; `original` the original's, Classic's; `off` every
 /// flight's before 147. Another than the column's makes a flight Custom.
 pub const MASC_LEVER: &str = "MERCS_MASC";
+
+/// **`MERCS_HIRED_FIGHTER=flown|on`, `off|absent|before` or `classic`**:
+/// whether a hired aerotech pilot flies (`RULE` 149, ADR 0321,
+/// `mercs_sim::hired_fighter`). `flown` is Enhanced's column, `off` Classic's
+/// and every flight's before the version. The other one in either makes a
+/// flight Custom.
+pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -3999,6 +4017,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_hired_aerotech_flies_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_fighter),
+                columns: ["Absent", "Flown"],
+                lever: HIRED_FIGHTER_LEVER,
+                words: &[
+                    ("off absent before classic OFF", "Absent"),
+                    ("flown on ON", "Flown"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5057,6 +5087,16 @@ mod presentation_tests {
                 replays: "Windows",
                 words: &[],
             },
+            // RULE 149: a recording at 147 replays without a hired fighter.
+            RecordingRow {
+                test: "a_hired_aerotech_flies_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_fighter),
+                careers: both(),
+                at: 147,
+                stored: &[],
+                replays: "Absent",
+                words: &[],
+            },
             // RULE 147: a recording at 146 replays without MASC.
             RecordingRow {
                 test: "a_pilot_s_masc_works_in_enhanced_unless_the_lever_or_the_recording_says",
@@ -5905,6 +5945,22 @@ fn mission_recovery(
     records
 }
 
+/// **The hired aerotech pilot whose fighter was destroyed** (`RULE` 149): the
+/// one the launch carried, where he flew. He is at the leader's formation
+/// slot and is never one of the lance.
+fn aerotech_lost(
+    runtime: &mercs_sim::mission_runtime::MissionRuntime,
+    flight: &Flight,
+) -> Option<mercs_campaign::career::Identity> {
+    let pilot = flight.launch.aerotech.as_ref()?.person?;
+    let shot_down = runtime.ai.iter().any(|actor| {
+        actor.group == runtime.pilots[0].group
+            && actor.formation_slot == mercs_campaign::hired_aerotech::FORMATION_SLOT
+            && actor.mech.destroyed
+    });
+    (flight.career_flies && shot_down).then_some(pilot)
+}
+
 /// The result of a flight, for the shell: the block from the player's
 /// star, the handoff, and every launched Mech's sections.
 fn pilot_reports(
@@ -6068,6 +6124,7 @@ fn returned_from(
     MissionReturn {
         // **The launch's ruleset, through any restart as the other preset**
         // (X1): what pay and score would follow if they read a preset.
+        aerotech_lost: aerotech_lost(runtime, flight),
         launched_under,
         pilots: pilot_reports(runtime, &flight.launch, flight.career_flies),
         recovery: mission_recovery(client, flight),
@@ -6834,7 +6891,7 @@ pub fn selftest_screens(bytes: &[u8]) {
         }
         shell.rename_mech(identity, "");
     }
-    let launch = match shell.launch() {
+    let launch = match shell.launch_from(&archive) {
         Effect::Launch(launch) => Some(launch),
         _ => None,
     };
@@ -6863,6 +6920,7 @@ pub fn selftest_screens(bytes: &[u8]) {
             }],
         };
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             recovery: Vec::new(),
@@ -8367,7 +8425,7 @@ pub fn selftest_coop_launch(bytes: Vec<u8>, path: String) {
     };
     check_listing(true);
     // LAUNCH, as the briefing's button presses it.
-    let effect = crate::coop_host::with(|h| h.launch(&mut shell));
+    let effect = crate::coop_host::with(|h| h.launch(&mut shell, &archive));
     let flight = crate::coop_host::with(crate::coop_host::Host::take_flight);
     let (Effect::Launch(launch), Some(flight)) = (effect, flight) else {
         println!("selftest-coop-launch: no co-op launch: {:?}", shell.notice);
@@ -9577,6 +9635,7 @@ pub fn make_save(bytes: Vec<u8>, slot: &str) {
             }]
         });
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             recovery: Vec::new(),
@@ -9782,7 +9841,7 @@ fn verify_save(archive: &Archive, root: PathBuf, slot: &str) {
         shell.select_offer(offer);
         review_briefing(&mut shell, archive);
     }
-    match shell.launch() {
+    match shell.launch_from(archive) {
         Effect::Launch(launch) => println!(
             "make-save: the loaded save launches {} with {} lance mates: {:?}",
             launch.scene,
@@ -9967,6 +10026,7 @@ fn review_debriefs(
             // the two presets' pictures differ only where the screen does.
             shell.career.clone_from(&founded);
             shell.mission_returned(MissionReturn {
+                aerotech_lost: None,
                 launched_under: ruleset,
                 pilots: Vec::new(),
                 recovery: Vec::new(),
@@ -14525,6 +14585,15 @@ mod screens {
                         &format!("Crew lost: {}", record.crew_lost.join(", ")),
                     );
                 }
+                // A hired aerotech pilot (`RULE` 149) goes with his fighter.
+                if let Some(name) = &record.aerotech_lost {
+                    label(
+                        ui,
+                        &type_ramp::BODY,
+                        palette::MONEY_NEG,
+                        &format!("Aerotech lost: {name}"),
+                    );
+                }
                 ui.add_space(8.0);
                 if record.salvage_allowed {
                     muted(
@@ -15652,7 +15721,16 @@ mod screens {
         // A career just loaded: its Mechs' fixed components (item 55).
         shell.mend_fixed_components(archive);
         crate::addon_contract::prepare(shell, archive);
-        let view = shell.view(archive);
+        let mut view = shell.view(archive);
+        // Hosting co-op, the briefing's LAUNCH is the lobby's, which leaves
+        // the company's aerotech pilot behind (`RULE` 149).
+        if let View::Briefing(briefing) = &mut view
+            && briefing.aerotech.is_some()
+            && shell.aerotech_stays_in_coop()
+            && crate::coop_host::with(|h| h.lobby().is_some())
+        {
+            briefing.aerotech = Some(mercs_coop::page::AEROTECH_STAYS.to_owned());
+        }
         // The main menu's drawing says it is up (`main_menu`), for the
         // first-connect prompt.
         crate::devices::prompt::with(|p| p.main_menu = false);
@@ -16218,7 +16296,7 @@ mod screens {
                         if briefing.can_launch && primary(ui, "LAUNCH") {
                             // Hosting co-op: the lobby's launch (ADR 0222
                             // §11); else single player's, untouched.
-                            let produced = crate::coop_host::with(|h| h.launch(shell));
+                            let produced = crate::coop_host::with(|h| h.launch(shell, archive));
                             act(shell, produced, effect);
                         }
                         if let Some(refusal) = &briefing.refusal {
@@ -16313,6 +16391,9 @@ mod screens {
                                     );
                                 });
                                 ui.add_space(4.0);
+                            }
+                            if let Some(words) = &briefing.aerotech {
+                                muted(ui, words);
                             }
                             ui.add_space(12.0);
                             for line in term_lines(&briefing.detail.terms, 9, "allowed on success")
@@ -17013,7 +17094,7 @@ mod screens {
             }
             // Hosting co-op: the lobby's launch (ADR 0222 §11); else single
             // player's, as the desktop's LAUNCH.
-            Some(Act::Launch) => crate::coop_host::with(|h| h.launch(shell)),
+            Some(Act::Launch) => crate::coop_host::with(|h| h.launch(shell, archive)),
             Some(Act::Depart) => shell.depart(archive),
             Some(Act::DebriefPage(news)) => {
                 shell.debrief_page(news);

@@ -65,6 +65,7 @@ fn settings_on(bytes: &[u8], scene: &str, people: Vec<usize>) -> MatchSettings {
             slot(bytes, 1, "cat00std", "Natasha"),
             slot(bytes, 2, "atl00std", "Hired"),
         ],
+        aerotech: None,
         star_index: 0,
         ruleset: Ruleset::ENHANCED,
     })

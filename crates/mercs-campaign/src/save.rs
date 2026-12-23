@@ -50,8 +50,8 @@ use crate::ruleset::{
     CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard, DebrisGravity,
     DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth,
     EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks,
-    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HoverStrafe, HudStyle,
-    HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw,
+    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredFighter, HoverStrafe,
+    HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw,
     MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility,
     MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
     NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
@@ -1133,7 +1133,12 @@ const HEAD_VERSION: u16 = 1;
 /// Classic's column is 1, the original's. A career saved at 147 whose column
 /// stored the older value takes the new one ([`take_corrections`]). **A
 /// recording that predates it replays as flown.**
-const RULESET_VERSION: u16 = 148;
+/// 149 (the owner: "Build the original's fighter with its faults fixed,
+/// single player first") appends one byte: **whether a hired aerotech pilot
+/// flies**, 0 not at all, 1 he does (Classic 0, Enhanced 1; ADR 0321). A save
+/// that predates it takes its column's. **A recording that predates it
+/// replays as flown**: without him.
+const RULESET_VERSION: u16 = 149;
 /// The version from which Classic's column has the original's MASC and
 /// Enhanced's MechWarrior Online's (`RULE` 148).
 const MASC_COLUMNS_VERSION: u16 = 148;
@@ -2523,6 +2528,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         Masc::Original => 1,
         Masc::Online => 2,
     });
+    // Version 149: one byte. 0 a hired aerotech pilot stays behind, 1 he
+    // flies (`mercs_sim::hired_fighter`).
+    body.u8(match rules.hired_fighter {
+        HiredFighter::Absent => 0,
+        HiredFighter::Flown => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -2555,7 +2566,10 @@ fn write_career(body: &mut Body, career: &Career) {
 /// lowest version that holds the launch, so one with no mode set keeps
 /// version 1's bytes, one with no set version 2's, and a recording made
 /// before them reads as it did.
-const LAUNCH_VERSION: u16 = 3;
+///
+/// 4 appends one slot after the lance's: the hired aerotech pilot's (`RULE`
+/// 149, ADR 0321), written only for a launch he is in.
+const LAUNCH_VERSION: u16 = 4;
 
 /// **A launch as bytes**, for a recorded flight
 /// (`docs/PLAN_SCRIPTED_CAMERA.md`): everything the mission build reads
@@ -2571,8 +2585,10 @@ pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
     let shared = std::iter::once(&launch.player)
         .chain(&launch.lance)
         .any(|slot| !slot.mech.shared_weapon_sets().is_empty());
-    let version = if shared {
+    let version = if launch.aerotech.is_some() {
         LAUNCH_VERSION
+    } else if shared {
+        3
     } else if moded {
         2
     } else {
@@ -2596,6 +2612,9 @@ pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
     body.u32(u32::try_from(launch.lance.len()).expect("a lance under four billion"));
     for slot in &launch.lance {
         slot_of(&mut body, slot);
+    }
+    if let Some(aerotech) = &launch.aerotech {
+        slot_of(&mut body, aerotech);
     }
     body.bool(launch.generated.is_some());
     if let Some(generated) = &launch.generated {
@@ -3100,6 +3119,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 147: no MASC.
     if version < 147 {
         ruleset.rules.masc = Masc::Absent;
+    }
+    // Flown before version 149: no hired fighter.
+    if version < 149 {
+        ruleset.rules.hired_fighter = HiredFighter::Absent;
     }
     Ok(ruleset)
 }
@@ -4451,6 +4474,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.masc
         },
+        // Nor, from before 149, a hired fighter.
+        hired_fighter: if version < 149 {
+            Rules::CLASSIC.hired_fighter
+        } else {
+            ruleset.rules.hired_fighter
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4461,6 +4490,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.hover_strafe = as_classic_now.hover_strafe;
         ruleset.rules.craft_spacing = as_classic_now.craft_spacing;
         ruleset.rules.masc = as_classic_now.masc;
+        ruleset.rules.hired_fighter = as_classic_now.hired_fighter;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -4888,6 +4918,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         // From version 146; read there, or the column's.
         trap_markers: Rules::ENHANCED.trap_markers,
         masc: Rules::ENHANCED.masc,
+        hired_fighter: Rules::ENHANCED.hired_fighter,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6302,6 +6333,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 149: whether a hired aerotech pilot flies.
+    let hired_fighter = if version >= 149 {
+        Some(cursor.code("hired fighter", |c| match c {
+            0 => Some(HiredFighter::Absent),
+            1 => Some(HiredFighter::Flown),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6455,6 +6496,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         craft_spacing: craft_spacing.unwrap_or(Rules::CLASSIC.craft_spacing),
         trap_markers: trap_markers.unwrap_or(Rules::CLASSIC.trap_markers),
         masc: masc.unwrap_or(Rules::CLASSIC.masc),
+        hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6569,6 +6611,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         craft_spacing: craft_spacing.unwrap_or(column.craft_spacing),
         trap_markers: trap_markers.unwrap_or(column.trap_markers),
         masc: masc.unwrap_or(column.masc),
+        hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
         ..rules
     };
     let as_classic = Presentation {
@@ -6850,6 +6893,11 @@ pub fn decode_launch(bytes: &[u8]) -> Result<crate::career::Launch, SaveError> {
     for _ in 0..count {
         lance.push(slot_of(&mut cursor)?);
     }
+    let aerotech = if version >= 4 {
+        Some(slot_of(&mut cursor)?)
+    } else {
+        None
+    };
     let generated = if cursor.bool("generated")? {
         let seed = cursor.u32("contract seed")?;
         let year = cursor.i32("contract year")?;
@@ -6885,6 +6933,7 @@ pub fn decode_launch(bytes: &[u8]) -> Result<crate::career::Launch, SaveError> {
         scene,
         player,
         lance,
+        aerotech,
         star_index,
         ruleset,
     })
@@ -7520,7 +7569,8 @@ mod tests {
     /// From `0x7ea4_1e56_93b6_f4ab` by version 146's byte, the trap markers.
     /// From `0x7ed1_9979_f551_617c` by version 147's byte, the MASC.
     /// From `0xc35f_0744_6d3f_778d` by version 148, its value.
-    const FIXTURE_FINGERPRINT: u64 = 0x2e0a_b13b_ce9f_dc8d;
+    /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
+    const FIXTURE_FINGERPRINT: u64 = 0xdb0d_fce4_1e5b_fbbc;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7540,6 +7590,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
                 assert_eq!(body.pop(), Some(1), "version 146's trap markers, the bait");
                 assert_eq!(body.pop(), Some(1), "version 145's craft spacing, kept");
@@ -9032,6 +9083,7 @@ mod tests {
                 livery: None,
             },
             lance: Vec::new(),
+            aerotech: None,
             star_index: 0,
             ruleset: Ruleset::CLASSIC,
         };
@@ -9072,6 +9124,7 @@ mod tests {
                 "tbr00std",
                 Some(("desert".to_owned(), 3, Some("gold".to_owned()))),
             )],
+            aerotech: None,
             star_index: 2,
             ruleset: Ruleset::ENHANCED,
         };
@@ -9103,6 +9156,7 @@ mod tests {
             scene: "bet1scn1".to_owned(),
             player: slot(1, "atl01std"),
             lance: vec![slot(2, "tbr00std"), slot(3, "cmd00std")],
+            aerotech: None,
             star_index: 0,
             ruleset: Ruleset::ENHANCED,
         };
@@ -9138,6 +9192,38 @@ mod tests {
             decode_launch(&newer),
             Err(SaveError::NewerChunk { .. })
         ));
+    }
+
+    /// **A launch with a hired aerotech is version 4** (`RULE` 149): his slot
+    /// after the lance's, and the bytes of every launch without him what
+    /// they were.
+    #[test]
+    fn a_launch_carries_the_hired_aerotech_after_the_lance() {
+        let slot = |identity, key: &str| LanceSlot {
+            mech: mech(Some(identity), key),
+            person: Some(identity),
+            person_name: format!("Pilot {identity}"),
+            attributes: [3, 2000, 500, 500, 1, 0, 5, 0],
+            livery: None,
+        };
+        let mut launch = crate::career::Launch {
+            generated: None,
+            crest: None,
+            scene: "bet1scn1".to_owned(),
+            player: slot(1, "atl01std"),
+            lance: vec![slot(2, "tbr00std")],
+            aerotech: None,
+            star_index: 0,
+            ruleset: Ruleset::ENHANCED,
+        };
+        let without = encode_launch(&launch);
+        assert_eq!(&without[..2], &1u16.to_le_bytes());
+        assert_eq!(decode_launch(&without).unwrap().aerotech, None);
+        launch.aerotech = Some(slot(9, "aro00std"));
+        let with = encode_launch(&launch);
+        assert_eq!(&with[..2], &4u16.to_le_bytes());
+        assert_eq!(decode_launch(&with).expect("version 4 reads"), launch);
+        assert!(decode_launch(&with[..with.len() - 1]).is_err());
     }
 
     /// **A recording replays with the lock it was flown with** (ADR 0051): a
@@ -9263,6 +9349,7 @@ mod tests {
                     craft_spacing: preset.rules.craft_spacing,
                     trap_markers: preset.rules.trap_markers,
                     masc: preset.rules.masc,
+                    hired_fighter: preset.rules.hired_fighter,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9424,6 +9511,7 @@ mod tests {
                         craft_spacing: flat_flown.rules.craft_spacing,
                         trap_markers: flat_flown.rules.trap_markers,
                         masc: flat_flown.rules.masc,
+                        hired_fighter: flat_flown.rules.hired_fighter,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9705,6 +9793,7 @@ mod tests {
                     craft_spacing: preset.rules.craft_spacing,
                     trap_markers: preset.rules.trap_markers,
                     masc: preset.rules.masc,
+                    hired_fighter: preset.rules.hired_fighter,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9754,7 +9843,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                147.. => 91,
+                149.. => 92,
+                147..=148 => 91,
                 146 => 90,
                 145 => 89,
                 143..=144 => 88,
@@ -9962,6 +10052,7 @@ mod tests {
                         craft_spacing: preset.rules.craft_spacing,
                         trap_markers: preset.rules.trap_markers,
                         masc: preset.rules.masc,
+                        hired_fighter: preset.rules.hired_fighter,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10120,6 +10211,7 @@ mod tests {
                         craft_spacing: preset.rules.craft_spacing,
                         trap_markers: preset.rules.trap_markers,
                         masc: preset.rules.masc,
+                        hired_fighter: preset.rules.hired_fighter,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10330,6 +10422,7 @@ mod tests {
                 craft_spacing: old_enhanced.rules.craft_spacing,
                 trap_markers: old_enhanced.rules.trap_markers,
                 masc: old_enhanced.rules.masc,
+                hired_fighter: old_enhanced.rules.hired_fighter,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10663,6 +10756,7 @@ mod tests {
                 hover_strafe: Rules::ENHANCED.hover_strafe,
                 craft_spacing: Rules::ENHANCED.craft_spacing,
                 masc: Rules::ENHANCED.masc,
+                hired_fighter: Rules::ENHANCED.hired_fighter,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10692,6 +10786,7 @@ mod tests {
                     craft_spacing: CraftSpacing::Off,
                     trap_markers: TrapMarkers::Windows,
                     masc: Masc::Absent,
+                    hired_fighter: HiredFighter::Absent,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10745,6 +10840,7 @@ mod tests {
                     hover_strafe: Rules::ENHANCED.hover_strafe,
                     craft_spacing: Rules::ENHANCED.craft_spacing,
                     masc: Rules::ENHANCED.masc,
+                    hired_fighter: Rules::ENHANCED.hired_fighter,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11505,6 +11601,11 @@ mod tests {
             // MechWarrior Online's, a value of 147's byte: its row is
             // `every_older_career_keeps_its_recordings`'s.
             Rule::since(148, 0, vec![field!(masc: Masc)]),
+            Rule::since(
+                149,
+                1,
+                vec![field!(hired_fighter: HiredFighter; columns HiredFighter::Absent, HiredFighter::Flown; stores HiredFighter::Absent, HiredFighter::Flown; replays HiredFighter::Absent)],
+            ),
         ]
     }
 
@@ -11752,6 +11853,7 @@ mod tests {
         expected.rules.trap_markers = TrapMarkers::Windows;
         // And one made before 147 no MASC.
         expected.rules.masc = Masc::Absent;
+        expected.rules.hired_fighter = HiredFighter::Absent;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11775,6 +11877,7 @@ mod tests {
         file.ruleset.rules.craft_spacing = Rules::ENHANCED.craft_spacing;
         file.ruleset.rules.trap_markers = Rules::ENHANCED.trap_markers;
         file.ruleset.rules.masc = Rules::ENHANCED.masc;
+        file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12254,7 +12357,7 @@ mod tests {
             careers [139, 142, 146, 147];
             kept 147, [Masc::Absent];
             recordings [147]);
-        let masc = encode_ruleset(&Ruleset::ENHANCED).len() - 1;
+        let masc = encode_ruleset(&Ruleset::ENHANCED).len() - 1 - appended_since(148);
         for (value, read) in [(0, Masc::Absent), (1, Masc::Original), (2, Masc::Online)] {
             let mut bytes = encode_ruleset(&Ruleset::ENHANCED);
             bytes[masc] = value;
@@ -12565,6 +12668,7 @@ mod tests {
             craft_spacing: CraftSpacing::Off,
             trap_markers: TrapMarkers::Windows,
             masc: Masc::Absent,
+            hired_fighter: HiredFighter::Absent,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12664,6 +12768,7 @@ mod tests {
             craft_spacing: CraftSpacing::Off,
             trap_markers: TrapMarkers::Windows,
             masc: Masc::Absent,
+            hired_fighter: HiredFighter::Absent,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13407,6 +13512,7 @@ mod tests {
             scene: "bet1scn1".to_owned(),
             player: slot(file.career.hangar[0].clone()),
             lance: vec![slot(file.career.hangar[1].clone())],
+            aerotech: None,
             star_index: 0,
             ruleset: Ruleset::ENHANCED,
         };

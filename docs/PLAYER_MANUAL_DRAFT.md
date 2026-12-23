@@ -239,6 +239,7 @@ The left button is not the trigger. The trigger is `Left Ctrl`.
 | The lance | Command Computer (Classic: a list picked by number; Enhanced: a radial, hold B) | B |
 | The lance | Address all points, point 2, point 3 | Alt+1, Alt+2, Alt+3 |
 | The lance | Order the addressed point | Alt+A attack, Alt+D defend, Alt+J or Alt+R join, Alt+F disengage, Alt+W engage at will, Alt+S shut down |
+| The lance | A hired aerotech (Enhanced): attack your target; come back | Alt+X; Alt+C |
 | Game | Mission menu (pauses the mission) | Esc |
 | Game | After the mission ends: next viewpoint; leave | Space; Ctrl+Q |
 | Game | Recentre a tracked head (head tracking only) | Insert |
@@ -412,6 +413,8 @@ Your lancemates take orders from the Command Computer (`B`). You can address all
 
 `Alt+1`, `Alt+2` and `Alt+3` address all points, point 2 and point 3. The Command Computer also changes the formation: echelon left or right, line abreast, line astern, V and wedge.
 
+**A hired aerotech** flies with you under Enhanced rules, in single player. Hire him at a Starport on **PERSONNEL**, **SUPPORT**, and press **SELECT SUPPORT**. He joins from 2 km behind in a Stuka, circles you and holds his fire. `Alt+X` sends him at your target and `Alt+C` calls him back; he is also Point 5 in the Command Computer, where he takes those two orders and no other. He comes on missions that allow three starmates or more and on generated contracts. **PERSONNEL** and the briefing say whether he flies the next one, and a mission that bars him does not charge his salary. If he is shot down you lose him; if he comes home his fighter is whole again, free.
+
 ### 6.7 The mission menu
 
 `Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign), and Quit game. After a mission is over, Abort reads "Leave mission".
@@ -436,7 +439,7 @@ A career's screens are tabs along the top: **BRIDGE**, **MERCNET**, **CONTRACTS*
 - **MECHLAB**: edit a Mech's loadout from your inventory. A Mech's heat sinks are single or double, and the Whole Mech panel says which. Only the *Upgrade heat sinks* and *Downgrade heat sinks* kits change that: fitting one takes every heat sink off the Mech and returns them to your inventory, and you then fit sinks of the new kind that you own. A double takes three slots on an Inner Sphere Mech and two on a Clan Mech. In the Instant Action and multiplayer Mech lab, which has no kits, the Whole Mech panel has a switch that does the same, and two more beside it: the armour, standard or ferro-fibrous, and the internal structure, standard or endo steel (the ENGINE step on a touch screen). Each reserves the slots the *Ferro-fibrous armour* or *Endo steel* kit takes in a career, 14 on an Inner Sphere Mech and 7 on a Clan Mech: first in the centre torso, then the side torsos, the legs and the arms, never the head. A reserved slot is shown dimmed and marked "moves": fit a weapon, equipment or an XL engine into it and it moves to the next free slot, so it never blocks a part while the Mech has room. A part is refused only when the whole Mech lacks the slots, with the numbers, and a reserved slot comes out only by switching its kind back to standard. A career's Mech lab does the same with the kits: fitting the *Ferro-fibrous armour* or *Endo steel* kit reserves its slots at once, they move aside for parts in the same way, and **RETURN KIT** on the Whole Mech panel (the ENGINE step on a touch screen) takes the kind off and puts the kit back in your inventory. **WEAPON GROUPS** (the **GROUPS** step on a touch screen) puts each fitted weapon in one of the five groups and sets each group to chain fire or group fire. Both are part of the lab's work: **ACCEPT** keeps them with the Mech and the career's save, at no charge, and the Mech launches with them. You can set them between the missions of a contract too, while the rest of the Mech lab waits for a Starport, and what you change in flight stays with the Mech after the mission. Under Classic a weapon is in one group and the whole Mech has one fire-mode toggle, set in flight: a Classic mission leaves the shared groups and fire modes you set under Enhanced as they were.
 - **STORE**: buy and sell equipment.
 - **REPAIR**: repair your Mechs, a section at a time or all in one press, for a price (free in Mercenary mode).
-- **PERSONNEL**: the people you can hire, and the ones you have.
+- **PERSONNEL**: the people you can hire, and the ones you have. **SUPPORT** is the aerotech pilot (section 6.6).
 - **After a won mission**: the debrief, then salvage where there is some.
 - **Saves**: the Save and Load screen.
 

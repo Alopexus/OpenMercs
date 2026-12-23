@@ -75,6 +75,7 @@ fn event_completion_skip_and_failure_do_not_settle_commander_death() {
             ..test_contract()
         });
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             result: MissionResult {

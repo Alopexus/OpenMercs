@@ -263,11 +263,36 @@ pub fn mech_from_config<C: WeaponCatalog>(
     catalog: &C,
     durability_scale: f32,
 ) -> Option<MechState> {
+    built_from_config(archive, chassis, config, catalog, durability_scale, 1)
+}
+
+/// **[`mech_from_config`] for a raw class 2 craft**: a hired aerotech's
+/// fighter (`RULE` 149). `None` for a chassis of any other class.
+#[must_use]
+pub fn fighter_from_config<C: WeaponCatalog>(
+    archive: &[u8],
+    chassis: &str,
+    config: &mek::MekConfig,
+    catalog: &C,
+    durability_scale: f32,
+) -> Option<MechState> {
+    built_from_config(archive, chassis, config, catalog, durability_scale, 2)
+}
+
+/// A chassis of raw class `class` with `config` on it.
+fn built_from_config<C: WeaponCatalog>(
+    archive: &[u8],
+    chassis: &str,
+    config: &mek::MekConfig,
+    catalog: &C,
+    durability_scale: f32,
+    class: i32,
+) -> Option<MechState> {
     let bwd_group = prj_directory::parse_group(archive, "BWD").ok()?;
     let mgeo_group = prj_directory::parse_group(archive, "MGEO").ok()?;
     let definitions = model_definitions(archive, &mgeo_group);
     let actor = actor_data(archive, &bwd_group, chassis, &definitions)?;
-    if actor.actor_class != 1 {
+    if actor.actor_class != class {
         return None;
     }
     let (mut spec, _) = chassis::from_mek(config, catalog, actor).ok()?;

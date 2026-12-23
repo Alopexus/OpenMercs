@@ -2,11 +2,12 @@
 
 Status: **the original's chain is read from the hiring hall to the debrief, in
 both builds' shells and simulations where stated; the fighter is seated only
-beside a lance of at most one wingman; nothing here is built.** Static reading
-and an archive census: no flight of the original was watched.
+beside a lance of at most one wingman; built with its faults mended for
+Enhanced, `RULE` 149** ([ADR 0321](../decisions/0321-a-hired-aerotech-flies-with-the-lance.md)).
+Static reading and an archive census: no flight of the original was watched.
 
 This is a specification of what the original does with the one support pilot a
-company may hire, and of where this project loses him.
+company may hire, and of what this project does with him.
 
 ## Source identity
 
@@ -33,8 +34,8 @@ the starmate limits and the fighter's configuration are the same in both.
   `ALT+C` calls him back.
 - **He flies at a fixed 45 m above the map's zero height**, not above the
   ground. Where the ground is higher, he is inside it or far under it.
-- **This project charges his salary and never flies him.** The launch is built
-  from the Mech crew alone, and the two keys are not bound.
+- **This project flies him under Enhanced's rules** beside any lance, over the
+  ground under him; Classic does not have him yet.
 
 ## Before the mission
 
@@ -78,10 +79,9 @@ starmate limit is under 3.
 **The limit is authored per mission.** `0x100229FA` opens the scene's `brf2`
 resource, takes its `SDSC` chunk (tag index `0x46`) and copies the chunk's
 `+0x14` to career `+0x2E5F`; a scene without that resource gets 4. This is the
-reader of `SDSC` that
-[the environment records](../formats/bwd-environment-records.md) reports as
-not found. The count tested against it (`0x1002504D`) is the wingmen plus an
-assigned aerotech, and over the limit the aerotech is dropped before a wingman.
+only reader of `SDSC` found. The count tested against it (`0x1002504D`) is the
+wingmen plus an assigned aerotech, and over the limit the aerotech is dropped
+before a wingman.
 
 | Limit | Scenes | Which |
 | ---: | ---: | --- |
@@ -220,78 +220,64 @@ This was read in the 16-bit build only.
 
 ## This project
 
-**He is dropped in one place**: `build_launch` in
-`crates/mercs-shell/src/shell.rs`. It collects the player and up to three
-`career.crew` records. `career.support` is never read, and `Launch` in
-`crates/mercs-campaign/src/career.rs` has no field that could carry him.
+Under Enhanced (`RULE` 149, [ADR 0321](../decisions/0321-a-hired-aerotech-flies-with-the-lance.md)),
+single player. Classic, every recording from before 149 and co-op fly without
+him.
 
-| Step | State |
+| Step | Where |
 | --- | --- |
-| Offer, hire, release, save (`personnel.rs`, `progression.rs`, `save.rs`) | built |
-| Assign (`toggle_support`, the roster screen's SELECT SUPPORT) | built; the flag is read by nothing before the launch |
-| The mission's starmate limit | not read; `roster_size_limit` stays at its initial 3 |
-| Launch | **dropped here** |
-| Seat (`spawn_lance` in `mercs-session/src/launch.rs`) | Mechs only: `JoiningFormation::seat` in `mercs-assets/src/groups.rs` passes class 1, so slot 4 is never given |
-| Orders (`command_computer.rs`) | slot 4 exists, orders 2 and 5 are already exempt from its refusal, the menu has the row |
-| The two keys | not bound |
-| Voice set 32 for slot 4 (`lance_voices.rs`) | built |
-| Salary (`settlement.rs`) | **charged** |
-| Loss | the removal flag is honoured, and nothing sets it |
+| Offer, hire, release, assign, save | `mercs-campaign`: `personnel.rs`, `progression.rs`, `save.rs` |
+| The mission's starmate limit | `mercs_formats::starmates`, through `ResourceSource::starmate_limit` |
+| Who flies, and the salary of a mission that bars him | `mercs_campaign::hired_aerotech` |
+| What the roster and the briefing say | `Shell::aerotech_line` (`shell/roster.rs`) |
+| The launch | `Launch::aerotech`, set by `Shell::launch_from`; the launch codec's version 4 |
+| The seat | `seat_aerotech` (`mercs-session/src/launch.rs`), `JoiningFormation::seat_leader` |
+| His height and his circle | `mercs_sim::hired_fighter` |
+| Orders | `command_computer::leader_takes`: attack and join, addressed alone |
+| The keys | `Alt+X`, `Alt+C`; *Aerotech strike* and *Aerotech recall* on the Controls page |
+| Voice | set 32, `lance_voices.rs` |
+| Loss | `MissionReturn::aerotech_lost`, then the cleanup's own removal flag |
 
-What a build can use as it stands: `chassis_by_key("aro")` already gives
-`stuka`; `STUKA` flies and fights in `mcc5scn1`; the class 2 height and
-throttle, the aircraft manoeuvre table, engine fire and smoke, falling wrecks,
-the rule that a Mech passes under a flyer, and the lance spawner's five
-parallel actor tables. The eight fighters each have a chassis and a model of
-their own in the archive, though the shell's table spells `reiver` as
-`riever`, which names nothing.
+**He is never an entry of `Launch::lance`.** The client and the co-op return both
+find a mate's record as `lance[formation_slot - 1]`, so slot 4 would read
+entry 3.
 
-A fighter must not be appended to `Launch::lance`. The client and the co-op
-return both find a mate's record as `lance[formation_slot - 1]`, so slot 4
-would read entry 3.
+**The hazard after his death does not arise**: the group's orders walk the
+living actors of the group, and nothing keeps a leader's place.
 
-**The mission scripts are little affected.** 282 records of other groups name
-the `userstar` roster in a destroy order, and five in other kinds (dom1, iva2,
-iva4, out2). A destroy order asks for every bound target, so a fighter still
-flying keeps an enemy's from succeeding. The player's own group names the
-roster once, in wol2's record 7, a timed order, and never in a protect record,
-so his death fails nothing there. How the five others read one more member was
-not tried.
+**The mission scripts do not count him.** 282 records of other groups name the
+`userstar` roster in a destroy order, and five in other kinds (dom1, iva2, iva4,
+out2). This project binds those records to the player alone, the lance as well as
+the aerotech being spawned after the roster is bound, so no record waits on him.
+The original registers each of the shell's actors: a destroy order there asks for
+every bound target, so a fighter still flying keeps an enemy's from succeeding.
+The player's own group never names the roster in a protect record.
 
-## Options for a build
+What a later build could add: each pilot in the fighter his record names (all
+eight have a chassis and a model in the archive, though the shell's table spells
+`reiver` as `riever`, which names nothing), loadouts that differ, a time on
+station, repair costs, and co-op.
 
-1. **Say so.** The roster screen states that support pilots do not fly yet, and
-   their salary is not charged. Presentation and one settlement rule. It leaves
-   the feature missing.
-2. **The original's fighter, with its faults mended.** One Stuka in slot 4,
-   2 km behind, beside any number of wingmen, on his own attributes. The two
-   keys and a row in the lance menu. Lost for good when shot down. His 45 m is
-   taken from the ground under him. This needs a field in the launch record, so
-   a new launch version, and a ruleset version. The career save already holds
-   everything.
-3. **An air wing.** Option 2, with each pilot in his own fighter, loadouts that
-   differ, strike runs with a time on station, repair costs, and co-op.
+## What this corrected
 
-## What this corrects
+Four documents said otherwise until 2026-12-23, and now agree:
 
-- [Campaign personnel](campaign-personnel.md) says family B is not consulted by
+- [Campaign personnel](campaign-personnel.md) said family B is not consulted by
   the launch and does not deploy. It deploys through the launch roster, and the
   spawn builder has an arm for it that no caller selects. Family B is the
   aerotech pilots.
-- [Lancemate voices](lancemate-voices.md) calls set 32 a duplicate whose clips
+- [Lancemate voices](lancemate-voices.md) called set 32 a duplicate whose clips
   were never recorded. It is the aerotech's.
-- [The Command Computer](command-computer.md) says a campaign lance with an
+- [The Command Computer](command-computer.md) said a campaign lance with an
   aerotech would reach the latched refusal. It would, with nobody after him.
-- [The environment records](../formats/bwd-environment-records.md) report no
-  reader for `SDSC`. The shell reads its starmate limit.
+- [The environment records](../formats/bwd-environment-records.md) reported
+  no reader for `SDSC`. The shell reads its starmate limit.
 
 ## Not established
 
 - Whether the original behaves in play as read here. The one-wingman case is
   the test to fly.
 - What the stack read after his death does.
-- How well a class 2 fighter follows a walking player. The code is the shared
-  follow state; this project has not run it on a fighter in the player's group.
 - Where in the 30 low scenes the ground rises above 45 m.
 
 ## Related specifications

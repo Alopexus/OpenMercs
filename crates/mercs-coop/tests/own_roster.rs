@@ -52,6 +52,7 @@ fn settings(bytes: &[u8], scene: &str) -> MatchSettings {
             slot(bytes, 1, "cic00std", "Natasha"),
             slot(bytes, 2, "sen00std", "Kurt"),
         ],
+        aerotech: None,
         star_index: 0,
         ruleset: Ruleset::ENHANCED,
     })

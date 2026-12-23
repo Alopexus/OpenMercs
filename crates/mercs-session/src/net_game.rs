@@ -501,6 +501,7 @@ mod tests {
                 livery: None,
             },
             lance: Vec::new(),
+            aerotech: None,
             star_index: 0,
             ruleset: Ruleset::ENHANCED,
         })
@@ -814,6 +815,7 @@ mod tests {
                 livery: None,
             },
             lance: Vec::new(),
+            aerotech: None,
             star_index: 0,
             ruleset,
         })

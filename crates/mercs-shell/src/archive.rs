@@ -190,6 +190,11 @@ impl ResourceSource for Archive {
         campaign::parse(self.bwd_content(name)?).ok()
     }
 
+    fn starmate_limit(&self, scene: &str) -> Option<i32> {
+        use mercs_formats::starmates;
+        starmates::limit(self.bwd_content(&starmates::resource_of(scene))?)
+    }
+
     fn mek(&self, name: &str) -> Option<MekConfig> {
         let key = name.to_ascii_lowercase();
         if let Some(config) = self.variants.get(&key) {

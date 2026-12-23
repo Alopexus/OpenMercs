@@ -196,6 +196,9 @@ fn hosting(
                 lance_row(ui, shell, host, page, row);
                 ui.add_space(6.0);
             }
+            if let Some(words) = page.aerotech {
+                muted(ui, words);
+            }
         });
         if !page.requests.is_empty() {
             left.add_space(12.0);

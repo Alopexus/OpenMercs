@@ -39,6 +39,7 @@ pub fn selftest_campaign_events(bytes: Vec<u8>) {
                 .depart(contract.definition.clone())
                 .unwrap();
             shell.mission_returned(MissionReturn {
+                aerotech_lost: None,
                 launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
                 pilots: Vec::new(),
                 result: settled_success(0),

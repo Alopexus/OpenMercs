@@ -372,6 +372,7 @@ pub fn build(
             scene: SCENE.to_owned(),
             player: first,
             lance: slots.collect(),
+            aerotech: None,
             star_index: 0,
             ruleset,
         },

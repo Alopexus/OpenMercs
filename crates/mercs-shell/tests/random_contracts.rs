@@ -139,6 +139,7 @@ fn random_contract_board_settlement_and_free_play_keep_saved_offers() {
             objectives: Vec::new(),
         };
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             result,
             handoff: CareerHandoff {

@@ -23,6 +23,7 @@ fn prepare_combat_review(shell: &mut Shell, archive: &Archive) {
     let config = combat::returned_config(&before, &state);
     assert!(matches!(shell.launch(), Effect::Launch(_)));
     shell.mission_returned(MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: settled_success(1),

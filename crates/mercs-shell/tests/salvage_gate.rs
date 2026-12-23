@@ -110,6 +110,7 @@ fn won_with_a_wreck_under(
         panic!("{definition}: no launch: {:?}", shell.take_notice());
     };
     let effect = shell.mission_returned(MissionReturn {
+        aerotech_lost: None,
         launched_under,
         pilots: Vec::new(),
         recovery: vec![salvage::Recovery {

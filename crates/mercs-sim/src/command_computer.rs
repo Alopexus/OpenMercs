@@ -346,6 +346,14 @@ pub enum Refusal {
     Undeclared,
 }
 
+/// **The two orders the leader's slot takes** when addressed alone: attack
+/// (`AEROTECHSTRIKE`, `ALT+X`) and join (`AEROTECHSTRIKE_JOIN`, `ALT+C`). An
+/// aerotech stands there.
+#[must_use]
+pub const fn leader_takes(order_state: Option<i16>) -> bool {
+    matches!(order_state, Some(2) | Some(5))
+}
+
 /// Apply the walk's refusals in the original's order.
 ///
 /// `force_wide` is whether the order was addressed to the whole force
@@ -362,8 +370,7 @@ pub fn refusal(
     if is_the_target {
         return Some(Refusal::IsTheTarget);
     }
-    let leader_exempt = matches!(order_state, Some(2) | Some(5)) && !force_wide;
-    if candidate.slot == LEADER_SLOT && !leader_exempt {
+    if candidate.slot == LEADER_SLOT && (force_wide || !leader_takes(order_state)) {
         return Some(Refusal::Leader);
     }
     if candidate.is_local_player {

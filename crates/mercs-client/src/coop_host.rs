@@ -560,9 +560,13 @@ impl Host {
     /// with each player's seat, every flying player told where; the
     /// commander's own flight kept for the run loop. Not hosting: single
     /// player's launch, untouched.
-    pub(crate) fn launch(&mut self, shell: &mut Shell) -> Effect {
+    pub(crate) fn launch(
+        &mut self,
+        shell: &mut Shell,
+        archive: &impl mercs_campaign::progression::ResourceSource,
+    ) -> Effect {
         let Some(lobby) = self.lobby.as_mut() else {
-            return shell.launch();
+            return shell.launch_from(archive);
         };
         let name = shell
             .career

@@ -204,6 +204,14 @@ impl Shell {
             && self.lab_working.is_none()
     }
 
+    /// **Whether the company has an aerotech pilot a co-op mission leaves
+    /// behind** (`RULE` 149): he flies in single player alone so far.
+    #[must_use]
+    pub fn aerotech_stays_in_coop(&self) -> bool {
+        self.ruleset.rules.hired_fighter == mercs_campaign::ruleset::HiredFighter::Flown
+            && self.career.as_ref().is_some_and(|c| !c.support.is_empty())
+    }
+
     /// **The co-op launch** (ADR 0222 §7): single player's [`Launch`] with its
     /// lance filled first by the `connected` players who have a Mech, in the
     /// roster's order (including unassigned guests when the scene supplies
@@ -297,6 +305,9 @@ impl Shell {
         if let Some(contract) = &mut self.contract {
             contract.mission_pending = true;
         }
+        // No aerotech pilot in co-op, and so no salary for the mission
+        // (`RULE` 149).
+        self.aerotech_barred = self.aerotech_stays_in_coop();
         self.screen = Screen::Mission;
         Ok(CoopLaunch { launch, seats })
     }
@@ -862,6 +873,7 @@ mod tests {
 
     fn returned(status: u8, damage: Vec<(Identity, MekConfig)>) -> MissionReturn {
         MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             result: MissionResult {

@@ -91,6 +91,7 @@ fn flown(source: &Archive, scene: &str) -> (crate::Client, Flight) {
             seat(source, 12, "tbr00std"),
             seat(source, 13, "tbr00std"),
         ],
+        aerotech: None,
         star_index: 0,
         ruleset: mercs_campaign::ruleset::Ruleset::ENHANCED,
     };

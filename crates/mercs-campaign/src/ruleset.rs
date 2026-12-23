@@ -2219,6 +2219,24 @@ pub enum Masc {
     Online,
 }
 
+/// **Whether a hired aerotech pilot flies** (`RULE` version 149, Enhanced's
+/// column, ADR 0321; the owner's word of 23 December 2026: "Build the
+/// original's fighter with its faults fixed, single player first"): the
+/// support pilot assigned to the mission takes off with the lance in the
+/// original's fighter, at formation slot 4, whatever the lance's size, on his
+/// own attributes and at his height over the ground under him. Classic flies
+/// without him, as it has, and so does every recording made before 149.
+/// `MERCS_HIRED_FIGHTER=off` (or `absent`, `before`) for none, `flown` (or
+/// `on`) for him. See `mercs_sim::hired_fighter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiredFighter {
+    /// He stays behind: Classic's column and every recording made before
+    /// `RULE` version 149.
+    Absent,
+    /// He flies: Enhanced's column.
+    Flown,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2721,6 +2739,9 @@ pub struct Rules {
     /// 146's): the original's in Classic and MechWarrior Online's in
     /// Enhanced from 148.
     pub masc: Masc,
+    /// Whether a hired aerotech pilot flies (`RULE` version 149): not in
+    /// Classic, he does in Enhanced.
+    pub hired_fighter: HiredFighter,
 }
 
 impl Rules {
@@ -3012,6 +3033,8 @@ impl Rules {
         // A pilot's MASC, the original's (RULE 148, ADR 0319; the owner,
         // 2026-12-23: "Yes, classic gets MASC too").
         masc: Masc::Original,
+        // No hired fighter (RULE 149, ADR 0321): as Classic has flown.
+        hired_fighter: HiredFighter::Absent,
     };
 
     /// The project's departures, every one: the default.
@@ -3271,6 +3294,8 @@ impl Rules {
         trap_markers: TrapMarkers::Dos,
         // A pilot's MASC, MechWarrior Online's (RULE 148, ADR 0320).
         masc: Masc::Online,
+        // The hired aerotech pilot flies (RULE 149, ADR 0321).
+        hired_fighter: HiredFighter::Flown,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4290,6 +4315,10 @@ mod tests {
         row!("the_masc_parts_the_columns";
             masc: Masc::Original, Masc::Online
             => {masc: Masc::Absent}, {masc: Masc::Original}, {masc: Masc::Online});
+        // RULE 149's hired fighter: Enhanced's alone.
+        row!("the_hired_fighter_parts_the_columns";
+            hired_fighter: HiredFighter::Absent, HiredFighter::Flown
+            => {hired_fighter: HiredFighter::Absent}, {hired_fighter: HiredFighter::Flown});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

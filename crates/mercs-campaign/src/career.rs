@@ -726,6 +726,11 @@ pub struct Launch {
     pub player: LanceSlot,
     /// Up to three lance mates.
     pub lance: Vec<LanceSlot>,
+    /// **The hired aerotech pilot and the fighter he flies** (`RULE` 149,
+    /// ADR 0321), where he comes. Never one of [`Self::lance`]: he stands at
+    /// formation slot 4 whatever the lance's size, and a mate's record is
+    /// looked up as `lance[slot - 1]`.
+    pub aerotech: Option<LanceSlot>,
     /// Which star the result block will describe.
     pub star_index: i32,
     pub ruleset: Ruleset,

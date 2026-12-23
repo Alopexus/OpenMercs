@@ -1736,6 +1736,13 @@ stored 1, takes 2; a Custom career keeps what it stored; a recording replays wha
 `on`, `mwo`) gives 2, `original` 1, `off` 0, `classic` Classic's column. See
 [0320](0320-enhanceds-masc-is-mechwarrior-onlines.md).
 
+Version 149 (the owner, 23 December 2026: "Build the original's fighter with its faults fixed, single player first")
+appends one byte: **whether a hired aerotech pilot flies**, `Rules::hired_fighter`, 0 he stays behind (`Absent`,
+**Classic's column**), 1 he flies (`Flown`, **Enhanced's column**). A recovery with its faults mended. A save that
+predates it takes its column's; a recording that predates it replays as flown (without him).
+`MERCS_HIRED_FIGHTER=off` gives 0, `flown` or `on` 1. See
+[0321](0321-a-hired-aerotech-flies-with-the-lance.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

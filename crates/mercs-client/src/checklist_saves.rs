@@ -359,6 +359,7 @@ impl Walk<'_> {
         };
         let definition = shell.contract.as_ref().unwrap().definition.clone();
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             recovery: Vec::new(),

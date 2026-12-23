@@ -22,6 +22,7 @@ use mercs_campaign::career::{
     Career, Contract, HANGAR_CAPACITY, Identity, LanceSlot, Launch, Mech, Mode, Offer, Person,
 };
 use mercs_campaign::ending;
+use mercs_campaign::hired_aerotech;
 use mercs_campaign::lab;
 use mercs_campaign::personnel::{self, AssignRefusal, HireRefusal};
 use mercs_campaign::progression::{self, Next, ResourceSource};
@@ -56,6 +57,8 @@ pub use bay_roster::{BAY_CREW_PER_PAGE, BayOccupant, BayRoster};
 use cinematics::{AfterCinematic, PendingCinematic};
 pub use cinematics::{Cinematic, PILOT_ALIVE, PILOT_DEAD, PILOT_EJECTED};
 pub use debrief_text::DebriefText;
+#[cfg(test)]
+mod aerotech_tests;
 #[cfg(test)]
 mod deployment_tests;
 pub use deployment::{DepartureView, Service};
@@ -340,6 +343,8 @@ pub struct DebriefRecord {
     pub expense_breakdown: settlement::ExpenseBreakdown,
     pub mechs_lost: Vec<String>,
     pub crew_lost: Vec<String>,
+    /// The hired aerotech pilot, shot down on this mission (`RULE` 149).
+    pub aerotech_lost: Option<String>,
     /// The salvage gate's verdict for this contract and outcome; the screen
     /// behind it is milestone 4's.
     pub salvage_allowed: bool,
@@ -389,6 +394,9 @@ pub struct MissionReturn {
     pub handoff: CareerHandoff,
     pub damage: Vec<MechDamage>,
     pub recovery: Vec<salvage::Recovery>,
+    /// The hired aerotech pilot, where his fighter was destroyed (`RULE`
+    /// 149).
+    pub aerotech_lost: Option<Identity>,
     /// **The ruleset the mission launched under**, carried through any
     /// restart as the other preset (the client's X1, ADR 0031): the owner's
     /// rule that the preset a mission launched with drives its pay and
@@ -448,6 +456,10 @@ pub struct Shell {
     pub selection: Selection,
     /// The Mechs the last launch committed, for the novice reset.
     launched: Vec<Identity>,
+    /// The mission under way bars a hired aerotech pilot, so his salary is
+    /// not charged for it (`RULE` 149). Set at the launch and spent by the
+    /// settlement; no save is taken between them.
+    aerotech_barred: bool,
     departure: Option<String>,
     departure_offer: Option<Offer>,
     cinematic: Option<PendingCinematic>,
@@ -506,6 +518,7 @@ impl Shell {
             notice: None,
             selection: Selection::default(),
             launched: Vec::new(),
+            aerotech_barred: false,
             departure: None,
             departure_offer: None,
             cinematic: None,
@@ -1018,6 +1031,27 @@ impl Shell {
 
     /// The launch: the player in the Mech assigned to them, the crew with
     /// Mechs as lance mates, each attribute block through the deploy chain.
+    ///
+    /// The archive says whether a hired aerotech pilot may come, and holds
+    /// his fighter (`RULE` 149), so the game launches from it.
+    pub fn launch_from(&mut self, source: &impl ResourceSource) -> Effect {
+        let aerotech = match (&self.career, &self.contract) {
+            (Some(career), Some(contract)) => {
+                let rules = &self.ruleset.rules;
+                self.aerotech_barred = hired_aerotech::barred(rules, contract, source);
+                hired_aerotech::seat(rules, career, contract, source)
+            }
+            _ => None,
+        };
+        let mut effect = self.launch();
+        if let Effect::Launch(launch) = &mut effect {
+            launch.aerotech = aerotech;
+        }
+        effect
+    }
+
+    /// [`Self::launch_from`] without the archive: the player and the Mech
+    /// crew alone.
     pub fn launch(&mut self) -> Effect {
         if !self.deployed() {
             return self.refuse("Depart Starport before launching a mission.");
@@ -1148,9 +1182,29 @@ impl Shell {
         calendar::settle(career);
         contract.last_mission_success = success;
         contract.mission_pending = false;
+        // **A hired aerotech pilot** (`RULE` 149): shot down, he is marked
+        // and the cleanup lets him go, as the original's debrief does
+        // (`0x1001DB52`). Kept from the mission, he is out of its settlement.
+        let barred = std::mem::take(&mut self.aerotech_barred);
+        for pilot in &mut career.support {
+            pilot.removal |= pilot.selected
+                && pilot.identity.is_some()
+                && pilot.identity == returned.aerotech_lost;
+        }
+        let aerotech_lost = career
+            .support
+            .iter()
+            .find(|pilot| pilot.removal && pilot.selected)
+            .map(|pilot| pilot.name.clone());
+        let benched = if barred {
+            std::mem::take(&mut career.support)
+        } else {
+            Vec::new()
+        };
         let expense_breakdown = settlement::expense_breakdown(career, contract);
         let mut settlement =
             settlement::settle(career, contract, &returned.result, returned.handoff);
+        career.support.extend(benched);
         let name_of = |list: &[(Identity, String)], id: Identity| {
             list.iter()
                 .find(|(i, _)| *i == id)
@@ -1228,6 +1282,7 @@ impl Shell {
             expense_breakdown,
             mechs_lost,
             crew_lost,
+            aerotech_lost,
         };
         self.debrief = Some(record);
         self.selection.debrief_news = false;
@@ -2369,6 +2424,11 @@ impl Shell {
                 source,
             ),
             lance,
+            aerotech: self
+                .career
+                .as_ref()
+                .is_some_and(|c| !c.support.is_empty())
+                .then(|| self.aerotech_line(source)),
             can_launch: refusal.is_none() && !contract.mission_pending,
             refusal,
         }
@@ -2648,6 +2708,8 @@ fn build_launch(career: &Career, contract: &Contract, ruleset: Ruleset) -> Resul
         scene: contract.scenario.clone(),
         player: player_slot,
         lance,
+        // His seat needs the archive ([`Shell::launch_from`]).
+        aerotech: None,
         star_index,
         ruleset,
     })
@@ -3184,6 +3246,9 @@ pub struct BriefingView {
     pub video: String,
     pub detail: ContractDetail,
     pub lance: Vec<LanceLine>,
+    /// What becomes of the company's aerotech pilot on this mission, where
+    /// it has one.
+    pub aerotech: Option<String>,
     pub can_launch: bool,
     pub refusal: Option<String>,
 }
@@ -3207,6 +3272,8 @@ pub struct PersonnelView {
     pub can_hire: bool,
     pub can_release: bool,
     pub support_toggle_available: bool,
+    /// Whether a hired aerotech pilot flies the next mission, in words.
+    pub support_line: String,
     pub family: PersonnelFamily,
     pub query: String,
     pub selected_support: usize,

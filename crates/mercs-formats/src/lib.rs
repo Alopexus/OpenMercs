@@ -39,4 +39,5 @@ pub mod sound_task;
 pub mod spin_task;
 pub mod sprite;
 pub mod star;
+pub mod starmates;
 pub mod tabl;

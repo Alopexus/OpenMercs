@@ -210,6 +210,7 @@ fn board_view(shell: &Shell, source: &Source) -> ContractsView {
 
 fn result(outcome_code: i32) -> MissionReturn {
     MissionReturn {
+        aerotech_lost: None,
         launched_under: Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: MissionResult {

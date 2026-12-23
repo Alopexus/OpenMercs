@@ -69,6 +69,11 @@ pub trait ResourceSource {
     fn mek(&self, name: &str) -> Option<MekConfig>;
     /// A `PILT` or `TECH` resource by name.
     fn person(&self, name: &str) -> Option<AuthoredPerson>;
+    /// The starmates `scene`'s briefing resource allows
+    /// (`mercs_formats::starmates`); `None` where it has none.
+    fn starmate_limit(&self, _scene: &str) -> Option<i32> {
+        None
+    }
 }
 
 /// The name the debrief tests a failure successor against, and answers by

@@ -314,6 +314,11 @@ pub(super) fn draw(
                             ui,
                             "Support is managed separately and does not occupy a lance seat.",
                         );
+                        // Whether he flies the next mission (`RULE` 149).
+                        if !roster.support_line.is_empty() {
+                            section_label(ui, "Next mission");
+                            body(ui, &roster.support_line);
+                        }
                     }
                     section_label(ui, "Deploying lance");
                     egui::ScrollArea::vertical()

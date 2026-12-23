@@ -116,7 +116,7 @@ offset only.
 | `+0x2433` | 8 bytes | `unrecovered_gap_2433` | no recovered accessor |
 | `+0x243B` | `0x9D4` bytes | `mission_block` | mission result block; see the ingestion spec |
 | `+0x2E0F` | `0x50` bytes | `career_handoff_block` | see the ingestion spec |
-| `+0x2E5F` | `i32` | `roster_size_limit` | initialised to 3 and raised to 4 elsewhere |
+| `+0x2E5F` | `i32` | `roster_size_limit` | initialised to 3; at the dropship, the starmates the mission allows (`SDSC` `+0x14`), or 4 for a scene that authors none |
 
 The three tail members tile the end of the record exactly:
 `0x243B + 0x9D4 = 0x2E0F`, `0x2E0F + 0x50 = 0x2E5F`, and `0x2E5F + 4 = 0x2E63`.
@@ -319,10 +319,8 @@ unreachability of `0x1000437B`.
 - The individual meanings of `campaign_type_selector` values 0 through 4.
 - The player-facing meaning of `flat_rate_b` and `flat_rate_c` beyond their
   interface labels.
-- What `roster_size_limit` bounds. One recovered consumer gates the personnel
-  family B selection toggle on it being at least 3, which is a consumer rather
-  than an answer: it does not establish whether the field also bounds a deployed
-  lance or a hangar.
+- ~~What `roster_size_limit` bounds.~~ **Answered 2026-12-23**: the wingmen and
+  an assigned aerotech together ([hired aerotech pilots](hired-aerotechs.md)).
 
 Two entries previously listed here have been **resolved** and are recorded
 rather than deleted, so that neither is reopened from the same evidence:

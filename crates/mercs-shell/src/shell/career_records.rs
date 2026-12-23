@@ -144,6 +144,7 @@ mod tests {
     }
     fn returned(status: u8, success: bool) -> MissionReturn {
         MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: vec![],
             damage: vec![],

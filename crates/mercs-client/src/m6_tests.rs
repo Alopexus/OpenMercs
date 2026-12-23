@@ -251,6 +251,7 @@ fn pending_salvage_survives_a_quit_and_relaunch_from_the_autosave() {
     let recovery = vec![wreck("Whole wreck", None), wreck("Stripped wreck", Some(2))];
     let resources = assembly::bwd_resources(archive.bytes());
     let settled = shell.mission_returned(MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: crate::checklist_saves::scene_result(&resources, &launch.scene, true),

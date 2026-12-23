@@ -5,6 +5,7 @@
 
 use mercs_assets::mission_runtime as assembly;
 use mercs_campaign::career::Launch;
+use mercs_maths::Maths;
 use mercs_sim::mission_runtime::MissionRuntime;
 
 use crate::assembly::catalog;
@@ -259,27 +260,8 @@ fn spawn_lance(
     launch: &Launch,
     durability: f32,
 ) -> Vec<(usize, usize)> {
-    let player_group = runtime.pilots[0].group;
-    let profile = runtime.spawn_rule_profile();
     let difficulty = runtime.stand_ins().difficulty;
-    let formation = report.player_formation.unwrap_or_else(|| {
-        // Unreachable from an assembled mission, whose player is always a
-        // member of a placed group; a stack on the player is what a group
-        // with no template does, and it is what this falls back to.
-        println!("launch: the player's group has no placement; the lance stacks on the player");
-        mercs_assets::groups::JoiningFormation {
-            placement: mercs_sim::formation::GroupPlacement {
-                x: runtime.pilots[0].mech.position.x,
-                y: runtime.pilots[0].mech.position.y,
-                z: runtime.pilots[0].mech.position.z,
-                heading_degrees: runtime.pilots[0].mech.heading_degrees,
-            },
-            formation: None,
-            appended_members: 1,
-            has_leader: false,
-            formation_frame: mercs_sim::formation::FormationFrame::Scene,
-        }
-    });
+    let formation = player_formation(runtime, report);
     let mut spawned = 0usize;
     let mut seated = Vec::new();
 
@@ -317,101 +299,155 @@ fn spawn_lance(
             );
             continue;
         };
-        let heading_degrees = placement.heading_degrees;
-        let position = mercs_sim::movement::Vector3 {
-            x: placement.x,
-            y: placement.y,
-            z: placement.z,
-        };
-        inherit_mission_spawn(&mut mech, &runtime.pilots[0].mech);
-        mech.position = position;
-        mech.heading_degrees = heading_degrees;
-        mech.previous_heading_degrees = heading_degrees;
-
-        let Ok(handle) = runtime.world.push_actor(mercs_sim::world::ActorObject {
-            position,
-            // **What the shell's spawn chunk authors**: `GPS +0x22 = 0x0400`
-            // for every lance slot (`0x10052540`; *The record around the
-            // block* in `campaign-personnel.md`). It is the local-player
-            // contact bit, and the radar draws only an actor carrying it.
-            // This was `NONE` until 2026-09-23, and no wingman was on the
-            // radar.
-            flags: mercs_sim::sensors::ContactFlags::LOCAL_PLAYER_CONTACT,
-            group: u32::from(player_group),
-            allegiance: Some(mercs_sim::ai::ActorAllegiance::PlayerAligned),
-            group_leader_is_player: false,
-            is_player: false,
-            chassis_extent: 0.0,
-            ai_state: 0,
-            working_target: 0,
-            heading_degrees,
-            present: true,
-            discovered_by: 0,
-        }) else {
-            println!("launch: the world's actor table is full; {chassis} did not fly");
+        let Some(actor_index) = spawn_mate(runtime, report, seat, mech, &chassis, slot, placement)
+        else {
             continue;
         };
-
-        let actor_index = runtime.actors.len();
-        runtime.actors.push(mercs_sim::formation::MemberPlacement {
-            x: position.x,
-            y: position.y,
-            z: position.z,
-            heading_degrees,
-        });
-        runtime.actor_handles.push(Some(handle));
-        // Parallel to `actors`, and what the client draws this Mech from.
-        report.actor_chassis.push(chassis.clone());
-        // **And what the HUD calls it**, which is not the same thing.
-        // `actor_chassis` is the resource a model comes out of — `commando` —
-        // and `actor_labels` is the spawn record's `+0x36`, the name a readout
-        // prints. A spawned Mech has no spawn record, so the career's own
-        // display name stands in for one; without it the readout falls to its
-        // empty-label default and every lance mate reads *Mech*, which is what
-        // the owner saw on 2026-09-12.
-        report
-            .actor_labels
-            .push(seat.mech.config.display_name.clone());
-        // **And who is flying it**, which the readout draws above the unit
-        // name. The career's crew member; an authored actor gets the same line
-        // from its spawn record's `+0x4C`.
-        report.actor_pilots.push(seat.person_name.clone());
-        // **And what it was built from**, which its designation is keyed on.
-        report
-            .actor_configurations
-            .push(seat.mech.designation.clone());
-
-        let mut actor = mercs_sim::mission_runtime::AiActor::new(mech, player_group, actor_index);
-        actor.formation_slot = slot as i32;
-        actor.engage_at_will = false;
-        // **All eight slots, through the spawn path's own conversion**, the
-        // same one an authored actor's record takes. The shell's deploy chain
-        // has already replaced a negative slot from the default table; a zero
-        // survives it and is substituted here, as it is for a record.
-        actor.config = mercs_sim::ai::AiConfiguration::from_serialized_state(seat.attributes);
-        // **EASY flies every AI actor on pilot record 0**, the lance's too:
-        // the career's records reach the `GPS` arm as any record does, and
-        // `0x10073393` zeroes slot 6 there.
-        if difficulty.is_some_and(mercs_sim::difficulty::Difficulty::clears_ai_pilot_records) {
-            actor.config.pilot_index = 0;
-        }
-        actor.install_spawn_profile(profile.clone());
-        runtime.ai.push(actor);
         spawned += 1;
         seated.push((actor_index, index));
         println!(
             "launch: lance {} flies {} ({} on {}) at formation slot {slot}, \
-             ({:.0}, {:.0}, {:.0}) facing {heading_degrees:.0}",
+             ({:.0}, {:.0}, {:.0}) facing {:.0}",
             index + 1,
             seat.mech.config.display_name,
             seat.mech.designation,
             chassis,
-            position.x,
-            position.y,
-            position.z,
+            placement.x,
+            placement.y,
+            placement.z,
+            placement.heading_degrees,
         );
     }
 
+    tables_agree(runtime, report);
+    seated
+}
+
+/// Where the player's group stands, for a spawn that joins it.
+fn player_formation(
+    runtime: &MissionRuntime,
+    report: &assembly::AssemblyReport,
+) -> mercs_assets::groups::JoiningFormation {
+    report.player_formation.unwrap_or_else(|| {
+        // Unreachable from an assembled mission, whose player is always a
+        // member of a placed group; a stack on the player is what a group
+        // with no template does, and it is what this falls back to.
+        println!("launch: the player's group has no placement; the lance stacks on the player");
+        mercs_assets::groups::JoiningFormation {
+            placement: mercs_sim::formation::GroupPlacement {
+                x: runtime.pilots[0].mech.position.x,
+                y: runtime.pilots[0].mech.position.y,
+                z: runtime.pilots[0].mech.position.z,
+                heading_degrees: runtime.pilots[0].mech.heading_degrees,
+            },
+            formation: None,
+            appended_members: 1,
+            has_leader: false,
+            formation_frame: mercs_sim::formation::FormationFrame::Scene,
+        }
+    })
+}
+
+/// **One career actor spawned into the player's group** at formation `slot`:
+/// the part of [`spawn_lance`] a wingman and a hired aerotech share. Returns
+/// its actor index, or `None` where the world has no room for it.
+fn spawn_mate(
+    runtime: &mut MissionRuntime,
+    report: &mut assembly::AssemblyReport,
+    seat: &mercs_campaign::career::LanceSlot,
+    mut mech: mercs_sim::mech::MechState,
+    chassis: &str,
+    slot: usize,
+    placement: mercs_sim::formation::MemberPlacement,
+) -> Option<usize> {
+    let player_group = runtime.pilots[0].group;
+    let profile = runtime.spawn_rule_profile();
+    let difficulty = runtime.stand_ins().difficulty;
+    let heading_degrees = placement.heading_degrees;
+    let position = mercs_sim::movement::Vector3 {
+        x: placement.x,
+        y: placement.y,
+        z: placement.z,
+    };
+    inherit_mission_spawn(&mut mech, &runtime.pilots[0].mech);
+    mech.position = position;
+    mech.heading_degrees = heading_degrees;
+    mech.previous_heading_degrees = heading_degrees;
+
+    let Ok(handle) = runtime.world.push_actor(mercs_sim::world::ActorObject {
+        position,
+        // **What the shell's spawn chunk authors**: `GPS +0x22 = 0x0400`
+        // for every lance slot (`0x10052540`; *The record around the
+        // block* in `campaign-personnel.md`). It is the local-player
+        // contact bit, and the radar draws only an actor carrying it.
+        // This was `NONE` until 2026-09-23, and no wingman was on the
+        // radar.
+        flags: mercs_sim::sensors::ContactFlags::LOCAL_PLAYER_CONTACT,
+        group: u32::from(player_group),
+        allegiance: Some(mercs_sim::ai::ActorAllegiance::PlayerAligned),
+        group_leader_is_player: false,
+        is_player: false,
+        chassis_extent: 0.0,
+        ai_state: 0,
+        working_target: 0,
+        heading_degrees,
+        present: true,
+        discovered_by: 0,
+    }) else {
+        println!("launch: the world's actor table is full; {chassis} did not fly");
+        return None;
+    };
+
+    let actor_index = runtime.actors.len();
+    runtime.actors.push(mercs_sim::formation::MemberPlacement {
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        heading_degrees,
+    });
+    runtime.actor_handles.push(Some(handle));
+    // Parallel to `actors`, and what the client draws this Mech from.
+    report.actor_chassis.push(chassis.to_owned());
+    // **And what the HUD calls it**, which is not the same thing.
+    // `actor_chassis` is the resource a model comes out of — `commando` —
+    // and `actor_labels` is the spawn record's `+0x36`, the name a readout
+    // prints. A spawned Mech has no spawn record, so the career's own
+    // display name stands in for one; without it the readout falls to its
+    // empty-label default and every lance mate reads *Mech*, which is what
+    // the owner saw on 2026-09-12.
+    report
+        .actor_labels
+        .push(seat.mech.config.display_name.clone());
+    // **And who is flying it**, which the readout draws above the unit
+    // name. The career's crew member; an authored actor gets the same line
+    // from its spawn record's `+0x4C`.
+    report.actor_pilots.push(seat.person_name.clone());
+    // **And what it was built from**, which its designation is keyed on.
+    report
+        .actor_configurations
+        .push(seat.mech.designation.clone());
+
+    let mut actor = mercs_sim::mission_runtime::AiActor::new(mech, player_group, actor_index);
+    actor.formation_slot = slot as i32;
+    actor.engage_at_will = false;
+    // **All eight slots, through the spawn path's own conversion**, the
+    // same one an authored actor's record takes. The shell's deploy chain
+    // has already replaced a negative slot from the default table; a zero
+    // survives it and is substituted here, as it is for a record.
+    actor.config = mercs_sim::ai::AiConfiguration::from_serialized_state(seat.attributes);
+    // **EASY flies every AI actor on pilot record 0**, the lance's too:
+    // the career's records reach the `GPS` arm as any record does, and
+    // `0x10073393` zeroes slot 6 there.
+    if difficulty.is_some_and(mercs_sim::difficulty::Difficulty::clears_ai_pilot_records) {
+        actor.config.pilot_index = 0;
+    }
+    actor.install_spawn_profile(profile);
+    runtime.ai.push(actor);
+    Some(actor_index)
+}
+
+/// The tables parallel to `actors`, after a spawn.
+fn tables_agree(runtime: &MissionRuntime, report: &assembly::AssemblyReport) {
     // **Every table parallel to `actors` has to have grown with it.**
     //
     // An actor is an entry in each at one index: the placement the swept
@@ -442,7 +478,65 @@ fn spawn_lance(
         }
         debug_assert_eq!(*length, placements, "{what} disagrees with the placements");
     }
-    seated
+}
+
+/// **The hired aerotech pilot's fighter** (`RULE` 149, ADR 0321), where the
+/// launch carries one: at the leader's formation slot, 2 km behind the player
+/// in every standard formation, whatever the size of the lance, on the
+/// pilot's own attributes. He is already flying: the original leaves him
+/// hanging where he was placed until his reactor starts, and nothing sees
+/// him there. Returns his actor index.
+pub fn seat_aerotech(
+    runtime: &mut MissionRuntime,
+    report: &mut assembly::AssemblyReport,
+    bytes: &[u8],
+    launch: &Launch,
+    durability: f32,
+) -> Option<usize> {
+    let seat = launch.aerotech.as_ref()?;
+    let chassis = chassis_of(bytes, &seat.mech.chassis_key, &seat.mech.designation);
+    let built =
+        assembly::fighter_from_config(bytes, &chassis, &seat.mech.config, &catalog, durability);
+    let Some(mut mech) = built else {
+        println!(
+            "launch: the aerotech's {} could not be built on {chassis}",
+            seat.mech.designation
+        );
+        return None;
+    };
+    let Some((slot, placement)) = player_formation(runtime, report).seat_leader() else {
+        println!("launch: the player's group already has a leader; the aerotech stays behind");
+        return None;
+    };
+    mercs_sim::difficulty::apply_at_spawn(
+        &mut mech,
+        runtime.stand_ins().difficulty,
+        mercs_sim::difficulty::Standing::Friendly,
+    );
+    let actor_index = spawn_mate(runtime, report, seat, mech, &chassis, slot, placement)?;
+    let ai = runtime.ai.len() - 1;
+    let mech = &mut runtime.ai[ai].mech;
+    mech.power = mercs_sim::movement::PowerState::default();
+    let speed =
+        mercs_sim::movement::classic_movement_capacity(mech.spec.movement, mech.pace_gravity())
+            * mercs_sim::movement::CLASSIC_THROTTLE_FULL_SCALE;
+    let heading = mech.heading_degrees.to_radians();
+    mech.motion_x.velocity = speed * heading.sine();
+    mech.motion_z.velocity = speed * heading.cosine();
+    runtime.hired_fighter = Some(mercs_sim::hired_fighter::Fighter::new(ai));
+    tables_agree(runtime, report);
+    println!(
+        "launch: aerotech {} flies {} ({} on {chassis}) at formation slot {slot}, \
+         ({:.0}, {:.0}, {:.0}) facing {:.0}",
+        seat.person_name,
+        seat.mech.config.display_name,
+        seat.mech.designation,
+        placement.x,
+        placement.y,
+        placement.z,
+        placement.heading_degrees,
+    );
+    Some(actor_index)
 }
 
 // Extra IA data travels inside the generated launch so restart and replay

@@ -199,6 +199,46 @@ impl Shell {
     pub fn select_offered_person(&mut self, index: usize) {
         self.roster.offered = index;
     }
+
+    /// **What becomes of the company's aerotech pilot on the next mission**
+    /// (`RULE` 149), said before the launch: the original left him behind
+    /// without a word.
+    pub(super) fn aerotech_line(&self, source: &impl ResourceSource) -> String {
+        use mercs_campaign::ruleset::HiredFighter;
+        let (Some(career), Some(contract)) = (&self.career, &self.contract) else {
+            return String::new();
+        };
+        if self.ruleset.rules.hired_fighter != HiredFighter::Flown {
+            return "Support pilots do not fly under these rules.".into();
+        }
+        if !self.deployed() {
+            return format!(
+                "An aerotech flies on missions that allow {} starmates or more, and on generated contracts.",
+                hired_aerotech::STARMATES
+            );
+        }
+        let allowed = hired_aerotech::starmates(contract, source);
+        let pilot = career.support.first();
+        let name = pilot.map_or("An aerotech", |p| p.name.as_str());
+        if allowed < hired_aerotech::STARMATES {
+            let limit = match allowed {
+                i32::MIN..=0 => "no starmates".to_owned(),
+                1 => "one starmate".to_owned(),
+                n => format!("{n} starmates"),
+            };
+            return format!(
+                "This mission allows {limit}: {name} stays behind, and no support salary is charged for it."
+            );
+        }
+        match pilot {
+            Some(p) if p.selected => {
+                format!("{name} flies this mission. ALT+X sends him in, ALT+C calls him back.")
+            }
+            Some(_) => format!("{name} is not selected and stays behind."),
+            None => "An aerotech may fly this mission.".into(),
+        }
+    }
+
     pub(super) fn personnel_view(&self, source: &impl ResourceSource) -> PersonnelView {
         let Some(career) = &self.career else {
             return PersonnelView::default();
@@ -225,6 +265,7 @@ impl Shell {
             can_hire: self.service_refusal(Service::Hire).is_none(),
             can_release: self.service_refusal(Service::Release).is_none(),
             support_toggle_available: career.roster_size_limit >= 3,
+            support_line: self.aerotech_line(source),
             family: self.roster.family,
             query: self.roster.query.clone(),
             selected_support: self
@@ -240,7 +281,11 @@ impl Shell {
                     .saturating_sub(1),
             ),
             salary_rate,
-            settlement_expenses: contract.map_or(0, |c| settlement::expenses(career, c)),
+            settlement_expenses: contract.map_or(0, |c| {
+                let barred =
+                    self.deployed() && hired_aerotech::barred(&self.ruleset.rules, c, source);
+                hired_aerotech::expenses(career, c, barred)
+            }),
             deployment: self.briefing_view(source).lance,
             crew: career
                 .crew

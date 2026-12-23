@@ -808,6 +808,17 @@ pub fn start_on(
                 launch,
                 rules.durability,
             );
+            // **The hired aerotech pilot** (`RULE` 149, ADR 0321), beside
+            // whatever lance there is.
+            if rules.hired_fighter == mercs_sim::hired_fighter::HiredFighter::Flown {
+                crate::launch::seat_aerotech(
+                    &mut runtime,
+                    &mut report,
+                    bytes,
+                    launch,
+                    rules.durability,
+                );
+            }
             // Sections the career's Mechs lost before are lost from the
             // start, as the original's start-of-mission sweep has them.
             crate::launch::apply_designs(&mut runtime, &report, bytes, launch, rules.durability)?;

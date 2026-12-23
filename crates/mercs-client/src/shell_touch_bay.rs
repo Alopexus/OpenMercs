@@ -1117,6 +1117,18 @@ fn personnel_page(
                             palette::TEXT_MUTED,
                         );
                     }
+                    // Whether a hired aerotech flies the next mission, the
+                    // desktop's line.
+                    if !crew && !view.support_line.is_empty() {
+                        list_head(ui, "Next mission");
+                        para(
+                            ui,
+                            &view.support_line,
+                            kit::size::LABEL,
+                            Face::Body,
+                            palette::TEXT,
+                        );
+                    }
                     if !hiring {
                         list_head(ui, "Company expenses");
                         para(
@@ -2292,6 +2304,7 @@ fn coop_hosting(
             second.push(listing.clone());
         }
         second.push("Launch from the briefing, as in single player.".into());
+        second.extend(page_view.aerotech.map(str::to_owned));
         let status_box = frame.bottom_rect(160.0, 364.0, 416.0, 72.0);
         let clip = painter.with_clip_rect(status_box);
         let head = line(

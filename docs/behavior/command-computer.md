@@ -414,7 +414,9 @@ This is the same shape as the transition rules' match flag, which
 the loop and never cleared*. Two independent loops in this module have it.
 Shipped incidence: unreachable today, because the leader branch that seats an
 actor at slot 4 fires in **0 of the archive's 108 scenes** — but a campaign
-lance with an aerotech would reach it.
+lance with an aerotech reaches it. It does no harm there: his record is the last
+of the launch file, so no actor of the group follows him
+([hired aerotech pilots](hired-aerotechs.md)).
 
 ## Three oddities, each measured
 

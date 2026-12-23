@@ -26,6 +26,7 @@ fn flying(mode: Mode, scenario: &str, selector: i32) -> Shell {
 
 fn returned(status: u8, outcome_code: i32) -> MissionReturn {
     MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: MissionResult {

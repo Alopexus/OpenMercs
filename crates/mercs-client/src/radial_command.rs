@@ -355,7 +355,10 @@ impl Situation {
                 let Some(order) = cc::ORDERS.get(index.wrapping_sub(1)) else {
                     return false;
                 };
-                living && (self.has_target || order.target != cc::Aim::PlayersTarget)
+                // An aerotech takes his two orders and no other (`RULE` 149).
+                living
+                    && (slot != cc::LEADER_SLOT || cc::leader_takes(order.state))
+                    && (self.has_target || order.target != cc::Aim::PlayersTarget)
             }
             Level::Formations => {
                 index == 0

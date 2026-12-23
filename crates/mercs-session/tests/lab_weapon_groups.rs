@@ -89,6 +89,7 @@ fn flown(bytes: &[u8], mech: &Mech, ruleset: Ruleset) -> Session {
             livery: None,
         },
         lance: Vec::new(),
+        aerotech: None,
         star_index: 0,
         ruleset,
     };
@@ -263,6 +264,7 @@ fn a_career_mech_flies_the_shared_groups_its_lab_set() {
                 livery: None,
             },
             lance: Vec::new(),
+            aerotech: None,
             star_index: 0,
             ruleset: Ruleset::ENHANCED,
         };

@@ -116,6 +116,7 @@ fn fly(
     let kills: u16 = if succeed { 2 } else { 0 };
     let before = shell.career.clone().unwrap();
     let returned = MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         recovery: Vec::new(),
@@ -1802,6 +1803,7 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             scene: scene.into(),
             player: slot(10),
             lance: vec![slot(11), slot(12), slot(13)],
+            aerotech: None,
             star_index: 0,
             ruleset: mercs_campaign::ruleset::Ruleset::ENHANCED,
         };
@@ -1889,4 +1891,119 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
         );
     }
     println!("own-roster scenes: {allies} wrecks, none tied");
+}
+
+/// **A hired aerotech, from the hiring to the debrief** (`RULE` 149): the
+/// archive's own pilot flies the company's first mission in the client's own
+/// build of it, a restart as Classic leaves him behind and loses nobody, and
+/// the return the client makes settles him: home, he flies again after a save
+/// and a reload; shot down, he is gone from the company and the save.
+#[test]
+#[ignore = "needs original MW2.PRJ and sibling MW2SHELL.DLL"]
+fn a_hired_aerotech_flies_comes_home_and_is_lost() {
+    use mercs_campaign::hired_aerotech::FORMATION_SLOT;
+    use mercs_campaign::progression::ResourceSource;
+    let source = archive();
+    let path = std::env::var("MERCS_PRJ").unwrap();
+    let bytes = source.bytes().to_vec();
+    let resources = assembly::bwd_resources(&bytes);
+    let store = store("aerotech");
+    let mut shell = Shell::new(store.clone());
+    shell.new_career();
+    shell.form.unit_name = "Roughriders".into();
+    shell.form.player_name = "Kell".into();
+    shell.ruleset = Ruleset::ENHANCED;
+    assert!(matches!(shell.found_company(&source), Effect::Saved(_)));
+    finish_cinematics(&mut shell);
+    shell.ruleset = Ruleset::ENHANCED;
+    let career = shell.career.as_mut().unwrap();
+    career.balance = 50_000_000;
+    let pilot = source.person("aerotec5").expect("the archive's pilot");
+    let identity = career.allocate_identity();
+    career.support.push(mercs_campaign::career::Support {
+        resource: Some("aerotec5".into()),
+        name: pilot.name.clone(),
+        identity: Some(identity),
+        salary: pilot.salary,
+        selected: true,
+        attributes: pilot.attributes,
+        text: pilot.text_a,
+        chassis_key: pilot.text_b,
+        removal: false,
+        biography: pilot.biography,
+    });
+    let build = |launch: &Launch| {
+        let sound = crate::audio::SoundHost::null(&bytes);
+        let Some(MissionBuild {
+            client, closure, ..
+        }) = build_mission(&bytes, &path, &[], None, Some(launch), sound)
+        else {
+            panic!("{}: the mission should build", launch.scene);
+        };
+        let flight = Flight {
+            launch: launch.clone(),
+            career_flies: career_lance_reaches(&closure),
+            abandoned: false,
+            over_since: None,
+            grouping: None,
+        };
+        (client, flight)
+    };
+    let fighter = |client: &crate::Client| {
+        let runtime = &client.runtime;
+        runtime.ai.iter().position(|a| {
+            a.group == runtime.pilots[0].group && a.formation_slot == FORMATION_SLOT
+        })
+    };
+    for down in [false, true] {
+        next_briefing(&mut shell, &source);
+        let Effect::Launch(launch) = shell.launch_from(&source) else {
+            panic!("a launch: {:?}", shell.take_notice());
+        };
+        println!("{}: {} beside {}", launch.scene, pilot.name, launch.lance.len());
+        assert_eq!(launch.aerotech.as_ref().unwrap().person, Some(identity));
+        assert!(launch.lance.iter().all(|seat| seat.person != Some(identity)));
+
+        pin_ruleset(Some(Ruleset::CLASSIC));
+        let (classic, flight) = build(&launch);
+        pin_ruleset(None);
+        assert_eq!(fighter(&classic), None);
+        assert_eq!(aerotech_lost(&classic.runtime, &flight), None);
+
+        let (mut client, flight) = build(&launch);
+        let slot = fighter(&client).expect("he flies");
+        let index = client.runtime.ai[slot].actor_index;
+        assert_eq!(client.actor_chassis[index], "stuka");
+        assert_eq!(client.actor_labels[index], "Stuka");
+        for _ in 0..181 {
+            client.runtime.step(&mercs_sim::mech::MechInput::default());
+        }
+        if down {
+            let mech = &mut client.runtime.ai[slot].mech;
+            let head = &mut mech.sections[0];
+            (head.internal, head.front_armor, head.rear_armor) = (0.0, 0.0, 0.0);
+            client.runtime.step(&mercs_sim::mech::MechInput::default());
+        }
+        let result = scene_result(&resources, &flight.launch.scene, true);
+        let returned = returned_from(&client, &flight, result, flight.launch.ruleset);
+        assert_eq!(returned.aerotech_lost, down.then_some(identity));
+        assert!(returned.damage.iter().all(|d| d.identity != identity));
+        assert!(matches!(shell.mission_returned(returned), Effect::Saved(_)));
+        let record = shell.debrief.as_ref().unwrap();
+        assert_eq!(record.aerotech_lost, down.then(|| pilot.name.clone()));
+        assert!(record.expense_breakdown.support > 0, "his salary is paid");
+        shell = reload(&store, AUTOSAVE);
+        let support = &shell.career.as_ref().unwrap().support;
+        assert_eq!(support.len(), usize::from(!down));
+        if !down {
+            shell.continue_from_debrief(&source);
+            finish_cinematics(&mut shell);
+            while shell.screen == Screen::Salvage {
+                shell.accept_salvage_leaving_the_rest();
+                shell.continue_from_debrief(&source);
+                finish_cinematics(&mut shell);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(store.root());
 }

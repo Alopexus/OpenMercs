@@ -578,6 +578,7 @@ fn combat_live_section_losses_save_repair_atomically_and_relaunch() {
     // suite exercises intermediate repairs with the onboard customisation lock.
     shell.contract.as_mut().unwrap().campaign_type_selector = 2;
     shell.mission_returned(MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: settled_success(1),
@@ -2039,6 +2040,7 @@ fn random_contract_every_class_settles_and_reloads() {
         );
         let before = shell.career.clone().unwrap();
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             recovery: Vec::new(),

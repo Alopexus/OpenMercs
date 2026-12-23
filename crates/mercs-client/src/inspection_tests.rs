@@ -195,6 +195,7 @@ fn wou1scn1_three_lancemates_preserve_friendly_scan_targets() {
         scene: "wou1scn1".into(),
         player: slot.clone(),
         lance: vec![slot; 3],
+        aerotech: None,
         star_index: 0,
         ruleset: mercs_campaign::ruleset::Ruleset::ENHANCED,
     };

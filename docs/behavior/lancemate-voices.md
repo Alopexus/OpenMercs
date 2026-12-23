@@ -148,10 +148,11 @@ The symbol names carry a one-based pilot number, so `STAR<n>**` is set `n - 1`:
 the block set 15 steps over. That is how the gaps above were confirmed against
 the archive rather than inferred from the numbering.
 
-Set 31 and set 32 are both *Tequila*: 31 has the recorded clips, 576–583, and
-32 repeats the words against clips that were never recorded — six of its eight
-name `SNDS` 236 and the other two are 216 and 402. The archive agrees that set
-32 is not a pilot: it holds `STAR01**` through `STAR32**` and **no `STAR33**`
+Set 31 and set 32 are both *Tequila* in words: 31 has the recorded clips,
+576–583, and **32 is the aerotech's** (corrected 2026-12-23; it was read here as
+a set never recorded). Six of its eight lines name `SNDS` 236, `aerotch1`, its
+kill line 216, `aerotch2`, and its last 402. The archive agrees that set 32 is
+not a Mech pilot: it holds `STAR01**` through `STAR32**` and **no `STAR33**`
 at all**, so 32 authored blocks stand behind 33 table sets, and `STAR3106` is
 the only line missing from the 32 that exist.
 
@@ -179,10 +180,9 @@ its notional element `0` overlaps the last pointer of the voice table.
 
 **This table is complete.** Point 4 is the group's **leader**, and the
 assignment refuses it, so whoever stands there answers in set 32's voice for
-the life of the mission. Set 32 is the *Tequila* duplicate whose clips were
-never recorded, which is consistent with a voice nobody expected to hear — and
-nobody does: **the leader branch fires in 0 of the archive's 108 scenes**, so
-slot 4 is empty in every shipped mission.
+the life of the mission. That is a hired aerotech, and set 32 is his
+([hired aerotech pilots](hired-aerotechs.md)). **The leader branch fires in 0 of
+the archive's 108 scenes** as shipped: he comes only with a career's launch.
 
 ### The assignment, `0x10010B36(slot, voice)`
 

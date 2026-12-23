@@ -57,6 +57,7 @@ fn settings(bytes: &[u8]) -> MatchSettings {
             slot(bytes, 2, "atl00std", "Hired"),
             slot(bytes, 3, "tbr00std", "Kurt"),
         ],
+        aerotech: None,
         star_index: 0,
         ruleset: Ruleset::ENHANCED,
     })

@@ -59,6 +59,13 @@ const SEARCHLIGHT_DEFAULT: &str = "Shift+KeyL";
 /// here; `J` had no plain use in this client.
 const MASC: &str = "MASC";
 const MASC_DEFAULT: &str = "KeyJ";
+/// **The hired aerotech's two orders** (`RULE` 149, ADR 0321) and their
+/// default inputs, the original's (`AEROTECHSTRIKE` and
+/// `AEROTECHSTRIKE_JOIN`, `GAMEKEY.MAP`).
+const AEROTECH_STRIKE: &str = "Aerotech strike";
+const AEROTECH_STRIKE_DEFAULT: &str = "Alt+KeyX";
+const AEROTECH_RECALL: &str = "Aerotech recall";
+const AEROTECH_RECALL_DEFAULT: &str = "Alt+KeyC";
 /// Its default input.
 const ALIGN_LEGS_DEFAULT: &str = "KeyF";
 
@@ -253,6 +260,8 @@ fn catalogue() -> &'static [Action] {
             ("Defend my target", KeyD),
             ("Disengage", KeyF),
             ("Shutdown order", KeyS),
+            (AEROTECH_STRIKE, KeyX),
+            (AEROTECH_RECALL, KeyC),
         ] {
             add(
                 "Commands",
@@ -417,6 +426,8 @@ impl Profile {
             (ALIGN_LEGS, ALIGN_LEGS_DEFAULT),
             (SEARCHLIGHT, SEARCHLIGHT_DEFAULT),
             (MASC, MASC_DEFAULT),
+            (AEROTECH_STRIKE, AEROTECH_STRIKE_DEFAULT),
+            (AEROTECH_RECALL, AEROTECH_RECALL_DEFAULT),
         ]
         .into_iter()
         .chain(GRID_ACTIONS.iter().map(|(name, input, _)| (*name, *input)));
@@ -668,6 +679,8 @@ fn note(action: &str) -> Option<&'static str> {
         // ADR 0314: it rides the sun's shadow map.
         SEARCHLIGHT => Some("Enhanced only; needs shadows (Medium and up)"),
         MASC => Some("On a Mech fitted with it"),
+        AEROTECH_STRIKE => Some("Enhanced only; a hired aerotech attacks your target"),
+        AEROTECH_RECALL => Some("Enhanced only; a hired aerotech rejoins you"),
         // The hovercraft seat (item 30).
         "Turn left" | "Turn right" => Some("Strafes in a hovercraft (Enhanced)"),
         "Pan left" | "Pan right" => Some("Turns the hull in a hovercraft (Enhanced)"),
@@ -1280,6 +1293,32 @@ mod tests {
         let older = older.migrated();
         assert_eq!(older.assignments[MASC], [None, None]);
         assert!(older.find("KeyJ").is_some_and(|at| at.0 != row));
+    }
+
+    /// **The aerotech's two orders are on the original's chords** (`RULE`
+    /// 149), have rows to rebind, and leave plain `X` and `C` to the radar
+    /// and the free look.
+    #[test]
+    fn the_aerotechs_orders_are_alt_x_and_alt_c() {
+        for (name, input, code, plain) in [
+            (AEROTECH_STRIKE, "Alt+KeyX", KeyCode::KeyX, "Radar zoom in"),
+            (AEROTECH_RECALL, "Alt+KeyC", KeyCode::KeyC, "Free look"),
+        ] {
+            let row = catalogue()
+                .iter()
+                .position(|action| action.name == name)
+                .expect("the order has a row");
+            assert_eq!(catalogue()[row].command, Command::Key(code, false, true));
+            assert_eq!(Profile::default().find(input), Some((row, 0)));
+            let own = Profile::default().find(input.trim_start_matches("Alt+"));
+            assert_eq!(own.map(|(row, _)| catalogue()[row].name), Some(plain));
+            // A profile that had the chord on something keeps it there.
+            let mut older = Profile::default();
+            older
+                .assignments
+                .insert("Autopilot".into(), [binding(input), None]);
+            assert_eq!(older.migrated().assignments[name], [None, None]);
+        }
     }
 
     /// **The searchlight is `Shift+L`**, beside light amplification's `L`

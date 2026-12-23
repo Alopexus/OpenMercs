@@ -595,6 +595,11 @@ pub struct FlightRules {
     /// MechWarrior Online's under Enhanced, not at all in a recording made
     /// before 147. `MERCS_MASC=off` for none.
     pub masc: mercs_sim::masc::Masc,
+    /// Whether a hired aerotech pilot flies
+    /// (`mercs_sim::hired_fighter::HiredFighter`, `RULE` version 149, ADR
+    /// 0321): he does under Enhanced, not under Classic nor in an older
+    /// recording. `MERCS_HIRED_FIGHTER=off` for none.
+    pub hired_fighter: mercs_sim::hired_fighter::HiredFighter,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1378,6 +1383,14 @@ impl FlightRules {
                 mercs_campaign::ruleset::Masc::Absent => mercs_sim::masc::Masc::Absent,
                 mercs_campaign::ruleset::Masc::Original => mercs_sim::masc::Masc::Original,
                 mercs_campaign::ruleset::Masc::Online => mercs_sim::masc::Masc::Online,
+            },
+            hired_fighter: match resolved.rules.hired_fighter {
+                mercs_campaign::ruleset::HiredFighter::Absent => {
+                    mercs_sim::hired_fighter::HiredFighter::Absent
+                }
+                mercs_campaign::ruleset::HiredFighter::Flown => {
+                    mercs_sim::hired_fighter::HiredFighter::Flown
+                }
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

@@ -1341,6 +1341,10 @@ pub(super) fn briefing(
                             ),
                         );
                     }
+                    if let Some(words) = &briefing.aerotech {
+                        ui.add_space(6.0);
+                        read_line(ui, &touch_ramp().section, palette::TEXT_MUTED, words);
+                    }
                     ui.add_space(12.0);
                     for text in super::term_lines(&detail.terms, 9, "allowed on success") {
                         read_line(ui, &touch_ramp().data, palette::TEXT, &text);
@@ -1843,9 +1847,11 @@ pub(super) fn debrief(
                 None => {}
             }
             ui.add_space(12.0);
+            let aerotech: Vec<String> = record.aerotech_lost.iter().cloned().collect();
             for (lost, what) in [
                 (&record.mechs_lost, "Mechs lost"),
                 (&record.crew_lost, "Crew lost"),
+                (&aerotech, "Aerotech lost"),
             ] {
                 if !lost.is_empty() {
                     read_line(
@@ -5921,6 +5927,7 @@ mod tests {
             expense_breakdown: mercs_campaign::settlement::ExpenseBreakdown::default(),
             mechs_lost: Vec::new(),
             crew_lost: Vec::new(),
+            aerotech_lost: None,
             salvage_allowed: true,
             salvage_withheld: None,
             table: mercs_campaign::debrief::Table {
@@ -8535,6 +8542,7 @@ mod tests {
             spent: 0,
         };
         mercs_coop::page::CommanderPage {
+            aerotech: None,
             address: "127.0.0.1:47200".parse().unwrap(),
             waiting: vec![mercs_coop::lobby::Admission {
                 key: [3; 32],

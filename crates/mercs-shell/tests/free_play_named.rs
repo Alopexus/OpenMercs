@@ -122,6 +122,7 @@ fn marked_by_debrief(scene: &str) -> Option<usize> {
 
 fn result(success: bool) -> MissionReturn {
     MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: MissionResult {

@@ -3460,6 +3460,10 @@ pub struct MissionRuntime {
     /// and 0320; the runtime's default, and every older recording's, not at
     /// all). See [`crate::masc`].
     pub masc: crate::masc::Masc,
+    /// **The hired aerotech pilot's fighter** (`RULE` version 149, ADR 0321,
+    /// Enhanced's column), where one flies: a campaign launch seats him.
+    /// `None` in every other flight. See [`crate::hired_fighter`].
+    pub hired_fighter: Option<crate::hired_fighter::Fighter>,
     /// **Whether what MASC costs is rolled for here** (the original's
     /// malfunction, [`crate::masc::Masc::Online`]'s damage to the legs): not
     /// in a client's prediction, whose random stream is not the server's. The
@@ -4175,6 +4179,7 @@ impl MissionRuntime {
             craft_aerodynes: Vec::new(),
             craft_course: crate::craft_course::CraftCourse::Cached,
             masc: crate::masc::Masc::Absent,
+            hired_fighter: None,
             masc_rolls: true,
             craft_spacing: crate::craft_spacing::CraftSpacing::Off,
             craft_spacing_distance: crate::craft_spacing::DISTANCE,
@@ -4311,6 +4316,8 @@ impl MissionRuntime {
         // **Which craft give way to their flight** (`RULE` 145), read once
         // from where every actor stands before any of them moves.
         self.read_craft_spacing();
+        // **The hired fighter's height over the ground** (`RULE` 149).
+        self.step_hired_fighter();
 
         for index in 0..self.ai.len() {
             self.step_ai_actor(index, report);
@@ -6296,6 +6303,7 @@ impl MissionRuntime {
             self.ai[index].layers = layers;
             self.apply_state_transition(index);
         }
+        self.keep_hired_fighter_on_the_player(target);
         // **The lance's rule profile follows the player's group record**, as
         // the record change `0x1000BA52` installs it for every group, the
         // player's included: slot 2 takes the profile the live record's kind
@@ -6324,6 +6332,45 @@ impl MissionRuntime {
         }
     }
 
+    /// Whether AI actor `index` is the hired aerotech's fighter.
+    fn is_hired_fighter(&self, index: usize) -> bool {
+        self.hired_fighter.is_some_and(|f| f.slot == index)
+    }
+
+    /// **The hired fighter is on the player unless he was sent** (`RULE` 149,
+    /// [`crate::hired_fighter`]): in any state but a strike's two he follows
+    /// `player`, by the player's own handle. The rules' own way back from a
+    /// strike names the leader's selector (`0x2201`), which reads as whoever
+    /// stands in world slot 1, and in a lance of nobody else it leaves him
+    /// idle, as the group's first AI member.
+    fn keep_hired_fighter_on_the_player(&mut self, player: u16) {
+        let Some(index) = self.hired_fighter.map(|f| f.slot) else {
+            return;
+        };
+        let Some(actor) = self.ai.get_mut(index) else {
+            return;
+        };
+        let state = actor.rules.state;
+        if state == AiState::Target as i16 || state == AiState::Attack as i16 {
+            return;
+        }
+        if state == AiState::Follow as i16 {
+            actor.rules.targets.persistent = player;
+            actor.rules.targets.working = player;
+            return;
+        }
+        let layers = std::mem::take(&mut actor.layers);
+        ai_rules::enter_state(
+            &mut actor.rules,
+            &layers,
+            AiState::Follow as i16,
+            player,
+            OnEntry::Clear,
+        );
+        actor.layers = layers;
+        self.apply_state_transition(index);
+    }
+
     /// The player's lancemates take the profile and flags a record change
     /// would give them; see [`Self::step_player_lance_orders`].
     fn install_lance_profile(&mut self, star: usize, record: Option<usize>) {
@@ -6332,7 +6379,9 @@ impl MissionRuntime {
         };
         let flags = self.live_order_flags(star, record);
         for index in 0..self.ai.len() {
+            // The hired fighter's work is the two orders, never the record's.
             if self.ai[index].group != self.pilots[0].group
+                || self.is_hired_fighter(index)
                 || self
                     .actor_flags(index)
                     .intersects(ContactFlags(ai::RECORD_CHANGE_REJECTING_FLAGS))
@@ -7057,6 +7106,11 @@ impl MissionRuntime {
                 input.throttle = input.throttle.min(crate::craft_spacing::EASED_THROTTLE);
             }
         }
+        // **The hired fighter circles the player he follows** (`RULE` 149).
+        else if let Some(turn) = self.hired_fighter_turn(index) {
+            input.turn = turn;
+            input.throttle = 1.0;
+        }
         if let Some((turn, reverse)) = clearing {
             input.turn = turn;
             input.throttle = 1.0;
@@ -7077,6 +7131,189 @@ impl MissionRuntime {
             (self.slope_pull, self.slope_limit),
         );
         self.spawn_ai_shots(index, report);
+    }
+
+    /// **The hired fighter's height for this update** (`RULE` 149,
+    /// [`crate::hired_fighter`]): his lift eased toward what the ground under
+    /// him and ahead of him asks, read ten times a second. A wreck is let go.
+    fn step_hired_fighter(&mut self) {
+        use crate::hired_fighter::{CLEARANCE, REACH, lift_over};
+        let Some(mut fighter) = self.hired_fighter else {
+            return;
+        };
+        let Some(actor) = self.ai.get(fighter.slot) else {
+            return;
+        };
+        let mech = &actor.mech;
+        if mech.destroyed {
+            self.ai[fighter.slot].mech.craft_lift = 0.0;
+            self.hired_fighter = None;
+            return;
+        }
+        let player = &self.pilots[0].mech;
+        if player.supported || fighter.home.is_none() {
+            fighter.home = Some(player.position.y);
+        }
+        let home = fighter.home.unwrap_or(player.position.y);
+        let (vx, vz) = (mech.motion_x.velocity, mech.motion_z.velocity);
+        let speed = vx.hypotenuse(vz);
+        // Ahead is where he is moving, or where he faces from rest.
+        let course = if speed > 1.0 {
+            (vx / speed, vz / speed)
+        } else {
+            let heading = mech.heading_degrees.to_radians();
+            (heading.sine(), heading.cosine())
+        };
+        let cruise = mech.spec.rest_height;
+        let at = mech.position;
+        // Tops whose foot is under him: a craft held overhead is not ground.
+        // Before he has flown, anything as high as the player stands is.
+        let first = fighter.lift.is_none();
+        let ceiling = fighter.lift.unwrap_or(home.max(at.y)) + cruise + CLEARANCE;
+        let (scenery, polygons) = (&self.scenery, &self.scenery_polygons);
+        fighter.look(|| {
+            // Only what lies within his reach, and not the craft he goes
+            // round.
+            let craft: Vec<usize> = self
+                .craft_at_his_height(at.y)
+                .flat_map(|(task, _, _)| task.colliders.iter().map(|c| c.scenery))
+                .collect();
+            let near: Vec<_> = scenery
+                .iter()
+                .enumerate()
+                .filter(|(n, _)| !craft.contains(n))
+                .map(|(_, t)| t)
+                .filter(|t| {
+                    t.min.y <= ceiling
+                        && t.min.x <= at.x + REACH
+                        && t.max.x >= at.x - REACH
+                        && t.min.z <= at.z + REACH
+                        && t.max.z >= at.z - REACH
+                })
+                .copied()
+                .collect();
+            lift_over(at, cruise, course, speed, home, &|x, z| {
+                crate::craft_patrol::scenery_top_under(&near, polygons, x, z, ceiling)
+            })
+        });
+        let lift = fighter.step(speed);
+        let mech = &mut self.ai[fighter.slot].mech;
+        mech.craft_lift = lift;
+        if first {
+            mech.position.y = cruise + lift;
+            mech.motion_y.position = mech.position.y;
+        }
+        self.hired_fighter = Some(fighter);
+    }
+
+    /// **The hired fighter's own turn** (`RULE` 149,
+    /// [`crate::hired_fighter`]): round the player he follows, and round a
+    /// craft in the air whatever he is at, by the AI's own yaw law. `None`
+    /// where his orders' turn stands, and for every other actor.
+    fn hired_fighter_turn(&self, index: usize) -> Option<f32> {
+        use crate::hired_fighter::{Orbit, circle, out_from, round_craft};
+        if !self.is_hired_fighter(index) {
+            return None;
+        }
+        let actor = &self.ai[index];
+        let mech = &actor.mech;
+        if actor.rules.state == ai::UNASSIGNED_STATE {
+            return None;
+        }
+        let speed =
+            crate::movement::classic_movement_capacity(mech.spec.movement, mech.pace_gravity())
+                * crate::movement::CLASSIC_THROTTLE_FULL_SCALE;
+        let player = self.pilots[0].mech.position;
+        let from = (mech.position.x - player.x, mech.position.z - player.z);
+        let circling = (actor.rules.state == AiState::Follow as i16)
+            .then(|| circle(Orbit::for_speed(speed), from))
+            .flatten();
+        let wanted = circling.unwrap_or(mech.heading_degrees);
+        // The nearest craft first: it is the one he may not head for.
+        let craft = self
+            .craft_in_the_air(index)
+            .map(|(low, high)| out_from(low, high, mech.position))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let heading = craft
+            .and_then(|(out, far)| round_craft(wanted, mech.heading_degrees, out, far, speed))
+            .or(circling)?;
+        let error = Self::bearing_error(heading, mech.heading_degrees);
+        Some(ai::classic_ai_yaw_command(error) / crate::movement::LEG_PAN_INPUT_RANGE)
+    }
+
+    /// **The path tasks' craft at the hired fighter's height**, `height`: each
+    /// task and its box. One wholly over [`crate::hired_fighter::CRAFT_ABOVE`]
+    /// above him is out of his way, and one whose top he clears, or a piece
+    /// that drives, is ground to him.
+    fn craft_at_his_height(
+        &self,
+        height: f32,
+    ) -> impl Iterator<Item = (&crate::path_motion::MovingPlacement, Vector3, Vector3)> + '_ {
+        use crate::hired_fighter::{CLEARANCE, CRAFT_ABOVE};
+        self.path_tasks.iter().filter_map(move |task| {
+            let (low, high) = task
+                .colliders
+                .iter()
+                .filter(|collider| !collider.grounded)
+                .filter_map(|collider| self.scenery.get(collider.scenery))
+                .map(|target| (target.min, target.max))
+                .reduce(|(low, high), (min, max)| {
+                    let least = |a: f32, b: f32| a.min(b);
+                    let most = |a: f32, b: f32| a.max(b);
+                    (
+                        Vector3 {
+                            x: least(low.x, min.x),
+                            y: least(low.y, min.y),
+                            z: least(low.z, min.z),
+                        },
+                        Vector3 {
+                            x: most(high.x, max.x),
+                            y: most(high.y, max.y),
+                            z: most(high.z, max.z),
+                        },
+                    )
+                })?;
+            let level = low.y < height + CRAFT_ABOVE && high.y > height - CLEARANCE;
+            (level && !crate::path_ground::drives(task)).then_some((task, low, high))
+        })
+    }
+
+    /// **The craft the hired fighter goes round**, each by its box: the path
+    /// tasks' ([`Self::craft_at_his_height`]) and a DropShip the AI flies. Not
+    /// one that hunts him: it comes after him as fast as he goes, and he would
+    /// be led away from the player by it (`gra2scn1`).
+    fn craft_in_the_air(&self, index: usize) -> impl Iterator<Item = (Vector3, Vector3)> + '_ {
+        use crate::hired_fighter::CRAFT_ABOVE;
+        let height = self.ai[index].mech.position.y;
+        let him = self
+            .ai_slot(index)
+            .map(|slot| TargetHandle::new(TargetFamily::Actor, slot).0);
+        let tasks = self
+            .craft_at_his_height(height)
+            .map(|(_, low, high)| (low, high));
+        let ships = self.ai.iter().enumerate().filter_map(move |(slot, other)| {
+            let spec = &other.mech.spec;
+            let at = other.mech.position;
+            let ship = slot != index
+                && !other.mech.destroyed
+                && Some(other.rules.targets.working) != him
+                && crate::craft_patrol::is_dropship(spec.actor_class, spec.collision_radius)
+                && (at.y - height).abs() < CRAFT_ABOVE;
+            let half = spec.collision_radius;
+            ship.then_some((
+                Vector3 {
+                    x: at.x - half,
+                    y: at.y,
+                    z: at.z - half,
+                },
+                Vector3 {
+                    x: at.x + half,
+                    y: at.y,
+                    z: at.z + half,
+                },
+            ))
+        });
+        tasks.chain(ships)
     }
 
     /// **Which craft give way to their flight this update** (`RULE` 145,
@@ -7445,6 +7682,11 @@ impl MissionRuntime {
             return;
         }
         let state = self.ai[index].rules.state;
+        // The hired fighter holds fire until he is sent (`RULE` 149): shot at
+        // beside the player, he stays there.
+        if self.is_hired_fighter(index) && state == AiState::Follow as i16 {
+            return;
+        }
         let working = self.ai[index].rules.targets.working;
         // **`RULE` 136**: a net game's bot takes a pilot attacker first, read
         // by the group relations (see `pilot_attacker_of`), else the
@@ -8036,7 +8278,7 @@ impl MissionRuntime {
     /// lift (see `MechState::craft_lift`); 0 otherwise, so it comes back down
     /// to its own cruise at its own rate.
     fn update_craft_lift(&mut self, index: usize) {
-        if self.craft_route_legs.is_empty() {
+        if self.craft_route_legs.is_empty() || self.hired_fighter.is_some_and(|f| f.slot == index) {
             return;
         }
         let actor = &self.ai[index];
@@ -22547,6 +22789,68 @@ mod tests {
             AiState::Dead as i16,
             "a mission record change must not undo the player's order"
         );
+    }
+
+    /// **The hired fighter leaves the player only when he is sent** (`RULE`
+    /// 149): aimed at, he stays where a lancemate turns on the attacker; the
+    /// rules' own way back from a strike, the raw leader's selector or the
+    /// idle a group's first member gets, is turned to the player; and a strike
+    /// is left alone.
+    #[test]
+    fn the_hired_fighter_leaves_the_player_only_when_he_is_sent() {
+        for hired in [true, false] {
+            let mut runtime = engagement(&[(0.0, 4_000.0), (2_000.0, 4_000.0)]);
+            let player = runtime.actor_handles[0].unwrap();
+            let his = runtime.actor_handles[1].unwrap();
+            runtime.ai[0].group = PLAYER_GROUP;
+            runtime.ai[0].formation_slot = crate::command_computer::LEADER_SLOT;
+            runtime.ai[0].engage_at_will = false;
+            let world = &mut runtime.world.actors;
+            let actor = world.get_mut(i32::from(his.slot())).unwrap();
+            actor.allegiance = Some(ActorAllegiance::PlayerAligned);
+            actor.group = u32::from(PLAYER_GROUP);
+            if hired {
+                runtime.hired_fighter = Some(crate::hired_fighter::Fighter::new(0));
+            }
+            runtime.step_group_orders();
+            assert_eq!(runtime.ai[0].rules.state, AiState::Follow as i16);
+
+            let hostile = runtime.actor_handles[2].unwrap();
+            let world = &mut runtime.world.actors;
+            let attacker = world.get_mut(i32::from(hostile.slot())).unwrap();
+            attacker.ai_state = AiState::Attack as i16;
+            attacker.working_target = his.0;
+            runtime.reactive_acquire(0, his.slot());
+            let rules = &runtime.ai[0].rules;
+            if !hired {
+                assert_eq!(rules.state, AiState::Target as i16);
+                assert_eq!(rules.targets.working, hostile.0);
+                continue;
+            }
+            assert_eq!(rules.state, AiState::Follow as i16);
+            for (state, target) in [
+                (AiState::Follow, ai::GROUP_LEADER_SELECTOR),
+                (AiState::Idle, 0),
+            ] {
+                let rules = &mut runtime.ai[0].rules;
+                rules.state = state as i16;
+                rules.targets.persistent = target;
+                rules.targets.working = target;
+                runtime.step_group_orders();
+                let rules = &runtime.ai[0].rules;
+                assert_eq!(rules.state, AiState::Follow as i16);
+                assert_eq!(rules.targets.persistent, player.0);
+                assert_eq!(rules.targets.working, player.0);
+            }
+            for state in [AiState::Target, AiState::Attack] {
+                let rules = &mut runtime.ai[0].rules;
+                rules.state = state as i16;
+                rules.targets.working = hostile.0;
+                runtime.step_group_orders();
+                assert_eq!(runtime.ai[0].rules.state, state as i16);
+                assert_eq!(runtime.ai[0].rules.targets.working, hostile.0);
+            }
+        }
     }
 
     /// The leader's slot is refused by a force-wide order and reachable by a

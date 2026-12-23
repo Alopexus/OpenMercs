@@ -112,6 +112,7 @@ pub fn match_settings(
             livery: None,
         },
         lance: Vec::new(),
+        aerotech: None,
         star_index: 0,
         ruleset,
     }))

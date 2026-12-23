@@ -2026,6 +2026,7 @@ mod tests {
                 home.weapons.remove(1);
                 home.pieces[4].critical_slots[3] = 0;
                 let effect = shell.mission_returned(MissionReturn {
+                    aerotech_lost: None,
                     launched_under: ruleset,
                     pilots: Vec::new(),
                     result: MissionResult {

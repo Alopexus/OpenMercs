@@ -431,8 +431,11 @@ argument and its consequences are in
 [MechLab, store, bay and repair transactions](campaign-lab-transactions.md);
 it is noted here because this writer is the evidence.
 
-Family B is not consulted by the launch writer at all. Whatever family B is, it
-does not deploy.
+The writer does not read family B's list either, and until 2026-12-23 this
+document took that to mean family B never deploys. **It does**: the duty screen's
+accept puts a selected record's fighter in the same three-place roster after the
+wingmen, so it is written with the lance where a place is left. Family B is the
+hired aerotech pilots; see [hired aerotech pilots](hired-aerotechs.md).
 
 ### The actor-spawn chunk builder
 
@@ -766,11 +769,9 @@ at least one person of each family.
   1–6, 850–250, 1, 850–250, 1–6 are exactly what those consumers want, and the
   ladder's direction — best to worst — falls out of a rising slot 0 being a
   slower shooter and a rising slot 4 being a worse pilot.
-- **What family B is in gameplay terms.** Its structure is fully recovered and
-  its gameplay noun is not. Its capacity refusal is phrased as a transport
-  limit, its records carry a chassis key, and the post-mission cleanup uses that
-  key to unlink a generated file. Those are suggestive and are deliberately not
-  enough; the family keeps a neutral name here.
+- ~~**What family B is in gameplay terms.**~~ **Answered 2026-12-23**: the
+  hired aerotech pilots, from the hiring hall to the debrief, in
+  [hired aerotech pilots](hired-aerotechs.md).
 - Family A `+0x38` and `+0x40`, and family B `+0x28`: written zero by every
   producer with no recovered consumer.
 - ~~Whether `0x1001CF7F` writes any personnel field.~~ **Resolved

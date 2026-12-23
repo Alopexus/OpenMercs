@@ -55,7 +55,13 @@ pub struct CommanderPage {
     pub in_flight: bool,
     /// Every connected player has marked ready (informs; never holds).
     pub all_ready: bool,
+    /// The company's aerotech pilot stays behind in co-op (`RULE` 149): the
+    /// line that says so, where it has one.
+    pub aerotech: Option<&'static str>,
 }
+
+/// What the page says of the company's aerotech pilot.
+pub const AEROTECH_STAYS: &str = "Your aerotech flies in single player only so far: he stays behind, and his salary is not charged.";
 
 pub(crate) fn commander_page(lobby: &CoopLobby, shell: &Shell) -> CommanderPage {
     let Some(career) = &shell.career else {
@@ -69,6 +75,7 @@ pub(crate) fn commander_page(lobby: &CoopLobby, shell: &Shell) -> CommanderPage 
             contract: None,
             in_flight: lobby.mission().is_some(),
             all_ready: lobby.all_ready(),
+            aerotech: shell.aerotech_stays_in_coop().then_some(AEROTECH_STAYS),
         };
     };
     let lance = lobby
@@ -117,6 +124,7 @@ pub(crate) fn commander_page(lobby: &CoopLobby, shell: &Shell) -> CommanderPage 
         contract: shell.contract.as_ref().map(|c| c.scenario.clone()),
         in_flight: lobby.mission().is_some(),
         all_ready: lobby.all_ready(),
+        aerotech: shell.aerotech_stays_in_coop().then_some(AEROTECH_STAYS),
     }
 }
 

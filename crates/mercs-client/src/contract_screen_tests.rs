@@ -422,6 +422,7 @@ fn gra1_reads_its_whole_contract_and_its_mission_pay() {
 
 fn result(success: bool) -> MissionReturn {
     MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: MissionResult {

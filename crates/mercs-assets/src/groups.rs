@@ -321,13 +321,30 @@ impl JoiningFormation {
         ) else {
             return None;
         };
-        let placement = match self.formation {
+        Some((slot, self.placed(slot)))
+    }
+
+    /// **The leader's slot and its placement**, which the handler gives the
+    /// first aircraft to join the player's group (`0x100734E6`), whatever the
+    /// count of Mechs in it: the hired aerotech's (`RULE` 149), 2 km behind
+    /// the anchor in every standard formation. `None` where the group already
+    /// has a leader.
+    #[must_use]
+    pub fn seat_leader(&self) -> Option<(usize, MemberPlacement)> {
+        const AIRCRAFT_CLASS: i32 = 2;
+        (classic_slot_for_spawn(AIRCRAFT_CLASS, true, self.has_leader, self.appended_members)
+            == SlotAssignment::Leader)
+            .then(|| (LEADER_SLOT, self.placed(LEADER_SLOT)))
+    }
+
+    /// Where the group places a member at `slot`.
+    fn placed(&self, slot: usize) -> MemberPlacement {
+        match self.formation {
             Some(formation) => {
                 member_placement(self.formation_frame, self.placement, formation.slots[slot])
             }
             None => classic_anchor_placement(self.placement),
-        };
-        Some((slot, placement))
+        }
     }
 }
 
@@ -785,6 +802,16 @@ mod tests {
         // And the handler's bound refuses a ninth member.
         assert_eq!(joining.seat(6).map(|(slot, _)| slot), Some(7));
         assert!(joining.seat(7).is_none());
+        // An aircraft takes the leader's slot instead, whatever the count of
+        // Mechs, and only where nobody has it.
+        let (slot, led) = joining.seat_leader().unwrap();
+        assert_eq!(slot, LEADER_SLOT);
+        assert_eq!(led, joining.placed(LEADER_SLOT));
+        let taken = JoiningFormation {
+            has_leader: true,
+            ..joining
+        };
+        assert_eq!(taken.seat_leader(), None);
     }
 
     /// The rebase is what makes an anchor at a nonzero slot work. With the anchor

@@ -50,6 +50,7 @@ pub mod crest;
 pub mod debrief;
 pub mod deployment;
 pub mod ending;
+pub mod hired_aerotech;
 pub mod instant_action;
 pub mod lab;
 pub mod livery;

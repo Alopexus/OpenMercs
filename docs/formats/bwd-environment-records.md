@@ -589,8 +589,12 @@ disjoint from both other families, one chunk of each tag per resource. They are
 rather than rediscovered.
 
 The traced handling of these two tags lives in the **campaign shell**, not in
-the simulation module, and **no consumer of what it produces was found in either
-module**. The search boundary is exactly those two binaries, at the hashes in
+the simulation module, and no consumer of what it produces was found in either
+module. **One was found on 2026-12-23**: the dropship screen's constructor
+(`0x100229FA`) takes `SDSC` `+0x14` as the starmates the mission allows, 0, 1 or
+3, into career `+0x2E5F` (`mercs_formats::starmates`;
+[hired aerotech pilots](../behavior/hired-aerotechs.md)). The rest of the two
+records stays as below. The search boundary is exactly those two binaries, at the hashes in
 [Source identity](#source-identity); nothing outside them was searched, and the
 method caution recorded in
 [BWD world construction](bwd-world-construction.md) applies — a tag dispatched

@@ -8,6 +8,18 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
+
+[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single
+player. **In the original** the support pilot assigned to a mission flies a Stuka from 2 km behind the player, sent
+with `ALT+X` and recalled with `ALT+C`, but only beside a lance of at most one wingman, on another pilot's attributes,
+and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, Enhanced flies him beside any lance,
+on his own attributes, 45 m over the ground under him, and he circles the player 250 m out where the original's turns
+about over his head. Where a mission bars him, the roster says so and his salary is not charged for it; the original
+charges it. He does not come to co-op. **Classic's column has none**, as this project has flown it until now, so this
+is a gap in Classic until the owner's word closes it. **To put it back**: `MERCS_HIRED_FIGHTER=off`. **To have him in
+Classic**: `MERCS_HIRED_FIGHTER=flown`.
+
 ## A pilot's MASC is MechWarrior Online's, Enhanced; the original's in Classic, 2026-12-23 — built, unflown
 
 [ADR 0320](decisions/0320-enhanceds-masc-is-mechwarrior-onlines.md), `RULE` version 148, on the owner's word after flying

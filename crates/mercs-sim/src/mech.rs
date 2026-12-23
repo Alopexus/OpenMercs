@@ -996,7 +996,9 @@ pub struct MechState {
     /// both moved up by it, so the controller's own cruise comes out this much
     /// higher and it climbs and comes down to it at its own rate. The runtime
     /// sets it every AI update; 0 by default and under every other rule, when
-    /// the arithmetic is the recovered rule's exactly.
+    /// the arithmetic is the recovered rule's exactly. A hired aerotech's
+    /// class 2 fighter carries his height over the ground in it too (`RULE`
+    /// 149, [`crate::hired_fighter`]).
     pub craft_lift: f32,
     /// **Off an edge**: set on the update a supported actor walks off a
     /// descent steeper than the band follows under
@@ -3849,10 +3851,12 @@ impl MechState {
         // the heights less the lift and its answer is put back up by it, so
         // the cruise it holds over the raised floor (`settle_on_ground`'s) is
         // its own, that much higher. 0 for every other craft and rule.
-        let lift = if rule == movement::ClassicVerticalRule::Class8Controlled {
-            self.craft_lift
-        } else {
+        // A class 2 craft's is a hired aerotech's (`RULE` 149): his pinned
+        // height, over the ground.
+        let lift = if rule == movement::ClassicVerticalRule::Integrated {
             0.0
+        } else {
+            self.craft_lift
         };
         let root = self.spec.vertical_extent - self.spec.rest_height - lift;
         let step = movement::apply_classic_vertical_rule(

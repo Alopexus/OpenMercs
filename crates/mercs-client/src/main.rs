@@ -9919,7 +9919,8 @@ impl Client {
                         key: order.command as u8,
                         label: order.menu_label,
                         detail: "",
-                        available: true,
+                        // An aerotech takes his two orders and no other.
+                        available: slot != cc::LEADER_SLOT || cc::leader_takes(order.state),
                     });
                     next += 1;
                 }
@@ -17622,6 +17623,18 @@ impl App {
                 );
                 self.client.sim_input(SimInput::AddressPoint(slot));
             }
+            // **`ALT+X` and `ALT+C`**, `AEROTECHSTRIKE` and
+            // `AEROTECHSTRIKE_JOIN` (`RULE` 149): the aerotech at the player's
+            // target, and back, whichever point is addressed. Both halves of
+            // the press are theirs, so `C`'s free look stays out of it.
+            KeyCode::KeyX | KeyCode::KeyC if alt => {
+                if down {
+                    self.client.sim_input(SimInput::IssueOrder {
+                        addressee: mercs_sim::command_computer::LEADER_SLOT,
+                        command: if code == KeyCode::KeyX { 2 } else { 3 },
+                    });
+                }
+            }
             // **The `ALT` command shortcuts**, which reach the same six
             // orders as the menu and address whichever point `ALT+1..3`
             // last selected. `ALT+R` is `STARMATE_REFORM`, which calls
@@ -23498,6 +23511,17 @@ fn main() {
         };
         println!("review Instant Action: {} (seed {seed})", mission.scene);
         Some(mission)
+    } else if selftest && let Some(file) = std::env::var_os("MERCS_SELFTEST_LAUNCH") {
+        // `MERCS_SELFTEST_LAUNCH=<file>`: a campaign launch's bytes
+        // (`mercs_campaign::save::encode_launch`) flown by the self-test, for
+        // a lance or a hired aerotech in a still.
+        let launch = std::fs::read(&file)
+            .map_err(|e| e.to_string())
+            .and_then(|b| mercs_campaign::save::decode_launch(&b).map_err(|e| e.to_string()));
+        match launch {
+            Ok(launch) => Some(Box::new(launch)),
+            Err(reason) => panic!("MERCS_SELFTEST_LAUNCH: {reason}"),
+        }
     } else {
         None
     };
@@ -23665,6 +23689,11 @@ fn main() {
         // `MERCS_SELFTEST_MASC=<second>`: the MASC's key pressed at that
         // second of the run (`RULE` 147), for a still of its word and lamp.
         let masc_at: Option<f64> = std::env::var("MERCS_SELFTEST_MASC")
+            .ok()
+            .and_then(|at| at.trim().parse().ok());
+        // `MERCS_SELFTEST_AEROTECH=<second>`: the hired aerotech sent at the
+        // player's target at that second (`RULE` 149), as `ALT+X` does.
+        let strike_at: Option<f64> = std::env::var("MERCS_SELFTEST_AEROTECH")
             .ok()
             .and_then(|at| at.trim().parse().ok());
         // `MERCS_SELFTEST_CHASE=<from>,<to>[;...]`: the chase view's sound
@@ -24231,6 +24260,12 @@ fn main() {
                 input.jump = true;
             }
             input.toggle_masc |= masc_at.is_some_and(|at| frame == (at * 60.0) as u32);
+            if strike_at.is_some_and(|at| frame == (at * 60.0) as u32) {
+                client.sim_input(SimInput::IssueOrder {
+                    addressee: mercs_sim::command_computer::LEADER_SLOT,
+                    command: 2,
+                });
+            }
             if !chase_windows.is_empty() {
                 let cockpit = !within(&chase_windows);
                 if client.sim.runtime.pilots[0].cockpit_view != cockpit {

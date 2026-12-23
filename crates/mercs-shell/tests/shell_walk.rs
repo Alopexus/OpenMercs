@@ -350,6 +350,7 @@ fn a_customised_mech_leaves_the_lab_launches_saves_and_sells_at_its_live_value()
         "the launch must carry the accepted config"
     );
     shell.mission_returned(MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         recovery: Vec::new(),
@@ -374,6 +375,7 @@ fn a_customised_mech_leaves_the_lab_launches_saves_and_sells_at_its_live_value()
         to_briefing(&mut shell, &source);
         assert!(matches!(shell.launch(), Effect::Launch(_)));
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             recovery: Vec::new(),
@@ -543,6 +545,7 @@ fn a_career_runs_through_every_screen_headless() {
         };
     }
     let effect = shell.mission_returned(MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         recovery: Vec::new(),
@@ -722,6 +725,7 @@ fn a_career_runs_through_every_screen_headless() {
             result.outcome_code = 0;
         }
         shell.mission_returned(MissionReturn {
+            aerotech_lost: None,
             launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
             pilots: Vec::new(),
             recovery: Vec::new(),

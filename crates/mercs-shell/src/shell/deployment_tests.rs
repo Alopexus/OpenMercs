@@ -274,6 +274,7 @@ fn settled_result_is_not_reapplied_after_reload_and_salvage_keeps_the_lock() {
     s.contract.as_mut().unwrap().campaign_type_selector = 2;
     assert!(matches!(s.launch(), Effect::Launch(_)));
     let result = || MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: MissionResult {
@@ -330,6 +331,7 @@ fn the_launch_ruleset_moves_no_pay_or_score() {
         s.contract.as_mut().unwrap().campaign_type_selector = 2;
         assert!(matches!(s.launch(), Effect::Launch(_)));
         let returned = MissionReturn {
+            aerotech_lost: None,
             launched_under,
             pilots: Vec::new(),
             result: MissionResult {
@@ -390,6 +392,7 @@ fn the_salvage_gate_reads_the_scene_in_the_career_mode() {
             name: None,
         };
         let returned = MissionReturn {
+            aerotech_lost: None,
             launched_under: Ruleset::ENHANCED,
             pilots: Vec::new(),
             result: MissionResult {
@@ -459,6 +462,7 @@ fn a_contract_whose_evaluation_promises_salvage_offers_it() {
         let page_salvage = page.detail.expect("the contract's page").salvage_allowed;
         s.screen = screen;
         let returned = MissionReturn {
+            aerotech_lost: None,
             launched_under: ruleset,
             pilots: Vec::new(),
             result: MissionResult {
@@ -565,6 +569,7 @@ fn a_won_mission_the_table_refuses_says_why() {
         assert!(matches!(s.launch(), Effect::Launch(_)));
         s.career.as_mut().unwrap().mode = mode;
         let returned = MissionReturn {
+            aerotech_lost: None,
             launched_under: ruleset,
             pilots: Vec::new(),
             result: MissionResult {

@@ -438,6 +438,7 @@ fn a_named_mech_lost_in_a_mission_is_salvaged_back_under_its_name() {
         ..wreck("Wreck")
     };
     let returned = MissionReturn {
+        aerotech_lost: None,
         launched_under: mercs_campaign::ruleset::Ruleset::ENHANCED,
         pilots: Vec::new(),
         result: MissionResult {

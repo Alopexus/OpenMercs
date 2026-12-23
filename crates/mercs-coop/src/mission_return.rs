@@ -214,6 +214,7 @@ pub fn coop_return(
     }
     let (mechs, others) = runtime.handoff_kills();
     let returned = MissionReturn {
+        aerotech_lost: None,
         launched_under,
         pilots,
         recovery: recovery(runtime, report, launch, seating, flies),
