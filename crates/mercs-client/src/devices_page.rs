@@ -550,22 +550,7 @@ fn profiles(ui: &mut Ui, page: &mut Page, device: &DeviceSnapshot) {
     }
 }
 
-pub(super) fn mode_word(binding: &Binding) -> &'static str {
-    match (binding.control, binding.mode) {
-        (Control::Axis(_), Mode::Rate) => " (rate)",
-        (Control::Axis(_), Mode::Absolute) if binding.is_lever() => {
-            if binding.shape.reverse_below.is_some() {
-                " (lever, reverse zone)"
-            } else {
-                " (lever)"
-            }
-        }
-        (Control::Axis(_), Mode::Absolute) => " (absolute)",
-        (_, Mode::Buttons) if binding.step.is_some() => " (steps)",
-        (_, Mode::Buttons) => " (held, moves it)",
-        _ => "",
-    }
-}
+pub(super) use crate::controls_page::mode_word;
 
 /// The binding's output now, -1..1 (a lever's reverse negative), or
 /// whether it is held.

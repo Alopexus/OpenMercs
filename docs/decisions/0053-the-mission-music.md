@@ -214,3 +214,21 @@ unset).
 files numbered like the remade set (01 for CD track 2, his folder) and
 files numbered by the disc (02 to 22, his FLAC rip on D:), told apart by
 whether the set holds a 1 or a 22, as item 5 has it.
+
+## Net games (2026-12-24)
+
+**No net flight played its mission's track**, a co-op commander's and
+guest's and a pilot's on a server alike. The track started at the session's
+first step, and a net flight's ticks are the server clock's
+([ADR 0114](0114-the-windowed-client-joins-a-match.md)): its session never steps,
+so the count it waited for stayed at none.
+
+- **It starts at the player's own first tick**, so a player who joins late
+  or comes back hears it from the top as he goes live.
+- **It is not held** while the menu is up or the window has lost the focus:
+  the mission goes on, and the original never holds the disc in a network
+  game (`[0x100A6C88]`, tested by the pause block at `0x10047A1D`). The
+  mission's sounds are still held there, as they were.
+- **The recording and the loop are the player's**, from his own shell's
+  Options, and the level his machine's. They were read from the match's
+  launch, which is the host's career's.

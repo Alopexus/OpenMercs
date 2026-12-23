@@ -168,3 +168,16 @@ Stills: a flight's self-test writes `mission-menu-options.png`,
 `mission-menu-options-row.png`, `-cockpit.png`, `-sound.png` and `-vr.png`
 over the cockpit, and `mission-menu-canvas-graphics.png` and the other
 three tabs alone on a headset's canvas.
+
+## The CONTROLS page (2026-12-24)
+
+A third page, from a row of its own after OPTIONS
+([ADR 0031](decisions/0031-the-mission-menu.md), *The controls at a
+glance*). It has Layout A's title, BACK and tab strip on a wider panel,
+1240 by 700 points at most, and nothing on it can be chosen but the tab.
+Six rows fit the first page of a 960 by 600 window by lowering each from 64
+points to as little as 48; on the touch frame six rows are 49 high.
+
+Stills: a flight's self-test writes `mission-menu-controls-<tab>.png` over
+the cockpit, and `mission-menu-controls-canvas-<tab>.png` on a headset's
+canvas.

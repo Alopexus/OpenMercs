@@ -41,6 +41,16 @@ fn rules(machine: &Machine) -> Ruleset {
     rules
 }
 
+/// **The soundtrack and the loop the launcher's settings choose**, for a net
+/// game the command line joins, which has no shell to ask.
+pub fn own_music() -> crate::net_play::OwnMusic {
+    let machine = machine::path()
+        .and_then(|p| Machine::read(&p))
+        .unwrap_or_default();
+    let p = rules(&machine).presentation;
+    (p.soundtrack, p.music_loop)
+}
+
 pub fn start(shell: &mut mercs_shell::Shell, archive: &[u8]) {
     // Only seed a brand-new title. Load and replay continue to restore their
     // own rules, and the existing in-flight overrides still take precedence.

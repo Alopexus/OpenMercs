@@ -3220,6 +3220,7 @@ mod eye_tests {
                     restart_as: None,
                     remade_cockpit: true,
                     classic_look: false,
+                    controls: Default::default(),
                 };
                 let mut ui = crate::ui::UiHost::new();
                 let (paint, _) = ui.run(crate::vr_hud::CANVAS, |c| {

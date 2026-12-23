@@ -29,6 +29,11 @@ const PANEL_PAD: f32 = 20.0;
 const ROWS_TOP: f32 = 68.0;
 /// The gap and divider before the rows that end something.
 const DANGER_BREAK: f32 = 24.0;
+/// A row's height: 56, and what six leave each other of the frame.
+fn row_height(rows: usize) -> f32 {
+    let room = 440.0 - 2.0 * PANEL[1] - ROWS_TOP - DANGER_BREAK - PANEL_PAD;
+    (room / rows as f32).clamp(kit::ROW_ONE, kit::ROW_TWO)
+}
 /// The question's buttons: 356 x 56, CANCEL at panel y 260, the
 /// destructive one at 324.
 const ASK_BUTTON: [f32; 2] = [356.0, 56.0];
@@ -42,7 +47,7 @@ const TABS_TOP: f32 = 16.0;
 const OPTION_ROWS: [f32; 3] = [24.0, 72.0, 568.0];
 const EXPLAIN: [f32; 2] = [600.0, 336.0];
 /// The rows' bottom on the 440 frame (the bottom bar's top less a gap).
-const ROWS_BOTTOM: f32 = 352.0;
+pub(super) const ROWS_BOTTOM: f32 = 352.0;
 /// A heading over the rows that wait for the next flight.
 const HEADING: f32 = 24.0;
 /// A choice's cell: 48 high, 96 wide for up to three, 82 for four, 64 for
@@ -50,13 +55,14 @@ const HEADING: f32 = 24.0;
 const CELL_GAP: f32 = 8.0;
 
 /// A tab's width on the strip (board 4: GRAPHICS 128, COCKPIT AND HUD 184,
-/// SOUND 104, VR 72).
-fn tab_width(tab: Tab) -> f32 {
-    match tab {
-        Tab::Graphics => 128.0,
-        Tab::Cockpit => 184.0,
-        Tab::Sound => 104.0,
-        Tab::Vr => 72.0,
+/// SOUND 104, VR 72), and any other's by its letters.
+fn tab_width(name: &str) -> f32 {
+    match name {
+        "GRAPHICS" => 128.0,
+        "COCKPIT AND HUD" => 184.0,
+        "SOUND" => 104.0,
+        "VR" => 72.0,
+        _ => 32.0 + 9.0 * name.len() as f32,
     }
 }
 
@@ -113,7 +119,7 @@ const PAD_SEEN: &str = "mission-menu-touch-pad";
 /// touch-1's run: the last-tapped row stayed tinted). A finger's press or
 /// release hides the choice's tint; a key, or the choice moving with no
 /// finger in the last two passes (a pad step), shows it again.
-fn note_pad(context: &egui::Context, menu: MissionMenu) {
+pub(super) fn note_pad(context: &egui::Context, menu: MissionMenu) {
     let id = egui::Id::new(PAD_SEEN);
     let now = (menu.page(), menu.tab, menu.chosen());
     let pass = context.cumulative_pass_nr();
@@ -183,7 +189,7 @@ fn draw_list(
             } else {
                 0.0
             };
-            ROWS_TOP + rows.len() as f32 * kit::ROW_TWO + breaks + PANEL_PAD
+            ROWS_TOP + rows.len() as f32 * row_height(rows.len()) + breaks + PANEL_PAD
         }
         Page::Confirm(_) => ASK_HEIGHT,
         _ => 200.0,
@@ -242,9 +248,11 @@ fn draw_list(
                         white(0.20),
                     );
                 }
-                let rect =
-                    egui::Rect::from_min_size(at(1.0, y), egui::vec2(pw - 2.0, kit::ROW_TWO));
-                y += kit::ROW_TWO;
+                let rect = egui::Rect::from_min_size(
+                    at(1.0, y),
+                    egui::vec2(pw - 2.0, row_height(rows.len())),
+                );
+                y += row_height(rows.len());
                 let response = ui.interact(
                     rect,
                     ui.id().with(("mission-menu", index)),
@@ -366,28 +374,30 @@ fn draw_list(
             let body = kit::text(&painter, &body, 16.0, Face::Body, 0.0, Some(inner));
             painter.galley(at(PANEL_PAD, 56.0), body, kit::colour(palette::TEXT));
         }
-        Page::Options => {}
+        Page::Options | Page::Controls => {}
     }
     pointer
 }
 
-/// **Options on the whole frame**: the tabs, the rows in a finger's
-/// scroll, the explanation beside them, BACK in the bottom bar.
-#[allow(clippy::too_many_lines)]
-fn draw_options(
-    ui: &mut egui::Ui,
+/// **The tabs along the frame's top**, the open one amber.
+pub(super) fn tab_strip(
+    ui: &egui::Ui,
     frame: Frame,
+    names: &[&str],
+    open: usize,
     menu: MissionMenu,
-    situation: Situation,
-) -> Pointer {
-    let mut pointer = Pointer::default();
+    pointer: &mut Pointer,
+) {
     let painter = ui.painter().clone();
-    let open = menu.tab(situation);
-
     // The tabs: the open one amber with its bottom corners cut.
     let mut x = kit::MARGIN;
-    for (index, tab) in tabs(situation).into_iter().enumerate() {
-        let w = tab_width(tab);
+    // A page of many tabs shares the frame's width.
+    let count = names.len() as f32;
+    let wide: f32 = names.iter().map(|name| tab_width(name)).sum();
+    let room = 960.0 - 2.0 * kit::MARGIN - kit::GAP * (count - 1.0);
+    let share = (room / wide).min(1.0);
+    for (index, name) in names.iter().enumerate() {
+        let w = tab_width(name) * share;
         let rect = frame.rect(x, TABS_TOP, w, kit::GLASS_HEIGHT);
         x += w + kit::GAP;
         let response = ui.interact(
@@ -398,7 +408,7 @@ fn draw_options(
         if response.clicked() {
             pointer.clicked = Some(Click::Tab(index));
         }
-        let selected = tab == open;
+        let selected = index == open;
         let pressed = response.is_pointer_button_down_on();
         let (fill, ink) = if selected {
             (
@@ -432,12 +442,30 @@ fn draw_options(
         } else {
             Face::CondensedLight
         };
-        let name = kit::text(&painter, tab.name(), size::BUTTON, face, 0.04, None);
+        let name = kit::text(&painter, name, size::BUTTON, face, 0.04, None);
         painter.galley(rect.center() - name.size() * 0.5, name, kit::colour(ink));
         if selected && menu.chosen() == STRIP && pad_seen(ui.ctx()) {
             kit::ring(&painter, rect, Ring::Outside);
         }
     }
+}
+
+/// **Options on the whole frame**: the tabs, the rows in a finger's
+/// scroll, the explanation beside them, BACK in the bottom bar.
+#[allow(clippy::too_many_lines)]
+fn draw_options(
+    ui: &mut egui::Ui,
+    frame: Frame,
+    menu: MissionMenu,
+    situation: Situation,
+) -> Pointer {
+    let mut pointer = Pointer::default();
+    let painter = ui.painter().clone();
+    let open = menu.tab(situation);
+
+    let names: Vec<&str> = tabs(situation).into_iter().map(Tab::name).collect();
+    let at = menu.tab.min(names.len() - 1);
+    tab_strip(ui, frame, &names, at, menu, &mut pointer);
 
     // The rows, in a scroll a finger drags.
     let [rx, ry, rw] = OPTION_ROWS;
@@ -783,7 +811,7 @@ mod tests {
     use super::*;
 
     /// A campaign contract's Enhanced flight that can restart as Classic:
-    /// the five rows.
+    /// the six rows.
     const FLIGHT: Situation = Situation {
         shell_behind: true,
         campaign: true,
@@ -796,6 +824,11 @@ mod tests {
         restart_as: Some(Side::Classic),
         remade_cockpit: true,
         classic_look: false,
+        controls: controls::Offered {
+            devices: false,
+            touch: true,
+            last: controls::Source::Touch,
+        },
     };
 
     /// One pass of the menu on a touch host at `size` with `events`: what
@@ -823,7 +856,7 @@ mod tests {
         let mut menu = MissionMenu::default();
         menu.open();
         pages.push(menu);
-        for row in 2..5 {
+        for row in 3..6 {
             let mut asked = menu;
             asked.take(row, FLIGHT);
             pages.push(asked);
@@ -927,7 +960,12 @@ mod tests {
         assert_eq!(rows.len(), MissionMenu::rows(FLIGHT).len());
         let mut rects: Vec<egui::Rect> = rows.iter().map(|(_, r)| *r).collect();
         rects.sort_by(|a, b| a.top().total_cmp(&b.top()));
-        assert!(rects.iter().all(|r| (r.height() - 56.0).abs() < 0.01));
+        assert!(
+            rects
+                .iter()
+                .all(|r| (r.height() - row_height(rects.len())).abs() < 0.01)
+        );
+        assert!(row_height(6) >= 48.0 && row_height(5) == 56.0);
         let options = rects[1].center();
         let (pointer, _, _) = pass(
             &mut host,
@@ -950,7 +988,7 @@ mod tests {
         let (phone, density) = kit::DISPLAYS[0];
         let mut menu = MissionMenu::default();
         menu.open();
-        menu.take(3, FLIGHT);
+        menu.take(4, FLIGHT);
         assert_eq!(menu.page(), Page::Confirm(Row::Abort));
         let mut host = kit::test_host(720.0, density);
         pass(&mut host, phone, menu, Vec::new());

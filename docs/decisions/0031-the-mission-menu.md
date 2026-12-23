@@ -17,6 +17,8 @@
   is gone** from Options, and a flight keeps the renderer it started with;
   the title's Graphics page chooses it for the next start
   ([ADR 0192](0192-the-settings-rows.md)).
+- Amended 2026-12-24: **a row that shows the controls**, *Controls*, after
+  *Options* (*The controls at a glance*, below).
 - Relates to [ADR 0012](0012-cockpit-zoom.md), the other host design that
   stands where the original has something different, and to
   [ADR 0021](0021-the-shell-ui-system.md), whose toolkit and token sheet it
@@ -222,6 +224,30 @@ This section is step (a). Built in `crates/mercs-client/src/preset_restart.rs`.
 
 Steps (b), a live switch of the look alone, and (c), the full live switch,
 are not built.
+
+## The controls at a glance (2026-12-24)
+
+A tester asked for the controller's mapping within reach of the pause menu.
+**Controls** opens a page that shows every binding as this flight flies it
+and changes none; changing them stays in the main menu's Options, where a
+wait for a button has the whole input to itself.
+
+- **A tab for each way of flying**: the controller, the keyboard and mouse
+  in three (movement, weapons, displays with the lance's orders), flight
+  devices where one is connected or bound, the headset's controllers in a
+  headset, the screen's own controls on a touch screen. It opens on the tab
+  of whatever was used last. No tab scrolls, at 960 by 600, 1280 by 720, a
+  headset's canvas or the touch frame.
+- **Both of the controller's layers show at once**, the second in amber
+  under the first, so nothing has to be held to read it. On the touch frame,
+  too low for the drawing with its lines, the controller is a table.
+- **No second list of names.** The controller's words and drawing are the
+  Options page's (`controls_page`, `pad_art`), the keyboard's its catalogue
+  (`keyboard_mouse`), a device's its bindings' own, a VR controller's its
+  scheme's tables (`mercs_xr::input::scheme`), and the touch deck's its
+  buttons with the pad actions' and the orders' names.
+- **The mission is held as the menu holds it**, and *Back* is to the same
+  row. In a net game, which goes on, so does the page over it.
 
 ## Consequences
 
