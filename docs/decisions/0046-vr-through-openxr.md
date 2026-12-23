@@ -330,7 +330,10 @@ the whole view turned with the head and nothing stayed put
   the default, leaves them out of the cockpit's frame and the head does
   the looking; `add` turns the frame by them with the head on top. The
   choice is the owner's (*Open questions*).
-- **The lean is held inside the cockpit** (`vr_head::LeanVolume`): a box
+- **The lean is held inside the cockpit** (replaced by
+  [ADR 0333](0333-the-view-in-a-headset-darkens-at-a-wall-not-before-it.md),
+  2026-12-23, with the first pose and the recentre's place below)
+  (`vr_head::LeanVolume`): a box
   about the eye in the cockpit's own axes, **measured from the remade
   cockpit's package** when the flight first draws it (`LeanVolume::measure`:
   grown from the eye a 5 mm step at a time on each side while the box,
@@ -418,6 +421,7 @@ the whole view turned with the head and nothing stayed put
 | `MERCS_VR_JOLT=cockpit\|view` | under VR a jolt throws the cockpit round the head (`cockpit`, the default, the owner's rule) or the view, as on the desktop |
 | `MERCS_VR_BOB=cockpit\|eye` | under VR the walk's bob bounces the cockpit about a smooth eye (`cockpit`, the default, the desktop's) or the eye with it |
 | `MERCS_VR_LEAN=clamp\|free` | the head's lean held inside the cockpit's measured volume (`clamp`, the default) or not |
+| `MERCS_VR_RECENTRE_ON_RESUME=on\|off` | the head recentred when the mission menu that paused closes and when the headset is put back on (`on`, the default) or not (ADR 0333) |
 | `MERCS_VR_HUD=off\|on` | V5 canopy HUD and scene-depth reticle, on by default; off keeps the floating menu usable |
 | `MERCS_VR_HUD_ANCHOR=head\|cockpit` | the status HUD placed in the head's axes (`head`, the default, N06) or on the cockpit as V5 placed it (section 15) |
 | `MERCS_VR_HUD_DISTANCE=<metres>` | the status HUD's distance ahead, over the saved setting (2 by default; held within 0.5 to 10) |
@@ -438,7 +442,7 @@ the whole view turned with the head and nothing stayed put
 | `MERCS_GPU_TIMERS=parts\|frame\|off` | per-pass GPU timers in the flight's own loop, read back without waiting, each row split by eye in a stereo frame, into the VR trace and a log line every 5 s (section 16); off by default |
 | `MERCS_DRAPE_LOCAL=off` | the Mechs' draped shadows ask the whole support, as before N08 (section 16); on by default, the same heights |
 | `MERCS_VR_HUD_ONCE=off` | the headset's status HUD laid out per eye, as before N08 (section 16); on by default, the same pixels |
-| keypad 5 | recentre the head (V4); without a headset nothing |
+| keypad 5 | recentre the head (V4), at its upright place (ADR 0333); without a headset nothing |
 
 ## Consequences
 
@@ -688,7 +692,9 @@ added. This is VR presentation policy, not a recovered original behaviour.
 The prior recovery is in `docs/behavior/external-camera.md`; its outside,
 free and ordnance camera updates and return rules remain unchanged.
 
-`MERCS_VR_FADE=on|off` defaults on. The clamp's distance from the physical,
+`MERCS_VR_FADE=on|off` defaults on. *What darkens the view since 2026-12-23 is
+[ADR 0333](0333-the-view-in-a-headset-darkens-at-a-wall-not-before-it.md)'s; the
+fade's own curve below stands.* The clamp's distance from the physical,
 unclamped head to the held position drives a smoothstep black fade: zero
 at the measured boundary, half at 5 cm beyond it, full at 10 cm. Both eyes
 use the same strength, including the HUD/menu. Returning to the safe volume

@@ -158,6 +158,7 @@ Every lever of the Enhanced flight. *Left out* is what the three scenes showed. 
 | `MERCS_VR_HUD_ONCE` | `on` | not flown | headset | read only with a headset on |
 | `MERCS_VR_JOLT` | `cockpit` | not flown | headset | read only with a headset on |
 | `MERCS_VR_LEAN` | `clamp` | not flown | headset | read only with a headset on |
+| `MERCS_VR_RECENTRE_ON_RESUME` | `on` | not flown | headset | read only with a headset on |
 | `MERCS_VR_SHOT` | `90` | not flown | headset | read only with a headset on |
 | `MERCS_VR_VIGNETTE` | `off` | not flown | headset | read only with a headset on |
 | `MERCS_WINDOWS` | `on` | the same picture | row | the page's window glass row since ADR 0189; on |

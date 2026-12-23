@@ -5727,9 +5727,11 @@ See ADR 0048's G4b appendix and `docs/world-assets/slope-materials.md`.
 
 ## VR comfort and seated camera feeds (V7)
 
-Under VR, the measured cockpit clamp gains a smooth black fade based on the
-unclamped physical head's excess distance (`MERCS_VR_FADE=on|off`, default
-on; full black at 10 cm). Optional turning vignette
+Under VR, the measured cockpit clamp gains a smooth black fade as the head's
+own eyes go past the cockpit's faces, never within ordinary seated movement
+(`MERCS_VR_FADE=on|off`, default on; full black at 10 cm; ADR 0333).
+Unpausing and putting the headset back on recentre the head
+(`MERCS_VR_RECENTRE_ON_RESUME=on|off`, default on). Optional turning vignette
 (`MERCS_VR_VIGNETTE=on|off`, default off) follows cockpit heading speed,
 excluding physical head turns. Outside/free/ordnance views temporarily use
 the remade centre display while the head stays seated; selected instruments

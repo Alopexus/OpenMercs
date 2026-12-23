@@ -69,7 +69,8 @@ fn vr7_comfort_and_camera_restoration() {
             .head
             .volume(client.drawn_interior())
             .expect("measured cockpit");
-        let boundary = -volume.min[0] / 100.0;
+        // The head's place with its right eye at the faces on that side.
+        let boundary = -volume.min[0] / 100.0 - 0.032;
         frames.fade_on = true;
         frames.vignette_on = false;
         for (renderer, gpu) in [("cpu", false), ("gpu", true)] {
@@ -107,12 +108,12 @@ fn vr7_comfort_and_camera_restoration() {
                     comfort_frame(&mut frames, &mut pair, c, &mut layer, ViewMode::Cockpit)
                 });
                 println!(
-                    "vr7: {preset},{renderer},{name}: physical_x={}, clamp={}, fade={}",
+                    "vr7: {preset},{renderer},{name}: physical_x={}, past={}, fade={}",
                     boundary + excess,
-                    frames.head.lean.clamped,
+                    frames.head.lean.excess,
                     frames.comfort.fade
                 );
-                assert!((frames.head.lean.clamped - excess).abs() < 0.002);
+                assert!((frames.head.lean.excess - excess).abs() < 0.002);
                 if name == "black" {
                     assert!(
                         eyes.iter()

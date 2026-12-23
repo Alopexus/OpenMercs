@@ -17,16 +17,17 @@
 //!   from ([`HeadFrames`], `Client::head_frames`): the torso's facing at the
 //!   untracked cockpit eye. Under VR the glance and free look are left out
 //!   of it by default, the head doing the looking ([`Glance`]).
-//! - **The lean is limited to the cockpit** ([`LeanVolume`]): a box about
-//!   the eye in the cockpit's own axes, measured from the remade cockpit's
-//!   package so that the head keeps [`HEAD_CLEARANCE`] from the canopy, the
-//!   seat and the dash, and the head clamped inside it. The cockpit's pass
-//!   draws a headset's eyes with a near distance of [`VR_COCKPIT_NEAR`], so
-//!   nothing the clamp lets the eyes come near is cut.
-//! - **Recentred** at the session's first located pose, on the runtime's
-//!   own recentre (`XrEventDataReferenceSpaceChangePending` for `LOCAL`),
-//!   on a key (keypad 5, [`request_recentre`] from the flight's keys) and
-//!   on the controllers' `recentre` action, unbound by default.
+//! - **The view follows the head up to the cockpit's faces** ([`LeanVolume`],
+//!   ADR 0333): a box about the eye in the cockpit's own axes with no face of
+//!   the package in it. What an eye could see cut, itself and its near
+//!   rectangle ([`VR_COCKPIT_NEAR`]), is held inside that box; the head's own
+//!   eyes past it, and the head past [`ORDINARY`] movement, darken the view.
+//! - **Recentred** at the session's first pose that holds still, on the
+//!   runtime's own recentre (`XrEventDataReferenceSpaceChangePending` for
+//!   `LOCAL`), on a key (keypad 5, [`request_recentre`] from the flight's
+//!   keys), on the controllers' `recentre` action, unbound by default, on
+//!   closing the mission menu that paused, and when the headset is put back
+//!   on. Each takes the *upright* head's place ([`reference_of`]).
 //! - **The jolts move the cockpit round the head, never the view** (the
 //!   owner's rule, V7): under VR the world is seen from the still cockpit
 //!   eye, and the cockpit pass (the interior, the dash, the canopy, the
@@ -40,7 +41,7 @@
 //! checkpoint. With VR off nothing here runs.
 //!
 //! Levers: [`GLANCE_ENV`], [`JOLT_ENV`], [`BOB_ENV`], [`LEAN_ENV`],
-//! [`HUD_ENV`]; the stand-in's head [`HEAD_ENV`].
+//! [`HUD_ENV`], [`RESUME_ENV`]; the stand-in's head [`HEAD_ENV`].
 
 use std::cell::Cell;
 
@@ -66,6 +67,9 @@ pub const BOB_ENV: &str = "MERCS_VR_BOB";
 pub const LEAN_ENV: &str = "MERCS_VR_LEAN";
 /// `on` (V5 default) or `off`: the floating canopy HUD and depth-correct aim.
 pub const HUD_ENV: &str = "MERCS_VR_HUD";
+/// `on` (the default) or `off`: whether the head is recentred when the
+/// mission menu that paused is closed, and when the headset is put back on.
+pub const RESUME_ENV: &str = "MERCS_VR_RECENTRE_ON_RESUME";
 /// The stand-in's head: `swing` (V2's, the default), `still`, `tour`, `sway`, or
 /// `pose:<yaw>,<pitch>,<roll>[,<x>,<y>,<z>]`
 /// (`mercs_xr::session::frame_loop::HeadScript`).
@@ -81,21 +85,59 @@ const UNITS: f32 = views::UNITS_PER_METRE;
 /// shorter distance costs the world nothing. This project's, for VR.
 pub const VR_COCKPIT_NEAR: f32 = 2.0;
 
-/// **How far the head's middle keeps from the cockpit's geometry**, world
-/// units, each way (the lean volume is a box this far inside it): 10 cm.
-/// An eye stands 3.2 cm off the middle, so it keeps 6.8 cm; the widest
-/// field a headset gives (corner rays about 65 degrees off its axis) puts a
-/// point that far at least 2.9 cm deep, past [`VR_COCKPIT_NEAR`]. About a
-/// head's own half-width, so a lean stops about where a helmet would.
+/// **The room asked for about the resting eye**, world units, each way, and
+/// where the search for the rest of it starts: 10 cm. More than an eye and its
+/// near rectangle reach from the head's middle whichever way the head turns
+/// (3.6 cm and 4.7), so a head at rest is never moved.
 pub const HEAD_CLEARANCE: f32 = 10.0;
 
-/// **The farthest a seated head is measured to reach**, world units, each
-/// way: the lean volume's search stops there (60 cm). Beyond it a side is
-/// open, not limited.
-pub const LEAN_REACH: f32 = 60.0;
+/// **The farthest a side is searched**, world units, each way (70 cm). Beyond
+/// it a side is open, not limited.
+pub const LEAN_REACH: f32 = 70.0;
 
-/// The lean volume's search step, world units (5 mm).
+/// **Ordinary seated movement about the reference**, world units, in the
+/// cockpit's model axes (`+X` left, `+Y` up, `+Z` ahead): 10 cm to each side,
+/// up, down and back, 15 ahead. Within it the view is never darkened, and it
+/// is the first room the volume is given.
+pub const ORDINARY: LeanVolume = LeanVolume {
+    min: [-10.0, -10.0, -10.0],
+    max: [10.0, 10.0, 15.0],
+};
+
+/// What the eyes and their near rectangles take beyond the head's middle with
+/// the head facing ahead, world units: sides, up and down, ahead, back.
+const BODY: ([f32; 3], [f32; 3]) = ([8.0, 5.0, 1.5], [8.0, 5.0, 3.5]);
+
+/// How far off a face the near rectangle is held, world units (5 mm).
+const FACE_MARGIN: f32 = 0.5;
+
+/// **The narrowest triangle that is a face**, world units (0.1 mm): a package
+/// carries triangles of no width, which draw nothing. The Commando's has 266
+/// in one line 10 cm behind the eye and 10 to 16 over it, and they alone left
+/// the head no room to rise.
+const FACE_WIDTH: f32 = 0.01;
+
+/// The volume's search step, world units (5 mm).
 const LEAN_STEP: f32 = 0.5;
+
+/// **How still a head has settled**: held within this place (metres) and
+/// this turn (degrees) for [`STILL_NANOS`].
+const STILL_METRES: f32 = 0.02;
+const STILL_DEGREES: f32 = 4.0;
+const STILL_NANOS: i64 = 500_000_000;
+/// The longest a recentre waits for a head to settle, and for a tracked pose
+/// where it does not ask for a settled one. Then it takes the pose there is.
+const SETTLE_LIMIT_NANOS: i64 = 5_000_000_000;
+const TRACKED_LIMIT_NANOS: i64 = 1_000_000_000;
+
+/// **How far to the side a head may look and still mean ahead**, degrees, for
+/// the recentres nobody asked for by name ([`Recentre::keeps_a_glance`]).
+const GLANCE_DEGREES: f32 = 45.0;
+
+/// **The eyes from the neck they turn about**, metres in the head's space
+/// (`+Y` up, `-Z` ahead): 7.5 cm over it and 8 ahead, the figure the common
+/// three-axis headsets' neck models use.
+const NECK_TO_EYES: [f32; 3] = [0.0, 0.075, -0.08];
 
 /// Whether the head replaces the glance and free look under VR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -136,6 +178,9 @@ pub struct Settings {
     pub bob: Bob,
     /// The lean held inside the cockpit's volume.
     pub clamp: bool,
+    /// Recentre when the menu that paused closes and when the headset is put
+    /// back on ([`RESUME_ENV`]).
+    pub on_resume: bool,
     /// V5's floating canopy HUD and scene-depth reticle.
     pub hud: bool,
     /// Lines for the log: a lever that did not read.
@@ -146,13 +191,16 @@ impl Settings {
     #[must_use]
     pub fn from_env() -> Self {
         let read = |name: &str| std::env::var(name).ok();
-        Self::read(
-            read(GLANCE_ENV).as_deref(),
-            read(JOLT_ENV).as_deref(),
-            read(BOB_ENV).as_deref(),
-            read(LEAN_ENV).as_deref(),
-            read(HUD_ENV).as_deref(),
-        )
+        Self {
+            on_resume: crate::vr_comfort::enabled(RESUME_ENV, true),
+            ..Self::read(
+                read(GLANCE_ENV).as_deref(),
+                read(JOLT_ENV).as_deref(),
+                read(BOB_ENV).as_deref(),
+                read(LEAN_ENV).as_deref(),
+                read(HUD_ENV).as_deref(),
+            )
+        }
     }
 
     /// From the levers' words; a word that does not read is said and left
@@ -167,6 +215,7 @@ impl Settings {
     ) -> Self {
         let mut settings = Self {
             clamp: true,
+            on_resume: true,
             ..Self::default()
         };
         let mut word = |lever: &str, value: Option<&str>, choices: &[&str]| -> Option<usize> {
@@ -301,94 +350,139 @@ impl HeadFrames {
     }
 }
 
-/// **The room a head has in the cockpit**: a box about the eye in the
-/// cockpit's model axes (world units; `+X` the pilot's left, `+Y` up, `+Z`
-/// ahead, as the package's are), inside which the head's middle keeps
-/// [`HEAD_CLEARANCE`] from every face of it.
+/// **The room about the eye in the cockpit**: a box in the cockpit's model
+/// axes (world units; `+X` the pilot's left, `+Y` up, `+Z` ahead, as the
+/// package's are) with no face of the package in it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LeanVolume {
     pub min: [f32; 3],
     pub max: [f32; 3],
 }
 
+/// Whether a triangle is wide enough to be drawn ([`FACE_WIDTH`]).
+fn is_a_face(t: &[[f32; 3]; 3]) -> bool {
+    let edges = [sub(t[1], t[0]), sub(t[2], t[1]), sub(t[0], t[2])];
+    let normal = cross(edges[0], edges[1]);
+    let longest = edges.iter().map(|e| dot(*e, *e)).fold(0.0, f32::max);
+    // Twice the area over the longest edge, squared on both sides.
+    dot(normal, normal) > FACE_WIDTH * FACE_WIDTH * longest
+}
+
 impl LeanVolume {
-    /// `point` held inside the box.
+    /// **`at` moved as little as keeps `low` to `high` about it inside the
+    /// box** (what the eyes take on each side of the head's middle). Where
+    /// the box is narrower than that, the place nearest the resting eye.
     #[must_use]
-    pub fn clamp(&self, point: [f32; 3]) -> [f32; 3] {
-        std::array::from_fn(|i| point[i].clamp(self.min[i], self.max[i]))
+    pub fn hold(&self, at: [f32; 3], low: [f32; 3], high: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| {
+            let (from, to) = (self.min[i] - low[i], self.max[i] - high[i]);
+            if from <= to {
+                at[i].clamp(from, to)
+            } else {
+                0.0_f32.clamp(to, from)
+            }
+        })
     }
 
-    /// **Measured from triangles about the eye** (model axes, world
-    /// units): grown from the eye a step at a time on each of its six sides
-    /// while the box, `clearance` larger each way, meets no triangle, and
-    /// never past `reach`. `None` where the eye itself is closer than that
-    /// to a face.
+    /// How far `point` stands outside the box, each axis with its sign.
     #[must_use]
-    pub fn measure(triangles: &[[[f32; 3]; 3]], clearance: f32, reach: f32) -> Option<Self> {
-        let bounds: Vec<([f32; 3], [f32; 3])> = triangles
+    pub fn past(&self, point: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|i| point[i] - point[i].clamp(self.min[i], self.max[i]))
+    }
+
+    /// **Measured from triangles about the eye** (model axes, world units):
+    /// a box `room` each way about the eye, grown a step at a time while the
+    /// step meets no face, always the side that has least; first to the room
+    /// [`ORDINARY`] movement takes, then to `reach`. Triangles of no width
+    /// ([`FACE_WIDTH`]) are not faces. Where a face is nearer the eye than
+    /// `room` the box starts as much smaller, down to nothing: the view then
+    /// stays at the eye, never inside a wall.
+    #[must_use]
+    pub fn measure(triangles: &[[[f32; 3]; 3]], room: f32, reach: f32) -> Self {
+        // Each face with its bounds, low and high.
+        type Bounded<'a> = ([f32; 3], [f32; 3], &'a [[f32; 3]; 3]);
+        let faces: Vec<Bounded> = triangles
             .iter()
+            .filter(|t| is_a_face(t))
             .map(|t| {
                 (
                     std::array::from_fn(|i| t[0][i].min(t[1][i]).min(t[2][i])),
                     std::array::from_fn(|i| t[0][i].max(t[1][i]).max(t[2][i])),
+                    t,
                 )
             })
             .collect();
         let free = |low: [f32; 3], high: [f32; 3]| {
-            let low = low.map(|c| c - clearance);
-            let high = high.map(|c| c + clearance);
             let centre: [f32; 3] = std::array::from_fn(|i| 0.5 * (low[i] + high[i]));
             let half: [f32; 3] = std::array::from_fn(|i| 0.5 * (high[i] - low[i]));
-            !triangles.iter().zip(&bounds).any(|(t, (a, b))| {
+            !faces.iter().any(|(a, b, t)| {
                 (0..3).all(|i| a[i] <= high[i] && b[i] >= low[i])
                     && triangle_meets_box(centre, half, t)
             })
         };
-        let (mut min, mut max) = ([0.0_f32; 3], [0.0_f32; 3]);
-        if !free(min, max) {
-            return None;
+        let mut start = room;
+        while start > 0.0 && !free([-start; 3], [start; 3]) {
+            start = (start - LEAN_STEP).max(0.0);
         }
-        // Each side: axis, which way.
-        let mut open = [[true; 2]; 3];
-        while open.iter().flatten().any(|o| *o) {
-            for (axis, sides) in open.iter_mut().enumerate() {
-                for (side, still_open) in sides.iter_mut().enumerate() {
-                    if !*still_open {
-                        continue;
-                    }
+        // Each side's extent from the eye: the three minima, the three maxima.
+        let mut sides = [start; 6];
+        let ordinary: [f32; 6] = std::array::from_fn(|k| {
+            let i = k % 3;
+            if k < 3 {
+                BODY.0[i] - ORDINARY.min[i]
+            } else {
+                ORDINARY.max[i] + BODY.1[i]
+            }
+        });
+        let bounds = |sides: &[f32; 6]| -> ([f32; 3], [f32; 3]) {
+            (
+                std::array::from_fn(|i| -sides[i]),
+                std::array::from_fn(|i| sides[i + 3]),
+            )
+        };
+        if start > 0.0 {
+            for target in [ordinary, [reach; 6]] {
+                let mut open: [bool; 6] = std::array::from_fn(|k| sides[k] < target[k]);
+                while let Some(k) = (0..6)
+                    .filter(|k| open[*k])
+                    .min_by(|a, b| sides[*a].total_cmp(&sides[*b]))
+                {
                     // The slab the step adds; the box already passed.
-                    let (mut low, mut high) = (min, max);
-                    if side == 0 {
-                        high[axis] = min[axis];
-                        low[axis] = (min[axis] - LEAN_STEP).max(-reach);
+                    let to = (sides[k] + LEAN_STEP).min(target[k]);
+                    let (mut low, mut high) = bounds(&sides);
+                    if k < 3 {
+                        (low[k], high[k]) = (-to, -sides[k]);
                     } else {
-                        low[axis] = max[axis];
-                        high[axis] = (max[axis] + LEAN_STEP).min(reach);
+                        (low[k - 3], high[k - 3]) = (sides[k], to);
                     }
-                    if (high[axis] - low[axis]).abs() < 1e-6 || !free(low, high) {
-                        *still_open = false;
-                    } else if side == 0 {
-                        min[axis] = low[axis];
+                    if free(low, high) {
+                        sides[k] = to;
+                        open[k] = to < target[k];
                     } else {
-                        max[axis] = high[axis];
+                        open[k] = false;
                     }
                 }
             }
         }
-        Some(Self { min, max })
+        let (min, max) = bounds(&sides);
+        Self { min, max }
     }
 
     /// **The remade cockpit's**, from its package's triangles (every part,
     /// the glass included), at [`HEAD_CLEARANCE`] and [`LEAN_REACH`].
     #[must_use]
-    pub fn of_interior(interior: &crate::remake_cockpit::Interior) -> Option<Self> {
-        let triangles: Vec<[[f32; 3]; 3]> = interior
-            .indices
-            .chunks_exact(3)
-            .map(|t| [t[0], t[1], t[2]].map(|i| interior.vertices[i as usize].position))
-            .collect();
-        Self::measure(&triangles, HEAD_CLEARANCE, LEAN_REACH)
+    pub fn of_interior(interior: &crate::remake_cockpit::Interior) -> Self {
+        Self::measure(&triangles_of(interior), HEAD_CLEARANCE, LEAN_REACH)
     }
+}
+
+/// The interior's triangles, in its model axes about the eye.
+fn triangles_of(interior: &crate::remake_cockpit::Interior) -> Vec<[[f32; 3]; 3]> {
+    interior
+        .indices
+        .chunks_exact(3)
+        .map(|t| [t[0], t[1], t[2]].map(|i| interior.vertices[i as usize].position))
+        .collect()
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -442,10 +536,41 @@ pub fn triangle_meets_box(centre: [f32; 3], half: [f32; 3], triangle: &[[f32; 3]
     true
 }
 
+/// **Whether a view's near rectangle cuts a face**: the box about the eye and
+/// the rectangle, in the cockpit's model axes, meets one.
+#[cfg(test)]
+pub(crate) fn sees_inside(view: &View, model: &[[f32; 3]; 3], faces: &[[[f32; 3]; 3]]) -> bool {
+    let aim = view.cockpit.expect("a headset's eye");
+    let frame = Frame {
+        forward: aim.forward,
+        up: aim.up,
+        offset: ZERO,
+    };
+    let in_model = |v: Vec3| -> [f32; 3] {
+        std::array::from_fn(|c| Vec3::new(model[0][c], model[1][c], model[2][c]).dot(v))
+    };
+    let eye = in_model(aim.offset);
+    let (mut low, mut high) = (eye, eye);
+    let t = view.lens.tangents();
+    for x in [t.left, t.right] {
+        for y in [t.down, t.up] {
+            let corner = in_model(frame.world([x * aim.near, y * aim.near, -aim.near]));
+            for i in 0..3 {
+                low[i] = low[i].min(eye[i] + corner[i]);
+                high[i] = high[i].max(eye[i] + corner[i]);
+            }
+        }
+    }
+    let centre = std::array::from_fn(|i| 0.5 * (low[i] + high[i]));
+    let half = std::array::from_fn(|i| 0.5 * (high[i] - low[i]));
+    faces.iter().any(|t| triangle_meets_box(centre, half, t))
+}
+
 /// **Why the head was recentred.**
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recentre {
-    /// The session's first located pose.
+    /// The session's first pose: the first one located, and then the first
+    /// that has settled.
     FirstPose,
     /// The runtime's own recentre (its seated space moved).
     Runtime,
@@ -453,6 +578,10 @@ pub enum Recentre {
     Key,
     /// The controllers' `recentre` action.
     Action,
+    /// The mission menu that paused was closed.
+    Resume,
+    /// The headset was put back on (the session was hidden and is shown).
+    PutOn,
 }
 
 impl Recentre {
@@ -460,11 +589,25 @@ impl Recentre {
     #[must_use]
     pub const fn says(self) -> &'static str {
         match self {
-            Self::FirstPose => "at the session's first located pose",
+            Self::FirstPose => "at the session's first pose",
             Self::Runtime => "by the runtime (its seated space moved)",
             Self::Key => "by the key (keypad 5)",
             Self::Action => "by the controllers' recentre action",
+            Self::Resume => "on unpausing",
+            Self::PutOn => "on the headset being put back on",
         }
+    }
+
+    /// Whether it waits for the head to settle: nobody asked for it, and the
+    /// headset may still be going on.
+    const fn settles(self) -> bool {
+        matches!(self, Self::FirstPose | Self::PutOn)
+    }
+
+    /// Whether a head looking far to the side keeps the heading it had: the
+    /// player did not ask to be turned, so a glance does not turn the cockpit.
+    const fn keeps_a_glance(self) -> bool {
+        matches!(self, Self::Resume | Self::PutOn)
     }
 }
 
@@ -496,23 +639,60 @@ pub fn take_recentre_request() -> Option<Recentre> {
     REQUESTED.with(Cell::take)
 }
 
-/// **The reference a head is recentred to**: its place, and its heading
-/// alone, so gravity stays down whatever the head's pitch and roll.
-#[must_use]
-pub fn reference_of(head: &Pose) -> Pose {
-    let ahead = rotate(head.orientation, [0.0, 0.0, -1.0]);
+/// The heading of an orientation, radians (left positive), and level.
+fn heading_of(orientation: [f32; 4]) -> f32 {
+    let ahead = rotate(orientation, [0.0, 0.0, -1.0]);
     // Looking straight up or down the head's up points the way it faces.
     let along = if ahead[0].hypot(ahead[2]) > 1e-3 {
         ahead
     } else {
-        let up = rotate(head.orientation, [0.0, 1.0, 0.0]);
+        let up = rotate(orientation, [0.0, 1.0, 0.0]);
         if ahead[1] < 0.0 { up } else { up.map(|c| -c) }
     };
-    let yaw = (-along[0]).atan2(-along[2]);
+    (-along[0]).atan2(-along[2])
+}
+
+/// **The reference a head is recentred to**: its heading alone, so gravity
+/// stays down whatever the head's pitch and roll, and the place its eyes have
+/// once it is upright again. A head bent 40 degrees down to find a key has its
+/// eyes 7 cm lower and 3 further ahead by the neck's turn alone
+/// ([`NECK_TO_EYES`]), and taken as it is it would leave the head at rest
+/// above and behind its reference.
+#[must_use]
+pub fn reference_of(head: &Pose) -> Pose {
+    upright(head, heading_of(head.orientation))
+}
+
+/// The head upright and level about its neck, facing `yaw`.
+fn upright(head: &Pose, yaw: f32) -> Pose {
+    let orientation = quaternion_yaw_pitch(yaw, 0.0);
+    let bent = rotate(head.orientation, NECK_TO_EYES);
+    let level = rotate(orientation, NECK_TO_EYES);
     Pose {
-        orientation: quaternion_yaw_pitch(yaw, 0.0),
-        position: head.position,
+        orientation,
+        position: std::array::from_fn(|i| head.position[i] - bent[i] + level[i]),
     }
+}
+
+/// How far apart two poses are: metres, and degrees of turn.
+fn apart(a: &Pose, b: &Pose) -> (f32, f32) {
+    let moved = sub(a.position, b.position);
+    let same: f32 = (0..4).map(|i| a.orientation[i] * b.orientation[i]).sum();
+    (
+        dot(moved, moved).sqrt(),
+        2.0 * same.abs().min(1.0).acos().to_degrees(),
+    )
+}
+
+/// **When a pose was located, and how well** ([`Head::located`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sight {
+    /// The display time it was located for, nanoseconds on the session's
+    /// clock.
+    pub nanos: i64,
+    /// Whether the runtime was tracking both its place and its turn; `None`
+    /// where there is no runtime to say (the stand-in).
+    pub tracked: Option<bool>,
 }
 
 /// What the composition did with the lean, for the report and the tests.
@@ -522,6 +702,12 @@ pub struct Lean {
     pub head: [f32; 3],
     /// How far the clamp moved it, metres.
     pub clamped: f32,
+    /// **How far an eye, unheld, is past the cockpit's faces with the head
+    /// past [`ORDINARY`] movement**, metres: what darkens the view.
+    pub excess: f32,
+    /// Where the head stands unheld, from the reference, in the cockpit's
+    /// model axes, world units (zero where no volume was measured).
+    pub at: [f32; 3],
     /// **Each eye against the reference** (N07's trace): its turn and its
     /// place, metres in the head's space, the clamp's shift included.
     pub eyes: [EyeStage; EYES],
@@ -556,14 +742,45 @@ pub fn compose(
     let against = |p: [f32; 3]| rotate(inverse, sub(p, reference.position));
     let head = Pose::between(&eyes[0], &eyes[1]);
     let middle = against(head.position);
-    // **The lean, held in the cockpit**: the head's middle in the cockpit's
-    // model axes, clamped to the volume, and every eye moved by as much.
+    // **The lean, held in the cockpit**: what the eyes could see cut, taken
+    // about the head's middle in the cockpit's model axes, held inside the
+    // volume, and every eye moved by as much.
     let mut shift = [0.0_f32; 3];
+    let (mut excess, mut stood) = (0.0_f32, [0.0_f32; 3]);
     if let (Some(volume), Some(model)) = (volume, frames.model) {
-        let world = frames.cockpit.world(middle.map(|c| c * UNITS));
         let column = |c: usize| Vec3::new(model[0][c], model[1][c], model[2][c]);
-        let at: [f32; 3] = std::array::from_fn(|c| column(c).dot(world));
-        let held = volume.clamp(at);
+        let in_model = |metres: [f32; 3]| -> [f32; 3] {
+            let world = frames.cockpit.world(metres.map(|c| c * UNITS));
+            std::array::from_fn(|c| column(c).dot(world))
+        };
+        let at = in_model(middle);
+        let (mut low, mut high) = ([0.0_f32; 3], [0.0_f32; 3]);
+        let mut outside = 0.0_f32;
+        for eye in eyes {
+            let place = in_model(sub(against(eye.position), middle));
+            let past = volume.past(std::array::from_fn(|i| at[i] + place[i]));
+            outside = outside.max(dot(past, past).sqrt());
+            let turn = product(inverse, eye.orientation);
+            let near = VR_COCKPIT_NEAR / UNITS;
+            let (x, y) = (
+                [eye.fov.left, eye.fov.right].map(|a| a.tan() * near),
+                [eye.fov.down, eye.fov.up].map(|a| a.tan() * near),
+            );
+            let corners = [[x[0], y[0]], [x[0], y[1]], [x[1], y[0]], [x[1], y[1]]]
+                .map(|[x, y]| in_model(rotate(turn, [x, y, -near])));
+            for i in 0..3 {
+                low[i] = low[i].min(place[i] - FACE_MARGIN);
+                high[i] = high[i].max(place[i] + FACE_MARGIN);
+                for corner in &corners {
+                    low[i] = low[i].min(place[i] + corner[i] - FACE_MARGIN);
+                    high[i] = high[i].max(place[i] + corner[i] + FACE_MARGIN);
+                }
+            }
+        }
+        let beyond = ORDINARY.past(at);
+        excess = outside.min(dot(beyond, beyond).sqrt()) / UNITS;
+        stood = at;
+        let held = volume.hold(at, low, high);
         if held != at {
             let moved = (0..3).fold(ZERO, |sum, c| {
                 let by = held[c] - at[c];
@@ -588,6 +805,8 @@ pub fn compose(
     let lean = Lean {
         head: std::array::from_fn(|i| middle[i] + shift[i]),
         clamped: dot(shift, shift).sqrt(),
+        excess,
+        at: stood,
         eyes: stages,
     };
     let split = frames.cockpit != frames.world;
@@ -622,14 +841,30 @@ pub fn compose(
     (views, lean)
 }
 
+/// **A recentre waiting for its pose**: why, since when, and the pose the
+/// head has kept to, with when it came to it.
+struct Due {
+    why: Recentre,
+    since: i64,
+    still: (i64, Pose),
+}
+
 /// **The head's state in a flight**: the levers, the reference, and the
 /// lean volume of the cockpit it was measured for.
 pub struct Head {
     pub settings: Settings,
     reference: Option<Pose>,
-    /// Recentres, per trigger, for the log and the tests: the first pose,
-    /// the runtime's, the key's, the action's.
-    pub recentres: [u32; 4],
+    /// Why the reference was taken last, and when (the session's clock).
+    taken: Option<(Recentre, i64)>,
+    /// A recentre asked for whose pose has not come yet.
+    due: Option<Due>,
+    /// The last located pose's time.
+    now: i64,
+    /// A half-dark view has been said this flight.
+    said_dark: bool,
+    /// Recentres, per trigger, for the log and the tests, in
+    /// [`Recentre`]'s order.
+    pub recentres: [u32; 6],
     /// The interior the volume was measured from (by its address), and the
     /// volume.
     volume: Option<(usize, Option<LeanVolume>)>,
@@ -646,7 +881,11 @@ impl Head {
         Self {
             settings,
             reference: None,
-            recentres: [0; 4],
+            taken: None,
+            due: None,
+            now: 0,
+            said_dark: false,
+            recentres: [0; 6],
             volume: None,
             lean: Lean::default(),
         }
@@ -658,30 +897,133 @@ impl Head {
         self.reference.as_ref()
     }
 
-    /// **Recentre on `eyes`**: the head between them, its heading alone.
-    pub fn recentre(&mut self, eyes: &[EyeView; EYES], why: Recentre) {
-        let head = Pose::between(&eyes[0], &eyes[1]);
-        self.reference = Some(reference_of(&head));
+    /// **Another flight of the same session**: the reference stays; the
+    /// cockpit is measured afresh, and what is said once a flight is said
+    /// again.
+    pub fn another_flight(&mut self) {
+        self.volume = None;
+        self.said_dark = false;
+    }
+
+    /// **Recentre on `head`**: its heading alone and its upright place. A
+    /// recentre nobody asked for by name keeps the heading of a head that is
+    /// looking aside ([`Recentre::keeps_a_glance`]).
+    fn recentre(&mut self, head: &Pose, why: Recentre) {
+        let yaw = heading_of(head.orientation);
+        let kept = self
+            .reference
+            .filter(|_| why.keeps_a_glance())
+            .map(|old| heading_of(old.orientation))
+            .filter(|old| {
+                let off = yaw - old;
+                off.sin().atan2(off.cos()).abs().to_degrees() > GLANCE_DEGREES
+            });
+        self.reference = Some(kept.map_or_else(|| reference_of(head), |old| upright(head, old)));
         self.recentres[why as usize] += 1;
-        println!("vr: the head recentred {}", why.says());
+        self.taken = Some((why, self.now));
+        println!(
+            "vr: the head recentred {}{}",
+            why.says(),
+            if kept.is_some() {
+                ", its place alone (it looks aside)"
+            } else {
+                ""
+            }
+        );
     }
 
     /// **This frame's recentre, if any is due**, on the located `eyes`: the
-    /// first pose, then the runtime's (`runtime_moved`), then a key's or the
-    /// controllers' ask. Why it recentred, where it did.
-    pub fn located(&mut self, eyes: &[EyeView; EYES], runtime_moved: bool) -> Option<Recentre> {
-        let asked = take_recentre_request();
-        let why = if self.reference.is_none() {
+    /// first pose, then the runtime's (`runtime_moved`), the headset put back
+    /// on (`put_on`), or a key's, the controllers' or the menu's ask. The
+    /// first pose is taken as it comes, so there is something to draw
+    /// against, and again once it is tracked and has settled; every other is
+    /// taken at the first tracked pose, the headset's own once settled, and
+    /// each wait has its limit. Why it recentred, where it did.
+    pub fn located(
+        &mut self,
+        eyes: &[EyeView; EYES],
+        runtime_moved: bool,
+        put_on: bool,
+        sight: Sight,
+    ) -> Option<Recentre> {
+        let head = Pose::between(&eyes[0], &eyes[1]);
+        self.now = sight.nanos;
+        let asked = take_recentre_request().filter(|why| {
+            self.settings.on_resume || !matches!(why, Recentre::Resume | Recentre::PutOn)
+        });
+        let first = self.reference.is_none();
+        let ask = if first {
             Some(Recentre::FirstPose)
         } else if runtime_moved {
             Some(Recentre::Runtime)
+        } else if put_on && self.settings.on_resume {
+            Some(Recentre::PutOn)
         } else {
             asked
         };
-        if let Some(why) = why {
-            self.recentre(eyes, why);
+        if let Some(why) = ask {
+            self.due = Some(Due {
+                why,
+                since: sight.nanos,
+                still: (sight.nanos, head),
+            });
         }
-        why
+        if first {
+            self.recentre(&head, Recentre::FirstPose);
+            // With no runtime there is no headset to go on.
+            if sight.tracked.is_none() {
+                self.due = None;
+            }
+            return Some(Recentre::FirstPose);
+        }
+        let due = self.due.as_mut()?;
+        let (moved, turned) = apart(&head, &due.still.1);
+        let tracked = sight.tracked != Some(false);
+        if moved > STILL_METRES || turned > STILL_DEGREES || !tracked {
+            due.still = (sight.nanos, head);
+        }
+        let (still, limit) = if due.why.settles() {
+            (STILL_NANOS, SETTLE_LIMIT_NANOS)
+        } else {
+            (0, TRACKED_LIMIT_NANOS)
+        };
+        let settled = tracked && sight.nanos.saturating_sub(due.still.0) >= still;
+        if !settled && sight.nanos.saturating_sub(due.since) < limit {
+            return None;
+        }
+        let why = due.why;
+        self.due = None;
+        self.recentre(&head, why);
+        Some(why)
+    }
+
+    /// **The first time this flight the view goes half dark**: which side,
+    /// by how much, and the reference's age and reason, so that a player's
+    /// log answers the question by itself.
+    pub fn say_dark(&mut self, fade: f32) -> Option<String> {
+        if fade < 0.5 || self.said_dark {
+            return None;
+        }
+        self.said_dark = true;
+        // The side the head is furthest past its ordinary movement on.
+        let beyond = ORDINARY.past(self.lean.at);
+        let axis = (0..3).max_by(|a, b| beyond[*a].abs().total_cmp(&beyond[*b].abs()))?;
+        let side = [
+            ["to the right", "to the left"],
+            ["down", "up"],
+            ["back", "ahead"],
+        ][axis][usize::from(beyond[axis] > 0.0)];
+        let (why, at) = self.taken?;
+        #[allow(clippy::cast_precision_loss)]
+        let age = self.now.saturating_sub(at) as f64 * 1e-9;
+        let [x, y, z] = self.lean.at;
+        Some(format!(
+            "vr: the view is {:.0}% dark: the head is {:.1} cm {side} of where it was recentred, an eye {:.1} cm past the cockpit's face (left {x:.1}, up {y:.1}, ahead {z:.1} cm); recentred {age:.0} s ago {}",
+            fade * 100.0,
+            self.lean.at[axis].abs(),
+            self.lean.excess * 100.0,
+            why.says()
+        ))
     }
 
     /// **The lean volume for the cockpit drawn**: measured once per
@@ -703,23 +1045,18 @@ impl Head {
             return volume;
         }
         let started = std::time::Instant::now();
-        let volume = LeanVolume::of_interior(interior);
-        match volume {
-            Some(v) => println!(
-                "vr: the head's lean held inside the cockpit: {:.1} cm to the left, {:.1} to the right, {:.1} up, {:.1} down, {:.1} ahead, {:.1} back ({:.0} cm clear of its faces; measured in {:.0} ms)",
-                v.max[0],
-                -v.min[0],
-                v.max[1],
-                -v.min[1],
-                v.max[2],
-                -v.min[2],
-                HEAD_CLEARANCE,
-                started.elapsed().as_secs_f64() * 1e3
-            ),
-            None => println!(
-                "vr: the cockpit's eye is within {HEAD_CLEARANCE} cm of its faces; the lean is free"
-            ),
-        }
+        let v = LeanVolume::of_interior(interior);
+        println!(
+            "vr: the cockpit's faces stand {:.1} cm to the left, {:.1} to the right, {:.1} up, {:.1} down, {:.1} ahead, {:.1} back of the eye; the view follows the head to them and darkens past them (measured in {:.0} ms)",
+            v.max[0],
+            -v.min[0],
+            v.max[1],
+            -v.min[1],
+            v.max[2],
+            -v.min[2],
+            started.elapsed().as_secs_f64() * 1e3
+        );
+        let volume = Some(v);
         self.volume = Some((key, volume));
         volume
     }
@@ -847,6 +1184,8 @@ mod tests {
             1.0,
         )
     }
+
+    include!("vr_head_tests.rs");
 
     /// **The levers read**: the defaults are the head replacing the glance,
     /// the jolt on the cockpit, the bob on the cockpit, the lean clamped and
@@ -996,24 +1335,27 @@ mod tests {
             max: [20.0, 15.0, 12.0],
         };
         let reference = at_rest();
-        let eyes = pose(30.0, 0.0, 0.0, [0.0, 0.0, -0.40]);
+        let eyes = pose(0.0, 0.0, 0.0, [0.0, 0.0, -0.40]);
         let (views, lean) = compose(&frames, &reference, &eyes, Some(&volume), RECTS);
-        assert!((lean.clamped - 0.28).abs() < 1e-4, "{lean:?}");
-        assert!((lean.head[2] + 0.12).abs() < 1e-5, "{lean:?}");
-        // The middle of the eyes 12 units ahead along the world's +X.
+        // The near rectangles 2 units ahead of the eyes, half a unit off.
+        assert!((lean.clamped - 0.305).abs() < 1e-4, "{lean:?}");
+        assert!((lean.head[2] + 0.095).abs() < 1e-5, "{lean:?}");
+        // The eyes 28 past the volume, the head 25 past ordinary movement.
+        assert!((lean.excess - 0.25).abs() < 1e-4, "{lean:?}");
+        // The middle of the eyes 9.5 units ahead along the world's +X.
         let middle = Vec3::new(
             0.5 * (views[0].offset.x + views[1].offset.x),
             0.5 * (views[0].offset.y + views[1].offset.y),
             0.5 * (views[0].offset.z + views[1].offset.z),
         );
-        assert!(close(middle, Vec3::new(12.0, 0.0, 0.0), 1e-3), "{middle:?}");
+        assert!(close(middle, Vec3::new(9.5, 0.0, 0.0), 1e-3), "{middle:?}");
         // The eyes stay 6.4 apart.
         assert!((views[1].offset.minus(views[0].offset).length() - 6.4).abs() < 1e-3);
         // Inside it nothing moves.
         let (_, inside) = compose(
             &frames,
             &reference,
-            &pose(0.0, 0.0, 0.0, [0.0, 0.0, -0.1]),
+            &pose(0.0, 0.0, 0.0, [0.0, 0.0, -0.09]),
             Some(&volume),
             RECTS,
         );
@@ -1072,9 +1414,13 @@ mod tests {
     #[test]
     fn a_recentre_takes_the_heading_and_the_place() {
         let mut head = Head::new(Settings::read(None, None, None, None, None));
+        let sight = Sight {
+            nanos: 0,
+            tracked: None,
+        };
         let tilted = pose(30.0, -20.0, 10.0, [0.1, 0.2, -0.05]);
-        head.located(&tilted, false);
-        assert_eq!(head.recentres, [1, 0, 0, 0]);
+        head.located(&tilted, false, false, sight);
+        assert_eq!(head.recentres, [1, 0, 0, 0, 0, 0]);
         let reference = *head.reference().unwrap();
         let (yaw, _) = EyeView {
             orientation: reference.orientation,
@@ -1082,7 +1428,8 @@ mod tests {
         }
         .yaw_pitch_degrees();
         assert!((yaw - 30.0).abs() < 1e-3, "{yaw}");
-        let level = pose(30.0, 0.0, 0.0, [0.1, 0.2, -0.05]);
+        // The head upright about its neck.
+        let level = pose(30.0, 0.0, 0.0, reference.position);
         let forward = direction(0.0, 0.0);
         let views = head
             .views(&HeadFrames::plain(forward), &level, None, RECTS)
@@ -1092,22 +1439,22 @@ mod tests {
         assert!(close(Vec3::new(x, y, z), ZERO, 1e-5));
         // The runtime's recentre, then a key's, each recentre once.
         let turned = pose(75.0, 0.0, 0.0, [0.0; 3]);
-        head.located(&turned, true);
+        head.located(&turned, true, false, sight);
         request_recentre(Recentre::Key);
-        head.located(&turned, false);
+        head.located(&turned, false, false, sight);
         request_recentre(Recentre::Action);
-        head.located(&turned, false);
-        head.located(&turned, false);
-        assert_eq!(head.recentres, [1, 1, 1, 1]);
+        head.located(&turned, false, false, sight);
+        head.located(&turned, false, false, sight);
+        assert_eq!(head.recentres, [1, 1, 1, 1, 0, 0]);
         assert_eq!(take_recentre_request(), None);
     }
 
-    /// **The measured volume keeps its clearance**: in a box room 1 m a
-    /// side about the eye, 40 cm ahead to the dash and 30 to the seat, the
-    /// volume reaches each wall less the clearance (within a step); and a
-    /// room whose wall is nearer than the clearance has none.
+    /// **The measured volume reaches every wall and no further**: a box room
+    /// 1 m a side about the eye, 40 cm ahead to the dash and 30 to the seat
+    /// (within a step); and where a wall is nearer than the room asked for,
+    /// it starts smaller.
     #[test]
-    fn the_volume_keeps_clear_of_every_face() {
+    fn the_volume_reaches_every_face_and_no_further() {
         // Two triangles a wall, at x = ±50, y = -40 and +50, z = -30 and +40.
         let wall = |axis: usize, at: f32| -> [[[f32; 3]; 3]; 2] {
             let point = |u: f32, v: f32| {
@@ -1141,64 +1488,48 @@ mod tests {
         .into_iter()
         .flatten()
         .collect();
-        let volume = LeanVolume::measure(&room, 10.0, 60.0).expect("the eye is clear");
-        for (got, want) in volume.min.iter().zip([-40.0, -30.0, -20.0]) {
+        let volume = LeanVolume::measure(&room, 10.0, 60.0);
+        for (got, want) in volume.min.iter().zip([-50.0, -40.0, -30.0]) {
             assert!(
                 *got >= want - 1e-3 && *got <= want + LEAN_STEP + 1e-3,
                 "{volume:?}"
             );
         }
-        for (got, want) in volume.max.iter().zip([40.0, 40.0, 30.0]) {
+        for (got, want) in volume.max.iter().zip([50.0, 50.0, 40.0]) {
             assert!(
                 *got >= want - LEAN_STEP - 1e-3 && *got <= want + 1e-3,
                 "{volume:?}"
             );
         }
-        // The control: a clearance past the nearest wall leaves no room.
-        assert!(LeanVolume::measure(&room, 31.0, 60.0).is_none());
+        // Asked for more room than the seat leaves, the same room.
+        let asked = LeanVolume::measure(&room, 31.0, 60.0);
+        assert!((asked.min[2] + 30.0).abs() <= LEAN_STEP, "{asked:?}");
         // An open side (no wall at x = -50) reaches the search's limit.
         let open: Vec<_> = room[2..].to_vec();
-        let wide = LeanVolume::measure(&open, 10.0, 60.0).unwrap();
+        let wide = LeanVolume::measure(&open, 10.0, 60.0);
         assert_eq!(wide.min[0], -60.0);
     }
 
     /// **The Catapult's cockpit affords the head a volume** (from the
-    /// committed package): the eye is clear of every face by the clearance,
-    /// the dash is ahead and the seat behind within a seated reach, and a
-    /// head held at each corner of it is clear of every face.
+    /// committed package): the dash is ahead within a seated reach, and the
+    /// whole box is clear of every face.
     #[test]
     fn the_catapults_cockpit_holds_the_lean() {
         let dir = crate::remake::root().join("catapult");
         let interior = crate::remake_cockpit::load(&dir)
             .expect("it validates")
             .expect("it has one");
-        let volume = LeanVolume::of_interior(&interior).expect("the eye is clear");
+        let volume = LeanVolume::of_interior(&interior);
         println!("vr_head: the Catapult's lean volume {volume:?}");
-        // Ahead is limited (the dash), and the box holds the eye.
         assert!(volume.max[2] < LEAN_REACH, "{volume:?}");
-        for i in 0..3 {
-            assert!(volume.min[i] <= 0.0 && volume.max[i] >= 0.0);
-        }
-        // A corner's box of the clearance meets no triangle.
-        let triangles: Vec<[[f32; 3]; 3]> = interior
-            .indices
-            .chunks_exact(3)
-            .map(|t| [0, 1, 2].map(|k| interior.vertices[t[k] as usize].position))
-            .collect();
-        for corner in 0..8 {
-            let at: [f32; 3] = std::array::from_fn(|i| {
-                if corner >> i & 1 == 0 {
-                    volume.min[i]
-                } else {
-                    volume.max[i]
-                }
-            });
-            let half = [HEAD_CLEARANCE - 0.01; 3];
-            assert!(
-                !triangles.iter().any(|t| triangle_meets_box(at, half, t)),
-                "corner {at:?}"
-            );
-        }
+        let centre: [f32; 3] = std::array::from_fn(|i| 0.5 * (volume.min[i] + volume.max[i]));
+        let half: [f32; 3] = std::array::from_fn(|i| 0.5 * (volume.max[i] - volume.min[i]) - 0.01);
+        assert!(
+            !triangles_of(&interior)
+                .iter()
+                .filter(|t| is_a_face(t))
+                .any(|t| triangle_meets_box(centre, half, t))
+        );
     }
 
     /// **The box test**: a triangle through the box meets it; one beside it,

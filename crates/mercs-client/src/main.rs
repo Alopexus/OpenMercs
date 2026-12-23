@@ -20144,6 +20144,11 @@ impl App {
             Outcome::Resume => {
                 if std::mem::take(&mut self.menu_paused) {
                     self.session.resume();
+                    // **The head recentred on unpausing** (VR, ADR 0333): at
+                    // the next located pose, the first frame without the menu.
+                    if self.vr.active() {
+                        vr_head::request_recentre(vr_head::Recentre::Resume);
+                    }
                 }
                 self.free_cursor(false);
                 // The time the menu was up is not owed to the simulation.

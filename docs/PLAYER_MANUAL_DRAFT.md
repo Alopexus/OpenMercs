@@ -243,6 +243,7 @@ The left button is not the trigger. The trigger is `Left Ctrl`.
 | Game | Mission menu (pauses the mission) | Esc |
 | Game | After the mission ends: next viewpoint; leave | Space; Ctrl+Q |
 | Game | Recentre a tracked head (head tracking only) | Insert |
+| Game | Recentre the headset (VR only) | Keypad 5 |
 
 <!-- /BLOCK -->
 
@@ -371,6 +372,15 @@ The touch settings change the hand, size, opacity and look speed.
 **Typing.** A tap on a text field opens your phone's own keyboard. **Controllers**, **Typing** in the app switches to the game's built-in one. A controller or a flight stick works as on a computer.
 
 ---
+
+### 5.6 A VR headset
+
+**PLAY IN STEAMVR** in the launcher starts the game in the headset. Your head does the looking and the leaning; the weapons still go where the torso aims.
+
+- **Sit as you mean to fly.** The game takes the way you sit as the pilot's seat a moment after the headset is on and still.
+- **Keypad 5 recentres the view**, at any time. Look ahead when you press it: the way you face becomes ahead. You may look down to find the key.
+- **Unpausing recentres it too.** Closing the mission menu takes the place your head is in. If you are looking well to the side at that moment, ahead stays where it was. Taking the headset off and putting it back on does the same, where the headset's software reports it.
+- **The view goes dark when you lean into the cockpit's wall, canopy or dash.** Lean back and it clears. If it is dark while you sit normally, press keypad 5.
 
 ## 6. Flying a mission
 
