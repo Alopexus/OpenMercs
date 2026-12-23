@@ -166,6 +166,9 @@ archive's 78 scenes by `corpus_formation_menu`:
 | shifted by scene-specific templates loading ahead | **11** |
 | no templates loaded at all | **1** (`wou1scn1`) |
 
+From `RULE` 156 `wou1scn1` has the standard ten too
+([ADR 0330](../decisions/0330-a-mission-takes-the-lancemates-its-briefing-allows.md)).
+
 The eleven are shifted by one — `elm` on `lut4scn1` and `wol3scn1`, `sline` on
 four, `spread` on `gra3scn1`, `platoon` on two, `group1form` on `rev1scn1` — and
 `mcc2scn1` by **four** at once (`single`, `mcc2tur1`, `mcc2tur2`, `tight`). On

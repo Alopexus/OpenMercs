@@ -369,6 +369,33 @@ impl JoiningFormation {
     }
 }
 
+/// The resource that defines the archive's ten standard formations.
+pub const STANDARD_FORMATIONS: &str = "formatns";
+
+/// **Gives a scene that loads no formations the standard ones** (`RULE`
+/// version 156, [`mercs_sim::scene_formations`]): `formatns`, which holds
+/// nothing else and which every scene but `wou1scn1` includes, joins the
+/// closure as its last resource.
+pub fn load_standard_formations(
+    closure: &mut Vec<(String, Vec<u8>)>,
+    resources: &BTreeMap<String, Vec<u8>>,
+    rule: mercs_sim::scene_formations::SceneFormations,
+) {
+    use mercs_sim::scene_formations::SceneFormations;
+    let has = closure
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(STANDARD_FORMATIONS));
+    if rule == SceneFormations::Authored || has {
+        return;
+    }
+    if let Some((name, content)) = resources
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(STANDARD_FORMATIONS))
+    {
+        closure.push((name.clone(), content.clone()));
+    }
+}
+
 /// Assemble the groups of one mission closure.
 ///
 /// `resources` are `(name, bytes)` in **ingest order** — depth-first, pre-order,

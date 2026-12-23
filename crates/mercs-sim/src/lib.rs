@@ -100,6 +100,7 @@ pub mod projectiles;
 pub mod random;
 pub mod relief;
 pub mod result;
+pub mod scene_formations;
 pub mod scenery_search;
 pub mod score;
 pub mod sensors;

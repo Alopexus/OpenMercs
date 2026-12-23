@@ -222,6 +222,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         engine_loss,
         arena_starts,
         clan_jenner,
+        scene_formations,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -353,6 +354,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         engine_loss,
         arena_starts,
         clan_jenner,
+        scene_formations,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -586,6 +588,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             engine_loss: pick!(rules.engine_loss),
             arena_starts: pick!(rules.arena_starts),
             clan_jenner: pick!(rules.clan_jenner),
+            scene_formations: pick!(rules.scene_formations),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),

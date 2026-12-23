@@ -552,10 +552,18 @@ pub fn start_on(
 
     let mut started = None;
     for scene in &candidates {
-        let closure = assembly::closure_of(&resources, scene);
+        let mut closure = assembly::closure_of(&resources, scene);
         if closure.is_empty() {
             continue;
         }
+        // **The formation wou1scn1 names** (`RULE` 156, ADR 0330, both
+        // presets; an older recording and `MERCS_SCENE_FORMATIONS=authored`
+        // none, as authored).
+        mercs_assets::groups::load_standard_formations(
+            &mut closure,
+            &resources,
+            rules.scene_formations,
+        );
         hooks.between();
         let mut group_assembly = mercs_assets::groups::assemble(&closure, |_| None);
         hooks.between();
@@ -600,6 +608,10 @@ pub fn start_on(
             println!(
                 "clan jenner: {:?} (Iic: dom1scn1's Clan Mech on the Jenner IIC's chassis, RULE 155; MERCS_CLAN_JENNER=isjenner for the Inner Sphere's, as every release has it, the rule before)",
                 rules.clan_jenner
+            );
+            println!(
+                "scene formations: {:?} (Standard: wou1scn1's lance stands in the formation it names, which it does not load, RULE 156; MERCS_SCENE_FORMATIONS=authored for none, every mate on the player's own spot, as every release has it, the rule before)",
+                rules.scene_formations
             );
             println!(
                 "player Mech {} from configuration {}, group {}",

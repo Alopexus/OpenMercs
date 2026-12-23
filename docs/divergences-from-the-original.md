@@ -8,6 +8,19 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A mission takes the lancemates its briefing allows, and MAS7's stand clear, both presets, 2026-12-24 — built, unflown
+
+[ADR 0330](decisions/0330-a-mission-takes-the-lancemates-its-briefing-allows.md). **In the original** a mission's
+briefing allows none, one or two lancemates; a lance over the limit is unassigned without a word on the way to the
+mission and refused after. **Here** the limit is the original's where it is none (Solaris, `SIG2` to `SIG4`, `OUT1` to
+`OUT3`, `MCC4`, `SPA3`) or one (fifteen contracts); the lance is cut to it at the launch, the first assigned flying, and
+the screens before the launch say who stays. Everywhere else three lancemates fly, where the original stops at two. In
+co-op the other players always fly. This has no switch.
+
+`MAS7CAM1`'s scene names a formation and does not load it, in every release, so in the original a lancemate starts
+inside the player. **Here** (`RULE` version 156, both columns) he stands 120 m behind. **To put it back**:
+`MERCS_SCENE_FORMATIONS=authored`.
+
 ## The Clans' Jenner is the Jenner IIC, both presets, 2026-12-23 — built, unflown
 
 [ADR 0329](decisions/0329-the-clans-jenner-is-the-jenner-iic.md), `RULE` version 155, both columns. **In the

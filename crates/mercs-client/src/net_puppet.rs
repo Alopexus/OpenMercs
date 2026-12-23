@@ -1369,7 +1369,8 @@ pub(crate) mod tests {
         // its own markers; Classic's column sets it on its bait. And one made
         // before 149 no hired fighter, and before 151 the raw leader's word.
         // Before 154 sol1's champions start in the middle of the arena, and
-        // before 155 a Clan Jenner stands on the Inner Sphere's chassis.
+        // before 155 a Clan Jenner stands on the Inner Sphere's chassis, and
+        // before 156 wou1's lance has no formation.
         let classic_then = Ruleset {
             rules: mercs_campaign::ruleset::Rules {
                 target_aim: mercs_campaign::ruleset::TargetAim::Legs,
@@ -1380,6 +1381,7 @@ pub(crate) mod tests {
                 leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                 arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
                 clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
+                scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

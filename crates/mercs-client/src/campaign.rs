@@ -1399,6 +1399,16 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `authored` (or `before`, `original`) wou1's lance with no formation,
+        // the rule before `RULE` 156; `standard` (or `on`) in the one its
+        // scene names, both columns'.
+        scene_formations: if is(SCENE_FORMATIONS_LEVER, &["authored", "before", "original"]) {
+            Some(mercs_campaign::ruleset::SceneFormations::Authored)
+        } else if is(SCENE_FORMATIONS_LEVER, &["standard", "on"]) {
+            Some(mercs_campaign::ruleset::SceneFormations::Standard)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2181,6 +2191,13 @@ pub const ARENA_STARTS_LEVER: &str = "MERCS_ARENA_STARTS";
 /// `isjenner` the Inner Sphere's, as every release has `dom1scn1`'s, and
 /// every flight's before the version. It makes a flight Custom.
 pub const CLAN_JENNER_LEVER: &str = "MERCS_CLAN_JENNER";
+
+/// **`MERCS_SCENE_FORMATIONS=standard|on` or `authored|before|original`**:
+/// whether a scene that loads no formations has the archive's standard ones
+/// (`RULE` 156, ADR 0330, `mercs_sim::scene_formations`). `standard` is both
+/// columns'; `authored` none, as every release has `wou1scn1`, and every
+/// flight's before the version. It makes a flight Custom.
+pub const SCENE_FORMATIONS_LEVER: &str = "MERCS_SCENE_FORMATIONS";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4217,6 +4234,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "wou1s_lance_has_its_formation_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.scene_formations),
+                columns: ["Standard", "Standard"],
+                lever: SCENE_FORMATIONS_LEVER,
+                words: &[
+                    ("authored before original AUTHORED", "Authored"),
+                    ("standard on STANDARD", "Standard"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5325,6 +5354,17 @@ mod presentation_tests {
                 at: 154,
                 stored: &[],
                 replays: "InnerSphere",
+                words: &[],
+            },
+            // RULE 156: a recording at 155 replays wou1's lance with no
+            // formation.
+            RecordingRow {
+                test: "wou1s_lance_has_its_formation_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.scene_formations),
+                careers: both(),
+                at: 155,
+                stored: &[],
+                replays: "Authored",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

@@ -631,6 +631,11 @@ pub struct FlightRules {
     /// the Jenner IIC's under both presets, the Inner Sphere's in an older
     /// recording. `MERCS_CLAN_JENNER=isjenner` for the Inner Sphere's.
     pub clan_jenner: mercs_sim::clan_jenner::ClanJenner,
+    /// Whether a scene that loads no formations has the standard ones
+    /// (`mercs_sim::scene_formations::SceneFormations`, `RULE` version 156,
+    /// ADR 0330): it has under both presets, and none in an older recording.
+    /// `MERCS_SCENE_FORMATIONS=authored` for none.
+    pub scene_formations: mercs_sim::scene_formations::SceneFormations,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1474,6 +1479,14 @@ impl FlightRules {
                     mercs_sim::clan_jenner::ClanJenner::InnerSphere
                 }
                 mercs_campaign::ruleset::ClanJenner::Iic => mercs_sim::clan_jenner::ClanJenner::Iic,
+            },
+            scene_formations: match resolved.rules.scene_formations {
+                mercs_campaign::ruleset::SceneFormations::Authored => {
+                    mercs_sim::scene_formations::SceneFormations::Authored
+                }
+                mercs_campaign::ruleset::SceneFormations::Standard => {
+                    mercs_sim::scene_formations::SceneFormations::Standard
+                }
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

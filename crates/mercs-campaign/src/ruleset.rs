@@ -2344,6 +2344,23 @@ pub enum ClanJenner {
     Iic,
 }
 
+/// **Whether a scene that loads no formations has the standard ones**
+/// (`RULE` version 156, ADR 0330; both columns the same): a correction of the
+/// original's data. `wou1scn1` names its groups' formation, `Star`, and is
+/// the one scene of 108 that does not include the resource defining it, so
+/// every lancemate starts inside the player. Every recording made before 156
+/// replays that. `MERCS_SCENE_FORMATIONS=authored` (or `before`, `original`)
+/// for it, `standard` (or `on`) for the formation it names. See
+/// `mercs_sim::scene_formations`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneFormations {
+    /// None, as every release has it, and every recording made before
+    /// `RULE` version 156.
+    Authored,
+    /// The archive's ten, as every other scene loads them: both columns.
+    Standard,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2868,6 +2885,9 @@ pub struct Rules {
     /// Which chassis a Clan Jenner stands on (`RULE` version 155): the
     /// Jenner IIC's in both columns.
     pub clan_jenner: ClanJenner,
+    /// Whether a scene that loads no formations has the standard ones
+    /// (`RULE` version 156): it has in both columns.
+    pub scene_formations: SceneFormations,
 }
 
 impl Rules {
@@ -3175,6 +3195,8 @@ impl Rules {
         arena_starts: ArenaStarts::Dos,
         // A Clan Jenner is the Jenner IIC (RULE 155, ADR 0329).
         clan_jenner: ClanJenner::Iic,
+        // wou1's lance stands in its formation (RULE 156, ADR 0330).
+        scene_formations: SceneFormations::Standard,
     };
 
     /// The project's departures, every one: the default.
@@ -3448,6 +3470,8 @@ impl Rules {
         arena_starts: ArenaStarts::Dos,
         // A Clan Jenner is the Jenner IIC (RULE 155, ADR 0329).
         clan_jenner: ClanJenner::Iic,
+        // wou1's lance stands in its formation (RULE 156, ADR 0330).
+        scene_formations: SceneFormations::Standard,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4497,6 +4521,10 @@ mod tests {
         row!("both_presets_give_the_clans_jenner_its_own_chassis";
             clan_jenner: ClanJenner::Iic, ClanJenner::Iic
             => {clan_jenner: ClanJenner::InnerSphere});
+        // RULE 156's scene formations: both presets the standard ones.
+        row!("both_presets_give_wou1_the_standard_formations";
+            scene_formations: SceneFormations::Standard, SceneFormations::Standard
+            => {scene_formations: SceneFormations::Authored});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

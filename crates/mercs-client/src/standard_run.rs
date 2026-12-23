@@ -930,6 +930,8 @@ mod tests {
                     arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
                     // Nor a Clan Jenner on its own chassis (155).
                     clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
+                    // Nor wou1's lance in its formation (156).
+                    scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1239,6 +1241,8 @@ mod tests {
                 arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
                 // Nor a Clan Jenner on its own chassis (155).
                 clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
+                // Nor wou1's lance in its formation (156).
+                scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

@@ -1780,6 +1780,12 @@ on**, `Rules::clan_jenner`, 0 the Inner Sphere Jenner's, as every release has do
 IIC's own (`Iic`). **Both columns 1.** A save that predates it takes its column's; a recording that predates it replays
 as flown. `MERCS_CLAN_JENNER=isjenner` gives 0, `iic` 1. See [0329](0329-the-clans-jenner-is-the-jenner-iic.md).
 
+Version 156 (a player's report of `MAS7CAM1`, 23 December 2026) appends one byte: **whether a scene that loads no
+formations has the archive's standard ones**, `Rules::scene_formations`, 0 no, as every release has wou1scn1, its lance
+inside the player (`Authored`), 1 yes (`Standard`). **Both columns 1.** A save that predates it takes its column's; a
+recording that predates it replays as flown. `MERCS_SCENE_FORMATIONS=authored` gives 0, `standard` 1. See
+[0330](0330-a-mission-takes-the-lancemates-its-briefing-allows.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its
