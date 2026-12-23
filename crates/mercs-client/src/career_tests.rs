@@ -411,7 +411,13 @@ fn a_commander_career_plays_its_story_to_the_finale_forks_and_founds_a_second() 
     assert!(resumed.career.as_ref().unwrap().terminated);
 
     // And a second career begins from the title, fresh.
+    // By way of the credits: the story is over (ADR 0339).
     shell.ending_to_title();
+    assert_eq!(
+        shell.cinematic(),
+        Some(mercs_shell::shell::Cinematic::Credits)
+    );
+    finish_cinematics(&mut shell);
     assert_eq!(shell.screen, Screen::Title);
     shell.new_career();
     shell.form.mode = Mode::MercenaryCommander;
@@ -1210,6 +1216,7 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         let others = shell
@@ -1518,6 +1525,7 @@ fn the_groups_set_in_flight_come_home_with_the_mech() {
             launch: *launch,
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         assert!(
@@ -1820,6 +1828,7 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             launch,
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         // The player's Mech, the first two of the player group's slots and
@@ -1951,6 +1960,7 @@ fn a_hired_aerotech_s_career(preset: Ruleset) {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         (client, flight)

@@ -3049,6 +3049,7 @@ fn a_restarted_contract_settles_as_the_same_result_from_a_fresh_launch() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&built.closure),
             abandoned: false,
+            flies_again: true,
             over_since: None,
         };
         (App::new(built.client, None, Some(flight)), built.closure)
@@ -3097,6 +3098,7 @@ fn a_restarted_contract_settles_as_the_same_result_from_a_fresh_launch() {
     let flight = app.campaign.as_ref().unwrap();
     assert_eq!(flight.launch, launch);
     assert!(!flight.abandoned && flight.over_since.is_none());
+    assert!(flight.flies_again, "the menu says what leaving it does");
     flown(&mut app);
     let returned = mission_return(&app, app.campaign.as_ref().unwrap(), &restarted.closure);
     assert_eq!(returned.launched_under, fresh_return.launched_under);

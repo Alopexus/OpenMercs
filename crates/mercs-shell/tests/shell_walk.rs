@@ -91,6 +91,8 @@ fn authored_cancellation_return_and_story_completion_reach_playable_boards() {
         shell.finish_story(true, &source),
         Effect::Saved(_)
     ));
+    assert_eq!(shell.cinematic(), Some(Cinematic::Credits));
+    shell.finish_cinematic();
     let offer = shell
         .contract
         .as_ref()
@@ -403,7 +405,16 @@ fn a_customised_mech_leaves_the_lab_launches_saves_and_sells_at_its_live_value()
     assert_eq!(view.price, credit);
     shell.sell_mech(accepted.identity.unwrap());
     assert_eq!(shell.career.as_ref().unwrap().balance, before + credit);
-    assert!(shell.career.as_ref().unwrap().hangar.is_empty());
+    // What is left came with the contracts won on the way (ADR 0326).
+    assert!(
+        !shell
+            .career
+            .as_ref()
+            .unwrap()
+            .hangar
+            .iter()
+            .any(|mech| mech.identity == accepted.identity)
+    );
 }
 
 fn scratch_store(name: &str) -> SaveStore {

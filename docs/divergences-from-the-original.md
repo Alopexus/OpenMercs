@@ -8,6 +8,46 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A co-op player without a Mech is lent a Savannah Master, both presets, 2026-12-23 — built, unflown
+
+[ADR 0332](decisions/0332-a-player-without-a-mech-is-lent-a-savannah-master.md), no `RULE`, protocol 34. **The original
+has no co-operative campaign.** A player without a Mech at the launch flies the archive's Savannah Master
+(`sva00std`), on any mission that does not supply its own craft. It is in no bay, save or price list, leaves no wreck,
+and losing it costs nothing. Single player is untouched. **To take it away**: `CoopLobby`'s `loan` set to `None`.
+
+## The credits roll after the story's last mission, both presets, 2026-12-24 — built, unflown
+
+[ADR 0339](decisions/0339-the-credits-roll-after-the-storys-last-mission.md), no `RULE`. **In the original** the story
+ends on its films and the menu. **Here** OpenMercs's credits follow the film that ends it (`MRICH`, `MPOORW`, or `MEND`
+in the linear mode), or come before the Bridge when the company plays on, over the remade "Opening Cinematic". Two
+presses of anything skip them. **To take them away**: the three places in `shell/cinematics.rs` that play them.
+
+## A won contract hands over the list its definition carries, both presets, 2026-12-23 — built, unflown
+
+[ADR 0326](decisions/0326-a-won-contract-hands-over-its-list.md), no `RULE`. **In the original** it depends on the
+release. A definition can list weapons, ammunition and Mechs, each with a chance: `GRA5CAM1` lists four Clan ER medium
+lasers, an ER large laser, an ER PPC and a large pulse laser at 100 %, and three damaged Mechs at 10 %. The DOS release
+hands them over after a win and names them in the debrief. Both Windows releases' shell still rolls the chances, but
+its hand-over and its debrief lines are switched off, and the salvage screen stands in their place. **Here** they are
+handed over as the DOS release does it, by every contract whose win can pay a list (44), beside the salvage screen; a
+Mech past the bay's twelve is left behind. **To put Titanium's behaviour back**: `awards::of` returning nothing.
+
+## An abort does not end the career, and a defeat has the film that fits it, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0327](decisions/0327-an-abort-is-not-the-end-of-a-career.md), no `RULE`. **In the original** eleven contracts
+(`SIG2CAM1` and `SIG3CAM1` among them) end the career on any failure, an abort is a failure, and the film is the rich
+or the poor ending by the company's worth. **Here**, under Enhanced, aborting one goes back to before the mission with
+nothing recorded, to fly it again, a co-op commander's for every player; and losing one ends the career on the death
+film or the poor ending's, by what the contract's own report says became of the pilot, with a line that says it. That
+includes the story's last battle, whose loss the original rewards with the story's end. **Classic is the original's.**
+**To put that back in Enhanced**: `ending::abort_flies_again` and `ending::defeat_has_its_own_ending`.
+
+## The hold takes 4,000 slots, both presets, 2026-12-23 — built, unflown
+
+No `RULE`. **In the original** the DropShip holds 200 critical slots of parts and refuses the next purchase, part
+taken off or salvage past them. **Here** it holds 4,000, the most a co-operative player's Mechlab can be sent, and the
+screens show what is used and not what it is out of. **To put the original's back**: `career::DROPSHIP_CAPACITY_SLOTS`.
+
 ## A hired aerotech flies with the lance, in both presets, 2026-12-23 — built, unflown
 
 [ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md) and

@@ -32,7 +32,7 @@ and a stored wreck kept its damaged parts as if whole.
 2. **Fitting uses up the copy that was picked**, or, where a co-op refit or an old save names no copy, an intact one.
 3. **A wreck stored as a Mech brings its damaged parts as damaged parts**: they go to the company's stores as TAKE takes
    them, and their slots on the Mech are free. The salvage screen counts them on the wreck and says so when it is
-   stored. They count towards the storage's 200 slots, and a wreck whose damaged parts have no room is not stored; they
+   stored. They count towards the storage's slots, and a wreck whose damaged parts have no room is not stored; they
    do not count towards the 18 of a category a visit may take.
 4. **An intact part keeps its worth.** A part taken off a Mech is worth no less than the markets ask for it, which is
    one price an item in all of the archive's definitions. The original gives 10,000 for a ferro-fibrous kit sold at

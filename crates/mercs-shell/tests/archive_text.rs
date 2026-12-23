@@ -176,9 +176,10 @@ fn the_reviewed_corrections_meet_the_archive_and_apply_once() {
             mercs_campaign::calendar::window(text),
             "{name}"
         );
-        // Layout marks: untouched, but for the one tab that gets its
-        // backslash back.
-        let restored = usize::from(name == "big1brf1");
+        // Layout marks: untouched, but for the one tab and the one player's
+        // name that get their backslashes back.
+        let restored = usize::from(name == "big1brf1")
+            + usize::from(name == "ranqcam1" && *field == Field::News);
         assert_eq!(escapes(&once), escapes(text) + restored, "{name} {field:?}");
         // No character is lost or invented beyond the words corrected.
         assert!(once.len().abs_diff(text.len()) <= 24, "{name} {field:?}");
@@ -197,7 +198,7 @@ fn the_reviewed_corrections_meet_the_archive_and_apply_once() {
     for id in &changed {
         println!("  {id}");
     }
-    assert_eq!(changed.len(), 102);
+    assert_eq!(changed.len(), 103);
     // The two the owner named, as the board and the hiring hall show them.
     let shown = |name: &str, field| {
         let (_, _, text) = texts
@@ -224,4 +225,35 @@ fn the_reviewed_corrections_meet_the_archive_and_apply_once() {
         let shown = proofread::correct(n, *f, t);
         n.ends_with("bio") || (!shown.contains("Countract") && !shown.contains("canidate"))
     }));
+}
+
+/// **A layout mark written with the wrong slash** (`/p` for `\p`, and so
+/// for `\n`, `\c`, `\t`, `\l`, `\s`, `\m`, `\q`): the archive holds one,
+/// `RANQCAM1`'s news, and no screen shows it.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn no_screen_shows_a_mark_with_the_wrong_slash() {
+    use mercs_formats::proofread::{self, Field};
+    let texts = corpus(&archive());
+    let slipped = |text: &str| {
+        text.match_indices('/')
+            .filter(|(at, _)| {
+                let mut after = text[at + 1..].chars();
+                let mark = after.next().is_some_and(|c| "pnctlsmq".contains(c));
+                let before = text[..*at].chars().next_back();
+                mark && !after.next().is_some_and(char::is_alphanumeric)
+                    && !before.is_some_and(|c| c.is_alphanumeric() || "/:.".contains(c))
+            })
+            .count()
+    };
+    let written: Vec<_> = texts
+        .iter()
+        .filter(|(_, _, t)| slipped(t) > 0)
+        .map(|(n, f, _)| (n.as_str(), *f))
+        .collect();
+    assert_eq!(written, [("ranqcam1", Field::News)]);
+    for (name, field, text) in &texts {
+        let shown = proofread::correct(name, *field, text);
+        assert_eq!(slipped(&shown), 0, "{name} {field:?}: {shown}");
+    }
 }

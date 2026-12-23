@@ -29,6 +29,27 @@ pub struct LanceRow {
     /// A player's allowance this contract; `None` for others.
     pub allowance: Option<Allowance>,
     pub spent: i32,
+    /// What the commander should know of a player who has no Mech.
+    pub note: Option<&'static str>,
+}
+
+/// Under a player who flies the loan, no Mech standing free (ADR 0332).
+pub const LOAN_NOTE: &str = "You have no Mech for this player: a hovercraft is lent for the mission. Losing it costs nothing.";
+/// Under a player who flies the loan while a Mech stands free in the bay.
+pub const FREE_MECH_NOTE: &str = "A Mech stands free in your bay. Assign it, or this player flies the hovercraft lent for the mission.";
+
+/// What a player's page of the lobby says once the commander has called a
+/// mission off (ADR 0327).
+pub const CALLED_OFF: &str = "The commander called the mission off. Nothing of it was recorded, and it can be flown again: mark READY for it.";
+
+/// A roster row's Mech as every page writes it.
+#[must_use]
+pub fn mech_words(row: &RosterRow) -> String {
+    match &row.mech {
+        Some((_, name)) if row.loan => format!("{name} (on loan)"),
+        Some((_, name)) => name.clone(),
+        None => "no Mech".to_owned(),
+    }
 }
 
 /// A player's request for another Mech.
@@ -78,12 +99,18 @@ pub(crate) fn commander_page(lobby: &CoopLobby, shell: &Shell) -> CommanderPage 
             aerotech: shell.aerotech_stays_in_coop().then_some(AEROTECH_STAYS),
         };
     };
+    let loan_note = if mercs_campaign::coop::a_mech_stands_free(career) {
+        FREE_MECH_NOTE
+    } else {
+        LOAN_NOTE
+    };
     let lance = lobby
-        .roster(career)
+        .roster(career, shell)
         .into_iter()
         .map(|row| {
             let joiner = career.coop.by_crew(row.crew);
             LanceRow {
+                note: row.loan.then_some(loan_note),
                 key: joiner.map(|j| j.key),
                 allowance: joiner.map(|j| j.allowance),
                 spent: joiner.map_or(0, |j| j.spent),

@@ -429,7 +429,7 @@ Your lancemates take orders from the Command Computer (`B`). You can address all
 
 ### 6.7 The mission menu
 
-`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign), and Quit game. After a mission is over, Abort reads "Leave mission".
+`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign, except under Enhanced on a contract whose loss would end the career: there you go back to before the mission and can fly it again), and Quit game. In co-op the commander's abort ends the mission for everyone; a guest who leaves ends it for himself alone. After a mission is over, Abort reads "Leave mission".
 
 ---
 
@@ -493,7 +493,7 @@ The dedicated server is a program of its own, `mercs-server`, or a window of the
 
 ### 9.3 Co-op
 
-Co-op is a career with friends. The commander hosts the career, up to three players join as members of the crew, each flies a Mech of the commander's bay that the commander assigns, and may refit it within an allowance the commander sets. The commander chooses the contract and launches; the guests fly the lance.
+Co-op is a career with friends. The commander hosts the career, up to three players join as members of the crew, each flies a Mech of the commander's bay that the commander assigns, and may refit it within an allowance the commander sets. A player who has been given no Mech is lent a Savannah Master, a light hovercraft, for the mission: nobody keeps it, and losing it costs nothing. The commander chooses the contract and launches; the guests fly the lance.
 
 - **Host**: in a career, open the **CO-OP** tab and press **HOST CO-OP**. The lobby listens on every network the computer is on, and the page says the addresses to give your friends; **LISTEN ON** picks one address of this computer instead, or **THIS COMPUTER ONLY**, and the choice is remembered. The first time you host, Windows asks whether to let the game through the firewall: allow it, or nobody else can join. Set a lobby password if you want one. **LIST ON THE INTERNET** puts the lobby on the master server's list while it forms. Players waiting to join appear with **ADMIT** and **TURN AWAY**; you assign each a Mech from your bay, set the allowance, and wait for each to mark Ready. **LAUNCH** is on the contract's briefing.
 - **Join**: on the **MULTIPLAYER** page, pick the lobby (or type its address) and press **JOIN CO-OP**. A lobby on your network appears in the **THIS NETWORK** list as a **CO-OP LOBBY** row with its company, commander, contract and pilots; one hosted on **THIS COMPUTER ONLY** appears only on the host's own computer, and a lobby of an older build does not appear (type its address). A lobby that is full or has a mission in flight says so and cannot be joined until it has room or the mission is settled. A locked lobby asks for its password first.
@@ -625,4 +625,4 @@ The [releases page](https://github.com/Alopexus/OpenMercs/releases) lists each v
 
 ## 15. Credits
 
-See the [credits and licences](../tools/release/NOTICE.txt) or open About in the game.
+See the [credits and licences](../tools/release/NOTICE.txt) or open About in the game. They also roll once the story's last mission is over; press any key or button twice to skip them.

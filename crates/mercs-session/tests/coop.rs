@@ -624,3 +624,99 @@ fn a_persons_section_lost_before_is_lost_from_the_start() {
         );
     }
 }
+
+/// **The loan flies on any scene, and is nobody's Mech** (ADR 0332): the
+/// Savannah Master in a player's lance place on the scenes that spawn the
+/// lance and the two that author their own player, under both presets. It
+/// stands on the ground clear of everybody else, steps, drives, turns, and
+/// strafes under Enhanced; it is a craft of the archive's to the seating, so
+/// nothing of it comes home.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_player_without_a_mech_flies_the_loan() {
+    use mercs_campaign::coop::{LOAN, LOAN_NAME, loan};
+    use mercs_session::coop::SeatCraft;
+    let bytes = archive();
+    let config = mercs_assets::mission_runtime::authored_config(&bytes, LOAN).expect("the loan");
+    for (scene, ruleset) in [
+        ("bet1scn1", Ruleset::ENHANCED),
+        ("bet1scn1", Ruleset::CLASSIC),
+        ("lut1scn1", Ruleset::ENHANCED),
+        ("gra1scn1", Ruleset::CLASSIC),
+        ("mcc4scn1", Ruleset::ENHANCED),
+        ("out3scn1", Ruleset::CLASSIC),
+    ] {
+        let at = format!("{scene} {:?}", ruleset.rules.preset());
+        let mut settings = settings_on(&bytes, scene);
+        settings.launch.ruleset = ruleset;
+        settings.launch.lance[1].mech = loan(config.clone());
+        // As the settings cross the wire.
+        let settings = MatchSettings::decode(&settings.with_coop_people(vec![0, 1]).encode())
+            .expect("the launch's codec");
+        let (mut coop, seating) =
+            assemble_coop(&bytes, &settings, &[0, 1]).expect("co-op assembles");
+        assert_eq!(seating.pilots, vec![(1, 0), (2, 1)], "{at}");
+        assert_eq!(*seating.craft_of(1), SeatCraft::Career, "{at}");
+        assert_eq!(
+            *seating.craft_of(2),
+            SeatCraft::Configuration {
+                chassis: "savanna".into(),
+                designation: LOAN.into()
+            },
+            "{at}"
+        );
+        assert_eq!(coop.report.pilot_chassis[2], "savanna", "{at}");
+        assert_eq!(settings.launch.lance[1].mech.config.display_name, LOAN_NAME);
+        let rt = &coop.session.runtime;
+        let enhanced = ruleset == Ruleset::ENHANCED;
+        assert_eq!(rt.pilots[2].mech.hover_strafe.is_some(), enhanced, "{at}");
+        assert!(!rt.pilots[2].mech.slots.is_empty(), "{at}: it is armed");
+        // Clear of every other Mech on the field.
+        let me = rt.pilots[2].mech.position;
+        let radius = |m: &mercs_sim::mech::MechState| m.spec.collision_radius;
+        let mine = radius(&rt.pilots[2].mech);
+        let others = rt.pilots[..2]
+            .iter()
+            .map(|p| &p.mech)
+            .chain(rt.ai.iter().map(|a| &a.mech));
+        for other in others {
+            let gap = (other.position.x - me.x).hypot(other.position.z - me.z);
+            assert!(gap >= mine + radius(other), "{at}: {gap} from another");
+        }
+        // Nothing shoots; it settles, drives, and holds its ground's height.
+        for actor in &mut coop.session.runtime.ai {
+            actor.mech.slots.clear();
+        }
+        let idle = mercs_app::input::ActionState::default();
+        let mut hands = vec![idle; 3];
+        for _ in 0..60 * 181 {
+            if coop.session.runtime.pilots[2].mech.power.running() {
+                break;
+            }
+            coop.session.step_pilots(&hands);
+        }
+        let start = coop.session.runtime.pilots[2].mech.position;
+        assert!(
+            (start.y - coop.session.runtime.pilots[1].mech.position.y).abs() < 2_000.0,
+            "{at}: beside the lance, not under it: {start:?}"
+        );
+        hands[2].turn = 1.0;
+        for _ in 0..181 {
+            coop.session.step_pilots(&hands);
+        }
+        let turned = coop.session.runtime.pilots[2].mech.heading_degrees;
+        hands[2].turn = 0.0;
+        hands[2].throttle = 1.0;
+        for _ in 0..181 * 4 {
+            coop.session.step_pilots(&hands);
+        }
+        let mech = &coop.session.runtime.pilots[2].mech;
+        let went = (mech.position.x - start.x).hypot(mech.position.z - start.z);
+        println!(
+            "{at}: turned to {turned}, went {went:.0} units, y {:.0} from {:.0}",
+            mech.position.y, start.y
+        );
+        assert!(!mech.destroyed, "{at}");
+        assert!(went > 1_000.0, "{at}: it went {went}");
+    }
+}

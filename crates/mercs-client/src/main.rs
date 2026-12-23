@@ -53,6 +53,7 @@ mod controls_page;
 mod count_up;
 mod cpu_hint;
 mod crash_report;
+mod credits;
 mod crest;
 mod debris;
 mod designations;
@@ -15978,12 +15979,21 @@ fn cards_for(client: &Client, pose_dolls: bool) -> enhanced_hud::Mechs<'_> {
         }?;
         shape.posed(&pose)
     };
+    // The loan by its name (ADR 0332), where its chassis says "savanna".
+    let own_name = if client
+        .player_configuration
+        .eq_ignore_ascii_case(mercs_campaign::coop::LOAN)
+    {
+        mercs_campaign::coop::LOAN_NAME
+    } else {
+        &client.player_chassis
+    };
     let own = enhanced_hud::Card {
         posed: posed(&client.player_chassis, None),
         ..card(
             &client.player_chassis,
             &client.player_configuration,
-            &client.player_chassis,
+            own_name,
             &runtime.pilots[0].mech,
         )
     };
@@ -19331,9 +19341,16 @@ impl App {
 
     /// What stands behind this mission, for the menu's rows.
     fn menu_situation(&self) -> mission_menu::Situation {
+        let coop = self.client.net.as_ref().and_then(|net| net.coop);
         mission_menu::Situation {
             shell_behind: self.shell_behind,
-            campaign: self.campaign.is_some(),
+            // A co-op commander's mission is his contract's, flown over the
+            // net (ADR 0222 §11).
+            campaign: self.campaign.is_some()
+                || matches!(coop, Some(mission_menu::Coop::Commander { .. })),
+            flies_again: self.campaign.as_ref().is_some_and(|f| f.flies_again)
+                || coop == Some(mission_menu::Coop::Commander { flies_again: true }),
+            coop,
             over: self.client.runtime.mission_over(),
             cockpit: enhanced_hud::enabled().then_some(self.client.cockpit_mode),
             displays_in_view: self.client.displays_in_view.get(),
@@ -20187,7 +20204,9 @@ impl App {
                 println!(
                     "mission: {} from the mission menu{}",
                     if self.quit_requested { "quit" } else { "left" },
-                    if self.campaign.is_some() && !over {
+                    if self.campaign.as_ref().is_some_and(|f| f.flies_again) && !over {
+                        ", back to before the mission"
+                    } else if self.campaign.is_some() && !over {
                         ", counted as a failure"
                     } else {
                         ""
@@ -25916,6 +25935,8 @@ fn main() {
             let situation = mission_menu::Situation {
                 shell_behind: true,
                 campaign: true,
+                flies_again: false,
+                coop: None,
                 over: false,
                 // The cockpit's row under the Enhanced HUD only, in the run's
                 // mode, as a flight's menu has it (`menu_situation`), so a
@@ -25926,6 +25947,25 @@ fn main() {
                 restart_as: None,
                 remade_cockpit: enhanced_hud::enabled(),
                 classic_look: hardware::image_look::classic_images(),
+            };
+            // **And a contract whose abort goes back to before the mission**
+            // (ADR 0327): the row and both questions, as
+            // `mission-menu-again.png`, `mission-menu-again-abort.png` and
+            // `mission-menu-again-quit.png`.
+            let again = mission_menu::Situation {
+                flies_again: true,
+                ..situation
+            };
+            // **And a co-op mission's** for its commander, whose abort goes
+            // back for everyone, and for a guest, who leaves alone.
+            let commander = mission_menu::Situation {
+                coop: Some(mission_menu::Coop::Commander { flies_again: true }),
+                ..again
+            };
+            let guest = mission_menu::Situation {
+                campaign: false,
+                coop: Some(mission_menu::Coop::Guest),
+                ..situation
             };
             // **And the restart as the other preset** (X1): its row on the
             // first page, its question, and "please wait, switching...", as
@@ -25963,6 +26003,13 @@ fn main() {
                 "mission-menu-options-sound",
                 "mission-menu-options-vr",
                 "mission-menu-abort",
+                "mission-menu-again",
+                "mission-menu-again-abort",
+                "mission-menu-again-quit",
+                "mission-menu-coop-commander",
+                "mission-menu-coop-commander-abort",
+                "mission-menu-coop-guest",
+                "mission-menu-coop-guest-abort",
                 "mission-menu-restart",
                 "mission-menu-restart-ask",
                 "mission-menu-switching",
@@ -25997,6 +26044,38 @@ fn main() {
                         menu.open();
                         menu.take(2, situation);
                         situation
+                    }
+                    "mission-menu-again" => {
+                        menu.open();
+                        menu.hover(2, again);
+                        again
+                    }
+                    "mission-menu-again-abort" => {
+                        menu.take(2, again);
+                        again
+                    }
+                    "mission-menu-again-quit" => {
+                        menu.open();
+                        menu.take(3, again);
+                        again
+                    }
+                    "mission-menu-coop-commander" => {
+                        menu.open();
+                        menu.hover(2, commander);
+                        commander
+                    }
+                    "mission-menu-coop-commander-abort" => {
+                        menu.take(2, commander);
+                        commander
+                    }
+                    "mission-menu-coop-guest" => {
+                        menu.open();
+                        menu.hover(2, guest);
+                        guest
+                    }
+                    "mission-menu-coop-guest-abort" => {
+                        menu.take(2, guest);
+                        guest
                     }
                     "mission-menu-restart" => {
                         menu.open();

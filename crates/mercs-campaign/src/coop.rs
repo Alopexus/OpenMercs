@@ -8,8 +8,8 @@
 //! byte for byte what it was.
 
 use crate::{
-    career::{ATTRIBUTE_SLOTS, CREW_CAPACITY, Career, Identity, Mode, Person},
-    lab, personnel,
+    career::{ATTRIBUTE_SLOTS, CREW_CAPACITY, Career, Identity, Mech, Mode, Person},
+    lab, personnel, settlement,
 };
 use mercs_formats::mek::MekConfig;
 
@@ -227,6 +227,67 @@ pub fn unassign(career: &mut Career, key: &PlayerKey) -> Result<(), CoopRefusal>
     let crew = crew_of(career, key).ok_or(CoopRefusal::NotAdmitted)?;
     personnel::unassign(career, crew);
     Ok(())
+}
+
+/// **The hovercraft lent to a player the commander gave no Mech** (ADR
+/// 0332): the Savannah Master the archive's scenes fly, by its configuration.
+pub const LOAN: &str = "sva00std";
+/// What every page and readout calls it: the configuration calls itself an
+/// UrbanMech.
+pub const LOAN_NAME: &str = "Savannah Master";
+
+/// **The loan as a lance place carries it**, `config` the archive's own. It
+/// has no identity, so no bay, save, price or settlement can hold it.
+#[must_use]
+pub fn loan(mut config: MekConfig) -> Mech {
+    LOAN_NAME.clone_into(&mut config.display_name);
+    Mech {
+        repair_levels: None,
+        repair_config: None,
+        group_fire: Default::default(),
+        weapon_sets: Default::default(),
+        identity: None,
+        chassis_key: LOAN[..3].to_owned(),
+        designation: LOAN.to_owned(),
+        era_year: 3050,
+        technology_base: 1,
+        assigned_crew: None,
+        pending_change: false,
+        lab_committed: false,
+        config,
+    }
+}
+
+/// Whether a launched Mech is the loan and no Mech of the company's.
+#[must_use]
+pub fn is_loan(mech: &Mech) -> bool {
+    mech.identity.is_none() && mech.designation == LOAN
+}
+
+/// Whether a Mech stands free in the bay for the commander to assign:
+/// crewed by nobody and not a wreck.
+#[must_use]
+pub fn a_mech_stands_free(career: &Career) -> bool {
+    career
+        .hangar
+        .iter()
+        .filter(|m| m.identity.is_some() && m.assigned_crew.is_none())
+        .any(|m| !settlement::mech_destroyed(&m.config))
+}
+
+/// **The `connected` players who have no Mech**, in the roster's order: each
+/// flies the loan, whether or not one stands free in the bay, so that nobody
+/// is left behind by an oversight.
+#[must_use]
+pub fn owed_a_loan(career: &Career, connected: &[PlayerKey]) -> Vec<PlayerKey> {
+    career
+        .coop
+        .joiners
+        .iter()
+        .map(|j| j.key)
+        .filter(|key| connected.contains(key))
+        .filter(|key| crew_of(career, key).is_some() && mech_of(career, key).is_none())
+        .collect()
 }
 
 /// Whether a player may ask the commander for `mech` (the request itself is
@@ -632,6 +693,41 @@ mod tests {
         }
         personnel::assign(&mut career, commander, 100).unwrap();
         career
+    }
+
+    /// **Who is owed the loan** (ADR 0332): each connected player without a
+    /// Mech, whether or not one stands free in the bay, so that nobody is
+    /// left behind by an oversight; and the loan is no Mech of the career's.
+    #[test]
+    fn a_player_without_a_mech_is_owed_a_loan() {
+        let mut career = career();
+        for n in 1..=3 {
+            admit(&mut career, key(n), "Pilot").unwrap();
+        }
+        let all = [key(3), key(2), key(1)];
+        // Two Mechs stand free, and nobody has been given either.
+        assert!(a_mech_stands_free(&career));
+        assert_eq!(owed_a_loan(&career, &all), [key(1), key(2), key(3)]);
+        // Each one given ends its player's loan, and no other's.
+        assign(&mut career, &key(3), 101).unwrap();
+        assert_eq!(owed_a_loan(&career, &all), [key(1), key(2)]);
+        assign(&mut career, &key(1), 102).unwrap();
+        assert_eq!(owed_a_loan(&career, &all), [key(2)]);
+        assert!(!a_mech_stands_free(&career));
+        // One who is away flies nothing.
+        assert!(owed_a_loan(&career, &[key(1), key(3)]).is_empty());
+        // Taken back, his Mech is free to assign, unless it is a wreck.
+        unassign(&mut career, &key(1)).unwrap();
+        assert_eq!(owed_a_loan(&career, &all), [key(1), key(2)]);
+        assert!(a_mech_stands_free(&career));
+        for piece in &mut career.hangar[2].config.pieces {
+            (piece.armor, piece.rear_armor, piece.internal) = (0, 0, 0);
+        }
+        assert!(!a_mech_stands_free(&career));
+        let lent = loan(config());
+        assert!(is_loan(&lent) && !is_loan(&career.hangar[0]));
+        assert_eq!(lent.config.display_name, LOAN_NAME);
+        assert_eq!(career.mech_name(&lent), LOAN_NAME);
     }
 
     #[test]

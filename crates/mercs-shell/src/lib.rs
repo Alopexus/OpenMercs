@@ -20,6 +20,7 @@
 
 pub mod about;
 pub mod archive;
+pub mod credits;
 pub mod instant_action;
 pub mod ruleset;
 pub mod saves;

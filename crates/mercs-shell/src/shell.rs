@@ -40,6 +40,7 @@ use mercs_formats::proofread::{self, Field};
 use mercs_sim::result::{CareerHandoff, MissionResult, OutcomeClass};
 use std::path::PathBuf;
 
+mod awards;
 mod bay_roster;
 mod briefing_clip;
 pub use briefing_clip::{BRIEFING_CLIP_CORRECTIONS, ClipCorrection, briefing_clip};
@@ -111,7 +112,7 @@ pub use stock::{
     StockStop, StoreView,
 };
 
-/// The inventory's capacity, the store's 200 slots.
+/// The inventory's capacity, the store's slots.
 pub const STORAGE_CAPACITY: i32 = mercs_campaign::career::DROPSHIP_CAPACITY_SLOTS;
 
 /// What the hangar says over its FOR SALE list.
@@ -466,6 +467,8 @@ pub struct Shell {
     departure: Option<String>,
     departure_offer: Option<Offer>,
     cinematic: Option<PendingCinematic>,
+    /// The ending on screen has had its credits (ADR 0339); never saved.
+    credits_rolled: bool,
     store: SaveStore,
     slots: Vec<SlotSummary>,
     slot_name_entry: String,
@@ -525,6 +528,7 @@ impl Shell {
             departure: None,
             departure_offer: None,
             cinematic: None,
+            credits_rolled: false,
             store,
             slots: Vec::new(),
             slot_name_entry: String::new(),
@@ -741,6 +745,11 @@ impl Shell {
         if self.cinematic.is_some() {
             self.screen = Screen::Cinematic;
             return Effect::None;
+        }
+        // The ending's one way on is the main menu: a career that is over has
+        // no Bridge to go back to.
+        if self.screen == Screen::Ending {
+            return self.ending_to_title();
         }
         // A design's working copy: BACK (Escape, a pad's B, Android's Back)
         // is its frame's CANCEL, which leaves or asks about the edits. Its
@@ -1111,6 +1120,14 @@ impl Shell {
         {
             return self.refuse("No unsettled mission is awaiting this result.");
         }
+        // Aborted: the client's result has no outcome (code 0) and the pilot
+        // is alive, where a mission lost says 3 and one out of time 4.
+        if self.abort_flies_again()
+            && returned.result.outcome_code == 0
+            && returned.handoff.status == PILOT_ALIVE
+        {
+            return self.back_before_the_mission();
+        }
         let Some(career) = &self.career else {
             return self.refuse("No career is open.");
         };
@@ -1320,26 +1337,40 @@ impl Shell {
         else {
             return self.refuse("There is no settled mission to continue from.");
         };
-        if career.mode == Mode::MercenaryCommander && career.balance < 0 {
-            self.play_cinematic(Cinematic::Insolvency, AfterCinematic::EndSession);
+        // A defeat with an ending of its own is that ending, in debt or not,
+        // and on the story's last battle too (ADR 0327).
+        let defeated = self.ends_in_defeat(career, contract, success);
+        if career.mode == Mode::MercenaryCommander && career.balance < 0 && !defeated {
+            // In debt at the story's end: its poor film is this one.
+            let after = if cinematics::ends_the_story(career, contract) {
+                AfterCinematic::CreditsThenEndSession
+            } else {
+                AfterCinematic::EndSession
+            };
+            self.play_cinematic(Cinematic::Insolvency, after);
             return Effect::None;
         }
         // The story's end, once: a free-play `LUT4CAM1` settles below like
         // any contract that ends on the board (ADR 0297, 2026-12-20).
         if cinematics::ends_the_story(career, contract)
+            && !defeated
             && (career.mode == Mode::MercenaryCommander || success)
         {
             let after = if career.mode == Mode::MercenaryCommander {
                 AfterCinematic::Screen(Screen::StoryComplete)
             } else {
-                AfterCinematic::EndSession
+                AfterCinematic::CreditsThenEndSession
             };
             self.play_cinematic(Cinematic::StoryComplete, after);
             return Effect::None;
         }
+        let awards = self.awards(source);
+        let unseen = self.debrief.is_none();
         let free_play_story_end = cinematics::free_play_story_end(career, contract);
         let next = if free_play_story_end {
             Next::Board
+        } else if defeated {
+            Next::Ending
         } else {
             match progression::after_debrief(career, contract, success) {
                 Ok(next) => next,
@@ -1348,6 +1379,13 @@ impl Shell {
         };
         let mut career = career.clone();
         let mut contract = contract.clone();
+        // What the contract hands over joins the company in the save that
+        // clears the settled result, so it comes once, however often the
+        // debrief is loaded again. A debrief loaded from a save has no
+        // screen to list it on, and says so here.
+        let lines = awards::lines(&career, &awards);
+        mercs_campaign::awards::hand_over(&mut career, awards);
+        let handed_over = (unseen && !lines.is_empty()).then(|| lines.join(" "));
         let landing = (matches!(contract.campaign_type_selector, 2 | 3) || free_play_story_end)
             && (career.mode == Mode::MercenaryCommander || success)
             && next != Next::Ending;
@@ -1428,7 +1466,7 @@ impl Shell {
                 } else if screen == Screen::Bridge {
                     self.check_replacement_mech();
                 }
-                self.notice = None;
+                self.notice = handed_over;
                 Effect::Saved(path)
             }
             Err(e) => self.refuse(format!("The campaign transition was not saved: {e}")),
@@ -1981,6 +2019,7 @@ impl Shell {
         self.departure = None;
         self.departure_offer = None;
         self.cinematic = None;
+        self.credits_rolled = false;
         self.launched.clone_from(&file.career.deployment.launched);
         self.lab_working = None;
         self.repair_selection = [false; 8];
@@ -2017,8 +2056,12 @@ impl Shell {
 
     // ------------------------------------------------------------- the ending
 
+    /// To the main menu; past the ending's film if it still plays, so by way
+    /// of the credits where they are due.
     pub fn ending_to_title(&mut self) -> Effect {
-        self.screen = Screen::Title;
+        if !self.roll_the_endings_credits(Screen::Title) {
+            self.screen = Screen::Title;
+        }
         Effect::None
     }
 
@@ -2579,7 +2622,8 @@ impl Shell {
             balance: career.balance,
             net_worth: ending::net_worth(career, year),
             threshold: ending::RICH_THRESHOLD,
-            resource: ending::resource(career, year),
+            resource: self.ending_film().unwrap_or(ending::POOR_ENDING),
+            defeat: self.defeat().map(|(defeat, loss)| defeat.line(loss)),
             contracts_completed: self.contracts_completed(),
             missions_flown: self.missions_flown(),
         }
@@ -3403,6 +3447,9 @@ pub struct DebriefView {
     pub text: Option<DebriefText>,
     /// The news page is the one shown.
     pub news_open: bool,
+    /// What the won contract hands over as the debrief is left
+    /// ([`mercs_campaign::awards`]), a line each; empty where nothing.
+    pub awards: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3414,6 +3461,9 @@ pub struct EndingView {
     pub net_worth: i32,
     pub threshold: i32,
     pub resource: &'static str,
+    /// What became of the pilot, where the career ended on a mission it
+    /// lost: said in place of the company's worth (never under Classic).
+    pub defeat: Option<&'static str>,
     pub contracts_completed: u32,
     pub missions_flown: u32,
 }
@@ -3428,6 +3478,7 @@ impl Default for EndingView {
             net_worth: 0,
             threshold: ending::RICH_THRESHOLD,
             resource: ending::POOR_ENDING,
+            defeat: None,
             contracts_completed: 0,
             missions_flown: 0,
         }

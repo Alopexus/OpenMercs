@@ -1970,11 +1970,10 @@ fn coop_hosting(
                         (true, true, true) => "READY",
                         (true, true, false) => "NOT READY",
                     };
-                    let mut sub = r
-                        .mech
-                        .as_ref()
-                        .map_or("no Mech", |(_, d)| d.as_str())
-                        .to_owned();
+                    let mut sub = mercs_coop::page::mech_words(r);
+                    if row.note == Some(mercs_coop::page::FREE_MECH_NOTE) {
+                        sub.push_str(" · one stands free in the bay");
+                    }
                     if r.commander {
                         sub.push_str(" · commander");
                     }

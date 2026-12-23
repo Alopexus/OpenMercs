@@ -1852,6 +1852,10 @@ pub(super) fn debrief(
                 None => {}
             }
             ui.add_space(12.0);
+            // What the contract hands over, after the outcome it is for.
+            for line in &debrief.awards {
+                read_line(ui, &touch_ramp().data, palette::TEXT_MUTED, line);
+            }
             let aerotech: Vec<String> = record.aerotech_lost.iter().cloned().collect();
             for (lost, what) in [
                 (&record.mechs_lost, "Mechs lost"),
@@ -2419,7 +2423,7 @@ fn salvage_page(
                 x,
                 cy,
                 &format!(
-                    "Hangar {} / 12 · storage {} / {HOLD_CAPACITY} · no charge or credit",
+                    "Hangar {} / 12 · storage {} slots · no charge or credit",
                     view.hangar_count, view.capacity
                 ),
                 kit::size::LABEL,
@@ -4095,7 +4099,7 @@ pub(super) fn store(
         line(
             &painter,
             frame.at(x, kit::PAGE_TOP + 8.0),
-            &format!("{} / 200\nstorage slots", view.used),
+            &format!("{} storage\nslots used", view.used),
             kit::size::LABEL,
             Face::Mono,
             0.0,
@@ -4308,7 +4312,7 @@ pub(super) fn store(
                 );
                 para(
                     ui,
-                    &format!("Storage after: {} / 200", quote.capacity_after),
+                    &format!("Storage after: {} slots", quote.capacity_after),
                     kit::size::LABEL,
                     Face::Mono,
                     palette::TEXT_MUTED,
@@ -5987,6 +5991,7 @@ mod tests {
     fn debrief_is_the_boards() {
         let view = mercs_shell::shell::DebriefView {
             record: Some(record()),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: Some(mercs_shell::shell::DebriefText {
                 name: "GRA3DBFS".into(),
@@ -6050,6 +6055,7 @@ mod tests {
             record.salvage_withheld = withheld;
             let view = mercs_shell::shell::DebriefView {
                 record: Some(record),
+                awards: Vec::new(),
                 balance: 1_257_500,
                 text: None,
                 news_open: false,
@@ -6086,6 +6092,7 @@ mod tests {
         report.extend((0..4).map(|_| Block::Paragraph(long.clone())));
         mercs_shell::shell::DebriefView {
             record: Some(record),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: Some(mercs_shell::shell::DebriefText {
                 name: "MCC1DBFS".into(),
@@ -6159,7 +6166,7 @@ mod tests {
         for _ in 0..2 {
             host.run((1920, 1080), |context| {
                 egui::CentralPanel::default().show(context, |ui| {
-                    debrief_text(ui, &mut shell, &record, view.text.as_ref(), false);
+                    debrief_text(ui, &mut shell, &record, view.text.as_ref(), false, &[]);
                 });
                 drawn = texts(context);
             });
@@ -6183,6 +6190,63 @@ mod tests {
             "{rect:?} is not directly under {:?}",
             bounty.3
         );
+    }
+
+    /// **What a won contract hands over is on both debriefs once** (ADR
+    /// 0326): under the desktop's cash bounty, and on touch after the
+    /// report's text, which opens with the outcome.
+    #[test]
+    fn both_debriefs_list_what_the_contract_hands_over() {
+        let line = "Salvaged weapons: 4 x Clan ER medium laser, 1 x ER PPC.";
+        let mut view = withheld_view();
+        view.awards = vec![line.into()];
+        if let Some(text) = &mut view.text {
+            text.report = vec![
+                Block::Title("Mission successful".into()),
+                Block::Paragraph("The report.".into()),
+                Block::Table,
+                Block::Paragraph("After the table.".into()),
+            ];
+        }
+        let record = view.record.clone().unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-awards-line-{}", std::process::id())),
+        ));
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(theme::frame::HEIGHT);
+        let mut desktop = Vec::new();
+        for _ in 0..2 {
+            host.run((1920, 1080), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    debrief_text(
+                        ui,
+                        &mut shell,
+                        &record,
+                        view.text.as_ref(),
+                        false,
+                        &view.awards,
+                    );
+                });
+                desktop = texts(context);
+            });
+        }
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut touch = Vec::new();
+        for _ in 0..2 {
+            host.run(phone, |context| {
+                let _ = debrief(context, &view, Some(1_257_500), &None);
+                touch = texts(context);
+            });
+        }
+        let at = |drawn: &[(String, f32, String, egui::Rect)], words: &str| {
+            let found: Vec<_> = drawn.iter().filter(|t| t.0.starts_with(words)).collect();
+            assert_eq!(found.len(), 1, "{words}: {drawn:?}");
+            found[0].3
+        };
+        assert!(at(&desktop, line).top() > at(&desktop, "Cash bounty for").top());
+        assert!(at(&touch, line).top() >= at(&touch, "MISSION SUCCESSFUL").bottom());
+        assert!(at(&touch, line).top() >= at(&touch, "After the table.").bottom());
     }
 
     /// What one debrief drew on the phone: its pixels and its texts.
@@ -6250,6 +6314,7 @@ mod tests {
         let after = record.settlement.balance_after;
         let view = mercs_shell::shell::DebriefView {
             record: Some(record.clone()),
+            awards: Vec::new(),
             balance: after,
             text: None,
             news_open: false,
@@ -6384,6 +6449,7 @@ mod tests {
     fn continue_works_while_the_figures_count() {
         let view = mercs_shell::shell::DebriefView {
             record: Some(record()),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: None,
             news_open: false,
@@ -8566,8 +8632,10 @@ mod tests {
                 connected: true,
                 ready: player,
                 mech: Some((7, mech.into())),
+                loan: false,
                 allowance_left: None,
             },
+            note: None,
             key: key.map(|k| [k; 32]),
             allowance: key.map(|_| mercs_campaign::coop::Allowance::Limit(50_000)),
             spent: 0,
@@ -9440,6 +9508,7 @@ mod tests {
         };
         let debrief_view = mercs_shell::shell::DebriefView {
             record: Some(record()),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: Some(mercs_shell::shell::DebriefText {
                 name: "GRA3DBFS".into(),

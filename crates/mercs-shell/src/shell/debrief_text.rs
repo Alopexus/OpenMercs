@@ -40,6 +40,11 @@ impl Shell {
             text,
             record,
             balance: self.career.as_ref().map_or(0, |c| c.balance),
+            awards: self
+                .career
+                .as_ref()
+                .map(|career| awards::lines(career, &self.awards(source)))
+                .unwrap_or_default(),
         }
     }
 

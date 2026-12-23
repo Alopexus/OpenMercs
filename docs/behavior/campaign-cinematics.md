@@ -115,6 +115,41 @@ logs: `out/fmv-followup-callers.log`, `out/fmv-followup-routes.log`,
   C03A and retirement is not offered. The Commander's death and insolvency
   still end a free-play career, before this test.
 
+## An abort and a defeat that would end the career (OpenMercs, Enhanced, 2026-12-23)
+
+Where a contract's first failure successor is `DEATH`, the original ends the
+career on an abort as on a defeat, and plays `MRICH` or `MPOORW` by worth. Under
+Enhanced an abort (outcome code 0, the pilot alive) goes back to before the
+mission with nothing settled, in co-op for every player, and a defeat (3, or 4
+out of time) plays `MDEATH` or `MPOORW` by what the contract's own report says
+became of the pilot, a lost `LUT4CAM1` in place of `MEND` among them. Classic is
+the original's. The table is in [ADR 0327](../decisions/0327-an-abort-is-not-the-end-of-a-career.md).
+
+## The credits after the story (OpenMercs, 2026-12-24)
+
+The original shows none. Here a roll follows the film that ends the story, under both presets: `MRICH` or `MPOORW` after
+`LUT4CAM1`, `MEND` in the linear mode, or the choice to play on. No other ending has it. It is one of the shell's
+cinematics (`Cinematic::Credits`), with no film. The cases are in
+[ADR 0339](../decisions/0339-the-credits-roll-after-the-storys-last-mission.md).
+
+## What the films show
+
+Looked at 2026-12-23, eight frames or more from each. No film that could end a
+story speaks a line or names a contract, but `MEND`'s caption names its battle.
+
+| Film | Seconds | What it shows |
+| --- | --- | --- |
+| `MDEATH` | 12.5 | Through a wounded pilot's eyes, on the ground by a burning wreck under a red sky: his bloody hand, his helmet out of reach, a man who walks up, aims a gun at him and fires. Red. |
+| `MEJECT` | 17.3 | Night, a Mech burning on a dark plain, seen from the ejection seat as it comes down beside the wreck; the parachute falls over the view. |
+| `MPOORW` | 12.0 | A dark, shabby room lit by a red sign: a hand with a can of beer, empty cans on the floor, Mechs fighting on an old screen. |
+| `MRICH` | 16.7 | A yacht on a blue sea, and a ringed hand with a martini. |
+| `MEND` | 83.9 | "Dinju Pass, Battle of Tukayyid": a long fight in a green valley, and at its end one assault Mech standing over it. A victory. |
+| `MLAND`, `MLAND2` | 10, 14 | A DropShip lands at night; `MLAND2` captions it "Planet: Outreach, May 10, 3044" first. |
+| `MTO` | 12.1 | A DropShip takes off. |
+| `MLETTER` | 47.3 | No picture (8 by 8): Colonel Harris's letter, read aloud. |
+| `NODATA` | 3.3 | Green lines of code and the words "No data available", spoken too. |
+| `DROP`, `LSHIP`, `SHIP`, `SHIPS`, `MBAY`, `SOLARSYS`, `COMSTAR` | 2 to 21 | Small silent panels of the shell. |
+
 ## Integration contract
 
 Pilot return movies precede settlement. Commander death discards only the

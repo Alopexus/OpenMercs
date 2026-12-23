@@ -835,7 +835,7 @@ pub fn commit_groups(mech: &mut Mech, working: &Mech) -> Accept {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     NoSuchRecord,
-    /// The dropship's 200 slots would be exceeded.
+    /// The dropship's slots would be exceeded.
     OverCapacity {
         used: i32,
         cost: i32,
@@ -1622,7 +1622,7 @@ mod tests {
             Err(Refusal::Unaffordable { .. })
         ));
         // Capacity: fill to the brim with ammunition, then refuse.
-        for _ in 0..199 {
+        for _ in 1..DROPSHIP_CAPACITY_SLOTS {
             career
                 .inventory
                 .push(item(ItemClass::Ammunition, 56, 0, false));
@@ -1630,7 +1630,7 @@ mod tests {
         career.balance = 1_000_000;
         assert_eq!(
             used_capacity(&career),
-            199 + catalog::SHELL_WEAPONS[56].critical_slots
+            DROPSHIP_CAPACITY_SLOTS - 1 + catalog::SHELL_WEAPONS[56].critical_slots
         );
         assert!(matches!(
             store_buy(&mut career, &mut offered, 0),
@@ -1780,7 +1780,8 @@ mod tests {
     #[test]
     fn store_capacity_precedes_money_and_ammo_sale_always_returns_to_market() {
         let mut c = Career::new(Mode::MercenaryCommander, "s", "u", "p", 0);
-        c.inventory = vec![item(ItemClass::Ammunition, 35, 1_000, false); 200];
+        c.inventory =
+            vec![item(ItemClass::Ammunition, 35, 1_000, false); DROPSHIP_CAPACITY_SLOTS as usize];
         let mut market = Offered::default();
         market
             .items
@@ -1788,7 +1789,10 @@ mod tests {
         let before = (c.clone(), market.clone());
         assert_eq!(
             store_buy(&mut c, &mut market, 0),
-            Err(Refusal::OverCapacity { used: 200, cost: 1 })
+            Err(Refusal::OverCapacity {
+                used: DROPSHIP_CAPACITY_SLOTS,
+                cost: 1
+            })
         );
         assert_eq!((c.clone(), market.clone()), before);
         c.inventory[0].damaged = true;

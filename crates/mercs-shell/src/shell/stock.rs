@@ -279,7 +279,11 @@ pub(super) fn stock_refusal(why: lab::Refusal) -> String {
             )
         }
         lab::Refusal::OverCapacity { used, cost } => {
-            format!("Storage full: {used} + {cost} exceeds 200 slots.")
+            format!(
+                "Storage full: {} + {cost} exceeds {} slots.",
+                grouped(used),
+                grouped(STORAGE_CAPACITY)
+            )
         }
         lab::Refusal::NotRepairable => "Ammunition cannot be repaired.".into(),
         lab::Refusal::NothingToRepair => "No damaged copy is owned.".into(),
@@ -290,7 +294,24 @@ pub(super) fn stock_refusal(why: lab::Refusal) -> String {
 fn rows(items: &[Item], state: &StockState) -> Vec<StockLine> {
     let query = state.query.to_lowercase();
     let mut rows: Vec<StockLine> = Vec::new();
+    // The words are made once a kind ([`same_copy`]'s), not once a record: a
+    // full hold is thousands of records of a few dozen kinds. A kind the
+    // search or the
+    // filter leaves out holds no row.
+    let mut kinds: std::collections::HashMap<_, Option<usize>> = Default::default();
     for (index, item) in items.iter().enumerate() {
+        let kind = (
+            item.class.code(),
+            item.catalog_index,
+            item.value,
+            item.damaged && item.class != ItemClass::Ammunition,
+        );
+        if let Some(row) = kinds.get(&kind) {
+            if let Some(row) = *row {
+                rows[row].quantity += 1;
+            }
+            continue;
+        }
         let category = if item.class == ItemClass::Equipment {
             LabCategory::Equipment
         } else {
@@ -312,12 +333,10 @@ fn rows(items: &[Item], state: &StockState) -> Vec<StockLine> {
             lab::slot_cost(item)
         );
         if !matches || !format!("{label} {detail}").to_lowercase().contains(&query) {
+            kinds.insert(kind, None);
             continue;
         }
-        if let Some(row) = rows.iter_mut().find(|r| same_copy(&r.key.item, item)) {
-            row.quantity += 1;
-            continue;
-        }
+        kinds.insert(kind, Some(rows.len()));
         rows.push(StockLine {
             key: StockKey {
                 index,
@@ -444,6 +463,7 @@ fn run_of(
 ) -> StockRun {
     let (mut career, mut offered) = (career.clone(), offered.clone());
     let (mut index, mut delta) = (key.index, 0i32);
+    let shown = !rows(std::slice::from_ref(&key.item), state).is_empty();
     let mut run = StockRun::default();
     while run.totals.len() < wanted {
         let receipt = match transact(&mut career, &mut offered, trade, index) {
@@ -464,16 +484,14 @@ fn run_of(
         } else {
             &career.inventory
         };
-        let Some(row) = rows(list, state)
-            .into_iter()
-            .find(|r| same_copy(&r.key.item, &key.item))
-        else {
+        // The row stands where the first of its records does.
+        let Some(first) = list.iter().position(|i| shown && same_copy(i, &key.item)) else {
             if run.totals.len() < wanted {
                 run.stop = Some(StockStop::Gone);
             }
             break;
         };
-        index = row.key.index;
+        index = first;
     }
     run
 }
@@ -1590,7 +1608,8 @@ mod tests {
             damaged: false,
         };
         let room = slots as usize;
-        s.career.as_mut().unwrap().inventory = std::iter::repeat_n(filler, 200 - room).collect();
+        s.career.as_mut().unwrap().inventory =
+            std::iter::repeat_n(filler, STORAGE_CAPACITY as usize - room).collect();
         let row = s.store_view().offered[2].key.clone();
         s.select_stock(true, row);
         press_five(&mut s, StockAction::Buy);
@@ -1599,6 +1618,54 @@ mod tests {
         let notice = s.notice.clone().unwrap();
         assert!(notice.contains("Bought 1 of 5"), "{notice}");
         assert!(notice.contains("Storage full"), "{notice}");
+    }
+    /// **The hold is far past the original's 200 slots**: a company with 200
+    /// filled buys on, one with [`STORAGE_CAPACITY`] filled is told the
+    /// figure, and that full hold comes back whole from its save.
+    #[test]
+    fn a_hold_past_two_hundred_slots_buys_on_and_a_full_one_survives_its_save() {
+        let ammunition = |value| Item {
+            class: ItemClass::Ammunition,
+            catalog_index: 47,
+            value,
+            installed: None,
+            damaged: false,
+        };
+        let mut s = market();
+        s.career.as_mut().unwrap().inventory = vec![ammunition(0); 200];
+        let row = s.store_view().offered[2].key.clone();
+        s.select_stock(true, row);
+        press(&mut s, StockAction::Buy);
+        let view = s.store_view();
+        assert_eq!(count(&view.owned, 58), 1, "{:?}", s.notice);
+        assert_eq!(view.used, 200 + lab::slot_cost(&view.owned[1].key.item));
+
+        let career = s.career.as_mut().unwrap();
+        career.inventory.clear();
+        // Forty kinds: the list holds a row a kind, however many of each.
+        let mut kinds = (0..40).map(ammunition).cycle();
+        while lab::used_capacity(career) < STORAGE_CAPACITY {
+            career.inventory.push(kinds.next().unwrap());
+        }
+        let view = s.store_view();
+        assert_eq!(view.used, STORAGE_CAPACITY);
+        assert_eq!(view.owned.len(), 40);
+        assert_eq!(
+            view.owned.iter().map(|l| l.quantity).sum::<usize>(),
+            STORAGE_CAPACITY as usize
+        );
+        press(&mut s, StockAction::Buy);
+        let notice = s.notice.clone().unwrap();
+        assert!(
+            notice.contains(&format!("exceeds {} slots", grouped(STORAGE_CAPACITY))),
+            "{notice}"
+        );
+        let root = std::env::temp_dir().join(format!("mercs-full-hold-{}", std::process::id()));
+        s.store = SaveStore::new(root.clone());
+        assert!(s.write_slot(AUTOSAVE).is_ok());
+        let file = s.store.load(AUTOSAVE).unwrap();
+        assert_eq!(file.career.inventory, s.career.as_ref().unwrap().inventory);
+        let _ = std::fs::remove_dir_all(root);
     }
     /// **SELL FIVE** undoes BUY FIVE at the sale's own price, and stops at
     /// what is owned, saying how many.

@@ -127,7 +127,7 @@ fn result(success: bool) -> MissionReturn {
         pilots: Vec::new(),
         result: MissionResult {
             tag: *b"MRES",
-            outcome_code: if success { OUTCOME_SUCCESS } else { 0 },
+            outcome_code: if success { OUTCOME_SUCCESS } else { 3 },
             unknown_08: -1,
             unknown_0c: -1,
             objectives: Vec::new(),
@@ -367,6 +367,8 @@ fn walk(source: &Archive, index: usize, offered: &str) -> Walk {
     let story_complete = shell.screen == Screen::StoryComplete;
     if story_complete {
         shell.finish_story(true, source);
+        // The credits, then the Bridge.
+        shell.finish_cinematic();
     }
     let contract = shell.contract.as_ref().unwrap();
     w.chain = format!(
@@ -571,6 +573,8 @@ fn take_and_fly(shell: &mut Shell, source: &Archive, index: usize) -> Result<Vec
     }
     if shell.screen == Screen::StoryComplete {
         shell.finish_story(true, source);
+        // The credits, then the Bridge.
+        shell.finish_cinematic();
     }
     Ok(flown)
 }

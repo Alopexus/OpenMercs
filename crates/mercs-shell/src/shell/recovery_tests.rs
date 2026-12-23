@@ -277,7 +277,7 @@ fn a_full_hold_and_company_property_left_are_both_named() {
         installed: None,
         damaged: false,
     };
-    career.inventory = vec![round; 200];
+    career.inventory = vec![round; salvage::HOLD_CAPACITY as usize];
     let second = career.hangar[0].clone();
     let identity = career.allocate_identity();
     career.hangar.push(Mech {
@@ -311,7 +311,7 @@ fn a_full_hold_and_company_property_left_are_both_named() {
     assert!(matches!(shell.confirm_leaving_salvage(), Effect::Saved(_)));
     let career = shell.career.as_ref().unwrap();
     assert_eq!(career.hangar.len(), 1);
-    assert_eq!(career.inventory.len(), 199);
+    assert_eq!(career.inventory.len(), salvage::HOLD_CAPACITY as usize - 1);
 }
 
 /// **The company's stores list copies as one line with their count.** Two

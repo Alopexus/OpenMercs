@@ -302,8 +302,9 @@ fn an_intact_part_loses_no_value_by_being_fitted_and_taken_off() {
 #[test]
 fn a_wrecks_damaged_parts_need_room_in_the_hold() {
     let mut shell = returned(vec![battered(), wreck("Sound")]);
+    const FULL: usize = mercs_campaign::career::DROPSHIP_CAPACITY_SLOTS as usize;
     let bin = item(ItemClass::Ammunition, 40, 100, false);
-    shell.career.as_mut().unwrap().inventory = vec![bin; 200];
+    shell.career.as_mut().unwrap().inventory = vec![bin; FULL];
     let mechs = shell.career.as_ref().unwrap().hangar.len();
     shell.open_salvage(&Wrecks);
     shell.store_salvage();
@@ -315,6 +316,6 @@ fn a_wrecks_damaged_parts_need_room_in_the_hold() {
     let career = shell.career.as_ref().unwrap();
     assert_eq!(
         (career.hangar.len(), career.inventory.len()),
-        (mechs + 1, 200)
+        (mechs + 1, FULL)
     );
 }

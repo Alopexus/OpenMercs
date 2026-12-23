@@ -141,6 +141,7 @@ fn a_locked_lobby_is_listed_found_by_a_second_client_and_joined_only_with_its_pa
         log: false,
         strikes: Vec::new(),
         end_after: None,
+        enemies_fall: None,
     })
     .unwrap();
     let facts = lobby.listing_facts(&shell);

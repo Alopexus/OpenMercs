@@ -3227,6 +3227,15 @@ pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
     (m.bytes, i.bytes)
 }
 
+/// The bytes of [`encode_coop_mech`]'s inventory record for `items` items:
+/// its version and count, then fifteen an item. The lobby's state refuses a
+/// record past 64 KiB (`mercs_net::coop::MAX_INVENTORY_RECORD`), 4,368
+/// items, which is what sets [`crate::career::DROPSHIP_CAPACITY_SLOTS`].
+#[must_use]
+pub const fn coop_inventory_bytes(items: usize) -> usize {
+    6 + 15 * items
+}
+
 /// **[`encode_coop_mech`]'s Mech record alone**, with no inventory (a net
 /// game's seated design, protocol 30: what the server derived and tells
 /// every client, `mercs_net::msg::SlotDesign`).
@@ -13213,6 +13222,7 @@ mod tests {
         let (mech_back, items_back) = decode_coop_mech(&m, &i).unwrap();
         assert_eq!(&mech_back, mech);
         assert_eq!(&items_back, inventory);
+        assert_eq!(i.len(), coop_inventory_bytes(inventory.len()));
         assert!(decode_coop_mech(&m[..m.len() - 1], &i).is_err());
         assert!(decode_coop_mech(&m, &i[..i.len() - 1]).is_err());
         let mut long = m.clone();

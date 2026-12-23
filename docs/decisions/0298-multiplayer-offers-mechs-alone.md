@@ -7,6 +7,9 @@
   [ADR 0296](0296-a-server-may-bar-clan-mechs-and-technology.md) (the nearest refusal with a sentence),
   `docs/behavior/netmech.md`, *Players and Mechs*.
 
+> **One exception since, 2026-12-23**: a co-op player the commander has no Mech for flies `sva00std` for the mission
+> ([ADR 0332](0332-a-player-without-a-mech-is-lent-a-savannah-master.md)). No list offers it and nobody asks for it.
+
 ## Context
 
 The multiplayer page's Mech selector and the server window's chips offered every configuration the archive's own

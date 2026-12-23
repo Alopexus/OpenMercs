@@ -61,6 +61,8 @@ pub struct PlayerReport {
     pub refits: Vec<Result<i32, String>>,
     pub flights: Vec<BotReport>,
     pub debriefs: Vec<(bool, Vec<DebriefLine>)>,
+    /// Missions the commander called off, to be flown again.
+    pub called_off: u32,
     pub chat: Vec<(String, String)>,
 }
 
@@ -161,6 +163,11 @@ pub fn run(config: &PlayerConfig) -> io::Result<PlayerReport> {
                     say(format!("debrief: success {success}, {lines:?}"));
                     report.debriefs.push((success, lines));
                 }
+            }
+            Heard::CalledOff => {
+                say("the commander called the mission off".into());
+                report.called_off += 1;
+                remote.set_ready(true);
             }
             Heard::Chat { from, text } => report.chat.push((from, text)),
             Heard::Unreadable => say("an unreadable notice".into()),

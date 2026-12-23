@@ -87,6 +87,9 @@ pub struct Flight {
     pub career_flies: bool,
     /// Escape was pressed: the mission counts as failed.
     pub abandoned: bool,
+    /// Abandoning it is not a failure but a return to before it
+    /// (`Shell::abort_flies_again`), and the mission menu says so.
+    pub flies_again: bool,
     /// When the runtime reported the mission over.
     pub over_since: Option<Instant>,
 }
@@ -6386,6 +6389,14 @@ pub fn selftest_screens(bytes: &[u8]) {
     } else {
         archive
     };
+    // `MERCS_SELFTEST_COOP`: the co-op pages alone.
+    if std::env::var_os("MERCS_SELFTEST_COOP").is_some() {
+        return selftest_coop_page(bytes);
+    }
+    // `MERCS_SELFTEST_CREDITS=skip|whole`: the credits in a window alone.
+    if let Ok(how) = std::env::var("MERCS_SELFTEST_CREDITS") {
+        return selftest_credits(bytes.to_vec(), how.trim() == "whole");
+    }
     let root = std::env::temp_dir().join(format!("mercs-shell-selftest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut shell = Shell::new(SaveStore::new(root.clone()));
@@ -7612,6 +7623,16 @@ pub fn selftest_screens(bytes: &[u8]) {
     }
     shell.screen = mercs_shell::Screen::Ending;
     shoot("ending", &mut shell);
+    // **And ones that ended on a mission they lost** (ADR 0327): executed,
+    // captured, and the story's last battle.
+    for name in ["sig2cam1", "iva3cam1", "lut4cam1"] {
+        if let Ok(mut lost) = mercs_campaign::progression::load_definition(name, &archive) {
+            lost.last_mission_success = false;
+            let was = shell.contract.replace(lost);
+            shoot(&format!("ending-defeated-{name}"), &mut shell);
+            shell.contract = was;
+        }
+    }
     // **Instant Action's setup page** (ADR 0274; `MERCS_INSTANT_ACTION=setup`
     // opens it from the title), on a fixed seed, its planets from the
     // original's shell beside `MERCS_PRJ`, over a title with no career open.
@@ -8075,6 +8096,7 @@ pub fn selftest_coop_join(bytes: Vec<u8>, path: String) {
         log: true,
         strikes: Vec::new(),
         end_after: None,
+        enemies_fall: None,
     }) {
         Ok(lobby) => lobby,
         Err(error) => return say(format!("the lobby: {error}")),
@@ -8717,6 +8739,7 @@ pub fn selftest_coop_page(bytes: &[u8]) {
         let mut host = host.borrow_mut();
         for _ in 0..3 {
             let (painted, _) = host.run(size, |context| {
+                context.data_mut(|d| d.insert_temp(egui::Id::new(screens::TITLE_STILL), true));
                 screens::draw(context, shell, &archive, &mut notice, &mut effect);
             });
             paint = Some(painted);
@@ -8832,9 +8855,72 @@ pub fn selftest_coop_page(bytes: &[u8]) {
     let _ = pump_until(&mut shell, &|p| {
         p.lance.iter().any(|r| r.key == Some(key) && r.row.ready)
     });
+    // **A second player in this client**, whose own page of the lobby is a
+    // picture too (`MERCS_NET_IDENTITY`, a file of the run's own): the
+    // company has no Mech for either, so both fly the loan (ADR 0332).
+    let mut player_page = Shell::new(SaveStore::new(out.join("coop-page-player-saves")));
+    if std::env::var_os("MERCS_NET_IDENTITY").is_some() {
+        crate::net_shell::NO_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+        let nobody = std::net::UdpSocket::bind("127.0.0.1:0").expect("a loopback socket");
+        let quiet = mercs_net::discovery::BrowserOptions {
+            targets: vec![nobody.local_addr().expect("its address")],
+            ..mercs_net::discovery::BrowserOptions::default()
+        };
+        crate::net_shell::with(|page| page.open_at(bytes, quiet));
+        let hash = mercs_server::archive_hash(bytes);
+        crate::coop_remote::with(|l| l.join(&at.to_string(), "Holt", hash, ""));
+        let told = || {
+            crate::coop_remote::with(|l| {
+                l.pump(Instant::now());
+                l.remote().is_some_and(|r| r.state().is_some())
+            })
+        };
+        let _ = pump_until(&mut shell, &|p| {
+            told();
+            !p.waiting.is_empty()
+        });
+        crate::coop_host::with(|h| {
+            if let Some(holt) = h
+                .page(&shell)
+                .and_then(|p| p.waiting.first().map(|w| w.key))
+                && let Some(lobby) = h.lobby()
+            {
+                lobby.admit(&mut shell, &holt);
+            }
+        });
+        let _ = pump_until(&mut shell, &|_| told());
+        shoot("guest", &mut player_page);
+    }
     shoot("lance", &mut shell);
     crate::coop_host::with(|h| h.assigning = Some(key));
     shoot("assign", &mut shell);
+    // **A last chance launched and called off** (ADR 0327): the commander's
+    // page and the second player's, both still in the lobby.
+    if std::env::var_os("MERCS_NET_IDENTITY").is_some()
+        && let Ok(chance) = mercs_campaign::progression::load_definition("gra4cam1", &archive)
+        && let Some(career) = &mut shell.career
+    {
+        career.deployment.dock();
+        let _ = career.deployment.depart(chance.definition.clone());
+        shell.contract = Some(chance);
+        let called_off = crate::coop_host::with(|h| {
+            h.assigning = None;
+            let _ = h.launch(&mut shell, &archive);
+            let _ = h.take_flight();
+            h.finish(&mut shell)
+        });
+        println!("selftest-coop-page: called off: {called_off:?}");
+        let _ = pump_until(&mut shell, &|_| {
+            crate::coop_remote::with(|l| {
+                l.pump(Instant::now());
+                l.remote().is_some_and(|r| r.called_off())
+            })
+        });
+        let _ = crate::net_shell::take_join();
+        shoot("called-off-guest", &mut player_page);
+        shell.select_tab(mercs_shell::Tab::Coop);
+        shoot("called-off", &mut shell);
+    }
     // `MERCS_COOP_STAY_HOSTING=1`: the run ends still hosting, as a player
     // closing the game does (the owner's first flight's crash).
     if std::env::var("MERCS_COOP_STAY_HOSTING").is_err() {
@@ -10119,6 +10205,8 @@ fn review_debriefs(
         // short one.
         ("mcc1-won", "mcc1cam1", 2, corrected),
         ("tra1-won", "tra1cam1", 2, corrected),
+        // Won with a list to hand over (ADR 0326).
+        ("gra5-won", "gra5cam1", 2, corrected),
     ] {
         let won = code == 2;
         cases.push((
@@ -10180,6 +10268,11 @@ fn review_debriefs(
             // Every case settles against the career as it was founded, so
             // the two presets' pictures differ only where the screen does.
             shell.career.clone_from(&founded);
+            // On the contract, as the launch has it: a settled result with
+            // no deployment is no state a save can hold.
+            if let Some(career) = &mut shell.career {
+                career.deployment.depart(name.clone());
+            }
             shell.mission_returned(MissionReturn {
                 aerotech_lost: None,
                 launched_under: ruleset,
@@ -11161,6 +11254,7 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         launch: *launch,
         career_flies: career_lance_reaches(&closure),
         abandoned: false,
+        flies_again: shell.abort_flies_again(),
         over_since: (ending.trim() == "hold").then(Instant::now),
     };
     let mut app = App::new(client, window.take(), Some(flight));
@@ -11560,6 +11654,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     launch: launch.clone(),
                     career_flies: career_lance_reaches(&closure),
                     abandoned: false,
+                    flies_again: shell.abort_flies_again(),
                     over_since: None,
                 };
                 let mut app = App::new(client, window.take(), Some(flight));
@@ -11752,6 +11847,8 @@ fn instant_action_seated(
 /// carry out.
 struct ShellApp<'a> {
     opening: Option<crate::opening::Opening>,
+    /// The credits while they roll (ADR 0339).
+    credits: Option<crate::credits::Roll>,
     vr: crate::vr_frames::VrFrames,
     pointers: crate::vr_shell::Pointers,
     environment: crate::shell_environment::Environment,
@@ -11961,6 +12058,23 @@ fn shell_menu_steps(
     steps
 }
 
+/// Whether this frame has a press that asks to skip the credits: any of the
+/// pad's buttons, or a step a flight device's button (or a script) made.
+fn skips_credits(
+    now: &crate::pad::PadState,
+    before: &crate::pad::PadState,
+    steps: &[crate::pad_bindings::MenuNav],
+) -> bool {
+    use crate::pad_bindings::MenuNav as Nav;
+    (now.connected
+        && crate::pad::PadButton::ALL
+            .iter()
+            .any(|&button| now.pressed(before, button)))
+        || steps
+            .iter()
+            .any(|step| !matches!(step, Nav::Up | Nav::Down | Nav::Left | Nav::Right))
+}
+
 /// **One frame's pad steps through the shell** (`ShellApp::read_pad`'s
 /// tail, and a test's way in): the on-screen keyboard's, B's chain of
 /// backs, Menu's LAUNCH, and the rest as the focus's moves and presses.
@@ -12148,6 +12262,7 @@ impl<'a> ShellApp<'a> {
         keyboard.set_board(ui.fits_touch());
         Self {
             opening: None,
+            credits: None,
             vr: crate::vr_frames::VrFrames::for_shell(),
             pointers: Default::default(),
             archive,
@@ -12257,6 +12372,10 @@ impl<'a> ShellApp<'a> {
     fn shell_back(&mut self) {
         if let Some(opening) = &mut self.opening {
             opening.skip();
+            return;
+        }
+        if let Some(roll) = &mut self.credits {
+            roll.press();
             return;
         }
         use crate::pad_bindings::MenuNav;
@@ -12416,6 +12535,13 @@ impl<'a> ShellApp<'a> {
         if self.focus_log && !steps.is_empty() {
             println!("pad-focus: frame {frame} steps {steps:?}");
         }
+        // The credits take every button; a stick at rest or drifting is none.
+        if let Some(roll) = &mut self.credits {
+            if skips_credits(&now, &before, &steps) {
+                roll.press();
+            }
+            return;
+        }
         // **The prompt up takes the steps** (the devices', the pad's, a
         // script's): nothing behind it moves.
         if crate::devices::prompt::with(|p| p.shown().is_some()) {
@@ -12544,6 +12670,11 @@ impl<'a> ShellApp<'a> {
         }
     }
 
+    /// Whether the shell is at the credits (ADR 0339).
+    fn credits_rolling(&self) -> bool {
+        self.shell.cinematic() == Some(mercs_shell::shell::Cinematic::Credits)
+    }
+
     fn directory_visibility(&self) {
         crate::net_shell::with(|p| {
             if p.open {
@@ -12636,7 +12767,18 @@ impl<'a> ShellApp<'a> {
             .environment
             .room_settled(self.shell.screen, self.shell.deployed());
         let situation = self.situation();
-        if self.opening.is_none() {
+        // The credits have the output to themselves while they roll.
+        if !self.credits_rolling() {
+            if self.credits.take().is_some() {
+                self.music.end_credits();
+            }
+        } else if self.credits.is_none() {
+            self.credits = Some(crate::credits::Roll::start(&mut self.music));
+        }
+        if let Some(roll) = &mut self.credits {
+            roll.step(&mut self.music);
+            self.repaint_due = true;
+        } else if self.opening.is_none() {
             self.music.update(&situation, curtain, settled);
         }
         let heard = crate::shell_sound::heard_as(self.shell.screen, self.shell.in_main_menu());
@@ -12711,6 +12853,7 @@ impl<'a> ShellApp<'a> {
                 pad_driving,
                 title_live,
                 pointers,
+                credits,
                 ..
             } = self;
             let mut effect = None;
@@ -12724,7 +12867,10 @@ impl<'a> ShellApp<'a> {
                     d.insert_temp(egui::Id::new(screens::TITLE_LIVE), *title_live);
                     d.remove::<bool>(egui::Id::new(screens::TITLE_SHOWN));
                 });
-                screens::draw(context, shell, archive, notice, &mut effect);
+                match credits.as_mut() {
+                    Some(roll) => roll.show(context),
+                    None => screens::draw(context, shell, archive, notice, &mut effect),
+                }
                 // P7: the traced textures built from the player's archive.
                 crate::resident_world::textures::traced::draw_progress(context);
                 title_up = context
@@ -12769,7 +12915,11 @@ impl<'a> ShellApp<'a> {
                     settled,
                 );
                 let before = shell.screen;
-                let produced = media.advance_shell(shell);
+                let produced = if credits.as_ref().is_some_and(crate::credits::Roll::over) {
+                    shell.finish_cinematic()
+                } else {
+                    media.advance_shell(shell)
+                };
                 if !matches!(produced, Effect::None) {
                     effect = Some(produced);
                 }
@@ -13686,6 +13836,8 @@ impl ApplicationHandler for ShellApp<'_> {
                 || self.ui.has_input()
                 || self.paint.is_none()
                 || self.media.active()
+                || self.credits.is_some()
+                || self.credits_rolling()
                 || self.letter.pending()
                 || self.budget.is_some()
                 || self.environment.busy()
@@ -13805,6 +13957,23 @@ pub(crate) use screens::test_title;
 mod screens {
     mod salvage_screen {
         include!("salvage_screen.rs");
+    }
+
+    /// What the ending says of the company: how its defeat came out (ADR
+    /// 0327), or what it was worth.
+    fn ending_verdict(ending: &mercs_shell::shell::EndingView) -> String {
+        match (ending.defeat, ending.mode) {
+            (Some(line), _) => line.to_owned(),
+            (None, Mode::Mercenary) => "The linear campaign is over.".to_owned(),
+            (None, Mode::MercenaryCommander) if ending.net_worth >= ending.threshold => format!(
+                "Rich: the company's worth clears {}.",
+                money(ending.threshold)
+            ),
+            (None, Mode::MercenaryCommander) => format!(
+                "Poor: the company's worth falls short of {}.",
+                money(ending.threshold)
+            ),
+        }
     }
     mod roster_screen {
         include!("roster_screen.rs");
@@ -14713,6 +14882,7 @@ mod screens {
         record: &mercs_shell::shell::DebriefRecord,
         text: Option<&mercs_shell::shell::DebriefText>,
         news_open: bool,
+        awards: &[String],
     ) {
         use mercs_shell::shell::Block;
         let news = text.and_then(|t| t.news.as_ref());
@@ -14734,6 +14904,8 @@ mod screens {
             .salvage_withheld
             .filter(|_| !record.salvage_allowed)
             .map(|w| w.line());
+        // What the contract hands over, the same way.
+        let mut awards = awards.to_vec();
         egui::ScrollArea::vertical()
             .id_salt(("debrief", news_open))
             .max_height(ui.available_height().max(200.0))
@@ -14749,7 +14921,8 @@ mod screens {
                             text.report.split(|b| matches!(b, Block::Table)).enumerate()
                         {
                             if index > 0 {
-                                objectives_table(ui, &record.table, withheld.take());
+                                objectives_table(ui, &record.table, withheld.take(), &awards);
+                                awards.clear();
                             }
                             authored(ui, part, Register::Orders);
                         }
@@ -14800,6 +14973,9 @@ mod screens {
                 } else if record.salvage_withheld.is_none() {
                     muted(ui, "Salvage: none on this contract.");
                 }
+                for line in &awards {
+                    data(ui, line);
+                }
             });
     }
 
@@ -14807,11 +14983,13 @@ mod screens {
     /// (`0x1001BB15`): *Time*, *Type*, *Objective*, *Status* and, in career
     /// mode, *Reward*, completed objectives first by time; then the cash
     /// bounty, or outside career mode the kill count; then `withheld`, the
-    /// reason a won mission offers no salvage, in the bounty's weight.
+    /// reason a won mission offers no salvage, and `awards`, what the
+    /// contract hands over, in the bounty's weight.
     fn objectives_table(
         ui: &mut Ui,
         table: &mercs_campaign::debrief::Table,
         withheld: Option<&str>,
+        awards: &[String],
     ) {
         ui.add_space(8.0);
         if table.rows.is_empty() {
@@ -14877,7 +15055,10 @@ mod screens {
             }
             None => {}
         }
-        if let Some(line) = withheld {
+        for line in withheld
+            .into_iter()
+            .chain(awards.iter().map(String::as_str))
+        {
             data(ui, line);
         }
         ui.add_space(8.0);
@@ -15896,6 +16077,14 @@ mod screens {
         }
         // **The touch shell's pages of board 2** (`shell_touch`), on the
         // kit's frame; the desktop's below, unchanged, when it is not.
+        // The ending's film has gone and the credits come next: black between.
+        if shell.credits_due() && crate::media::ended(context) {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(Color32::BLACK))
+                .show(context, |_| {});
+            context.request_repaint();
+            return;
+        }
         let touch = crate::ui::touch::kit::fitted(context);
         if !touch && movie_fills_window(shell.screen) && crate::media::draw_fullscreen(context) {
             return;
@@ -16168,10 +16357,7 @@ mod screens {
                             );
                             figure(
                                 ui,
-                                &format!(
-                                    "Storage              {} / {}",
-                                    bridge.storage_used, bridge.storage_capacity
-                                ),
+                                &format!("Storage              {} slots used", bridge.storage_used),
                             );
                             ui.add_space(12.0);
                             section_label(ui, "Career");
@@ -16967,6 +17153,7 @@ mod screens {
                                     record,
                                     debrief.text.as_ref(),
                                     debrief.news_open,
+                                    &debrief.awards,
                                 );
                             });
                         let moment = debrief_count(&columns[1], record);
@@ -17008,23 +17195,7 @@ mod screens {
                             &format!("Net worth            {}", money(ending.net_worth)),
                         );
                         ui.add_space(16.0);
-                        let verdict = match ending.mode {
-                            Mode::Mercenary => "The linear campaign is over.".to_owned(),
-                            Mode::MercenaryCommander => {
-                                if ending.net_worth >= ending.threshold {
-                                    format!(
-                                        "Rich: the company's worth clears {}.",
-                                        money(ending.threshold)
-                                    )
-                                } else {
-                                    format!(
-                                        "Poor: the company's worth falls short of {}.",
-                                        money(ending.threshold)
-                                    )
-                                }
-                            }
-                        };
-                        reading(ui, &verdict);
+                        reading(ui, &ending_verdict(&ending));
                         crate::media::draw(ui, 280.0);
                         ui.add_space(32.0);
                         if primary(ui, "MAIN MENU") {
@@ -17145,17 +17316,6 @@ mod screens {
                 shell_touch::movie(context, MovieSkip::Movie, &words)
             }
             View::Ending(ending) => {
-                let verdict = match ending.mode {
-                    Mode::Mercenary => "The linear campaign is over.".to_owned(),
-                    Mode::MercenaryCommander if ending.net_worth >= ending.threshold => format!(
-                        "Rich: the company's worth clears {}.",
-                        money(ending.threshold)
-                    ),
-                    Mode::MercenaryCommander => format!(
-                        "Poor: the company's worth falls short of {}.",
-                        money(ending.threshold)
-                    ),
-                };
                 let mut words = vec![(
                     format!("THE {} STAND DOWN", ending.unit_name.to_uppercase()),
                     palette::TEXT_TITLE,
@@ -17176,7 +17336,7 @@ mod screens {
                         14.0,
                     ));
                 }
-                words.push((verdict, palette::AMBER, 16.0));
+                words.push((ending_verdict(ending), palette::AMBER, 16.0));
                 shell_touch::movie(context, MovieSkip::MainMenu, &words)
             }
             // Board 4: Options on the whole frame, from the title or the
@@ -18471,6 +18631,34 @@ mod screens {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod credits_input_tests {
+    use super::*;
+    use crate::pad::{PadButton, PadState};
+    use crate::pad_bindings::MenuNav as Nav;
+
+    /// **Any button of the pad skips the credits, no stick does**, and a
+    /// flight device's button does by the step it makes.
+    #[test]
+    fn every_pad_button_is_a_press_and_a_stick_is_not() {
+        let rest = PadState {
+            connected: true,
+            ..PadState::default()
+        };
+        for (index, button) in PadButton::ALL.into_iter().enumerate() {
+            let mut now = rest.clone();
+            now.buttons[index] = true;
+            assert!(skips_credits(&now, &rest, &[]), "{button:?}");
+            assert!(!skips_credits(&now, &now, &[]), "{button:?} held");
+        }
+        let mut pushed = rest.clone();
+        pushed.left = [0.0, -1.0];
+        assert!(!skips_credits(&pushed, &rest, &[Nav::Down]));
+        assert!(skips_credits(&rest, &rest, &[Nav::Accept]));
+        assert!(skips_credits(&rest, &rest, &[Nav::Back]));
     }
 }
 

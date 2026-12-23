@@ -135,13 +135,13 @@ fn quote(ui: &mut Ui, shell: &mut Shell, quote: &StockQuote, funds: i32) {
         if five.is_none() {
             muted(
                 ui,
-                &format!("Storage after: {} / 200", quote.capacity_after),
+                &format!("Storage after: {} slots", quote.capacity_after),
             );
         }
     });
     // With two buttons the line goes under them, and says what FIVE takes.
     if let Some(five) = five {
-        let mut words = format!("Storage after: {} / 200", quote.capacity_after);
+        let mut words = format!("Storage after: {} slots", quote.capacity_after);
         if quote.refusal.is_none() {
             words += &format!(" · {five}: {} for {}", quote.many, money(quote.many_delta));
         }
@@ -302,7 +302,7 @@ pub(super) fn draw(
         },
         |ui| {
             panel(ui, "Owned inventory", |ui| {
-                data(ui, &format!("{} / 200 storage slots", view.used));
+                data(ui, &format!("{} storage slots used", view.used));
                 ui.add_space(10.0);
                 let list = egui::ScrollArea::vertical()
                     .id_salt("store-owned-list")

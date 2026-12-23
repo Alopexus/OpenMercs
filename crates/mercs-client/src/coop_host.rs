@@ -513,6 +513,7 @@ impl Host {
             log: true,
             strikes: Vec::new(),
             end_after: None,
+            enemies_fall: None,
         };
         let lobby = CoopLobby::start(config).map_err(|e| format!("The lobby did not open: {e}"))?;
         let at = lobby.local_addr();
@@ -634,8 +635,10 @@ impl Host {
     /// **After the commander's flight**: the match ended if he left it
     /// early (his leaving ends it for everyone), then settled through the
     /// lobby, the shared debrief told to every player and kept for his own
-    /// debrief's panel.
-    pub(crate) fn finish(&mut self, shell: &mut Shell) -> Result<CoopDebrief, String> {
+    /// debrief's panel. `None` where he called off a mission that can be
+    /// flown again (ADR 0327): the shell is aboard the DropShip, and the
+    /// lobby open.
+    pub(crate) fn finish(&mut self, shell: &mut Shell) -> Result<Option<CoopDebrief>, String> {
         let lobby = self.lobby.as_mut().ok_or("The lobby closed.")?;
         if lobby.mission().is_none() {
             return Err("No co-op mission is in flight.".into());
@@ -652,11 +655,14 @@ impl Host {
             return Err("The match did not stop.".into());
         }
         let debrief = lobby.settle(shell)?;
-        println!(
-            "coop: settled, success {}, {:?}",
-            debrief.success, debrief.lines
-        );
-        self.debrief = Some(debrief.clone());
+        match &debrief {
+            Some(debrief) => println!(
+                "coop: settled, success {}, {:?}",
+                debrief.success, debrief.lines
+            ),
+            None => println!("coop: called off, nothing recorded"),
+        }
+        self.debrief.clone_from(&debrief);
         self.shown = None;
         self.answer_lan(shell);
         Ok(debrief)
