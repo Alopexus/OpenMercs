@@ -1893,6 +1893,40 @@ the transactions, the save or a co-op edit.
   original's store has four lists, energy, projectile, missile and equipment,
   and none for ammunition (`0x10049C6C`, above).
 
+## A fitted part says its technology, two clicks fit it, and a whole card selects (OpenMercs, both presets)
+
+Presentation only: no rule, save, protocol or design-file change, and each
+press is an edit the lab had.
+
+- **Technology.** The inventory's row has said `Clan` or `Inner Sphere`
+  since the weapon table's `+0x3C` was read; a fitted weapon did not, and 22
+  names (Gauss rifle, LRM 5, Medium pulse laser) stand for a weapon of each.
+  `CriticalLine::technology` and `LabWeaponLine::technology` carry the same
+  words, for a weapon and for its ammunition: under the name in a slot,
+  beside it in the weapon groups' rows, on the second line of the touch
+  frame's. A slot too narrow for `Inner Sphere`, as the touch frame's are,
+  says `IS`, the Hangar's word. A lost part waiting for repair says it too. Equipment has no mark: an inventory record
+  of a heat sink, a jump jet, CASE or MASC names no technology and fits
+  either kind of Mech.
+- **Two clicks** within half a second on one row of the inventory do what
+  its FIT does, into the selected section; two on a fitted part do what its
+  `−` does. Each is one edit. One click does neither, so nothing moves
+  between the two. The pair is counted for the row or the part itself
+  (`mechlab_screen::twice`), not by the toolkit, whose double click counts
+  any two near in time. A drag starts once the pointer moves; before, it
+  started with the press.
+- **What stays.** A refused fit puts its reason in the bar, with its
+  figures. Any slot of a part of several takes the whole part off. A fixed
+  slot (engine, gyro and the like) and a reserved one stay and the bar says
+  why; an empty one does nothing. FIT and `−` are where they were.
+- **The touch frame** takes two taps the same way, on a row and on a slot's
+  cell; a drag there is the list's scroll. **On a pad** Y fits and X takes
+  off (ADR 0302).
+- **A section's card** selects its section wherever it is clicked, and its
+  edge lights under the pointer. Its name is still the pad's stop. The
+  store's, the owned Mechs' and the salvage screen's rows took a click
+  anywhere already.
+
 ## Related specifications
 
 - [Campaign career state record](campaign-career-state.md)

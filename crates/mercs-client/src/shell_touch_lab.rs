@@ -676,11 +676,18 @@ fn lab_loadout(
                     },
                     false,
                 );
-                // The slot's number; why one cannot come out is under the
-                // slots, as a cell's line cannot hold it.
+                // The slot's number and a weapon's technology; why one
+                // cannot come out is under the slots, as a cell's line
+                // cannot hold it.
                 let (words, ink) = (
                     if critical.reserved {
                         format!("slot {:02} · moves", critical.slot + 1)
+                    } else if let Some(technology) = critical.technology {
+                        format!(
+                            "slot {:02} · {}",
+                            critical.slot + 1,
+                            mechlab_screen::short_technology(technology)
+                        )
                     } else {
                         format!("slot {:02}", critical.slot + 1)
                     },
@@ -703,6 +710,18 @@ fn lab_loadout(
                         2.5,
                         kit::colour(palette::AMBER_BRIGHT),
                     );
+                }
+                // Two taps on the part take it off as its `-` does; a drag
+                // stays the scroll's, and the pad has the `-`.
+                let part = egui::Id::new((
+                    "touch-lab-slot",
+                    section.index,
+                    critical.slot,
+                    critical.code,
+                ));
+                let tapped = ui.interact(cell, part, egui::Sense::CLICK).clicked();
+                if mechlab_screen::twice(ui.ctx(), part, tapped) {
+                    *act = Some(Act::LabTakeOff(section.index, critical.slot));
                 }
                 let id = egui::Id::new(("touch-lab-remove", section.index, critical.slot));
                 let remove = egui::Rect::from_min_size(
@@ -1014,6 +1033,13 @@ fn lab_stock(
                 ink,
                 false,
             );
+            // Two taps on the row do what FIT does, and where FIT is dark the
+            // notice says why; a drag stays the list's.
+            let line = egui::Id::new(("touch-lab-row", item.index, &item.label));
+            let tapped = ui.interact(body, line, egui::Sense::CLICK).clicked();
+            if mechlab_screen::twice(ui.ctx(), line, tapped) {
+                *act = Some(Act::LabPlace(item.index, view.selected_section));
+            }
             let id = egui::Id::new(("touch-lab-fit", item.index));
             let fit = egui::Rect::from_min_size(
                 egui::pos2(body.right() + 8.0, row.top()),
@@ -1733,6 +1759,10 @@ fn lab_groups(
                     groups.join(", ")
                 )
             };
+            let second = weapon.technology.map_or_else(
+                || second.clone(),
+                |technology| format!("{technology} · {second}"),
+            );
             row(
                 ui,
                 &weapon.label,

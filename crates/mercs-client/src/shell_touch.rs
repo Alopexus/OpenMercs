@@ -120,6 +120,9 @@ pub(super) enum Act {
     /// MechLab: a slot's remove button, its section and slot
     /// (`lab_remove`).
     LabRemove(usize, usize),
+    /// Two taps on a fitted part: as [`Self::LabRemove`], and one that
+    /// stays says why.
+    LabTakeOff(usize, usize),
     /// MechLab: an armour stepper, its section, REAR (true) or FRONT, and
     /// the step (`lab_armour`).
     LabArmour(usize, bool, i32),
@@ -7198,6 +7201,7 @@ mod tests {
                         } else {
                             "Empty".into()
                         },
+                        technology: (index == 2 && slot < 2).then_some("Inner Sphere"),
                         category: LabCategory::Missile,
                         active: slot < 12,
                         changed: index == 2 && slot == 0,
@@ -7663,6 +7667,7 @@ mod tests {
         .map(|(index, (label, group))| LabWeaponLine {
             index,
             label: label.to_owned(),
+            technology: Some("Inner Sphere"),
             category: if index == 2 {
                 LabCategory::Missile
             } else {
@@ -7838,6 +7843,7 @@ mod tests {
             .map(|index| mercs_shell::shell::LabWeaponLine {
                 index,
                 label: format!("Medium Laser #{}", index + 1),
+                technology: Some("Inner Sphere"),
                 category: LabCategory::Energy,
                 group: index % 2,
                 groups: 1 << (index % 2),

@@ -1,6 +1,6 @@
 //! The frozen MechLab display contract. No toolkit, drawing, or durable writes.
 
-use super::mechlab_equipment::{critical_weapon, weapon_category, weapon_label};
+use super::mechlab_equipment::{critical_weapon, technology_at, weapon_category, weapon_label};
 use super::*;
 use mercs_campaign::career::one_group_set;
 use mercs_campaign::coop::LabEdit;
@@ -13,6 +13,11 @@ pub struct CriticalLine {
     pub slot: usize,
     pub code: u16,
     pub label: String,
+    /// **A weapon's technology, or its ammunition's**, in the words the
+    /// inventory's rows use: `Clan` or `Inner Sphere`. None for equipment,
+    /// whose records name no technology (one heat sink, jump jet or CASE
+    /// fits either).
+    pub technology: Option<&'static str>,
     pub category: LabCategory,
     pub active: bool,
     pub changed: bool,
@@ -96,6 +101,8 @@ pub struct LabRefitOffer {
 pub struct LabWeaponLine {
     pub index: usize,
     pub label: String,
+    /// As [`CriticalLine::technology`].
+    pub technology: Option<&'static str>,
     pub category: LabCategory,
     pub group: usize,
     /// **Its groups, a bit a group** (tester feedback item 29): several or
@@ -664,6 +671,7 @@ impl Shell {
                     weapon_label(weapon.weapon_class as usize),
                     weapon.instance
                 ),
+                technology: technology_at(weapon.weapon_class as usize),
                 category: weapon_category(weapon.weapon_class as usize),
                 group: weapon.constructor_selector() as usize,
                 // Where the rules read one group a weapon, that one: a set
@@ -748,37 +756,43 @@ impl Shell {
                         .critical_slots
                         .iter()
                         .enumerate()
-                        .map(|(slot, &code)| CriticalLine {
-                            slot,
-                            code: held[slot].unwrap_or(code),
-                            label: if let Some(lost) = held[slot] {
-                                format!("Lost {} (repair)", critical_label(lost, config))
-                            } else if code == 0
-                                && before.is_some_and(|p| p.critical_slots[slot] == 0)
-                                && authored.is_some_and(|p| p.critical_slots[slot] != 0)
-                            {
-                                format!(
-                                    "Lost {} (repair)",
-                                    critical_label(
-                                        authored.unwrap().critical_slots[slot],
-                                        reference.as_ref().unwrap()
-                                    )
-                                )
-                            } else if lab::switch_reserved(code) {
-                                if i32::from(code) / 50 == lab::ALTERNATE_STRUCTURE_FAMILY / 50 {
-                                    "Endo steel".into()
+                        .map(|(slot, &code)| {
+                            // What stood here and is lost, with the
+                            // configuration its code is read in.
+                            let lost = held[slot].map(|lost| (lost, config)).or_else(|| {
+                                authored
+                                    .map(|p| p.critical_slots[slot])
+                                    .filter(|&lost| {
+                                        lost != 0
+                                            && code == 0
+                                            && before.is_some_and(|p| p.critical_slots[slot] == 0)
+                                    })
+                                    .zip(reference.as_ref())
+                            });
+                            let (shown, read_in) = lost.unwrap_or((code, config));
+                            CriticalLine {
+                                slot,
+                                code: held[slot].unwrap_or(code),
+                                technology: critical_weapon(shown, read_in).and_then(technology_at),
+                                label: if lost.is_some() {
+                                    format!("Lost {} (repair)", critical_label(shown, read_in))
+                                } else if lab::switch_reserved(code) {
+                                    if i32::from(code) / 50 == lab::ALTERNATE_STRUCTURE_FAMILY / 50
+                                    {
+                                        "Endo steel".into()
+                                    } else {
+                                        "Ferro-fibrous armour".into()
+                                    }
                                 } else {
-                                    "Ferro-fibrous armour".into()
-                                }
-                            } else {
-                                critical_label(code, config)
-                            },
-                            category: critical_weapon(code, config)
-                                .map_or(LabCategory::Equipment, weapon_category),
-                            active: slot < piece.active_critical_slots().len(),
-                            changed: before.is_none_or(|p| p.critical_slots[slot] != code),
-                            remove_refusal: None,
-                            reserved: held[slot].is_none() && lab::switch_reserved(code),
+                                    critical_label(code, config)
+                                },
+                                category: critical_weapon(code, config)
+                                    .map_or(LabCategory::Equipment, weapon_category),
+                                active: slot < piece.active_critical_slots().len(),
+                                changed: before.is_none_or(|p| p.critical_slots[slot] != code),
+                                remove_refusal: None,
+                                reserved: held[slot].is_none() && lab::switch_reserved(code),
+                            }
                         })
                         .collect(),
                     armour_max: lab::armour_ceiling(config.tonnage, index).unwrap_or(0),

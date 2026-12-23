@@ -17306,6 +17306,15 @@ mod screens {
                 mechlab_screen::ring_kept(context);
                 mechlab_screen::remove_part(shell, section, slot)
             }
+            Some(Act::LabTakeOff(section, slot)) => {
+                let view = shell.mechlab_view(archive);
+                view.sections
+                    .get(section)
+                    .and_then(|s| s.criticals.get(slot))
+                    .map_or(Effect::None, |part| {
+                        mechlab_screen::take_off(shell, section, part)
+                    })
+            }
             Some(Act::LabArmour(section, rear, by)) => shell.lab_armour(
                 section,
                 if rear {
@@ -18349,6 +18358,7 @@ mod store_screen_tests {
     include!("controller_traps_tests.rs");
     include!("pad_badges_tests.rs");
     include!("stacked_rows_tests.rs");
+    include!("lab_card_tests.rs");
     include!("starport_columns_tests.rs");
 }
 
