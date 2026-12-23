@@ -397,7 +397,7 @@ fn fs_main(in: Varyings) -> @location(0) vec4<f32> {
     fixed += lamp_light_marked(n, in.at, in.lights.y);
     // **The frame's point lights** (a burning wreck by a car, a blast, a
     // shot going by), as the Mechs take them.
-    fixed += point_lights(n, in.at, in.lights.x);
+    fixed = shouldered(fixed + point_lights(n, in.at, in.lights.x));
     if LINEAR_LIGHT && EXPOSURE != 0.0 {
         if EXPOSURE < 0.0 { fixed = pow(max(fixed, vec3<f32>(0.0)), vec3<f32>(2.2)); }
         else { fixed *= EXPOSURE; }
@@ -458,6 +458,21 @@ fn low_colour(base: vec3<f32>, alpha: f32, root: f32, depth: f32) -> vec3<f32> {
     c = mix(c, ground, more.y * (1.0 - smoothstep(0.5, 0.9, alpha)));
     let melt = smoothstep(far.x, max(far.y, far.x + 1.0), depth) * more.z;
     return mix(c, ground, melt);
+}
+
+// **More light than full, eased off** (the owner, 2026-12-23, of a tree beside
+// a blast at night burnt to flat white): the ground holds its light at full,
+// and here each flash was added to the last without an end, so a leaf took
+// three times its colour and lost its shape. Up to full nothing changes; past
+// it the light rises ever more slowly to `LIGHT_MOST`, its colour kept.
+const LIGHT_MOST: f32 = 1.8;
+fn shouldered(light: vec3<f32>) -> vec3<f32> {
+    let most = max(light.r, max(light.g, light.b));
+    if most <= 1.0 {
+        return light;
+    }
+    let room = LIGHT_MOST - 1.0;
+    return light * ((1.0 + room * (1.0 - exp((1.0 - most) / room))) / most);
 }
 
 // **A point light's reach** at `d` from it, as `remade.wgsl`'s: the
