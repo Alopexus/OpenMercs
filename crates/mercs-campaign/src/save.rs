@@ -50,19 +50,19 @@ use crate::ruleset::{
     CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard, DebrisGravity,
     DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth,
     EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks,
-    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredFighter, HoverStrafe,
-    HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw,
-    MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility,
-    MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
-    NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
-    PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
-    ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats,
-    ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace,
-    SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere,
-    StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter,
-    Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch,
-    WalkOff, WalkOffPush, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
-    WreckClearance, WreckParts,
+    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredConduct, HiredFighter,
+    HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise,
+    LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin,
+    MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
+    MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes,
+    OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs,
+    PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
+    SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan,
+    Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre,
+    SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour,
+    TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers,
+    TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire, WeaponPace,
+    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1138,7 +1138,19 @@ const HEAD_VERSION: u16 = 1;
 /// flies**, 0 not at all, 1 he does (Classic 0, Enhanced 1; ADR 0321). A save
 /// that predates it takes its column's. **A recording that predates it
 /// replays as flown**: without him.
-const RULESET_VERSION: u16 = 149;
+/// 150 (the owner: he should "answer aircraft and DropShips only, then
+/// return to you", and "Should Classic get him too?", "yes to all") appends
+/// one byte: **what a hired fighter does while he has no order**, 0 circles
+/// the player and answers nobody, 1 answers a craft that comes after him, 2
+/// flies at the player as the original's does (Enhanced 1; ADR 0322); and
+/// Classic's column in 149's byte is 1, he flies. A Classic career saved at
+/// 149, which stored 0 as its column, takes 1 ([`take_corrections`]). A save
+/// that predates it takes its column's. **A recording that predates it
+/// replays as flown**: 0, and 149's byte as stored.
+const RULESET_VERSION: u16 = 150;
+/// The version from which a hired aerotech pilot flies in Classic's column
+/// too (`RULE` 150).
+const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
 /// The version from which Classic's column has the original's MASC and
 /// Enhanced's MechWarrior Online's (`RULE` 148).
 const MASC_COLUMNS_VERSION: u16 = 148;
@@ -2534,6 +2546,14 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         HiredFighter::Absent => 0,
         HiredFighter::Flown => 1,
     });
+    // Version 150: one byte. 0 with no order he circles the player and
+    // answers nobody; 1 he answers a craft after him; 2 he flies at the
+    // player (`mercs_sim::hired_fighter::HiredConduct`).
+    body.u8(match rules.hired_conduct {
+        HiredConduct::Escort => 0,
+        HiredConduct::Defends => 1,
+        HiredConduct::Direct => 2,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3123,6 +3143,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 149: no hired fighter.
     if version < 149 {
         ruleset.rules.hired_fighter = HiredFighter::Absent;
+    }
+    // Flown before version 150: he circles and answers nobody.
+    if version < 150 {
+        ruleset.rules.hired_conduct = HiredConduct::Escort;
     }
     Ok(ruleset)
 }
@@ -4474,11 +4498,21 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.masc
         },
-        // Nor, from before 149, a hired fighter.
-        hired_fighter: if version < 149 {
+        // Nor, from before 149, a hired fighter; at 149 Classic's column
+        // stored none, where he flies now.
+        hired_fighter: if version < 149
+            || (version < CLASSIC_HIRED_FIGHTER_VERSION
+                && ruleset.rules.hired_fighter == HiredFighter::Absent)
+        {
             Rules::CLASSIC.hired_fighter
         } else {
             ruleset.rules.hired_fighter
+        },
+        // Nor, from before 150, what he does with no order.
+        hired_conduct: if version < 150 {
+            Rules::CLASSIC.hired_conduct
+        } else {
+            ruleset.rules.hired_conduct
         },
         ..ruleset.rules
     };
@@ -4491,6 +4525,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.craft_spacing = as_classic_now.craft_spacing;
         ruleset.rules.masc = as_classic_now.masc;
         ruleset.rules.hired_fighter = as_classic_now.hired_fighter;
+        ruleset.rules.hired_conduct = as_classic_now.hired_conduct;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -4919,6 +4954,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         trap_markers: Rules::ENHANCED.trap_markers,
         masc: Rules::ENHANCED.masc,
         hired_fighter: Rules::ENHANCED.hired_fighter,
+        hired_conduct: Rules::ENHANCED.hired_conduct,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6343,6 +6379,17 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 150: what a hired fighter does while he has no order.
+    let hired_conduct = if version >= 150 {
+        Some(cursor.code("hired conduct", |c| match c {
+            0 => Some(HiredConduct::Escort),
+            1 => Some(HiredConduct::Defends),
+            2 => Some(HiredConduct::Direct),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6497,6 +6544,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         trap_markers: trap_markers.unwrap_or(Rules::CLASSIC.trap_markers),
         masc: masc.unwrap_or(Rules::CLASSIC.masc),
         hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
+        hired_conduct: hired_conduct.unwrap_or(Rules::CLASSIC.hired_conduct),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6612,6 +6660,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         trap_markers: trap_markers.unwrap_or(column.trap_markers),
         masc: masc.unwrap_or(column.masc),
         hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
+        hired_conduct: hired_conduct.unwrap_or(column.hired_conduct),
         ..rules
     };
     let as_classic = Presentation {
@@ -7570,7 +7619,8 @@ mod tests {
     /// From `0x7ed1_9979_f551_617c` by version 147's byte, the MASC.
     /// From `0xc35f_0744_6d3f_778d` by version 148, its value.
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
-    const FIXTURE_FINGERPRINT: u64 = 0xdb0d_fce4_1e5b_fbbc;
+    /// From `0xdb0d_fce4_1e5b_fbbc` by version 150's byte, his conduct.
+    const FIXTURE_FINGERPRINT: u64 = 0x8cc6_f016_8c82_ab53;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7590,6 +7640,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 150's conduct, defends");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
                 assert_eq!(body.pop(), Some(1), "version 146's trap markers, the bait");
@@ -9350,6 +9401,7 @@ mod tests {
                     trap_markers: preset.rules.trap_markers,
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
+                    hired_conduct: preset.rules.hired_conduct,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9512,6 +9564,7 @@ mod tests {
                         trap_markers: flat_flown.rules.trap_markers,
                         masc: flat_flown.rules.masc,
                         hired_fighter: flat_flown.rules.hired_fighter,
+                        hired_conduct: flat_flown.rules.hired_conduct,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9794,6 +9847,7 @@ mod tests {
                     trap_markers: preset.rules.trap_markers,
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
+                    hired_conduct: preset.rules.hired_conduct,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9843,7 +9897,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                149.. => 92,
+                150.. => 93,
+                149 => 92,
                 147..=148 => 91,
                 146 => 90,
                 145 => 89,
@@ -10053,6 +10108,7 @@ mod tests {
                         trap_markers: preset.rules.trap_markers,
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
+                        hired_conduct: preset.rules.hired_conduct,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10212,6 +10268,7 @@ mod tests {
                         trap_markers: preset.rules.trap_markers,
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
+                        hired_conduct: preset.rules.hired_conduct,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10423,6 +10480,7 @@ mod tests {
                 trap_markers: old_enhanced.rules.trap_markers,
                 masc: old_enhanced.rules.masc,
                 hired_fighter: old_enhanced.rules.hired_fighter,
+                hired_conduct: old_enhanced.rules.hired_conduct,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10757,6 +10815,7 @@ mod tests {
                 craft_spacing: Rules::ENHANCED.craft_spacing,
                 masc: Rules::ENHANCED.masc,
                 hired_fighter: Rules::ENHANCED.hired_fighter,
+                hired_conduct: Rules::ENHANCED.hired_conduct,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10787,6 +10846,7 @@ mod tests {
                     trap_markers: TrapMarkers::Windows,
                     masc: Masc::Absent,
                     hired_fighter: HiredFighter::Absent,
+                    hired_conduct: HiredConduct::Escort,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10841,6 +10901,7 @@ mod tests {
                     craft_spacing: Rules::ENHANCED.craft_spacing,
                     masc: Rules::ENHANCED.masc,
                     hired_fighter: Rules::ENHANCED.hired_fighter,
+                    hired_conduct: Rules::ENHANCED.hired_conduct,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11604,7 +11665,12 @@ mod tests {
             Rule::since(
                 149,
                 1,
-                vec![field!(hired_fighter: HiredFighter; columns HiredFighter::Absent, HiredFighter::Flown; stores HiredFighter::Absent, HiredFighter::Flown; replays HiredFighter::Absent)],
+                vec![field!(hired_fighter: HiredFighter; columns HiredFighter::Flown, HiredFighter::Flown; stores HiredFighter::Absent; replays HiredFighter::Absent)],
+            ),
+            Rule::since(
+                150,
+                1,
+                vec![field!(hired_conduct: HiredConduct; columns HiredConduct::Escort, HiredConduct::Defends; stores HiredConduct::Direct; replays HiredConduct::Escort)],
             ),
         ]
     }
@@ -11854,6 +11920,7 @@ mod tests {
         // And one made before 147 no MASC.
         expected.rules.masc = Masc::Absent;
         expected.rules.hired_fighter = HiredFighter::Absent;
+        expected.rules.hired_conduct = HiredConduct::Escort;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11878,6 +11945,7 @@ mod tests {
         file.ruleset.rules.trap_markers = Rules::ENHANCED.trap_markers;
         file.ruleset.rules.masc = Rules::ENHANCED.masc;
         file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
+        file.ruleset.rules.hired_conduct = Rules::ENHANCED.hired_conduct;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12367,6 +12435,22 @@ mod tests {
         bytes[masc] = 3;
         assert!(decode_ruleset(&bytes).is_err(), "3 is no value");
 
+        // The hired fighter in Classic's column (150; a value of 149's byte):
+        // Classic's none at 149 takes him; a recording made at 149 replays
+        // what it stored.
+        moved!("the_hired_fighter_comes_to_classic_and_a_recording_keeps_its_own", 150;
+            [Ruleset::CLASSIC]; hired_fighter: HiredFighter::Flown;
+            then {hired_fighter: HiredFighter::Absent};
+            careers [139, 146, 148, 149];
+            kept 149, [];
+            recordings [149]);
+        // An Enhanced career that was set to fly without him keeps that.
+        let mut file = fixture();
+        file.ruleset = Ruleset::ENHANCED;
+        file.ruleset.rules.hired_fighter = HiredFighter::Absent;
+        let loaded = decode(&ruleset_at(&encode(&file), 149)).expect("it loads");
+        assert_eq!(loaded.ruleset, file.ruleset, "a Custom career of 149");
+
         // gra5's protect closed (144, no byte appended; a value of 52's
         // byte, 2), both columns' (the owner: "Yes, Classic too for
         // GRA5"): either column's repairs (52 to 143, and a career of
@@ -12669,6 +12753,7 @@ mod tests {
             trap_markers: TrapMarkers::Windows,
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
+            hired_conduct: HiredConduct::Escort,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12769,6 +12854,7 @@ mod tests {
             trap_markers: TrapMarkers::Windows,
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
+            hired_conduct: HiredConduct::Escort,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

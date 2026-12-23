@@ -239,7 +239,7 @@ The left button is not the trigger. The trigger is `Left Ctrl`.
 | The lance | Command Computer (Classic: a list picked by number; Enhanced: a radial, hold B) | B |
 | The lance | Address all points, point 2, point 3 | Alt+1, Alt+2, Alt+3 |
 | The lance | Order the addressed point | Alt+A attack, Alt+D defend, Alt+J or Alt+R join, Alt+F disengage, Alt+W engage at will, Alt+S shut down |
-| The lance | A hired aerotech (Enhanced): attack your target; come back | Alt+X; Alt+C |
+| The lance | A hired aerotech: attack your target; come back | Alt+X; Alt+C |
 | Game | Mission menu (pauses the mission) | Esc |
 | Game | After the mission ends: next viewpoint; leave | Space; Ctrl+Q |
 | Game | Recentre a tracked head (head tracking only) | Insert |
@@ -413,7 +413,7 @@ Your lancemates take orders from the Command Computer (`B`). You can address all
 
 `Alt+1`, `Alt+2` and `Alt+3` address all points, point 2 and point 3. The Command Computer also changes the formation: echelon left or right, line abreast, line astern, V and wedge.
 
-**A hired aerotech** flies with you under Enhanced rules, in single player. Hire him at a Starport on **PERSONNEL**, **SUPPORT**, and press **SELECT SUPPORT**. He joins from 2 km behind in a Stuka, circles you and holds his fire. `Alt+X` sends him at your target and `Alt+C` calls him back; in the Command Computer he is **Aerotech**, below your lancemates, and he takes those two orders and no other. On a touch screen: **ORDERS**, **AERO**, then **STRIKE** or **RECALL**. An order given to all is not for him. He comes on missions that allow three starmates or more and on generated contracts. **PERSONNEL** and the briefing say whether he flies the next one, and a mission that bars him does not charge his salary. If he is shot down you lose him; if he comes home his fighter is whole again, free.
+**A hired aerotech** flies with you in single player. Hire him at a Starport on **PERSONNEL**, **SUPPORT**, and press **SELECT SUPPORT**. He joins from 2 km behind in a Stuka, circles you and holds his fire; under Enhanced rules he answers an aircraft or a DropShip that comes after him, and comes back. `Alt+X` sends him at your target and `Alt+C` calls him back; in the Command Computer he is **Aerotech**, below your lancemates, and he takes those two orders and no other. On a touch screen: **ORDERS**, **AERO**, then **STRIKE** or **RECALL**. An order given to all is not for him. He comes on missions that allow three starmates or more and on generated contracts. **PERSONNEL** and the briefing say whether he flies the next one, and a mission that bars him does not charge his salary. If he is shot down you lose him; if he comes home his fighter is whole again, free.
 
 ### 6.7 The mission menu
 

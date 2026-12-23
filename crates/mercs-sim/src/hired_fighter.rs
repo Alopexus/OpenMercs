@@ -41,6 +41,11 @@
 //! selector, which reads as world slot 1. Both took him off the player on
 //! `wol2scn1`; `MissionRuntime::keep_hired_fighter_on_the_player` holds him.
 //!
+//! **Under Enhanced he answers a craft that comes after him** ([`Defence`],
+//! `RULE` version 150, ADR 0322): an aircraft or a DropShip, never a Mech, a
+//! vehicle or a turret. He does not chase it, and the player's two orders
+//! come before it. Under Classic he does not ([`HiredConduct`]).
+//!
 //! His two orders and his guns are every AI actor's.
 
 use crate::movement::Vector3;
@@ -55,6 +60,114 @@ pub enum HiredFighter {
     Absent,
     /// He flies: Enhanced's column.
     Flown,
+}
+
+/// **What he does while he has no order** (`RULE` version 150, ADR 0322).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiredConduct {
+    /// He circles the player and answers nobody: `RULE` version 149's.
+    #[default]
+    Escort,
+    /// He circles the player and answers an aircraft or a DropShip that comes
+    /// after him ([`Defence`]): Enhanced's column.
+    Defends,
+    /// He flies at the player and turns about over his head, as both builds'
+    /// follower does, and answers nobody.
+    Direct,
+}
+
+/// How near a craft after him must be for him to answer it, world units:
+/// 500 m. An AI actor opens fire inside 350 m.
+pub const ANSWER_WITHIN: f32 = 50_000.0;
+
+/// How far from the player he goes after one, and is when he answers one at
+/// all, world units: 800 m. On his way in, 2 km behind, he flies on: turning
+/// on `gra2scn1`'s DropShip there brought him down at the 41st second and
+/// not the 48th.
+pub const LEASH: f32 = 80_000.0;
+
+/// How near the player he must be back before he answers another, once he
+/// has broken off for the distance, world units: 500 m.
+pub const BACK_WITHIN: f32 = 50_000.0;
+
+/// How long a craft may have let him go before he lets it go, ticks: three
+/// seconds.
+pub const LET_GO_TICKS: i32 = 543;
+
+/// What keeps him from answering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kept {
+    #[default]
+    No,
+    /// He broke off for the distance, and is on his way back.
+    TooFar,
+    /// The player called him back: until nothing is after him.
+    Recalled,
+}
+
+/// **How he defends himself**: the craft he has turned on by himself, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Defence {
+    /// Its handle.
+    pub answering: Option<u16>,
+    /// How long it has not been after him, ticks.
+    quiet: i32,
+    pub kept: Kept,
+}
+
+/// What [`Defence::step`] asks of him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// He goes on as he is.
+    Stay,
+    /// He turns on this craft.
+    Answer(u16),
+    /// He goes back to the player.
+    Return,
+}
+
+impl Defence {
+    /// **One tick of it**, he being on no order of the player's: `after` is
+    /// the nearest craft after him within [`ANSWER_WITHIN`], `still` whether
+    /// the one he is answering is after him yet, and `apart` how far the
+    /// player is.
+    pub fn step(&mut self, after: Option<u16>, still: bool, apart: f32) -> Turn {
+        if self.answering.is_some() {
+            self.quiet = if still { 0 } else { self.quiet + 1 };
+            let far = apart > LEASH;
+            if far || self.quiet > LET_GO_TICKS {
+                self.answering = None;
+                self.kept = if far { Kept::TooFar } else { Kept::No };
+                return Turn::Return;
+            }
+            return Turn::Stay;
+        }
+        let over = match self.kept {
+            Kept::No => true,
+            Kept::TooFar => apart <= BACK_WITHIN,
+            Kept::Recalled => after.is_none(),
+        };
+        if over {
+            self.kept = Kept::No;
+        }
+        match after {
+            Some(craft) if over && apart <= LEASH => {
+                self.answering = Some(craft);
+                self.quiet = 0;
+                Turn::Answer(craft)
+            }
+            _ => Turn::Stay,
+        }
+    }
+
+    /// **The player has given him an order**: it stands over his own answer,
+    /// and called back, he leaves whatever is after him alone.
+    pub fn ordered(&mut self, back: bool) {
+        *self = Self {
+            kept: if back { Kept::Recalled } else { Kept::No },
+            ..Self::default()
+        };
+    }
 }
 
 /// How far over a top he passes it at the least, world units: 25 m, his
@@ -114,6 +227,10 @@ pub struct Fighter {
     pub look_in: i32,
     /// The height of the ground the player last stood on.
     pub home: Option<f32>,
+    /// What he does while he has no order.
+    pub conduct: HiredConduct,
+    /// The craft he answers by himself, under [`HiredConduct::Defends`].
+    pub defence: Defence,
 }
 
 impl Fighter {
@@ -127,6 +244,8 @@ impl Fighter {
             wanted: 0.0,
             look_in: 0,
             home: None,
+            conduct: HiredConduct::default(),
+            defence: Defence::default(),
         }
     }
 
@@ -471,6 +590,55 @@ mod tests {
                 assert!(z < -100_000.0, "{half_x} at {speed}: and past it: {z}");
             }
         }
+    }
+
+    /// **He answers a craft and lets it go**: once it has left him alone for
+    /// three seconds, or once the player is more than 800 m off, and then he
+    /// answers nothing until he is back.
+    #[test]
+    fn he_answers_a_craft_and_does_not_chase_it() {
+        let mut defence = Defence::default();
+        assert_eq!(defence.step(None, false, 25_000.0), Turn::Stay);
+        assert_eq!(defence.step(Some(7), false, 25_000.0), Turn::Answer(7));
+        assert_eq!(defence.step(Some(9), true, 70_000.0), Turn::Stay, "one");
+        for _ in 0..LET_GO_TICKS {
+            assert_eq!(defence.step(None, false, 25_000.0), Turn::Stay);
+        }
+        assert_eq!(defence.step(None, false, 25_000.0), Turn::Return);
+        assert_eq!(defence.step(Some(7), false, 25_000.0), Turn::Answer(7));
+        assert_eq!(defence.step(Some(7), true, LEASH + 1.0), Turn::Return);
+        assert_eq!(defence.step(Some(7), true, LEASH - 1.0), Turn::Stay);
+        assert_eq!(
+            defence.step(Some(7), true, BACK_WITHIN),
+            Turn::Answer(7),
+            "back with the player"
+        );
+    }
+
+    /// On his way in he flies on, and answers from 800 m of the player.
+    #[test]
+    fn on_his_way_in_he_flies_on() {
+        let mut defence = Defence::default();
+        assert_eq!(defence.step(Some(7), false, LEASH + 1.0), Turn::Stay);
+        assert_eq!(defence.step(Some(7), false, LEASH), Turn::Answer(7));
+    }
+
+    /// **The player's orders come first**: called back, he leaves the craft
+    /// after him alone until it has let him go; sent, his own answer is
+    /// forgotten.
+    #[test]
+    fn the_players_orders_come_before_his_own_answer() {
+        let mut defence = Defence::default();
+        assert_eq!(defence.step(Some(7), false, 25_000.0), Turn::Answer(7));
+        defence.ordered(true);
+        assert_eq!(defence.answering, None);
+        for _ in 0..10 * LET_GO_TICKS {
+            assert_eq!(defence.step(Some(7), true, 25_000.0), Turn::Stay);
+        }
+        assert_eq!(defence.step(None, false, 25_000.0), Turn::Stay);
+        assert_eq!(defence.step(Some(7), true, 25_000.0), Turn::Answer(7));
+        defence.ordered(false);
+        assert_eq!((defence.answering, defence.kept), (None, Kept::No));
     }
 
     /// **Flown at his speed, his heading trailing by a turn of 60 degrees a

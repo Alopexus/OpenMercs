@@ -1331,6 +1331,20 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `defends` (or `on`) he answers a craft after him (`RULE` 150);
+        // `escort` (or `off`, `before`) nobody; `direct` (or `original`) he
+        // flies at the player; `classic` Classic's column.
+        hired_conduct: if is(HIRED_CONDUCT_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_conduct)
+        } else if is(HIRED_CONDUCT_LEVER, &["defends", "on"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Defends)
+        } else if is(HIRED_CONDUCT_LEVER, &["escort", "off", "before"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Escort)
+        } else if is(HIRED_CONDUCT_LEVER, &["direct", "original"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Direct)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2063,10 +2077,20 @@ pub const MASC_LEVER: &str = "MERCS_MASC";
 
 /// **`MERCS_HIRED_FIGHTER=flown|on`, `off|absent|before` or `classic`**:
 /// whether a hired aerotech pilot flies (`RULE` 149, ADR 0321,
-/// `mercs_sim::hired_fighter`). `flown` is Enhanced's column, `off` Classic's
-/// and every flight's before the version. The other one in either makes a
-/// flight Custom.
+/// `mercs_sim::hired_fighter`). `flown` is both columns' (Classic's from
+/// `RULE` 150), `off` every flight's before the version, which makes a flight
+/// Custom.
 pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
+
+/// **`MERCS_HIRED_CONDUCT=defends|on`, `escort|off|before`,
+/// `direct|original` or `classic`**: what a hired aerotech pilot does while
+/// he has no order (`RULE` 150, ADR 0322,
+/// `mercs_sim::hired_fighter::HiredConduct`). `defends`, Enhanced's column:
+/// he answers an aircraft or a DropShip that comes after him. `escort`: he
+/// circles the player and answers nobody. `direct`: he flies at the player
+/// and turns about over his head, as the original's. Another than the
+/// column's makes a flight Custom.
+pub const HIRED_CONDUCT_LEVER: &str = "MERCS_HIRED_CONDUCT";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4017,13 +4041,26 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
-                test: "a_hired_aerotech_flies_in_enhanced_unless_the_lever_or_the_recording_says",
+                test: "a_hired_aerotech_flies_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_fighter),
-                columns: ["Absent", "Flown"],
+                columns: ["Flown", "Flown"],
                 lever: HIRED_FIGHTER_LEVER,
                 words: &[
-                    ("off absent before classic OFF", "Absent"),
-                    ("flown on ON", "Flown"),
+                    ("off absent before OFF", "Absent"),
+                    ("flown on classic ON", "Flown"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_conduct),
+                columns: ["Escort", "Defends"],
+                lever: HIRED_CONDUCT_LEVER,
+                words: &[
+                    ("escort off before classic OFF", "Escort"),
+                    ("defends on ON", "Defends"),
+                    ("direct original", "Direct"),
                     ("nonsense", COLUMN),
                 ],
                 ..ROW
@@ -5087,9 +5124,19 @@ mod presentation_tests {
                 replays: "Windows",
                 words: &[],
             },
+            // RULE 150: a recording at 149 replays him answering nobody.
+            RecordingRow {
+                test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_conduct),
+                careers: both(),
+                at: 149,
+                stored: &[],
+                replays: "Escort",
+                words: &[],
+            },
             // RULE 149: a recording at 147 replays without a hired fighter.
             RecordingRow {
-                test: "a_hired_aerotech_flies_in_enhanced_unless_the_lever_or_the_recording_says",
+                test: "a_hired_aerotech_flies_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_fighter),
                 careers: both(),
                 at: 147,

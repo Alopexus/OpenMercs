@@ -129,6 +129,7 @@ pub struct Overrides {
     pub trap_markers: Option<mercs_campaign::ruleset::TrapMarkers>,
     pub masc: Option<mercs_campaign::ruleset::Masc>,
     pub hired_fighter: Option<mercs_campaign::ruleset::HiredFighter>,
+    pub hired_conduct: Option<mercs_campaign::ruleset::HiredConduct>,
     pub texture_filter: Option<TextureFilter>,
     pub fades: Option<Fades>,
     pub eight_bit_look: Option<bool>,
@@ -291,6 +292,7 @@ impl Overrides {
             || self.trap_markers.is_some()
             || self.masc.is_some()
             || self.hired_fighter.is_some()
+            || self.hired_conduct.is_some()
             || self.texture_filter.is_some()
             || self.fades.is_some()
             || self.eight_bit_look.is_some()
@@ -650,6 +652,9 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.hired_fighter {
         rules.hired_fighter = v;
+    }
+    if let Some(v) = overrides.hired_conduct {
+        rules.hired_conduct = v;
     }
     // A newly requested triple on the short cadence must finish before
     // the next unit. Leave stored custom 138 combinations alone on replay.

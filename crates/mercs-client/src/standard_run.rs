@@ -920,6 +920,7 @@ mod tests {
                     masc: mercs_campaign::ruleset::Masc::Absent,
                     // Nor a hired fighter (149).
                     hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                    hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1219,6 +1220,7 @@ mod tests {
                 masc: mercs_campaign::ruleset::Masc::Absent,
                 // Nor a hired fighter (149).
                 hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

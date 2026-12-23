@@ -49,7 +49,7 @@ not hold.
 | Resource | Fighter named in the text | Salary | Attribute block |
 | --- | --- | ---: | --- |
 | `aerotec0` | Stuka | 100,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
-| `aerotec1` | Riever | 120,000 | 1, 20000, 500, 500, 1, 0, 5, 0 |
+| `aerotec1` | Reiver | 120,000 | 1, 20000, 500, 500, 1, 0, 5, 0 |
 | `aerotec2` | Slayer | 90,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |
 | `aerotec3` | Thrush | 60,000 | 2, 2000, 500, 500, 2, 0, 5, 0 |
 | `aerotec4` | Chippewa | 100,000 | 1, 2000, 500, 500, 1, 0, 5, 0 |

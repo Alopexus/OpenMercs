@@ -597,9 +597,14 @@ pub struct FlightRules {
     pub masc: mercs_sim::masc::Masc,
     /// Whether a hired aerotech pilot flies
     /// (`mercs_sim::hired_fighter::HiredFighter`, `RULE` version 149, ADR
-    /// 0321): he does under Enhanced, not under Classic nor in an older
+    /// 0321): he does, under Classic from 150, and not in an older
     /// recording. `MERCS_HIRED_FIGHTER=off` for none.
     pub hired_fighter: mercs_sim::hired_fighter::HiredFighter,
+    /// What he does while he has no order
+    /// (`mercs_sim::hired_fighter::HiredConduct`, `RULE` version 150, ADR
+    /// 0322): under Enhanced he answers a craft that comes after him.
+    /// `MERCS_HIRED_CONDUCT=escort` for nobody.
+    pub hired_conduct: mercs_sim::hired_fighter::HiredConduct,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1390,6 +1395,17 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredFighter::Flown => {
                     mercs_sim::hired_fighter::HiredFighter::Flown
+                }
+            },
+            hired_conduct: match resolved.rules.hired_conduct {
+                mercs_campaign::ruleset::HiredConduct::Escort => {
+                    mercs_sim::hired_fighter::HiredConduct::Escort
+                }
+                mercs_campaign::ruleset::HiredConduct::Defends => {
+                    mercs_sim::hired_fighter::HiredConduct::Defends
+                }
+                mercs_campaign::ruleset::HiredConduct::Direct => {
+                    mercs_sim::hired_fighter::HiredConduct::Direct
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

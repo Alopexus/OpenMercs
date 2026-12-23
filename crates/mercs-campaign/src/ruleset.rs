@@ -2224,17 +2224,40 @@ pub enum Masc {
 /// original's fighter with its faults fixed, single player first"): the
 /// support pilot assigned to the mission takes off with the lance in the
 /// original's fighter, at formation slot 4, whatever the lance's size, on his
-/// own attributes and at his height over the ground under him. Classic flies
-/// without him, as it has, and so does every recording made before 149.
+/// own attributes and at his height over the ground under him. **150 gives
+/// him to Classic too**, on the owner's word of the same day ("Should Classic
+/// get him too?", "yes to all"): a Classic career saved at 149 moves with its
+/// column, and a recording made at 149 replays what it stored, one made
+/// before it without him.
 /// `MERCS_HIRED_FIGHTER=off` (or `absent`, `before`) for none, `flown` (or
 /// `on`) for him. See `mercs_sim::hired_fighter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HiredFighter {
-    /// He stays behind: Classic's column and every recording made before
-    /// `RULE` version 149.
+    /// He stays behind: Classic's column at 149 and every recording made
+    /// before it.
     Absent,
-    /// He flies: Enhanced's column.
+    /// He flies: Enhanced's column, and Classic's from 150.
     Flown,
+}
+
+/// **What a hired aerotech pilot does while he has no order** (`RULE` version
+/// 150, ADR 0322). The owner, 23 December 2026, asked whether he should
+/// defend himself before he is sent, answering "aircraft and DropShips only,
+/// then return to you": "yes to all". Enhanced's column; a recording made
+/// before 150 has him answer nobody.
+/// `MERCS_HIRED_CONDUCT=defends` (or `on`), `escort` (or `off`, `before`) or
+/// `direct` (or `original`). See `mercs_sim::hired_fighter::HiredConduct`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiredConduct {
+    /// He circles the player and answers nobody: every recording made before
+    /// `RULE` version 150.
+    Escort,
+    /// He circles the player, and answers an aircraft or a DropShip that
+    /// comes after him: Enhanced's column.
+    Defends,
+    /// He flies at the player and turns about over his head, as the
+    /// original's does, and answers nobody.
+    Direct,
 }
 
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
@@ -2739,9 +2762,12 @@ pub struct Rules {
     /// 146's): the original's in Classic and MechWarrior Online's in
     /// Enhanced from 148.
     pub masc: Masc,
-    /// Whether a hired aerotech pilot flies (`RULE` version 149): not in
-    /// Classic, he does in Enhanced.
+    /// Whether a hired aerotech pilot flies (`RULE` version 149): he does in
+    /// both, in Classic from 150.
     pub hired_fighter: HiredFighter,
+    /// What he does while he has no order (`RULE` version 150, its byte after
+    /// 149's): he answers a craft after him in Enhanced, nobody in Classic.
+    pub hired_conduct: HiredConduct,
 }
 
 impl Rules {
@@ -3033,8 +3059,10 @@ impl Rules {
         // A pilot's MASC, the original's (RULE 148, ADR 0319; the owner,
         // 2026-12-23: "Yes, classic gets MASC too").
         masc: Masc::Original,
-        // No hired fighter (RULE 149, ADR 0321): as Classic has flown.
-        hired_fighter: HiredFighter::Absent,
+        // The hired aerotech pilot flies (RULE 150, ADR 0322; the owner,
+        // 2026-12-23), and answers nobody, as the original's.
+        hired_fighter: HiredFighter::Flown,
+        hired_conduct: HiredConduct::Escort,
     };
 
     /// The project's departures, every one: the default.
@@ -3294,8 +3322,10 @@ impl Rules {
         trap_markers: TrapMarkers::Dos,
         // A pilot's MASC, MechWarrior Online's (RULE 148, ADR 0320).
         masc: Masc::Online,
-        // The hired aerotech pilot flies (RULE 149, ADR 0321).
+        // The hired aerotech pilot flies (RULE 149, ADR 0321), and answers a
+        // craft that comes after him (RULE 150, ADR 0322).
         hired_fighter: HiredFighter::Flown,
+        hired_conduct: HiredConduct::Defends,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4315,10 +4345,15 @@ mod tests {
         row!("the_masc_parts_the_columns";
             masc: Masc::Original, Masc::Online
             => {masc: Masc::Absent}, {masc: Masc::Original}, {masc: Masc::Online});
-        // RULE 149's hired fighter: Enhanced's alone.
-        row!("the_hired_fighter_parts_the_columns";
-            hired_fighter: HiredFighter::Absent, HiredFighter::Flown
-            => {hired_fighter: HiredFighter::Absent}, {hired_fighter: HiredFighter::Flown});
+        // RULE 149's hired fighter: both, Classic from 150.
+        row!("the_hired_fighter_flies_in_both_columns";
+            hired_fighter: HiredFighter::Flown, HiredFighter::Flown
+            => {hired_fighter: HiredFighter::Absent});
+        // RULE 150's conduct: he answers a craft in Enhanced alone.
+        row!("the_hired_conduct_parts_the_columns";
+            hired_conduct: HiredConduct::Escort, HiredConduct::Defends
+            => {hired_conduct: HiredConduct::Escort}, {hired_conduct: HiredConduct::Defends},
+               {hired_conduct: HiredConduct::Direct});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

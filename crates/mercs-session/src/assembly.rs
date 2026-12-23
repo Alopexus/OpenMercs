@@ -818,6 +818,10 @@ pub fn start_on(
                     launch,
                     rules.durability,
                 );
+                // What he does with no order (`RULE` 150, ADR 0322).
+                if let Some(fighter) = &mut runtime.hired_fighter {
+                    fighter.conduct = rules.hired_conduct;
+                }
             }
             // Sections the career's Mechs lost before are lost from the
             // start, as the original's start-of-mission sweep has them.

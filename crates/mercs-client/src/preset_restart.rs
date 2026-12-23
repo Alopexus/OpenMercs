@@ -216,6 +216,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         trap_markers,
         masc,
         hired_fighter,
+        hired_conduct,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -341,6 +342,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         trap_markers,
         masc,
         hired_fighter,
+        hired_conduct,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -568,6 +570,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             trap_markers: pick!(rules.trap_markers),
             masc: pick!(rules.masc),
             hired_fighter: pick!(rules.hired_fighter),
+            hired_conduct: pick!(rules.hired_conduct),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1134,8 +1137,8 @@ mod tests {
         ("MERCS_CRAFT_SPACING", "classic"),
         // RULE 148: the original's MASC under Classic.
         ("MERCS_MASC", "classic"),
-        // RULE 149: no hired fighter under Classic.
-        ("MERCS_HIRED_FIGHTER", "classic"),
+        // RULE 150: a hired fighter flies under Classic, answering nobody.
+        ("MERCS_HIRED_CONDUCT", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),
