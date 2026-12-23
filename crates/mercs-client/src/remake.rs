@@ -2777,7 +2777,7 @@ mod tests {
         let model = mercs_assets::chassis_model::geometry(&bytes, "atlas", 1);
         let package = load(&atlas(), "atlas", &model).unwrap();
         let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
-        // 42,576 and the knee and waist drums (the owner, 2026-11-22), 7,232.
+        // With the knee and waist drums (the owner, 2026-11-22), 2,740 of them.
         assert_eq!((package.parts.len(), triangles), (13, 49294));
         assert_eq!(package.parts.iter().filter(|p| p.glass).count(), 1);
         // The heels, 117.2 from the archive's, under the leaf cap and past
@@ -2785,7 +2785,17 @@ mod tests {
         assert_eq!(package.moved.len(), 2);
         assert_eq!(package.moved.get(&65542), Some(&[186.0, 50.0, 50.0]));
         assert_eq!(package.moved.get(&65547), Some(&[-186.0, 50.0, 50.0]));
-        assert!(package.muzzles.is_empty());
+        // Its launchers' top tubes: one of the left bank's, two of the right's
+        // (the LRM's and the SRM's), baked again on 2026-12-23.
+        let mut tubes: Vec<_> = package
+            .muzzles
+            .values()
+            .flatten()
+            .map(|m| (m.node, model.part_names[m.part].as_str()))
+            .collect();
+        tubes.sort_unstable();
+        let head = "AT1_HEAD";
+        assert_eq!(tubes, [(65556, head), (65557, head), (65557, head)]);
         // The dark face: the atlas's size, and worn only by the bright schemes.
         let dark = package.albedo_dark.as_ref().expect("the dark face");
         assert_eq!(dark.dimensions(), package.albedo.dimensions());
