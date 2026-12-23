@@ -89,6 +89,15 @@ Named client environment overrides still win. `MERCS_ADAPTER` selects
 the exact adapter name and falls back to automatic selection if missing.
 `MERCS_START_PAGE` accepts `controls` or `multiplayer`.
 
+## The server beside the game
+
+**Multiplayer** starts the dedicated server's window
+(`mercs-client --server-window`) as a second child, under `host.lock`. The
+game keeps `game.lock`. The window writes how it stands to the file
+`MERCS_SERVER_STATE` names, `launcher.server.json` beside `launcher.json`,
+and comes to the front at the line `show` on its standard input
+([ADR 0340](../../docs/decisions/0340-a-server-and-the-game-from-one-launcher.md)).
+
 The optional sibling executables are `mercs-addons` for local packages
 and `mercs-update` for signed releases. Report export is local only.
 Review the ZIP and description before sharing them.

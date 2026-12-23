@@ -36,7 +36,9 @@ pub(super) fn secondary(label: &str, width: f32) -> egui::Button<'_> {
 
 impl Pages {
     pub(super) fn choose_folder(&mut self) {
-        if self.setup.is_none() {
+        if let Some(first) = self.waits() {
+            self.notice = first.into();
+        } else if self.setup.is_none() {
             self.original = self.media.archive.display().to_string();
             self.previous_media = Some(std::mem::take(&mut self.media));
             self.setup = Some(Stage::Folder);

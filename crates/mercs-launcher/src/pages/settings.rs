@@ -378,7 +378,7 @@ impl Pages {
             let path = self.media.archive.display().to_string();
             ui.monospace(middle(&path, 50)).on_hover_text(path);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let change = ui.add(secondary("CHANGE FOLDER", 140.));
+                let change = ui.add_enabled(self.still(), secondary("CHANGE FOLDER", 140.));
                 entry_focus(&change);
                 if change.clicked() {
                     self.choose_folder();
@@ -398,7 +398,10 @@ impl Pages {
         section(ui, "OPENMERCS’ OWN FILES");
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(self.update.is_none(), secondary("VERIFY", 90.))
+                .add_enabled(
+                    self.update.is_none() && self.still(),
+                    secondary("VERIFY", 90.),
+                )
                 .clicked()
             {
                 self.updater("verify");

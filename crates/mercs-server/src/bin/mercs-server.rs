@@ -149,7 +149,9 @@ fn main() -> ExitCode {
     let _host_lease = match host_lease() {
         Ok(lease) => lease,
         Err(e) => {
-            eprintln!("Close setup and start the installed server again: {e}");
+            eprintln!(
+                "Setup or the launcher's server holds this installation. Close it and start the server again: {e}"
+            );
             return ExitCode::FAILURE;
         }
     };

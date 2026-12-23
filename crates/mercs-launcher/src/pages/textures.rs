@@ -105,8 +105,8 @@ impl Pages {
         if !self.media.usable || !self.state.texture_preparation {
             return;
         }
-        let enabled =
-            !self.busy() && self.dialog.is_none() && self.update.is_none() && self.lease.is_some();
+        let enabled = self.still() && self.update.is_none();
+        let first = self.waits();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 12.;
             match &self.textures.result {
@@ -135,6 +135,9 @@ impl Pages {
                         self.check_textures(true);
                     }
                     ui.label(text(&format!("{left} remaining   /   {size} px"), 15.).color(BODY));
+                    if let Some(first) = first {
+                        ui.label(RichText::new(first).size(14.).color(AMBER));
+                    }
                 }
                 Some(Ok(_)) if self.textures.done_until.is_some() => {
                     ui.label(text("Remade textures ready", 16.).color(GOOD));

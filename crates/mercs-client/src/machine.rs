@@ -171,6 +171,33 @@ pub struct TextureStatus {
     pub cancelled: bool,
 }
 
+/// **Names the file a dedicated server's window tells the launcher that
+/// started it how it stands** (ADR 0340). A file and not the window's
+/// output: the match's threads print there, and a print into a pipe whose
+/// reader has gone ends the thread, so a server would fall with its launcher.
+pub const SERVER_STATE: &str = "MERCS_SERVER_STATE";
+
+#[derive(Serialize, Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ServerStage {
+    /// The window's settings page: no match yet.
+    #[default]
+    Settings,
+    Starting,
+    Open,
+    Ended,
+}
+
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
+pub struct ServerState {
+    pub stage: ServerStage,
+    /// Where a game on this computer joins, and the certificate it finds
+    /// there, while the match is open.
+    pub join: Option<std::net::SocketAddr>,
+    pub fingerprint: String,
+    /// A password is asked. Which one is not written here.
+    pub password: bool,
+}
+
 use std::fs::File;
 
 pub fn exclusive(path: &Path) -> Result<File, String> {
