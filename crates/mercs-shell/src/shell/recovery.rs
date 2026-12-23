@@ -151,6 +151,9 @@ pub struct SalvageWreckLine {
     pub storable: bool,
     /// Parts still on it, in every category.
     pub parts: usize,
+    /// How many of them are damaged, which STORE MECH sends to the stores
+    /// (ADR 0336).
+    pub damaged: usize,
     /// Its destroyed sections.
     pub lost: Vec<&'static str>,
 }
@@ -312,7 +315,16 @@ impl Shell {
             .min(session.candidates.len().saturating_sub(1));
         // The wrecks after it move up a place.
         self.recovery.part = None;
-        self.salvage_result(result)
+        let parts = *result.as_ref().unwrap_or(&0);
+        let effect = self.salvage_result(result.map(|_| ()));
+        if parts > 0 {
+            self.notice = Some(if parts == 1 {
+                "Mech stored. Repair its damaged part in the Store.".into()
+            } else {
+                format!("Mech stored. Repair its {parts} damaged parts in the Store.")
+            });
+        }
+        effect
     }
     /// Put a company Mech on the recovery pile.
     pub fn leave_salvage_mech(&mut self, index: usize) -> Effect {
@@ -615,6 +627,7 @@ impl Shell {
                     tonnage: c.mech.config.tonnage,
                     storable: c.storable,
                     parts: c.parts.len(),
+                    damaged: c.damaged_parts().count(),
                     lost: c
                         .mech
                         .config

@@ -436,8 +436,15 @@ fn detail(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 &format!("{} intact · {} damaged", view.held[0], view.held[1]),
             );
             fact(ui, "Store value", &money(part.value));
-            if wreck.is_some_and(|w| w.storable) {
-                muted(ui, "Its wreck can also be stored whole.");
+            if let Some(wreck) = wreck.filter(|w| w.storable) {
+                muted(
+                    ui,
+                    if wreck.damaged > 0 {
+                        "Its wreck can also be stored whole, without its damaged parts."
+                    } else {
+                        "Its wreck can also be stored whole."
+                    },
+                );
             }
             ui.add_space(8.0);
             if roster_screen::action(ui, "salvage-take-selected", "TAKE", true, true) {
@@ -498,6 +505,9 @@ fn wrecks(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                                 wreck.tonnage,
                                 count(wreck.parts, "part", "parts")
                             );
+                            if wreck.damaged > 0 {
+                                line += &format!(" · {} damaged", wreck.damaged);
+                            }
                             if !wreck.lost.is_empty() {
                                 line += &format!(" · {} destroyed", wreck.lost.join(", "));
                             }

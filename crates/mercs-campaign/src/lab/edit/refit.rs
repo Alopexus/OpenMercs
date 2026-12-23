@@ -62,6 +62,16 @@ fn free_for_reserved(config: &MekConfig, held: &Held) -> usize {
     (1..8).map(|section| free_in(config, held, section)).sum()
 }
 
+/// **The kit of `action` the stock gives up**: the first intact one. The
+/// original takes the first whatever its condition (`0x10018D78`), so with a
+/// damaged one ahead of it the intact kit stayed in the stock and the
+/// damaged one came back whole with RETURN KIT (ADR 0336).
+fn intact_kit(inventory: &[Item], action: i32) -> Option<usize> {
+    inventory
+        .iter()
+        .position(|i| i.class == ItemClass::Equipment && i.catalog_index == action && !i.damaged)
+}
+
 /// The next slot a reserved slot takes, by [`RESERVED_RANKS`].
 fn next_reserved_slot(config: &MekConfig, held: &Held) -> Option<(usize, usize)> {
     RESERVED_RANKS.iter().find_map(|rank| {
@@ -119,9 +129,7 @@ pub fn finish_partial_refits(mech: &mut Mech, inventory: &mut Vec<Item>, mode: M
         if count == 0 || count >= total {
             continue;
         }
-        let kit = inventory
-            .iter()
-            .position(|i| i.class == ItemClass::Equipment && i.catalog_index == action);
+        let kit = intact_kit(inventory, action);
         let held = held_for_repair(mech);
         if free_for_reserved(&mech.config, &held) >= total - count {
             for _ in count..total {
@@ -147,7 +155,7 @@ pub fn finish_partial_refits(mech: &mut Mech, inventory: &mut Vec<Item>, mode: M
                 inventory.push(Item {
                     class: ItemClass::Equipment,
                     catalog_index: action,
-                    value: 10_000,
+                    value: returned_value(action),
                     installed: None,
                     damaged: false,
                 });
@@ -291,19 +299,20 @@ impl WorkingCopy {
     /// refused. The original instead opens an assignment, each critical
     /// placed by hand in a section of the player's choice
     /// ([`Self::start_distributed`]), still done for edits recorded so.
-    pub(super) fn fit_kit(&mut self, action: i32) -> Result<(), EditRefusal> {
+    /// The copy that leaves is the one picked, at `inventory_index`.
+    pub(super) fn fit_kit(&mut self, inventory_index: usize) -> Result<(), EditRefusal> {
+        let action = self
+            .inventory
+            .get(inventory_index)
+            .ok_or(EditRefusal::NoSuchItem)?
+            .catalog_index;
         let code = if action == 8 { 9000 } else { 9500 };
         if carries_family(&self.mech.config, i32::from(code)) {
             return Err(EditRefusal::AlreadyInstalled);
         }
         self.reserve(code)?;
         if self.mode == Mode::MercenaryCommander {
-            let index = self
-                .inventory
-                .iter()
-                .position(|i| i.class == ItemClass::Equipment && i.catalog_index == action)
-                .ok_or(EditRefusal::NoSuchItem)?;
-            self.inventory.remove(index);
+            self.inventory.remove(inventory_index);
         }
         Ok(())
     }
@@ -457,11 +466,8 @@ impl WorkingCopy {
             if refit.remaining == 0 {
                 if draft.mode == Mode::MercenaryCommander {
                     let action = if refit.code == 9000 { 8 } else { 7 };
-                    let index = draft
-                        .inventory
-                        .iter()
-                        .position(|i| i.class == ItemClass::Equipment && i.catalog_index == action)
-                        .ok_or(EditRefusal::NoSuchItem)?;
+                    let index =
+                        intact_kit(&draft.inventory, action).ok_or(EditRefusal::NoSuchItem)?;
                     draft.inventory.remove(index);
                 }
                 draft.distribution = None;
@@ -500,10 +506,11 @@ impl WorkingCopy {
     }
 
     pub(super) fn remove_distributed(&mut self, code: u16) -> Result<(), EditRefusal> {
+        let kit = if code == 9000 { 8 } else { 7 };
         let item = Item {
             class: ItemClass::Equipment,
-            catalog_index: if code == 9000 { 8 } else { 7 },
-            value: 10_000,
+            catalog_index: kit,
+            value: returned_value(kit),
             installed: None,
             damaged: false,
         };

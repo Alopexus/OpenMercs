@@ -187,7 +187,7 @@ impl EditRefusal {
             Self::FixedCritical => "This structural critical cannot be removed.",
             Self::EngineSpace { .. } => "Cannot fit XL engine. Free slots in both side torsos.",
             Self::NoSpace => "Insufficient critical slots for this item.",
-            Self::DamagedStock => "Repair this item before fitting it.",
+            Self::DamagedStock => "This part is damaged. Repair it in the Store first.",
             Self::Capacity => "Removing this item would exceed dropship capacity.",
             Self::WeaponLimit => "Only fourteen weapons may be fitted.",
             Self::AmmoLimit => "No more ammunition bins may be fitted.",
@@ -239,6 +239,22 @@ impl EditRefusal {
             Self::NoSuchGroup => "Choose a group between 1 and 5.",
         }
     }
+}
+
+/// **The value of a piece of equipment that comes off a Mech.** The
+/// original's (`0x1002694A`) is 10,000, or for indices 1, 2, 5 and 6 the
+/// critical table's value at the inventory index itself, not the
+/// refit-action table's and not the fitted family's: a single sink 50,000,
+/// the rest 10,000. So a ferro-fibrous kit bought for 500,000 came back
+/// worth 10,000. It is worth no less than the markets ask for it (ADR 0336,
+/// both rulesets); the original's figure stands where it is the higher.
+fn returned_value(index: i32) -> i32 {
+    let original = if matches!(index, 1 | 2 | 5 | 6) {
+        catalog::CRITICAL_EQUIPMENT[index as usize].value_per_critical
+    } else {
+        10_000
+    };
+    original.max(catalog::market_equipment_value(index).unwrap_or(0))
 }
 
 /// Both halves of the working copy roll back together. No mutation here reaches
@@ -747,17 +763,7 @@ impl WorkingCopy {
                 7000 => 10,
                 _ => return Err(EditRefusal::NoSuchItem),
             };
-            (
-                ItemClass::Equipment,
-                index,
-                // 0x1002694A uses the inventory index directly in the critical
-                // table, not the refit-action table and not the fitted family.
-                if matches!(index, 1 | 2 | 5 | 6) {
-                    catalog::CRITICAL_EQUIPMENT[index as usize].value_per_critical
-                } else {
-                    10_000
-                },
-            )
+            (ItemClass::Equipment, index, returned_value(index))
         };
         let item = Item {
             class,
@@ -846,7 +852,7 @@ impl WorkingCopy {
                 7 | 8 if self.design || self.assigns_refits_by_hand => {
                     return self.start_distributed(item.catalog_index);
                 }
-                7 | 8 => return self.fit_kit(item.catalog_index),
+                7 | 8 => return self.fit_kit(inventory_index),
                 _ => {}
             }
         }
@@ -1912,7 +1918,7 @@ mod tests {
         Item {
             class: ItemClass::Equipment,
             catalog_index,
-            value: 10_000,
+            value: returned_value(catalog_index),
             installed: None,
             damaged: false,
         }

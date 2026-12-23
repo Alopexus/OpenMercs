@@ -440,7 +440,7 @@ A career's screens are tabs along the top: **BRIDGE**, **MERCNET**, **CONTRACTS*
 - **STORE**: buy and sell equipment.
 - **REPAIR**: repair your Mechs, a section at a time or all in one press, for a price (free in Mercenary mode).
 - **PERSONNEL**: the people you can hire, and the ones you have. **SUPPORT** is the aerotech pilot (section 6.6).
-- **After a won mission**: the debrief, then salvage where there is some.
+- **After a won mission**: the debrief, then salvage where there is some. A damaged part cannot be fitted until you repair it in the **STORE**, for 15% of its value. **STORE MECH** keeps a wreck as a Mech; its damaged parts come off and go to your stores.
 - **Saves**: the Save and Load screen.
 
 Mission payment, salary, repairs and parts follow the original's rules; the project's specifications are in `docs/behavior/campaign-*.md`.

@@ -10,7 +10,7 @@ use mercs_formats::mek::{MekAmmunition, MekPiece, MekWeapon};
 
 /// Every wreck is the same Mech: a laser in two cells, its ammunition, a
 /// heat sink and a jump jet, all in one arm.
-struct Wrecks;
+pub(super) struct Wrecks;
 impl ResourceSource for Wrecks {
     fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
         None
@@ -56,7 +56,7 @@ impl ResourceSource for Wrecks {
     }
 }
 
-fn wreck(label: &str) -> Recovery {
+pub(super) fn wreck(label: &str) -> Recovery {
     Recovery {
         chassis: "tbr00".into(),
         label: label.into(),
@@ -76,7 +76,7 @@ fn hulk(label: &str) -> Recovery {
 }
 
 /// A company back from a mission with `pile` to recover, on a known day.
-fn returned(pile: Vec<Recovery>) -> Shell {
+pub(super) fn returned(pile: Vec<Recovery>) -> Shell {
     let mut shell = fixture();
     let career = shell.career.as_mut().unwrap();
     career.pending_salvage = pile;

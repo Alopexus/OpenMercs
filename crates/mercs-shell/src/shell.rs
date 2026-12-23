@@ -60,6 +60,8 @@ pub use debrief_text::DebriefText;
 #[cfg(test)]
 mod aerotech_tests;
 #[cfg(test)]
+mod damaged_parts_tests;
+#[cfg(test)]
 mod deployment_tests;
 pub use deployment::{DepartureView, Service};
 mod hangar_loadout;

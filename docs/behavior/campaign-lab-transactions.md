@@ -1927,6 +1927,26 @@ press is an edit the lab had.
   store's, the owned Mechs' and the salvage screen's rows took a click
   anywhere already.
 
+## A part's condition in the lab (read again 2026-12-23)
+
+An installed item has no condition in the original, and none here. What stands between a damaged record and a free
+repair is therefore only what fitting asks and which record it uses up.
+
+- **The gate**, `0x10014897`: an owned record of the class and index with `+0x16` zero, or the fitting is refused.
+- **A weapon**, `0x100150D1`: the first such record moves to the pending list.
+- **A sink, a jet, CASE and MASC**, `0x10015246`: the first record of the index moves, whatever its condition. A test
+  of `+0x16` stands at `0x100152A3`, but in a loop over another list with this list's index, and what it picks is the
+  same record.
+- **The two whole-Mech kits**, `0x10018D78` and `0x10018DB6`: the first record of the index, with no test.
+- **A removal** makes a new record with `+0x16` zero (`0x10013C7E`, `0x10013D46`) or 100 for a bin (`0x10013E03`).
+- **The DOS shell** (`MW2SHELL.EXE`, addresses in its first object) has the same movers, `0x5EDE0` for a weapon,
+  `0x35819` for equipment, `0x38737` for the kits, and none tests a condition.
+
+So in the original an intact sink and a damaged one became two intact ones by a fitting and a removal. **OpenMercs, both
+rulesets** ([ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md)): a damaged part is refused with where to repair it, and a fitting uses up the copy picked
+(`WorkingCopy::fit_kit`) or, where none is named, an intact one (`intact_kit`). A part that comes off is worth no less
+than the markets ask for it (`returned_value`, `catalog::market_equipment_value`).
+
 ## Related specifications
 
 - [Campaign career state record](campaign-career-state.md)

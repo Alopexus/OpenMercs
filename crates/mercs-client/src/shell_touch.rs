@@ -2788,6 +2788,9 @@ fn salvage_wrecks(
                 wreck.tonnage,
                 count_of(wreck.parts, "part", "parts")
             );
+            if wreck.damaged > 0 {
+                sub += &format!(" · {} damaged", wreck.damaged);
+            }
             if !wreck.lost.is_empty() {
                 sub += &format!(" · {} destroyed", wreck.lost.join(", "));
             }
@@ -2972,6 +2975,7 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
                 tonnage: 20,
                 storable: true,
                 parts: 3,
+                damaged: 1,
                 lost: vec!["LA"],
             },
             SalvageWreckLine {
@@ -2979,6 +2983,7 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
                 tonnage: 20,
                 storable: false,
                 parts: 0,
+                damaged: 0,
                 lost: Vec::new(),
             },
         ],
