@@ -1,8 +1,8 @@
-# ADR 0325: A fighter without its engines comes down (RULE 153)
+# ADR 0325: A fighter or a helicopter without its engines comes down (RULE 153)
 
-Status: built, unflown (2026-12-23). `RULE` version 153, **Enhanced's column alone, decided
-2026-12-23**: Classic's fighter hangs, as the original's. One byte appended after 152's,
-`Rules::engine_loss`, 0 `Hovers`, 1 `Crashes`.
+Status: built, unflown (2026-12-23; the helicopters 2026-12-24, before the version was released, so it keeps its
+number). `RULE` version 153, **Enhanced's column alone, decided 2026-12-23**: Classic's craft hang, as the original's.
+One byte appended after 152's, `Rules::engine_loss`, 0 `Hovers`, 1 `Crashes`.
 
 ## The report
 
@@ -56,8 +56,49 @@ down and circling included.
   the archive's 68 planets, whose least is 0.7. There a fighter without its engines hangs as before.
 - **Every fighter**, the player's hired one too, whether he circles the player or answers a craft that came after him.
   His lift over the ground goes with his engines: over `gra4scn1`'s hills he had come to rest on it, 158 m up.
-- **Not the DropShips and not the helicopters**, which hang the same way when they lose their engines (`DROPA`,
-  `DROPZ`, `AIRCRFTA`): reported, not changed.
+- **Not the DropShips**, which hang the same way when they lose their engines (`DROPA`, `DROPZ`): decided. The player
+  defends one in `sig3scn1` and `sig4scn1`.
+
+## The helicopters (2026-12-24)
+
+A helicopter is raw class 5 (`is_helicopter`: that class, drawn clear of its support; the class's submarines are not).
+The scenes place eleven, all `AIRCRFTA`, on six maps. It hovers because its frame rests on the ground 100 m under its
+model, and an engine lost left it there, alive.
+
+It is let go as a fighter is, with three differences: it has no wings, so its level speed halves every second; its nose
+stays level; and its body turns, faster the faster it falls, up to 220 degrees a second, one way for the left engine and
+the other for the right. The spun rotor runs down over its five seconds from the moment the engine goes, not from the
+death (`MissionRuntime::rotor_runs_down`), on a co-op guest's screen too. Classic's flipbook cycles on, as ever.
+
+| Scene | Helicopters | Height when hit | Seconds to the ground | Metres flown on | Degrees turned |
+| --- | --- | --- | --- | --- | --- |
+| `bet1scn1` | 1 | 100 m | 4.8 | 29 | 541 |
+| `bet2scn1` | 1 | 100 m | 4.5 | 0 | 476 |
+| `bet5scn1` | 3 | 100 m | 4.5, 4.6, 4.6 | 29 | 476 to 488 |
+| `iva2scn1`, `iva4scn1` | 2 each, waiting | 100 m | 5.1 | 0 | 476 |
+| `sur1scn1` | 2, waiting | 100 m | 5.1 | 0 | 476 |
+
+All eleven were destroyed on the ground and credited to the pilot who shot the engine out.
+
+**How the engine is lost.** The helicopter's rotor blades carry no section and its tail rotor is part of the centre
+torso, whose loss destroys it at once. Its engine sections, the legs, have no part of the model: of 2,916 level shots
+through it from every side none struck one, and splash does. The fighters of `AIRCRFTC`'s, `AIRCRFTQ`'s and `STUKA`'s
+models are the same.
+
+**What it does to the missions.** Each of the six scenes was flown for 400 s with the helicopters left alone, crippled
+at 40 s under each rule, and killed at 40 s. No scene's order needs a placed helicopter to live or to arrive.
+
+| Scene | The helicopters' part | Crippled, before | Crippled, now |
+| --- | --- | --- | --- |
+| `bet1scn1` | an optional hidden record destroys it; other records wait for that | it hung, and six records stayed open | they complete, as when it is shot down |
+| `bet2scn1` | an optional hidden record destroys it | it hung, and the record stayed open | it is met; the mission ends as it did |
+| `bet5scn1` | one enemy group of three | they hung | destroyed |
+| `iva2scn1`, `iva4scn1`, `sur1scn1` | wait, powered down, until their group is sent | they hung | destroyed; the mission goes on the same |
+
+**The rescue helicopters of `wol1scn1` and `bet4scn1` are not touched**: each is a building in the archive's sense, 500
+hit points on a scripted path, as `SIG1CAM1`'s "Pirate Aerotech" is. It has no engines to lose. Destroyed, it goes to
+pieces, which fall. Shot down 40 s in, `bet4scn1`'s fails its record and with it the mission in the same second;
+`wol1scn1`'s fails its record, an optional one, and the mission goes on.
 
 ## To put the earlier behaviour back
 

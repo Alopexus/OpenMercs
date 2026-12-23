@@ -1763,8 +1763,8 @@ lost DropShip goes on**, `Rules::craft_arrivals`, 0 it waits for good (`Awaited`
 column's; a recording that predates it replays as flown (it waits). `MERCS_CRAFT_ARRIVALS=awaited` gives 0, `granted` 1.
 See [0324](0324-a-mission-goes-on-when-its-dropship-is-lost.md).
 
-Version 153 (a player's report of a "Pirate Aerotech", 23 December 2026) appends one byte: **what an aerotech fighter
-without its engines does**, `Rules::engine_loss`, 0 it hangs where it lost them (`Hovers`, **Classic's column**, both
+Version 153 (a player's report of a "Pirate Aerotech", 23 December 2026) appends one byte: **what a fighter or
+a helicopter without its engines does**, `Rules::engine_loss`, 0 it hangs where it lost them (`Hovers`, **Classic's column**, both
 builds'), 1 it falls and is destroyed where it lands, in an atmosphere (`Crashes`, **Enhanced's column**). A save that
 predates it takes its column's; a recording that predates it replays as flown (it hangs). `MERCS_ENGINE_LOSS=hovers`
 gives 0, `crashes` 1. See [0325](0325-a-fighter-without-its-engines-comes-down.md).

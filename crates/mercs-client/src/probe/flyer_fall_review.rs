@@ -19,6 +19,10 @@
 //! wreck's drawn lowest point over the ground, its vertical speed, whether it
 //! is supported or has come apart, and where its burn is.
 //!
+//! `MERCS_FLYER_FALL_ENGINE=1` shoots an engine out in place of the head
+//! (`RULE` 153, ADR 0325): under Enhanced the craft falls alive and is
+//! destroyed where it lands. `MERCS_ENGINE_LOSS=hovers` is its control.
+//!
 //! **Not one of the probes `all` runs**: it writes pictures and moves the
 //! player. `MERCS_FLYER_WRECKS=hover` is the control (it hovers where it died,
 //! as both original builds leave it).
@@ -36,6 +40,8 @@ use crate::Client;
 pub struct Outcome {
     pub chassis: String,
     pub class: i32,
+    /// Whether an engine was shot out, in place of the head.
+    pub engine: bool,
     /// Ticks the head took to kill it.
     pub kill_ticks: u32,
     /// Its drawn wreck's lowest point over the ground when it died.
@@ -178,8 +184,18 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
     // **Until the head arm's own draw kills**, as the head-kill review
     // does: the head left at zero with its mark set.
     client.runtime.open_damage_gate();
-    while !(client.runtime.ai[slot].mech.destroyed
-        && client.runtime.ai[slot].mech.destroyed_marks[head])
+    let engine = lever("MERCS_FLYER_FALL_ENGINE").is_some_and(|v| v != "0" && v != "off");
+    out.engine = engine;
+    if engine {
+        let by = client.runtime.shot_source(0);
+        let mech = &mut client.runtime.ai[slot].mech;
+        let leg = &mut mech.sections[BodyLocation::LeftLeg as usize];
+        (leg.internal, leg.front_armor) = (0.0, 0.0);
+        mech.last_damaged_by = Some(by);
+    }
+    while !(engine
+        || client.runtime.ai[slot].mech.destroyed
+            && client.runtime.ai[slot].mech.destroyed_marks[head])
     {
         out.kill_ticks += 1;
         if out.kill_ticks > 4_000 {
@@ -202,7 +218,12 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
     let burn_then = burn(client);
     let mut lowest_burn = burn_then;
     println!(
-        "flyer fall review: killed by the head after {} ticks, {:.0} up (centre torso {:.1})",
+        "flyer fall review: {} after {} ticks, {:.0} up (centre torso {:.1})",
+        if engine {
+            "an engine shot out"
+        } else {
+            "killed by the head"
+        },
         out.kill_ticks,
         out.height,
         client.runtime.ai[slot].mech.sections[BodyLocation::CenterTorso as usize].internal
@@ -213,9 +234,10 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
             hold(client, at, target);
             let mech = &client.runtime.ai[slot].mech;
             println!(
-                "flyer fall review: tick {tick}: {:.0} over the ground, vy {:.2}, supported {}, apart {}, burn at {:?}",
+                "flyer fall review: tick {tick}: {:.0} over the ground, vy {:.2}, heading {:.0}, supported {}, apart {}, burn at {:?}",
                 low(client) - ground(client),
                 mech.motion_y.velocity,
+                mech.heading_degrees,
                 mech.supported,
                 mech.scattered,
                 burn(client).map(|y| y.round())
@@ -235,7 +257,8 @@ pub fn run(client: &mut Client) -> Result<Outcome, String> {
         if out.burning_when_down.is_none() && (mech.supported || mech.scattered) {
             out.burning_when_down = Some(burn(client).is_some());
         }
-        if out.landed.is_none() && mech.supported {
+        // Alive, it stands on the air until it is let go.
+        if out.landed.is_none() && mech.supported && (mech.destroyed || !engine) {
             out.landed = Some(tick);
             out.impact = last_vy;
             println!("flyer fall review: tick {tick}: landed");

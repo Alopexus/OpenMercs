@@ -507,8 +507,10 @@ or an aircraft dies as a Mech does:
   on it;
   **An aircraft's engines are its legs**: the first one lost leaves it no
   throttle, and its class's vertical rule holds it where it stopped, alive,
-  in both builds. Under Enhanced a fighter then falls and is destroyed where
-  it lands (`RULE` 153, ADR 0325, `mercs_sim::engine_loss`);
+  in both builds. Under Enhanced a fighter or a helicopter then falls and is
+  destroyed where it lands (`RULE` 153, ADR 0325, `mercs_sim::engine_loss`).
+  No part of the model hangs off those sections, so no direct hit reaches
+  them on a fighter or a helicopter: splash does;
 - **its model drops to its second detail level** (`0x1001E9DF(slot, 1)`;
   [damage resolution](damage-resolution.md), *Full-unit destruction*);
 - **what is left standing burns**, and **comes apart whole when run into**,

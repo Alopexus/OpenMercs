@@ -1,8 +1,8 @@
-//! **A fighter whose engines are shot out comes down** (`RULE` 153, ADR
-//! 0325, `mercs_sim::engine_loss`; a player's report: a "Pirate Aerotech"
-//! without its engines "just hovers in place").
+//! **A fighter or a helicopter whose engines are shot out comes down**
+//! (`RULE` 153, ADR 0325, `mercs_sim::engine_loss`; a player's report: a
+//! "Pirate Aerotech" without its engines "just hovers in place").
 //!
-//! Each fighter of a scene loses an engine (its left leg's section emptied,
+//! Each craft of a scene loses an engine (its left leg's section emptied,
 //! as the shot that takes the last of it leaves it), with nothing drawn.
 //!
 //! Archive tests: `MERCS_PRJ` names the archive.
@@ -58,6 +58,8 @@ struct Fall {
     along: f32,
     /// Metres over what was under it on the update before it died.
     at_death: f32,
+    /// Degrees it turned on the way down.
+    turned: f32,
     /// Whether it came apart, and whether the player has the kill.
     scattered: bool,
     credited: bool,
@@ -76,8 +78,10 @@ fn fly(
     let mut flight = start(bytes, scene, ruleset);
     let over = |flight: &Assembled, index: usize| {
         let runtime = &flight.session.runtime;
-        let at = runtime.ai[index].mech.position;
-        (at.y - runtime.support.height_below(at.x, at.z, at.y)) / 100.0
+        let mech = &runtime.ai[index].mech;
+        // From its lowest drawn point: a helicopter's frame is on the ground.
+        let (at, low) = (mech.position, mech.position.y + mech.spec.model_floor);
+        (low - runtime.support.height_below(at.x, at.z, low + 1.0)) / 100.0
     };
     let step = |flight: &mut Assembled| {
         flight.session.step(&ActionState::default());
@@ -105,6 +109,7 @@ fn fly(
             down: None,
             along: 0.0,
             at_death: 0.0,
+            turned: 0.0,
             scattered: false,
             credited: false,
         };
@@ -126,6 +131,8 @@ fn fly(
             if fall.down.is_none() {
                 let at = actor.mech.position;
                 fall.along = (at.x - from.x).hypot(at.z - from.z) / 100.0;
+                let step = actor.mech.heading_degrees - actor.mech.previous_heading_degrees;
+                fall.turned += (step + 180.0).rem_euclid(360.0) - 180.0;
                 if actor.mech.destroyed {
                     fall.down = Some(tick as f32 / SECOND as f32);
                     fall.at_death = before;
@@ -172,6 +179,39 @@ fn a_fighter_without_its_engines_crashes() {
         }
     }
     assert_eq!(fighters, 15, "every placed fighter of the six maps");
+}
+
+/// A helicopter: a raw class 5 craft drawn clear of the ground.
+fn is_helicopter(mech: &mercs_sim::mech::MechState) -> bool {
+    mech.spec.actor_class == 5 && mech.flies()
+}
+
+/// **Every helicopter the scenes place comes down and is destroyed on the
+/// ground**, the player's kill: more steeply than a fighter, and turning.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn a_helicopter_without_its_engines_crashes() {
+    let bytes = archive();
+    let mut helicopters = 0;
+    for scene in [
+        "bet1scn1", "bet2scn1", "bet5scn1", "iva2scn1", "iva4scn1", "sur1scn1",
+    ] {
+        for fall in fly(&bytes, scene, Ruleset::ENHANCED, is_helicopter, false) {
+            helicopters += 1;
+            let down = fall
+                .down
+                .unwrap_or_else(|| panic!("{scene}: it hangs: {fall:?}"));
+            assert!(down < 8.0, "{scene}: {fall:?}");
+            assert!(
+                (-3.0..20.0).contains(&fall.at_death),
+                "{scene}: on what is under it, not over it nor inside it: {fall:?}"
+            );
+            assert!(fall.along < 0.7 * fall.over.0, "{scene}: steeply: {fall:?}");
+            assert!(fall.turned.abs() > 90.0, "{scene}: turning: {fall:?}");
+            assert!(fall.scattered && fall.credited, "{scene}: {fall:?}");
+        }
+    }
+    assert_eq!(helicopters, 11, "every placed helicopter of the archive");
 }
 
 /// **The player's hired fighter comes down too**: `mcc5scn1`'s Stuka, his
@@ -232,8 +272,8 @@ fn sig1s_scripted_fighter_falls_in_pieces() {
     assert!(pieces(&flight).is_empty(), "none is left in the air");
 }
 
-/// **Classic's hangs where it lost them**, as both builds' do; so does a
-/// fighter in space, a DropShip and a helicopter under Enhanced.
+/// **Classic's hangs where it lost them**, as both builds' do, and its
+/// helicopter; and so do a fighter in space and a DropShip under Enhanced.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
 fn the_others_hang_as_before() {
@@ -248,5 +288,5 @@ fn the_others_hang_as_before() {
     hangs("mcc5scn1", Ruleset::CLASSIC, &is_fighter);
     hangs("spa1scn1", Ruleset::ENHANCED, &is_fighter);
     hangs("sig1scn1", Ruleset::ENHANCED, &|m| m.flies());
-    hangs("bet1scn1", Ruleset::ENHANCED, &|m| m.flies());
+    hangs("bet1scn1", Ruleset::CLASSIC, &is_helicopter);
 }

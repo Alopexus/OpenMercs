@@ -2295,8 +2295,8 @@ pub enum CraftArrivals {
     Granted,
 }
 
-/// **What an aerotech fighter does once its engines are shot out** (`RULE`
-/// version 153, Enhanced's column, ADR 0325): in an atmosphere it falls
+/// **What a fighter or a helicopter does once its engines are shot out**
+/// (`RULE` version 153, Enhanced's column, ADR 0325): in an atmosphere it falls
 /// along its path and is destroyed where it meets the ground. Classic's
 /// hangs where it lost them, as both original builds', and so does every
 /// recording's made before 153. **Classic's value is one line,
@@ -2876,7 +2876,7 @@ pub struct Rules {
     /// Whether an order that waits for a lost DropShip goes on (`RULE`
     /// version 152): not in Classic, it does in Enhanced.
     pub craft_arrivals: CraftArrivals,
-    /// What an aerotech fighter without its engines does (`RULE` version
+    /// What a fighter or a helicopter without its engines does (`RULE` version
     /// 153): hovers in Classic, crashes in Enhanced.
     pub engine_loss: EngineLoss,
     /// Where `sol1scn1`'s three champions start (`RULE` version 154): in

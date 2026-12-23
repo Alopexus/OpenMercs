@@ -920,10 +920,10 @@ pub struct MechState {
     /// than by [`ChassisSpec::rest_height`], so it comes down until the drawn
     /// wreck meets the ground, it asks the support there, and its class's
     /// vertical rule (class 2's absolute height, class 8's controller) no
-    /// longer holds it up. Set too for a living fighter without its engines
+    /// longer holds it up. Set too for a living craft without its engines
     /// ([`crate::engine_loss`], `RULE` 153), and never for anything else.
     pub wreck_falls: bool,
-    /// **Who shot this fighter's engines out** (`RULE` 153): the last unit
+    /// **Who shot this craft's engines out** (`RULE` 153): the last unit
     /// whose damage reached it when it was let go to fall, credited with the
     /// kill where it lands. `None` for every other actor.
     pub engines_shot_by: Option<u32>,

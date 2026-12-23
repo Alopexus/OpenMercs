@@ -616,7 +616,7 @@ pub struct FlightRules {
     /// 0324): it does under Enhanced, not under Classic nor in an older
     /// recording. `MERCS_CRAFT_ARRIVALS=awaited` for never.
     pub craft_arrivals: mercs_sim::craft_arrivals::CraftArrivals,
-    /// What an aerotech fighter without its engines does
+    /// What a fighter or a helicopter without its engines does
     /// (`mercs_sim::engine_loss::EngineLoss`, `RULE` version 153, ADR 0325):
     /// it crashes under Enhanced and hovers under Classic and in an older
     /// recording. `MERCS_ENGINE_LOSS=hovers` for the hover.

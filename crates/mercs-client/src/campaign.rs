@@ -2172,7 +2172,7 @@ pub const LEADER_SELECTOR_LEVER: &str = "MERCS_LEADER_SELECTOR";
 pub const CRAFT_ARRIVALS_LEVER: &str = "MERCS_CRAFT_ARRIVALS";
 
 /// **`MERCS_ENGINE_LOSS=crashes|on`, `hovers|off|before` or `classic`**:
-/// what an aerotech fighter without its engines does (`RULE` 153, ADR 0325,
+/// what a fighter or a helicopter without its engines does (`RULE` 153, ADR 0325,
 /// `mercs_sim::engine_loss`). `crashes` is Enhanced's column, `hovers`
 /// Classic's and every flight's before the version. The other one in either
 /// makes a flight Custom.

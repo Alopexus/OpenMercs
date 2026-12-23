@@ -1,8 +1,11 @@
-//! **The fall of a fighter without its engines** (`RULE` 153, ADR 0325):
+//! **The fall of a craft without its engines** (`RULE` 153, ADR 0325):
 //! the runtime's half of [`crate::engine_loss`].
 
 use super::{MissionRuntime, StepReport, Struck};
-use crate::engine_loss::{EngineLoss, dive_pitch, is_coming_down, lost_its_engines};
+use crate::engine_loss::{
+    EngineLoss, HELICOPTER_DRAG, dive_pitch, engine_gone, helicopter_turn, is_coming_down,
+    is_helicopter, lost_its_engines,
+};
 use crate::mech::MechInput;
 use mercs_maths::Maths;
 
@@ -42,6 +45,10 @@ impl MissionRuntime {
         let mech = &mut self.ai[index].mech;
         if mech.supported {
             self.comes_apart(Struck::Ai(index), report);
+        } else if is_helicopter(mech) {
+            mech.motion_x.velocity *= HELICOPTER_DRAG;
+            mech.motion_z.velocity *= HELICOPTER_DRAG;
+            mech.heading_degrees += helicopter_turn(mech, -mech.motion_y.velocity);
         } else {
             let along = mech.motion_x.velocity.hypotenuse(mech.motion_z.velocity);
             mech.pitch_degrees = dive_pitch(mech.pitch_degrees, along, -mech.motion_y.velocity);
@@ -49,13 +56,26 @@ impl MissionRuntime {
         true
     }
 
-    /// Whether `struck` is a fighter on its way down, alive.
+    /// **Whether AI actor `index`'s rotor turns down in the air**: a living
+    /// helicopter this rule brings down. By what a co-op guest's copy is told
+    /// too, which steps nothing.
+    #[must_use]
+    pub fn rotor_runs_down(&self, index: usize) -> bool {
+        let mech = &self.ai[index].mech;
+        self.engine_loss == EngineLoss::Crashes
+            && !mech.destroyed
+            && is_helicopter(mech)
+            && mech.gravity.multiplier() >= crate::engine_loss::VACUUM_GRAVITY_BELOW
+            && engine_gone(mech)
+    }
+
+    /// Whether `struck` is a craft on its way down, alive.
     pub(super) fn is_crashing(&self, struck: Struck) -> bool {
         matches!(struck, Struck::Ai(index) if is_coming_down(&self.ai[index].mech))
     }
 
     /// **A craft in the air comes apart on what it met**: a wreck is
-    /// scattered as ever, and a fighter on its way down is destroyed first,
+    /// scattered as ever, and one on its way down is destroyed first,
     /// the kill that of whoever shot its engines out.
     pub(super) fn comes_apart(&mut self, struck: Struck, report: &mut StepReport) {
         if self.is_crashing(struck) {

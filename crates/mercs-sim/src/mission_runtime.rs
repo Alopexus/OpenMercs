@@ -2974,7 +2974,7 @@ pub struct MissionRuntime {
     /// ADR 0324): waits for good, as both builds, by default. See
     /// [`crate::craft_arrivals`].
     pub craft_arrivals: crate::craft_arrivals::CraftArrivals,
-    /// **What a fighter without its engines does** (`RULE` 153, ADR 0325):
+    /// **What a craft without its engines does** (`RULE` 153, ADR 0325):
     /// hovers, as both builds, by default. See [`crate::engine_loss`].
     pub engine_loss: crate::engine_loss::EngineLoss,
     /// The mission second each group of DropShips lost the last that could
@@ -7097,7 +7097,7 @@ impl MissionRuntime {
             }
             return;
         }
-        // **A fighter without its engines comes down** (`RULE` 153): nothing
+        // **A craft without its engines comes down** (`RULE` 153): nothing
         // of its AI runs any more.
         if self.step_coming_down(index, report) {
             return;
@@ -18291,7 +18291,7 @@ impl MissionRuntime {
                 };
                 let actor = Self::collision_actor(*index, mech, None, flyers);
                 CollisionActor {
-                    // Or a fighter on its way down (`RULE` 153), which
+                    // Or a craft on its way down (`RULE` 153), which
                     // comes apart on what it meets as a wreck does.
                     wreck: self.is_wreck(struck) || self.is_crashing(struck),
                     // **The third skip, `+0x14 & 0x4000`**: a silent pilot
@@ -18352,7 +18352,7 @@ impl MissionRuntime {
                             && (state == movement::power::RUNNING
                                 || state == movement::power::DESTROYED
                                 || self.ai[slot].mech.destroyed
-                                // A fighter shot down while it waited powered
+                                // A craft shot down while it waited powered
                                 // down meets the hill it falls on (`RULE` 153).
                                 || self.is_crashing(struck))
                     }
@@ -30094,9 +30094,9 @@ mod tests {
         assert_eq!(runtime.ai[0].mech.position.y, 10_000.0, "left as it was");
     }
 
-    /// **A fighter whose engine is shot out falls along its path and is
-    /// destroyed where it lands** (`RULE` 153, ADR 0325), the kill that of
-    /// whoever shot the engine out; under `Hovers`, both builds' rule, in
+    /// **A fighter or a helicopter whose engine is shot out falls along its
+    /// path and is destroyed where it lands** (`RULE` 153, ADR 0325), the
+    /// kill that of whoever shot the engine out; under `Hovers`, both builds' rule, in
     /// space, and for a craft as large as a DropShip it hangs there alive.
     #[test]
     fn a_fighter_without_its_engines_comes_down_and_is_destroyed() {
@@ -30150,13 +30150,23 @@ mod tests {
                 assert_eq!(runtime.killed_by.get(&handle.0), Some(&Some(shooter)));
             }
         }
-        for (rule, radius, gravity) in [
-            (EngineLoss::Hovers, 750.0, 1.0),
-            (EngineLoss::Crashes, 750.0, 0.3),
-            (EngineLoss::Crashes, 4_000.0, 1.0),
+        // A helicopter drops as fast, short of where a fighter's speed takes
+        // it, level and turning.
+        let (runtime, landed, ignited, nose) = fall(EngineLoss::Crashes, 5, 750.0, 1.0);
+        assert!(landed.is_some_and(|at| (780..=830).contains(&at)));
+        let mech = &runtime.ai[0].mech;
+        assert!(mech.scattered && ignited == 1 && nose == 0.0);
+        assert!((3_000.0..6_000.0).contains(&mech.position.x), "{mech:?}");
+        assert!(mech.heading_degrees.abs() > 90.0, "it turns");
+        for (rule, class, radius, gravity) in [
+            (EngineLoss::Hovers, 2, 750.0, 1.0),
+            (EngineLoss::Crashes, 2, 750.0, 0.3),
+            (EngineLoss::Crashes, 2, 4_000.0, 1.0),
+            (EngineLoss::Hovers, 5, 750.0, 1.0),
+            (EngineLoss::Crashes, 5, 750.0, 0.3),
         ] {
-            let (runtime, landed, ..) = fall(rule, 2, radius, gravity);
-            assert_eq!(landed, None, "{rule:?} {radius} {gravity}");
+            let (runtime, landed, ..) = fall(rule, class, radius, gravity);
+            assert_eq!(landed, None, "{rule:?} {class} {radius} {gravity}");
             assert!(!runtime.ai[0].mech.wreck_falls);
         }
     }

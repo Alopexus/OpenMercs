@@ -36,13 +36,13 @@ champions in a cave of its own, and Titanium's 16-bit build starts them inside o
 This project reads the 16-bit archive. **Here** they start in the caves. **To put the 16-bit build's back**:
 `MERCS_ARENA_STARTS=titanium`.
 
-## A fighter without its engines comes down, Enhanced, 2026-12-23 — built, unflown
+## A fighter or a helicopter without its engines comes down, Enhanced, 2026-12-24 — built, unflown
 
 [ADR 0325](decisions/0325-a-fighter-without-its-engines-comes-down.md), `RULE` version 153, Enhanced's column. **In
-the original** an aerotech fighter whose engine is shot off stops and hangs in the air, alive, until it is shot again.
+the original** an aerotech fighter or a helicopter whose engine is shot off stops and hangs in the air, alive, until it is shot again.
 **Here**, Enhanced's keeps its speed, falls, and is destroyed where it meets the ground, the kill that of whoever shot
-the engine off. In space it hangs as before, and so do DropShips and helicopters everywhere. **Classic's hangs**, as
-the original's. **To put it back**: `MERCS_ENGINE_LOSS=hovers`. **To have it in Classic**: `MERCS_ENGINE_LOSS=crashes`.
+the engine off. A helicopter does the same, more steeply and turning, its rotor running down. In space a craft hangs
+as before, and so do DropShips everywhere. **Classic's hangs**, as the original's. **To put it back**: `MERCS_ENGINE_LOSS=hovers`. **To have it in Classic**: `MERCS_ENGINE_LOSS=crashes`.
 
 ## A mission goes on when the DropShip it waits for is lost, Enhanced, 2026-12-23 — built, unflown
 
