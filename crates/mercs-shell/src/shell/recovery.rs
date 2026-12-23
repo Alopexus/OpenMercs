@@ -121,6 +121,29 @@ pub struct SalvageCategoryLine {
     pub taken: usize,
 }
 
+/// **An item of the company's stores, or of what is left behind**, its
+/// copies one line with their count. LEAVE and TAKE BACK choose the copy by
+/// the item alone (`salvage::leave_item`), so its stored value, which this
+/// screen does not show, makes no line of its own here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SalvageStoreLine {
+    /// A copy's index in its list, which names the item to the action.
+    pub index: usize,
+    pub name: String,
+    pub quantity: usize,
+}
+impl SalvageStoreLine {
+    /// The name, with the count of copies where there are more than one.
+    #[must_use]
+    pub fn title(&self) -> String {
+        if self.quantity > 1 {
+            format!("{}  × {}", self.name, self.quantity)
+        } else {
+            self.name.clone()
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SalvageWreckLine {
     pub name: String,
@@ -148,9 +171,13 @@ pub struct SalvageView {
     pub wrecks: Vec<SalvageWreckLine>,
     /// The working hangar.
     pub mechs: Vec<(usize, String)>,
-    /// The working inventory the filter shows, by inventory index.
-    pub inventory: Vec<(usize, String)>,
-    pub discarded: Vec<(usize, String)>,
+    /// The working inventory the filter shows, by category and then by
+    /// name as the parts are, an item's damaged copies after its intact
+    /// ones; the discards likewise, damaged before intact. The copy the
+    /// action prefers is then on the line under the other's, so pressing
+    /// one line again and again never moves it.
+    pub inventory: Vec<SalvageStoreLine>,
+    pub discarded: Vec<SalvageStoreLine>,
     pub hangar_count: usize,
     pub capacity: i32,
     /// The confirmation, while ACCEPT waits on it. The lists behind it are
@@ -501,12 +528,42 @@ impl Shell {
             return SalvageView::default();
         };
         let filter = self.recovery.filter;
-        let item_label = |item: &Item| {
-            let name = stock::item_label(item);
-            format!(
-                "{name} / {}",
-                if item.damaged { "DAMAGED" } else { "INTACT" }
-            )
+        let stored = |items: &[Item], damaged_first: bool| -> Vec<SalvageStoreLine> {
+            let alike = |a: &Item, b: &Item| {
+                let b = Item {
+                    value: a.value,
+                    ..b.clone()
+                };
+                stock::same_copy(a, &b)
+            };
+            let mut lines: Vec<_> = stock::copies(items, alike)
+                .into_iter()
+                .filter(|row| shown(filter, salvage::item_category(&items[row.first])))
+                .map(|row| {
+                    let item = &items[row.first];
+                    let category = SALVAGE_PART_CATEGORIES
+                        .iter()
+                        .position(|c| Some(*c) == salvage::item_category(item));
+                    let name = stock::item_label(item);
+                    let state = if item.damaged { "DAMAGED" } else { "INTACT" };
+                    let line = SalvageStoreLine {
+                        index: row.first,
+                        name: format!("{name} / {state}"),
+                        quantity: row.count,
+                    };
+                    (
+                        (
+                            category.unwrap_or(usize::MAX),
+                            name,
+                            item.catalog_index,
+                            item.damaged != damaged_first,
+                        ),
+                        line,
+                    )
+                })
+                .collect();
+            lines.sort_by(|a, b| a.0.cmp(&b.0));
+            lines.into_iter().map(|(_, line)| line).collect()
         };
         let every = self.every_salvage_part();
         let parts: Vec<SalvagePartLine> = every
@@ -576,21 +633,8 @@ impl Shell {
                 .enumerate()
                 .map(|(i, m)| (i, session.working.mech_name(m)))
                 .collect(),
-            inventory: session
-                .working
-                .inventory
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| shown(filter, salvage::item_category(p)))
-                .map(|(i, p)| (i, item_label(p)))
-                .collect(),
-            discarded: session
-                .discard
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| shown(filter, salvage::item_category(p)))
-                .map(|(i, p)| (i, item_label(p)))
-                .collect(),
+            inventory: stored(&session.working.inventory, false),
+            discarded: stored(&session.discard, true),
             hangar_count: session.working.hangar.len(),
             capacity: salvage::used_capacity(&session.working),
             confirm: self

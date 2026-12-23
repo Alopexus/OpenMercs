@@ -15,7 +15,7 @@
 // `Shell` call (`mechlab_screen.rs`); the Mech is the desktop's model and
 // turn (`mechlab_screen::touch_lane`).
 
-use mercs_shell::shell::{LabCategory, MechLabView};
+use mercs_shell::shell::{MechLabView, StockFilter};
 
 /// The touch MechLab's step (a context key): 0 LOADOUT, 1 ADD EQUIPMENT,
 /// 2 ARMOUR, 3 ENGINE, 4 GROUPS, 5 PAINT (a design's working copy).
@@ -136,22 +136,21 @@ const ARMOUR_VALUE: f32 = 56.0;
 const ARMOUR_GAP: f32 = 4.0;
 const ARMOUR_STEPPER: f32 = 2.0 * kit::STEPPER_BUTTON + ARMOUR_VALUE + 2.0 * ARMOUR_GAP;
 
-/// The desktop's category order, the chip's cycle (`None` is ALL).
-const LAB_CATEGORIES: [Option<LabCategory>; 5] = [
-    None,
-    Some(LabCategory::Missile),
-    Some(LabCategory::Ballistic),
-    Some(LabCategory::Energy),
-    Some(LabCategory::Equipment),
-];
-
-fn lab_category_word(category: Option<LabCategory>) -> &'static str {
-    match category {
-        None => "ALL",
-        Some(LabCategory::Missile) => "MISSILES",
-        Some(LabCategory::Ballistic) => "BALLISTICS",
-        Some(LabCategory::Energy) => "ENERGY",
-        Some(LabCategory::Equipment) => "EQUIPMENT",
+/// **A row's count of copies** after its name, which `named` is the place
+/// of: `× 4`, nothing for a single one.
+fn stock_copies(painter: &egui::Painter, named: egui::Rect, quantity: usize, ink: theme::Colour) {
+    if let Some(count) = mechlab_screen::copies_words(quantity) {
+        line_mid(
+            painter,
+            named.right() + 8.0,
+            named.center().y,
+            &count,
+            kit::size::BUTTON,
+            Face::Condensed,
+            0.0,
+            ink,
+            false,
+        );
     }
 }
 
@@ -850,25 +849,23 @@ fn lab_stock(
         palette::AMBER_DIM,
         None,
     );
-    // CATEGORY: one chip cycling the desktop's filters (decision 4).
+    // CATEGORY: one chip cycling the desktop's tabs (decision 4).
     let filter = context
-        .data(|d| d.get_temp::<Option<LabCategory>>(egui::Id::new(LAB_FILTER)))
-        .flatten();
+        .data(|d| d.get_temp::<StockFilter>(egui::Id::new(LAB_FILTER)))
+        .unwrap_or_default();
+    let tabs = mechlab_screen::STOCK_TABS;
+    let at = tabs.iter().position(|(tab, _)| *tab == filter).unwrap_or(0);
     if kit::chip(
         ui,
         egui::Id::new("touch-lab-category"),
         frame.rect(528.0, kit::PAGE_TOP, 160.0, 48.0),
-        &format!("CATEGORY: {}", lab_category_word(filter)),
-        filter.is_some(),
-        filter.map(|c| kit::colour(stock_tint(c))),
+        &format!("CATEGORY: {}", tabs[at].1.to_uppercase()),
+        filter != StockFilter::All,
+        mechlab_screen::tab_category(filter).map(|c| kit::colour(stock_tint(c))),
     )
     .clicked()
     {
-        let at = LAB_CATEGORIES
-            .iter()
-            .position(|c| *c == filter)
-            .unwrap_or(0);
-        let next = LAB_CATEGORIES[(at + 1) % LAB_CATEGORIES.len()];
+        let next = tabs[(at + 1) % tabs.len()].0;
         context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_FILTER), next));
     }
     // What is being fitted into, in the 240 right of the chip (SEARCH is
@@ -930,14 +927,7 @@ fn lab_stock(
     let words = search.to_lowercase();
     scroll_region(ui, list, "touch-lab-stock", |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let shown: Vec<_> = view
-            .inventory
-            .iter()
-            .filter(|item| {
-                (filter.is_none() || filter == Some(item.category))
-                    && item.label.to_lowercase().contains(&words)
-            })
-            .collect();
+        let shown: Vec<_> = mechlab_screen::stock_shown(view, filter, &words).collect();
         if view.inventory.is_empty() {
             para(
                 ui,
@@ -972,7 +962,12 @@ fn lab_stock(
                 kit::colour(stock_tint(item.category)),
             );
             let refused = item.place_refusal;
-            line_mid(
+            let ink = if refused.is_some() {
+                palette::TEXT_MUTED
+            } else {
+                palette::TEXT_TITLE
+            };
+            let named = line_mid(
                 &painter,
                 body.left() + 20.0,
                 body.top() + 18.0,
@@ -980,13 +975,10 @@ fn lab_stock(
                 kit::size::BUTTON,
                 Face::Condensed,
                 0.0,
-                if refused.is_some() {
-                    palette::TEXT_MUTED
-                } else {
-                    palette::TEXT_TITLE
-                },
+                ink,
                 false,
             );
+            stock_copies(&painter, named, item.quantity, ink);
             // The second line: the item's figures, or why it does not fit
             // (decision 2: the drop's hover, as text).
             let (second, ink) = match refused {
@@ -994,7 +986,14 @@ fn lab_stock(
                     item.place_detail.clone().unwrap_or_else(|| why.to_owned()),
                     palette::MONEY_NEG,
                 ),
-                None if !item.detail.is_empty() => (item.detail.clone(), palette::TEXT_MUTED),
+                None if !item.detail.is_empty() => (
+                    item.detail.clone(),
+                    if item.damaged {
+                        palette::MONEY_NEG
+                    } else {
+                        palette::TEXT_MUTED
+                    },
+                ),
                 None => (
                     format!(
                         "{} slot{}",
@@ -1062,7 +1061,7 @@ fn lab_stock(
                 let body = egui::Rect::from_min_size(row.min, egui::vec2(808.0, kit::ROW_TWO));
                 let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
                 painter.rect_filled(body, 0.0, egui::Color32::from_black_alpha(199));
-                line_mid(
+                let named = line_mid(
                     &painter,
                     body.left() + 20.0,
                     body.top() + 18.0,
@@ -1073,6 +1072,7 @@ fn lab_stock(
                     palette::TEXT_TITLE,
                     false,
                 );
+                stock_copies(&painter, named, kit_offer.quantity, palette::TEXT_TITLE);
                 let (second, ink) = match kit_offer.refusal {
                     Some(why) => (
                         format!("{} · {why}", figure(kit_offer.price)),

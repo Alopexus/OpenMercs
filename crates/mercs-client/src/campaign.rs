@@ -18348,6 +18348,7 @@ mod store_screen_tests {
     include!("store_five_tests.rs");
     include!("controller_traps_tests.rs");
     include!("pad_badges_tests.rs");
+    include!("stacked_rows_tests.rs");
     include!("starport_columns_tests.rs");
 }
 

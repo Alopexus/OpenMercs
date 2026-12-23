@@ -52,10 +52,20 @@ pub struct LabSection {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabInventoryLine {
+    /// The copy an action on the row takes ([`Shell::lab_place`]): the last
+    /// of them, so the row keeps its place while any is left.
     pub index: usize,
+    /// How many copies the row stands for ([`super::stock::same_copy`]); one
+    /// where fitting a part does not use it up, the list a catalogue.
+    pub quantity: usize,
     pub label: String,
+    /// Its figures; a damaged copy says so first, and one whose twin has
+    /// another value what it is worth.
     pub detail: String,
+    /// Its own, or for ammunition that of the weapon it feeds.
     pub category: LabCategory,
+    pub ammunition: bool,
+    pub damaged: bool,
     pub draggable: bool,
     /// Trial edits supply the same refusal and allocation as the real action.
     pub section_refusals: [Option<&'static str>; 8],
@@ -70,7 +80,10 @@ pub struct LabInventoryLine {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabRefitOffer {
+    /// The copy BUY takes, the last on offer.
     pub index: usize,
+    /// How many of it are on offer.
+    pub quantity: usize,
     pub label: &'static str,
     pub price: i32,
     pub refusal: Option<&'static str>,
@@ -398,11 +411,31 @@ impl Shell {
                     };
                 }
             }
-            view.inventory = draft
-                .inventory
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
+            // **Copies are one row.** A career's lab uses a part up; the
+            // others' lists are catalogues, where neither a count nor a value
+            // says anything.
+            let used_up = self
+                .career
+                .as_ref()
+                .is_some_and(|career| career.mode == Mode::MercenaryCommander);
+            let rows = super::stock::copies(&draft.inventory, |a, b| {
+                if used_up {
+                    super::stock::same_copy(a, b)
+                } else {
+                    let b = mercs_campaign::career::Item {
+                        value: a.value,
+                        ..b.clone()
+                    };
+                    super::stock::same_copy(a, &b)
+                }
+            });
+            view.inventory = rows
+                .into_iter()
+                .map(|row| {
+                    let index = row.last;
+                    let item = &draft.inventory[index];
+                    let ammunition = item.class == mercs_campaign::career::ItemClass::Ammunition;
+                    let damaged = item.damaged && !ammunition;
                     let label = match item.class {
                         mercs_campaign::career::ItemClass::Weapon
                         | mercs_campaign::career::ItemClass::Ammunition => {
@@ -463,31 +496,46 @@ impl Shell {
                         }
                         result.err().map(lab::EditRefusal::message)
                     });
+                    let figures = match item.class {
+                        mercs_campaign::career::ItemClass::Weapon
+                        | mercs_campaign::career::ItemClass::Ammunition => {
+                            mercs_campaign::catalog::SHELL_WEAPONS
+                                .get(item.catalog_index as usize)
+                                .map_or_else(String::new, |row| {
+                                    let ammo =
+                                        item.class == mercs_campaign::career::ItemClass::Ammunition;
+                                    format!(
+                                        "{} · {} crit · {}",
+                                        super::mechlab_equipment::technology(row),
+                                        if ammo { 1 } else { row.critical_slots },
+                                        super::mechlab_equipment::tons(if ammo {
+                                            100
+                                        } else {
+                                            row.mass
+                                        })
+                                    )
+                                })
+                        }
+                        mercs_campaign::career::ItemClass::Equipment => String::new(),
+                    };
+                    let worth = (used_up && super::stock::worth_tells(&draft.inventory, item))
+                        .then(|| format!("worth {}", mercs_campaign::debrief::grouped(item.value)));
+                    let detail = [
+                        damaged.then(|| "Damaged".to_owned()),
+                        Some(figures).filter(|figures| !figures.is_empty()),
+                        worth,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                     LabInventoryLine {
                         index,
+                        quantity: if used_up { row.count } else { 1 },
                         label,
-                        detail: match item.class {
-                            mercs_campaign::career::ItemClass::Weapon
-                            | mercs_campaign::career::ItemClass::Ammunition => {
-                                mercs_campaign::catalog::SHELL_WEAPONS
-                                    .get(item.catalog_index as usize)
-                                    .map_or_else(String::new, |row| {
-                                        let ammo = item.class
-                                            == mercs_campaign::career::ItemClass::Ammunition;
-                                        format!(
-                                            "{} · {} crit · {}",
-                                            super::mechlab_equipment::technology(row),
-                                            if ammo { 1 } else { row.critical_slots },
-                                            super::mechlab_equipment::tons(if ammo {
-                                                100
-                                            } else {
-                                                row.mass
-                                            })
-                                        )
-                                    })
-                            }
-                            mercs_campaign::career::ItemClass::Equipment => String::new(),
-                        },
+                        detail,
+                        ammunition,
+                        damaged,
                         category: if item.class == mercs_campaign::career::ItemClass::Equipment {
                             LabCategory::Equipment
                         } else {
@@ -506,7 +554,9 @@ impl Shell {
         }
         if let (Some(career), Some(contract)) = (&self.career, &self.contract) {
             if career.mode == Mode::MercenaryCommander {
-                for (index, item) in contract.offered.items.iter().enumerate() {
+                let offered = &contract.offered.items;
+                for row in super::stock::copies(offered, super::stock::same_copy) {
+                    let (index, item) = (row.last, &offered[row.last]);
                     if item.class != mercs_campaign::career::ItemClass::Equipment {
                         continue;
                     }
@@ -522,6 +572,7 @@ impl Shell {
                     };
                     view.refit_offers.push(LabRefitOffer {
                         index,
+                        quantity: row.count,
                         label,
                         price: item.value,
                         refusal,
@@ -2292,6 +2343,78 @@ mod tests {
         let placed = shell.lab_working.as_ref().unwrap().mech.config.pieces[0].critical_slots;
         assert_eq!(placed[..6].iter().filter(|c| **c != 0).count(), 1);
         assert_ne!(placed[3], 0, "{placed:?}");
+    }
+
+    /// **The lab's copies are one row, and FIT takes the last of them.**
+    /// Two ammunition bins apart in the stock, a laser and its damaged twin:
+    /// three rows. A bin fitted leaves the row where it stood with one less,
+    /// and the discard gives it back. Where fitting uses nothing up the same
+    /// stock is a catalogue: one row an item, without a count or a worth.
+    #[test]
+    fn the_labs_copies_are_one_row_and_a_catalogue_has_no_count() {
+        use mercs_campaign::career::{Item, ItemClass};
+        let item = |class, catalog_index, value, damaged| Item {
+            class,
+            catalog_index,
+            value,
+            installed: None,
+            damaged,
+        };
+        let stock = vec![
+            item(ItemClass::Ammunition, 47, 1_000, false),
+            item(ItemClass::Weapon, 56, 40_000, false),
+            item(ItemClass::Weapon, 56, 40_000, true),
+            item(ItemClass::Weapon, 56, 9_000, false),
+            item(ItemClass::Ammunition, 47, 1_000, false),
+        ];
+        let rows = |shell: &Shell| -> Vec<(usize, usize, bool, bool)> {
+            shell
+                .mechlab_view(&NoSource)
+                .inventory
+                .iter()
+                .map(|i| {
+                    (
+                        i.index,
+                        i.quantity,
+                        i.ammunition,
+                        i.detail.contains("worth"),
+                    )
+                })
+                .collect()
+        };
+        let mut shell = bay(20_000_000, 0);
+        let career = shell.career.as_mut().unwrap();
+        let mut mech = mech_with_head(FIXED_HEAD, 4);
+        mech.identity = Some(career.allocate_identity());
+        career.hangar.push(mech);
+        career.inventory = stock.clone();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let before = [
+            (4, 2, true, false),
+            (1, 1, false, true),
+            (2, 1, false, false),
+            (3, 1, false, true),
+        ];
+        assert_eq!(rows(&shell), before);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.inventory[2].damaged && view.inventory[2].detail.starts_with("Damaged"));
+        shell.lab_place(4, 0);
+        assert_eq!(rows(&shell)[0], (0, 1, true, false), "{:?}", shell.notice);
+        shell.discard_mechlab();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        assert_eq!(rows(&shell), before, "the discard gives it back");
+
+        shell.discard_mechlab();
+        shell.career.as_mut().unwrap().mode = Mode::Mercenary;
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let catalogue: Vec<_> = rows(&shell).iter().map(|r| (r.1, r.2, r.3)).collect();
+        assert_eq!(
+            catalogue,
+            [(1, true, false), (1, false, false), (1, false, false)]
+        );
     }
 
     /// A source holding one chassis's stock configuration.

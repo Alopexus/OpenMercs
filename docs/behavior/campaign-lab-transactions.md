@@ -1860,6 +1860,39 @@ Since 2026-12-23 the message of any refused edit is read whole in the desktop
 lab's bar, left of its buttons, in a career's lab and a co-op player's as in a
 design's: it was laid out past the bar's right edge (`refused_in_bar`).
 
+## Copies are one row, and ammunition has its tab (OpenMercs, both presets)
+
+Since 2026-12-23. Presentation only: no `RULE`, and no change to the records,
+the transactions, the save or a co-op edit.
+
+- **One row for the copies of an item, with its count** (`Double heat sink
+  × 4`), in the Mechlab's inventory and its kits for sale, the store's two
+  lists and the salvage screen's stores and discards, desktop and touch. The
+  store already did; the lab and salvage listed every record. One rule says
+  what a copy is (`shell::stock::same_copy`): the class, the catalogue index
+  (a Clan weapon's is not its Inner Sphere twin's), the stored value and the
+  condition. Ammunition has no condition. The installed handle is not asked:
+  no screen shows it and no price reads it, and because it was, a heat sink
+  bought from a market and one taken off a Mech were two rows of the store.
+- **A damaged copy is a row of its own** and the lab now says "Damaged" on
+  it. Two rows that differ only in value each say what a copy is worth: a
+  part taken off a Mech gets the catalogue's value (above), which need not be
+  the one it was bought at.
+- **FIT and SELL take the row's last copy.** A row stands where its first
+  copy does, so it keeps its place, and the pad's ring stays on it, until the
+  last is gone; the ring then goes to the row that took its place. SELL on an
+  intact row still sells a damaged duplicate first, as `0x10004455` does.
+- **Salvage** lists its stores by category and name, as its parts are. LEAVE
+  and TAKE BACK choose a copy by the item alone (`0x1006565A`), so a line
+  there is the item and its condition, whatever the value.
+- Where fitting a part does not use it up (a design's working copy, Mercenary
+  mode) the inventory is a catalogue and shows no count.
+- **AMMO** is a tab of the lab's inventory beside the weapons', as it was in
+  the store. A weapon's tab lists weapons only, in both; ALL lists everything.
+  One rule (`StockFilter::lists`) serves both screens and both frames. The
+  original's store has four lists, energy, projectile, missile and equipment,
+  and none for ammunition (`0x10049C6C`, above).
+
 ## Related specifications
 
 - [Campaign career state record](campaign-career-state.md)

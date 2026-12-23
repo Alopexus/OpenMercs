@@ -31,6 +31,19 @@ pub(super) fn selection_moved(context: &egui::Context, list: &str, at: usize) ->
         before.is_some_and(|before| before != at)
     })
 }
+/// **A row's condition**, and in the owned list, which shows no price, what
+/// a copy is worth where another row reads the same but for that.
+pub(super) fn condition_words(row: &StockLine, offered: bool) -> String {
+    if row.worth_tells && !offered {
+        format!(
+            "{} · worth {}",
+            row.condition,
+            mercs_campaign::debrief::grouped(row.value)
+        )
+    } else {
+        row.condition.to_owned()
+    }
+}
 fn stock_row(ui: &mut Ui, row: &StockLine, selected: bool, offered: bool) -> egui::Response {
     let tint = match row.category {
         mercs_shell::shell::LabCategory::Energy => palette::ENERGY,
@@ -58,7 +71,7 @@ fn stock_row(ui: &mut Ui, row: &StockLine, selected: bool, offered: bool) -> egu
                     } else {
                         palette::TEXT_MUTED
                     },
-                    &format!("{} · {}", row.detail, row.condition),
+                    &format!("{} · {}", row.detail, condition_words(row, offered)),
                 );
             });
             if offered {
@@ -448,7 +461,7 @@ fn quantity_run(shell: &Shell, view: &StoreView, open: &Quantity) -> (Option<Sto
     } else {
         (&view.owned, StockAction::Sell)
     };
-    let line = lines.iter().find(|l| l.key.item == open.item).cloned();
+    let line = lines.iter().find(|l| l.key.is_row_of(&open.item)).cloned();
     let run = line.as_ref().map_or_else(StockRun::default, |line| {
         shell.stock_run(action, &line.key, QUANTITY_MOST)
     });

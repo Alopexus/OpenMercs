@@ -1,6 +1,6 @@
 use super::*;
 use mercs_campaign::lab::ArmourSide;
-use mercs_shell::shell::{LabCategory, LabInventoryLine, MechLabView};
+use mercs_shell::shell::{LabCategory, LabInventoryLine, MechLabView, StockFilter};
 
 #[derive(Clone, Copy)]
 enum LabDrag {
@@ -43,6 +43,70 @@ fn equipment_label(ui: &mut Ui, title: &str, tint: theme::Colour) {
         ui::explain_on_focus(ui, &response, title);
     }
     response.on_hover_text(title);
+}
+
+/// **The count of a row's copies** as the store writes it, `× 4`; nothing
+/// for a single one.
+pub(super) fn copies_words(quantity: usize) -> Option<String> {
+    (quantity > 1).then(|| format!("× {quantity}"))
+}
+
+/// **An inventory row's name and its count of copies**, the name cut to
+/// leave the count whole.
+fn stock_label(ui: &mut Ui, item: &LabInventoryLine, count: Option<&str>) {
+    let tint = category_colour(item.category);
+    let Some(count) = count else {
+        equipment_label(ui, &item.label, tint);
+        return;
+    };
+    let font = ui::font_id(&type_ramp::BODY_SMALL);
+    let ink = colour(palette::TEXT);
+    let words = ui
+        .painter()
+        .layout_no_wrap(count.to_owned(), font.clone(), ink);
+    let gap = ui.spacing().item_spacing.x;
+    let room = (ui.available_width() - words.size().x - gap).max(0.0);
+    ui.scope(|ui| {
+        ui.set_max_width(room);
+        equipment_label(ui, &item.label, tint);
+    });
+    ui.add(egui::Label::new(RichText::new(count).font(font).color(ink)).extend());
+}
+
+/// **The inventory's tabs**, the weapons in the lab's order and their
+/// ammunition after them, with the word each frame writes.
+pub(super) const STOCK_TABS: [(StockFilter, &str); 6] = [
+    (StockFilter::All, "All"),
+    (StockFilter::Missile, "Missiles"),
+    (StockFilter::Ballistic, "Ballistics"),
+    (StockFilter::Energy, "Energy"),
+    (StockFilter::Ammunition, "Ammo"),
+    (StockFilter::Equipment, "Equipment"),
+];
+
+/// The tab's ink, its items' own: none for ALL and AMMO, which hold every
+/// weapon's.
+pub(super) fn tab_category(filter: StockFilter) -> Option<LabCategory> {
+    match filter {
+        StockFilter::Missile => Some(LabCategory::Missile),
+        StockFilter::Ballistic => Some(LabCategory::Ballistic),
+        StockFilter::Energy => Some(LabCategory::Energy),
+        StockFilter::Equipment => Some(LabCategory::Equipment),
+        StockFilter::All | StockFilter::Ammunition | StockFilter::Damaged => None,
+    }
+}
+
+/// **The inventory's rows under a tab and a search** (`search` in lower
+/// case), desktop and touch.
+pub(super) fn stock_shown<'a>(
+    view: &'a MechLabView,
+    filter: StockFilter,
+    search: &'a str,
+) -> impl Iterator<Item = &'a LabInventoryLine> {
+    view.inventory.iter().filter(move |item| {
+        filter.lists(item.category, item.ammunition, item.damaged)
+            && item.label.to_lowercase().contains(search)
+    })
 }
 
 fn drop_into_section(
@@ -2113,26 +2177,16 @@ pub(super) fn draw(
             context.data_mut(|d| d.insert_temp(search_id, search.clone()));
             let filter_id = egui::Id::new("lab-stock-filter");
             let mut filter = context
-                .data(|d| d.get_temp::<Option<LabCategory>>(filter_id))
-                .flatten();
+                .data(|d| d.get_temp::<StockFilter>(filter_id))
+                .unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
-                if ui.selectable_label(filter.is_none(), "All").clicked() {
-                    filter = None;
-                }
-                for (category, title) in [
-                    (LabCategory::Missile, "Missiles"),
-                    (LabCategory::Ballistic, "Ballistics"),
-                    (LabCategory::Energy, "Energy"),
-                    (LabCategory::Equipment, "Equipment"),
-                ] {
-                    if ui
-                        .selectable_label(
-                            filter == Some(category),
-                            RichText::new(title).color(colour(category_colour(category))),
-                        )
-                        .clicked()
-                    {
-                        filter = Some(category);
+                for (tab, title) in STOCK_TABS {
+                    let mut words = RichText::new(title);
+                    if let Some(category) = tab_category(tab) {
+                        words = words.color(colour(category_colour(category)));
+                    }
+                    if ui.selectable_label(filter == tab, words).clicked() {
+                        filter = tab;
                     }
                 }
             });
@@ -2149,15 +2203,12 @@ pub(super) fn draw(
                         muted(ui, "No loose equipment. Removed items appear here.");
                     }
                     // The rows' places, for the ring kept after A (ADR 0302).
-                    for (place, item) in view
-                        .inventory
-                        .iter()
-                        .filter(|item| {
-                            (filter.is_none() || filter == Some(item.category))
-                                && item.label.to_lowercase().contains(&search.to_lowercase())
-                        })
-                        .enumerate()
-                    {
+                    let words = search.to_lowercase();
+                    for (place, item) in stock_shown(view, filter, &words).enumerate() {
+                        let source = egui::Id::new(("lab-stock-item", item.index));
+                        // A drag takes one copy: what it carries has no count.
+                        let count = copies_words(item.quantity)
+                            .filter(|_| !context.is_being_dragged(source));
                         egui::Frame::new()
                             .fill(colour(palette::ROW))
                             .inner_margin(6)
@@ -2181,17 +2232,17 @@ pub(super) fn draw(
                                         ui.set_width((ui.available_width() - 2.0).max(60.0));
                                         ui.vertical(|ui| {
                                             ui.horizontal(|ui| {
-                                                equipment_label(
-                                                    ui,
-                                                    &item.label,
-                                                    category_colour(item.category),
-                                                );
+                                                stock_label(ui, item, count.as_deref());
                                             });
                                             if !item.detail.is_empty() {
                                                 label(
                                                     ui,
                                                     &type_ramp::FOOTNOTE,
-                                                    palette::TEXT_MUTED,
+                                                    if item.damaged {
+                                                        palette::MONEY_NEG
+                                                    } else {
+                                                        palette::TEXT_MUTED
+                                                    },
                                                     &item.detail,
                                                 );
                                             }
@@ -2200,7 +2251,7 @@ pub(super) fn draw(
                                     let response = if item.draggable && view.distribution.is_none()
                                     {
                                         ui.dnd_drag_source(
-                                            egui::Id::new(("lab-stock-item", item.index)),
+                                            source,
                                             LabDrag::Stock(item.index),
                                             contents,
                                         )
@@ -2312,6 +2363,9 @@ pub(super) fn draw(
                                     shell.buy_lab_refit(kit.index);
                                 }
                                 label(ui, &type_ramp::BODY_SMALL, palette::TEXT, kit.label);
+                                if let Some(count) = copies_words(kit.quantity) {
+                                    label(ui, &type_ramp::BODY_SMALL, palette::TEXT, &count);
+                                }
                             });
                             if let Some(reason) = kit.refusal.filter(|_| !view.pending) {
                                 muted(ui, reason);
@@ -3957,12 +4011,8 @@ mod tests {
             .center();
         drag_between(&context, shell, &archive, source, target);
         let after = shell.mechlab_view(&archive);
-        assert_eq!(
-            after.inventory.len() + 1,
-            before.inventory.len(),
-            "{:?}",
-            shell.notice
-        );
+        let copies = |view: &MechLabView| view.inventory.iter().map(|i| i.quantity).sum::<usize>();
+        assert_eq!(copies(&after) + 1, copies(&before), "{:?}", shell.notice);
         assert!(
             after.sections[section]
                 .criticals

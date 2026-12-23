@@ -546,7 +546,13 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 }
             });
         ui.add_space(8.0);
-        section_label(ui, &format!("Stores · {} shown", view.inventory.len()));
+        section_label(
+            ui,
+            &format!(
+                "Stores · {} shown",
+                view.inventory.iter().map(|l| l.quantity).sum::<usize>()
+            ),
+        );
         egui::ScrollArea::vertical()
             .id_salt("salvage-owned")
             .max_height(height * 0.36)
@@ -554,17 +560,18 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
             .show(ui, |ui| {
                 ui::pad_scroll(ui);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                for (index, name) in &view.inventory {
-                    ui.push_id(("owned", index), |ui| {
-                        company_row(ui, name, |ui| {
+                // A row by its place, which it keeps while a copy is left.
+                for (place, line) in view.inventory.iter().enumerate() {
+                    ui.push_id(("owned", place), |ui| {
+                        company_row(ui, &line.title(), |ui| {
                             if roster_screen::action(
                                 ui,
-                                &format!("salvage-leave-item-{index}"),
+                                &format!("salvage-leave-item-{place}"),
                                 "LEAVE ITEM",
                                 true,
                                 false,
                             ) {
-                                shell.leave_salvage_item(*index);
+                                shell.leave_salvage_item(line.index);
                             }
                         });
                     });
@@ -582,17 +589,17 @@ fn company(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 if view.discarded.is_empty() {
                     muted(ui, "Nothing.");
                 }
-                for (index, name) in &view.discarded {
-                    ui.push_id(("discard", index), |ui| {
-                        company_row(ui, name, |ui| {
+                for (place, line) in view.discarded.iter().enumerate() {
+                    ui.push_id(("discard", place), |ui| {
+                        company_row(ui, &line.title(), |ui| {
                             if roster_screen::action(
                                 ui,
-                                &format!("salvage-return-{index}"),
+                                &format!("salvage-return-{place}"),
                                 "TAKE BACK",
                                 true,
                                 false,
                             ) {
-                                shell.return_salvage_item(*index);
+                                shell.return_salvage_item(line.index);
                             }
                         });
                     });

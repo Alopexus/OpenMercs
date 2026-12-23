@@ -1056,6 +1056,24 @@ fn controller_traps_a_pad_walks_a_long_list() {
         walk_list(&mut rig, "store market", &rows, &mut failures);
         // The Mechlab's inventory.
         let mut rig = Rig::new(&archive, display, "long-list");
+        // Rows enough to pass the fold: a ton for each of several weapons
+        // (copies of one would be one row).
+        for name in [
+            "aiarrow", "ailrm20", "aiac10", "ailrm15", "aiac5", "ailrm10",
+        ] {
+            rig.shell
+                .career
+                .as_mut()
+                .unwrap()
+                .inventory
+                .push(mercs_campaign::career::Item {
+                    class: mercs_campaign::career::ItemClass::Ammunition,
+                    catalog_index: catalogue_row(name),
+                    value: 20_000,
+                    installed: None,
+                    damaged: false,
+                });
+        }
         open_screen(&mut rig, "mechlab");
         // A row the touch frame cannot fit shows its FIT dark, no stop
         // (the desktop's says why at its stop).
@@ -3325,7 +3343,12 @@ fn controller_traps_the_labs_buttons_press_counts() {
             else {
                 return false;
             };
+            // In the inventory's column: a stepper of the right one may
+            // stand level with the row.
             let column = seen.screen.width() * 600.0 / 1920.0;
+            if at.right() >= column {
+                return false;
+            }
             seen.texts
                 .iter()
                 .filter(|t| names.contains(&t.text) && t.rect.right() < column)

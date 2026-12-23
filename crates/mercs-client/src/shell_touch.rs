@@ -2851,24 +2851,25 @@ fn salvage_wrecks(
                 egui::Id::new(("touch-salvage-leave-mech", *index)),
             ));
         }
-        for (index, name) in &view.inventory {
+        // An item's row by its place, which it keeps while a copy is left.
+        for (place, line) in view.inventory.iter().enumerate() {
             rows.push((
-                name.clone(),
+                line.title(),
                 "item".to_owned(),
                 "LEAVE ITEM",
                 Kind::Glass,
-                Act::SalvageLeaveItem(*index),
-                egui::Id::new(("touch-salvage-leave-item", *index)),
+                Act::SalvageLeaveItem(line.index),
+                egui::Id::new(("touch-salvage-leave-item", place)),
             ));
         }
-        for (index, name) in &view.discarded {
+        for (place, line) in view.discarded.iter().enumerate() {
             rows.push((
-                name.clone(),
+                line.title(),
                 "left behind".to_owned(),
                 "TAKE BACK",
                 Kind::Glass,
-                Act::SalvageTakeBack(*index),
-                egui::Id::new(("touch-salvage-take-back", *index)),
+                Act::SalvageTakeBack(line.index),
+                egui::Id::new(("touch-salvage-take-back", place)),
             ));
         }
         for (name, sub, label, kind, pressed, id) in rows {
@@ -2979,8 +2980,16 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
             },
         ],
         mechs: vec![(0, "Commando".into())],
-        inventory: vec![(4, "Large Laser".into())],
-        discarded: vec![(0, "SRM 2 Ammo".into())],
+        inventory: vec![mercs_shell::shell::SalvageStoreLine {
+            index: 4,
+            name: "Large Laser".into(),
+            quantity: 3,
+        }],
+        discarded: vec![mercs_shell::shell::SalvageStoreLine {
+            index: 0,
+            name: "SRM 2 Ammo".into(),
+            quantity: 1,
+        }],
         hangar_count: 1,
         capacity: 7,
         confirm: None,
@@ -4124,7 +4133,7 @@ pub(super) fn store(
                 let id = egui::Id::new(("touch-store-row", owned, line.key.index));
                 let (words, ink) = if owned {
                     (
-                        line.condition.to_owned(),
+                        store_screen::condition_words(line, false),
                         if line.condition == "DAMAGED" {
                             palette::MONEY_NEG
                         } else {
@@ -4238,7 +4247,11 @@ pub(super) fn store(
             stock_facts(ui, &item.facts);
             para(
                 ui,
-                &format!("{} · {}", item.detail, item.condition),
+                &format!(
+                    "{} · {}",
+                    item.detail,
+                    store_screen::condition_words(item, !owned)
+                ),
                 kit::size::DATA,
                 Face::Mono,
                 if item.condition == "DAMAGED" {
@@ -5234,6 +5247,7 @@ mod tests {
     use super::*;
     use crate::pad_bindings::MenuNav;
     use mercs_shell::shell::Block;
+    use mercs_shell::shell::LabCategory;
     use std::collections::HashSet;
 
     /// One pass of a page on a touch host: what it answered, the
@@ -6537,7 +6551,7 @@ mod tests {
         for id in [
             egui::Id::new(("touch-salvage-store", 0usize)),
             egui::Id::new(("touch-salvage-leave-mech", 0usize)),
-            egui::Id::new(("touch-salvage-leave-item", 4usize)),
+            egui::Id::new(("touch-salvage-leave-item", 0usize)),
             egui::Id::new(("touch-salvage-take-back", 0usize)),
         ] {
             assert!(ids.contains(&id), "WRECKS AND HOLD shows {id:?}");
@@ -6978,6 +6992,7 @@ mod tests {
             quantity: 1 + index,
             slots_each: 1,
             value: 40_000,
+            worth_tells: false,
             facts: vec![("Heat", "3".into()), ("Range", "270 m".into())],
         };
         let offered = vec![
@@ -7201,6 +7216,9 @@ mod tests {
             .collect();
         let stock = |index: usize, label: &str, refusal: Option<&'static str>| LabInventoryLine {
             index,
+            quantity: 1 + index,
+            ammunition: false,
+            damaged: false,
             label: label.into(),
             detail: "Inner Sphere · 1 crit · 1.00 T".into(),
             category: LabCategory::Energy,
@@ -7372,8 +7390,8 @@ mod tests {
         }
         assert_eq!(
             host.context()
-                .data(|d| d.get_temp::<Option<LabCategory>>(egui::Id::new(LAB_FILTER))),
-            Some(Some(LabCategory::Missile))
+                .data(|d| d.get_temp::<StockFilter>(egui::Id::new(LAB_FILTER))),
+            Some(StockFilter::Missile)
         );
         // ARMOUR: steppers by a finger, and by the pad's Right.
         check(

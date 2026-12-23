@@ -99,7 +99,8 @@ pub fn critical_name(code: u16, config: &mercs_formats::mek::MekConfig) -> Strin
     mechlab::critical_label(code, config)
 }
 pub use recovery::{
-    SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageView, SalvageWreckLine,
+    SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageStoreLine, SalvageView,
+    SalvageWreckLine,
 };
 pub use repair::{BulkRepair, RepairPart, RepairScope, RepairSection, RepairView};
 pub use roster::PersonnelFamily;
