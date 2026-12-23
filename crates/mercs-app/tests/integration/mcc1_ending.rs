@@ -547,7 +547,7 @@ fn the_optional_objectives_census() {
         // applies.
         let before = runtime.mission.spec.clone();
         let tables = mission_tables(&closure_of(&resources, &scene));
-        let identified = format!("{:?}", identify_groups(runtime, &tables));
+        let identified = format!("{:?}", identify_groups(runtime, &scene, &tables));
         let touched = objective_repairs::apply_dependencies(
             &mut runtime.mission,
             &scene,
@@ -565,7 +565,7 @@ fn the_optional_objectives_census() {
             }
         }
         assert_eq!(
-            format!("{:?}", identify_groups(runtime, &tables)),
+            format!("{:?}", identify_groups(runtime, &scene, &tables)),
             identified,
             "the_dependency_repairs_census: {scene}: the identification after the repair"
         );

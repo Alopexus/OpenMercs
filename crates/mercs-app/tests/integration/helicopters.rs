@@ -42,6 +42,10 @@ pub(crate) struct Flight {
     pub(crate) models: std::collections::HashMap<String, ChassisModel>,
     /// Every handle the closure registered, by key (G13's rebind).
     pub(crate) registrations: BTreeMap<String, Vec<(mercs_sim::ai::TargetHandle, u32)>>,
+    /// Each placed actor's label and pilot, by actor index, and the statics.
+    pub(crate) labels: Vec<String>,
+    pub(crate) pilots: Vec<String>,
+    pub(crate) statics: Vec<assembly::PlacedStatic>,
 }
 
 pub(crate) fn flight(bytes: &[u8], scene: &str, stand_ins: StandIns) -> Option<Flight> {
@@ -69,6 +73,9 @@ pub(crate) fn flight(bytes: &[u8], scene: &str, stand_ins: StandIns) -> Option<F
         player_chassis: report.player_chassis.clone(),
         models,
         registrations: report.registrations.clone(),
+        labels: report.actor_labels.clone(),
+        pilots: report.actor_pilots.clone(),
+        statics: report.statics.clone(),
     })
 }
 

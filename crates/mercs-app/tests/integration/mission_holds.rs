@@ -1155,7 +1155,119 @@ fn the_identification_objectives_of_the_archive() {
                 positions.join(" "),
             );
         }
+        if any && std::env::var("MERCS_CENSUS_AROUND").is_ok() {
+            around(&bytes, &scene, &runtime, table);
+        }
         scenes_with += usize::from(any);
     }
     println!("identification census: {records} records in {scenes_with} scenes");
+}
+
+/// **What stands in a scene beside the things to identify**
+/// (`MERCS_CENSUS_AROUND`): the star's lines, and every actor and named static
+/// with what the readout calls it, what an inspection shows and its flags. How
+/// `mercs_app::identify` sorts a record is read from this and the briefing.
+#[cfg(feature = "instruments")]
+fn around(
+    bytes: &[u8],
+    scene: &str,
+    runtime: &mercs_sim::mission_runtime::MissionRuntime,
+    table: Option<&mtbl::MissionTable>,
+) {
+    for (record, line) in table.iter().flat_map(|t| t.records.iter().enumerate()) {
+        if !line.description.trim().is_empty() {
+            println!("  line {record}: {}", line.description.trim());
+        }
+    }
+    if let Some(star) = runtime.mission.player_star() {
+        for (record, spec) in runtime.mission.spec.stars[star]
+            .objectives
+            .iter()
+            .enumerate()
+        {
+            println!(
+                "  record {record}: kind {:#x} after {:?} controls {:?} visible {} binds {}",
+                spec.kind_mask,
+                spec.dependencies
+                    .iter()
+                    .map(|d| d.reference)
+                    .collect::<Vec<_>>(),
+                spec.control_target,
+                spec.visible,
+                runtime.bound[star]
+                    .get(record)
+                    .map_or(0, |b| b.handles().len()),
+            );
+        }
+    }
+    for (slot, marker) in runtime.world.markers.iter().enumerate() {
+        println!(
+            "  marker {slot} {:?} at ({:.0},{:.0},{:.0})",
+            String::from_utf8_lossy(&marker.name).trim_end_matches('\0'),
+            marker.position.x / 200.0,
+            marker.position.y / 200.0,
+            marker.position.z / 200.0,
+        );
+    }
+    let Some(f) = flight(bytes, scene, stand_ins()) else {
+        return;
+    };
+    let at = |handle| {
+        runtime.world.position(handle).map_or(String::new(), |p| {
+            format!("({:.0},{:.0},{:.0})", p.x / 200.0, p.y / 200.0, p.z / 200.0)
+        })
+    };
+    let to_find = |handle| {
+        let star = runtime.mission.player_star()?;
+        runtime.mission.spec.stars[star]
+            .objectives
+            .iter()
+            .enumerate()
+            .find(|(record, objective)| {
+                objective.kind_mask & 0x28 != 0
+                    && runtime.bound[star][*record].handles().contains(&handle)
+            })
+            .map(|(record, _)| record)
+    };
+    for (index, handle) in runtime.actor_handles.iter().enumerate() {
+        let Some(handle) = *handle else { continue };
+        println!(
+            "  actor {index} find {:?} group {} chassis {} label {:?} pilot {:?} flags {:#x} at {}",
+            to_find(handle),
+            runtime
+                .ai
+                .iter()
+                .find(|a| a.actor_index == index)
+                .map_or(-1, |a| i32::from(a.group)),
+            f.chassis[index],
+            f.labels[index],
+            f.pilots[index],
+            runtime.world.flags(handle).map_or(0, |flags| flags.0),
+            at(handle),
+        );
+    }
+    for placed in &f.statics {
+        let find = to_find(placed.handle);
+        if find.is_none() && placed.name.trim().is_empty() {
+            continue;
+        }
+        println!(
+            "  static find {find:?} {} key {} name {:?} contents {:?} hp {} flags {:#x} side {:?} at {}",
+            placed.resource,
+            placed.placement_key,
+            placed.name,
+            placed.contents,
+            placed.hit_points,
+            runtime
+                .world
+                .flags(placed.handle)
+                .map_or(0, |flags| flags.0),
+            runtime
+                .world
+                .statics
+                .get(i32::from(placed.handle.slot()))
+                .and_then(|s| s.allegiance),
+            at(placed.handle),
+        );
+    }
 }

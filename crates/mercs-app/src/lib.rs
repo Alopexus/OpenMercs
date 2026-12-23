@@ -29,6 +29,7 @@ pub mod held_craft;
 pub mod held_watch;
 pub mod hud;
 pub mod hud_transitions;
+pub mod identify;
 pub mod input;
 pub mod objective_census;
 pub mod open_boxes;

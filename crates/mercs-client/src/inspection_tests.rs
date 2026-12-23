@@ -49,6 +49,7 @@ fn objectives_use_authored_player_text_and_live_state() {
             &runtime,
             None,
             &mercs_app::hud::HudSources {
+                scene: "wou1scn1",
                 actor_names: &report.actor_labels,
                 actor_pilots: &report.actor_pilots,
                 player_chassis: "",

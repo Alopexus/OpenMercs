@@ -58,6 +58,7 @@ mod held_wake;
 mod helicopters;
 mod hitbox_diagnostic;
 mod hud_parity;
+mod identify_marks;
 mod incoming_alert;
 mod invisible_contact;
 mod kill_credit;

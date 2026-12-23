@@ -2939,14 +2939,9 @@ pub fn wing_view(part: Part, r: &Readings, mechs: &Mechs<'_>, look: Look) -> Win
             )
         })),
         Page::Wpn => Body::Guns(guns(hud), lock_show(r, blink)),
-        Page::Insp => Body::Inspect(hud.target.as_ref().map(|t| {
-            let (verdict, colour) = match &hud.inspection {
-                Some(i) if i.out_of_range => ("OUT OF RANGE".to_owned(), RED),
-                Some(i) => (format!("CONTENTS  {}", text_of(&i.contents)), GREEN),
-                None if t.identified => ("SCANNED".to_owned(), GREEN),
-                None => ("NOT SCANNED".to_owned(), AMBER),
-            };
-            (text_of(&t.name), verdict, colour)
+        Page::Insp => Body::Inspect(hud.target.as_ref().and_then(|t| {
+            let (verdict, colour) = inspected(hud, "CONTENTS")?;
+            Some((text_of(&t.name), verdict, colour))
         })),
         Page::Tac | Page::Map => Body::Lines(Vec::new()),
     };
@@ -3628,6 +3623,27 @@ pub fn stack(c: &mut Canvas<'_>, v: &StackView) {
     }
 }
 
+/// **What inspecting the held target has found**, in words and their colour:
+/// what it carries (or who flies it) after `found` once it is scanned.
+fn inspected(hud: &HudState, found: &str) -> Option<(String, Colour)> {
+    let target = hud.target.as_ref()?;
+    Some(match &hud.inspection {
+        _ if target.kind == mercs_render::hud::TargetKind::NavPoint => (
+            if target.identified {
+                "REACHED"
+            } else {
+                "NAV POINT"
+            }
+            .to_owned(),
+            GREEN,
+        ),
+        Some(i) if i.out_of_range => ("OUT OF RANGE".to_owned(), RED),
+        _ if !target.identified => ("NOT SCANNED".to_owned(), AMBER),
+        Some(i) => (format!("{found}  {}", text_of(&i.contents)), GREEN),
+        None => ("SCANNED".to_owned(), GREEN),
+    })
+}
+
 /// **The keypad's scratchpad** (`SCREEN_keypad`): the target and what
 /// inspecting it found.
 #[derive(Debug, Clone, PartialEq)]
@@ -3641,19 +3657,14 @@ pub fn pad_view(r: &Readings) -> PadView {
     let hud = &r.hud;
     PadView {
         dim: r.dim,
-        target: hud.target.as_ref().map(|t| {
-            let (verdict, colour) = match &hud.inspection {
-                Some(i) if i.out_of_range => ("OUT OF RANGE".to_owned(), RED),
-                Some(i) => (format!("SCANNED   {}", text_of(&i.contents)), GREEN),
-                None if t.identified => ("SCANNED".to_owned(), GREEN),
-                None => ("NOT SCANNED".to_owned(), AMBER),
-            };
-            (
+        target: hud.target.as_ref().and_then(|t| {
+            let (verdict, colour) = inspected(hud, "SCANNED ")?;
+            Some((
                 text_of(&t.name),
                 format!("{} M", (t.distance_units / 100.0).round() as i32),
                 verdict,
                 colour,
-            )
+            ))
         }),
     }
 }
@@ -4167,6 +4178,41 @@ mod tests {
         let mut canvas = Canvas::new(size, &mut atlas);
         draw(&mut canvas);
         canvas.instances.len()
+    }
+
+    /// **What a target carries is not said before it is scanned**: the wing's
+    /// inspection page and the keypad's scratchpad wrote a held target's
+    /// contents in green from the moment it was held (`tra3scn1`'s trucks said
+    /// AMMUNITION, FOOD and SPARE PARTS from any distance, in the Timber Wolf's
+    /// own cockpit). Unscanned, both say NOT SCANNED, whatever it carries.
+    #[test]
+    fn a_targets_contents_wait_for_its_scan() {
+        use mercs_render::hud::Inspection;
+        let mut r = readings();
+        r.hud.target = Some(target(whole()));
+        let mut contents = [0; TARGET_NAME];
+        contents[..10].copy_from_slice(b"Ammunition");
+        let scan = |identified, out_of_range| {
+            let mut r = r.clone();
+            r.hud.target.as_mut().unwrap().identified = identified;
+            r.hud.inspection = Some(Inspection {
+                name: [b'T'; TARGET_NAME],
+                contents,
+                out_of_range,
+            });
+            let (_, _, pad, ink) = pad_view(&r).target.unwrap();
+            let (page, page_ink) = inspected(&r.hud, "CONTENTS").unwrap();
+            assert_eq!(ink, page_ink);
+            (pad, page, ink)
+        };
+        let plain = || "NOT SCANNED".to_owned();
+        assert_eq!(scan(false, false), (plain(), plain(), AMBER));
+        let missed = || "OUT OF RANGE".to_owned();
+        assert_eq!(scan(false, true), (missed(), missed(), RED));
+        let (pad, page, ink) = scan(true, false);
+        assert!(pad.starts_with("SCANNED   AMMUNITION"), "{pad}");
+        assert!(page.starts_with("CONTENTS  AMMUNITION"), "{page}");
+        assert_eq!(ink, GREEN);
     }
 
     /// The own Mech's boxes and the DMG page's per cents are the figure's: a

@@ -2216,6 +2216,9 @@ struct Client {
     /// `actor_labels` and `hud_labels` reads `Unknown`, and a Clan's
     /// faction on the Enhanced target page `UNKNOWN`.
     clans_named: bool,
+    /// The mission scene flown, for how the HUD marks its things to identify
+    /// (`mercs_app::identify`).
+    scene_name: String,
     /// **The true faction line of each placed actor the paint would
     /// misname** (`factions::true_line`), parallel to `actor_labels`: the
     /// militia, the Solaris champions, Dead-Eye; `None` for every other.
@@ -11609,6 +11612,7 @@ impl Client {
             &self.runtime,
             self.controller.selected_weapon(),
             &mercs_app::hud::HudSources {
+                scene: &self.scene_name,
                 // A Clan Mech named by the player's side on the Enhanced
                 // HUD and the dash; Classic's as authored (round
                 // twenty-four, `designations::hud_label`).
@@ -15775,6 +15779,8 @@ fn selftest_nav_point(
 /// The handle of the AI actor whose authored label is `label` (case and
 /// spaces aside), for the self-test's `MERCS_SELFTEST_LOCK_ACTOR`;
 /// `<label>#<n>` the `n`th of them, from 1 (`tra3scn1`'s two `Dead-Eye`s).
+/// Where no actor has it, the static that carries it (`Ammunition`, one of
+/// the same scene's trucks).
 fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle> {
     let (wanted, nth) = match label.trim().rsplit_once('#') {
         Some((wanted, n)) => (wanted.trim(), n.trim().parse::<usize>().ok()?.max(1)),
@@ -15792,6 +15798,13 @@ fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle>
                 .filter(|name| name.trim().eq_ignore_ascii_case(wanted))?;
             client.runtime.actor_handles.get(index).copied().flatten()
         })
+        .chain(
+            client
+                .placed_statics
+                .iter()
+                .filter(|placed| placed.contents.trim().eq_ignore_ascii_case(wanted))
+                .map(|placed| placed.handle),
+        )
         .nth(nth - 1)
 }
 
@@ -22136,6 +22149,7 @@ fn build_mission(
         actor_labels: shown_labels.clone(),
         hud_labels: hud_labels(&report, &shown_labels),
         clans_named,
+        scene_name: scene.clone(),
         faction_lines,
         actor_pilots: report.actor_pilots.clone(),
         actor_configurations: report.actor_configurations.clone(),
@@ -24738,6 +24752,17 @@ fn main() {
                     // frame shows a chosen actor's card (W11: iva1's FC
                     // Turret, mcc1's Hover Truck).
                     client.sim.runtime.pilots[0].lock = Some(handle);
+                    // `MERCS_SELFTEST_LOCK_FROM=<metres>`: the player stood
+                    // that far south of it, facing it.
+                    if let Some((metres, mut at)) = std::env::var("MERCS_SELFTEST_LOCK_FROM")
+                        .ok()
+                        .and_then(|v| v.trim().parse::<f32>().ok())
+                        .zip(client.sim.runtime.world.position(handle))
+                    {
+                        at.z -= metres * mercs_sim::audio::UNITS_PER_METRE;
+                        stand_probe::place(&mut client.sim.runtime, at);
+                        client.sim.runtime.pilots[0].mech.heading_degrees = 0.0;
+                    }
                 } else {
                     client.sim.runtime.target_nearest_enemy(0);
                 }

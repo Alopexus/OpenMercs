@@ -1473,6 +1473,7 @@ pub(crate) mod tests {
             &runtime,
             Some(0),
             &mercs_app::hud::HudSources {
+                scene: "",
                 actor_names: &[],
                 actor_pilots: &[],
                 player_chassis: "",
