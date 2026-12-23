@@ -2407,7 +2407,10 @@ pub(super) fn level_row(ui: &mut Ui, text: &str, value: f32, default: f32) -> Op
 /// default, a mark on the track where the default stands and a DEFAULT key
 /// on the row, left of the figure, that returns it there (lit while the
 /// value is elsewhere: the MechLab's RESET is the menu's convention, a key
-/// that resets what it stands beside); a lever set over it named in amber
+/// that resets what it stands beside). The key is the pointer's: Left and
+/// Right step the row, so a pad could not reach it, and Enter or the pad's
+/// A on the row does the same, its picture on the key meanwhile. A lever
+/// set over the row is named in amber
 /// before the key, as a choice row names its. `row` is the row's height.
 #[allow(clippy::too_many_arguments)]
 fn stepper_with(
@@ -2433,8 +2436,7 @@ fn stepper_with(
             ui.ctx(),
             lever.map(|lever| (lever, false)).or(rest.map(|rest| (rest, false))),
         );
-        let _ = default;
-        return super::shell_touch::step_row(
+        let stepped = super::shell_touch::step_row(
             ui,
             text,
             &shown,
@@ -2444,6 +2446,10 @@ fn stepper_with(
         .map(|by| ((value + f32::from(by) * step) / step).round() * step)
         .map(|v| v.clamp(low, high))
         .filter(|v| (v - value).abs() > f32::EPSILON);
+        let away = default.filter(|default| (value - default).abs() > f32::EPSILON);
+        return stepped.or_else(|| {
+            away.filter(|_| super::shell_touch::returned_to_default(ui, text))
+        });
     }
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(
@@ -2538,6 +2544,7 @@ fn stepper_with(
         mix(palette::AMBER, palette::AMBER_BRIGHT, lit, 1.0),
     );
     let mut next = next;
+    let row_response = response;
     let mut left = figure_left - 14.0;
     if let Some(default) = default {
         let away = (value - default).abs() > f32::EPSILON;
@@ -2552,19 +2559,18 @@ fn stepper_with(
         let response = ui.interact(
             cell,
             ui.id().with((text, "default")),
-            if away { egui::Sense::click() } else { egui::Sense::hover() },
+            // Clicked, and never focused.
+            if away { egui::Sense::CLICK } else { egui::Sense::hover() },
         );
         let response = if away {
-            ui::follow_focus(response.on_hover_cursor(egui::CursorIcon::PointingHand))
+            response.on_hover_cursor(egui::CursorIcon::PointingHand)
         } else {
             response
         };
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, away, "DEFAULT")
         });
-        if away {
-            claim_focus(ui, &response);
-        }
+        let ringed = away && row_response.has_focus();
         let key_lit = if away { self::lit(ui, &response) } else { 0.0 };
         let painter = ui.painter();
         paint_glass(painter, cell, key_lit, palette::AMBER_DIM);
@@ -2577,7 +2583,12 @@ fn stepper_with(
                 ink(palette::TEXT_MUTED, 0.6)
             },
         );
-        if away && response.clicked() {
+        if ringed {
+            crate::pad_badges::badge(ui.painter(), cell, crate::pad::PadButton::South);
+        }
+        if away && response.clicked()
+            || ringed && ui.input(|i| i.key_pressed(egui::Key::Enter))
+        {
             next = Some(default);
         }
     }

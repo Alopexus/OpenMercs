@@ -84,6 +84,15 @@ Action's LAUNCH since ADR 0274) were nowhere on screen. A player had to know the
   the control under it, on that control's own layer. The setting's row is in view and was looked at on
   the Controls page of each frame.
 
+## Added on 2026-12-24
+
+- **A on a number's row away from its default returns it** (the Options page's volumes and every track of
+  its Graphics tab, which share one row). Left and Right step such a row, so a pad had no way onto its
+  DEFAULT key; the key is the pointer's now, Enter and A on the row do its work, and A's picture stands on
+  the key while they would. The touch row has no such key: under its figure A's picture and the word
+  DEFAULT show instead, while the pictures do. Test:
+  `controller_traps_a_returns_a_moved_value_to_its_default`.
+
 ## Not done
 
 - The proposal's line in the bottom bar explaining A and B, and a D-pad picture in the quantity window's

@@ -4940,6 +4940,40 @@ pub(super) fn step_row(
     }
 }
 
+/// **A on the number's row `label`, away from its default** ([`step_row`],
+/// just drawn): whether it was pressed with the ring there. While the pad's
+/// pictures show, A's and DEFAULT stand under the figure, which has the room.
+pub(super) fn returned_to_default(ui: &Ui, label: &str) -> bool {
+    use crate::pad::PadButton;
+    use crate::pad_badges;
+    let context = ui.ctx();
+    let id = egui::Id::new(("touch-option-row", label));
+    if !ui.is_enabled() || !context.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    let row = context.read_response(id).map(|row| row.rect);
+    if let (Some(row), Some(set)) = (row, pad_badges::shown(context))
+        && pad_badges::has(set, PadButton::South)
+    {
+        const HINT: f32 = 14.0;
+        let painter = ui.painter();
+        let cy = row.center().y;
+        let [_, figure, _] = kit::stepper_rects(row.right() - 12.0, cy);
+        let words = kit::text(painter, "DEFAULT", 11.0, Face::CondensedLight, 0.06, None);
+        let size = pad_badges::size(context, set, PadButton::South, HINT);
+        let left = figure.center().x - (size.x + 4.0 + words.size().x) * 0.5;
+        let middle = cy + 18.0;
+        let badge = egui::Rect::from_min_size(egui::pos2(left, middle - size.y * 0.5), size);
+        pad_badges::paint(painter, set, PadButton::South, badge);
+        painter.galley(
+            egui::pos2(badge.right() + 4.0, middle - words.size().y * 0.5),
+            words,
+            kit::colour(palette::TEXT_MUTED),
+        );
+    }
+    ui.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
 /// A switch's row (`toggle`): whether it was flipped.
 pub(super) fn switch_row(ui: &mut Ui, label: &str, on: bool) -> bool {
     option_row(ui, label, OptionValue::Switch { on }) == Some(OptionChange::Flip)

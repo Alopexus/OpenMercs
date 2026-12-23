@@ -3824,6 +3824,14 @@ impl Rig<'_> {
             .collect()
     }
 
+    /// Where `id` stood in the last pass.
+    fn place(&self, id: egui::Id) -> egui::Rect {
+        self.host
+            .context()
+            .read_response(id)
+            .map_or(egui::Rect::NOTHING, |r| r.rect)
+    }
+
     /// The wheel turned `by` points over `at` (down the page is negative),
     /// and the scroll come to rest.
     fn wheel(&mut self, at: egui::Pos2, by: f32) -> Look {
@@ -4720,6 +4728,104 @@ fn controller_traps_every_value_in_the_options_steps() {
         println!("values: {row}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// **A on a value away from its default returns it there** (SOUND's levels,
+/// on both desktop sizes and the touch frame): Left steps one down, A puts
+/// it back and the ring stays; A's picture shows while it would act, on the
+/// desktop over the DEFAULT key, and with a level where it belongs A does
+/// nothing and has none. The key is the pointer's: it answers a click and is
+/// no stop of the pad's.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn controller_traps_a_returns_a_moved_value_to_its_default() {
+    use crate::sound_settings::Level;
+    let archive = archive();
+    let mut failures = Vec::new();
+    for display in DISPLAYS {
+        for level in [Level::Speech, Level::Music] {
+            let mut rig = Rig::new(&archive, display, "value-default");
+            open_options_page(&mut rig, "sound", false);
+            level.set(level.default()).unwrap();
+            rig.pictures = Some(crate::pad_badges::Set::Xbox);
+            let name = format!("{} {level:?}", rig.name);
+            let mut check = |ok: bool, what: &str| {
+                println!(
+                    "value-default: {}{name}: {what}",
+                    if ok { "" } else { "FAIL " }
+                );
+                if !ok {
+                    failures.push(format!("{name}: {what}"));
+                }
+            };
+            let row = if rig.touch() {
+                Some(egui::Id::new(("touch-option-row", level.name())))
+            } else {
+                rig.settled();
+                let view = rig.page_view().expect("the page");
+                census_stop(&rig.census(view), &format!("{} | ", level.name()))
+            };
+            let Some(row) = row else {
+                check(false, "no row");
+                continue;
+            };
+            rig.put_focus(row);
+            rig.settled();
+            check(
+                badges_of(&rig, PadButton::South).is_empty(),
+                "no picture at the default",
+            );
+            rig.pad(&[MenuNav::Accept]);
+            check(
+                level.now() == level.default(),
+                "A at the default does nothing",
+            );
+            rig.pad(&[MenuNav::Left]);
+            let seen = rig.settled();
+            rig.still(
+                &seen,
+                &format!("value-default-{level:?}-{}", display.name()),
+            );
+            check(
+                (level.now() - level.default() + 0.05).abs() < 1e-4,
+                "Left steps it down",
+            );
+            let badges = badges_of(&rig, PadButton::South);
+            check(badges.len() == 1, "A's picture shows");
+            let key = seen.lowest_near("DEFAULT", rig.place(row));
+            check(key.is_some(), "DEFAULT is on the row");
+            if let (false, Some(key)) = (rig.touch(), key) {
+                check(
+                    badges.iter().all(|b| b.expand(12.0).intersects(key)),
+                    "the picture is on the key",
+                );
+                let view = rig.page_view().expect("the page");
+                let keys = rig
+                    .census(view)
+                    .into_iter()
+                    .filter(|s| s.words.starts_with("DEFAULT"));
+                check(keys.count() == 0, "the key is no stop");
+                rig.click_at(key.center());
+                check(
+                    level.now() == level.default(),
+                    "a click on the key returns it",
+                );
+                rig.put_focus(row);
+                rig.pad(&[MenuNav::Left]);
+            }
+            rig.pad(&[MenuNav::Accept]);
+            check(level.now() == level.default(), "A returns it");
+            check(rig.focus() == Some(row), "the ring stays");
+            rig.settled();
+            check(
+                badges_of(&rig, PadButton::South).is_empty(),
+                "the picture goes",
+            );
+            level.set(level.default()).unwrap();
+            close_options_page();
+        }
+    }
     assert!(failures.is_empty(), "{failures:#?}");
 }
 

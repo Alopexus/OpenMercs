@@ -551,7 +551,7 @@ Options, **SOUND**, **Volume**, each from off to full in steps of 5 percent:
 | **Music** | the missions' tracks and the menus' music |
 | **Interface** | the menus' own sounds: the terminal's chime and a page writing itself in |
 
-A change is heard at once, and a short sound of that kind plays when you let go. All start at full except the music, which starts at 55 percent. On the desktop, **DEFAULT** on a row you have moved puts it back. In a mission, `Esc`, Options, **SOUND** has the first four.
+A change is heard at once, and a short sound of that kind plays when you let go. All start at full except the music, which starts at 55 percent. On the desktop, **DEFAULT** on a row you have moved puts it back; with a pad, **A** on the row does, there and in the touch layout. In a mission, `Esc`, Options, **SOUND** has the first four.
 
 **Music in the menus** turns the menus' music off and leaves the missions' alone.
 
