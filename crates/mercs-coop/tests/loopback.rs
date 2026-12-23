@@ -423,6 +423,57 @@ fn two_players_fly_the_commanders_contract_and_come_home_by_the_engine_rule() {
 /// commander is told one stands free. Natasha gets it, Kurt flies the loan and is struck through the centre
 /// torso. The company settles without a line about it: the same bay, no
 /// wreck, no name in the save; Kurt keeps his place and his record.
+/// **The lobby's contract is the one departed on**, after a save and a load
+/// too: the board's pick is not asked for again.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn a_loaded_commanders_lobby_names_the_contract_he_departed_on() {
+    let bytes = Arc::new(archive_bytes());
+    let source = Archive::open(bytes.to_vec()).expect("the archive indexes");
+    let dir = scratch("loaded-contract");
+    let store = SaveStore::new(dir.join("saves"));
+    let mut shell = career(&source, store.clone());
+    to_briefing(&mut shell, &source);
+    shell.stand_down();
+    shell.set_slot_name("aboard");
+    assert!(matches!(shell.save_here(), Effect::Saved(_)));
+    let (_, commander) = key_file(&dir, "commander");
+    let loopback = SocketAddr::from(([127, 0, 0, 1], 0));
+    let mut lobby = CoopLobby::start(LobbyConfig {
+        bind: loopback,
+        match_bind: loopback,
+        terms: HandshakeTerms {
+            build: mercs_server::host::BUILD.to_owned(),
+            prj_hash: mercs_server::archive_hash(&bytes),
+            mwm_hash: [0; 32],
+            packages: Vec::new(),
+        },
+        password: None,
+        commander,
+        auto_admit: false,
+        archive: bytes.clone(),
+        transport: TransportOptions::default(),
+        log: true,
+        strikes: Vec::new(),
+        end_after: None,
+        enemies_fall: None,
+    })
+    .expect("the lobby starts");
+    lobby.pump(&mut shell);
+    let before = lobby.page(&shell).contract;
+    let mut loaded = Shell::new(store.clone());
+    loaded.open_saves();
+    let slots = store.slots();
+    loaded.select_slot(slots.iter().position(|s| s.slot == "aboard").unwrap());
+    assert!(matches!(loaded.load_selected(), Effect::Loaded(_)));
+    lobby.pump(&mut loaded);
+    assert!(loaded.deployed() && !loaded.contract_to_choose());
+    assert_eq!(lobby.page(&loaded).contract, before);
+    assert!(before.is_some());
+    loaded.accept_offer(&source);
+    assert_eq!(loaded.screen, Screen::Briefing, "{:?}", loaded.notice);
+}
+
 #[test]
 #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
 fn a_player_without_a_mech_is_lent_one_for_the_mission() {

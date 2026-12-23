@@ -782,6 +782,7 @@ fn saved_random_offer_survives_departure_failure_reload_and_launch() {
     let saved = mercs_campaign::save::decode(&bytes).unwrap();
     assert_eq!(saved.contract, s.contract);
     s.install(saved);
+    s.select_offer(0);
     s.accept_offer(&source);
     // Same definition name, different reviewed generated mission.
     s.select_offer(1);

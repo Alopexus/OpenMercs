@@ -425,8 +425,11 @@ impl Shell {
             .contract
             .as_ref()
             .is_some_and(|contract| contract.board_open);
-        if board && self.departure_offer.is_some() {
-            return self.offer_calendar(self.selection.offer, source);
+        if board
+            && self.departure_offer.is_some()
+            && let Some(at) = self.picked_offer()
+        {
+            return self.offer_calendar(at, source);
         }
         let mut view = CalendarView {
             date: self.date_label(),

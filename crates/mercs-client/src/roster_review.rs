@@ -297,6 +297,9 @@ pub fn selftest_shell_roster(bytes: Vec<u8>) {
         })).unwrap()).unwrap();
     }
     shell.select_tab(Tab::Contracts);
+    if shell.contract_to_choose() {
+        shell.select_offer(0);
+    }
     shell.accept_offer(&archive);
     let departure_ready = Instant::now();
     loop {

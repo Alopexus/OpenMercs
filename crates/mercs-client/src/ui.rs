@@ -403,9 +403,14 @@ impl UiHost {
     /// ([`Self::push_pad_step`]): with nothing focused egui ignores an arrow,
     /// and the title's column waited for Tab (the owner, 2026-11-27: "a
     /// first arrow on the title should focus the column the way a pad's
-    /// first step currently does").
-    fn push_window_key(&mut self, key: egui::Key, pressed: bool, repeat: bool) {
+    /// first step currently does"). On a page that names its start
+    /// ([`touch::kit::page_start`]) that control is the first.
+    pub(crate) fn push_window_key(&mut self, key: egui::Key, pressed: bool, repeat: bool) {
         if pressed && is_arrow(key) && self.context.memory(egui::Memory::focused).is_none() {
+            if let Some(start) = touch::kit::page_start_of(&self.context) {
+                self.context.memory_mut(|m| m.request_focus(start));
+                return;
+            }
             self.push_key(egui::Key::Tab);
             return;
         }
@@ -491,7 +496,8 @@ impl UiHost {
         }
         // **A touch page's start** (touch-kit-a.md, *Start*): the first
         // step with nothing focused lands on the control the page names, not
-        // on the first widget Tab finds. Only a touch page names one.
+        // on the first widget Tab finds. The touch pages name one, and the
+        // desktop's contracts board.
         if focused.is_none()
             && direction.is_some()
             && let Some(start) = self

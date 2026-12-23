@@ -14935,22 +14935,36 @@ mod screens {
         primary_enabled_response(ui, text, enabled).clicked()
     }
 
+    /// [`primary_enabled`] greyed and pressable all the same, for one whose
+    /// press says what it waits for.
+    fn primary_waiting(ui: &mut Ui, text: &str, waiting: bool) -> bool {
+        if waiting {
+            ui::follow_focus(ui.add(primary_button(text, false))).clicked()
+        } else {
+            primary(ui, text)
+        }
+    }
+
     /// [`primary_enabled`]'s response, for a badge on it (ADR 0303).
     fn primary_enabled_response(ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
+        ui::follow_focus(ui.add_enabled(enabled, primary_button(text, enabled)))
+    }
+
+    /// The primary in its live look or its greyed one.
+    fn primary_button(text: &str, enabled: bool) -> egui::Button<'static> {
         let (fill, ink, stroke) = if enabled {
             (palette::AMBER, palette::ON_AMBER, palette::AMBER)
         } else {
             (palette::ROW, palette::TEXT_DISABLED, palette::DIVIDER)
         };
-        let button = egui::Button::new(
+        egui::Button::new(
             RichText::new(text)
                 .font(ui::font_id(&type_ramp::BUTTON))
                 .color(colour(ink)),
         )
         .fill(colour(fill))
         .stroke(egui::Stroke::new(1.0, colour(stroke)))
-        .min_size(egui::vec2(0.0, theme::controls::PRIMARY_HEIGHT));
-        ui::follow_focus(ui.add_enabled(enabled, button))
+        .min_size(egui::vec2(0.0, theme::controls::PRIMARY_HEIGHT))
     }
 
     fn glass(ui: &mut Ui, text: &str) -> bool {
@@ -16125,7 +16139,7 @@ mod screens {
                     } else {
                         "REVIEW DEPARTURE"
                     };
-                    if primary(ui, label) {
+                    if primary_waiting(ui, label, shell.contract_to_choose()) {
                         let e = shell.accept_offer(archive);
                         act(shell, e, effect);
                     }
@@ -16386,7 +16400,8 @@ mod screens {
                         } else {
                             "TO BRIEFING"
                         };
-                        if !board.mission_pending && primary(ui, text) {
+                        let waiting = board.board_open && board.selected.is_none();
+                        if !board.mission_pending && primary_waiting(ui, text, waiting) {
                             let produced = shell.accept_offer(archive);
                             act(shell, produced, effect);
                         }
@@ -16404,7 +16419,8 @@ mod screens {
                             |ui| {
                                 if board.board_open {
                                     for offer in &board.offers {
-                                        if row_pick(ui, offer.index == board.selected, |ui| {
+                                        let picked = Some(offer.index) == board.selected;
+                                        let row = pick_response(ui, picked, |ui| {
                                             label(
                                                 ui,
                                                 &type_ramp::LIST_TITLE,
@@ -16423,7 +16439,14 @@ mod screens {
                                             } else {
                                                 muted(ui, &offer_summary(offer));
                                             }
-                                        }) {
+                                        });
+                                        // The ring starts here, on the first
+                                        // row with none picked, and picks
+                                        // nothing by it.
+                                        if offer.index == board.selected.unwrap_or(0) {
+                                            ui::touch::kit::page_start(ui.ctx(), row.id);
+                                        }
+                                        if row.clicked() {
                                             shell.select_offer(offer.index);
                                         }
                                         ui.add_space(4.0);
@@ -16506,7 +16529,7 @@ mod screens {
                                             }
                                             authored(ui, &detail.body_blocks, Register::Orders);
                                         }
-                                        None => muted(ui, "Choose an offer."),
+                                        None => muted(ui, mercs_shell::shell::CHOOSE_A_CONTRACT),
                                     }
                                 });
                         });
@@ -16812,7 +16835,7 @@ mod screens {
                                                 if bay_row(
                                                     ui,
                                                     entry,
-                                                    entry.index == selected,
+                                                    Some(entry.index) == selected,
                                                     hangar.market_available,
                                                 ) {
                                                     match entry.list {
@@ -17576,8 +17599,11 @@ mod screens {
             // The ask's own answer: `shell_touch::personnel` closes it.
             Some(Act::PersonKeep) => Effect::None,
             Some(Act::PersonHire) => match roster {
-                Some(r) if crew => shell.hire_crew(r.selected_offered),
-                Some(r) => shell.hire_support(r.selected_offered),
+                Some(r) => match r.selected_offered {
+                    Some(at) if crew => shell.hire_crew(at),
+                    Some(at) => shell.hire_support(at),
+                    None => Effect::None,
+                },
                 None => Effect::None,
             },
             Some(Act::ViewOnOwnedMech) => {

@@ -420,6 +420,7 @@ mod tests {
                     assert_eq!(s.screen, Screen::Bridge);
                     assert!(s.contract.as_ref().unwrap().board_open);
                     assert!(s.contract.as_ref().unwrap().offers[0].launchable);
+                    s.select_offer(0);
                     s.accept_offer(&Source);
                     assert!(matches!(s.depart(&Source), Effect::Saved(_)));
                     s.finish_takeoff();

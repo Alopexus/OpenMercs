@@ -13,7 +13,50 @@ pub struct DepartureView {
     pub terms: Terms,
 }
 
+/// What the board and its two buttons say while nothing is picked on it.
+pub const CHOOSE_A_CONTRACT: &str = "Choose a contract.";
+
+/// **The contract picked on the board**: the offer itself, and its place.
+/// A number alone named whatever stood there after a load or on the next
+/// board. Three generated contracts may share one definition, so the pick
+/// holds the whole offer and stands only while its place still has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct OfferPick {
+    place: usize,
+    offer: Offer,
+}
+
 impl Shell {
+    /// Where the board's picked contract stands: the one the player picked
+    /// on this board, or a board's only one. None until he picks: nothing
+    /// is picked by a load, a new board or one whose offers have changed.
+    #[must_use]
+    pub fn picked_offer(&self) -> Option<usize> {
+        let offers = &self.contract.as_ref().filter(|c| c.board_open)?.offers;
+        if offers.len() == 1 {
+            return Some(0);
+        }
+        let pick = self.selection.offer.as_ref()?;
+        (offers.get(pick.place) == Some(&pick.offer)).then_some(pick.place)
+    }
+
+    pub(super) fn pick_offer(&mut self, place: Option<usize>) {
+        self.selection.offer = place.and_then(|place| {
+            let offer = self.contract.as_ref()?.offers.get(place)?.clone();
+            Some(OfferPick { place, offer })
+        });
+    }
+
+    /// Whether the departure waits for a contract to be picked: its button
+    /// is greyed, and a press says [`CHOOSE_A_CONTRACT`].
+    #[must_use]
+    pub fn contract_to_choose(&self) -> bool {
+        !self.deployed()
+            && !self.has_salvage()
+            && self.contract.as_ref().is_some_and(|c| c.board_open)
+            && self.picked_offer().is_none()
+    }
+
     pub fn can_cancel_contract(&self) -> bool {
         self.deployed()
             && !self.progression_pending()
@@ -112,9 +155,13 @@ impl Shell {
         if contract.mission_pending {
             return self.refuse("A mission is already under way.");
         }
+        let picked = self
+            .picked_offer()
+            .and_then(|at| contract.offers.get(at))
+            .cloned();
         let definition = if contract.board_open {
-            let Some(offer) = contract.offers.get(self.selection.offer) else {
-                return self.refuse("Choose an offer.");
+            let Some(offer) = &picked else {
+                return self.refuse(CHOOSE_A_CONTRACT);
             };
             if !offer.launchable {
                 return self.refuse(
@@ -136,11 +183,7 @@ impl Shell {
         } else {
             contract.definition.clone()
         };
-        self.departure_offer = if contract.board_open {
-            contract.offers.get(self.selection.offer).cloned()
-        } else {
-            None
-        };
+        self.departure_offer = picked;
         self.departure = Some(definition);
         self.screen = Screen::Departure;
         Effect::None
@@ -211,8 +254,9 @@ impl Shell {
         else {
             return self.refuse("Choose a contract before departure.");
         };
+        let picked = self.picked_offer().and_then(|at| contract.offers.get(at));
         let valid = if contract.board_open {
-            contract.offers.get(self.selection.offer).is_some_and(|o| {
+            picked.is_some_and(|o| {
                 o.launchable && o.definition == *name && self.departure_offer.as_ref() == Some(o)
             })
         } else {
@@ -221,8 +265,8 @@ impl Shell {
         if !valid {
             return self.refuse("The selected contract changed. Review departure again.");
         }
-        let mut next = if contract.board_open {
-            match progression::load_offer(&contract.offers[self.selection.offer], source) {
+        let mut next = if let Some(offer) = picked {
+            match progression::load_offer(offer, source) {
                 Ok(c) => c,
                 Err(e) => return self.refuse(format!("The contract could not load: {e}")),
             }

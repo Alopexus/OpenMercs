@@ -308,6 +308,16 @@ note, so that nothing written against it is orphaned.
 in three of the four cases, is 36 bytes that return. The claim that no
 mission-derived write reaches a personnel field is `confirmed`.
 
+**What the shell picks on the board** (this project's own, 2026-12-24, both
+presets). Nothing, until the player does: the pick is held as the offer
+itself with its place (`OfferPick`, `Shell::picked_offer`) and no save
+carries it, so a load, a board made again, a cancelled contract and an offer
+that moved or changed all leave the board with none, and the departure says
+"Choose a contract." A board of one offer stands picked. It was a bare number
+before, back at 0 after a load, and the departure then opened the first
+offer. A contract already departed on is the career's own and loads as
+itself.
+
 ## The ending
 
 Read 2026-09-11 from `0x1001EC9A`, the routine the selector posts when a

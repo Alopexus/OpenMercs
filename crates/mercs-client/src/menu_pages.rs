@@ -519,9 +519,9 @@ fn save_list(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::SaveLoad
         }
         // The selection, into view on a new visit or a new selection.
         if offset.is_none() && (l.pass + 1 < pass || l.selected != view.selected) {
-            let top = view.selected as f32 * stride;
+            let top = view.selected.unwrap_or(0) as f32 * stride;
             let fits = (top + stride - view_height).max(0.0)..=top;
-            if !fits.contains(&l.offset) {
+            if view.selected.is_some() && !fits.contains(&l.offset) {
                 offset = Some(l.offset.clamp(*fits.start(), *fits.end()).clamp(0.0, most));
             }
         }
@@ -564,7 +564,7 @@ fn save_list(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::SaveLoad
                     .map_or(String::new(), |y| format!(" · {y}"))
             );
             let title = format!("{} · {}", slot.slot, slot.unit_name);
-            let selected = index == view.selected;
+            let selected = Some(index) == view.selected;
             let row = slot_row_with(ui, Some(row_id(index)), selected, &title, &detail);
             if row.clicked() {
                 shell.select_slot(index);
@@ -629,7 +629,7 @@ struct SaveListPass {
     /// The pass it was drawn in.
     pass: u64,
     /// The selected row then.
-    selected: usize,
+    selected: Option<usize>,
     /// How far down the rows the view was.
     offset: f32,
 }

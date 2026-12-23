@@ -1004,7 +1004,8 @@ pub(super) fn accept_label(board_open: bool, progression_pending: bool) -> &'sta
 /// the reading pane (504, the data line on top); the primary at the bottom
 /// bar's right, as the desktop words it. With the board closed, the left
 /// panel is the story's next contract's figures. The pad starts on the
-/// selected offer.
+/// picked offer, or on the first one with none picked, which it does not
+/// pick; the primary is greyed until one is.
 pub(super) fn contracts(
     context: &egui::Context,
     board: &mercs_shell::shell::ContractsView,
@@ -1048,7 +1049,7 @@ pub(super) fn contracts(
                         .refusal
                         .clone()
                         .unwrap_or_else(|| super::offer_summary(offer));
-                    let selected = offer.index == board.selected;
+                    let selected = Some(offer.index) == board.selected;
                     let id = egui::Id::new(("touch-offer", offer.index));
                     let refused = offer.refusal.is_some();
                     let pressed = row_two(
@@ -1075,7 +1076,7 @@ pub(super) fn contracts(
                         ),
                         selected,
                     );
-                    if selected {
+                    if offer.index == board.selected.unwrap_or(0) {
                         start_here(ui, id);
                     }
                     if pressed.clicked() {
@@ -1134,7 +1135,7 @@ pub(super) fn contracts(
                     if let Some(refusal) = board
                         .offers
                         .iter()
-                        .find(|o| o.index == board.selected)
+                        .find(|o| Some(o.index) == board.selected)
                         .and_then(|o| o.refusal.as_ref())
                     {
                         read_line(ui, &touch_ramp().data, palette::MONEY_NEG, refusal);
@@ -1171,7 +1172,7 @@ pub(super) fn contracts(
                     ui,
                     &touch_ramp().data,
                     palette::TEXT_MUTED,
-                    "Choose an offer.",
+                    mercs_shell::shell::CHOOSE_A_CONTRACT,
                 ),
             },
         );
@@ -1179,7 +1180,10 @@ pub(super) fn contracts(
             let label = accept_label(board.board_open, progression_pending);
             let width = kit::button_width(ui.painter(), label, Kind::Primary).max(240.0);
             let id = egui::Id::new("touch-accept");
-            if kit::button(ui, id, bar.primary(width), label, Kind::Primary, true).clicked() {
+            let waiting = board.board_open && board.selected.is_none();
+            if kit::button_waiting(ui, id, bar.primary(width), label, Kind::Primary, waiting)
+                .clicked()
+            {
                 act = Some(Act::Accept);
             }
             if board.offers.is_empty() || !board.board_open {
@@ -3376,7 +3380,7 @@ pub(super) fn hangar(
                     egui::vec2(rows.width(), kit::ROW_TWO),
                     egui::Sense::hover(),
                 );
-                let chosen = entry.index == selected;
+                let chosen = Some(entry.index) == selected;
                 let (title, sub, ink) = match entry.list {
                     BayList::Owned => (
                         format!("BAY {} · {}", entry.index + 1, entry.mech.display_name),
@@ -5621,7 +5625,7 @@ mod tests {
                     dates: "1 June 3044 to 15 July 3044".into(),
                 })
                 .collect(),
-            selected: 0,
+            selected: Some(0),
             detail: Some(detail()),
             mission_pending: false,
             calendar: calendar(),
@@ -5643,6 +5647,22 @@ mod tests {
             &mut |context| contracts(context, &board, false, false, &None),
             "touch-offers",
             "touch-accept",
+        );
+        // Nothing picked: the pad starts on the first row and picks nothing
+        // by it, and the greyed primary is still pressed, to say why.
+        let waiting = mercs_shell::shell::ContractsView {
+            selected: None,
+            detail: None,
+            ..board
+        };
+        check(
+            "contracts, none picked",
+            &mut |context| contracts(context, &waiting, false, false, &None),
+            egui::Id::new(("touch-offer", 0usize)),
+            &[
+                ((100.0, 104.0 + 42.0 + 28.0), Act::SelectOffer(0)),
+                ((900.0, 396.0), Act::Accept),
+            ],
         );
         assert_eq!(accept_label(true, false), "ACCEPT · TO BRIEFING");
         assert_eq!(accept_label(false, true), "CONTINUE CONTRACT");
@@ -6743,8 +6763,8 @@ mod tests {
             market_available: true,
             owned,
             for_sale,
-            selected_owned: 0,
-            selected_for_sale: 1,
+            selected_owned: Some(0),
+            selected_for_sale: Some(1),
             focus,
             selected: Some(selected),
             balance: 500_000,
@@ -8442,6 +8462,7 @@ mod tests {
                 (Some(11), "JR7-D Jenner".into(), Some(2)),
             ],
             selected_person: 1,
+            selected_offered: Some(0),
             crew_capacity: 4,
             support_capacity: 1,
             ..Default::default()
@@ -9390,7 +9411,7 @@ mod tests {
                 scenario: "3".into(),
                 dates: "One calendar month".into(),
             }],
-            selected: 0,
+            selected: Some(0),
             detail: Some(detail()),
             mission_pending: false,
             calendar: Default::default(),

@@ -181,7 +181,7 @@ fn open_board(shell: &mut Shell, offers: Vec<Offer>) {
     contract.board_open = true;
     contract.campaign_year = 3044;
     contract.offers = offers;
-    shell.selection.offer = 0;
+    shell.select_offer(0);
     shell.screen = Screen::Contracts;
 }
 
@@ -372,6 +372,7 @@ fn board_view_of(state: &(Option<Career>, Option<Contract>), source: &Source) ->
     let mut shell = fixture();
     shell.career.clone_from(&state.0);
     shell.contract.clone_from(&state.1);
+    shell.select_offer(0);
     shell.screen = Screen::Contracts;
     board_view(&shell, source)
 }
@@ -724,6 +725,7 @@ fn a_career_from_before_the_calendar_gets_an_estimate_and_keeps_its_offers() {
         loaded.prepare_calendar(&source);
         assert_eq!(label(&loaded), "December 3044");
         assert_eq!(loaded.contract.as_ref().unwrap().offers, offers);
+        assert_eq!(loaded.picked_offer(), None);
         let view = board_view(&loaded, &source);
         assert!(view.offers.iter().all(|offer| offer.launchable));
     }

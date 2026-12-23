@@ -42,6 +42,9 @@ pub fn selftest_shell_deployment(bytes: Vec<u8>) {
     let fallback = std::env::var("MERCS_SHELL_REVIEW_MISSING_SCENES").as_deref() == Ok("1");
     for deployed in [false, true] {
         if deployed {
+            if shell.contract_to_choose() {
+                shell.select_offer(0);
+            }
             shell.accept_offer(&archive);
             assert_eq!(shell.screen, Screen::Departure);
             assert!(
