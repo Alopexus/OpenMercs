@@ -620,7 +620,7 @@ disagree and both readings are correct where they stand.
 | 8,500 jump jet | `jump-jet exhaust port` | one jet's share of the thrust, and one jet |
 | 9,000 Endo Steel | — | **redirects** the hit and keeps its own slot |
 | 9,500 Ferro-Fibrous | — | the same redirect |
-| 7,000 MASC, 7,050 targeting computer, 7,100 ECM, 7,150 Artemis IV, 7,200 active probe, 7,250 TAG, 9,550 CASE | — | nothing; they reach no case |
+| 7,000 MASC, 7,050 targeting computer, 7,100 ECM, 7,150 Artemis IV, 7,200 active probe, 7,250 TAG, 9,550 CASE | — | nothing; they reach no case (a pilot's MASC under Enhanced ends with any slot of it, `RULE` 148, ADR 0320) |
 
 **Four things in that table are worth stating on their own.**
 

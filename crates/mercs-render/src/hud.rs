@@ -915,6 +915,16 @@ pub struct HudState {
     /// the cockpit pages' and the touch controls'; the recovered HUD reads
     /// only [`Self::masc`].
     pub masc_fitted: bool,
+    /// Whether it had one and lost it to damage, under the rule by which it
+    /// can (`RULE` 148).
+    pub masc_lost: bool,
+    /// **The MASC's gauge** (`RULE` 148), `0..=1`; zero under the original's
+    /// rule, which has none. The Enhanced HUD draws it while it is above
+    /// zero.
+    pub masc_charge: f32,
+    /// Whether the gauge is at the threshold or over it, where an active
+    /// MASC damages the legs.
+    pub masc_over: bool,
     pub autopilot: bool,
     /// **The kills line** (element 29, `Kills: %i`, `0x10069512`, network
     /// games only, `[0x100AD338]`): the player's own count, as the server's
@@ -1091,6 +1101,9 @@ impl Default for HudState {
             water_cooling: 0.0,
             masc: false,
             masc_fitted: false,
+            masc_lost: false,
+            masc_charge: 0.0,
+            masc_over: false,
             autopilot: false,
             kills: None,
             lifecycle: Lifecycle::Running,

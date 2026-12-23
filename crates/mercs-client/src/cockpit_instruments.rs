@@ -2358,7 +2358,7 @@ fn lit_or_test(light: [f32; 4], colour: [f32; 3], test: bool) -> [f32; 4] {
 /// - MISSILE LOCK green on a lock or the group lock, amber on the partial;
 /// - CRITICAL amber once any section's structure is hit, red once one is lost;
 /// - AMMO red while a weapon has run dry;
-/// - MASC amber while it runs;
+/// - MASC amber while it runs, red while its gauge costs the legs;
 /// - POWER green running, amber starting, red shut down, dark dead.
 #[must_use]
 pub fn dash_lamp(index: usize, hud: &HudState, blink: bool) -> [f32; 4] {
@@ -2397,7 +2397,7 @@ pub fn dash_lamp(index: usize, hud: &HudState, blink: bool) -> [f32; 4] {
             .iter()
             .any(|w| w.present && w.rounds == Some(0))
             .then_some(RED)),
-        6 => lit(hud.masc.then_some(AMBER)),
+        6 => lit(hud.masc.then_some(if hud.masc_over { RED } else { AMBER })),
         7 => lit(match hud.lifecycle {
             Lifecycle::Running => Some(GREEN),
             Lifecycle::Starting => Some(AMBER),
@@ -4795,6 +4795,10 @@ mod tests {
             }),
             ("pitch", |r, _| r.hud.pitch_degrees += 3.0),
             ("masc", |r, _| r.hud.masc = !r.hud.masc),
+            ("masc gauge", |r, _| {
+                r.hud.masc_charge = (r.hud.masc_charge + 0.2) % 1.0;
+                r.hud.masc_over = r.hud.masc_charge >= 0.75;
+            }),
             ("autopilot", |r, _| r.hud.autopilot = !r.hud.autopilot),
             ("radar range", |r, _| {
                 r.hud.radar_range = if r.hud.radar_range > 300_000.0 {

@@ -8,16 +8,18 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
-## A pilot's MASC works, Enhanced; Classic still flies without it, 2026-12-23 — built, unflown
+## A pilot's MASC is MechWarrior Online's, Enhanced; the original's in Classic, 2026-12-23 — built, unflown
 
-[ADR 0319](decisions/0319-a-pilots-masc-is-the-originals.md), `RULE` version 147, Enhanced's column. **In the
-original** a Mech built with MASC toggles it on `v`: about a sixth more speed while it is on, and now and then a
-malfunction that puts it off and adds half the Mech's heat. No timer, no share of the jump jets' charge, and the AI
-never uses it. **Here**, Enhanced has that rule as recovered, with the 16-bit build's heat (the 8-bit build adds a
-quarter). **Classic's column still has none**, as this project has flown it until now, so this is a gap in Classic
-until the owner's word closes it. The key is `J`, because `V` switches the view. Not the original's: in a net game
-each pilot has his own switch and the server rolls the malfunction; the Enhanced HUD's word over its speed bar; the
-touch button. **To put it back**: `MERCS_MASC=off`. **To have the original's in Classic**: `MERCS_MASC=original`.
+[ADR 0320](decisions/0320-enhanceds-masc-is-mechwarrior-onlines.md), `RULE` version 148, on the owner's word after flying
+the original's. **In the original** ([ADR 0319](decisions/0319-a-pilots-masc-is-the-originals.md), **Classic's column**) a
+Mech built with MASC toggles it on `v`: a push on two of a stride's six keys, about a sixth more speed that surges with
+the stride, and now and then a malfunction that puts it off and adds half the Mech's heat. It has no timer, a lost slot
+takes nothing from it, and the AI never uses it. **Here, under Enhanced**, it is steady: 10 to 20 % more speed by the
+Mech's weight and technology, a quicker drive and a quarter more turn, and a gauge that fills in ten seconds and drains
+in fifty. From three quarters on, each half second takes structure from both legs. A lost slot ends it. The AI has none
+here either. In both presets the key is `J`, because `V` switches the view, and in a net game each pilot has his own
+switch and the server draws what it costs. **To put the original's back in Enhanced**: `MERCS_MASC=original`; `off` for
+none.
 
 ## A searchlight on the player's Mech, Enhanced, 2026-12-21 — built, unflown
 
@@ -5398,8 +5400,9 @@ the GPU plan.
 | `MERCS_OBJECTIVE_REPAIRS=authored` | the mission tables as authored, both builds' and this project's before `RULE` 52: mcc1scn1's hidden "Rendezvous with Rebel Mech at Nav Beta" holds the end, so a pilot who skips the optional meeting at Nav Alpha finishes both primaries and the mission runs on |
 | `MERCS_OBJECTIVE_REPAIRS=corrected` | in either preset, the tables as both builds read them with mcc1's repair alone, the rule before `RULE` 144: gra5scn1's hidden protect of the building, which nothing marks successful, holds the end, so the flight runs on after the building is identified and the three Mechs destroyed |
 | `MERCS_CRAFT_SPACING=off` | under Enhanced, nothing keeps craft of one flight apart but their collision spheres, the rule before `RULE` 145: spa2scn1's two fighters fly abreast 32 to 36 m apart and cross at their target 30 m apart |
-| `MERCS_MASC=off` | under Enhanced, a pilot's MASC does nothing and its key is dead, the rule before `RULE` 147 and Classic's |
-| `MERCS_MASC=original` | under Classic, a pilot's MASC works as the original's |
+| `MERCS_MASC=off` | in either preset, a pilot's MASC does nothing and its key is dead, the rule before `RULE` 147 |
+| `MERCS_MASC=original` | under Enhanced, a pilot's MASC is the original's, as Classic's column has it from `RULE` 148 |
+| `MERCS_MASC=online` | under Classic, a pilot's MASC is MechWarrior Online's, Enhanced's column |
 | `MERCS_TRAP_MARKERS=windows` | in both presets, lut1scn1's two Boom groups stand at their own markers, 1,300 m east of the dummy Atlases, as both Windows releases place them, the rule before `RULE` 146: the trap's blast hurts nobody |
 | `MERCS_TRAP_MARKERS=full` | in both presets, lut1scn1's two Boom groups stand on the dummy Atlases with the nuke effect's whole splash, as the DOS release has them: its spreading fire, about 500 m in ten seconds, destroys the Loki, the LineBacker and the four Elementals too, and the player at his start (18.3 s) or backing away at full throttle (19.8 s) |
 | `MERCS_AMMUNITION_CREDIT=victim` | an ammunition explosion's blast, and a death it causes, credited to the exploding Mech itself (nobody's tally), this project's before G12, not to whoever's blow set the bin off, both builds' (a lever only; no career stores it) |

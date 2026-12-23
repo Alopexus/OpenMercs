@@ -36,7 +36,7 @@ use mercs_sim::movement::Vector3;
 /// a breach and a critical (the damage dispatcher's), an ammunition
 /// explosion, an inspection's tone (it resolves against the target), and
 /// his MASC's malfunction, which the server rolls (`RULE` 147; its line on
-/// the bar comes with it, [`present`]).
+/// the bar comes with it, [`present`]), or its gauge's warning (148).
 pub const TOLD_SOUNDS: [i32; 7] = [
     audio::ENEMY_FIRE_SOUND,
     audio::STARTUP_OPPOSING_SOUND,
@@ -311,7 +311,11 @@ pub fn present(runtime: &mut MissionRuntime, cue: &Cue) {
                 Vector3 { x, y, z }
             });
             runtime.request_sound(resource, options, at);
-            if resource == audio::MASC_MALFUNCTION_SOUND {
+            // The malfunction's line comes with its sound; under `RULE` 148
+            // the same sound is the gauge's warning, and has none.
+            if resource == audio::MASC_MALFUNCTION_SOUND
+                && runtime.masc == mercs_sim::masc::Masc::Original
+            {
                 let tick = runtime.tick;
                 runtime.message_bar.post(
                     mercs_sim::masc::MALFUNCTION_TEXT,

@@ -190,10 +190,11 @@ pub fn motion_of(m: &MechState) -> OwnMotion {
     }
 }
 
-/// A pilot's MASC with his walk cycle's phase, which its push follows
-/// (`RULE` 147); a chassis with no cycle stands at none.
+/// A pilot's MASC with his walk cycle's phase, which its push follows under
+/// `RULE` 147's rule, or with its gauge under 148's, which reads no stride; a
+/// chassis with no cycle stands at none.
 fn masc_of(masc: MascState, cycle: Option<&GaitCycle>) -> MotionMasc {
-    let phase = cycle.map(GaitCycle::phase);
+    let phase = cycle.filter(|_| masc.tier.is_none()).map(GaitCycle::phase);
     MotionMasc {
         engaged: masc.engaged,
         requested: masc.requested,
@@ -204,6 +205,7 @@ fn masc_of(masc: MascState, cycle: Option<&GaitCycle>) -> MotionMasc {
         requested_gait: phase.map_or(-1, |p| i32::from(p.requested)),
         rate: phase.map_or(0, |p| p.rate),
         key_ticks: phase.map_or(0, |p| p.key_ticks),
+        charge: masc.charge,
     }
 }
 
@@ -216,6 +218,10 @@ fn apply_masc(m: &mut MechState, told: Option<MotionMasc>) {
     let masc = m.masc.get_or_insert_default();
     masc.engaged = told.engaged;
     masc.requested = told.requested;
+    masc.charge = told.charge;
+    if masc.tier.is_some() {
+        return;
+    }
     let gait = |gait: i32| i8::try_from(gait).unwrap_or(-1);
     if let Some(cycle) = m.gait_cycle.as_mut() {
         cycle.set_phase(GaitPhase {
@@ -767,10 +773,10 @@ impl Predictor {
             }
         }
         runtime.spawns_settled = true;
-        // His MASC's malfunction is the server's roll (`RULE` 147): this
-        // copy's random stream is not the server's. Told by his movement
-        // state, whose MASC is then off.
-        runtime.masc_malfunctions = false;
+        // What his MASC costs is the server's roll (`RULE` 147's
+        // malfunction, 148's damage to the legs): this copy's random stream
+        // is not the server's. Told by his movement state and his damage.
+        runtime.masc_rolls = false;
         // **One idle step now**, before the client says it is ready: it
         // builds the ground relief's tiles about the spawns (the step-stall
         // line's known cause, 0.7 s on bet1scn1), which would otherwise

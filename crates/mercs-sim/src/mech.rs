@@ -977,11 +977,15 @@ pub struct MechState {
     /// built to ([`crate::hover_strafe::step_command`]). Zero for every
     /// Mech [`Self::hover_strafe`] leaves unarmed.
     pub strafe_command: f32,
-    /// **A pilot's MASC** (`RULE` 147, ADR 0319; [`crate::masc`]): seated by
-    /// the runtime on a pilot's Mech built with it, under
-    /// [`crate::masc::Masc::Original`]. `None` on every other, every AI Mech
+    /// **A pilot's MASC** (`RULE` 147 and 148, ADRs 0319 and 0320;
+    /// [`crate::masc`]): seated by the runtime on a pilot's Mech built with
+    /// it, under a rule that works it. `None` on every other, every AI Mech
     /// among them, and the drive is then what it was.
     pub masc: Option<crate::masc::MascState>,
+    /// **Whether the chassis is a Clan design**, by the archive's name for
+    /// it (`mercs_assets::chassis::CLAN_CHASSIS`): which marks its MASC is
+    /// of. `false` for a Mech built without its archive.
+    pub clan: bool,
     /// **How fast a class 8 craft's height may move** (wave 5, R13): the
     /// runtime sets it from its own rule on every AI step. See
     /// [`crate::craft_climb`].
@@ -1505,6 +1509,7 @@ impl MechState {
             hover_strafe: None,
             strafe_command: 0.0,
             masc: None,
+            clan: false,
             craft_climb: crate::craft_climb::CraftClimb::PerUpdate,
             craft_lift: 0.0,
             off_edge: false,
@@ -1817,10 +1822,9 @@ impl MechState {
             forward_command
         };
         // And MASC's factor, when the last update's drive took it.
-        let command = if self.masc.is_some_and(|masc| masc.pushing) {
-            command * crate::masc::SPEED_FACTOR
-        } else {
-            command
+        let command = match self.masc {
+            Some(masc) if masc.pushing => command * masc.speed_factor(),
+            _ => command,
         };
         // And the slope pull's shift on the last update (ADR 0174): the
         // drive's command, which a Mech walking up or down a ramp settles on.
@@ -2072,6 +2076,10 @@ impl MechState {
                 } else {
                     0.0
                 };
+                // A quarter more turn under MASC (`RULE` 148, ADR 0320).
+                if self.masc_boosts(jump_command) {
+                    self.yaw_ramp.target *= crate::masc::TURN;
+                }
             }
 
             // Torso intent, clamped symmetrically to the chassis limit. The clamp is
@@ -2171,13 +2179,14 @@ impl MechState {
             };
             // **MASC** (`RULE` 147, ADR 0319): the target after the reverse,
             // times 1.5, on the keys of the stride that push
-            // (`0x1003B01F`-`0x1003B16E`). See [`crate::masc`].
+            // (`0x1003B01F`-`0x1003B16E`); under `RULE` 148's (ADR 0320) times
+            // the mark's factor on every update. See [`crate::masc`].
             let pushing = self.masc_acts(jump_command);
-            if pushing {
-                commanded *= crate::masc::SPEED_FACTOR;
-            }
             if let Some(masc) = self.masc.as_mut() {
                 masc.pushing = pushing;
+                if pushing {
+                    commanded *= masc.speed_factor();
+                }
             }
             // **The walk cycle steps after the drive** (`RULE` 130, ADR 0256):
             // the control update's selector (`0x10028AC8`) and drive
@@ -2219,7 +2228,7 @@ impl MechState {
                 // then carries the Mech to as it carries any command. The
                 // turn gate above read the throttle's command, unpulled.
                 let driven = self.slope_pulled_command(commanded, forward, &mut slope);
-                match self.hover_strafe {
+                let drive = match self.hover_strafe {
                     // A sideways command (`RULE` 143): the target along the
                     // heading and the pilot's left together, the sideways
                     // part pulled by the slope along its own direction.
@@ -2247,6 +2256,25 @@ impl MechState {
                         forward.z,
                         delta_ticks,
                     ),
+                };
+                // **MASC's quicker drive** (`RULE` 148, ADR 0320): the same
+                // law, its rate multiplied, one figure for a target faster
+                // than the Mech and one for a slower. The slope pulls no
+                // harder than it did, so a face moves the Mech's speed by the
+                // rate's share of what it would: with the pull quickened too,
+                // the readout swung with every rise of the ground.
+                if self.masc_boosts(jump_command) {
+                    let along =
+                        self.motion_x.velocity * forward.x + self.motion_z.velocity * forward.z;
+                    let rate = crate::masc::drive_rate(along, commanded);
+                    let pull = self.slope_shift * (rate - 1.0) / movement::SIGNED_SPEED_RAMP_TICKS;
+                    self.slope_shift /= rate;
+                    (
+                        drive.0 * rate - pull * forward.x,
+                        drive.1 * rate - pull * forward.z,
+                    )
+                } else {
+                    drive
                 }
             } else {
                 self.slope_shift = 0.0;

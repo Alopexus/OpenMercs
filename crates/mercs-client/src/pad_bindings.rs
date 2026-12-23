@@ -220,7 +220,7 @@ impl PadAction {
             Self::LeaveMission => "Leave the mission (mission over)",
             Self::Searchlight => "Searchlight (Enhanced)",
             Self::ToggleAms => "Anti-missile system on / off",
-            Self::ToggleMasc => "MASC on / off (Enhanced)",
+            Self::ToggleMasc => "MASC on / off",
             Self::GridUp => "Weapon grid up",
             Self::GridDown => "Weapon grid down",
             Self::GridLeft => "Weapon grid left",

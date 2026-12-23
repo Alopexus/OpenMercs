@@ -1128,7 +1128,15 @@ const HEAD_VERSION: u16 = 1;
 /// **whether a pilot's MASC works**, 0 not at all, 1 the original's (Classic
 /// 0, Enhanced 1; ADR 0319). A save that predates it takes its column's. **A
 /// recording that predates it replays as flown**: none.
-const RULESET_VERSION: u16 = 147;
+/// 148 (the owner, after flying it) appends nothing: **147's byte gains the
+/// value 2, MechWarrior Online's MASC** (Enhanced's column; ADR 0320), and
+/// Classic's column is 1, the original's. A career saved at 147 whose column
+/// stored the older value takes the new one ([`take_corrections`]). **A
+/// recording that predates it replays as flown.**
+const RULESET_VERSION: u16 = 148;
+/// The version from which Classic's column has the original's MASC and
+/// Enhanced's MechWarrior Online's (`RULE` 148).
+const MASC_COLUMNS_VERSION: u16 = 148;
 /// The version from which Classic's column is the sweep with the original's
 /// chain trigger and one cursor (`RULE` 133): a Classic career saved at 129
 /// to 132 stored the sweep as its column.
@@ -2508,11 +2516,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         TrapMarkers::Dos => 1,
         TrapMarkers::DosFull => 2,
     });
-    // Version 147: one byte. 0 a pilot's MASC does nothing, 1 the original's
-    // (`mercs_sim::masc`).
+    // Version 147: one byte. 0 a pilot's MASC does nothing, 1 the original's,
+    // 2 (from 148) MechWarrior Online's (`mercs_sim::masc`).
     body.u8(match rules.masc {
         Masc::Absent => 0,
         Masc::Original => 1,
+        Masc::Online => 2,
     });
 }
 
@@ -4433,8 +4442,11 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.craft_spacing
         },
-        // And from before 147 no MASC, whose columns part too.
-        masc: if version < 147 {
+        // And from before 147 no MASC, whose columns part too; at 147 Classic's
+        // column stored none, where it is the original's now.
+        masc: if version < 147
+            || (version < MASC_COLUMNS_VERSION && ruleset.rules.masc == Masc::Absent)
+        {
             Rules::CLASSIC.masc
         } else {
             ruleset.rules.masc
@@ -4481,6 +4493,17 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         };
         if as_enhanced_now.preset() == crate::ruleset::Preset::Enhanced {
             ruleset.rules.group_keys = as_enhanced_now.group_keys;
+        }
+    }
+    // Enhanced's column was the original's MASC at 147 (`RULE` 148 gives it
+    // MechWarrior Online's, ADR 0320).
+    if version < MASC_COLUMNS_VERSION && ruleset.rules.masc == Masc::Original {
+        let as_enhanced_now = Rules {
+            masc: Rules::ENHANCED.masc,
+            ..ruleset.rules
+        };
+        if as_enhanced_now.preset() == crate::ruleset::Preset::Enhanced {
+            ruleset.rules.masc = as_enhanced_now.masc;
         }
     }
     // Both columns left gra5's protect open from 52 to 143 (`RULE` 144
@@ -6272,6 +6295,8 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         Some(cursor.code("MASC", |c| match c {
             0 => Some(Masc::Absent),
             1 => Some(Masc::Original),
+            // From version 148 (a file of before never stores it).
+            2 => Some(Masc::Online),
             _ => None,
         })?)
     } else {
@@ -7494,7 +7519,8 @@ mod tests {
     /// From `0xff59_d1d3_ffa7_fefe` by version 145's byte, the craft spacing.
     /// From `0x7ea4_1e56_93b6_f4ab` by version 146's byte, the trap markers.
     /// From `0x7ed1_9979_f551_617c` by version 147's byte, the MASC.
-    const FIXTURE_FINGERPRINT: u64 = 0xc35f_0744_6d3f_778d;
+    /// From `0xc35f_0744_6d3f_778d` by version 148, its value.
+    const FIXTURE_FINGERPRINT: u64 = 0x2e0a_b13b_ce9f_dc8d;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7514,7 +7540,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
-                assert_eq!(body.pop(), Some(1), "version 147's MASC, the original's");
+                assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
                 assert_eq!(body.pop(), Some(1), "version 146's trap markers, the bait");
                 assert_eq!(body.pop(), Some(1), "version 145's craft spacing, kept");
                 assert_eq!(
@@ -8187,6 +8213,8 @@ mod tests {
                 142 => 0,
                 // The protect closed, a value in 52's byte (144).
                 144 => 0,
+                // MechWarrior Online's MASC, a value in 147's byte (148).
+                148 => 0,
                 _ => 1,
             })
             .sum()
@@ -11472,8 +11500,11 @@ mod tests {
             Rule::since(
                 147,
                 1,
-                vec![field!(masc: Masc; columns Masc::Absent, Masc::Original; stores Masc::Absent, Masc::Original; replays Masc::Absent)],
+                vec![field!(masc: Masc; columns Masc::Original, Masc::Online; stores Masc::Absent; replays Masc::Absent)],
             ),
+            // MechWarrior Online's, a value of 147's byte: its row is
+            // `every_older_career_keeps_its_recordings`'s.
+            Rule::since(148, 0, vec![field!(masc: Masc)]),
         ]
     }
 
@@ -12200,6 +12231,38 @@ mod tests {
             decode_ruleset(&bad).is_err(),
             "the_shared_groups_take_enhanced_s_keys_careers_and_keep_their_recordings: 7 is no value"
         );
+
+        // The MASC's columns (148, no byte appended; a value of 147's byte,
+        // 2): Classic's none at 147 takes the original's, Enhanced's
+        // original's takes MechWarrior Online's; a recording keeps what it
+        // stored, one made at 147 its own column's of then; a Custom career
+        // keeps its value.
+        assert_eq!(
+            appended_since(147),
+            appended_since(148),
+            "the_masc_columns_move_and_keep_their_recordings: 148 appends nothing"
+        );
+        moved!("the_masc_columns_move_and_keep_their_recordings", 148;
+            [Ruleset::CLASSIC]; masc: Masc::Original;
+            then {masc: Masc::Absent};
+            careers [139, 142, 146, 147];
+            kept 147, [Masc::Original];
+            recordings [147]);
+        moved!("the_masc_columns_move_and_keep_their_recordings", 148;
+            [Ruleset::ENHANCED]; masc: Masc::Online;
+            then {masc: Masc::Original};
+            careers [139, 142, 146, 147];
+            kept 147, [Masc::Absent];
+            recordings [147]);
+        let masc = encode_ruleset(&Ruleset::ENHANCED).len() - 1;
+        for (value, read) in [(0, Masc::Absent), (1, Masc::Original), (2, Masc::Online)] {
+            let mut bytes = encode_ruleset(&Ruleset::ENHANCED);
+            bytes[masc] = value;
+            assert_eq!(decode_ruleset(&bytes).map(|r| r.rules.masc), Ok(read));
+        }
+        let mut bytes = encode_ruleset(&Ruleset::ENHANCED);
+        bytes[masc] = 3;
+        assert!(decode_ruleset(&bytes).is_err(), "3 is no value");
 
         // gra5's protect closed (144, no byte appended; a value of 52's
         // byte, 2), both columns' (the owner: "Yes, Classic too for

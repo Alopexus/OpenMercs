@@ -1,7 +1,9 @@
 # MASC
 
-Status: **recovered whole from both Windows builds** (2026-12-23) and built under `RULE` version 147
-([ADR 0319](../decisions/0319-a-pilots-masc-is-the-originals.md), Enhanced's column). `mercs_sim::masc`.
+Status: **recovered whole from both Windows builds** (2026-12-23) and built, Classic's column from `RULE` version 148
+([ADR 0319](../decisions/0319-a-pilots-masc-is-the-originals.md)). **Enhanced flies another rule**, MechWarrior
+Online's ([ADR 0320](../decisions/0320-enhanceds-masc-is-mechwarrior-onlines.md)), in *Enhanced's rule* below; the rest
+of this document is the original's. `mercs_sim::masc`.
 
 **The first version of this document was wrong at its root.** It gave MASC the charge at object offset `0xDF4`:
 1,810 ticks, 9.94 seconds, drained while active and recovered at a quarter of the rate. That charge is the **jump
@@ -111,7 +113,7 @@ one. The pilot can engage it again at once, and the next roll is still a second 
 
 ## Measured here
 
-`crates/mercs-session/tests/masc.rs`, on the archive:
+`crates/mercs-session/tests/masc.rs`, on the archive, the original's rule:
 
 **Who carries it.** 25 of the archive's 291 configurations, by construction's own test: the Fire Moth (eight), the
 Executioner (five), three of `bhm`, two each of `tar` and `rfl`, and one each of `com00std`, `prg00std`, `ktf01afu`, the
@@ -121,8 +123,11 @@ section holds a MASC word past its counted slots, so reading the counted ones is
 **The push**, over ten strides at full throttle: 33.3 % of the ticks on each of the four chassis flown (`atlas`,
 `executnr`, `firemoth`, `kitfox`; a key of 42 or 28 ticks).
 
-**On flat ground** the mean speed is 1.1666 times the throttle's, against 7/6. **On `bet1scn1`'s hills**, 25 seconds at
-full throttle from a standstill, the Executioner Prime (95 t, movement 4, jump 4):
+**On flat ground** the mean speed is 1.1666 times the throttle's, against 7/6. **It surges with the stride**, and the
+speed readout with it: a Mech the readout holds at 97 km/h swings between 108 and 120 with MASC on, ten km/h within a
+second for the Executioner on Classic's ground. That is the original's, and Classic keeps it. **On `bet1scn1`'s hills**
+(Enhanced's ground, at `RULE` 147), 25 seconds at full throttle from a standstill, the Executioner Prime (95 t, movement
+4, jump 4):
 
 | | MASC off | MASC on |
 | --- | --- | --- |
@@ -151,12 +156,28 @@ ticks): 606 snapshots agreed over twenty seconds, and one was corrected, the ser
 
 ## What this project builds
 
-`RULE` 147, `Masc::Original`, in Enhanced's column: all of the above, with the 16-bit build's half for the heat, for
-every **pilot's** Mech (in a net game each pilot has his own switch, as each machine had). `Masc::Absent`, Classic's
-column until the owner says otherwise and every recording made before the version, leaves the key dead.
+`Masc::Original`, Classic's column from `RULE` 148 (Enhanced's at 147): all of the above, with the 16-bit build's half
+for the heat, for every **pilot's** Mech (in a net game each pilot has his own switch, as each machine had).
+`Masc::Absent`, Classic's column at 147 and every recording made before it, leaves the key dead.
 
 - The drive here has no separate ramp for the target: it settles on its command over the same 90.5 ticks, and the
   command takes the factor. The mean is the same, 7/6.
 - The invulnerable test is a cheat code's and is not built.
 - In a net game the server rolls. A client's prediction carries the switch and the walk cycle's phase, which the
   server tells him, and never rolls for itself.
+
+## Enhanced's rule
+
+`Masc::Online`, `RULE` 148: MechWarrior Online's MASC, a departure on the owner's word. The figures, the reasons and the
+mapping onto this drive are in [ADR 0320](../decisions/0320-enhanceds-masc-is-mechwarrior-onlines.md). In short, a tick
+at a time, in the order the runtime takes them:
+
+1. The MASC is seated on a pilot's Mech while every slot of it stands (`MissionRuntime::seat_masc`), with the mark its
+   weight and technology give (`masc::tier`).
+2. The drive: target times the mark's factor, rate times 2.75 or 2.5, the legs' turn times 1.25, unless a jump is
+   commanded (`MechState::masc_acts`, `masc_boosts`).
+3. The key's press flips the switch.
+4. The gauge: +5 of 9,101 while on, -1 while off (ten seconds and fifty at 5,494 microseconds a tick), the warning as it
+   reaches 6,826.
+5. At 6,826 or over while on, and 91 ticks since the last: each leg's structure loses its share, one leg settled before
+   the other is struck.

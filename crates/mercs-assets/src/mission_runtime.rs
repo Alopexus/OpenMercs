@@ -346,8 +346,11 @@ fn resource_named<'a>(
 /// **The chassis's walk cycle as the simulation steps it** (`RULE` 130,
 /// ADR 0256): its `ANIM` keys and its period on `TSK` binding 0
 /// ([`crate::chassis_animation::animation`]); none for a chassis whose
-/// resource has no reverse node or that binds no animation.
+/// resource has no reverse node or that binds no animation. **And whether
+/// the chassis is a Clan design** ([`chassis::is_clan`]), which its MASC's
+/// mark asks (`RULE` 148).
 fn with_walk_cycle(mut mech: MechState, archive: &[u8], chassis: &str) -> MechState {
+    mech.clan = chassis::is_clan(chassis);
     mech.gait_cycle = crate::chassis_animation::animation(archive, chassis)
         .and_then(|cycle| mercs_sim::animation::GaitCycle::new(cycle.keys, cycle.period));
     mech

@@ -1300,6 +1300,9 @@ pub struct StepReport {
     pub critical_hits: u64,
     /// Of those, weapons destroyed.
     pub weapons_destroyed: u64,
+    /// Legs a MASC past its threshold damaged this step
+    /// ([`crate::masc::Masc::Online`]).
+    pub masc_leg_damages: u64,
     /// Ammunition bins a critical hit emptied with rounds in them, each an
     /// explosion; see [`MissionRuntime::ammunition_explosion`].
     pub ammunition_explosions: u64,
@@ -3453,14 +3456,15 @@ pub struct MissionRuntime {
     /// placeholder, both presets: at the player's cadence; the runtime's
     /// default both builds' cached refresh). See [`crate::craft_course`].
     pub craft_course: crate::craft_course::CraftCourse,
-    /// **Whether a pilot's MASC works** (`RULE` version 147, Enhanced's
-    /// column, ADR 0319; the runtime's default, Classic's and every older
-    /// recording's, none). See [`crate::masc`].
+    /// **How a pilot's MASC works** (`RULE` versions 147 and 148, ADRs 0319
+    /// and 0320; the runtime's default, and every older recording's, not at
+    /// all). See [`crate::masc`].
     pub masc: crate::masc::Masc,
-    /// **Whether a malfunction is rolled for here**: not in a client's
-    /// prediction, whose random stream is not the server's. The server rolls,
-    /// and its Mech's state says MASC is off.
-    pub masc_malfunctions: bool,
+    /// **Whether what MASC costs is rolled for here** (the original's
+    /// malfunction, [`crate::masc::Masc::Online`]'s damage to the legs): not
+    /// in a client's prediction, whose random stream is not the server's. The
+    /// server rolls, and the pilot's own state and damage say what came of it.
+    pub masc_rolls: bool,
     /// **Whether craft of one flight keep their distance** (`RULE` version
     /// 145, Enhanced's column, ADR 0288; the runtime's default both builds'
     /// none), the distance they keep, in world units, and the bearing each
@@ -4171,7 +4175,7 @@ impl MissionRuntime {
             craft_aerodynes: Vec::new(),
             craft_course: crate::craft_course::CraftCourse::Cached,
             masc: crate::masc::Masc::Absent,
-            masc_malfunctions: true,
+            masc_rolls: true,
             craft_spacing: crate::craft_spacing::CraftSpacing::Off,
             craft_spacing_distance: crate::craft_spacing::DISTANCE,
             craft_giving_way: Vec::new(),
@@ -4913,14 +4917,64 @@ impl MissionRuntime {
     }
 
     /// **Pilot `p`'s MASC seated** ([`crate::masc::MascState`]) on a Mech
-    /// built with it, under [`crate::masc::Masc::Original`], and on no other.
+    /// built with it, under a rule that works it, and on no other. Under
+    /// [`crate::masc::Masc::Online`] it is equipment, and one with a slot of
+    /// it destroyed is taken away; the original never asks again.
     fn seat_masc(&mut self, p: usize) {
-        let works = self.masc.works();
+        use crate::masc::{self, Masc, MascState};
+        let rule = self.masc;
         let mech = &mut self.pilots[p].mech;
-        if !works {
+        let has = match rule {
+            Masc::Absent => false,
+            Masc::Original => masc::fitted(&mech.spec.critical_slots),
+            Masc::Online => masc::intact(&mech.spec.critical_slots, &mech.critical_slots),
+        };
+        if !has {
             mech.masc = None;
-        } else if mech.masc.is_none() && crate::masc::fitted(&mech.spec.critical_slots) {
-            mech.masc = Some(crate::masc::MascState::default());
+            return;
+        }
+        // The mark every time: a prediction told of a MASC it did not hold
+        // seats it here.
+        let tier = (rule == Masc::Online).then(|| masc::tier(mech.spec.tonnage, mech.clan));
+        mech.masc.get_or_insert_with(MascState::default).tier = tier;
+    }
+
+    /// **One tick of pilot `p`'s gauge, and what it costs** under
+    /// [`crate::masc::Masc::Online`] (`RULE` 148, ADR 0320): the warning as it
+    /// reaches the threshold, and each leg's damage while he stays there.
+    ///
+    /// The damage goes past the armour to the internal structure, as an
+    /// ammunition explosion's does, and through the same section handler: a
+    /// leg it empties is held once or lost by the flight's own leg rule, and
+    /// a death is credited as a hard landing's is, to the last unit whose
+    /// damage reached the Mech. It rolls no critical hits. One leg is settled
+    /// before the other is struck, so two legs never go in one blow.
+    fn step_masc_charge(&mut self, p: usize, report: &mut StepReport) {
+        use crate::masc;
+        if self.pilots[p].mech.step_masc_charge() {
+            self.request_sound_to(p, crate::audio::MASC_MALFUNCTION_SOUND, 0, None);
+        }
+        if !self.masc_rolls || !self.damage_live {
+            return;
+        }
+        let Some(tier) = self.pilots[p].mech.masc_damage_due() else {
+            return;
+        };
+        let who = Struck::Pilot(p);
+        let by = self
+            .landing_credit
+            .attacker(self.shot_source(p), self.pilots[p].mech.last_damaged_by);
+        for leg in [LEFT_LEG, RIGHT_LEG] {
+            let mech = &self.pilots[p].mech;
+            if mech.destroyed || mech.sections[leg].internal <= 0.0 {
+                continue;
+            }
+            let share =
+                masc::leg_share(tier, mech.spec.tonnage, masc::draw_damage(&mut self.random));
+            let left = mech.sections[leg].internal - share * mech.undamaged[leg].internal;
+            self.set_internal(who, leg, left.max(0.0));
+            report.masc_leg_damages += 1;
+            self.settle_destroyed_sections(who, by, report);
         }
     }
 
@@ -4928,7 +4982,7 @@ impl MissionRuntime {
     /// half his heat again, MASC off, a sound and a line on his bar.
     fn step_masc_malfunction(&mut self, p: usize, input: &MechInput) {
         use crate::masc;
-        if !self.masc_malfunctions || !self.pilots[p].mech.masc_roll_due(input) {
+        if !self.masc_rolls || !self.pilots[p].mech.masc_roll_due(input) {
             return;
         }
         if self.random.modulo(masc::ROLL_BOUND) != masc::ROLL_FAILS_ON {
@@ -4957,7 +5011,9 @@ impl MissionRuntime {
             }
             return;
         };
-        masc.requested |= pressed;
+        // The original keeps a press made while the reactor is down; the
+        // other rule has switched off with it ([`MechState::step_masc_charge`]).
+        masc.requested |= pressed && (runs || masc.tier.is_none());
         if !masc.requested || !runs {
             return;
         }
@@ -19705,6 +19761,7 @@ impl MissionRuntime {
         // **The MASC key**, spent in the player's pass, after the control
         // update (`0x1003B97C`).
         self.step_masc_request(p, input.toggle_masc);
+        self.step_masc_charge(p, report);
         // **And its fire goes with it** under `WreckBurn::Follows` (V11), as
         // an AI wreck's does: both builds' burn reads the object's position
         // on every update. See [`crate::wreck_burn`].
@@ -21009,7 +21066,8 @@ mod tests {
         let mut runtime = runtime();
         runtime.masc = rule;
         let mech = &mut runtime.pilots[0].mech;
-        mech.spec.critical_slots[7] = vec![code];
+        mech.spec.critical_slots[CENTER_TORSO] = vec![code];
+        mech.critical_slots = mech.spec.critical_slots.clone();
         mech.power = movement::PowerState::default();
         mech.gait_cycle =
             crate::animation::GaitCycle::new(crate::animation::tests::jenner_keys(), 42);
@@ -21095,7 +21153,7 @@ mod tests {
     fn masc_covers_a_sixth_more_ground_and_leaves_the_jets_their_charge() {
         let mut plain = masc_runtime(crate::masc::Masc::Original, 7_000);
         let mut fast = masc_runtime(crate::masc::Masc::Original, 7_000);
-        fast.masc_malfunctions = false;
+        fast.masc_rolls = false;
         fast.step_pilots(&[masc_input(1.0, true)]);
         plain.step_pilots(&[masc_input(1.0, false)]);
         // Up to speed, then ten strides at the run's tempo.
@@ -21228,6 +21286,291 @@ mod tests {
         // And it can be engaged again at once.
         runtime.step_pilots(&[masc_input(1.0, true)]);
         assert!(runtime.pilots[0].mech.masc.unwrap().engaged);
+    }
+
+    /// A 95-ton Clan Mech with MASC under MechWarrior Online's rule, its
+    /// damage live, at the fixture's movement and full speed or at rest.
+    fn online_runtime() -> MissionRuntime {
+        let mut runtime = masc_runtime(crate::masc::Masc::Online, 7_000);
+        runtime.damage_live = true;
+        // Enhanced's leg rule, whose column this MASC is.
+        runtime.stand_ins.leg_loss = LegLoss::TwoStage;
+        let mech = &mut runtime.pilots[0].mech;
+        mech.spec.tonnage = 95;
+        mech.clan = true;
+        runtime
+    }
+
+    /// The speed the HUD shows, km/h.
+    fn shown_kph(runtime: &MissionRuntime) -> i32 {
+        let mech = &runtime.pilots[0].mech;
+        movement::classic_displayed_speed(Vector3 {
+            x: mech.motion_x.velocity,
+            y: mech.motion_y.velocity,
+            z: mech.motion_z.velocity,
+        })
+    }
+
+    /// The least and the most the HUD shows over ten strides at full
+    /// throttle, up to speed first.
+    fn shown_over_ten_strides(runtime: &mut MissionRuntime) -> (i32, i32) {
+        for _ in 0..1_500 {
+            runtime.step_pilots(&[masc_input(1.0, false)]);
+        }
+        (0..32 * 6 * 10).fold((i32::MAX, 0), |(least, most), _| {
+            runtime.step_pilots(&[masc_input(1.0, false)]);
+            let shown = shown_kph(runtime);
+            (least.min(shown), most.max(shown))
+        })
+    }
+
+    /// **The speed readout stands still with MASC on** (the owner, after
+    /// flying the original's rule: "the speed indicator jumps around all over
+    /// the place with it engaged like it's fighting against it's own
+    /// setting"), at the mark's share of the top speed; and the top the HUD
+    /// scales by is the same figure. The original's swing is printed, and is
+    /// its own.
+    #[test]
+    fn the_readout_is_steady_at_the_marks_speed() {
+        let mut off = online_runtime();
+        let mut on = online_runtime();
+        on.masc_rolls = false;
+        let mut original = masc_runtime(crate::masc::Masc::Original, 7_000);
+        original.masc_rolls = false;
+        on.step_pilots(&[masc_input(1.0, true)]);
+        original.step_pilots(&[masc_input(1.0, true)]);
+        let shown = [&mut off, &mut on, &mut original].map(shown_over_ten_strides);
+        println!("shown over ten strides, off, on, the original's: {shown:?} km/h");
+        let [off_shown, on_shown, original_shown] = shown;
+        assert_eq!(off_shown.0, off_shown.1, "steady off");
+        assert_eq!(on_shown.0, on_shown.1, "steady on");
+        assert!(original_shown.1 > original_shown.0, "the original surges");
+        let speed = |runtime: &MissionRuntime| {
+            let mech = &runtime.pilots[0].mech;
+            mech.motion_x.velocity.hypot(mech.motion_z.velocity)
+        };
+        let ratio = speed(&on) / speed(&off);
+        assert!((ratio - 1.185).abs() < 1e-3, "{ratio}");
+        let top = |runtime: &MissionRuntime| runtime.pilots[0].mech.top_speed();
+        assert!((top(&on) / top(&off) - 1.185).abs() < 1e-5);
+        // The original's scale is not touched, and off, on's is not either.
+        assert_eq!(top(&original).to_bits(), top(&off).to_bits());
+        on.step_pilots(&[masc_input(1.0, true)]);
+        assert_eq!(top(&on).to_bits(), top(&off).to_bits());
+        // And reverse is boosted as the drive ahead is.
+        for runtime in [&mut off, &mut on] {
+            let masc = runtime.pilots[0].mech.masc.as_mut().unwrap();
+            masc.charge = 0;
+        }
+        on.step_pilots(&[masc_input(0.0, false)]);
+        for tick in 0..1_500 {
+            let back = |toggle| MechInput {
+                reverse: true,
+                ..masc_input(1.0, toggle)
+            };
+            off.step_pilots(&[back(false)]);
+            on.step_pilots(&[back(tick == 0)]);
+        }
+        let ratio = speed(&on) / speed(&off);
+        assert!((ratio - 1.185).abs() < 1e-3, "reverse {ratio}");
+    }
+
+    /// **Quicker away, quicker to a stop, a quarter more turn** (ADR 0320):
+    /// the drive's rate 2.75 and 2.5 times itself, the legs' turn 1.25.
+    #[test]
+    fn masc_quickens_the_drive_and_the_turn() {
+        // The drive alone, with the throttle's lever already over.
+        let ticks_to = |on: bool, from: f32, throttle: f32, to: f32| {
+            let mut runtime = online_runtime();
+            runtime.masc_rolls = false;
+            runtime.step_pilots(&[masc_input(throttle, on)]);
+            let mech = &mut runtime.pilots[0].mech;
+            mech.throttle_ramp.target = throttle;
+            mech.throttle_ramp.current = throttle;
+            let forward = mech.forward();
+            let top = mech.top_speed();
+            mech.motion_x.velocity = from * top * forward.x;
+            mech.motion_z.velocity = from * top * forward.z;
+            (1..5_000)
+                .find(|_| {
+                    runtime.step_pilots(&[masc_input(throttle, false)]);
+                    let mech = &runtime.pilots[0].mech;
+                    let speed = mech.motion_x.velocity.hypot(mech.motion_z.velocity) / top;
+                    if to > from { speed >= to } else { speed <= to }
+                })
+                .expect("it gets there")
+        };
+        let up = (
+            ticks_to(false, 0.0, 1.0, 0.9),
+            ticks_to(true, 0.0, 1.0, 0.9),
+        );
+        let down = (
+            ticks_to(false, 1.0, 0.0, 0.1),
+            ticks_to(true, 1.0, 0.0, 0.1),
+        );
+        println!("ticks to nine tenths, off and on: {up:?}; down to a tenth: {down:?}");
+        let near = |(off, on): (i32, i32), rate: f32| (off as f32 / on as f32 - rate).abs() < 0.12;
+        assert!(near(up, 2.75), "{up:?}");
+        assert!(near(down, 2.5), "{down:?}");
+        let turned = |on: bool| {
+            let mut runtime = online_runtime();
+            runtime.masc_rolls = false;
+            runtime.step_pilots(&[masc_input(0.0, on)]);
+            let turn = MechInput {
+                turn: 1.0,
+                ..masc_input(0.0, false)
+            };
+            for _ in 0..600 {
+                runtime.step_pilots(&[turn]);
+            }
+            runtime.pilots[0].mech.yaw_ramp.current
+        };
+        let ratio = turned(true) / turned(false);
+        assert!((ratio - 1.25).abs() < 1e-3, "{ratio}");
+    }
+
+    /// **The gauge and the legs** (ADR 0320): a tenth a second while it is
+    /// on, standing still too, a warning as it passes three quarters, damage
+    /// to each leg at once and every half second from there, none the moment
+    /// it is off, and a fiftieth a second back.
+    #[test]
+    fn the_gauge_warns_and_then_costs_the_legs() {
+        use crate::audio::MASC_MALFUNCTION_SOUND;
+        let mut runtime = online_runtime();
+        let legs = |runtime: &MissionRuntime| {
+            [LEFT_LEG, RIGHT_LEG].map(|leg| runtime.pilots[0].mech.sections[leg].internal)
+        };
+        let whole = legs(&runtime);
+        let armour = runtime.pilots[0].mech.sections[LEFT_LEG].front_armor;
+        let mut warned = Vec::new();
+        let mut hurt = Vec::new();
+        let mut before = whole;
+        for tick in 0..2_000 {
+            runtime.step_pilots(&[masc_input(0.0, tick == 0)]);
+            if runtime
+                .sounds_of(0)
+                .iter()
+                .any(|s| s.resource == MASC_MALFUNCTION_SOUND)
+            {
+                warned.push(tick);
+            }
+            let now = legs(&runtime);
+            if now != before {
+                assert!(now[0] < before[0] && now[1] < before[1], "each leg");
+                for leg in 0..2 {
+                    let share = (before[leg] - now[leg]) / whole[leg];
+                    assert!(
+                        (3.06 / 40.0 - 1e-5..=3.74 / 40.0 + 1e-5).contains(&share),
+                        "{share}"
+                    );
+                }
+                hurt.push(tick);
+                before = now;
+            }
+            if hurt.len() == 4 {
+                break;
+            }
+        }
+        println!("warned at {warned:?}, hurt at {hurt:?}");
+        assert_eq!(warned, [1_365], "7.5 s");
+        assert_eq!(
+            hurt,
+            [1_365, 1_456, 1_547, 1_638],
+            "at once, then half a second"
+        );
+        assert_eq!(
+            runtime.pilots[0].mech.sections[LEFT_LEG].front_armor, armour,
+            "past the armour"
+        );
+        assert!(runtime.pilots[0].hits.is_empty(), "no blow to feel");
+        // Off: nothing more, though the gauge is over the mark for a while.
+        let full = runtime.pilots[0].mech.masc.unwrap().charge;
+        runtime.step_pilots(&[masc_input(0.0, true)]);
+        for tick in 1..=1_000 {
+            runtime.step_pilots(&[masc_input(0.0, false)]);
+            assert_eq!(legs(&runtime), before, "off, {tick}");
+        }
+        let masc = runtime.pilots[0].mech.masc.unwrap();
+        assert!(!masc.engaged);
+        assert_eq!(masc.charge, full - 1_001, "a fiftieth a second");
+    }
+
+    /// **How long a leg lasts**, each mark's heaviest and lightest Mech, from
+    /// a cold gauge with the key pressed once and left on, under Enhanced's
+    /// leg rule: the first time a leg fails it is held at half its structure
+    /// and the Mech limps, the next time it is lost. Printed for the ADR; the
+    /// death goes to whoever last hurt the Mech.
+    #[test]
+    fn a_masc_left_on_takes_a_leg_in_a_quarter_of_a_minute() {
+        for clan in [false, true] {
+            for tonnage in (20..=100).step_by(5) {
+                let mut runtime = online_runtime();
+                let mech = &mut runtime.pilots[0].mech;
+                mech.spec.tonnage = tonnage;
+                mech.clan = clan;
+                mech.last_damaged_by = Some(77);
+                let mut limps = None;
+                let mut lost = None;
+                let mut dead = None;
+                for tick in 0..12_000 {
+                    runtime.step_pilots(&[masc_input(0.0, tick == 0)]);
+                    let mech = &runtime.pilots[0].mech;
+                    let at = Some(tick as f32 * 5_494.0e-6);
+                    if limps.is_none() && mech.impairment < 1.0 {
+                        limps = at;
+                    }
+                    if lost.is_none()
+                        && [LEFT_LEG, RIGHT_LEG]
+                            .iter()
+                            .any(|leg| mech.destroyed_marks[*leg])
+                    {
+                        lost = at;
+                    }
+                    if mech.destroyed {
+                        dead = at;
+                        break;
+                    }
+                }
+                let mark = crate::masc::tier(tonnage, clan).mark;
+                let of = |t: Option<f32>| t.map_or("-".into(), |t| format!("{t:.1}"));
+                println!(
+                    "{} Mk {mark} {tonnage} t: limps {} s, a leg lost {} s, destroyed {} s",
+                    if clan { "Clan" } else { "IS" },
+                    of(limps),
+                    of(lost),
+                    of(dead)
+                );
+                let limps = limps.expect("a leg fails");
+                let lost = lost.expect("and goes");
+                assert!((11.0..18.0).contains(&limps), "{tonnage} t: {limps}");
+                assert!((1.5..6.0).contains(&(lost - limps)), "{tonnage} t: {lost}");
+            }
+        }
+    }
+
+    /// **It is equipment** (ADR 0320): a slot of it destroyed ends it, and a
+    /// shutdown switches it off, where the original's knows neither.
+    #[test]
+    fn a_lost_slot_ends_masc_under_the_new_rule_alone() {
+        for (rule, lasts) in [
+            (crate::masc::Masc::Online, false),
+            (crate::masc::Masc::Original, true),
+        ] {
+            let mut runtime = masc_runtime(rule, 7_000);
+            runtime.step_pilots(&[masc_input(0.0, true)]);
+            assert!(runtime.pilots[0].mech.masc.unwrap().engaged);
+            // A shutdown.
+            runtime.pilots[0].mech.power.state = movement::power::SHUTDOWN;
+            runtime.step_pilots(&[masc_input(0.0, false)]);
+            let engaged = |runtime: &MissionRuntime| {
+                runtime.pilots[0].mech.masc.is_some_and(|masc| masc.engaged)
+            };
+            assert_eq!(engaged(&runtime), lasts, "{rule:?} shut down");
+            runtime.pilots[0].mech.power.state = movement::power::RUNNING;
+            runtime.pilots[0].mech.critical_slots[CENTER_TORSO].clear();
+            runtime.step_pilots(&[masc_input(0.0, false)]);
+            assert_eq!(runtime.pilots[0].mech.masc.is_some(), lasts, "{rule:?}");
+        }
     }
 
     /// **A jump commanded leaves it out** (`0x1003B01F`): the push and the

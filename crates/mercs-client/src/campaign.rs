@@ -1310,13 +1310,16 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
             None
         },
         // `off` (or `absent`, `before`) no MASC, the rule before `RULE` 147;
-        // `original` (or `on`) the original's; `classic` Classic's column.
+        // `original` the original's; `online` (or `on`, `mwo`) MechWarrior
+        // Online's; `classic` Classic's column.
         masc: if is(MASC_LEVER, &["classic"]) {
             Some(mercs_campaign::ruleset::Rules::CLASSIC.masc)
         } else if is(MASC_LEVER, &["off", "absent", "before"]) {
             Some(mercs_campaign::ruleset::Masc::Absent)
-        } else if is(MASC_LEVER, &["original", "on"]) {
+        } else if is(MASC_LEVER, &["original"]) {
             Some(mercs_campaign::ruleset::Masc::Original)
+        } else if is(MASC_LEVER, &["online", "on", "mwo"]) {
+            Some(mercs_campaign::ruleset::Masc::Online)
         } else {
             None
         },
@@ -2043,10 +2046,11 @@ pub const CRAFT_SPACING_LEVER: &str = "MERCS_CRAFT_SPACING";
 /// Custom.
 pub const TRAP_MARKERS_LEVER: &str = "MERCS_TRAP_MARKERS";
 
-/// **`MERCS_MASC=original|on`, `off|absent|before` or `classic`**: whether a pilot's
-/// MASC works (`RULE` 147, ADR 0319, `mercs_sim::masc`). `original` is
-/// Enhanced's column, `off` Classic's and every flight's before the version.
-/// The other one in either makes a flight Custom.
+/// **`MERCS_MASC=online|on|mwo`, `original|classic` or
+/// `off|absent|before`**: how a pilot's MASC works (`RULE` 147 and 148, ADRs
+/// 0319 and 0320, `mercs_sim::masc`). `online` is MechWarrior Online's,
+/// Enhanced's column; `original` the original's, Classic's; `off` every
+/// flight's before 147. Another than the column's makes a flight Custom.
 pub const MASC_LEVER: &str = "MERCS_MASC";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
@@ -3987,11 +3991,12 @@ mod presentation_tests {
             LeverRow {
                 test: "a_pilot_s_masc_works_in_enhanced_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.masc),
-                columns: ["Absent", "Original"],
+                columns: ["Original", "Online"],
                 lever: MASC_LEVER,
                 words: &[
-                    ("off absent before classic OFF", "Absent"),
-                    ("original on ON", "Original"),
+                    ("off absent before OFF", "Absent"),
+                    ("original classic ORIGINAL", "Original"),
+                    ("online on mwo ON", "Online"),
                     ("nonsense", COLUMN),
                 ],
                 ..ROW

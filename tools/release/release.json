@@ -1,7 +1,7 @@
 {
   "version": "1.0.1",
   "sequence": 1000004,
-  "protocol": 32,
-  "rules": 147,
+  "protocol": 33,
+  "rules": 148,
   "rehearse_from": {"version": "1.0.0", "sequence": 1000002}
 }

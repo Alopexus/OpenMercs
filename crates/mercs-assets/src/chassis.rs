@@ -213,6 +213,25 @@ pub fn model_definition(bytes: &[u8]) -> Option<MgeoRecord> {
     mgeo::parse(bytes).ok()
 }
 
+/// **The Clans' chassis**, by the archive's own names for them: the rows the
+/// campaign's catalogue marks with their technology
+/// (`mercs_campaign::catalog::CHASSIS`, which this crate does not see;
+/// `mercs-session` holds the two together by a test).
+pub const CLAN_CHASSIS: [&str; 20] = [
+    "elementl", "firemoth", "kitfox", "jenner", "phantom", "nova", "strmcrow", "maddog",
+    "cauldron", "hellbrgr", "lineback", "grizzly", "summoner", "timbrwlf", "gargoyle", "naga",
+    "warhawk", "executnr", "direwolf", "kodiak",
+];
+
+/// Whether a chassis resource (`EXECUTNR`, eight letters, any case) is a
+/// Clan design's.
+#[must_use]
+pub fn is_clan(resource: &str) -> bool {
+    CLAN_CHASSIS
+        .iter()
+        .any(|clan| clan.eq_ignore_ascii_case(resource.trim()))
+}
+
 /// Which body location's critical slots carry this weapon's equipment code,
 /// under `join`.
 ///

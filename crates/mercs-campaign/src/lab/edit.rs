@@ -1266,6 +1266,38 @@ mod tests {
             );
             assert_eq!(draft, before);
         }
+        // **MASC's tonnes and slots** (ADR 0320 leaves them as the original's
+        // lab has them): a twentieth of an Inner Sphere Mech and a
+        // twenty-fifth of a Clan one, rounded, which is the mark the
+        // simulation gives it.
+        for tonnage in (20..=100).step_by(5) {
+            for technology_base in [0, 1] {
+                let mut baseline = mech("cmd", 3025);
+                baseline.technology_base = technology_base;
+                baseline.config.tonnage = tonnage;
+                baseline.config.pieces[3].critical_slot_count = 12;
+                baseline.config.pieces[3].critical_slots = [0; 12];
+                let mut draft = WorkingCopy::new(&baseline, &[sink(10)], Mode::MercenaryCommander);
+                let masc = at(&draft, 10);
+                draft.place_critical(masc, 3).unwrap();
+                let slots = draft.mech.config.pieces[3]
+                    .active_critical_slots()
+                    .iter()
+                    .filter(|code| **code == 7000)
+                    .count();
+                let mark = mercs_sim::masc::tier(tonnage, technology_base == 0).mark;
+                assert_eq!(
+                    slots,
+                    usize::from(mark),
+                    "{tonnage} t, base {technology_base}"
+                );
+                assert_eq!(
+                    crate::lab::tonnage(&draft.mech.config, technology_base).supercharger,
+                    i32::from(mark) * 100,
+                    "{tonnage} t, base {technology_base}"
+                );
+            }
+        }
         for (technology_base, cells) in [(1, 3), (0, 2)] {
             let mut baseline = mech("cmd", 3025);
             baseline.technology_base = technology_base;

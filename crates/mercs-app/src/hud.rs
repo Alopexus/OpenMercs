@@ -114,12 +114,13 @@ pub fn state_from_runtime(
     state.speed_kph = if state.reverse { -kph } else { kph };
     // Full throttle's command at the chassis's capacity under this world's
     // gravity, through the same conversion: the Enhanced HUD's scale
-    // (spa3's pace, R17: the gravity the Mech's capacity is divided by).
-    let capacity = movement::classic_movement_capacity(mech.spec.movement, mech.pace_gravity());
+    // (spa3's pace, R17: the gravity the Mech's capacity is divided by). An
+    // active MASC's top is its own (`RULE` 148, the owner: "the max speed
+    // indicator on the HUD increase to the MASC limit while it's active").
     state.top_speed_kph = movement::classic_displayed_speed(Vector3 {
         x: 0.0,
         y: 0.0,
-        z: movement::classic_commanded_speed(1.0, capacity),
+        z: mech.top_speed(),
     });
     // `0x10069CE2`: `(y − +0xE00) * 1000 / 65536`, the chassis's own offset
     // unread and taken as the ground under the Mech.
@@ -134,6 +135,12 @@ pub fn state_from_runtime(
     // `0x100698A6`: the word while the MASC is engaged (`RULE` 147).
     state.masc = mech.masc.is_some_and(|masc| masc.engaged);
     state.masc_fitted = mech.masc.is_some();
+    // Lost only where it can be (`RULE` 148).
+    state.masc_lost = mech.masc.is_none()
+        && runtime.masc == mercs_sim::masc::Masc::Online
+        && mercs_sim::masc::fitted(&mech.spec.critical_slots);
+    state.masc_charge = mech.masc.map_or(0.0, |masc| masc.charge_share());
+    state.masc_over = mech.masc.is_some_and(|masc| masc.over_threshold());
     // `0x100695DF`: `AUTOPILOT` while `+0xDF0` is 1 (or 2, which nothing
     // here writes).
     state.autopilot = runtime.pilots[0].autopilot;

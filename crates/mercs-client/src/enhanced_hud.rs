@@ -1327,6 +1327,7 @@ fn speed_bar(pen: &mut Pen<'_, '_>, hud: &HudState, b: &Bar, words: Words) {
         [x + out * 14.0 * s, y + 6.0 * s],
         colour,
     );
+    masc_gauge(pen, hud, b, words);
     pen.c.flat();
     if words == Words::Page {
         let colour = if hud.reverse { AMBER } else { GREEN };
@@ -1353,16 +1354,49 @@ fn speed_bar(pen: &mut Pen<'_, '_>, hud: &HudState, b: &Bar, words: Words) {
         Align::Centre,
     );
     // **The MASC's word** (`RULE` 147) over the bar while it is engaged,
-    // where the heat bar's own warnings stand over it.
+    // where the heat bar's own warnings stand over it; red while its gauge
+    // costs the legs (148).
     if hud.masc {
         pen.text(
             [head[0], head[1] - WARNING_RISE * s],
             18.0 * s,
             "MASC",
-            AMBER,
+            if hud.masc_over { RED } else { AMBER },
             Align::Centre,
         );
     }
+}
+
+/// **The MASC's gauge** (`RULE` 148, ADR 0320), a narrow column up the speed
+/// bar's inner side, where the heat bar has the water's rule: filled from its
+/// foot to the charge, amber, red from the threshold on, with the threshold
+/// ticked across it. Drawn while there is any charge.
+fn masc_gauge(pen: &mut Pen<'_, '_>, hud: &HudState, b: &Bar, words: Words) {
+    if hud.masc_charge <= 0.0 {
+        return;
+    }
+    let s = pen.s;
+    let (off, width) = match words {
+        Words::Console => ((BAR_PAD + 6.5) * s, 6.0 * s),
+        // Inside the page's dimming ground.
+        Words::Page => {
+            let unit = s / PAGE_S;
+            (PAGE_GROUND_SIDE * unit * 0.6, PAGE_GROUND_SIDE * unit * 0.6)
+        }
+    };
+    let x = if b.side > 0.0 { b.x0 - off } else { b.x1 + off };
+    let (left, right) = (x - width / 2.0, x + width / 2.0);
+    pen.fill([left, b.y0, right, b.y1], 0.0, UNLIT, false);
+    let colour = if hud.masc_over { RED } else { AMBER };
+    let top = b.at(hud.masc_charge.clamp(0.0, 1.0));
+    pen.fill([left, top, right, b.y1], 0.0, colour, false);
+    let mark = b.at(mercs_sim::masc::THRESHOLD as f32 / mercs_sim::masc::FULL_CHARGE as f32);
+    pen.line(
+        [left - 2.0 * s, mark],
+        [right + 2.0 * s, mark],
+        2.0 * s,
+        FLASH,
+    );
 }
 
 // ------------------------------------------------------------ the weapons

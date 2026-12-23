@@ -657,7 +657,7 @@ fn note(action: &str) -> Option<&'static str> {
         "Image enhancement" => Some("Clan Mechs only"),
         // ADR 0314: it rides the sun's shadow map.
         SEARCHLIGHT => Some("Enhanced only; needs shadows (Medium and up)"),
-        MASC => Some("Enhanced only; on a Mech fitted with it"),
+        MASC => Some("On a Mech fitted with it"),
         // The hovercraft seat (item 30).
         "Turn left" | "Turn right" => Some("Strafes in a hovercraft (Enhanced)"),
         "Pan left" | "Pan right" => Some("Turns the hull in a hovercraft (Enhanced)"),

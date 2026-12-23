@@ -2190,23 +2190,33 @@ pub enum TrapMarkers {
     DosFull,
 }
 
-/// **Whether a pilot's MASC works** (`RULE` version 147, Enhanced's column,
-/// ADR 0319; the owner's word of 23 December 2026: "Get MASC working
-/// in-game"): the original's, recovered from both Windows builds. The key
+/// **How a pilot's MASC works** (`RULE` versions 147 and 148, ADRs 0319 and
+/// 0320). 147 gave Enhanced the original's (the owner, 23 December 2026: "Get
+/// MASC working in-game"), recovered from both Windows builds. The key
 /// engages and disengages it; while it is on, the drive's target is 1.5
 /// times what the throttle asks for on two of a stride's six keys, which
 /// comes to about a sixth more speed; and a roll about once a second may
-/// put it off and add half the Mech's heat to it. Classic flies without it
-/// until the owner says otherwise, and every recording made before 147
-/// replays without it. `MERCS_MASC=off` (or `absent`, `before`) for none,
-/// `original` (or `on`) for it. See `mercs_sim::masc`.
+/// put it off and add half the Mech's heat to it.
+///
+/// **148 moves both columns**, on the owner's words of the same day after
+/// flying it: Classic takes the original's ("Yes, classic gets MASC too"),
+/// and Enhanced MechWarrior Online's ("I think we should follow Mechwarrior
+/// Online's rules for MASC"), a steady boost by the Mech's weight and
+/// technology, and a gauge that costs the legs past three quarters. A Classic
+/// or Enhanced career saved at 147 moves with its column; a recording made at
+/// 147 replays what it stored, and one made before without any.
+/// `MERCS_MASC=off` (or `absent`, `before`) for none, `original` for the
+/// original's, `online` (or `on`, `mwo`) for the other. See
+/// `mercs_sim::masc`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Masc {
-    /// The equipment does nothing and the key is dead: Classic's column and
-    /// every recording made before `RULE` version 147.
+    /// The equipment does nothing and the key is dead: Classic's column at
+    /// 147 and every recording made before it.
     Absent,
-    /// The original's: Enhanced's column.
+    /// The original's: Classic's column from 148, Enhanced's at 147.
     Original,
+    /// MechWarrior Online's: Enhanced's column from 148.
+    Online,
 }
 
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
@@ -2708,7 +2718,8 @@ pub struct Rules {
     /// sweep alone dealing damage, in both.
     pub trap_markers: TrapMarkers,
     /// Whether a pilot's MASC works (`RULE` version 147, its byte after
-    /// 146's): not in Classic, the original's in Enhanced.
+    /// 146's): the original's in Classic and MechWarrior Online's in
+    /// Enhanced from 148.
     pub masc: Masc,
 }
 
@@ -2998,9 +3009,9 @@ impl Rules {
         // lut1scn1's trap on its bait (RULE 146, ADR 0309): the DOS
         // release's placement, by the owner's word for both presets.
         trap_markers: TrapMarkers::Dos,
-        // No MASC (RULE 147, ADR 0319): as Classic has flown, until the
-        // owner's word on it.
-        masc: Masc::Absent,
+        // A pilot's MASC, the original's (RULE 148, ADR 0319; the owner,
+        // 2026-12-23: "Yes, classic gets MASC too").
+        masc: Masc::Original,
     };
 
     /// The project's departures, every one: the default.
@@ -3258,8 +3269,8 @@ impl Rules {
         // lut1scn1's trap on its bait (RULE 146, ADR 0309): a tester of
         // Luthien's first mission.
         trap_markers: TrapMarkers::Dos,
-        // A pilot's MASC, the original's (RULE 147, ADR 0319).
-        masc: Masc::Original,
+        // A pilot's MASC, MechWarrior Online's (RULE 148, ADR 0320).
+        masc: Masc::Online,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4274,10 +4285,11 @@ mod tests {
         row!("both_presets_set_lut1_s_trap_on_its_bait";
             trap_markers: TrapMarkers::Dos, TrapMarkers::Dos
             => {trap_markers: TrapMarkers::Windows});
-        // RULE 147's MASC: Enhanced's alone.
+        // The MASC as RULE 148 has it: the original's in Classic, MechWarrior
+        // Online's in Enhanced; none at all is Custom in either.
         row!("the_masc_parts_the_columns";
-            masc: Masc::Absent, Masc::Original
-            => {masc: Masc::Absent}, {masc: Masc::Original});
+            masc: Masc::Original, Masc::Online
+            => {masc: Masc::Absent}, {masc: Masc::Original}, {masc: Masc::Online});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

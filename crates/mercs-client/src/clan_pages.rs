@@ -2797,9 +2797,28 @@ pub fn wing_view(part: Part, r: &Readings, mechs: &Mechs<'_>, look: Look) -> Win
                 },
                 // The MASC (`RULE` 147): lit while it is engaged; not fitted
                 // on a Mech without one, or under rules it does not work by.
+                // Its bar is the gauge under the rule that has one (148).
                 match (hud.masc_fitted, hud.masc) {
+                    (true, on) if hud.masc_charge > 0.0 => (
+                        "MASC".into(),
+                        q(hud.masc_charge),
+                        match (on, hud.masc_over) {
+                            (true, true) => RED,
+                            (true, false) => AMBER,
+                            (false, _) => BLUE,
+                        },
+                        format!("{}%", (hud.masc_charge * 100.0).floor() as i32),
+                        match (on, hud.masc_over) {
+                            (true, true) => "LEG DAMAGE".into(),
+                            (true, false) => "ENGAGED".into(),
+                            (false, _) => "DRAINING".into(),
+                        },
+                    ),
                     (true, true) => ("MASC".into(), 200, AMBER, "ON".into(), "ENGAGED".into()),
                     (true, false) => ("MASC".into(), 0, BLUE, "OFF".into(), String::new()),
+                    (false, _) if hud.masc_lost => {
+                        ("MASC".into(), 0, RED, "--".into(), "DESTROYED".into())
+                    }
                     (false, _) => ("MASC".into(), 0, DIM, "--".into(), "NOT FITTED".into()),
                 },
             ])

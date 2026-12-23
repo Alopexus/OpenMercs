@@ -54,6 +54,11 @@ pub struct MotionFall {
 /// cycle's phase, field for field (`mercs_sim::animation::GaitPhase`), since
 /// the drive is pushed on two keys of the stride's six. The malfunction's
 /// roll is the server's, so the time of the last one does not travel.
+///
+/// **And its gauge** (protocol 33, `RULE` 148, ADR 0320), which a client
+/// steps as the server does. That rule does not read the stride, so under it
+/// the cycle's fields stand at nothing; the damage the gauge costs is the
+/// server's, told with the rest of the Mech's damage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MotionMasc {
     pub engaged: bool,
@@ -68,15 +73,18 @@ pub struct MotionMasc {
     /// The tempo asked for, `0..=3`, and a key's length under it.
     pub rate: u8,
     pub key_ticks: i32,
+    /// The gauge, `mercs_sim::masc::MascState::charge`.
+    pub charge: i32,
 }
 
 impl MotionMasc {
-    /// Everything but the key and the ticks left of it, which move on every
-    /// tick; the rest of a stride's fields seldom do.
+    /// Everything but the key, the ticks left of it and the gauge, which
+    /// move on every tick; the rest of a stride's fields seldom do.
     fn slow(&self) -> Self {
         Self {
             key: 0,
             ticks_left: 0,
+            charge: 0,
             ..*self
         }
     }
@@ -95,6 +103,7 @@ impl MotionMasc {
         }
         w.write_var_signed(i64::from(self.key));
         w.write_var_signed(i64::from(self.ticks_left));
+        w.write_var_signed(i64::from(self.charge) - base.map_or(0, |b| i64::from(b.charge)));
     }
 
     fn read(r: &mut BitReader, base: Option<&Self>) -> Result<Self, BitError> {
@@ -116,6 +125,12 @@ impl MotionMasc {
         };
         read.key = read_i32(r)?;
         read.ticks_left = read_i32(r)?;
+        read.charge = i32::try_from(
+            base.map_or(0, |b| i64::from(b.charge))
+                .checked_add(r.read_var_signed()?)
+                .ok_or(BitError::Invalid)?,
+        )
+        .map_err(|_| BitError::Invalid)?;
         Ok(read)
     }
 
@@ -856,6 +871,7 @@ mod tests {
             requested_gait: -1,
             rate: 3,
             key_ticks: 32,
+            charge: 6_826,
         });
         let (back, _) = round_trip(&fast);
         assert_eq!(back, fast);
@@ -926,6 +942,7 @@ mod tests {
             key: -1,
             ticks_left: i32::MIN,
             key_ticks: i32::MAX,
+            charge: i32::MIN,
             ..MotionMasc::default()
         });
         later.masc = Some(MotionMasc {
@@ -937,6 +954,7 @@ mod tests {
         });
         let mut next = later;
         next.masc.as_mut().unwrap().ticks_left = 6;
+        next.masc.as_mut().unwrap().charge += 30;
         let (back, stride) = delta_trip(&next, &later);
         assert_eq!(back, next);
         assert!(stride <= 10 + 3, "a stride against its own: {stride} bytes");

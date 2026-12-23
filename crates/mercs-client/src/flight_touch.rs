@@ -149,10 +149,18 @@ struct Mode {
     over: bool,
     address: i32,
     hot: bool,
-    /// The Mech's MASC (`RULE` 147): whether it is engaged; `None` without
-    /// one, and then no control for it.
-    masc: Option<bool>,
+    /// The Mech's MASC (`RULE` 147): `None` without one that works, and then
+    /// no control for it.
+    masc: Option<Masc>,
     groups: [bool; 5],
+}
+/// What the MASC's button shows: whether it is engaged, its gauge (`0..=1`,
+/// `RULE` 148) and whether that is at the threshold.
+#[derive(Clone, Copy, Default)]
+struct Masc {
+    engaged: bool,
+    charge: f32,
+    over: bool,
 }
 #[derive(Clone, Copy)]
 struct Button {
@@ -826,7 +834,7 @@ impl Deck {
                 Setting(4, 0) => p.invert,
                 Setting(4, _) => p.haptics,
                 Tray => self.panel != Panel::Closed,
-                Command(Cmd::ToggleMasc) => mode.masc == Some(true),
+                Command(Cmd::ToggleMasc) => mode.masc.is_some_and(|masc| masc.engaged),
                 _ => false,
             };
             let lit = held.is_some() || selected;
@@ -899,6 +907,27 @@ impl Deck {
                     dark
                 },
             );
+            // The MASC's gauge along its button's foot, its threshold ticked.
+            if b.key == Command(Cmd::ToggleMasc)
+                && let Some(masc) = mode.masc.filter(|masc| masc.charge > 0.0)
+            {
+                let (left, right) = (r.left() + 8. * u, r.right() - 8. * u);
+                let (top, foot) = (r.bottom() - 11. * u, r.bottom() - 6. * u);
+                let at = |share: f32| left + (right - left) * share;
+                c.fill_rect([left, top, right, foot], 0., tone(40, 46, 50, 255));
+                let fill = if masc.over {
+                    tone(225, 52, 44, 255)
+                } else {
+                    gold
+                };
+                c.fill_rect([left, top, at(masc.charge.min(1.)), foot], 0., fill);
+                c.line(
+                    [at(0.75), top - 2. * u],
+                    [at(0.75), foot + 2. * u],
+                    1.5 * u,
+                    white,
+                );
+            }
             c.stroke_rect(
                 bounds(r),
                 if lit { 2.5 * u } else { u },
@@ -1010,7 +1039,11 @@ impl crate::Client {
             hot: mech.heat.overheat_since.is_some()
                 && !mech.heat.shut_down
                 && !mech.heat.shutdown_inhibited,
-            masc: mech.masc.map(|masc| masc.engaged),
+            masc: mech.masc.map(|masc| Masc {
+                engaged: masc.engaged,
+                charge: masc.charge_share(),
+                over: masc.over_threshold(),
+            }),
             groups,
         }
     }
@@ -1423,7 +1456,7 @@ mod tests {
                                 chat: true,
                                 team: true,
                                 hot: true,
-                                masc: Some(true),
+                                masc: Some(Masc::default()),
                                 over: true,
                                 ..Default::default()
                             };
@@ -1474,12 +1507,16 @@ mod tests {
         let without = buttons(None);
         assert!(without.iter().all(|b| b.0 != MASC));
         for engaged in [false, true] {
-            let with = buttons(Some(engaged));
+            let masc = Some(Masc {
+                engaged,
+                ..Default::default()
+            });
+            let with = buttons(masc);
             let rest: Vec<_> = with.iter().copied().filter(|b| b.0 != MASC).collect();
             assert_eq!(rest, without, "nothing moved");
             let at = with.iter().find(|b| b.0 == MASC).expect("there").1.center();
             let mode = Mode {
-                masc: Some(engaged),
+                masc,
                 ..Default::default()
             };
             assert_eq!(d.hit(size, mode, at), Some(MASC));

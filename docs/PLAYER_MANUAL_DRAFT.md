@@ -188,7 +188,7 @@ The left button is not the trigger. The trigger is `Left Ctrl`.
 | Moving | Override a shutdown | O |
 | Moving | Eject | Alt+E |
 | Moving | Autopilot to the nav point | H |
-| Moving | MASC on, off (Enhanced, on a Mech that has it) | J |
+| Moving | MASC on, off (on a Mech that has it) | J |
 | Aiming | Recentre the torso | Home |
 | Aiming | Align legs to torso: turn the legs to where the torso faces | F |
 | Aiming | Nudge the torso (keypad 0 not held) | Keypad 4, 6, 8, 2 |
@@ -249,7 +249,7 @@ Notes on the table:
 
 - **Throttle.** `W` holds full throttle while it is down; let go and the throttle is the level `=` and `-` left. `S` held is full-speed reverse and wins over `W`; let go and the Mech stops. `=` and `-` move the lever; two seconds takes it from stop to full. `Backspace` latches reverse on and off.
 - **Jump jets.** `Space` held fires them straight up. With `Space` held, `W`, `S`, `A` and `D` steer the jets forward, back, left and right, and neither turn the legs nor move the throttle.
-- **MASC.** On a Mech fitted with it, under Enhanced, `J` turns MASC on and off. While it is on the Mech runs about a sixth faster, `MASC` stands over the speed bar and the dash's lamp is lit. It has no timer and leaves the jump jets their fuel, but now and then it malfunctions: it switches itself off and adds half of the heat the Mech carries at that moment, so use it cool. You can turn it on again at once. A pad has an action for it in **Controls**, with no button set.
+- **MASC.** On a Mech fitted with it, `J` turns MASC on and off. **Under Enhanced** it adds 10 to 20 % to the top speed, by the Mech's weight and technology, and the Mech picks up, slows and turns faster. The speed bar's scale grows to match. A gauge beside the speed bar fills in ten seconds while MASC is on and drains in fifty while it is off. Past the mark at three quarters the gauge turns red and MASC damages both legs every half second until you turn it off: left on from empty, a leg gives way after 12 to 17 seconds. Losing any part of the MASC ends it. **In Classic** it is the original's: about a sixth more speed that surges with the stride, no gauge, and now and then a malfunction that switches it off and adds half of the heat the Mech carries. In both, the jump jets keep their fuel. A pad has an action for it in **Controls**, with no button set.
 - **Weapon groups.** There are five groups. A weapon goes in a group with `Shift` and a number key, 1 to 5. Under Enhanced a weapon can be in several groups or none: the arrow keys move a cursor over the weapon grid, and `Right Ctrl` puts the weapon in that group or takes it out. The five mouse buttons fire groups 1 to 5. In a career you can also set a Mech's groups in the **MECHLAB**, where they are kept with the Mech.
 - **The F-keys differ by HUD.** In Classic, `F5` to `F9` toggle the panes (damage wireframe, heat bars, rear view, down view, weapon display) and `F10` is the ordnance view. Under the Enhanced HUD, `F9`, `F10` and `F11` step the dash's left, centre and right displays through their pages, and the ordnance view moves to `Shift+F10`. The Enhanced HUD's radar is always on, so `F2` does nothing there.
 - **The Command Computer.** In Classic, `B` opens a list that you pick by number. Under Enhanced, hold `B` for a radial menu: point at an order with the mouse and let go to send it. A quick tap leaves it open for a click.
@@ -357,7 +357,7 @@ Options, **CONTROLS**, rebinds every button of a controller, and each axis and b
 | Press the drive area | The drive stick appears under your thumb: it turns the legs and sets the throttle |
 | Drag on the look area | Aims the torso |
 | FIRE, JUMP | Press; drag to keep aiming, or to steer the jets |
-| MASC | Beside JUMP on a Mech that has it: tap for on and off |
+| MASC | Beside JUMP, only on a Mech whose MASC works: tap for on and off. Under Enhanced the gauge is along its foot |
 | NEXT | Tap for the next target, hold for the target at the reticle |
 | OPTICS | Tap for the thermal view, hold for the searchlight |
 | PAUSE | The mission menu |

@@ -1,9 +1,10 @@
 # ADR 0319: A pilot's MASC is the original's (RULE 147)
 
-- Status: **built, unflown** (2026-12-23), Enhanced's column. `RULE` version 147, one byte. **Protocol 32.** No change
+- Status: **built, flown by the owner** (2026-12-23). `RULE` version 147, one byte. **Protocol 32.** No change
   to the save's or the recording's layout beyond the byte; the recording gains an optional field.
-- **Open for the owner: Classic too?** The rule is the original's own, so the recommendation is yes. Classic keeps
-  flying without MASC until he says so; it is one value in its column.
+- **Amended the same day by [ADR 0320](0320-enhanceds-masc-is-mechwarrior-onlines.md)** (`RULE` 148): this rule is
+  **Classic's column** ("Yes, classic gets MASC too"), and Enhanced's is MechWarrior Online's. At 147 it was Enhanced's
+  and Classic had none, which a recording made then still replays. What the text below says of Enhanced is of 147.
 - Related: [MASC](../behavior/masc-timing.md) (the reading), [ADR 0256](0256-an-ai-mechs-reverse-follows-its-walk-cycle.md)
   (the walk cycle), [the boost timer](../behavior/boost-timer.md).
 
@@ -24,7 +25,8 @@ running, a roll may put it off and add half the Mech's heat to it. No timer, no 
 are untouched; the AI has none.
 
 **Not taken: a steady 1.5.** It is what the constant suggests and what a pilot may expect. It is not what either
-build does, so it is a proposal for the owner and not in the code.
+build does, so it is a proposal for the owner and not in the code. (He took a steady boost of another size for
+Enhanced: ADR 0320.)
 
 **The heat of a malfunction is the 16-bit build's half**, the build this project follows. The 8-bit build adds a
 quarter.
@@ -62,4 +64,4 @@ and reads the line from the server. Neither message could be read by a protocol 
 
 ## To put it back
 
-`MERCS_MASC=off` in Enhanced; `MERCS_MASC=original` turns it on in Classic. Either makes a flight Custom.
+`MERCS_MASC=off` in Classic; `MERCS_MASC=original` gives it to Enhanced. Either makes a flight Custom.

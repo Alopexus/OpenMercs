@@ -1729,6 +1729,13 @@ otherwise), 1 the original's as recovered (`Original`, **Enhanced's column**). A
 takes its column's; a recording that predates it replays as flown (none). `MERCS_MASC=off` gives 0, `original` or
 `on` 1. See [0319](0319-a-pilots-masc-is-the-originals.md).
 
+Version 148 (the owner, the same day, after flying it) appends nothing: **147's byte gains the value 2, MechWarrior
+Online's MASC** (`Online`, **Enhanced's column**), a departure, and **Classic's column is 1**, the original's ("Yes,
+classic gets MASC too"). A Classic career saved at 147, which stored 0 as its column, takes 1, and an Enhanced one, which
+stored 1, takes 2; a Custom career keeps what it stored; a recording replays what it stored. `MERCS_MASC=online` (or
+`on`, `mwo`) gives 2, `original` 1, `off` 0, `classic` Classic's column. See
+[0320](0320-enhanceds-masc-is-mechwarrior-onlines.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

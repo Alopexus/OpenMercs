@@ -1136,7 +1136,7 @@ mod tests {
         ("MERCS_HOVER_STRAFE", "classic"),
         // RULE 145: no craft gives way under Classic.
         ("MERCS_CRAFT_SPACING", "classic"),
-        // RULE 147: no MASC under Classic, until the owner's word.
+        // RULE 148: the original's MASC under Classic.
         ("MERCS_MASC", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
