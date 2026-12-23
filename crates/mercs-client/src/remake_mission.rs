@@ -2331,6 +2331,105 @@ mod tests {
         assert!(differ > 10_000, "the variant draws the model's own albedo");
     }
 
+    /// **Every kind of weapon leaves the muzzle its package draws for it**
+    /// (ADR 0043, 2026-12-23): the Hunchback's autocannon and medium lasers
+    /// and its head's small laser, fired walking. A shot from a location that
+    /// names a muzzle has its tail on that muzzle's bore, where the barrel is
+    /// now and not where it was when it fired; the head names none, so its
+    /// shot is drawn where the simulation has it, which is the control.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ in MERCS_PRJ"]
+    fn every_weapon_leaves_its_drawn_muzzle() {
+        use mercs_app::input::ActionState;
+        use mercs_app::runner::Simulation as _;
+        let path = std::env::var("MERCS_PRJ").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let mut ruleset = crate::campaign::resolved_ruleset(None);
+        ruleset.presentation.mech_models = mercs_campaign::ruleset::MechModels::Remade;
+        crate::campaign::pin_ruleset(Some(ruleset));
+        let built = crate::build_mission(
+            &bytes,
+            &path,
+            &["bet1scn1".to_owned()],
+            Some("hnchback".to_owned()),
+            None,
+            crate::audio::SoundHost::null(&bytes),
+        );
+        crate::campaign::pin_ruleset(None);
+        let Some(crate::MissionBuild { mut client, .. }) = built else {
+            panic!("bet1scn1 should build")
+        };
+        client.runtime.pilots[0].mech.power = mercs_sim::movement::PowerState::default();
+        let (own, count) = (
+            client.runtime.player_shot_source(),
+            client.runtime.pilots[0].mech.spec.weapons.len(),
+        );
+        // By slot: how many shots were seen near, and how many had a muzzle.
+        let mut seen = vec![(0, 0); count];
+        for tick in 0..2_400 {
+            client
+                .controller
+                .select_weapon(Some(tick / (2_400 / count + 1)));
+            client.runtime.pilots[0].mech.heat.current = 0.0;
+            client.step(&ActionState {
+                throttle: 1.0,
+                fire: true,
+                ..ActionState::default()
+            });
+            let shift = |entry: usize, shot: &mercs_sim::projectiles::Projectile| {
+                client.drawn_muzzle_shift(entry, shot)
+            };
+            for (entry, shot) in client.runtime.projectiles.live_entries() {
+                if shot.source != own || shot.elapsed_ticks > 2 {
+                    continue;
+                }
+                let slot = usize::from(client.runtime.projectiles.launcher(entry).unwrap());
+                seen[slot].0 += 1;
+                let Some(by) = client.drawn_muzzle_shift(entry, shot) else {
+                    continue;
+                };
+                seen[slot].1 += 1;
+                let (head, length, way) =
+                    crate::bolts::drawn_line(entry, shot, crate::bolts::reach_of(shot), &shift);
+                let (p, v) = (shot.position, shot.velocity);
+                #[allow(clippy::cast_precision_loss)]
+                let t = shot.elapsed_ticks as f32;
+                let muzzle = [
+                    p.x - v.x * t + by[0],
+                    p.y - v.y * t + by[1],
+                    p.z - v.z * t + by[2],
+                ];
+                let off = (0..3)
+                    .map(|i| (head[i] - way[i] * length - muzzle[i]).powi(2))
+                    .sum::<f32>()
+                    .sqrt();
+                assert!(
+                    (off - 60.0).abs() < 1.0,
+                    "slot {slot}: {off} from its muzzle"
+                );
+                // The muzzle drawn is over where the simulation fires from
+                // now, however far the Mech has walked since. Across the
+                // ground alone: the planted walk sets the drawn hull's height
+                // by its feet, here up to 220 below the simulation's, while
+                // the muzzle stays 25 to 65 from the archive's origin on the
+                // drawn rig (`MERCS_DRAWN_MUZZLE_TRACE`, 2026-12-23), whose
+                // reach is checked as the package loads.
+                let now = client.runtime.posed_muzzle(own, slot).unwrap();
+                let far = (muzzle[0] - now.x).hypot(muzzle[2] - now.z);
+                assert!(far < 100.0, "slot {slot}: its muzzle {far} from its origin");
+            }
+        }
+        let head = |slot: usize| {
+            let mech = &client.runtime.pilots[0].mech;
+            mech.spec.weapons[slot].location_under(client.runtime.mek_join) == Some(0)
+        };
+        for (slot, (near, drawn)) in seen.iter().enumerate() {
+            assert!(*near > 0, "slot {slot} fired");
+            assert_eq!(*drawn, if head(slot) { 0 } else { *near }, "slot {slot}");
+        }
+        assert_eq!((0..count).filter(|s| head(*s)).count(), 1, "the control");
+    }
+
     /// **Drawing remade Mechs leaves the flight as it was** (ADR 0043, *What
     /// must be tested*: they are presentation, so the simulation must not
     /// move). The same flight twice on `bet1scn1` with the player's

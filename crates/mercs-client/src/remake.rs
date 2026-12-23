@@ -88,8 +88,10 @@ const RIG_LIMIT: f64 = 10.0;
 /// drawn barrel onto the simulation's line over its first
 /// `bolts::DRAWN_MUZZLE_EASE`, and from farther its bolt would bend visibly.
 /// The Panther's PPC barrel is 87.9 from it (the owner shortened the
-/// forearm; the arm stands 63 outboard of the archive's).
-const DRAWN_MUZZLE_REACH: f32 = 150.0;
+/// forearm; the arm stands 63 outboard of the archive's), and the six tubes
+/// in its chest 170 to 180 behind the SRM's (150 until 2026-12-24, on the
+/// owner's word: its missiles began 1.7 m ahead of them).
+const DRAWN_MUZZLE_REACH: f32 = 185.0;
 const ATLAS_MAPS: [&str; 7] = [
     "albedo.png",
     "orm.png",
@@ -490,6 +492,15 @@ pub fn barrel_of<L: PartialEq>(locations: &[Option<L>], slot: usize, barrels: us
         .filter(|l| l.as_ref() == Some(mine))
         .count();
     before % barrels.max(1)
+}
+
+/// **Which of a launcher's `tubes` a missile leaves**: a salvo's take them in
+/// turn from the one its weapon has ([`barrel_of`], `first`), each by the tick
+/// it left at, `cadence` ticks after the one before it.
+#[must_use]
+pub fn tube_of(first: usize, left: i32, cadence: i32, tubes: usize) -> usize {
+    let along = left.max(0) / cadence.max(1);
+    (first + usize::try_from(along).unwrap_or(0)) % tubes.max(1)
 }
 
 /// **What a remade Mech wears**: a scheme by name, a unit number, an
@@ -1830,6 +1841,23 @@ mod tests {
         assert_eq!(barrel_of(&at, 99, 2), 0);
     }
 
+    /// **A salvo leaves its launcher's tubes in turn**: from its weapon's
+    /// own, one on for each missile, round again past the last; missiles
+    /// that leave together share a tube, and one tube is everyone's.
+    #[test]
+    fn a_salvo_takes_its_launchers_tubes_in_turn() {
+        let of = |first, tubes| -> Vec<usize> {
+            (0..6)
+                .map(|n| tube_of(first, 1_000 + 10 * n, 10, tubes))
+                .collect()
+        };
+        assert_eq!(of(0, 4), [0, 1, 2, 3, 0, 1]);
+        assert_eq!(of(3, 4), [3, 0, 1, 2, 3, 0]);
+        assert_eq!(of(0, 1), [0; 6]);
+        assert_eq!(tube_of(1, 1_000, 0, 4), 1);
+        assert_eq!(tube_of(1, -5, 10, 4), 1);
+    }
+
     /// **A drawn muzzle is taken only on the archive's terms**: on a fire
     /// origin's node, within the reach of it, riding on a drawn part (the
     /// first up its chain, here the arm), by fire location; a package that
@@ -1882,7 +1910,7 @@ mod tests {
         );
         assert!(
             drawn_muzzles(
-                &pair(serde_json::json!([[-258.0, 638.0, 300.0]])),
+                &pair(serde_json::json!([[-258.0, 638.0, 280.0]])),
                 &model,
                 &both
             )
@@ -1890,7 +1918,7 @@ mod tests {
         );
         assert!(drawn_muzzles(&pair(serde_json::json!(7)), &model, &both).is_err());
         // Past the reach of its origin; on no fire origin; its arm not drawn.
-        assert!(drawn_muzzles(&named("65561", [-258.0, 638.0, 300.0]), &model, &both).is_err());
+        assert!(drawn_muzzles(&named("65561", [-258.0, 638.0, 280.0]), &model, &both).is_err());
         assert!(drawn_muzzles(&named("65560", tip), &model, &both).is_err());
         assert!(drawn_muzzles(&named("65561", tip), &model, &BTreeSet::from([0])).is_err());
         assert!(
@@ -2212,13 +2240,18 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (13, 21512),
+                (13, 42770),
                 "the_commando_package_validates_against_the_archive"
             );
             assert_eq!(
                 package.parts.iter().filter(|p| p.glass).count(),
                 1,
                 "the_commando_package_validates_against_the_archive"
+            );
+            assert_eq!(
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [6, 6, 1],
+                "the_commando_package_validates_against_the_archive: the chest's six tubes, the arm's six and the laser's"
             );
             // Another chassis's package is refused: its parts are not the Cicada's.
             let cicada = mercs_assets::chassis_model::geometry(&bytes, "cicada", 1);
@@ -2239,7 +2272,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (13, 40012),
+                (13, 44256),
                 "the_catapult_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2281,7 +2314,7 @@ mod tests {
             let triangles: usize = ordinary.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (ordinary.len(), triangles),
-                (13, 40001),
+                (13, 42452),
                 "the_timber_wolf_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2347,7 +2380,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (11, 41999),
+                (11, 44467),
                 "the_jenner_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2359,6 +2392,11 @@ mod tests {
                 package.moved.len(),
                 6,
                 "the_jenner_package_validates_against_the_archive"
+            );
+            assert_eq!(
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [4, 2, 2],
+                "the_jenner_package_validates_against_the_archive: the launcher's four lids and two lasers to each arm"
             );
             let spelled = super::package("IsJenner", &model).unwrap();
             assert!(
@@ -2385,7 +2423,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (14, 40222),
+                (14, 44682),
                 "the_kit_fox_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2397,6 +2435,12 @@ mod tests {
                 package.moved.len(),
                 6,
                 "the_kit_fox_package_validates_against_the_archive"
+            );
+            // Each arm's gun mouth, 77 and 73 behind the archive's points.
+            assert_eq!(
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [1, 1],
+                "the_kit_fox_package_validates_against_the_archive: the arms' mouths"
             );
         }
         // the_crab_package_validates_against_the_archive
@@ -2426,7 +2470,7 @@ mod tests {
             let triangles: usize = drawn.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (drawn.len(), triangles),
-                (13, 40614),
+                (13, 40600),
                 "the_crab_package_validates_against_the_archive"
             );
             let cut: Vec<usize> = package
@@ -2437,7 +2481,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 cut,
-                [18793],
+                [18322],
                 "the_crab_package_validates_against_the_archive: the hull and nose from the seat, less the cabin"
             );
             assert_eq!(
@@ -2605,12 +2649,13 @@ mod tests {
         // the shins' ankle drums with the rear toes (71.5 and 35.6: the ankle he
         // asked for, his own foot), the shoulders onto the arms' discs (both
         // 43.9: the left arm is the right's mirror, his hinges for the arms'
-        // muzzles). Two drawn muzzles: the autocannon's bore and the knuckles of
+        // muzzles). Its launcher's eight tubes are drawn muzzles (2026-12-23),
+        // and two more: the autocannon's bore and the knuckles of
         // his hand on the left arm (his second arm pass after his first flight:
         // the right arm mirrored, its barrel cut back and tapered to a wrist). It
         // walks its own walk (below). **From its seat the head is drawn less its
         // cabin** (2026-12-04): the head part is the whole torso, so its cockpit
-        // variant keeps all of it but the cabin's volume (13,502 of 13,948).
+        // variant keeps all of it but the cabin's volume (13,547 triangles).
         {
             let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
             let model = mercs_assets::chassis_model::geometry(&bytes, "centurio", 1);
@@ -2619,7 +2664,7 @@ mod tests {
             let triangles: usize = drawn.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (drawn.len(), triangles),
-                (13, 40050),
+                (13, 45692),
                 "the_centurion_package_validates_against_the_archive"
             );
             let cut: Vec<usize> = package
@@ -2630,7 +2675,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 cut,
-                [13502],
+                [13547],
                 "the_centurion_package_validates_against_the_archive: the head from the seat, less the cabin"
             );
             assert_eq!(
@@ -2644,9 +2689,9 @@ mod tests {
                 "the_centurion_package_validates_against_the_archive"
             );
             assert_eq!(
-                package.muzzles.len(),
-                2,
-                "the_centurion_package_validates_against_the_archive: the autocannon's and the hand's"
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [8, 1, 1],
+                "the_centurion_package_validates_against_the_archive: the launcher's eight tubes, the hand's and the autocannon's"
             );
             // Its own walk, tuned in the IK lab with the owner (2026-12-04, after
             // his second flight: "a slight limp in the step ... when cornering the
@@ -2695,7 +2740,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (13, 41780),
+                (13, 48474),
                 "the_panther_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2720,7 +2765,8 @@ mod tests {
                 "the_panther_package_validates_against_the_archive"
             );
             // The PPC drawn from its barrel's tip, on the arm it hangs under:
-            // only the PPC's origin has one (the owner, 2026-11-16).
+            // the PPC's origin has one (the owner, 2026-11-16) and the SRM's
+            // the chest's six tubes (2026-12-24).
             let ppc = model
                 .fire_origin_nodes
                 .iter()
@@ -2732,9 +2778,9 @@ mod tests {
                 "the_panther_package_validates_against_the_archive"
             );
             assert_eq!(
-                package.muzzles.len(),
-                1,
-                "the_panther_package_validates_against_the_archive"
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [6, 1],
+                "the_panther_package_validates_against_the_archive: the chest's six tubes and the PPC's bore"
             );
             let spelled = super::package("Panther", &model).unwrap();
             assert!(
@@ -2751,15 +2797,25 @@ mod tests {
         let model = mercs_assets::chassis_model::geometry(&bytes, "atlas", 1);
         let package = load(&atlas(), "atlas", &model).unwrap();
         let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
-        // 42,576 and the knee and waist drums (the owner, 2026-11-22), 7,232.
-        assert_eq!((package.parts.len(), triangles), (13, 49808));
+        // With the knee and waist drums (the owner, 2026-11-22), 2,740 of them.
+        assert_eq!((package.parts.len(), triangles), (13, 49294));
         assert_eq!(package.parts.iter().filter(|p| p.glass).count(), 1);
         // The heels, 117.2 from the archive's, under the leaf cap and past
         // every other.
         assert_eq!(package.moved.len(), 2);
         assert_eq!(package.moved.get(&65542), Some(&[186.0, 50.0, 50.0]));
         assert_eq!(package.moved.get(&65547), Some(&[-186.0, 50.0, 50.0]));
-        assert!(package.muzzles.is_empty());
+        // Its launchers' top tubes: one of the left bank's, two of the right's
+        // (the LRM's and the SRM's), baked again on 2026-12-23.
+        let mut tubes: Vec<_> = package
+            .muzzles
+            .values()
+            .flatten()
+            .map(|m| (m.node, model.part_names[m.part].as_str()))
+            .collect();
+        tubes.sort_unstable();
+        let head = "AT1_HEAD";
+        assert_eq!(tubes, [(65556, head), (65557, head), (65557, head)]);
         // The dark face: the atlas's size, and worn only by the bright schemes.
         let dark = package.albedo_dark.as_ref().expect("the dark face");
         assert_eq!(dark.dimensions(), package.albedo.dimensions());

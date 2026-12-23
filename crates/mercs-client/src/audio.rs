@@ -30,8 +30,9 @@ use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use mercs_audio::{
-    Allocation, BlockDecoder, MAX_VOICES, Mixer, PcmBlocks, PolicyTable, StreamState, VoiceSlot,
-    VoiceStream, WARNING_VOICE, classic_allocate, classic_playback_rate, classic_request_options,
+    Allocation, BlockDecoder, Kind, MAX_VOICES, Mixer, PcmBlocks, PolicyTable, StreamState,
+    VoiceSlot, VoiceStream, WARNING_VOICE, classic_allocate, classic_playback_rate,
+    classic_request_options,
 };
 use mercs_formats::prj_directory;
 use mercs_formats::snds::{self, SflxBlockDecoder, SflxDecodeMode, SndsResource};
@@ -639,6 +640,8 @@ impl SoundHost {
         let mut policy = PolicyTable::new();
         policy.install(&descriptors);
         let bank = SoundBank::load(archive);
+        let mut mixer = Mixer::new();
+        mixer.set_levels(crate::sound_settings::levels());
         Self {
             policy,
             slots: vec![
@@ -650,7 +653,7 @@ impl SoundHost {
                 MAX_VOICES
             ],
             voices: (0..MAX_VOICES).map(|_| None).collect(),
-            mixer: Arc::new(Mutex::new(Mixer::new())),
+            mixer: Arc::new(Mutex::new(mixer)),
             stream: None,
             lost: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             reopen_at: None,
@@ -1122,7 +1125,7 @@ impl SoundHost {
                 pan: PAN_CENTRE,
             },
         };
-        self.request(&request);
+        self.request(&request, Kind::Speech);
         self.voice_slot = self.slot_playing(line.head);
         // A head that took no slot leaves the tail nothing to follow, and the
         // original's committer likewise gives up when the enqueue fails.
@@ -1195,14 +1198,15 @@ impl SoundHost {
                 pan: PAN_CENTRE,
             },
         };
-        self.request(&request);
+        self.request(&request, Kind::Speech);
         self.voice_slot = self.slot_playing(tail);
     }
 
     /// Ask for a sound, as the original's one-shot call asks the
     /// middleware: through the policy, into a voice, at the placement's
-    /// own level. What the probe and a non-positional request use.
-    pub fn request(&mut self, request: &SoundRequest) {
+    /// own level. What the probe and a non-positional request use. `kind`
+    /// is what the player's levels take it for.
+    pub fn request(&mut self, request: &SoundRequest, kind: Kind) {
         if self.repeated_start_up(request) || self.jets_held(request) {
             return;
         }
@@ -1218,7 +1222,7 @@ impl SoundHost {
             self.stereo_shot(pool, request, 1.0);
             return;
         }
-        self.request_at_gain(request, 1.0, pool);
+        self.request_at_gain(request, kind, 1.0, pool);
     }
 
     /// Whether the library's `pool` plays both channels unplaced (ADR
@@ -1326,6 +1330,7 @@ impl SoundHost {
     pub fn request_heard_from(
         &mut self,
         request: &SoundRequest,
+        kind: Kind,
         listener: Vector3,
         listener_heading_degrees: f32,
     ) {
@@ -1400,10 +1405,16 @@ impl SoundHost {
             self.stereo_shot(pool, request, gain);
             return;
         }
-        self.request_at_gain(request, gain, pool);
+        self.request_at_gain(request, kind, gain, pool);
     }
 
-    fn request_at_gain(&mut self, request: &SoundRequest, gain: f32, pool: Option<usize>) {
+    fn request_at_gain(
+        &mut self,
+        request: &SoundRequest,
+        kind: Kind,
+        gain: f32,
+        pool: Option<usize>,
+    ) {
         self.requested += 1;
         if self.silenced_by_filter(request.resource) {
             self.silenced += 1;
@@ -1509,6 +1520,7 @@ impl SoundHost {
                 #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
                 mixer.play_library(
                     slot,
+                    kind,
                     pick.sound.samples.clone(),
                     rate,
                     request.placement.volume as f32 / 100.0 * gain * pick.gain,
@@ -1565,6 +1577,7 @@ impl SoundHost {
             // falloff's gain, host work, multiplies the volume.
             #[allow(clippy::cast_precision_loss)]
             {
+                mixer.set_kind(slot, kind);
                 mixer.set_gain(slot, request.placement.volume as f32 / 100.0 * gain);
                 let pan = if self.pan_law == PanLaw::Centre {
                     mercs_sim::audio::PAN_CENTRE
@@ -1640,19 +1653,20 @@ impl SoundHost {
             return;
         }
         if !held && (!mixer.is_playing(WARNING_VOICE) || mixer.releasing(WARNING_VOICE)) {
-            Self::start_loop(&mut mixer, WARNING_VOICE, pcm, 1.0);
+            Self::start_loop(&mut mixer, WARNING_VOICE, Kind::Effects, pcm, 1.0);
             mixer.set_pan(WARNING_VOICE, 64.0 / 127.0);
         }
         mixer.set_held(WARNING_VOICE, held);
     }
 
-    fn start_loop(mixer: &mut Mixer, voice: usize, pcm: &PcmBlocks, gain: f32) {
+    fn start_loop(mixer: &mut Mixer, voice: usize, kind: Kind, pcm: &PcmBlocks, gain: f32) {
         use mercs_audio::Device;
         mixer.stop(voice);
         mixer.set_sample_type(voice, mercs_audio::SAMPLE_TYPE_MONO_8);
         mixer.set_playback_rate(voice, pcm.rate());
         mixer.submit(voice, 0, pcm.samples());
         mixer.set_looping(voice, true);
+        mixer.set_kind(voice, kind);
         mixer.set_gain(voice, gain);
         mixer.start(voice);
     }
@@ -1665,7 +1679,7 @@ impl SoundHost {
     /// (`0x10007437`). An `SFLX` opens too, decoded whole: the runner
     /// decides whether to ask (the original's entry cannot open one; see
     /// [`SoundBank::file_sample`]).
-    pub fn emitter_open(&mut self, slot: usize, resource: i32) -> bool {
+    pub fn emitter_open(&mut self, slot: usize, kind: Kind, resource: i32) -> bool {
         if slot >= mercs_audio::emitter::EMITTER_SLOTS {
             return false;
         }
@@ -1674,7 +1688,7 @@ impl SoundHost {
         };
         let voice = MAX_VOICES + slot;
         let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
-        Self::start_loop(&mut mixer, voice, &pcm, 0.0);
+        Self::start_loop(&mut mixer, voice, kind, &pcm, 0.0);
         true
     }
 
@@ -1729,6 +1743,7 @@ impl SoundHost {
     pub fn own_play(
         &mut self,
         sound: &mercs_audio::own::OwnSound,
+        kind: Kind,
         volume: f32,
         pan: i32,
         held: bool,
@@ -1756,6 +1771,7 @@ impl SoundHost {
         #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
         mixer.play_wide(
             voice,
+            kind,
             sound.samples.clone(),
             sound.rate as i32,
             volume,
@@ -1823,6 +1839,8 @@ impl SoundHost {
         self.recover_device();
         let completions = {
             let mut mixer = self.mixer.lock().unwrap_or_else(|e| e.into_inner());
+            // The player's levels as the mission menu last left them.
+            mixer.set_levels(crate::sound_settings::levels());
             if self.stream.is_none() {
                 self.null_backlog += seconds.clamp(0.0, 0.25) * self.output_rate as f32;
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -1943,14 +1961,15 @@ pub fn probe(archive: &[u8]) {
         .unwrap_or_default();
     if spoken.is_empty() {
         for resource in [634, mercs_sim::audio::CRASH_SOUND] {
-            host.request(&SoundRequest {
+            let request = SoundRequest {
                 resource,
                 cue: mercs_sim::audio::SoundCue::Unnamed,
                 options: 0,
                 position: None,
                 placement: mercs_sim::audio::classic_placement(None, false, 0.0)
                     .expect("a non-positional request always places"),
-            });
+            };
+            host.request(&request, Kind::Effects);
         }
     } else {
         // **Committed in one go, as a step that completes three objectives
@@ -2139,7 +2158,7 @@ mod tests {
         assert!(single.iter().any(|&v| v.abs() > 0.01));
         for chunk in single.chunks(317) {
             for _ in 0..3 {
-                host.request_heard_from(&request, Vector3::default(), 0.0);
+                host.request_heard_from(&request, Kind::Effects, Vector3::default(), 0.0);
             }
             host.set_incoming(true, false);
             assert_eq!(render_warning(&host, chunk.len()), chunk);
@@ -2286,7 +2305,7 @@ mod tests {
 
         // Fill every voice with ordinary sounds, then speak into the full pool.
         for _ in 0..MAX_VOICES * 2 {
-            host.request(&shot(noise));
+            host.request(&shot(noise), Kind::Effects);
         }
         assert!(host.slots.iter().all(|slot| slot.busy), "the pool is full");
         host.speak(&SpokenLine {
@@ -2391,30 +2410,30 @@ mod tests {
         host.start_up_twice = false;
         // bet1scn1's opening: each lancemate asked for twice, a tick apart.
         host.clock = 0.32;
-        host.request_heard_from(&start_up(3), Vector3::default(), 0.0);
-        host.request_heard_from(&start_up(3), Vector3::default(), 0.0);
+        host.request_heard_from(&start_up(3), Kind::Effects, Vector3::default(), 0.0);
+        host.request_heard_from(&start_up(3), Kind::Effects, Vector3::default(), 0.0);
         host.clock = 0.53;
-        host.request_heard_from(&start_up(4), Vector3::default(), 0.0);
+        host.request_heard_from(&start_up(4), Kind::Effects, Vector3::default(), 0.0);
         host.clock = 0.55;
-        host.request(&start_up(4));
+        host.request(&start_up(4), Kind::Effects);
         assert_eq!((host.requested, host.repeated_start_ups), (2, 2));
         // A restart is later than the start-up's six seconds.
         host.clock = 0.32 + crate::sound_library::SAME_START_UP_SECONDS + 20.0;
-        host.request(&start_up(3));
+        host.request(&start_up(3), Kind::Effects);
         assert_eq!((host.requested, host.repeated_start_ups), (3, 2));
         // Any other sound is untouched.
         let mut shot = start_up(3);
         shot.cue = mercs_sim::audio::SoundCue::Unnamed;
-        host.request(&shot);
-        host.request(&shot);
+        host.request(&shot, Kind::Effects);
+        host.request(&shot, Kind::Effects);
         assert_eq!((host.requested, host.repeated_start_ups), (5, 2));
         // A new flight starts with none heard.
         host.set_library(None);
-        host.request(&start_up(3));
+        host.request(&start_up(3), Kind::Effects);
         assert_eq!((host.requested, host.repeated_start_ups), (6, 2));
         // The control: the repeat plays as it did.
         host.start_up_twice = true;
-        host.request(&start_up(3));
+        host.request(&start_up(3), Kind::Effects);
         assert_eq!((host.requested, host.repeated_start_ups), (7, 2));
     }
 }

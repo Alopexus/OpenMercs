@@ -248,6 +248,14 @@ fn valid_views(pacer: &dyn Pacer) -> bool {
     pacer.view_flags().is_none_or(|bits| bits & valid == valid)
 }
 
+/// Whether the runtime was tracking the last located views, both their place
+/// and their turn; `None` where no runtime says.
+fn tracked_views(pacer: &dyn Pacer) -> Option<bool> {
+    use mercs_xr::session::frame_loop::{VIEW_ORIENTATION_TRACKED, VIEW_POSITION_TRACKED};
+    let tracked = VIEW_ORIENTATION_TRACKED | VIEW_POSITION_TRACKED;
+    pacer.view_flags().map(|bits| bits & tracked == tracked)
+}
+
 /// The pacer, its pattern, and the frame report's sums.
 pub struct VrFrames {
     mode: Mode,
@@ -520,11 +528,14 @@ impl VrFrames {
         }
         self.comfort.update(
             frames.world.forward,
-            self.head.lean.clamped,
+            self.head.lean.excess,
             frame.elapsed.map_or(0.0, |d| d.as_secs_f32()),
             self.fade_on,
             self.vignette_on,
         );
+        if let Some(line) = self.head.say_dark(self.comfort.fade) {
+            println!("{line}");
+        }
         views
     }
 
@@ -774,9 +785,15 @@ impl VrFrames {
                 frame.views = Some(views);
                 frame.located_after = Some(frame.waited_at.elapsed());
                 // **A recentre, where one is due** (V4): the first pose,
-                // the runtime's own, the key's or the controllers'.
+                // the runtime's own, the headset put back on, the key's, the
+                // controllers' or the menu's.
                 let moved = pacer.take_reference_change();
-                let why = self.head.located(&views, moved);
+                let put_on = pacer.take_shown_again();
+                let sight = vr_head::Sight {
+                    nanos: frame.begun.timing.display_time_nanos,
+                    tracked: tracked_views(pacer.as_ref()),
+                };
+                let why = self.head.located(&views, moved, put_on, sight);
                 if let Some(trace) = self.trace.as_mut() {
                     trace.located(Instant::now(), &views, pacer.view_flags());
                     trace.reference(self.head.reference().copied(), why.map(|w| w.says()));
@@ -1307,11 +1324,19 @@ mod eye_tests {
         path: &str,
         ruleset: mercs_campaign::ruleset::Ruleset,
     ) -> crate::Client {
+        flight_in(bytes, path, ruleset, "catapult")
+    }
+
+    /// The same from another remade `chassis`'s cockpit.
+    fn flight_in(
+        bytes: &[u8],
+        path: &str,
+        ruleset: mercs_campaign::ruleset::Ruleset,
+        chassis: &str,
+    ) -> crate::Client {
         use mercs_app::input::ActionState;
         use mercs_app::runner::Simulation;
-        let arguments: Vec<String> = ["sig2scn1", "--mech", "catapult"]
-            .map(String::from)
-            .to_vec();
+        let arguments: Vec<String> = ["sig2scn1", "--mech", chassis].map(String::from).to_vec();
         let mut ruleset = ruleset;
         ruleset.presentation.mech_models = mercs_campaign::ruleset::MechModels::Remade;
         crate::campaign::pin_ruleset(Some(ruleset));
@@ -1319,7 +1344,7 @@ mod eye_tests {
             bytes,
             path,
             &arguments,
-            Some("catapult".to_owned()),
+            Some(chassis.to_owned()),
             None,
             crate::audio::SoundHost::null(bytes),
         );
@@ -2457,7 +2482,7 @@ mod eye_tests {
                     });
                     assert_eq!(
                         frames.head.recentres,
-                        [1, 0, 0, 0],
+                        [1, 0, 0, 0, 0, 0],
                         "recentred once, at the first pose"
                     );
                     let head = client.head_frames(ViewMode::Cockpit, frames.head_settings());
@@ -2768,7 +2793,7 @@ mod eye_tests {
             views[0].heading_degrees()
         };
         let off = at(&mut frames, 30.0);
-        assert_eq!(frames.head.recentres, [1, 0, 0, 0], "the first pose");
+        assert_eq!(frames.head.recentres, [1, 0, 0, 0, 0, 0], "the first pose");
         assert!(off.abs() < 1e-3, "{off}");
         let off = at(&mut frames, 75.0);
         assert!((off - 45.0).abs() < 1e-3, "turned 45 since: {off}");
@@ -2779,25 +2804,25 @@ mod eye_tests {
             .expect("the stand-in")
             .announce_reference_change();
         let off = at(&mut frames, 75.0);
-        assert_eq!(frames.head.recentres, [1, 1, 0, 0], "the runtime's");
+        assert_eq!(frames.head.recentres, [1, 1, 0, 0, 0, 0], "the runtime's");
         assert!(off.abs() < 1e-3, "{off}");
         vr_head::request_recentre(vr_head::Recentre::Key);
         let off = at(&mut frames, -20.0);
-        assert_eq!(frames.head.recentres, [1, 1, 1, 0], "the key's");
+        assert_eq!(frames.head.recentres, [1, 1, 1, 0, 0, 0], "the key's");
         assert!(off.abs() < 1e-3, "{off}");
         vr_head::request_recentre(vr_head::Recentre::Action);
         let off = at(&mut frames, 10.0);
-        assert_eq!(frames.head.recentres, [1, 1, 1, 1], "the action's");
+        assert_eq!(frames.head.recentres, [1, 1, 1, 1, 0, 0], "the action's");
         assert!(off.abs() < 1e-3, "{off}");
         // Nothing asked: no recentre, the turn shows.
         let off = at(&mut frames, 40.0);
-        assert_eq!(frames.head.recentres, [1, 1, 1, 1]);
+        assert_eq!(frames.head.recentres, [1, 1, 1, 1, 0, 0]);
         assert!((off - 30.0).abs() < 1e-3, "{off}");
     }
 
     /// **The lean is held inside the Catapult's cockpit** (V4), in a flight
     /// (no device): the volume measured from the package the flight draws,
-    /// the head leaned 60 cm forward, 50 to each side, 40 up and down and
+    /// the head leaned 60 cm forward, 60 to each side, 40 up and down and
     /// back, each clamped to the volume in the cockpit's own axes, the eyes
     /// then clear of every face of the interior by the clearance less an
     /// eye's 3.2 cm. And the jolt's frames from the flight: with a jolt
@@ -2822,11 +2847,19 @@ mod eye_tests {
             .map(|t| [t[0], t[1], t[2]].map(|i| interior.vertices[i as usize].position))
             .collect();
         let rest = StandIn::eyes_at(HeadPose::default(), 1.0);
-        head.located(&rest, false);
+        head.located(
+            &rest,
+            false,
+            false,
+            vr_head::Sight {
+                nanos: 0,
+                tracked: None,
+            },
+        );
         for lean in [
             [0.0, 0.0, -0.6],
-            [0.5, 0.0, 0.0],
-            [-0.5, 0.0, 0.0],
+            [0.6, 0.0, 0.0],
+            [-0.6, 0.0, 0.0],
             [0.0, 0.4, 0.0],
             [0.0, -0.4, 0.0],
             [0.0, 0.0, 0.4],
@@ -2846,12 +2879,19 @@ mod eye_tests {
                     .expect("recentred");
                 assert!(head.lean.clamped > 0.0, "{lean:?} is past the cockpit");
                 for view in &views {
+                    // What the near plane cuts: its rectangle, no face in it.
+                    assert!(
+                        !vr_head::sees_inside(view, &model, &triangles),
+                        "an eye sees inside a wall (lean {lean:?}, yaw {yaw})"
+                    );
+                }
+                for view in &views {
                     // The eye in the cockpit's model axes, about its eye.
                     let o = view.offset;
                     let at: [f32; 3] = std::array::from_fn(|c| {
                         model[0][c] * o.x + model[1][c] * o.y + model[2][c] * o.z
                     });
-                    let half = [vr_head::HEAD_CLEARANCE - 3.2 - 0.01; 3];
+                    let half = [0.49; 3];
                     assert!(
                         !triangles
                             .iter()
@@ -3211,5 +3251,6 @@ mod eye_tests {
         }
     }
     include!("vr_comfort_tests.rs");
+    include!("vr_head_eye_tests.rs");
     include!("vr_hud_place_eye_tests.rs");
 }

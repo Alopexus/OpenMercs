@@ -1,6 +1,7 @@
 //! **A hired aerotech pilot's fighter over the ground** (`RULE` version 149,
-//! ADR 0321, Enhanced's column; the owner, 23 December 2026: "Build the
-//! original's fighter with its faults fixed, single player first").
+//! ADR 0321; Enhanced's column, and Classic's from 150; the owner, 23
+//! December 2026: "Build the original's fighter with its faults fixed, single
+//! player first").
 //!
 //! **What both builds do.** The shell seats the support pilot assigned to a
 //! mission as a class 2 craft at formation slot 4 of the player's group
@@ -41,20 +42,169 @@
 //! selector, which reads as world slot 1. Both took him off the player on
 //! `wol2scn1`; `MissionRuntime::keep_hired_fighter_on_the_player` holds him.
 //!
+//! **Under Enhanced he answers a craft that comes after him** ([`Defence`],
+//! `RULE` version 150, ADR 0322): an aircraft or a DropShip, never a Mech, a
+//! vehicle or a turret. He does not chase it, and the player's two orders
+//! come before it. Under Classic he does not ([`HiredConduct`]). **From
+//! anything else that shoots at him he gets away** ([`crate::hired_evasion`]),
+//! unless the player sent him.
+//!
 //! His two orders and his guns are every AI actor's.
 
+use crate::hired_evasion::Evasion;
 use crate::movement::Vector3;
 use mercs_maths::Maths;
 
 /// **Whether a hired aerotech pilot flies** (`RULE` version 149).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HiredFighter {
-    /// He stays behind: Classic's column and every recording made before
-    /// version 149.
+    /// He stays behind: every recording made before version 149, and Classic's
+    /// column at it.
     #[default]
     Absent,
-    /// He flies: Enhanced's column.
+    /// He flies: both columns.
     Flown,
+}
+
+/// **What he does while he has no order** (`RULE` version 150, ADR 0322).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiredConduct {
+    /// He circles the player and answers nobody: `RULE` version 149's, and
+    /// Classic's column.
+    #[default]
+    Escort,
+    /// He circles the player and answers an aircraft or a DropShip that comes
+    /// after him ([`Defence`]).
+    Defends,
+    /// He flies at the player and turns about over his head, as both builds'
+    /// follower does, and answers nobody.
+    Direct,
+    /// He answers as [`Self::Defends`] does, and gets away from anything else
+    /// that shoots at him ([`crate::hired_evasion`]): Enhanced's column.
+    Evades,
+}
+
+impl HiredConduct {
+    /// Whether he answers a craft that comes after him.
+    #[must_use]
+    pub fn answers(self) -> bool {
+        matches!(self, Self::Defends | Self::Evades)
+    }
+}
+
+/// **The fighter he flies** (`RULE` version 150, ADR 0322). Every pilot's
+/// configuration is the same `aro00std`, and the original's launch finds the
+/// chassis by its first three letters, which is the Stuka's row for all of
+/// them; the one each is said to fly is only in his record's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiredModel {
+    /// The Stuka, whoever flies, and his hits spread over his eight sections
+    /// wherever they land: every recording made before version 150.
+    #[default]
+    Stuka,
+    /// The one his record names, with its own box, parts and muzzles: struck
+    /// where he is hit, he comes apart in his own pieces. Both columns.
+    Own,
+}
+
+/// **How far he keeps from what he may touch, whichever fighter he flies**,
+/// world units: 15.5 m, the radius the Stuka's chassis and five of the others
+/// author. The Thrush's and the Sholagar's author 40 m, the two smallest,
+/// which is more than his clearance over a roof.
+pub const COLLISION_RADIUS: f32 = 1_550.0;
+
+/// How near a craft after him must be for him to answer it, world units:
+/// 500 m. An AI actor opens fire inside 350 m.
+pub const ANSWER_WITHIN: f32 = 50_000.0;
+
+/// How far from the player he goes after one, and is when he answers one at
+/// all, world units: 800 m. On his way in, 2 km behind, he flies on: turning
+/// on `gra2scn1`'s DropShip there brought him down at the 41st second and
+/// not the 48th.
+pub const LEASH: f32 = 80_000.0;
+
+/// How near the player he must be back before he answers another, once he
+/// has broken off for the distance, world units: 500 m.
+pub const BACK_WITHIN: f32 = 50_000.0;
+
+/// How long a craft may have let him go before he lets it go, ticks: three
+/// seconds.
+pub const LET_GO_TICKS: i32 = 543;
+
+/// What keeps him from answering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kept {
+    #[default]
+    No,
+    /// He broke off for the distance, and is on his way back.
+    TooFar,
+    /// The player called him back: until nothing is after him.
+    Recalled,
+}
+
+/// **How he defends himself**: the craft he has turned on by himself, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Defence {
+    /// Its handle.
+    pub answering: Option<u16>,
+    /// How long it has not been after him, ticks.
+    quiet: i32,
+    pub kept: Kept,
+}
+
+/// What [`Defence::step`] asks of him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// He goes on as he is.
+    Stay,
+    /// He turns on this craft.
+    Answer(u16),
+    /// He goes back to the player.
+    Return,
+}
+
+impl Defence {
+    /// **One tick of it**, he being on no order of the player's: `after` is
+    /// the nearest craft after him within [`ANSWER_WITHIN`], `still` whether
+    /// the one he is answering is after him yet, and `apart` how far the
+    /// player is.
+    pub fn step(&mut self, after: Option<u16>, still: bool, apart: f32) -> Turn {
+        if self.answering.is_some() {
+            self.quiet = if still { 0 } else { self.quiet + 1 };
+            let far = apart > LEASH;
+            if far || self.quiet > LET_GO_TICKS {
+                self.answering = None;
+                self.kept = if far { Kept::TooFar } else { Kept::No };
+                return Turn::Return;
+            }
+            return Turn::Stay;
+        }
+        let over = match self.kept {
+            Kept::No => true,
+            Kept::TooFar => apart <= BACK_WITHIN,
+            Kept::Recalled => after.is_none(),
+        };
+        if over {
+            self.kept = Kept::No;
+        }
+        match after {
+            Some(craft) if over && apart <= LEASH => {
+                self.answering = Some(craft);
+                self.quiet = 0;
+                Turn::Answer(craft)
+            }
+            _ => Turn::Stay,
+        }
+    }
+
+    /// **The player has given him an order**: it stands over his own answer,
+    /// and called back, he leaves whatever is after him alone.
+    pub fn ordered(&mut self, back: bool) {
+        *self = Self {
+            kept: if back { Kept::Recalled } else { Kept::No },
+            ..Self::default()
+        };
+    }
 }
 
 /// How far over a top he passes it at the least, world units: 25 m, his
@@ -114,6 +264,14 @@ pub struct Fighter {
     pub look_in: i32,
     /// The height of the ground the player last stood on.
     pub home: Option<f32>,
+    /// What he does while he has no order.
+    pub conduct: HiredConduct,
+    /// The fighter he flies.
+    pub model: HiredModel,
+    /// The craft he answers by himself, where he [`HiredConduct::answers`].
+    pub defence: Defence,
+    /// His way out from what shoots at him, under [`HiredConduct::Evades`].
+    pub evasion: Evasion,
 }
 
 impl Fighter {
@@ -127,6 +285,10 @@ impl Fighter {
             wanted: 0.0,
             look_in: 0,
             home: None,
+            conduct: HiredConduct::default(),
+            model: HiredModel::default(),
+            defence: Defence::default(),
+            evasion: Evasion::default(),
         }
     }
 
@@ -147,7 +309,7 @@ impl Fighter {
         let speed = speed.max(1.0);
         let ease = speed * EASE;
         let from = self.lift.unwrap_or(self.wanted);
-        let apart = self.wanted - from;
+        let apart = self.wanted + self.evasion.climb() - from;
         // Slower over the last of it, so that he settles on it and does not
         // pass it: a sink the more so, with the floor under it.
         let rate = if apart > 0.0 {
@@ -363,6 +525,33 @@ mod tests {
         }
     }
 
+    /// **Getting away he climbs, and comes back down after it**, his vertical
+    /// speed never jumping.
+    #[test]
+    fn getting_away_he_climbs_and_comes_back_down() {
+        use crate::hired_evasion::{CLIMB, Threat};
+        let mut fighter = Fighter::new(0);
+        fighter.lift = Some(0.0);
+        let at_him = [Threat {
+            out: (0.0, 10_000.0),
+            craft: false,
+        }];
+        let (mut before, mut heights) = (0.0f32, Vec::new());
+        for second in 0..160 {
+            for _ in 0..181 {
+                let threats: &[Threat] = if second < 30 { &at_him } else { &[] };
+                fighter.evasion.step((0.0, 0.0), 0.0, threats);
+                let was = fighter.lift.unwrap();
+                let rise = fighter.step(SPEED) - was;
+                assert!((rise - before).abs() <= SPEED * EASE + 0.02, "{second}");
+                before = rise;
+            }
+            heights.push(fighter.lift.unwrap());
+        }
+        assert!((heights[29] - CLIMB).abs() < 200.0, "{}", heights[29]);
+        assert!(heights[159] < 200.0, "{}", heights[159]);
+    }
+
     /// He starts at his height over a plateau, not inside it.
     #[test]
     fn over_a_plateau_he_starts_at_his_height_over_it() {
@@ -471,6 +660,55 @@ mod tests {
                 assert!(z < -100_000.0, "{half_x} at {speed}: and past it: {z}");
             }
         }
+    }
+
+    /// **He answers a craft and lets it go**: once it has left him alone for
+    /// three seconds, or once the player is more than 800 m off, and then he
+    /// answers nothing until he is back.
+    #[test]
+    fn he_answers_a_craft_and_does_not_chase_it() {
+        let mut defence = Defence::default();
+        assert_eq!(defence.step(None, false, 25_000.0), Turn::Stay);
+        assert_eq!(defence.step(Some(7), false, 25_000.0), Turn::Answer(7));
+        assert_eq!(defence.step(Some(9), true, 70_000.0), Turn::Stay, "one");
+        for _ in 0..LET_GO_TICKS {
+            assert_eq!(defence.step(None, false, 25_000.0), Turn::Stay);
+        }
+        assert_eq!(defence.step(None, false, 25_000.0), Turn::Return);
+        assert_eq!(defence.step(Some(7), false, 25_000.0), Turn::Answer(7));
+        assert_eq!(defence.step(Some(7), true, LEASH + 1.0), Turn::Return);
+        assert_eq!(defence.step(Some(7), true, LEASH - 1.0), Turn::Stay);
+        assert_eq!(
+            defence.step(Some(7), true, BACK_WITHIN),
+            Turn::Answer(7),
+            "back with the player"
+        );
+    }
+
+    /// On his way in he flies on, and answers from 800 m of the player.
+    #[test]
+    fn on_his_way_in_he_flies_on() {
+        let mut defence = Defence::default();
+        assert_eq!(defence.step(Some(7), false, LEASH + 1.0), Turn::Stay);
+        assert_eq!(defence.step(Some(7), false, LEASH), Turn::Answer(7));
+    }
+
+    /// **The player's orders come first**: called back, he leaves the craft
+    /// after him alone until it has let him go; sent, his own answer is
+    /// forgotten.
+    #[test]
+    fn the_players_orders_come_before_his_own_answer() {
+        let mut defence = Defence::default();
+        assert_eq!(defence.step(Some(7), false, 25_000.0), Turn::Answer(7));
+        defence.ordered(true);
+        assert_eq!(defence.answering, None);
+        for _ in 0..10 * LET_GO_TICKS {
+            assert_eq!(defence.step(Some(7), true, 25_000.0), Turn::Stay);
+        }
+        assert_eq!(defence.step(None, false, 25_000.0), Turn::Stay);
+        assert_eq!(defence.step(Some(7), true, 25_000.0), Turn::Answer(7));
+        defence.ordered(false);
+        assert_eq!((defence.answering, defence.kept), (None, Kept::No));
     }
 
     /// **Flown at his speed, his heading trailing by a turn of 60 degrees a

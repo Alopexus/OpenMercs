@@ -54,6 +54,9 @@ const FADE_SECONDS: f32 = 1.4;
 /// half.
 const DUCK_SECONDS: f32 = 0.35;
 
+/// How long the music level's sample lasts.
+pub const SAMPLE_TIME: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// Frames decoded per pass. A tenth of a second at 48 kHz, which keeps the
 /// decode off the audio thread and the work per frame small.
 const CHUNK: usize = 4_800;
@@ -187,7 +190,13 @@ pub struct Music {
     enabled: bool,
     /// Tracks that failed to open, so a broken file is reported once rather
     /// than retried every frame.
-    refused: HashMap<Number, String>,
+    ///
+    /// By whether the number is of the missions' soundtrack, where a
+    /// screen's own track ([`Cue::Feature`]) is, or of the shell's.
+    refused: HashMap<(bool, Number), String>,
+    /// **The music level moved where no music plays**: the main menu's track
+    /// is heard until then, so the level can be judged.
+    sample_until: Option<std::time::Instant>,
     /// **Fed between frames too** ([`FEED_LEVER`]): a page that draws only on
     /// input left the decoder unfed and the bed ran dry (the touch shell's
     /// Options page over the title, checklist 9's block 7.1).
@@ -437,7 +446,7 @@ impl Music {
         let Some(credits) = &mut self.credits else {
             return;
         };
-        self.volume = crate::sound_settings::music_level();
+        self.volume = crate::sound_settings::music_gain();
         if let Ok(mut queue) = self.queue.lock() {
             if !credits.live {
                 if !queue.settled() || queue.gain() > 1e-4 {
@@ -479,7 +488,7 @@ impl Music {
         // The machine's music level (`sound_settings`, its default the
         // beds' 0.55 under menu sound; `MERCS_MUSIC_VOLUME` over it), which
         // the mission's track plays at too.
-        let volume = crate::sound_settings::music_level();
+        let volume = crate::sound_settings::music_gain();
         let queue = Arc::new(Mutex::new(MusicQueue::new()));
         let failed = Arc::new(AtomicBool::new(false));
         let stream = if enabled {
@@ -500,6 +509,7 @@ impl Music {
             curtain: 0.0,
             enabled,
             refused: HashMap::new(),
+            sample_until: None,
             between_frames: feeds_between_frames(std::env::var(FEED_LEVER).ok().as_deref()),
             feeds: FeedLog::default(),
             holding_fade: FADE_SECONDS,
@@ -550,7 +560,7 @@ impl Music {
         match &self.playing {
             Some((number, track)) => format!(
                 "music: {number:02} {} ({:.0}s) at {level:.2}",
-                self.library.title(*number).unwrap_or("?"),
+                self.title(*number),
                 track.seconds()
             ),
             None => format!("music: silent at {level:.2}"),
@@ -576,9 +586,22 @@ impl Music {
             return;
         }
         // The level as the Options page or the in-mission menu last left it.
-        self.volume = crate::sound_settings::music_level();
+        self.volume = crate::sound_settings::music_gain();
         self.curtain = curtain.clamp(0.0, 1.0);
-        let wanted = beds::cue(situation);
+        let mut wanted = beds::cue(situation);
+        let now = std::time::Instant::now();
+        if crate::sound_settings::take_sample(|level| level == crate::sound_settings::Level::Music)
+            .is_some()
+        {
+            self.sample_until = Some(now + SAMPLE_TIME);
+        }
+        // A level moved under music is heard in that music.
+        if wanted != Cue::Silence || self.sample_until.is_some_and(|until| now >= until) {
+            self.sample_until = None;
+        }
+        if self.sample_until.is_some() {
+            wanted = Cue::Single(beds::MAIN_MENU);
+        }
         if !settled && wanted != self.cue {
             // A room is on its way. Hold the bed that is playing, at whatever
             // the curtain leaves of it, and take the change when it arrives.
@@ -638,6 +661,29 @@ impl Music {
             }
             self.feed();
         }
+    }
+
+    /// Whether the music level's sample has played its time, and waits for a
+    /// frame's [`Self::update`] to end it.
+    #[must_use]
+    pub fn sample_over(&self) -> bool {
+        self.sample_until
+            .is_some_and(|until| std::time::Instant::now() >= until)
+    }
+
+    /// Whether what plays is a screen's own track.
+    fn featuring(&self) -> bool {
+        matches!(self.cue, Cue::Feature(_))
+    }
+
+    /// The title of a track of the cue playing.
+    fn title(&self, number: Number) -> String {
+        if self.featuring() {
+            mission::remade_library().title(number).map(str::to_owned)
+        } else {
+            self.library.title(number).map(str::to_owned)
+        }
+        .unwrap_or_else(|| "?".into())
     }
 
     /// The level the music should be at now: its own, less whatever the
@@ -759,17 +805,27 @@ impl Music {
         for offset in 0..tracks.len() {
             let at = (start + offset) % tracks.len();
             let number = tracks[at];
-            if self.refused.contains_key(&number) {
+            if self.refused.contains_key(&(self.featuring(), number)) {
                 continue;
             }
-            match self.library.open(number) {
+            let opened = if self.featuring() {
+                mission::remade_library().open(number)
+            } else {
+                self.library.open(number)
+            };
+            match opened {
                 Ok(mut track) => {
                     // **The main menu's first play skips the intro** (the
                     // owner, 2026-12-10), once a run of the program, and
                     // comes in over a fade of its own.
-                    let from = (self.cue == Cue::Single(beds::MAIN_MENU))
-                        .then(main_menu_first_play)
-                        .flatten();
+                    // A sample skips it too, and leaves that first play be.
+                    let from = if self.sample_until.is_some() {
+                        Some(beds::MAIN_MENU_FROM_SECONDS)
+                    } else {
+                        (self.cue == Cue::Single(beds::MAIN_MENU))
+                            .then(main_menu_first_play)
+                            .flatten()
+                    };
                     if let Some(seconds) = from {
                         track.start_at(seconds);
                     }
@@ -811,16 +867,14 @@ impl Music {
         let at = self.rotation.get(key).copied().unwrap_or(0) % tracks.len();
         let next = (at + 1) % tracks.len();
         self.rotation.insert(key, next);
+        let title = self.title(tracks[at]);
         if tracks[next] == tracks[at]
             && let Some((number, playing)) = &mut self.playing
         {
             match playing.rewind() {
                 // The loop, on the run log: a bed of one goes round from its
                 // start (the main menu's included, whatever its first play).
-                Ok(()) => println!(
-                    "music: {number:02} {} looped to its start (0.0 s)",
-                    self.library.title(*number).unwrap_or("?")
-                ),
+                Ok(()) => println!("music: {number:02} {title} looped to its start (0.0 s)"),
                 Err(reason) => {
                     self.refuse(reason);
                     self.playing = None;
@@ -838,7 +892,8 @@ impl Music {
     }
 
     fn refuse_track(&mut self, number: Number, reason: String) {
-        if self.refused.insert(number, reason.clone()).is_none() {
+        let key = (self.featuring(), number);
+        if self.refused.insert(key, reason.clone()).is_none() {
             eprintln!("shell music: track {number:02} will not play: {reason}");
         }
     }

@@ -958,7 +958,8 @@ impl crate::Client {
                 self.wading.hit(sound)
             };
             let splash = mercs_audio::own::OwnSound { samples, rate };
-            self.sound.own_play(&splash, gain * level, pan, held);
+            self.sound
+                .own_play(&splash, mercs_audio::Kind::Effects, gain * level, pan, held);
         }
         for Step {
             at,
@@ -1004,8 +1005,13 @@ impl crate::Client {
                 None => samples,
             };
             let step = mercs_audio::own::OwnSound { samples, rate };
-            self.sound
-                .own_play(&step, gain * level * STEP_VOLUME, pan, held);
+            self.sound.own_play(
+                &step,
+                mercs_audio::Kind::Effects,
+                gain * level * STEP_VOLUME,
+                pan,
+                held,
+            );
         }
     }
 }

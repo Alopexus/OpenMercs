@@ -110,7 +110,7 @@ fn he_flies_where_the_mission_allows_him() {
             assert_eq!(seat.person_name, "John Gutierrez");
             assert_eq!(seat.attributes, [3, 2000, 500, 500, 1, 0, 5, 0]);
             assert_eq!(seat.mech.chassis_key, "aro");
-            assert_eq!(seat.mech.config.display_name, "Stuka");
+            assert_eq!(seat.mech.config.display_name, "Stingray", "his own");
             assert_eq!(seat.mech.identity, None, "no Mech of the company's");
         }
     }
@@ -131,9 +131,19 @@ fn he_flies_a_generated_contract() {
     assert!(launched(&mut shell, &Allows(Some(0))).aerotech.is_some());
 }
 
-/// Not selected, or under Classic's rules, he stays behind.
+/// Under Classic he flies as under Enhanced (`RULE` 150).
 #[test]
-fn he_stays_behind_unselected_and_under_classic() {
+fn he_flies_under_classic_too() {
+    let mut shell = company();
+    shell.ruleset = Ruleset::CLASSIC;
+    let launch = launched(&mut shell, &Allows(Some(3)));
+    assert!(launch.aerotech.is_some());
+    assert_eq!(launch.ruleset.rules, Ruleset::CLASSIC.rules);
+}
+
+/// Not selected, or under rules without him, he stays behind.
+#[test]
+fn he_stays_behind_unselected_and_without_the_rule() {
     let mut shell = company();
     shell.career.as_mut().unwrap().support[0].selected = false;
     assert!(launched(&mut shell, &Allows(Some(3))).aerotech.is_none());
@@ -154,7 +164,17 @@ fn the_roster_says_whether_he_flies() {
         line
     };
     let mut shell = company();
-    assert!(said(&shell, Some(3)).starts_with("John Gutierrez flies this mission "));
+    assert_eq!(
+        said(&shell, Some(3)),
+        "John Gutierrez flies this mission: until you send him he answers only aircraft and DropShips."
+    );
+    let conduct = shell.ruleset.rules.hired_conduct;
+    shell.ruleset.rules.hired_conduct = Ruleset::CLASSIC.rules.hired_conduct;
+    assert_eq!(
+        said(&shell, Some(3)),
+        "John Gutierrez flies this mission and holds his fire until you send him."
+    );
+    shell.ruleset.rules.hired_conduct = conduct;
     assert_eq!(
         said(&shell, Some(1)),
         "This mission allows one starmate: John Gutierrez stays behind, and no support salary is charged for it."
@@ -170,7 +190,7 @@ fn the_roster_says_whether_he_flies() {
 }
 
 /// **No salary for a mission that bars him; otherwise as it was**, selected
-/// or not, and under Classic whatever the mission. The figure the roster
+/// or not, and without the rule whatever the mission. The figure the roster
 /// shows before the launch is the one charged.
 #[test]
 fn his_salary_is_not_charged_for_a_mission_that_bars_him() {
@@ -193,8 +213,8 @@ fn his_salary_is_not_charged_for_a_mission_that_bars_him() {
     for selected in [true, false] {
         let barred = cost(Some(1), selected, HiredFighter::Flown);
         assert_eq!(barred, (flown - SALARY, 0));
-        let classic = cost(Some(1), selected, HiredFighter::Absent);
-        assert_eq!(classic, (flown, SALARY));
+        let without = cost(Some(1), selected, HiredFighter::Absent);
+        assert_eq!(without, (flown, SALARY));
     }
 }
 

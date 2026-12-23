@@ -2538,6 +2538,24 @@ pub fn resolve(code: i32) -> Option<usize> {
     }
 }
 
+/// **What the markets ask for the equipment of inventory index `index`**:
+/// one price an item in every definition of the archive that sells it
+/// (`EQUP`, which is where the price is stored). `None` for one no market
+/// sells.
+#[must_use]
+pub fn market_equipment_value(index: i32) -> Option<i32> {
+    Some(match index {
+        1 => 2_000,
+        2 => 6_000,
+        3 | 5 => 50_000,
+        4 | 6 => 10_000,
+        7 => 500_000,
+        8 => 200_000,
+        10 => 400_000,
+        _ => return None,
+    })
+}
+
 /// The chassis row whose key matches, compared without regard to case as
 /// the valuation compares.
 #[must_use]

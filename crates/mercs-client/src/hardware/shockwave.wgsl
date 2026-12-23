@@ -53,6 +53,8 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(behind));
     let here = textureLoad(depth, vec2<i32>(frag.xy), 0);
     var offset = vec2<f32>(0.0);
+    // How far from the eye the blasts that move this pixel reach at all.
+    var back = 0.0;
     if here >= terms.frame.y {
         // The scene's point about the eye, where a surface was drawn.
         let ndc = vec2<f32>(
@@ -62,6 +64,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         let h = terms.unproject * vec4<f32>(ndc, here, 1.0);
         let solid = here < 1.0 && abs(h.w) > 1e-20;
         let point = h.xyz / select(1.0, h.w, solid);
+        let level = lying(frag.xy, point, solid);
         let count = min(u32(terms.frame.x), 4u);
         for (var i = 0u; i < count; i++) {
             let ring = terms.rings[i];
@@ -83,16 +86,121 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
                 let shell = (distance(point, ring.world.xyz) - ring.world.w) / max(ring.more.w, 1.0);
                 strength = max(strength, bump(shell));
             }
+            if strength > 0.0 {
+                let ends = length(ring.world.xyz) + ring.world.w;
+                back = max(back, ends);
+                // Before the blast or in it, the ground ripples and what
+                // stands on it does not: a Mech stretched as the ring passed.
+                if solid && length(point) < ends {
+                    strength *= level;
+                }
+            }
             // Read from nearer the middle: what is under the band is pushed
             // outwards.
             let way = toward / reach * vec2<f32>(1.0 / max(squash, 1e-3), 1.0);
             offset -= way * (ring.more.z * strength);
         }
     }
-    var at = frag.xy + offset;
-    let moved = vec2<i32>(clamp(at, vec2<f32>(0.0), size - vec2<f32>(1.0)));
-    if textureLoad(depth, moved, 0) < terms.frame.y {
-        at = frag.xy;
+    return textureSampleLevel(behind, linear_sampler, reached(frag.xy, offset, here, back) / size, 0.0);
+}
+
+// How far a surface lies like ground, 0 upright to 1 lying, from the scene's
+// points beside it. The sky lies.
+fn lying(at: vec2<f32>, point: vec3<f32>, solid: bool) -> f32 {
+    if !solid {
+        return 1.0;
     }
-    return textureSampleLevel(behind, linear_sampler, at / size, 0.0);
+    let across = scene_point(at + vec2<f32>(1.0, 0.0)) - point;
+    let down = scene_point(at + vec2<f32>(0.0, 1.0)) - point;
+    let n = cross(down, across);
+    return smoothstep(0.6, 0.85, abs(n.y) / max(length(n), 1.0e-6));
+}
+
+// The scene's point at a pixel, about the eye.
+fn scene_point(at: vec2<f32>) -> vec3<f32> {
+    let held = clamp(at, vec2<f32>(0.0), vec2<f32>(textureDimensions(depth)) - vec2<f32>(1.0));
+    let ndc = vec2<f32>(
+        (held.x - terms.view.x) / terms.view.z * 2.0 - 1.0,
+        1.0 - (held.y - terms.view.y) / terms.view.w * 2.0,
+    );
+    let h = terms.unproject * vec4<f32>(ndc, textureLoad(depth, vec2<i32>(held), 0), 1.0);
+    return h.xyz / select(h.w, 1.0e-20, abs(h.w) < 1.0e-20);
+}
+
+// **Where a moved pixel reads from**: along its push, never across the outline
+// of a thing that stands before the blast or in it. Read where the push ended,
+// a pixel beside such a Mech took the Mech's colour, and the Mech's own took the
+// sky's: its outline came out torn and doubled (the owner, 2026-12-23). The push
+// is held to `EDGE_SHARE` of the way to the first such outline, so it comes to
+// nothing at the outline and grows evenly from it: nothing crosses, nothing is
+// drawn twice, and the scene beside the Mech only stretches. What stands wholly
+// behind the blast (a ridge against the sky) moves together, as before.
+fn reached(start: vec2<f32>, offset: vec2<f32>, here: f32, back: f32) -> vec2<f32> {
+    let push = length(offset);
+    if push < 0.25 {
+        return start;
+    }
+    let most = vec2<f32>(textureDimensions(behind)) - vec2<f32>(1.0);
+    // Looked for a little past the push's end, so its hold comes on before it.
+    let span = 1.0 / EDGE_SHARE;
+    var clear = 0.0;
+    var last = eye_distance(start, here);
+    var edge = span;
+    for (var look = 1u; look <= LOOKS; look++) {
+        let t = span * f32(look) / f32(LOOKS);
+        let away = seen(clamp(start + offset * t, vec2<f32>(0.0), most));
+        if outline(last, away, back) {
+            // The outline's own place between the two looks.
+            var low = clear;
+            var high = t;
+            for (var half = 0u; half < HALVINGS; half++) {
+                let middle = 0.5 * (low + high);
+                if outline(last, seen(clamp(start + offset * middle, vec2<f32>(0.0), most)), back) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            edge = low;
+            break;
+        }
+        clear = t;
+        last = away;
+    }
+    return clamp(start + offset * min(edge * EDGE_SHARE, 1.0), vec2<f32>(0.0), most);
+}
+
+const EDGE_SHARE: f32 = 0.7;
+const LOOKS: u32 = 8u;
+const HALVINGS: u32 = 4u;
+// The share of its distance, and the units, a surface may step between two
+// looks and still be one surface.
+const SURFACE_STEP: f32 = 0.06;
+const SURFACE_UNITS: f32 = 60.0;
+
+// Whether two places along a push are either side of an outline that holds it:
+// a step in depth whose nearer side is not wholly behind the blast. The
+// cockpit (a distance below nothing) always is.
+fn outline(a: f32, b: f32, back: f32) -> bool {
+    let near = min(a, b);
+    return near < 0.0 || (near < back && abs(a - b) > SURFACE_STEP * near + SURFACE_UNITS);
+}
+
+// How far from the eye the scene stands at a pixel; below nothing, the cockpit.
+fn seen(at: vec2<f32>) -> f32 {
+    let there = textureLoad(depth, vec2<i32>(at), 0);
+    return select(eye_distance(at, there), -1.0, there < terms.frame.y);
+}
+
+// How far from the eye the scene stands at a pixel, world units.
+fn eye_distance(at: vec2<f32>, depth_there: f32) -> f32 {
+    if depth_there >= 1.0 {
+        return 1.0e9;
+    }
+    let ndc = vec2<f32>(
+        (at.x - terms.view.x) / terms.view.z * 2.0 - 1.0,
+        1.0 - (at.y - terms.view.y) / terms.view.w * 2.0,
+    );
+    let h = terms.unproject * vec4<f32>(ndc, depth_there, 1.0);
+    return length(h.xyz) / max(abs(h.w), 1.0e-20);
 }

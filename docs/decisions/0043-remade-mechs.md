@@ -287,7 +287,7 @@ shortened the PPC forearm (61.5 behind the origin, 63 outboard), and he
 asked for the shots to come from the barrel with the simulation unmoved.
 The package may now name **a drawn muzzle**: the remade barrel's tip for a
 fire origin (`remake.json`'s `drawn_muzzles`, `export.py --drawn-muzzle
-<authored key>=<x>,<y>,<z>`), on that origin's node, within 150 of it
+<authored key>=<x>,<y>,<z>`), on that origin's node, within 185 of it
 (`remake::DRAWN_MUZZLE_REACH`), on a drawn part. The fire origin itself is
 not moved and the rig check is unchanged. Under Enhanced, a PPC bolt or
 Gauss slug fired from that origin is drawn from the tip as the drawn rig
@@ -334,6 +334,41 @@ other pilots in a net game and replays show the same. The simulation is not
 touched, and the shots leave from where they left before. `MERCS_BARREL_RECOIL`
 sets the slide and `MERCS_BARREL_GLOW` the glow (`off` for the before); the glow
 and the haze follow the Options row *Heat glow and shimmer*.
+
+**Every weapon from its barrel, and seen to leave it (amended 2026-12-23).**
+Pictures of the nine new Mechs showed an autocannon's round starting above its
+gun and PPC bolts starting on a chest or over a canopy. The owner: "if it's able
+to fix up a few of the shot origin locations as it goes that would also be
+appreciated". Two causes, measured:
+
+- **A location with one drawn muzzle served only PPCs and Gauss slugs.** It now
+  serves every weapon there, as a location of several does: lasers, tracers,
+  flamers and missiles, with their lights, smoke and sparks.
+- **The PPCs' bolts did start at their barrels, but could not be seen there.** A
+  bolt's light fades to nothing at its tail, and while it leaves, its tail is at
+  the muzzle: the first metres were dark. While a bolt is within 50 m, a beam of
+  its colour now runs from the bore along its first 12 m, thinning away
+  (`bolts::leaving`). It is a quarter of the bolt's thickness and a deep blue,
+  because it lies over the bolt's own light: at first it was 0.45 and the whole
+  colour, a white cone wider than the barrel.
+
+And as they were found:
+
+- A shot's tail stays on the barrel **as drawn now**. The shift was taken from
+  where the simulation's origin is now, so the tail stood where the barrel had
+  been when it fired, and a Mech that walked or jumped on left its bolt beside
+  its gun. It is taken from where the shot was fired. A missile's is not (it
+  leaves no tail but its smoke).
+- A shot that still reaches back to its barrel starts 60 units inside it, so it
+  leaves the bore while the barrel is slid back; and a laser's beam, 13.2 m long
+  and drawn half behind its shot, no longer reaches back through the Mech for its
+  first 6.6 m.
+- **A launcher's salvo leaves its tubes in turn** (`remake::tube_of`), at a
+  location that names several muzzles and has no gun barrels cut: the Stalker's,
+  the Javelin's and the Summoner's. The Warhawk's arms keep one barrel a weapon.
+
+A shot with no drawn muzzle is drawn as before, and so is everything under
+Classic and under `MERCS_DRAWN_MUZZLES=off`. The simulation is not touched.
 
 ### 6. Camouflage
 

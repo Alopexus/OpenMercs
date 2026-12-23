@@ -1366,13 +1366,18 @@ pub(crate) mod tests {
         // `target`; Classic's column turns the torso. And one made before
         // `RULE` 144 the repairs alone (gra5 runs on); Classic's column
         // closes its protect. And one made before `RULE` 146 lut1's trap at
-        // its own markers; Classic's column sets it on its bait.
+        // its own markers; Classic's column sets it on its bait. And one made
+        // before 149 no hired fighter, before 150 the Stuka whoever flew, and
+        // before 151 the raw leader's word.
         let classic_then = Ruleset {
             rules: mercs_campaign::ruleset::Rules {
                 target_aim: mercs_campaign::ruleset::TargetAim::Legs,
                 objective_repairs: mercs_campaign::ruleset::ObjectiveRepairs::Corrected,
                 trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
                 masc: mercs_campaign::ruleset::Masc::Absent,
+                hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                hired_model: mercs_campaign::ruleset::HiredModel::Stuka,
+                leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

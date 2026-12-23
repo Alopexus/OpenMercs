@@ -1,6 +1,6 @@
 //! The frozen MechLab display contract. No toolkit, drawing, or durable writes.
 
-use super::mechlab_equipment::{critical_weapon, weapon_category, weapon_label};
+use super::mechlab_equipment::{critical_weapon, technology_at, weapon_category, weapon_label};
 use super::*;
 use mercs_campaign::career::one_group_set;
 use mercs_campaign::coop::LabEdit;
@@ -13,6 +13,11 @@ pub struct CriticalLine {
     pub slot: usize,
     pub code: u16,
     pub label: String,
+    /// **A weapon's technology, or its ammunition's**, in the words the
+    /// inventory's rows use: `Clan` or `Inner Sphere`. None for equipment,
+    /// whose records name no technology (one heat sink, jump jet or CASE
+    /// fits either).
+    pub technology: Option<&'static str>,
     pub category: LabCategory,
     pub active: bool,
     pub changed: bool,
@@ -52,10 +57,20 @@ pub struct LabSection {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabInventoryLine {
+    /// The copy an action on the row takes ([`Shell::lab_place`]): the last
+    /// of them, so the row keeps its place while any is left.
     pub index: usize,
+    /// How many copies the row stands for ([`super::stock::same_copy`]); one
+    /// where fitting a part does not use it up, the list a catalogue.
+    pub quantity: usize,
     pub label: String,
+    /// Its figures; a damaged copy says so first, and one whose twin has
+    /// another value what it is worth.
     pub detail: String,
+    /// Its own, or for ammunition that of the weapon it feeds.
     pub category: LabCategory,
+    pub ammunition: bool,
+    pub damaged: bool,
     pub draggable: bool,
     /// Trial edits supply the same refusal and allocation as the real action.
     pub section_refusals: [Option<&'static str>; 8],
@@ -70,7 +85,10 @@ pub struct LabInventoryLine {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabRefitOffer {
+    /// The copy BUY takes, the last on offer.
     pub index: usize,
+    /// How many of it are on offer.
+    pub quantity: usize,
     pub label: &'static str,
     pub price: i32,
     pub refusal: Option<&'static str>,
@@ -83,6 +101,8 @@ pub struct LabRefitOffer {
 pub struct LabWeaponLine {
     pub index: usize,
     pub label: String,
+    /// As [`CriticalLine::technology`].
+    pub technology: Option<&'static str>,
     pub category: LabCategory,
     pub group: usize,
     /// **Its groups, a bit a group** (tester feedback item 29): several or
@@ -193,6 +213,8 @@ pub struct MechLabView {
     pub armour_points: i32,
     pub armour_points_allowed: i32,
     pub allowance_refusals: [Option<&'static str>; 2],
+    /// Why ALLOCATE REMAINING has nothing to do ([`Shell::lab_fill_armour`]).
+    pub fill_refusal: Option<&'static str>,
     pub movement_refusals: [Option<&'static str>; 2],
     pub engine_refusal: Option<String>,
     pub double_heat_sinks: bool,
@@ -261,6 +283,7 @@ impl Default for MechLabView {
             armour_points: 0,
             armour_points_allowed: 0,
             allowance_refusals: [None; 2],
+            fill_refusal: None,
             movement_refusals: [None; 2],
             engine_refusal: None,
             sink_switch: false,
@@ -415,6 +438,7 @@ impl Shell {
             view.armour_allowance = draft.armour_allowance;
             view.armour_points = draft.armour_points();
             view.armour_points_allowed = draft.armour_points_allowed();
+            view.fill_refusal = draft.fill_armour().err().map(lab::EditRefusal::message);
             for (index, delta) in [-1, 1].into_iter().enumerate() {
                 view.allowance_refusals[index] = draft
                     .clone()
@@ -456,18 +480,36 @@ impl Shell {
                     };
                 }
             }
-            // Copies of an item fit alike, so each kind is tried once, on a
-            // copy of the lab that holds nothing else: with the hold's
-            // thousands of records, a copy of them all for every record and
-            // section would be the page's whole time.
-            let mut tried: Vec<(&mercs_campaign::career::Item, Placement)> = Vec::new();
+            // **Copies are one row.** A career's lab uses a part up; the
+            // others' lists are catalogues, where neither a count nor a value
+            // says anything.
+            let used_up = self
+                .career
+                .as_ref()
+                .is_some_and(|career| career.mode == Mode::MercenaryCommander);
+            let rows = super::stock::copies(&draft.inventory, |a, b| {
+                if used_up {
+                    super::stock::same_copy(a, b)
+                } else {
+                    let b = mercs_campaign::career::Item {
+                        value: a.value,
+                        ..b.clone()
+                    };
+                    super::stock::same_copy(a, &b)
+                }
+            });
+            // Each row's item is tried on a copy of the lab that holds nothing
+            // else: with the hold's thousands of records, a copy of them all
+            // for every row and section would be the page's whole time.
             let mut bare = draft.clone();
             bare.inventory.clear();
-            view.inventory = draft
-                .inventory
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
+            view.inventory = rows
+                .into_iter()
+                .map(|row| {
+                    let index = row.last;
+                    let item = &draft.inventory[index];
+                    let ammunition = item.class == mercs_campaign::career::ItemClass::Ammunition;
+                    let damaged = item.damaged && !ammunition;
                     let label = match item.class {
                         mercs_campaign::career::ItemClass::Weapon
                         | mercs_campaign::career::ItemClass::Ammunition => {
@@ -495,42 +537,51 @@ impl Shell {
                         }
                         .into(),
                     };
-                    let at = tried.iter().position(|(kind, _)| *kind == item);
-                    let at = at.unwrap_or_else(|| {
-                        let placement = place_everywhere(&bare, item, view.selected_section);
-                        tried.push((item, placement));
-                        tried.len() - 1
-                    });
+                    let figures = match item.class {
+                        mercs_campaign::career::ItemClass::Weapon
+                        | mercs_campaign::career::ItemClass::Ammunition => {
+                            mercs_campaign::catalog::SHELL_WEAPONS
+                                .get(item.catalog_index as usize)
+                                .map_or_else(String::new, |row| {
+                                    let ammo =
+                                        item.class == mercs_campaign::career::ItemClass::Ammunition;
+                                    format!(
+                                        "{} · {} crit · {}",
+                                        super::mechlab_equipment::technology(row),
+                                        if ammo { 1 } else { row.critical_slots },
+                                        super::mechlab_equipment::tons(if ammo {
+                                            100
+                                        } else {
+                                            row.mass
+                                        })
+                                    )
+                                })
+                        }
+                        mercs_campaign::career::ItemClass::Equipment => String::new(),
+                    };
+                    let worth = (used_up && super::stock::worth_tells(&draft.inventory, item))
+                        .then(|| format!("worth {}", mercs_campaign::debrief::grouped(item.value)));
+                    let detail = [
+                        damaged.then(|| "Damaged".to_owned()),
+                        Some(figures).filter(|figures| !figures.is_empty()),
+                        worth,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                     let Placement {
                         section_refusals,
                         place_detail,
                         destinations,
-                    } = tried[at].1.clone();
+                    } = place_everywhere(&bare, item, view.selected_section);
                     LabInventoryLine {
                         index,
+                        quantity: if used_up { row.count } else { 1 },
                         label,
-                        detail: match item.class {
-                            mercs_campaign::career::ItemClass::Weapon
-                            | mercs_campaign::career::ItemClass::Ammunition => {
-                                mercs_campaign::catalog::SHELL_WEAPONS
-                                    .get(item.catalog_index as usize)
-                                    .map_or_else(String::new, |row| {
-                                        let ammo = item.class
-                                            == mercs_campaign::career::ItemClass::Ammunition;
-                                        format!(
-                                            "{} · {} crit · {}",
-                                            super::mechlab_equipment::technology(row),
-                                            if ammo { 1 } else { row.critical_slots },
-                                            super::mechlab_equipment::tons(if ammo {
-                                                100
-                                            } else {
-                                                row.mass
-                                            })
-                                        )
-                                    })
-                            }
-                            mercs_campaign::career::ItemClass::Equipment => String::new(),
-                        },
+                        detail,
+                        ammunition,
+                        damaged,
                         category: if item.class == mercs_campaign::career::ItemClass::Equipment {
                             LabCategory::Equipment
                         } else {
@@ -549,7 +600,9 @@ impl Shell {
         }
         if let (Some(career), Some(contract)) = (&self.career, &self.contract) {
             if career.mode == Mode::MercenaryCommander {
-                for (index, item) in contract.offered.items.iter().enumerate() {
+                let offered = &contract.offered.items;
+                for row in super::stock::copies(offered, super::stock::same_copy) {
+                    let (index, item) = (row.last, &offered[row.last]);
                     if item.class != mercs_campaign::career::ItemClass::Equipment {
                         continue;
                     }
@@ -565,6 +618,7 @@ impl Shell {
                     };
                     view.refit_offers.push(LabRefitOffer {
                         index,
+                        quantity: row.count,
                         label,
                         price: item.value,
                         refusal,
@@ -585,6 +639,7 @@ impl Shell {
                 Some(reason)
             };
             view.allowance_refusals = [Some(reason); 2];
+            view.fill_refusal = Some(reason);
             view.movement_refusals = [Some(reason); 2];
             view.engine_refusal = Some(reason.into());
             view.sink_refusal = Some(reason);
@@ -656,6 +711,7 @@ impl Shell {
                     weapon_label(weapon.weapon_class as usize),
                     weapon.instance
                 ),
+                technology: technology_at(weapon.weapon_class as usize),
                 category: weapon_category(weapon.weapon_class as usize),
                 group: weapon.constructor_selector() as usize,
                 // Where the rules read one group a weapon, that one: a set
@@ -740,37 +796,43 @@ impl Shell {
                         .critical_slots
                         .iter()
                         .enumerate()
-                        .map(|(slot, &code)| CriticalLine {
-                            slot,
-                            code: held[slot].unwrap_or(code),
-                            label: if let Some(lost) = held[slot] {
-                                format!("Lost {} (repair)", critical_label(lost, config))
-                            } else if code == 0
-                                && before.is_some_and(|p| p.critical_slots[slot] == 0)
-                                && authored.is_some_and(|p| p.critical_slots[slot] != 0)
-                            {
-                                format!(
-                                    "Lost {} (repair)",
-                                    critical_label(
-                                        authored.unwrap().critical_slots[slot],
-                                        reference.as_ref().unwrap()
-                                    )
-                                )
-                            } else if lab::switch_reserved(code) {
-                                if i32::from(code) / 50 == lab::ALTERNATE_STRUCTURE_FAMILY / 50 {
-                                    "Endo steel".into()
+                        .map(|(slot, &code)| {
+                            // What stood here and is lost, with the
+                            // configuration its code is read in.
+                            let lost = held[slot].map(|lost| (lost, config)).or_else(|| {
+                                authored
+                                    .map(|p| p.critical_slots[slot])
+                                    .filter(|&lost| {
+                                        lost != 0
+                                            && code == 0
+                                            && before.is_some_and(|p| p.critical_slots[slot] == 0)
+                                    })
+                                    .zip(reference.as_ref())
+                            });
+                            let (shown, read_in) = lost.unwrap_or((code, config));
+                            CriticalLine {
+                                slot,
+                                code: held[slot].unwrap_or(code),
+                                technology: critical_weapon(shown, read_in).and_then(technology_at),
+                                label: if lost.is_some() {
+                                    format!("Lost {} (repair)", critical_label(shown, read_in))
+                                } else if lab::switch_reserved(code) {
+                                    if i32::from(code) / 50 == lab::ALTERNATE_STRUCTURE_FAMILY / 50
+                                    {
+                                        "Endo steel".into()
+                                    } else {
+                                        "Ferro-fibrous armour".into()
+                                    }
                                 } else {
-                                    "Ferro-fibrous armour".into()
-                                }
-                            } else {
-                                critical_label(code, config)
-                            },
-                            category: critical_weapon(code, config)
-                                .map_or(LabCategory::Equipment, weapon_category),
-                            active: slot < piece.active_critical_slots().len(),
-                            changed: before.is_none_or(|p| p.critical_slots[slot] != code),
-                            remove_refusal: None,
-                            reserved: held[slot].is_none() && lab::switch_reserved(code),
+                                    critical_label(code, config)
+                                },
+                                category: critical_weapon(code, config)
+                                    .map_or(LabCategory::Equipment, weapon_category),
+                                active: slot < piece.active_critical_slots().len(),
+                                changed: before.is_none_or(|p| p.critical_slots[slot] != code),
+                                remove_refusal: None,
+                                reserved: held[slot].is_none() && lab::switch_reserved(code),
+                            }
                         })
                         .collect(),
                     armour_max: lab::armour_ceiling(config.tonnage, index).unwrap_or(0),
@@ -815,6 +877,10 @@ impl Shell {
         view
     }
 }
+
+/// The most edits one co-op refit or stored design carries
+/// (`mercs_net::coop::MAX_EDITS`).
+const SENT_EDITS: usize = 512;
 
 impl Shell {
     pub(super) fn begin_mechlab(&mut self) {
@@ -921,6 +987,44 @@ impl Shell {
     pub fn lab_armour_allowance(&mut self, delta: i32) -> Effect {
         self.mutate_lab(LabEdit::ArmourAllowance { delta })
     }
+
+    /// **ALLOCATE REMAINING**: all the armour the Mech can still take, on
+    /// its front, in one press ([`lab::WorkingCopy::fill_armour`]). All of
+    /// it or none, and recorded as the armour edits it is made of, which a
+    /// co-op refit and a design hold already.
+    pub fn lab_fill_armour(&mut self) -> Effect {
+        if let Some(reason) = self.customise_refusal() {
+            return self.refuse(reason);
+        }
+        if self.screen != Screen::MechLab {
+            return self.refuse("Open the MechLab first.");
+        }
+        self.begin_mechlab();
+        let Some(working) = &self.lab_working else {
+            return self.refuse("There is no owned Mech to customise.");
+        };
+        let edits = match working.fill_armour() {
+            Ok(edits) => edits,
+            Err(why) => return self.refuse(why.message()),
+        };
+        // What a refit sent to a commander, or a stored design, may hold.
+        let sent = self.coop_lab.is_some() || self.design_lab.is_some();
+        if sent && self.lab_edits.len() + edits.len() > SENT_EDITS {
+            return self.refuse("This refit holds too many changes. Accept or discard it first.");
+        }
+        let mut next = working.clone();
+        for edit in &edits {
+            if let Err(why) = edit.apply(&mut next) {
+                return self.refuse(why.detail());
+            }
+        }
+        self.lab_trim_cursor = next.trim_cursor;
+        self.lab_working = Some(next);
+        self.lab_edits.extend(edits);
+        self.notice = None;
+        Effect::None
+    }
+
     pub fn lab_movement(&mut self, movement: i32) -> Effect {
         self.mutate_lab(LabEdit::Movement { movement })
     }
@@ -2335,6 +2439,78 @@ mod tests {
         let placed = shell.lab_working.as_ref().unwrap().mech.config.pieces[0].critical_slots;
         assert_eq!(placed[..6].iter().filter(|c| **c != 0).count(), 1);
         assert_ne!(placed[3], 0, "{placed:?}");
+    }
+
+    /// **The lab's copies are one row, and FIT takes the last of them.**
+    /// Two ammunition bins apart in the stock, a laser and its damaged twin:
+    /// three rows. A bin fitted leaves the row where it stood with one less,
+    /// and the discard gives it back. Where fitting uses nothing up the same
+    /// stock is a catalogue: one row an item, without a count or a worth.
+    #[test]
+    fn the_labs_copies_are_one_row_and_a_catalogue_has_no_count() {
+        use mercs_campaign::career::{Item, ItemClass};
+        let item = |class, catalog_index, value, damaged| Item {
+            class,
+            catalog_index,
+            value,
+            installed: None,
+            damaged,
+        };
+        let stock = vec![
+            item(ItemClass::Ammunition, 47, 1_000, false),
+            item(ItemClass::Weapon, 56, 40_000, false),
+            item(ItemClass::Weapon, 56, 40_000, true),
+            item(ItemClass::Weapon, 56, 9_000, false),
+            item(ItemClass::Ammunition, 47, 1_000, false),
+        ];
+        let rows = |shell: &Shell| -> Vec<(usize, usize, bool, bool)> {
+            shell
+                .mechlab_view(&NoSource)
+                .inventory
+                .iter()
+                .map(|i| {
+                    (
+                        i.index,
+                        i.quantity,
+                        i.ammunition,
+                        i.detail.contains("worth"),
+                    )
+                })
+                .collect()
+        };
+        let mut shell = bay(20_000_000, 0);
+        let career = shell.career.as_mut().unwrap();
+        let mut mech = mech_with_head(FIXED_HEAD, 4);
+        mech.identity = Some(career.allocate_identity());
+        career.hangar.push(mech);
+        career.inventory = stock.clone();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let before = [
+            (4, 2, true, false),
+            (1, 1, false, true),
+            (2, 1, false, false),
+            (3, 1, false, true),
+        ];
+        assert_eq!(rows(&shell), before);
+        let view = shell.mechlab_view(&NoSource);
+        assert!(view.inventory[2].damaged && view.inventory[2].detail.starts_with("Damaged"));
+        shell.lab_place(4, 0);
+        assert_eq!(rows(&shell)[0], (0, 1, true, false), "{:?}", shell.notice);
+        shell.discard_mechlab();
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        assert_eq!(rows(&shell), before, "the discard gives it back");
+
+        shell.discard_mechlab();
+        shell.career.as_mut().unwrap().mode = Mode::Mercenary;
+        shell.select_tab(Tab::MechLab);
+        shell.choose_lab_mech(0);
+        let catalogue: Vec<_> = rows(&shell).iter().map(|r| (r.1, r.2, r.3)).collect();
+        assert_eq!(
+            catalogue,
+            [(1, true, false), (1, false, false), (1, false, false)]
+        );
     }
 
     /// A source holding one chassis's stock configuration.

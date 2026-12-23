@@ -48,17 +48,30 @@ No `RULE`. **In the original** the DropShip holds 200 critical slots of parts an
 taken off or salvage past them. **Here** it holds 4,000, the most a co-operative player's Mechlab can be sent, and the
 screens show what is used and not what it is out of. **To put the original's back**: `career::DROPSHIP_CAPACITY_SLOTS`.
 
-## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
+## A hired aerotech flies with the lance, in both presets, 2026-12-23 — built, unflown
 
-[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single
-player. **In the original** the support pilot assigned to a mission flies a Stuka from 2 km behind the player, sent
+[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md) and
+[ADR 0322](decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md), `RULE` versions 149 (Enhanced) and
+150 (Classic), single player. **In the original** the support pilot assigned to a mission flies a Stuka, whatever fighter his record names, from 2 km behind the player, sent
 with `ALT+X` and recalled with `ALT+C`, but only beside a lance of at most one wingman, on another pilot's attributes,
-and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, Enhanced flies him beside any lance,
+and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, he flies beside any lance,
+in the fighter his record names, with its own hit areas and muzzles and, under Enhanced, its engine flames,
 on his own attributes, 45 m over the ground under him, and he circles the player 250 m out where the original's turns
-about over his head. Where a mission bars him, the roster says so and his salary is not charged for it; the original
-charges it. He does not come to co-op. **Classic's column has none**, as this project has flown it until now, so this
-is a gap in Classic until the owner's word closes it. **To put it back**: `MERCS_HIRED_FIGHTER=off`. **To have him in
-Classic**: `MERCS_HIRED_FIGHTER=flown`.
+about over his head and into Mechs and craft there. Where a mission bars him, the roster says so and his salary is not
+charged for it; the original charges it. He does not come to co-op. **Under Enhanced** he also answers an aircraft or a
+DropShip that comes after him before he is sent, and gets away from anything else that shoots at him: he climbs to
+395 m, goes up to 800 m from the player, and comes back when it stops. The original's does neither, nor does Classic's.
+**To put it back**: `MERCS_HIRED_CONDUCT=escort` for one who does neither, `defends` for the answer alone, `direct` for the original's way beside the player,
+`MERCS_HIRED_FIGHTER_MODEL=stuka` for the Stuka whoever flies, `MERCS_HIRED_FIGHTER=off` for none.
+
+## An enemy sent back to its group's leader may walk to another actor, 2026-12-23 — a known gap, both presets
+
+[ADR 0323](decisions/0323-a-wingman-comes-back-to-the-player.md), `RULE` version 151. **In the original** an actor whose
+rules send it to its group's leader goes to him, in every group. **Here** that holds for the player's group from 151, so
+a wingman comes back to the player after a kill. In every other group the word still reads as whoever stands in the
+world's first slot after the player's; in five-minute fights on the 108 scenes an enemy stood on it on 13. Correcting it
+moves enemies and waits for the owner's word. **To have the original's**: `MERCS_LEADER_SELECTOR=every`; `slot` for the
+rule before.
 
 ## A pilot's MASC is MechWarrior Online's, Enhanced; the original's in Classic, 2026-12-23 — built, unflown
 
@@ -118,6 +131,34 @@ it runs (charging at full throttle he is 92 m off at the fire, at half throttle 
 `MERCS_TRAP_MARKERS=full` (the DOS release, its whole effect).
 
 ## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
+
+## SELL and REPAIR act on the row that is picked, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), item 5, no `RULE`: the store asks
+whether the career's rules are Classic's.
+
+**What a player would have seen.** SELL on an intact laser, with a damaged one in the stores, sells the damaged one, at
+15% of its value instead of 60%.
+
+**What ours does.** Under Enhanced each acts on the copy picked, at the price shown. Classic keeps the original's.
+
+**Back to the original:** choose Classic; for every ruleset, `Shell::sells_the_picked_copy` answers no.
+
+## A damaged part is repaired only where the repair is paid for, both presets, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), no `RULE`. Specifications:
+[the lab](behavior/campaign-lab-transactions.md), [salvage](behavior/campaign-salvage.md).
+
+**What a player would have seen.** Fit an intact heat sink with a damaged one in the stores, take it off, and both are
+intact. Store a wreck as a Mech and every part the salvage screen called damaged comes off it intact. A ferro-fibrous kit
+bought for 500,000 comes back worth 10,000.
+
+**What ours does.** A damaged part cannot be fitted, a fitting uses up the copy picked, and a stored wreck's damaged
+parts go to the stores damaged. A part that comes off is worth no less than a market asks for it. And a single heat
+sink bought for 2,000 no longer becomes one of 50,000 by going on a Mech and off again, which cost nothing.
+
+**Back to the original:** `intact_kit` without its test, `SalvageSession::store` without the parts it takes off, and
+`returned_value` without its `max`; `take_off` and `use_up` as a plain push and remove.
 
 ## A player salvages only Mechs, both presets, 2026-12-20 — built, unflown
 
@@ -5675,6 +5716,13 @@ No decoded media or simulation state changes.
   economics remain in force. Faction logos are not exported to scratch CEL files;
   the shell uses its existing faction presentation.
 
+- The volumes: the original's *Audio Ctrl* menu has two, sound effects and
+  music. Ours has a master, effects, speech, music and interface, and a switch
+  for the shell's music. Each sound is given its kind where it is started
+  (`mercs_audio::Kind`), and a level multiplies the voice's own gain, so with
+  every level at full the mix is the same samples as without them. A film's
+  sound is one mixed track and follows the master alone; a contract's briefing
+  and the founding letter are speech.
 - Instant Action's seed (ADR 0274, for the owner's word): the original seeds
   the stream with the clock and shows no seed. Ours shows one and mixes the
   typed seed (`instant_action::mix_seed`, MurmurHash3's `fmix32` over the seed
@@ -5767,9 +5815,11 @@ See ADR 0048's G4b appendix and `docs/world-assets/slope-materials.md`.
 
 ## VR comfort and seated camera feeds (V7)
 
-Under VR, the measured cockpit clamp gains a smooth black fade based on the
-unclamped physical head's excess distance (`MERCS_VR_FADE=on|off`, default
-on; full black at 10 cm). Optional turning vignette
+Under VR, the measured cockpit clamp gains a smooth black fade as the head's
+own eyes go past the cockpit's faces, never within ordinary seated movement
+(`MERCS_VR_FADE=on|off`, default on; full black at 10 cm; ADR 0333).
+Unpausing and putting the headset back on recentre the head
+(`MERCS_VR_RECENTRE_ON_RESUME=on|off`, default on). Optional turning vignette
 (`MERCS_VR_VIGNETTE=on|off`, default off) follows cockpit heading speed,
 excluding physical head turns. Outside/free/ordnance views temporarily use
 the remade centre display while the head stays seated; selected instruments

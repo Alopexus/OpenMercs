@@ -54,6 +54,10 @@ geometry, one sheet a model with the points marked and numbered
 | STINGRAB / S_1STING | chassis / node | jet | 2, r 1 m | `SG1ENGIN`'s rear face |
 | STUKA | chassis | jet | 2, r 0.6 m | the nacelles `ST1RENGN`, `ST1LENGN` |
 | SHILONEA, CHIPPEWB / S_1CHIPE | chassis / node | jet | 2, r 1-1.1 m | the fuselage's rear face |
+| STINGRAY, SHILONE, CHIPPEWA (2026-12-24) | chassis | jet | as STINGRAB, SHILONEA, CHIPPEWB | the same meshes, flown by a hired aerotech pilot ([0322](0322-the-hired-fighter-answers-craft-and-flies-in-classic.md)) |
+| REIVER (the same day) | chassis | jet | as CHIPPEWB | the same fuselage: the grille in its rear face |
+| SLAYER (the same day) | chassis | jet | 2, r 0.65 m | the grilles in the wings' rear faces, 5.6 m out |
+| THRUSH, SHOLAGAR (the same day) | chassis | jet | 2, r 0.3 / 0.35 m | the fuselage's back plate, between the fins; neither draws a nozzle |
 | V_BAEROA | node | jet | 1, r 1.2 m | its rear face (its nose is `+z` in its node frame) |
 
 ## What is drawn

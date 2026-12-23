@@ -15,7 +15,7 @@
 // `Shell` call (`mechlab_screen.rs`); the Mech is the desktop's model and
 // turn (`mechlab_screen::touch_lane`).
 
-use mercs_shell::shell::{LabCategory, MechLabView};
+use mercs_shell::shell::{MechLabView, StockFilter};
 
 /// The touch MechLab's step (a context key): 0 LOADOUT, 1 ADD EQUIPMENT,
 /// 2 ARMOUR, 3 ENGINE, 4 GROUPS, 5 PAINT (a design's working copy).
@@ -136,22 +136,21 @@ const ARMOUR_VALUE: f32 = 56.0;
 const ARMOUR_GAP: f32 = 4.0;
 const ARMOUR_STEPPER: f32 = 2.0 * kit::STEPPER_BUTTON + ARMOUR_VALUE + 2.0 * ARMOUR_GAP;
 
-/// The desktop's category order, the chip's cycle (`None` is ALL).
-const LAB_CATEGORIES: [Option<LabCategory>; 5] = [
-    None,
-    Some(LabCategory::Missile),
-    Some(LabCategory::Ballistic),
-    Some(LabCategory::Energy),
-    Some(LabCategory::Equipment),
-];
-
-fn lab_category_word(category: Option<LabCategory>) -> &'static str {
-    match category {
-        None => "ALL",
-        Some(LabCategory::Missile) => "MISSILES",
-        Some(LabCategory::Ballistic) => "BALLISTICS",
-        Some(LabCategory::Energy) => "ENERGY",
-        Some(LabCategory::Equipment) => "EQUIPMENT",
+/// **A row's count of copies** after its name, which `named` is the place
+/// of: `× 4`, nothing for a single one.
+fn stock_copies(painter: &egui::Painter, named: egui::Rect, quantity: usize, ink: theme::Colour) {
+    if let Some(count) = mechlab_screen::copies_words(quantity) {
+        line_mid(
+            painter,
+            named.right() + 8.0,
+            named.center().y,
+            &count,
+            kit::size::BUTTON,
+            Face::Condensed,
+            0.0,
+            ink,
+            false,
+        );
     }
 }
 
@@ -677,11 +676,18 @@ fn lab_loadout(
                     },
                     false,
                 );
-                // The slot's number; why one cannot come out is under the
-                // slots, as a cell's line cannot hold it.
+                // The slot's number and a weapon's technology; why one
+                // cannot come out is under the slots, as a cell's line
+                // cannot hold it.
                 let (words, ink) = (
                     if critical.reserved {
                         format!("slot {:02} · moves", critical.slot + 1)
+                    } else if let Some(technology) = critical.technology {
+                        format!(
+                            "slot {:02} · {}",
+                            critical.slot + 1,
+                            mechlab_screen::short_technology(technology)
+                        )
                     } else {
                         format!("slot {:02}", critical.slot + 1)
                     },
@@ -704,6 +710,18 @@ fn lab_loadout(
                         2.5,
                         kit::colour(palette::AMBER_BRIGHT),
                     );
+                }
+                // Two taps on the part take it off as its `-` does; a drag
+                // stays the scroll's, and the pad has the `-`.
+                let part = egui::Id::new((
+                    "touch-lab-slot",
+                    section.index,
+                    critical.slot,
+                    critical.code,
+                ));
+                let tapped = ui.interact(cell, part, egui::Sense::CLICK).clicked();
+                if mechlab_screen::twice(ui.ctx(), part, tapped) {
+                    *act = Some(Act::LabTakeOff(section.index, critical.slot));
                 }
                 let id = egui::Id::new(("touch-lab-remove", section.index, critical.slot));
                 let remove = egui::Rect::from_min_size(
@@ -850,25 +868,23 @@ fn lab_stock(
         palette::AMBER_DIM,
         None,
     );
-    // CATEGORY: one chip cycling the desktop's filters (decision 4).
+    // CATEGORY: one chip cycling the desktop's tabs (decision 4).
     let filter = context
-        .data(|d| d.get_temp::<Option<LabCategory>>(egui::Id::new(LAB_FILTER)))
-        .flatten();
+        .data(|d| d.get_temp::<StockFilter>(egui::Id::new(LAB_FILTER)))
+        .unwrap_or_default();
+    let tabs = mechlab_screen::STOCK_TABS;
+    let at = tabs.iter().position(|(tab, _)| *tab == filter).unwrap_or(0);
     if kit::chip(
         ui,
         egui::Id::new("touch-lab-category"),
         frame.rect(528.0, kit::PAGE_TOP, 160.0, 48.0),
-        &format!("CATEGORY: {}", lab_category_word(filter)),
-        filter.is_some(),
-        filter.map(|c| kit::colour(stock_tint(c))),
+        &format!("CATEGORY: {}", tabs[at].1.to_uppercase()),
+        filter != StockFilter::All,
+        mechlab_screen::tab_category(filter).map(|c| kit::colour(stock_tint(c))),
     )
     .clicked()
     {
-        let at = LAB_CATEGORIES
-            .iter()
-            .position(|c| *c == filter)
-            .unwrap_or(0);
-        let next = LAB_CATEGORIES[(at + 1) % LAB_CATEGORIES.len()];
+        let next = tabs[(at + 1) % tabs.len()].0;
         context.data_mut(|d| d.insert_temp(egui::Id::new(LAB_FILTER), next));
     }
     // What is being fitted into, in the 240 right of the chip (SEARCH is
@@ -930,14 +946,7 @@ fn lab_stock(
     let words = search.to_lowercase();
     scroll_region(ui, list, "touch-lab-stock", |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let shown: Vec<_> = view
-            .inventory
-            .iter()
-            .filter(|item| {
-                (filter.is_none() || filter == Some(item.category))
-                    && item.label.to_lowercase().contains(&words)
-            })
-            .collect();
+        let shown: Vec<_> = mechlab_screen::stock_shown(view, filter, &words).collect();
         if view.inventory.is_empty() {
             para(
                 ui,
@@ -972,7 +981,12 @@ fn lab_stock(
                 kit::colour(stock_tint(item.category)),
             );
             let refused = item.place_refusal;
-            line_mid(
+            let ink = if refused.is_some() {
+                palette::TEXT_MUTED
+            } else {
+                palette::TEXT_TITLE
+            };
+            let named = line_mid(
                 &painter,
                 body.left() + 20.0,
                 body.top() + 18.0,
@@ -980,13 +994,10 @@ fn lab_stock(
                 kit::size::BUTTON,
                 Face::Condensed,
                 0.0,
-                if refused.is_some() {
-                    palette::TEXT_MUTED
-                } else {
-                    palette::TEXT_TITLE
-                },
+                ink,
                 false,
             );
+            stock_copies(&painter, named, item.quantity, ink);
             // The second line: the item's figures, or why it does not fit
             // (decision 2: the drop's hover, as text).
             let (second, ink) = match refused {
@@ -994,7 +1005,14 @@ fn lab_stock(
                     item.place_detail.clone().unwrap_or_else(|| why.to_owned()),
                     palette::MONEY_NEG,
                 ),
-                None if !item.detail.is_empty() => (item.detail.clone(), palette::TEXT_MUTED),
+                None if !item.detail.is_empty() => (
+                    item.detail.clone(),
+                    if item.damaged {
+                        palette::MONEY_NEG
+                    } else {
+                        palette::TEXT_MUTED
+                    },
+                ),
                 None => (
                     format!(
                         "{} slot{}",
@@ -1015,6 +1033,13 @@ fn lab_stock(
                 ink,
                 false,
             );
+            // Two taps on the row do what FIT does, and where FIT is dark the
+            // notice says why; a drag stays the list's.
+            let line = egui::Id::new(("touch-lab-row", item.index, &item.label));
+            let tapped = ui.interact(body, line, egui::Sense::CLICK).clicked();
+            if mechlab_screen::twice(ui.ctx(), line, tapped) {
+                *act = Some(Act::LabPlace(item.index, view.selected_section));
+            }
             let id = egui::Id::new(("touch-lab-fit", item.index));
             let fit = egui::Rect::from_min_size(
                 egui::pos2(body.right() + 8.0, row.top()),
@@ -1062,7 +1087,7 @@ fn lab_stock(
                 let body = egui::Rect::from_min_size(row.min, egui::vec2(808.0, kit::ROW_TWO));
                 let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
                 painter.rect_filled(body, 0.0, egui::Color32::from_black_alpha(199));
-                line_mid(
+                let named = line_mid(
                     &painter,
                     body.left() + 20.0,
                     body.top() + 18.0,
@@ -1073,6 +1098,7 @@ fn lab_stock(
                     palette::TEXT_TITLE,
                     false,
                 );
+                stock_copies(&painter, named, kit_offer.quantity, palette::TEXT_TITLE);
                 let (second, ink) = match kit_offer.refusal {
                     Some(why) => (
                         format!("{} · {why}", figure(kit_offer.price)),
@@ -1387,7 +1413,17 @@ fn lab_engine(
             let clip = painter.with_clip_rect(
                 egui::Rect::from_min_max(
                     row.min,
-                    egui::pos2(right - kit::STEPPER_WIDTH - 16.0, row.bottom()),
+                    egui::pos2(
+                        right
+                            - kit::STEPPER_WIDTH
+                            - 16.0
+                            - if matches!(control, Control::Allowance) {
+                                FILL_WIDTH + 12.0
+                            } else {
+                                0.0
+                            },
+                        row.bottom(),
+                    ),
                 )
                 .intersect(ui.clip_rect()),
             );
@@ -1407,6 +1443,47 @@ fn lab_engine(
                 false,
             );
             let cy = row.center().y;
+            // ARMOUR SPACE has two controls: the stepper, and before it the
+            // button that places what is left, its reason beside the title.
+            if matches!(control, Control::Allowance) {
+                let id = egui::Id::new("touch-lab-fill-armour");
+                let button = egui::Rect::from_min_size(
+                    egui::pos2(right - kit::STEPPER_WIDTH - 16.0 - FILL_WIDTH, cy - 24.0),
+                    egui::vec2(FILL_WIDTH, 48.0),
+                );
+                seen_in_scroll(ui.ctx(), id, button);
+                let may = view.fill_refusal.is_none();
+                let pressed = kit::button(ui, id, button, "ALLOCATE REMAINING", Kind::Glass, may);
+                if pressed.clicked() {
+                    *act = Some(Act::LabFillArmour);
+                }
+                if let Some(why) = view.fill_refusal.filter(|_| why.is_none()) {
+                    let stop = id.with("explained");
+                    let _ = crate::ui::follow_focus(ui.interact(
+                        pressed.rect,
+                        stop,
+                        egui::Sense::focusable_noninteractive(),
+                    ));
+                    seen_in_scroll(ui.ctx(), stop, button);
+                    line_mid(
+                        &painter.with_clip_rect(
+                            egui::Rect::from_min_max(
+                                row.min,
+                                egui::pos2(button.left() - 12.0, row.bottom()),
+                            )
+                            .intersect(ui.clip_rect()),
+                        ),
+                        row.left() + 132.0,
+                        row.center().y - 9.0,
+                        why,
+                        kit::size::LABEL,
+                        Face::Body,
+                        0.0,
+                        palette::TEXT_MUTED,
+                        false,
+                    );
+                }
+            }
             let id = egui::Id::new(("touch-lab-engine", i));
             let button = egui::Rect::from_min_size(
                 egui::pos2(right - kit::STEPPER_WIDTH, cy - 24.0),
@@ -1476,6 +1553,9 @@ fn lab_engine(
     });
     start
 }
+
+/// The ENGINE step's ALLOCATE REMAINING, left of ARMOUR SPACE's stepper.
+const FILL_WIDTH: f32 = 208.0;
 
 /// The ENGINE step's rows: the kit's two-line row and a gap of 8.
 const ENGINE_PITCH: f32 = 64.0;
@@ -1733,6 +1813,10 @@ fn lab_groups(
                     groups.join(", ")
                 )
             };
+            let second = weapon.technology.map_or_else(
+                || second.clone(),
+                |technology| format!("{technology} · {second}"),
+            );
             row(
                 ui,
                 &weapon.label,

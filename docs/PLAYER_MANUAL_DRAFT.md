@@ -74,6 +74,8 @@ The launcher remembers the folder. Its other pages set the display, soundtrack, 
 
 **Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. Do not run a new setup over an installed copy.
 
+**Messages.** Under **PLAY** the launcher can show a short message from the OpenMercs team: news, or a known fault. The × puts it away. It asks `motd.openmercs.com` when it opens. That address sees your internet address, as any website does, and the launcher sends it nothing else about you or your computer. **Show messages from the OpenMercs team on Home**, on the **UPDATES** page, turns it off.
+
 On Linux, **BROWSE** needs `zenity` or `kdialog` installed. Without one the window says so, and pasting or dropping still works.
 
 When you plug in a stick, a throttle or pedals for the first time, the game asks, over the main menu, which setup it is. Answer with the device's own trigger, or with the keyboard: Enter applies the setup shown, and Esc is "not now". If you choose "not now", it asks again at the next start; an answer is remembered in `controls.json`.
@@ -239,10 +241,11 @@ The left button is not the trigger. The trigger is `Left Ctrl`.
 | The lance | Command Computer (Classic: a list picked by number; Enhanced: a radial, hold B) | B |
 | The lance | Address all points, point 2, point 3 | Alt+1, Alt+2, Alt+3 |
 | The lance | Order the addressed point | Alt+A attack, Alt+D defend, Alt+J or Alt+R join, Alt+F disengage, Alt+W engage at will, Alt+S shut down |
-| The lance | A hired aerotech (Enhanced): attack your target; come back | Alt+X; Alt+C |
+| The lance | A hired aerotech: attack your target; come back | Alt+X; Alt+C |
 | Game | Mission menu (pauses the mission) | Esc |
 | Game | After the mission ends: next viewpoint; leave | Space; Ctrl+Q |
 | Game | Recentre a tracked head (head tracking only) | Insert |
+| Game | Recentre the headset (VR only) | Keypad 5 |
 
 <!-- /BLOCK -->
 
@@ -372,6 +375,15 @@ The touch settings change the hand, size, opacity and look speed.
 
 ---
 
+### 5.6 A VR headset
+
+**PLAY IN STEAMVR** in the launcher starts the game in the headset. Your head does the looking and the leaning; the weapons still go where the torso aims.
+
+- **Sit as you mean to fly.** The game takes the way you sit as the pilot's seat a moment after the headset is on and still.
+- **Keypad 5 recentres the view**, at any time. Look ahead when you press it: the way you face becomes ahead. You may look down to find the key.
+- **Unpausing recentres it too.** Closing the mission menu takes the place your head is in. If you are looking well to the side at that moment, ahead stays where it was. Taking the headset off and putting it back on does the same, where the headset's software reports it.
+- **The view goes dark when you lean into the cockpit's wall, canopy or dash.** Lean back and it clears. If it is dark while you sit normally, press keypad 5.
+
 ## 6. Flying a mission
 
 ### 6.1 The HUD
@@ -413,7 +425,7 @@ Your lancemates take orders from the Command Computer (`B`). You can address all
 
 `Alt+1`, `Alt+2` and `Alt+3` address all points, point 2 and point 3. The Command Computer also changes the formation: echelon left or right, line abreast, line astern, V and wedge.
 
-**A hired aerotech** flies with you under Enhanced rules, in single player. Hire him at a Starport on **PERSONNEL**, **SUPPORT**, and press **SELECT SUPPORT**. He joins from 2 km behind in a Stuka, circles you and holds his fire. `Alt+X` sends him at your target and `Alt+C` calls him back; in the Command Computer he is **Aerotech**, below your lancemates, and he takes those two orders and no other. On a touch screen: **ORDERS**, **AERO**, then **STRIKE** or **RECALL**. An order given to all is not for him. He comes on missions that allow three starmates or more and on generated contracts. **PERSONNEL** and the briefing say whether he flies the next one, and a mission that bars him does not charge his salary. If he is shot down you lose him; if he comes home his fighter is whole again, free.
+**A hired aerotech** flies with you in single player. Hire him at a Starport on **PERSONNEL**, **SUPPORT**, and press **SELECT SUPPORT**. He joins from 2 km behind in the fighter his record names, circles you and holds his fire; under Enhanced rules he answers an aircraft or a DropShip that comes after him, and from anything else that shoots at him he climbs away, up to 800 m from you, until it stops; then he comes back. Sent at a target he stays at it and does not get away, so he is shot down sooner. `Alt+X` sends him at your target and `Alt+C` calls him back; in the Command Computer he is **Aerotech**, below your lancemates, and he takes those two orders and no other. On a touch screen: **ORDERS**, **AERO**, then **STRIKE** or **RECALL**. An order given to all is not for him. He comes on missions that allow three starmates or more and on generated contracts. **PERSONNEL** and the briefing say whether he flies the next one, and a mission that bars him does not charge his salary. If he is shot down you lose him; if he comes home his fighter is whole again, free.
 
 ### 6.7 The mission menu
 
@@ -436,11 +448,11 @@ A career's screens are tabs along the top: **BRIDGE**, **MERCNET**, **CONTRACTS*
 
 - **Contracts**: choose a contract, read its briefing and depart. The game picks none for you: after a load, or on a new board, **REVIEW DEPARTURE** is grey until you choose one, unless the board has only one.
 - **HANGAR**: the Mech bay. The contract's Mechs for sale, and your own.
-- **MECHLAB**: edit a Mech's loadout from your inventory. A Mech's heat sinks are single or double, and the Whole Mech panel says which. Only the *Upgrade heat sinks* and *Downgrade heat sinks* kits change that: fitting one takes every heat sink off the Mech and returns them to your inventory, and you then fit sinks of the new kind that you own. A double takes three slots on an Inner Sphere Mech and two on a Clan Mech. In the Instant Action and multiplayer Mech lab, which has no kits, the Whole Mech panel has a switch that does the same, and two more beside it: the armour, standard or ferro-fibrous, and the internal structure, standard or endo steel (the ENGINE step on a touch screen). Each reserves the slots the *Ferro-fibrous armour* or *Endo steel* kit takes in a career, 14 on an Inner Sphere Mech and 7 on a Clan Mech: first in the centre torso, then the side torsos, the legs and the arms, never the head. A reserved slot is shown dimmed and marked "moves": fit a weapon, equipment or an XL engine into it and it moves to the next free slot, so it never blocks a part while the Mech has room. A part is refused only when the whole Mech lacks the slots, with the numbers, and a reserved slot comes out only by switching its kind back to standard. A career's Mech lab does the same with the kits: fitting the *Ferro-fibrous armour* or *Endo steel* kit reserves its slots at once, they move aside for parts in the same way, and **RETURN KIT** on the Whole Mech panel (the ENGINE step on a touch screen) takes the kind off and puts the kit back in your inventory. **WEAPON GROUPS** (the **GROUPS** step on a touch screen) puts each fitted weapon in one of the five groups and sets each group to chain fire or group fire. Both are part of the lab's work: **ACCEPT** keeps them with the Mech and the career's save, at no charge, and the Mech launches with them. You can set them between the missions of a contract too, while the rest of the Mech lab waits for a Starport, and what you change in flight stays with the Mech after the mission. Under Classic a weapon is in one group and the whole Mech has one fire-mode toggle, set in flight: a Classic mission leaves the shared groups and fire modes you set under Enhanced as they were.
-- **STORE**: buy and sell equipment.
+- **MECHLAB**: edit a Mech's loadout from your inventory. Copies of an item are one row with their count (× 4), and **Ammo** has its own tab beside the weapons'. Double-click a row (tap it twice on a touch screen) to fit it into the selected section, and a fitted part to take it off, or use **FIT** and **−**; what cannot be done says why in the bar. Anywhere on a section's card selects the section. **ALLOCATE REMAINING ARMOUR**, in the Whole Mech panel (on a touch screen, on the **ARMOUR SPACE** row), spreads all the armour the free tonnage still allows evenly over the front; rear armour stays as you set it. A fitted weapon and its ammunition say whether they are Clan or Inner Sphere, in the slots and in the weapon groups. A Mech's heat sinks are single or double, and the Whole Mech panel says which. Only the *Upgrade heat sinks* and *Downgrade heat sinks* kits change that: fitting one takes every heat sink off the Mech and returns them to your inventory, and you then fit sinks of the new kind that you own. A double takes three slots on an Inner Sphere Mech and two on a Clan Mech. In the Instant Action and multiplayer Mech lab, which has no kits, the Whole Mech panel has a switch that does the same, and two more beside it: the armour, standard or ferro-fibrous, and the internal structure, standard or endo steel (the ENGINE step on a touch screen). Each reserves the slots the *Ferro-fibrous armour* or *Endo steel* kit takes in a career, 14 on an Inner Sphere Mech and 7 on a Clan Mech: first in the centre torso, then the side torsos, the legs and the arms, never the head. A reserved slot is shown dimmed and marked "moves": fit a weapon, equipment or an XL engine into it and it moves to the next free slot, so it never blocks a part while the Mech has room. A part is refused only when the whole Mech lacks the slots, with the numbers, and a reserved slot comes out only by switching its kind back to standard. A career's Mech lab does the same with the kits: fitting the *Ferro-fibrous armour* or *Endo steel* kit reserves its slots at once, they move aside for parts in the same way, and **RETURN KIT** on the Whole Mech panel (the ENGINE step on a touch screen) takes the kind off and puts the kit back in your inventory. **WEAPON GROUPS** (the **GROUPS** step on a touch screen) puts each fitted weapon in one of the five groups and sets each group to chain fire or group fire. Both are part of the lab's work: **ACCEPT** keeps them with the Mech and the career's save, at no charge, and the Mech launches with them. You can set them between the missions of a contract too, while the rest of the Mech lab waits for a Starport, and what you change in flight stays with the Mech after the mission. Under Classic a weapon is in one group and the whole Mech has one fire-mode toggle, set in flight: a Classic mission leaves the shared groups and fire modes you set under Enhanced as they were.
+- **STORE**: buy, sell and repair equipment. Under Enhanced, **SELL** and **REPAIR** act on the row you pick; under Classic, **SELL** takes a damaged copy first, as the original did.
 - **REPAIR**: repair your Mechs, a section at a time or all in one press, for a price (free in Mercenary mode).
 - **PERSONNEL**: the people you can hire, and the ones you have. **SUPPORT** is the aerotech pilot (section 6.6).
-- **After a won mission**: the debrief, then salvage where there is some.
+- **After a won mission**: the debrief, then salvage where there is some. A damaged part cannot be fitted until you repair it in the **STORE**, for 15% of its value. **STORE MECH** keeps a wreck as a Mech; its damaged parts come off and go to your stores.
 - **Saves**: the Save and Load screen.
 
 Mission payment, salary, repairs and parts follow the original's rules; the project's specifications are in `docs/behavior/campaign-*.md`.
@@ -454,7 +466,7 @@ The title's **INSTANT ACTION** sets up a single mission, outside any career.
 - **Your lance** and the **enemy lance** have three places each. The arrows step through a chassis's variants and then your saved designs, and **CHANGE MECH** opens the list to search. Any enemy can be random. Your lancemates' places and the second and third enemies' can be left empty.
 - **EDIT A COPY IN MECHLAB** opens the MechLab on a copy: the loadout, armour, engine, heat sinks, weapon groups and paint. **SAVE AS** keeps it as a design you can pick here and in multiplayer.
 - **The mission** is random, search and destroy, defend or recon, on a random or chosen planet, at EASY, MEDIUM or HARD, which sets the enemy pilots' skill.
-- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one.
+- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one, and so does opening the page from the main menu. Coming back from the mission keeps the seed, so you can fly it again.
 - **LAUNCH** flies it. You come back to this page when it ends.
 
 ---
@@ -493,7 +505,7 @@ Co-op is a career with friends. The commander hosts the career, up to three play
 **Options** has four tabs.
 
 - **GAMEPLAY**: the preset, the difficulty, the combat, AI and ground switches (section 4).
-- **PRESENTATION**: the preset, the Mechs, the picture, music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
+- **PRESENTATION**: the preset, the Mechs, the picture, the volumes and the music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
 - **GRAPHICS**: this machine's settings, saved in `graphics.json` and not in a career. Six tabs of rows: **DISPLAY** (resolution, window mode, vertical sync, frame cap, render scale, anti-aliasing, bloom, field of view and others), **QUALITY**, **COCKPIT**, **HUD**, **VR** and **ADVANCED**. Each row has a line under it that says what it does and whether a change takes effect at once, at the next flight, or at the next start.
 - **CONTROLS**: section 5.
 
@@ -509,7 +521,27 @@ Classic's look keeps the original's picture whatever the quality rows say, and t
 
 ---
 
-## 11. The original soundtrack
+## 11. Sound and music
+
+### 11.1 The volumes
+
+Options, **PRESENTATION**, **Volume**, each from off to full in steps of 5 percent:
+
+| Volume | What it covers |
+| --- | --- |
+| **Master volume** | everything, over the volumes below and the films' own sound |
+| **Effects** | weapons, engines, blasts, weather, and the menus' rooms and doors |
+| **Speech** | your Mech's computer, your lance, briefings, the founding letter and the starport's announcements |
+| **Music** | the missions' tracks and the menus' music |
+| **Interface** | the menus' own sounds: the terminal's chime and a page writing itself in |
+
+A change is heard at once, and a short sound of that kind plays when you let go. All start at full except the music, which starts at 55 percent. On the desktop, **DEFAULT** on a row you have moved puts it back. In a mission, `Esc`, Options, **SOUND** has the first four.
+
+**Music in the menus** turns the menus' music off and leaves the missions' alone.
+
+These are this machine's, kept in `sound.json`, and both presets use them.
+
+### 11.2 The original soundtrack
 
 The original game's music was CD audio. OpenMercs plays either the project's remade soundtrack or your own copy of the original's tracks. The remade set is the default under Enhanced. Classic plays your copy, from a folder you name; if no folder is set, a mission under Classic plays the remade set.
 
@@ -517,7 +549,6 @@ Options, **PRESENTATION**, **Music**:
 
 - The switch "Missions play the remade soundtrack" (off: your own copy, from the folder below).
 - **Original soundtrack folder** (this machine): a folder of the original CD's tracks.
-- **Music level**: this machine's, zero is off.
 - A track's loop: with no gap, or to its end and on at the next poll (the disc's gap).
 
 Your folder may hold Ogg Vorbis, FLAC, MP3, WAV or Opus files. The game numbers them by their track-number tag, else by the number the file's name opens with, else by the number after the word "Track" in its name. Numbered from 01, with 01 as Scalpel, makes it CD track 2: the data track is left out, so 01 plays for CD track 2 and 21 for CD track 22. A rip numbered 02 to 22, as the disc, is read as the disc. A collection numbered any other way is refused in the log rather than guessed, and two files claiming one number leave that number unplayed.

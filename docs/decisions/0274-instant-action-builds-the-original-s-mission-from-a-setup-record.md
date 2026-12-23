@@ -135,7 +135,8 @@ turning preview (`bay_detail::preview`).
 - **Seed**: the typed number shown (never the mixed one); a field to type one (a whole number 0 to 4294967295;
   anything else is refused on the page and the seed stays); ROLL draws a new one from the clock, in six digits;
   COPY puts it on the clipboard. **The seed is kept after a mission until ROLL** (the original rolls a new
-  mission on every return): the page says so under the field.
+  mission on every return): the page says so under the field. Since 2026-12-24 opening the page from the main
+  menu draws a new seed too; the other choices stay.
 - **LAUNCH** builds the record (`instant_action::build`) under the game's difficulty (Options: EASY 0, MEDIUM 1,
   HARD 2) and the shell's ruleset, and hands its launch to the client as `Effect::InstantActionMission`, which the
   Instant Action arm flies with `Some(&launch)` (`build_mission`, and the preset restart's relaunch). A refusal is
@@ -465,8 +466,9 @@ override is independent of these options.
 
 ## Reviewing generated terrain after checklist 11
 
-`MERCS_INSTANT_ACTION_SEED` supplies the initial value of the visible seed
-field as an unsigned decimal integer. Typing and ROLL still work. The page
+`MERCS_INSTANT_ACTION_SEED` supplies the visible seed field's value each time
+the page is opened from the main menu, as an unsigned decimal integer. Typing
+and ROLL still work. The page
 uses the clock when this value is absent or invalid. Generation and the seed
 mix are unchanged. This makes a flight comparison repeatable from the title.
 

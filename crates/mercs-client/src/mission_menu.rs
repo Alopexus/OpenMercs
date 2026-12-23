@@ -33,6 +33,7 @@
 
 use crate::preset_restart::Side;
 use crate::settings_rows::{self as rows, Change, Control, Id};
+use crate::sound_settings::Level;
 use mercs_shell::theme::{self, palette, type_ramp};
 
 /// The menu on the touch frame (touch-1): the same model, laid out to fit.
@@ -135,9 +136,9 @@ pub enum Setting {
     Row(Id),
     /// This flight's cockpit mode, Active or Quiet, as `End` switches it.
     Cockpit,
-    /// The music level (the original's *Audio Ctrl* Music slider, zero
-    /// off), kept for this machine (`sound_settings`).
-    Music,
+    /// One of the player's volumes (the original's *Audio Ctrl* sliders,
+    /// zero off), kept for this machine (`sound_settings`).
+    Volume(Level),
 }
 
 /// An entry of a tab: a heading over the settings that follow it, or a
@@ -214,7 +215,12 @@ pub fn entries(tab: Tab, situation: Situation) -> Vec<Entry> {
             ]);
             entries
         }
-        Tab::Sound => vec![S(Setting::Music)],
+        // Nothing in a mission is of the interface's kind.
+        Tab::Sound => Level::ALL
+            .into_iter()
+            .filter(|level| *level != Level::Interface)
+            .map(|level| S(Setting::Volume(level)))
+            .collect(),
         Tab::Vr => {
             let mut entries = vec![
                 row(Id::VrDistance),
@@ -675,12 +681,12 @@ pub const fn setting_label(setting: Setting) -> &'static str {
     match setting {
         Setting::Row(id) => rows::label(id),
         Setting::Cockpit => "Cockpit",
-        Setting::Music => "Music",
+        Setting::Volume(level) => level.name(),
     }
 }
 
-/// The place of `level` among the music's levels.
-fn music_stop(level: f32) -> usize {
+/// The place of `level` among the levels a row steps through.
+fn volume_stop(level: f32) -> usize {
     let levels = &crate::sound_settings::LEVELS;
     (0..levels.len())
         .min_by(|a, b| {
@@ -691,15 +697,15 @@ fn music_stop(level: f32) -> usize {
         .unwrap_or(0)
 }
 
-/// **The music level a change makes**, none where it changes nothing.
+/// **What a change makes of a level**, none where it changes nothing.
 #[must_use]
-pub fn music_after(change: Change) -> Option<f32> {
+pub fn volume_after(level: Level, change: Change) -> Option<f32> {
     let levels = &crate::sound_settings::LEVELS;
     let last = levels.len() - 1;
-    let now = music_stop(crate::sound_settings::music_level());
+    let now = volume_stop(level.now());
     let next = match change {
         Change::Step(by) => (now as i32 + i32::from(by)).clamp(0, last as i32) as usize,
-        Change::Forward => music_stop(crate::sound_settings::next_level(levels[now])),
+        Change::Forward => volume_stop(crate::sound_settings::next_level(levels[now])),
         Change::Number(stop) => usize::from(stop).min(last),
         Change::Choose(_) => return None,
     };
@@ -720,14 +726,14 @@ pub fn control(setting: Setting, situation: Situation) -> Control {
             "QUIET",
             situation.cockpit == Some(crate::cockpit_modes::Mode::Quiet),
         ),
-        Setting::Music => {
+        Setting::Volume(which) => {
             use crate::sound_settings as sound;
-            let level = sound::music_level();
+            let level = which.now();
             Control::Track {
                 low: 0,
                 high: (sound::LEVELS.len() - 1) as u8,
-                mark: music_stop(sound::DEFAULT_MUSIC_LEVEL) as u8,
-                value: music_stop(level) as u8,
+                mark: volume_stop(which.default()) as u8,
+                value: volume_stop(level) as u8,
                 words: sound::level_words(level),
             }
         }
@@ -749,11 +755,13 @@ pub fn locked(setting: Setting, situation: Situation) -> Option<String> {
                 None
             }
         }
-        Setting::Music if crate::sound_settings::music_lever().is_some() => Some(format!(
-            "Music volume is set by {}.",
-            crate::sound_settings::MUSIC_LEVER
-        )),
-        Setting::Cockpit | Setting::Music => None,
+        Setting::Volume(Level::Music) if crate::sound_settings::music_lever().is_some() => {
+            Some(format!(
+                "Music volume is set by {}.",
+                crate::sound_settings::MUSIC_LEVER
+            ))
+        }
+        Setting::Cockpit | Setting::Volume(_) => None,
     }
 }
 
@@ -786,7 +794,7 @@ pub fn strip(setting: Setting, situation: Situation) -> String {
         }
         Setting::Row(id) => rows::strip(id, &scene(situation)),
         Setting::Cockpit => "Quiet moves instruments to the HUD. Press End to switch.".to_owned(),
-        Setting::Music => "Slide left to mute. Applies at once.".to_owned(),
+        Setting::Volume(_) => "Slide left to mute. Applies at once.".to_owned(),
     }
 }
 
@@ -796,7 +804,7 @@ pub const fn tab_about(tab: Tab) -> &'static str {
     match tab {
         Tab::Graphics => "Display and quality. Left/right for tabs, down for settings.",
         Tab::Cockpit => "Cockpit displays. Left/right for tabs, down for settings.",
-        Tab::Sound => "Music volume. Left/right for tabs, down for settings.",
+        Tab::Sound => "Volume. Left/right for tabs, down for settings.",
         Tab::Vr => "Headset HUD. Left/right for tabs, down for settings.",
     }
 }
@@ -2340,7 +2348,10 @@ mod tests {
             ..HEADSET
         };
         assert!(!settings(Tab::Cockpit, classic).contains(&Setting::Cockpit));
-        assert_eq!(settings(Tab::Sound, CAMPAIGN), vec![Setting::Music]);
+        assert_eq!(
+            settings(Tab::Sound, CAMPAIGN),
+            [Level::Master, Level::Effects, Level::Speech, Level::Music].map(Setting::Volume)
+        );
         assert_eq!(
             settings(Tab::Vr, HEADSET),
             vec![
@@ -2414,9 +2425,10 @@ mod tests {
         assert_eq!(menu.click(Click::Item(bob), CAMPAIGN), Outcome::Stay);
         assert_eq!(menu.chosen(), bob);
         let music =
-            options(Tab::Sound, CAMPAIGN).click(Click::Value(1, Change::Number(3)), CAMPAIGN);
+            options(Tab::Sound, CAMPAIGN).click(Click::Value(4, Change::Number(3)), CAMPAIGN);
         assert!(
-            music == Outcome::Change(Setting::Music, Change::Number(3)) || music == Outcome::Stay,
+            music == Outcome::Change(Setting::Volume(Level::Music), Change::Number(3))
+                || music == Outcome::Stay,
             "the music's level, unless its lever decides it: {music:?}"
         );
         assert_eq!(
@@ -2546,7 +2558,7 @@ mod tests {
             mark,
             value,
             words,
-        } = control(Setting::Music, CAMPAIGN)
+        } = control(Setting::Volume(Level::Music), CAMPAIGN)
         else {
             panic!("the music is a track");
         };
@@ -2557,11 +2569,11 @@ mod tests {
         );
         assert!(value <= high);
         assert!(words == "Off" || words.ends_with('%'), "{words}");
-        assert_eq!(setting_label(Setting::Music), "Music");
-        assert_eq!(music_stop(0.0), 0);
-        assert_eq!(music_stop(0.56), 4);
-        assert_eq!(music_stop(1.0), 7);
-        assert_eq!(music_after(Change::Choose(2)), None);
+        assert_eq!(setting_label(Setting::Volume(Level::Music)), "Music");
+        assert_eq!(volume_stop(0.0), 0);
+        assert_eq!(volume_stop(0.56), 4);
+        assert_eq!(volume_stop(1.0), 7);
+        assert_eq!(volume_after(Level::Music, Change::Choose(2)), None);
     }
 
     /// **The field of view's row** (ADR 0153), on the desktop and not in a

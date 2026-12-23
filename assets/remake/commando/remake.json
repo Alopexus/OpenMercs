@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "commando",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 21512,
+ "triangles": 42770,
  "parts": {
   "CM1DECLL": {
    "node": 65541,
@@ -16,42 +16,42 @@
   },
   "CM1LFTOE": {
    "node": 65543,
-   "triangles": 332,
+   "triangles": 650,
    "drawn": true
   },
   "CM1LLLEG": {
    "node": 65542,
-   "triangles": 1685,
+   "triangles": 3020,
    "drawn": true
   },
   "CM1LRTOE": {
    "node": 65544,
-   "triangles": 276,
+   "triangles": 600,
    "drawn": true
   },
   "CM1LULEG": {
    "node": 65540,
-   "triangles": 1741,
+   "triangles": 3248,
    "drawn": true
   },
   "CM1RFTOE": {
    "node": 65548,
-   "triangles": 332,
+   "triangles": 650,
    "drawn": true
   },
   "CM1RLLEG": {
    "node": 65547,
-   "triangles": 1682,
+   "triangles": 3020,
    "drawn": true
   },
   "CM1RRTOE": {
    "node": 65549,
-   "triangles": 276,
+   "triangles": 600,
    "drawn": true
   },
   "CM1RULEG": {
    "node": 65545,
-   "triangles": 1742,
+   "triangles": 3248,
    "drawn": true
   },
   "CM1WINSH": {
@@ -61,22 +61,22 @@
   },
   "CM1_HEAD": {
    "node": 65550,
-   "triangles": 5850,
+   "triangles": 11724,
    "drawn": true
   },
   "CM1_HIPS": {
    "node": 65537,
-   "triangles": 1856,
+   "triangles": 3860,
    "drawn": true
   },
   "CM1_LARM": {
    "node": 65558,
-   "triangles": 2782,
+   "triangles": 6306,
    "drawn": true
   },
   "CM1_RARM": {
    "node": 65560,
-   "triangles": 2900,
+   "triangles": 5786,
    "drawn": true
   }
  },
@@ -135,6 +135,86 @@
     -1.156,
     569.0,
     0.397
+   ]
+  }
+ },
+ "drawn_muzzles": {
+  "65554": {
+   "authored_key": 18,
+   "position": [
+    -36.0,
+    665.3,
+    127.7
+   ],
+   "more": [
+    [
+     -0.4,
+     665.0,
+     127.6
+    ],
+    [
+     35.1,
+     662.6,
+     127.5
+    ],
+    [
+     -36.3,
+     626.8,
+     126.0
+    ],
+    [
+     -1.0,
+     627.4,
+     126.1
+    ],
+    [
+     36.0,
+     625.6,
+     126.1
+    ]
+   ]
+  },
+  "65559": {
+   "authored_key": 23,
+   "position": [
+    216.2,
+    600.6,
+    297.5
+   ]
+  },
+  "65561": {
+   "authored_key": 25,
+   "position": [
+    -240.4,
+    616.9,
+    263.7
+   ],
+   "more": [
+    [
+     -217.7,
+     616.9,
+     263.7
+    ],
+    [
+     -194.4,
+     617.0,
+     263.7
+    ],
+    [
+     -240.4,
+     587.8,
+     263.7
+    ],
+    [
+     -217.7,
+     587.8,
+     263.7
+    ],
+    [
+     -194.5,
+     587.8,
+     263.7
+    ]
    ]
   }
  },

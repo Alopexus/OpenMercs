@@ -91,6 +91,7 @@ impl VrFrames {
         };
         vr.last_display = None;
         vr.report = Report::default();
+        vr.head.another_flight();
         if let Some(hands) = vr.hands.clone() {
             crate::pad::set_second_source(Some(Box::new(crate::pad::XrPad::new(hands))));
         }

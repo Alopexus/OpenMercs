@@ -496,6 +496,38 @@ impl Candidate {
         })
     }
 }
+impl Candidate {
+    /// The parts on it that are damaged: TAKE brings them so, and so does
+    /// storing the wreck as a Mech.
+    pub fn damaged_parts(&self) -> impl Iterator<Item = &RecoveredPart> {
+        self.parts.iter().filter(|part| part.item.damaged)
+    }
+
+    /// `part` off the wreck: its slots empty, its records gone, the cooling
+    /// or the jump it gave with it. Its repair reference lets it go too,
+    /// where the wreck has one for its fixed components: a part taken off
+    /// is not one lost, for the bay to put back.
+    fn lift(&mut self, part: &RecoveredPart) {
+        let cooling = if lab::has_double_heat_sinks(&self.mech.config) {
+            2
+        } else {
+            1
+        };
+        for config in std::iter::once(&mut self.mech.config).chain(&mut self.mech.repair_config) {
+            if part.code / 100 == 80 {
+                config.base_cooling = (config.base_cooling - cooling).max(0);
+            }
+            if part.code / 100 == 85 {
+                config.jump = (config.jump - 1).max(0);
+            }
+            for &(s, c) in &part.cells {
+                config.pieces[s].critical_slots[c] = 0;
+            }
+            rebuild(config);
+        }
+        self.parts.retain(|p| p.code != part.code);
+    }
+}
 fn rebuild(config: &mut mercs_formats::mek::MekConfig) {
     let live: Vec<u16> = config
         .pieces
@@ -606,24 +638,7 @@ impl SalvageSession {
         if !movable(code) {
             return Err("Selected critical cannot be moved.");
         }
-        let candidate = &mut self.candidates[candidate];
-        let cooling = if lab::has_double_heat_sinks(&candidate.mech.config) {
-            2
-        } else {
-            1
-        };
-        if code / 100 == 80 {
-            candidate.mech.config.base_cooling =
-                (candidate.mech.config.base_cooling - cooling).max(0);
-        }
-        if code / 100 == 85 {
-            candidate.mech.config.jump = (candidate.mech.config.jump - 1).max(0);
-        }
-        for (s, c) in part.cells {
-            candidate.mech.config.pieces[s].critical_slots[c] = 0;
-        }
-        rebuild(&mut candidate.mech.config);
-        candidate.parts.retain(|p| p.code != code);
+        self.candidates[candidate].lift(&part);
         self.working.inventory.push(part.item);
         self.taken[part.category.index()] += 1;
         Ok(())
@@ -669,7 +684,15 @@ impl SalvageSession {
         self.candidates.push(candidate);
         Ok(())
     }
-    pub fn store(&mut self, index: usize) -> Result<(), &'static str> {
+    /// **The wreck at `index` joins the hangar as a Mech**, and its damaged
+    /// parts go to the stores, damaged, as [`Self::take`] takes them (ADR
+    /// 0336). A fitted part has no condition, so one left on the Mech is
+    /// repaired for nothing: the original stores the wreck without reading
+    /// its parts' states (`+0x4E8`, which only the take at `0x100645A0`
+    /// reads), and its lab then takes each off intact. The parts need room
+    /// in the hold, and do not count towards [`TAKE_LIMIT`]. Returns how
+    /// many there were.
+    pub fn store(&mut self, index: usize) -> Result<usize, &'static str> {
         let c = self
             .candidates
             .get(index)
@@ -680,6 +703,18 @@ impl SalvageSession {
         if self.working.hangar.len() >= 12 {
             return Err("Cannot store any more Mechs.");
         }
+        let damaged: Vec<RecoveredPart> = c.damaged_parts().cloned().collect();
+        let room: i32 = damaged.iter().filter_map(|p| hold_slots(&p.item)).sum();
+        if room > 0 && used_capacity(&self.working) + room > HOLD_CAPACITY {
+            return Err("The DropShip has no room for this Mech's damaged parts.");
+        }
+        for part in &damaged {
+            self.candidates[index].lift(part);
+        }
+        let count = damaged.len();
+        self.working
+            .inventory
+            .extend(damaged.into_iter().map(|part| part.item));
         let Candidate { mut mech, name, .. } = self.candidates.remove(index);
         let serial = (0..)
             .find(|n| {
@@ -704,7 +739,7 @@ impl SalvageSession {
         mech.assigned_crew = None;
         mech.pending_change = false;
         self.working.hangar.push(mech);
-        Ok(())
+        Ok(count)
     }
     /// **What the pile calls `candidate`**: the name the player gave the
     /// company Mech it is (one left on the pile this visit, or one lost in

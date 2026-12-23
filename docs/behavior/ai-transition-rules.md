@@ -299,6 +299,20 @@ group, destroying one ammunition truck and then ignoring the rest of a destroy
 record that was still active. `MissionRuntime::run_transition` now applies it
 to every change before the exit and entry actions.
 
+#### The leader's selector
+
+`expand` is `0x100094AA`. A destination without a selector bit passes through. Any other goes to the acquisition search
+(`0x100098FF`, unbounded), and `0x2201` is answered there by `0x1000AA2F` with the leader the actor's group records
+(`0x1002A689`, the word at `0x1024F5C0` in the group's 60-byte record), the player for the player's group. The search
+keeps him only where he resolves for the actor, and gives 0 where he does not, or where the group has no live record.
+When a leader is destroyed, `0x1000930C` records the next living member in his place and `0x10009417` moves whoever's
+persistent target was the dead leader to the new one. Read in the 16-bit build.
+
+This project kept the raw word at the entries the rules take, so an actor sent to its leader followed whoever stood in
+world slot 1. `RULE` 151 ([ADR 0323](../decisions/0323-a-wingman-comes-back-to-the-player.md)) expands it for the player's
+group, whose leader is the player. The other groups keep the raw word: expanding theirs moves enemies, by the census in
+that record. The succession itself is not built.
+
 **The declaration guard is the load-bearing part.** `0x1000AEEA` walks the three
 layers' *state directories* and answers whether any of them declares the destination.
 A transition to a state no layer declares is **silently refused** — and the

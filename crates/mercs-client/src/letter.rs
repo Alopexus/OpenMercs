@@ -118,6 +118,7 @@ impl Letter {
             }
         } else {
             player.sync(request);
+            player.spoken = shell.screen == Screen::Briefing;
         }
         sound.letter_mix(self.playing, self.queued);
         ctx.data_mut(|d| {

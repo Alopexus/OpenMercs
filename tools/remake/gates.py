@@ -78,7 +78,7 @@ ahead, z up):
         made on purpose, to see the gate fail.
 
     muzzles <parts.json> [--bore <part>:<x>:<z>:<radius>[:..] ...] [--drawn <remake.json>]
-            [--drawn-muzzle <authored key>=<x>,<y>,<z> ...] [--limit 150] [--look 80] [--off 10]
+            [--drawn-muzzle <authored key>=<x>,<y>,<z> ...] [--limit 185] [--look 80] [--off 10]
         **Each shot leaves from its drawn bore.** Each `--bore` (the
         chain's own `low_bores.py` entries, x and z in the fitted frame):
         its mouth, the front of the drawn game mesh within the bore's rim
@@ -573,7 +573,7 @@ def first_part(report_json, nodes, key):
 def gate_muzzles(args):
     """Each bore's mouth, else each arm's drawn mesh, against its fire origin (see the header)."""
     report_json = json.loads(Path(args[0]).read_text())
-    limit = float(take(args, "--limit", 150.0))
+    limit = float(take(args, "--limit", 185.0))
     look = float(take(args, "--look", 80.0))
     off = float(take(args, "--off", 10.0))
     nodes = {n["key"]: n for n in report_json["nodes"]}

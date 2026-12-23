@@ -1119,6 +1119,14 @@ Confidence: `confirmed` for the capacity rule, both credit factors, the
 damaged-duplicate substitution, the permanent disposal branch, the last-match
 scan, the unchanged stored value, and the unsigned wait comparison.
 
+### SELL and REPAIR on the row picked (OpenMercs, Enhanced, 2026-12-23)
+
+[ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md). Under Enhanced and a custom ruleset
+SELL sells the copy on the row picked: an intact one at 60%, back to the market, a damaged one at 15%, scrapped. REPAIR
+mends the damaged copy picked at 15% of its own value, and is refused on an intact row ("This copy is intact."). SELL
+FIVE and the pad's quantity window stay on the row too. Classic keeps the two routines above, with their texts.
+`Shell::sells_the_picked_copy` decides; the transactions are `lab::store_sell_picked` and `lab::store_repair_picked`.
+
 ### BUY FIVE, SELL FIVE and the details (an addition, 2026-12-19)
 
 The original store buys and sells one record a press. **BUY FIVE** and
@@ -1126,8 +1134,8 @@ The original store buys and sells one record a press. **BUY FIVE** and
 addition above it, under Classic and Enhanced alike: up to five presses of
 the single transaction on the selected row, one after another, each with the
 routine above and its own price, so five of them leave the career exactly as
-five BUY ONEs or SELL ONEs would (a SELL FIVE on an intact row still sells
-damaged duplicates first). They stop at the first refusal (funds, storage),
+five BUY ONEs or SELL ONEs would (under Classic a SELL FIVE on an intact row
+sells damaged duplicates first). They stop at the first refusal (funds, storage),
 when the row's last record has gone, or at a sale that ends the session, and the notice says how many of five
 were taken and why. With none possible the refusal is the single action's.
 The quote shows how many the button would take and what they come to.
@@ -1869,6 +1877,115 @@ and the client's log names each refused removal (`mechlab: removal refused`).
 Since 2026-12-23 the message of any refused edit is read whole in the desktop
 lab's bar, left of its buttons, in a career's lab and a co-op player's as in a
 design's: it was laid out past the bar's right edge (`refused_in_bar`).
+
+## Copies are one row, and ammunition has its tab (OpenMercs, both presets)
+
+Since 2026-12-23. Presentation only: no `RULE`, and no change to the records,
+the transactions, the save or a co-op edit.
+
+- **One row for the copies of an item, with its count** (`Double heat sink
+  × 4`), in the Mechlab's inventory and its kits for sale, the store's two
+  lists and the salvage screen's stores and discards, desktop and touch. The
+  store already did; the lab and salvage listed every record. One rule says
+  what a copy is (`shell::stock::same_copy`): the class, the catalogue index
+  (a Clan weapon's is not its Inner Sphere twin's), the stored value and the
+  condition. Ammunition has no condition. The installed handle is not asked:
+  no screen shows it and no price reads it, and because it was, a heat sink
+  bought from a market and one taken off a Mech were two rows of the store.
+- **A damaged copy is a row of its own** and the lab now says "Damaged" on
+  it. Two rows that differ only in value each say what a copy is worth: a
+  part taken off a Mech gets the catalogue's value (above), which need not be
+  the one it was bought at.
+- **FIT and SELL take the row's last copy.** A row stands where its first
+  copy does, so it keeps its place, and the pad's ring stays on it, until the
+  last is gone; the ring then goes to the row that took its place. Under
+  Classic SELL on an intact row sells a damaged duplicate first, as `0x10004455` does.
+- **Salvage** lists its stores by category and name, as its parts are. LEAVE
+  and TAKE BACK choose a copy by the item alone (`0x1006565A`), so a line
+  there is the item and its condition, whatever the value.
+- Where fitting a part does not use it up (a design's working copy, Mercenary
+  mode) the inventory is a catalogue and shows no count.
+- **AMMO** is a tab of the lab's inventory beside the weapons', as it was in
+  the store. A weapon's tab lists weapons only, in both; ALL lists everything.
+  One rule (`StockFilter::lists`) serves both screens and both frames. The
+  original's store has four lists, energy, projectile, missile and equipment,
+  and none for ammunition (`0x10049C6C`, above).
+
+## A fitted part says its technology, two clicks fit it, and a whole card selects (OpenMercs, both presets)
+
+Presentation only: no rule, save, protocol or design-file change, and each
+press is an edit the lab had.
+
+- **Technology.** The inventory's row has said `Clan` or `Inner Sphere`
+  since the weapon table's `+0x3C` was read; a fitted weapon did not, and 22
+  names (Gauss rifle, LRM 5, Medium pulse laser) stand for a weapon of each.
+  `CriticalLine::technology` and `LabWeaponLine::technology` carry the same
+  words, for a weapon and for its ammunition: under the name in a slot,
+  beside it in the weapon groups' rows, on the second line of the touch
+  frame's. A slot too narrow for `Inner Sphere`, as the touch frame's are,
+  says `IS`, the Hangar's word. A lost part waiting for repair says it too. Equipment has no mark: an inventory record
+  of a heat sink, a jump jet, CASE or MASC names no technology and fits
+  either kind of Mech.
+- **Two clicks** within half a second on one row of the inventory do what
+  its FIT does, into the selected section; two on a fitted part do what its
+  `−` does. Each is one edit. One click does neither, so nothing moves
+  between the two. The pair is counted for the row or the part itself
+  (`mechlab_screen::twice`), not by the toolkit, whose double click counts
+  any two near in time. A drag starts once the pointer moves; before, it
+  started with the press.
+- **What stays.** A refused fit puts its reason in the bar, with its
+  figures. Any slot of a part of several takes the whole part off. A fixed
+  slot (engine, gyro and the like) and a reserved one stay and the bar says
+  why; an empty one does nothing. FIT and `−` are where they were.
+- **The touch frame** takes two taps the same way, on a row and on a slot's
+  cell; a drag there is the list's scroll. **On a pad** Y fits and X takes
+  off (ADR 0302).
+- **A section's card** selects its section wherever it is clicked, and its
+  edge lights under the pointer. Its name is still the pad's stop. The
+  store's, the owned Mechs' and the salvage screen's rows took a click
+  anywhere already.
+
+## A part's condition in the lab (read again 2026-12-23)
+
+An installed item has no condition in the original, and none here. What stands between a damaged record and a free
+repair is therefore only what fitting asks and which record it uses up.
+
+- **The gate**, `0x10014897`: an owned record of the class and index with `+0x16` zero, or the fitting is refused.
+- **A weapon**, `0x100150D1`: the first such record moves to the pending list.
+- **A sink, a jet, CASE and MASC**, `0x10015246`: the first record of the index moves, whatever its condition. A test
+  of `+0x16` stands at `0x100152A3`, but in a loop over another list with this list's index, and what it picks is the
+  same record.
+- **The two whole-Mech kits**, `0x10018D78` and `0x10018DB6`: the first record of the index, with no test.
+- **A removal** makes a new record with `+0x16` zero (`0x10013C7E`, `0x10013D46`) or 100 for a bin (`0x10013E03`).
+- **The DOS shell** (`MW2SHELL.EXE`, addresses in its first object) has the same movers, `0x5EDE0` for a weapon,
+  `0x35819` for equipment, `0x38737` for the kits, and none tests a condition.
+
+So in the original an intact sink and a damaged one became two intact ones by a fitting and a removal. **OpenMercs, both
+rulesets** ([ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md)): a damaged part is refused with where to repair it, and a fitting uses up the copy picked
+(`WorkingCopy::fit_kit`) or, where none is named, an intact one (`intact_kit`). A part that comes off is worth no less
+than the markets ask for it (`returned_value`, `catalog::market_equipment_value`).
+
+**One for one within a visit** (both rulesets, 2026-12-24, ADR 0336 item 6). The charge compares the slots before and
+after, so a part fitted and taken off again, or put where one of its kind stood, costs nothing. In the original each
+removal still makes a new record at the table's value, 50,000 for a single sink the markets sell at 2,000. Here a part
+of a kind put on in the visit comes off as that record, and one put on after a removal leaves the picked record in the
+stock and takes the removed one.
+
+## All the remaining armour in one press (OpenMercs, 2026-12-24)
+
+The original places armour a point at a time. **ALLOCATE REMAINING ARMOUR**, in the Whole Mech panel and on the touch
+frame's ARMOUR SPACE row, places all that the Mech can still take on its front (`WorkingCopy::fill_armour`). Presentation
+only, in both presets: it is made of the lab's own armour edits, so a co-op refit and a stored design hold nothing new.
+
+- **What is left** is the points the armour space allows already and that wait to be placed, then what whole half tons
+  of free tonnage buy at the kind's points a ton. The space grows only as far as the points need. The mass's rounding to
+  the nearest half ton is not used to gain points.
+- **Shared** one point at a time round every front location below its maximum, the head included. In a last round too
+  short for all, an odd point goes to the centre torso, then a point a side to the side torsos, the legs and the arms.
+  A last point that only a pair could take is left over, so sides that began equal end equal.
+- **Rear armour** is neither raised nor lowered; it counts towards its section's maximum. A destroyed section gets none.
+- **One step**: all of it or nothing. The lab has no undo but DISCARD, which returns the Mech as it was. With nothing to
+  do the button is dark and says why. The charge is the lab's 625 a point.
 
 ## Related specifications
 

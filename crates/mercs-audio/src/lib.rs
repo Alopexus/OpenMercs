@@ -21,6 +21,7 @@ pub use mercs_sim::audio::{
 };
 
 pub mod emitter;
+pub mod kind;
 pub mod media;
 mod mixer;
 pub mod music;
@@ -29,6 +30,7 @@ pub mod own;
 mod pcm;
 mod sflx;
 
+pub use kind::{Kind, Levels};
 pub use mixer::{
     FIRST_HELD_VOICE, FIRST_OWN_VOICE, HELD_VOICES, MIXER_VOICES, Mixer, WARNING_VOICE,
 };

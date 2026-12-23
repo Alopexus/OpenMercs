@@ -127,6 +127,13 @@ pub struct Situation {
     /// The main menu is up: the title, or its Options page
     /// (`crate::shell_sound::heard_as`), with [`MAIN_MENU_LEVER`] not off.
     pub main_menu: bool,
+    /// The player has the shell's music off: no bed plays, whatever the
+    /// room. A [`Self::feature`] still does.
+    pub muted: bool,
+    /// **A screen with a track of its own**, by its number in the remade
+    /// soundtrack: it plays in place of any bed, at the music level, with
+    /// the shell's music off too.
+    pub feature: Option<Number>,
 }
 
 /// What should be playing.
@@ -142,6 +149,9 @@ pub enum Cue {
     /// A rotation with a track that is only sometimes eligible. Kept separate
     /// from [`Cue::Rotation`] so the constant sets above can stay `'static`.
     Extended(Vec<Number>),
+    /// A screen's own track, from the remade soundtrack rather than the
+    /// shell's beds ([`Situation::feature`]).
+    Feature(Number),
 }
 
 impl Cue {
@@ -158,6 +168,7 @@ impl Cue {
         match self {
             Self::Silence => "silence",
             Self::Single(_) => "single",
+            Self::Feature(_) => "feature",
             Self::Rotation(MECHBAY) => "mechbay",
             Self::Rotation(OFFICE) => "office",
             Self::Rotation(SPACEPORT) => "spaceport",
@@ -170,7 +181,7 @@ impl Cue {
     pub fn tracks(&self) -> &[Number] {
         match self {
             Self::Silence => &[],
-            Self::Single(number) => std::slice::from_ref(number),
+            Self::Single(number) | Self::Feature(number) => std::slice::from_ref(number),
             Self::Rotation(numbers) => numbers,
             Self::Extended(numbers) => numbers,
         }
@@ -180,6 +191,13 @@ impl Cue {
 /// The assignment, as one function.
 #[must_use]
 pub fn cue(situation: &Situation) -> Cue {
+    // A screen's own track is part of the screen, not a bed behind it.
+    if let Some(number) = situation.feature {
+        return Cue::Feature(number);
+    }
+    if situation.muted {
+        return Cue::Silence;
+    }
     // Narration outranks every bed. A mission needs no rule here: the shell
     // app that drives this player is dropped before one is built, which takes
     // the output stream with it, and a fresh player is made on the way back.
@@ -345,6 +363,38 @@ mod tests {
             }),
             Cue::Silence
         );
+    }
+
+    /// The player's switch silences every bed and leaves a screen's own
+    /// track, which also plays over the narration's silence.
+    #[test]
+    fn the_shells_music_off_leaves_only_a_screens_own_track() {
+        for situation in [
+            in_room("mechbay"),
+            Situation {
+                main_menu: true,
+                ..Situation::default()
+            },
+            Situation {
+                deployed: true,
+                working: true,
+                ..in_room("mechbay")
+            },
+        ] {
+            assert_ne!(cue(&situation), Cue::Silence);
+            let muted = Situation {
+                muted: true,
+                ..situation
+            };
+            assert_eq!(cue(&muted), Cue::Silence);
+            let feature = Situation {
+                feature: Some(21),
+                yielding: true,
+                ..muted
+            };
+            assert_eq!(cue(&feature), Cue::Feature(21));
+            assert_eq!(cue(&feature).tracks(), [21]);
+        }
     }
 
     #[test]

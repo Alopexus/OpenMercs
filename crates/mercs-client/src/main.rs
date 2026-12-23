@@ -37,6 +37,8 @@ mod bundled;
 mod cages;
 mod campaign;
 mod chase;
+#[cfg(test)]
+mod chase_motion_tests;
 mod checklist_saves;
 mod clan_pages;
 mod class2_world;
@@ -215,6 +217,8 @@ mod standard_run;
 mod static_box;
 mod store_prop;
 mod target_anchor;
+#[cfg(test)]
+mod target_card_tests;
 mod telemetry;
 mod terrain_tiles;
 #[cfg(test)]
@@ -3903,8 +3907,12 @@ impl Client {
                 self.pending_sounds
                     .push((tick + request.placement.delay_ticks, request));
             } else {
-                self.sound
-                    .request_heard_from(&request, listener, listener_heading);
+                self.sound.request_heard_from(
+                    &request,
+                    mercs_audio::Kind::Effects,
+                    listener,
+                    listener_heading,
+                );
             }
         }
         let due: Vec<mercs_sim::audio::SoundRequest> = {
@@ -3916,8 +3924,12 @@ impl Client {
             ready.into_iter().map(|(_, request)| request).collect()
         };
         for request in due {
-            self.sound
-                .request_heard_from(&request, listener, listener_heading);
+            self.sound.request_heard_from(
+                &request,
+                mercs_audio::Kind::Effects,
+                listener,
+                listener_heading,
+            );
         }
         // **The library's held loops** (ADR 0275): the player's jump jets
         // and the wrecks burning, from the runtime's state.
@@ -4320,24 +4332,14 @@ impl Client {
                 aim.y * RETICLE_REACH,
                 aim.z * RETICLE_REACH,
             );
-            let runtime = &self.sim.runtime;
-            self.outside.step_aim(
+            chase::follow(
+                &mut self.outside,
+                &self.sim.runtime,
                 at,
                 ray,
                 ticks,
                 orbit,
                 previous,
-                &|x, z, y| support.height_at(x, z, y),
-                |a, b| {
-                    chase::obstruction(
-                        a,
-                        b,
-                        &runtime.scenery,
-                        &runtime.scenery_removed,
-                        &runtime.scenery_polygons,
-                        &runtime.scenery_grids,
-                    )
-                },
             );
             self.remember(view);
             return;
@@ -7767,9 +7769,11 @@ impl Client {
     /// remade package, from a fire location the package names a drawn
     /// muzzle for (`remake::Package::muzzles`, the Panther's PPC), the
     /// barrel's tip as drawn now (the remade pivots, the planted walk, the
-    /// drawn placement; `RemadeMission::anchor`) less that slot's origin as
-    /// the simulation poses it now (`MissionRuntime::posed_muzzle`), both
-    /// carried by the Mech alike. The slot is the one the pool noted the
+    /// drawn placement; `RemadeMission::anchor`) less the place the shot
+    /// was fired from: so its tail stays on the barrel while the Mech moves
+    /// on or turns under it. A missile's, whose way is not its start's, is
+    /// less that slot's origin as the simulation poses it now
+    /// (`MissionRuntime::posed_muzzle`) instead. The slot is the one the pool noted the
     /// shot left from (`ProjectilePool::launcher`), else the one whose origin
     /// lies nearest where the shot started. A ground vehicle carries that posed
     /// origin through its hull inclination instead. `None` for every other shot, under
@@ -7777,9 +7781,11 @@ impl Client {
     /// list. The simulation's shot is untouched (ADR 0043).
     ///
     /// **An arm of several barrels** (the Warhawk's two) gives each of its
-    /// weapons one, in turn (`remake::barrel_of`), and there every weapon is
-    /// drawn from its barrel. A single barrel is a PPC's or a Gauss rifle's
-    /// alone, as it was.
+    /// weapons one, in turn (`remake::barrel_of`). **A launcher of several
+    /// tubes** (several mouths, no gun barrel among them) gives a salvo's
+    /// missiles its tubes in turn, by when each left (`remake::tube_of`).
+    /// Every kind of weapon is drawn from its muzzle (the owner,
+    /// 2026-12-23).
     fn drawn_muzzle_shift(
         &self,
         entry: usize,
@@ -7800,8 +7806,9 @@ impl Client {
         if incline.is_none() && muzzles.is_none() {
             return None;
         }
-        let single = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
-        if !single && !muzzles.is_some_and(|m| m.values().any(|barrels| barrels.len() > 1)) {
+        // (A vehicle's inclined hull carries a PPC's or a Gauss rifle's alone.)
+        let bolt = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
+        if incline.is_some() && !bolt {
             return None;
         }
         let model = self.models.get(name)?;
@@ -7839,13 +7846,19 @@ impl Client {
             .iter()
             .map(|w| w.location_under(self.runtime.mek_join))
             .collect();
-        let location = (*locations.get(slot)?)?;
+        let location = usize::from((*locations.get(slot)?)?);
         let mission = self.remade.as_ref()?;
-        let barrels = muzzles?.get(&usize::from(location))?;
-        if barrels.len() < 2 && !single {
-            return None;
-        }
-        let muzzle = barrels.get(remake::barrel_of(&locations, slot, barrels.len()))?;
+        let barrels = muzzles?.get(&location)?;
+        let missile = bolts::is_missile(shot.weapon_type);
+        let nth = remake::barrel_of(&locations, slot, barrels.len());
+        let nth = if missile && !mission.barrels(name).iter().any(|b| b.location == location) {
+            let cadence = mech.spec.weapons[slot].class.cadence_ticks;
+            let left = self.runtime.tick - shot.elapsed_ticks;
+            remake::tube_of(nth, left, cadence, barrels.len())
+        } else {
+            nth
+        };
+        let muzzle = barrels.get(nth)?;
         let channels = if self.is_local_pilot(index) {
             self.player_channels(model)
         } else {
@@ -7898,12 +7911,15 @@ impl Client {
                 own.map(|o| o.map(|c| (c * 10.0).round() / 10.0)),
             );
         }
+        let from = if missile {
+            [sim.x, sim.y, sim.z]
+        } else {
+            start
+        };
         #[allow(clippy::cast_possible_truncation)]
-        Some([
-            (drawn[0] - f64::from(sim.x)) as f32,
-            (drawn[1] - f64::from(sim.y)) as f32,
-            (drawn[2] - f64::from(sim.z)) as f32,
-        ])
+        Some(std::array::from_fn(|i| {
+            (drawn[i] - f64::from(from[i])) as f32
+        }))
     }
 
     /// **One actor drawn from its remade package**, or `None` where the
@@ -15780,6 +15796,13 @@ fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle>
 /// its chassis's silhouettes, its name and designation as a pilot on `side`
 /// names it, its tonnage, its range band and its weapons in the chassis's
 /// order. No faction or rank: [`mech_cards`] gives the target those.
+///
+/// **A unit whose model authors no muzzle at all lists no weapons**: the
+/// trucks (`VEHICLEI`) and the scripted nuke's marker (`DUMBFUCK`). The
+/// archive builds each on some Mech's or tank's loadout (`sig2scn1`'s Hover
+/// Truck on the Pegasus's: two SRM 6 and a medium laser), and in the
+/// original a weapon with no muzzle never fires
+/// (`docs/behavior/weapons-without-a-muzzle.md`).
 fn card_of<'a>(
     client: &'a Client,
     chassis: &str,
@@ -15789,9 +15812,14 @@ fn card_of<'a>(
     side: designations::Side,
 ) -> enhanced_hud::Card<'a> {
     use mercs_sim::weapon_catalog::entry_at;
+    let gunless = client
+        .models
+        .get(chassis)
+        .is_some_and(|model| model.fire_origins.iter().all(Option::is_none));
     let mounted: Vec<_> = mech
         .slots
         .iter()
+        .filter(|_| !gunless)
         .filter_map(|slot| {
             let index = slot.mount.catalog_index?;
             Some((index, entry_at(index)?, slot.destroyed))
@@ -20155,6 +20183,11 @@ impl App {
             Outcome::Resume => {
                 if std::mem::take(&mut self.menu_paused) {
                     self.session.resume();
+                    // **The head recentred on unpausing** (VR, ADR 0333): at
+                    // the next located pose, the first frame without the menu.
+                    if self.vr.active() {
+                        vr_head::request_recentre(vr_head::Recentre::Resume);
+                    }
                 }
                 self.free_cursor(false);
                 // The time the menu was up is not owed to the simulation.
@@ -20207,9 +20240,9 @@ impl App {
                     self.client.switch_cockpit_mode();
                 }
             }
-            Setting::Music => {
-                if let Some(level) = mission_menu::music_after(change)
-                    && let Err(error) = sound_settings::change(|sound| sound.music_level = level)
+            Setting::Volume(which) => {
+                if let Some(level) = mission_menu::volume_after(which, change)
+                    && let Err(error) = which.set(level)
                 {
                     eprintln!("sound: {error}");
                 }

@@ -90,6 +90,13 @@ pub(super) fn technology(row: &mercs_campaign::catalog::ShellWeapon) -> &'static
     }
 }
 
+/// [`technology`] of the weapon table's row `index`.
+pub(super) fn technology_at(index: usize) -> Option<&'static str> {
+    mercs_campaign::catalog::SHELL_WEAPONS
+        .get(index)
+        .map(technology)
+}
+
 /// A mass in the weapon table's hundredths of a ton, as the Mechlab's
 /// inventory line prints it (`1.00 T`).
 pub(super) fn tons(hundredths: i32) -> String {

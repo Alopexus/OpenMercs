@@ -120,6 +120,9 @@ pub(super) enum Act {
     /// MechLab: a slot's remove button, its section and slot
     /// (`lab_remove`).
     LabRemove(usize, usize),
+    /// Two taps on a fitted part: as [`Self::LabRemove`], and one that
+    /// stays says why.
+    LabTakeOff(usize, usize),
     /// MechLab: an armour stepper, its section, REAR (true) or FRONT, and
     /// the step (`lab_armour`).
     LabArmour(usize, bool, i32),
@@ -138,6 +141,8 @@ pub(super) enum Act {
     LabEndoSteel(bool),
     /// MechLab: ARMOUR SPACE's step (`lab_armour_allowance`).
     LabAllowance(i32),
+    /// MechLab: ALLOCATE REMAINING beside it (`lab_fill_armour`).
+    LabFillArmour,
     /// A design's MechLab, PAINT: a row's step (ADR 0287,
     /// `mechlab_screen::step_paint`).
     LabPaint(mechlab_screen::PaintRow, i8),
@@ -2775,6 +2780,9 @@ fn salvage_wrecks(
                 wreck.tonnage,
                 count_of(wreck.parts, "part", "parts")
             );
+            if wreck.damaged > 0 {
+                sub += &format!(" · {} damaged", wreck.damaged);
+            }
             if !wreck.lost.is_empty() {
                 sub += &format!(" · {} destroyed", wreck.lost.join(", "));
             }
@@ -2841,24 +2849,25 @@ fn salvage_wrecks(
                 egui::Id::new(("touch-salvage-leave-mech", *index)),
             ));
         }
-        for (index, name) in &view.inventory {
+        // An item's row by its place, which it keeps while a copy is left.
+        for (place, line) in view.inventory.iter().enumerate() {
             rows.push((
-                name.clone(),
+                line.title(),
                 "item".to_owned(),
                 "LEAVE ITEM",
                 Kind::Glass,
-                Act::SalvageLeaveItem(*index),
-                egui::Id::new(("touch-salvage-leave-item", *index)),
+                Act::SalvageLeaveItem(line.index),
+                egui::Id::new(("touch-salvage-leave-item", place)),
             ));
         }
-        for (index, name) in &view.discarded {
+        for (place, line) in view.discarded.iter().enumerate() {
             rows.push((
-                name.clone(),
+                line.title(),
                 "left behind".to_owned(),
                 "TAKE BACK",
                 Kind::Glass,
-                Act::SalvageTakeBack(*index),
-                egui::Id::new(("touch-salvage-take-back", *index)),
+                Act::SalvageTakeBack(line.index),
+                egui::Id::new(("touch-salvage-take-back", place)),
             ));
         }
         for (name, sub, label, kind, pressed, id) in rows {
@@ -2958,6 +2967,7 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
                 tonnage: 20,
                 storable: true,
                 parts: 3,
+                damaged: 1,
                 lost: vec!["LA"],
             },
             SalvageWreckLine {
@@ -2965,12 +2975,21 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
                 tonnage: 20,
                 storable: false,
                 parts: 0,
+                damaged: 0,
                 lost: Vec::new(),
             },
         ],
         mechs: vec![(0, "Commando".into())],
-        inventory: vec![(4, "Large Laser".into())],
-        discarded: vec![(0, "SRM 2 Ammo".into())],
+        inventory: vec![mercs_shell::shell::SalvageStoreLine {
+            index: 4,
+            name: "Large Laser".into(),
+            quantity: 3,
+        }],
+        discarded: vec![mercs_shell::shell::SalvageStoreLine {
+            index: 0,
+            name: "SRM 2 Ammo".into(),
+            quantity: 1,
+        }],
         hangar_count: 1,
         capacity: 7,
         confirm: None,
@@ -4114,7 +4133,7 @@ pub(super) fn store(
                 let id = egui::Id::new(("touch-store-row", owned, line.key.index));
                 let (words, ink) = if owned {
                     (
-                        line.condition.to_owned(),
+                        store_screen::condition_words(line, false),
                         if line.condition == "DAMAGED" {
                             palette::MONEY_NEG
                         } else {
@@ -4228,7 +4247,11 @@ pub(super) fn store(
             stock_facts(ui, &item.facts);
             para(
                 ui,
-                &format!("{} · {}", item.detail, item.condition),
+                &format!(
+                    "{} · {}",
+                    item.detail,
+                    store_screen::condition_words(item, !owned)
+                ),
                 kit::size::DATA,
                 Face::Mono,
                 if item.condition == "DAMAGED" {
@@ -5224,6 +5247,7 @@ mod tests {
     use super::*;
     use crate::pad_bindings::MenuNav;
     use mercs_shell::shell::Block;
+    use mercs_shell::shell::LabCategory;
     use std::collections::HashSet;
 
     /// One pass of a page on a touch host: what it answered, the
@@ -6624,7 +6648,7 @@ mod tests {
         for id in [
             egui::Id::new(("touch-salvage-store", 0usize)),
             egui::Id::new(("touch-salvage-leave-mech", 0usize)),
-            egui::Id::new(("touch-salvage-leave-item", 4usize)),
+            egui::Id::new(("touch-salvage-leave-item", 0usize)),
             egui::Id::new(("touch-salvage-take-back", 0usize)),
         ] {
             assert!(ids.contains(&id), "WRECKS AND HOLD shows {id:?}");
@@ -7065,6 +7089,7 @@ mod tests {
             quantity: 1 + index,
             slots_each: 1,
             value: 40_000,
+            worth_tells: false,
             facts: vec![("Heat", "3".into()), ("Range", "270 m".into())],
         };
         let offered = vec![
@@ -7270,6 +7295,7 @@ mod tests {
                         } else {
                             "Empty".into()
                         },
+                        technology: (index == 2 && slot < 2).then_some("Inner Sphere"),
                         category: LabCategory::Missile,
                         active: slot < 12,
                         changed: index == 2 && slot == 0,
@@ -7288,6 +7314,9 @@ mod tests {
             .collect();
         let stock = |index: usize, label: &str, refusal: Option<&'static str>| LabInventoryLine {
             index,
+            quantity: 1 + index,
+            ammunition: false,
+            damaged: false,
             label: label.into(),
             detail: "Inner Sphere · 1 crit · 1.00 T".into(),
             category: LabCategory::Energy,
@@ -7459,8 +7488,8 @@ mod tests {
         }
         assert_eq!(
             host.context()
-                .data(|d| d.get_temp::<Option<LabCategory>>(egui::Id::new(LAB_FILTER))),
-            Some(Some(LabCategory::Missile))
+                .data(|d| d.get_temp::<StockFilter>(egui::Id::new(LAB_FILTER))),
+            Some(StockFilter::Missile)
         );
         // ARMOUR: steppers by a finger, and by the pad's Right.
         check(
@@ -7732,6 +7761,7 @@ mod tests {
         .map(|(index, (label, group))| LabWeaponLine {
             index,
             label: label.to_owned(),
+            technology: Some("Inner Sphere"),
             category: if index == 2 {
                 LabCategory::Missile
             } else {
@@ -7907,6 +7937,7 @@ mod tests {
             .map(|index| mercs_shell::shell::LabWeaponLine {
                 index,
                 label: format!("Medium Laser #{}", index + 1),
+                technology: Some("Inner Sphere"),
                 category: LabCategory::Energy,
                 group: index % 2,
                 groups: 1 << (index % 2),
@@ -8823,6 +8854,72 @@ mod tests {
             "{drawn:?}"
         );
         assert!(!drawn.iter().any(|t| t.contains("0.0.0.0")), "{drawn:?}");
+    }
+
+    /// **The volumes on touch**: the pad reaches each of them down the
+    /// Presentation page, a step on one moves it and keeps it chosen, and
+    /// asks for that kind's sample once it is let go.
+    #[test]
+    fn the_pad_reaches_every_volume_and_moves_it() {
+        use crate::sound_settings::{self as sound, Level};
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("volumes-{}", std::process::id())),
+        ));
+        super::super::menu_pages::reset_tab();
+        super::super::menu_pages::show_tab(super::super::menu_pages::Tab::Presentation);
+        let mut page = |context: &egui::Context| {
+            let view = mercs_shell::shell::OptionsView {
+                ruleset: shell.ruleset,
+                rules_preset: shell.ruleset.rules.preset(),
+                presentation_preset: shell.ruleset.presentation.preset(),
+            };
+            options(context, &mut shell, &view).then_some(Act::OptionsBack)
+        };
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let row = |label: &str| egui::Id::new(("touch-option-row", label));
+        let focused = |host: &crate::ui::UiHost| host.context().memory(egui::Memory::focused);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        let mut walked = Vec::new();
+        for _ in 0..80 {
+            host.push_pad_step(MenuNav::Down);
+            for _ in 0..3 {
+                pass(&mut host, phone, Vec::new(), &mut page);
+            }
+            let now = focused(&host).expect("a stop");
+            if walked.last() == Some(&now) {
+                break;
+            }
+            walked.push(now);
+        }
+        for level in Level::ALL {
+            assert!(
+                walked.contains(&row(level.name())),
+                "the walk reaches {level:?}"
+            );
+        }
+        assert!(walked.contains(&row("Music in the menus")));
+        // The interface's, which no other test's sound is of.
+        let level = Level::Interface;
+        let before = level.now();
+        host.context()
+            .memory_mut(|m| m.request_focus(row(level.name())));
+        for _ in 0..3 {
+            pass(&mut host, phone, Vec::new(), &mut page);
+        }
+        host.push_pad_step(MenuNav::Left);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        assert!(
+            (level.now() - (before - 0.05)).abs() < 1e-4,
+            "{}",
+            level.now()
+        );
+        assert_eq!(focused(&host), Some(row(level.name())));
+        assert_eq!(sound::take_sample(|_| true), Some(level));
+        level.set(before).expect("kept for the run");
+        super::super::menu_pages::reset_tab();
     }
 
     #[test]

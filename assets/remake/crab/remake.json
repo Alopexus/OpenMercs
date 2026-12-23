@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "crab",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 40614,
+ "triangles": 40600,
  "parts": {
   "CR1DECLL": {
    "node": 65549,
@@ -16,42 +16,42 @@
   },
   "CR1LFTOE": {
    "node": 65540,
-   "triangles": 154,
+   "triangles": 166,
    "drawn": true
   },
   "CR1LLLEG": {
    "node": 65539,
-   "triangles": 2486,
+   "triangles": 2196,
    "drawn": true
   },
   "CR1LRTOE": {
    "node": 65541,
-   "triangles": 452,
+   "triangles": 536,
    "drawn": true
   },
   "CR1LULEG": {
    "node": 65538,
-   "triangles": 2834,
+   "triangles": 3296,
    "drawn": true
   },
   "CR1RFTOE": {
    "node": 65544,
-   "triangles": 154,
+   "triangles": 166,
    "drawn": true
   },
   "CR1RLLEG": {
    "node": 65543,
-   "triangles": 2486,
+   "triangles": 2196,
    "drawn": true
   },
   "CR1RRTOE": {
    "node": 65545,
-   "triangles": 452,
+   "triangles": 536,
    "drawn": true
   },
   "CR1RULEG": {
    "node": 65542,
-   "triangles": 2834,
+   "triangles": 3296,
    "drawn": true
   },
   "CR1WINSH": {
@@ -61,29 +61,29 @@
   },
   "CR1_HEAD": {
    "node": 65546,
-   "triangles": 18954,
+   "triangles": 18416,
    "drawn": true
   },
   "CR1_HIPS": {
    "node": 65537,
-   "triangles": 3890,
+   "triangles": 3370,
    "drawn": true
   },
   "CR1_LARM": {
    "node": 65560,
-   "triangles": 3124,
+   "triangles": 3158,
    "drawn": true
   },
   "CR1_RARM": {
    "node": 65558,
-   "triangles": 1594,
+   "triangles": 2068,
    "drawn": true
   }
  },
  "cockpit_parts": {
   "CR1_HEAD": {
    "node": 65546,
-   "triangles": 18793
+   "triangles": 18322
   }
  },
  "moved_nodes": {

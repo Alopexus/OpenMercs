@@ -193,9 +193,25 @@ pub(crate) fn of_actor(
     }
 }
 
+/// **Whether a label says nobody has named its unit**: `Unknown` and a word
+/// after it (`Unknown Mech`, `Unknown Drop-Ship`, `Unknown Dropship`). The
+/// archive labels sixteen actors so, on `dom1scn1`, `sig1scn1` and
+/// `med1scn1`, all flown before the campaign names the Clans
+/// ([`before_the_clans`]), and [`shown_label`] a Clan's before then.
+fn unknown(label: &str) -> bool {
+    let mut words = label.split_whitespace();
+    words
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("Unknown"))
+        && words.next().is_some()
+}
+
 /// **The card's name and designation for an actor** (`card_of` in
-/// `main.rs`): [`of_actor`]'s, else its authored `label` in capitals with
-/// no designation.
+/// `main.rs`), which every page, panel and line that names a target by its
+/// card takes: [`of_actor`]'s, else its authored `label` in capitals with
+/// no designation. A unit labelled [`unknown`] reads that label too, with no
+/// variant code, as the readout over its box does: the pages named
+/// `sig1scn1`'s `Unknown Mech` TIMBER WOLF PRIME beside it.
 #[must_use]
 pub(crate) fn card_name(
     chassis: &str,
@@ -205,6 +221,7 @@ pub(crate) fn card_name(
     side: Side,
 ) -> (String, Option<String>) {
     of_actor(chassis, configuration, weapons, side)
+        .filter(|_| !unknown(label))
         .unwrap_or_else(|| (label.trim().to_ascii_uppercase(), None))
 }
 
@@ -487,11 +504,19 @@ mod tests {
             ("ATLAS", "cen00std", "Pirate Atlas", "ATLAS", true),
             ("ATLAS", "urb00std", "Crippled Atlas", "ATLAS", true),
             ("ORION", "urb00std", "Damaged Orion", "ORION", true),
-            // Two more the rule changes over the archive's spawns: dom1's
-            // Jenner on the Jenner IIC's loadout reads its own chassis; the
-            // Elementals' battle armour (`BODYARMR`, the catalog's one
-            // non-Mech row, `isb`, which the table does not hold) its label.
-            ("ISJENNER", "jnr00std", "Unknown Mech", "JENNER", true),
+            // Two more the rule changes over the archive's spawns: a Jenner
+            // on the Jenner IIC's loadout reads its own chassis (dom1's own
+            // is labelled `Unknown Mech`, and reads that); the Elementals'
+            // battle armour (`BODYARMR`, the catalog's one non-Mech row,
+            // `isb`, which the table does not hold) its label.
+            ("ISJENNER", "jnr00std", "Pirate Jenner", "JENNER", true),
+            (
+                "ISJENNER",
+                "jnr00std",
+                "Unknown Mech",
+                "UNKNOWN MECH",
+                false,
+            ),
             (
                 "BODYARMR",
                 "elm00std",

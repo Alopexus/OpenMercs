@@ -26,6 +26,7 @@ mod osk {
     }
 }
 mod disc;
+mod news;
 mod pages;
 mod runtime;
 mod window;
@@ -69,7 +70,8 @@ fn run(args: Vec<String>) -> Result<i32, String> {
         return Ok(check.code);
     }
     if action == "--snapshot" {
-        return pages::snapshot(&install, args.get(1).ok_or("Expected a PNG filename")?).map(|_| 0);
+        let picture = args.get(1).ok_or("Expected a PNG filename")?;
+        return pages::snapshot(&install, picture, args.get(2).map(String::as_str)).map(|()| 0);
     }
     let mut profile = Profile::load()?;
     let _guard = profile.lock()?;

@@ -173,7 +173,9 @@ impl crate::Client {
             let pan = self
                 .sound
                 .pan_for(listener.position, listener.heading_degrees, at);
-            let voice = self.sound.own_play(sound, clap.loudness, pan, held);
+            let voice =
+                self.sound
+                    .own_play(sound, mercs_audio::Kind::Effects, clap.loudness, pan, held);
             println!(
                 "thunder: thunder{} played on voice {voice} at {:.2}, pan {pan}, from {:.0} degrees {:.0} m off",
                 clap.stroke.variant + 1,

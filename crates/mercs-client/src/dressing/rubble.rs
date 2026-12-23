@@ -358,8 +358,13 @@ impl crate::Client {
                 samples: sound.samples.clone(),
                 rate: (f64::from(sound.rate) * break_pitch(rock)).round() as u32,
             };
-            self.sound
-                .own_play(&pitched, gain * BREAK_VOLUME, pan, held);
+            self.sound.own_play(
+                &pitched,
+                mercs_audio::Kind::Effects,
+                gain * BREAK_VOLUME,
+                pan,
+                held,
+            );
         }
     }
 }

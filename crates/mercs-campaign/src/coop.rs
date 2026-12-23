@@ -1031,7 +1031,7 @@ mod tests {
         crate::career::Item {
             class: crate::career::ItemClass::Equipment,
             catalog_index,
-            value: 10_000,
+            value: crate::catalog::market_equipment_value(catalog_index).unwrap(),
             installed: None,
             damaged: false,
         }

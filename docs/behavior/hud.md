@@ -1021,6 +1021,30 @@ wireframe's `0`; the two displays do not agree and each is followed.
   the chassis from the configuration's first three letters, and the
   thirteen such spawns read *PANTHER*, *ASSASSIN*, *CENTURION* and the like.
 
+  **A unit labelled `Unknown` reads that label on its card too**, with no
+  variant code (`designations::card_name`). The archive labels sixteen
+  actors so, all in missions flown before the campaign names the Clans:
+  five on `dom1scn1`, eight on `sig1scn1` and three on `med1scn1` (the last
+  a Clint, an Assassin and a Sentinel). Both originals' readout shows the
+  label and nothing else names the Mech; the card named fourteen of them by
+  their chassis (`TIMBER WOLF PRIME`, `CLNT-2-3T`) beside a readout that
+  said *Unknown Mech*. Every page, panel and line that names a target by its
+  card takes the one name: the HUD's target panel and VR's, the cockpit's
+  target page, status page and scratchpad, and the combat log. The Clan
+  displays' cards and pages draw the readout's own text, which was right
+  already, as was Classic's; the touch screen's own controls name no target.
+  The silhouette and the 3D model stay: they are what the pilot sees through
+  the glass.
+
+  **A unit whose model authors no muzzle lists no weapons** (`card_of`): the
+  eight trucks (`VEHICLEI` on `iva2scn1`, `iva4scn1`, `mcc1scn1`, `mcc4scn1`
+  and `sig2scn1`) and the scripted nukes' markers (`DUMBFUCK`). The archive
+  builds them on another unit's loadout; `sig2scn1`'s *Hover Truck* is on
+  the Pegasus hovertank's (`peg00std`) and listed its two SRM 6 and medium
+  laser once scanned. In the original a weapon with no muzzle never fires
+  ([weapons without a muzzle](weapons-without-a-muzzle.md)). An armed
+  vehicle, a helicopter and a turret author one and keep their lists.
+
   **The colours, re-read 2026-09-06** (`0x10065E8C`–`0x10065F40`). This
   document had them as *14, 6 or 10 by relation (friendly, enemy,
   neutral)*, and the middle two are the wrong way round: the arms are

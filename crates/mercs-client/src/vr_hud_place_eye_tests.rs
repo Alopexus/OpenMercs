@@ -128,10 +128,11 @@ fn n06_the_status_hud_follows_the_head_and_the_aim_stays_in_the_world() {
     // Right 55 cm: the Catapult's lean volume reaches 44 to the right since
     // the owner's Blender pass of 2026-11-30 (38 before; its right pull
     // handle dropped, the wall pieces pressed out), and the clamp must hold
-    // the head more than 5 cm back.
+    // the head more than 5 cm back. Forward 50 since the view follows the
+    // head to the faces (ADR 0333), 37 ahead.
     for (name, position, yaw) in [
         ("lean-right-55cm", [0.55, 0.0, 0.0], 0.0),
-        ("lean-forward-40cm", [0.0, 0.0, -0.40], 0.0),
+        ("lean-forward-50cm", [0.0, 0.0, -0.50], 0.0),
         ("lean-right-55cm-left-30", [0.55, 0.0, 0.0], 30.0),
     ] {
         poses.push((

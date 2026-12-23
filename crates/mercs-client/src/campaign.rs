@@ -1334,6 +1334,47 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `evades` (or `on`) he answers a craft after him and gets away from
+        // anything else that shoots at him (`RULE` 150); `defends` the first
+        // alone; `escort` (or `off`, `before`) nobody; `direct` (or `original`) he
+        // flies at the player; `classic` Classic's column.
+        hired_conduct: if is(HIRED_CONDUCT_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_conduct)
+        } else if is(HIRED_CONDUCT_LEVER, &["evades", "on"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Evades)
+        } else if is(HIRED_CONDUCT_LEVER, &["defends"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Defends)
+        } else if is(HIRED_CONDUCT_LEVER, &["escort", "off", "before"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Escort)
+        } else if is(HIRED_CONDUCT_LEVER, &["direct", "original"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Direct)
+        } else {
+            None
+        },
+        // `own` (or `on`) the fighter his record names (`RULE` 150); `stuka`
+        // (or `off`, `before`) the Stuka, the rule before; `classic`
+        // Classic's column.
+        hired_model: if is(HIRED_MODEL_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_model)
+        } else if is(HIRED_MODEL_LEVER, &["own", "on"]) {
+            Some(mercs_campaign::ruleset::HiredModel::Own)
+        } else if is(HIRED_MODEL_LEVER, &["stuka", "off", "before"]) {
+            Some(mercs_campaign::ruleset::HiredModel::Stuka)
+        } else {
+            None
+        },
+        // `slot` (or `off`, `before`) the leader's selector read as world
+        // slot 1, the rule before `RULE` 151; `lance` (or `on`) expanded for
+        // the player's group; `every` (or `original`) for every group.
+        leader_selector: if is(LEADER_SELECTOR_LEVER, &["slot", "off", "before"]) {
+            Some(mercs_campaign::ruleset::LeaderSelector::WorldSlot)
+        } else if is(LEADER_SELECTOR_LEVER, &["lance", "on"]) {
+            Some(mercs_campaign::ruleset::LeaderSelector::PlayersGroup)
+        } else if is(LEADER_SELECTOR_LEVER, &["every", "original"]) {
+            Some(mercs_campaign::ruleset::LeaderSelector::EveryGroup)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2066,10 +2107,37 @@ pub const MASC_LEVER: &str = "MERCS_MASC";
 
 /// **`MERCS_HIRED_FIGHTER=flown|on`, `off|absent|before` or `classic`**:
 /// whether a hired aerotech pilot flies (`RULE` 149, ADR 0321,
-/// `mercs_sim::hired_fighter`). `flown` is Enhanced's column, `off` Classic's
-/// and every flight's before the version. The other one in either makes a
-/// flight Custom.
+/// `mercs_sim::hired_fighter`). `flown` is both columns' (Classic's from
+/// `RULE` 150), `off` every flight's before the version, which makes a flight
+/// Custom.
 pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
+
+/// **`MERCS_HIRED_CONDUCT=evades|on`, `defends`, `escort|off|before`,
+/// `direct|original` or `classic`**: what a hired aerotech pilot does while
+/// he has no order (`RULE` 150, ADR 0322,
+/// `mercs_sim::hired_fighter::HiredConduct`). `evades`, Enhanced's column: he
+/// answers an aircraft or a DropShip that comes after him, and gets away from
+/// anything else that shoots at him. `defends`: only the first. `escort`: he
+/// circles the player and answers nobody. `direct`: he flies at the player
+/// and turns about over his head, as the original's. Another than the
+/// column's makes a flight Custom.
+pub const HIRED_CONDUCT_LEVER: &str = "MERCS_HIRED_CONDUCT";
+
+/// **`MERCS_HIRED_FIGHTER_MODEL=own|on`, `stuka|off|before` or `classic`**:
+/// the fighter a hired aerotech pilot flies (`RULE` 150, ADR 0322,
+/// `mercs_sim::hired_fighter::HiredModel`). `own`, both columns': the one his
+/// record names, with its own hit areas, muzzles and engine flames. `stuka`:
+/// the Stuka for all of them, his hits spread over his sections, as every
+/// flight before the version, which makes a flight Custom.
+pub const HIRED_MODEL_LEVER: &str = "MERCS_HIRED_FIGHTER_MODEL";
+
+/// **`MERCS_LEADER_SELECTOR=lance|on`, `slot|off|before` or
+/// `every|original`**: whose rules send an actor to its group's leader where
+/// they name him (`RULE` 151, ADR 0323, `mercs_sim::leader_selector`).
+/// `lance` is both columns', the player's group's: a wingman comes back to
+/// the player after a kill. `slot` is the rule before, `every` the
+/// original's, enemies' groups too. Either makes a flight Custom.
+pub const LEADER_SELECTOR_LEVER: &str = "MERCS_LEADER_SELECTOR";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4020,13 +4088,52 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
-                test: "a_hired_aerotech_flies_in_enhanced_unless_the_lever_or_the_recording_says",
+                test: "a_hired_aerotech_flies_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_fighter),
-                columns: ["Absent", "Flown"],
+                columns: ["Flown", "Flown"],
                 lever: HIRED_FIGHTER_LEVER,
                 words: &[
-                    ("off absent before classic OFF", "Absent"),
-                    ("flown on ON", "Flown"),
+                    ("off absent before OFF", "Absent"),
+                    ("flown on classic ON", "Flown"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_wingman_comes_back_to_the_player_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.leader_selector),
+                columns: ["PlayersGroup", "PlayersGroup"],
+                lever: LEADER_SELECTOR_LEVER,
+                words: &[
+                    ("slot off before OFF", "WorldSlot"),
+                    ("lance on", "PlayersGroup"),
+                    ("every original", "EveryGroup"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_conduct),
+                columns: ["Escort", "Evades"],
+                lever: HIRED_CONDUCT_LEVER,
+                words: &[
+                    ("escort off before classic OFF", "Escort"),
+                    ("evades on ON", "Evades"),
+                    ("defends", "Defends"),
+                    ("direct original", "Direct"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_hired_aerotech_flies_his_own_fighter_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_model),
+                columns: ["Own", "Own"],
+                lever: HIRED_MODEL_LEVER,
+                words: &[
+                    ("stuka off before STUKA", "Stuka"),
+                    ("own on classic OWN", "Own"),
                     ("nonsense", COLUMN),
                 ],
                 ..ROW
@@ -5090,9 +5197,39 @@ mod presentation_tests {
                 replays: "Windows",
                 words: &[],
             },
+            // RULE 151: a recording at 150 replays the raw selector.
+            RecordingRow {
+                test: "a_wingman_comes_back_to_the_player_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.leader_selector),
+                careers: both(),
+                at: 150,
+                stored: &[],
+                replays: "WorldSlot",
+                words: &[],
+            },
+            // RULE 150: a recording at 149 replays him answering nobody.
+            RecordingRow {
+                test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_conduct),
+                careers: both(),
+                at: 149,
+                stored: &[],
+                replays: "Escort",
+                words: &[],
+            },
+            // And in the Stuka.
+            RecordingRow {
+                test: "a_hired_aerotech_flies_his_own_fighter_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_model),
+                careers: both(),
+                at: 149,
+                stored: &[],
+                replays: "Stuka",
+                words: &[],
+            },
             // RULE 149: a recording at 147 replays without a hired fighter.
             RecordingRow {
-                test: "a_hired_aerotech_flies_in_enhanced_unless_the_lever_or_the_recording_says",
+                test: "a_hired_aerotech_flies_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_fighter),
                 careers: both(),
                 at: 147,
@@ -7387,6 +7524,17 @@ pub fn selftest_screens(bytes: &[u8]) {
     shoot("options-about", &mut shell);
     screens::show_tab(screens::Tab::Presentation);
     shoot("options-presentation", &mut shell);
+    // The same page at its volumes and its music, on touch by the pad's
+    // focus on the last of the levels.
+    screens::hold_at_volume(true);
+    if touch_frame {
+        focus.set(Some(egui::Id::new(("touch-option-row", "Interface"))));
+    }
+    // Twice: the page moves on the pass after it is asked to.
+    shoot("options-sound", &mut shell);
+    shoot("options-sound", &mut shell);
+    screens::hold_at_volume(false);
+    focus.set(None);
     screens::show_tab(screens::Tab::Graphics);
     shoot("options-graphics", &mut shell);
     if touch_frame {
@@ -12516,6 +12664,9 @@ impl<'a> ShellApp<'a> {
                         .ok()
                         .as_deref(),
                 ),
+            muted: !crate::sound_settings::current().shell_music,
+            // A screen with music of its own names its track here.
+            feature: None,
         }
     }
 
@@ -13644,6 +13795,9 @@ impl ApplicationHandler for ShellApp<'_> {
         // bed ran dry and stuttered with the pointer. `MERCS_MUSIC_FEED=frames`
         // puts that back.
         self.music.keep_fed();
+        if self.music.sample_over() {
+            self.repaint_due = true;
+        }
         // A settled screen repaints on input alone; a scripted run has none,
         // so its budget asks for the frames itself. The MULTIPLAYER page
         // waits on threads and sockets as well as input: this loop polls
@@ -13881,11 +14035,12 @@ mod screens {
     }
     use super::*;
     use egui::{Align, Color32, Layout, RichText, Ui};
-    /// The Options page's tabs, for the screen self-test.
     pub(super) use menu_pages::{
         AboutDetail, Tab, close_detail, open_detail, reset_tab, show_graphics_tab, show_tab,
         take_fox_request,
     };
+    /// The Options page's tabs, for the screen self-test.
+    pub(super) use sound_page::hold_at_volume;
 
     /// The touch Hangar's detail tab's context key (0 STATS, 1 CONDITION,
     /// 2 CREW), for the self-test's stills.
@@ -17489,6 +17644,15 @@ mod screens {
                 mechlab_screen::ring_kept(context);
                 mechlab_screen::remove_part(shell, section, slot)
             }
+            Some(Act::LabTakeOff(section, slot)) => {
+                let view = shell.mechlab_view(archive);
+                view.sections
+                    .get(section)
+                    .and_then(|s| s.criticals.get(slot))
+                    .map_or(Effect::None, |part| {
+                        mechlab_screen::take_off(shell, section, part)
+                    })
+            }
             Some(Act::LabArmour(section, rear, by)) => shell.lab_armour(
                 section,
                 if rear {
@@ -17504,6 +17668,7 @@ mod screens {
             Some(Act::LabFerroFibrous(on)) => shell.lab_ferro_fibrous(on),
             Some(Act::LabEndoSteel(on)) => shell.lab_endo_steel(on),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
+            Some(Act::LabFillArmour) => shell.lab_fill_armour(),
             Some(Act::LabPaint(row, by)) => mechlab_screen::step_paint(shell, archive, row, by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),
@@ -17955,12 +18120,9 @@ mod screens {
                 if !title_alone {
                     back(shell);
                 }
-                // Reproduce an Instant Action setup from a review command.
-                // This only seeds the first visit. ROLL still reads the clock.
-                let seed = std::env::var("MERCS_INSTANT_ACTION_SEED")
-                    .ok()
-                    .and_then(|v| v.trim().parse::<u32>().ok())
-                    .unwrap_or_else(ia_page::clock_seed);
+                let seed = ia_page::opening_seed(
+                    std::env::var("MERCS_INSTANT_ACTION_SEED").ok().as_deref(),
+                );
                 let fresh = shell.instant_action.is_none();
                 if fresh {
                     design_bay::reset_ia();
@@ -18562,6 +18724,9 @@ mod store_screen_tests {
     include!("store_five_tests.rs");
     include!("controller_traps_tests.rs");
     include!("pad_badges_tests.rs");
+    include!("stacked_rows_tests.rs");
+    include!("lab_card_tests.rs");
+    include!("damaged_rows_tests.rs");
     include!("starport_columns_tests.rs");
 }
 

@@ -46,6 +46,7 @@
 //! simulation. `MERCS_AUDIO_LOOPS=off` plays every loop here as flown (the
 //! one-shots are the manifest's: `MERCS_AUDIO_LIBRARY_MANIFEST`).
 
+use mercs_audio::Kind;
 use mercs_sim::audio::SoundRequest;
 use mercs_sim::movement::Vector3;
 
@@ -281,6 +282,7 @@ impl SoundHost {
             #[allow(clippy::cast_precision_loss)]
             mixer.play_held(
                 voice,
+                Kind::Effects,
                 pick.sound.samples.clone(),
                 pick.right.clone(),
                 rate,
@@ -407,6 +409,7 @@ impl SoundHost {
                 .unwrap_or_else(|e| e.into_inner())
                 .play_held(
                     voice,
+                    Kind::Effects,
                     pick.sound.samples.clone(),
                     pick.right.clone(),
                     rate,
@@ -468,6 +471,7 @@ impl SoundHost {
             .unwrap_or_else(|e| e.into_inner())
             .play_held(
                 voice,
+                Kind::Effects,
                 pick.sound.samples.clone(),
                 pick.right.clone(),
                 rate,
@@ -884,7 +888,7 @@ mod tests {
                 },
                 cue: SoundCue::Weapon { catalog },
             };
-            host.request_heard_from(&request, at(0.0), 0.0);
+            host.request_heard_from(&request, Kind::Effects, at(0.0), 0.0);
         };
         let sounding = |host: &SoundHost| -> Vec<String> {
             host.held

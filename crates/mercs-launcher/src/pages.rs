@@ -11,6 +11,7 @@ use transfer::Ask;
 use crate::{
     folder_dialog::{self, Chosen},
     machine::{Change, Control, Machine, Media, Preset, Reply, Request, State, Track},
+    news,
     runtime::{self, GameLock, Install, Output, Profile},
 };
 use egui::{Color32 as Color, RichText, Ui, pos2, vec2};
@@ -349,6 +350,10 @@ pub struct Pages {
     addons: addons::Panel,
     textures: textures::Panel,
     keyboard_mouse: crate::keyboard_mouse::Editor,
+    /// The messages on their way, those that came, and the player's say.
+    asking: Option<Receiver<Vec<news::Message>>>,
+    messages: Vec<news::Message>,
+    choice: news::Choice,
 }
 
 impl Pages {
@@ -415,6 +420,9 @@ impl Pages {
             addons: addons::Panel::default(),
             textures: Default::default(),
             keyboard_mouse: Default::default(),
+            asking: None,
+            messages: Vec::new(),
+            choice: news::Choice::default(),
         }
     }
 
@@ -427,6 +435,7 @@ impl Pages {
                     .and_then(|p| runtime::space(p.parent()?));
                 self.profile = Some(p);
                 self.lease = Some(lock);
+                self.choice = news::Choice::load();
                 self.initial = true;
                 self.first_run = !crate::machine::path().is_ok_and(|p| p.exists());
                 if self.first_run {
@@ -447,6 +456,9 @@ impl Pages {
         if self.lease.is_none() || !self.startup.ready() {
             return;
         }
+        if self.install.installed() || news::asked_for() {
+            self.ask_for_messages();
+        }
         if let Err(e) = self.install.health() {
             self.notice = e;
         } else if self.install.installed() && self.update.is_none() && self.offer.is_none() {
@@ -456,6 +468,13 @@ impl Pages {
             } else {
                 "held"
             });
+        }
+    }
+
+    /// Look for a message, beside everything else: nothing waits for it.
+    fn ask_for_messages(&mut self) {
+        if !self.choice.off && self.asking.is_none() {
+            self.asking = Some(background(news::fetch));
         }
     }
 
@@ -568,6 +587,16 @@ impl Pages {
         let mut changed = self.poll_textures();
         changed |= self.poll_packages() || self.setup == Some(Stage::Search);
         changed |= self.transfer.poll();
+        if let Some(asking) = &self.asking {
+            match asking.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                answer => {
+                    self.asking = None;
+                    self.messages = answer.unwrap_or_default();
+                    changed |= !self.messages.is_empty();
+                }
+            }
+        }
         // Drawn while it sends, and once more for what came of it.
         let sending = self
             .form
@@ -889,6 +918,7 @@ impl Pages {
                                 }
                                 self.banner(ui, page, gap);
                                 if page == Page::Home {
+                                    self.message(ui, gap);
                                     ui.add_space(if small { 16. } else { 28. });
                                 }
                                 // Updates keeps its strip in use while the game
@@ -1409,6 +1439,88 @@ impl Pages {
             });
     }
 
+    /// **The message from the team** (`crate::news`), under whatever the
+    /// launcher itself has to say. PLAY above it neither waits nor moves.
+    fn message(&mut self, ui: &mut Ui, gap: f32) {
+        if self.choice.off {
+            return;
+        }
+        let Some(message) = news::choose(
+            &self.messages,
+            &self.install.version,
+            news::now(),
+            &self.choice.dismissed,
+        )
+        .cloned() else {
+            return;
+        };
+        ui.add_space(gap);
+        let (fill, stroke) = if message.important {
+            (AMBER.gamma_multiply(0.08), AMBER.gamma_multiply(0.4))
+        } else {
+            (Color::from_white_alpha(10), Color::from_white_alpha(36))
+        };
+        let panel = egui::Frame::NONE
+            .fill(fill)
+            .stroke((1., stroke))
+            .corner_radius(6)
+            .inner_margin(egui::Margin {
+                left: 16,
+                right: 8,
+                top: 10,
+                bottom: 14,
+            })
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_top(|ui| {
+                    let width = (ui.available_width() - 40.).max(140.);
+                    ui.allocate_ui_with_layout(
+                        vec2(width, 0.),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            ui.spacing_mut().item_spacing.y = 6.;
+                            ui.add_space(4.);
+                            let tone = if message.important { BRIGHT } else { TEXT };
+                            ui.add(egui::Label::new(text(&message.title, 17.).color(tone)).wrap());
+                            if !message.text.is_empty() {
+                                let body = RichText::new(&message.text).size(14.);
+                                let body = body.line_height(Some(20.)).color(BODY);
+                                ui.add(egui::Label::new(body).wrap());
+                            }
+                            if let Some(link) = &message.link {
+                                ui.add_space(2.);
+                                let label = format!("{} ›", link.label);
+                                let go = ui
+                                    .add(
+                                        egui::Label::new(caption(&label, 13., 0.1).color(AMBER))
+                                            .sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(&link.url);
+                                if go.clicked()
+                                    && let Err(e) = open_page(&link.url)
+                                {
+                                    self.notice = e;
+                                }
+                            }
+                        },
+                    );
+                    let away = ui
+                        .add_sized([32., 32.], egui::Button::new("×").frame(false))
+                        .on_hover_text("Dismiss");
+                    if away.clicked() {
+                        self.choice.dismissed.clone_from(&message.id);
+                        // Not kept is gone for this visit all the same.
+                        let _ = self.choice.save();
+                        self.focus = true;
+                    }
+                });
+            });
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("review-message"), panel.response.rect));
+    }
+
     fn summary(&mut self, ui: &mut Ui, small: bool) {
         let columns = if small { 2 } else { 4 };
         let path = self
@@ -1527,7 +1639,25 @@ fn open_folder(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
+/// Opens one of the project's own pages in the player's browser.
+fn open_page(url: &str) -> Result<(), String> {
+    if !news::allowed(url) {
+        return Err("That link does not lead to OpenMercs.".into());
+    }
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| format!("Your browser could not be opened. The page is {url}"))
+}
+
+fn render(install: &Install, messages: Vec<news::Message>, w: u32, h: u32) -> image::RgbaImage {
     let mut host = crate::ui::UiHost::new();
     host.set_reference_height(h as f32);
     let mut pages = Pages::new(install.clone(), host.context());
@@ -1539,6 +1669,7 @@ fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
     pages.media.archive = PathBuf::from("Mercenaries/MW2.PRJ");
     pages.state.bindings = vec![(String::new(), String::new()); 31];
     pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+    pages.messages = messages;
     let mut frame = mercs_render::raster::Framebuffer::new(w, h);
     for _ in 0..2 {
         let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
@@ -1548,14 +1679,29 @@ fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
     image::RgbaImage::from_raw(w, h, frame.colour.into_flattened()).unwrap()
 }
 
-/// Render the exact same Home paint with fixed sample data, offline.
-pub fn snapshot(install: &Install, path: &str) -> Result<(), String> {
+/// Render the exact same Home paint with fixed sample data, offline. With a
+/// message file (`crate::news`), as a player of this version would see it now;
+/// a fault in the file is an error, so it is found before it is published.
+pub fn snapshot(install: &Install, path: &str, messages: Option<&str>) -> Result<(), String> {
+    let messages = match messages {
+        None => Vec::new(),
+        Some(file) => {
+            let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+            let (good, faults) = news::read(&bytes)?;
+            if !faults.is_empty() {
+                return Err(faults.join("\n"));
+            }
+            good
+        }
+    };
     let (w, h) = if path.ends_with("960.png") {
         (960, 600)
     } else {
         (1280, 720)
     };
-    render(install, w, h).save(path).map_err(|e| e.to_string())
+    render(install, messages, w, h)
+        .save(path)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1672,6 +1818,89 @@ mod tests {
             pages.poll();
             assert_eq!(pages.source, source);
             frame(&mut host, &mut pages, "addons");
+        }
+    }
+
+    /// **The team's message**: under PLAY, which stays where it was and ready;
+    /// gone for good by its ×; not there when the player wants none.
+    #[test]
+    fn a_message_shows_under_play_until_it_is_put_away() {
+        let sheet = r#"{"schema":1,"messages":[
+            {"id":"launch","title":"OpenMercs is here","text":"Thank you for flying with us on day one. If something goes wrong, Report a problem sends us what we need to fix it.\nThe trailer and the full list of what is new are on the website.",
+             "link":{"label":"WHAT IS NEW","url":"https://openmercs.com/news"}}]}"#;
+        let warning = r#"{"schema":1,"messages":[
+            {"id":"down","important":true,"title":"Multiplayer is down for an hour","text":"The server list is being moved. Single player is not affected."}]}"#;
+        for (w, h) in [(960, 600), (1280, 720)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+            pages.media.usable = true;
+            pages.media.tested = true;
+            pages.media.archive = "Mercenaries/MW2.PRJ".into();
+            pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+            let draw = |host: &mut crate::ui::UiHost, pages: &mut Pages, name: &str| {
+                let panel = egui::Id::new("review-message");
+                host.context().data_mut(|d| d.remove::<egui::Rect>(panel));
+                let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+                for _ in 0..2 {
+                    let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+                    frame.clear_transparent();
+                    paint.paint(&mut frame);
+                }
+                let band = frame.colour[..(w * if h < 680 { 200 } else { 290 }) as usize].to_vec();
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                    image::RgbaImage::from_raw(w, h, frame.colour.into_flattened())
+                        .unwrap()
+                        .save(PathBuf::from(dir).join(format!("{w}-{name}.png")))
+                        .unwrap();
+                }
+                (
+                    host.context().data(|d| d.get_temp::<egui::Rect>(panel)),
+                    band,
+                )
+            };
+            // On its way: nothing is said of it, and PLAY is ready.
+            let (_sender, receiver) = mpsc::channel();
+            pages.asking = Some(receiver);
+            let (panel, play) = draw(&mut host, &mut pages, "message-none");
+            assert_eq!(panel, None);
+            assert!(!pages.busy() && pages.free(), "looking took PLAY away");
+            let (sender, receiver) = mpsc::channel();
+            pages.asking = Some(receiver);
+            sender
+                .send(news::read(sheet.as_bytes()).unwrap().0)
+                .unwrap();
+            assert!(pages.poll() && pages.asking.is_none());
+            let (panel, band) = draw(&mut host, &mut pages, "message");
+            let panel = panel.expect("no message on Home");
+            assert!(
+                panel.width() > 600. && panel.bottom() < h as f32,
+                "{panel:?}"
+            );
+            assert!(band == play, "the message moved or changed PLAY");
+            pages.choice.off = true;
+            assert_eq!(draw(&mut host, &mut pages, "message-off").0, None);
+            pages.choice.off = false;
+            // Its ×, pressed. A press lands on what the frame before it drew.
+            assert_eq!(draw(&mut host, &mut pages, "message").0, Some(panel));
+            let at = panel.right_top() + vec2(-24., 26.);
+            for pressed in [true, false] {
+                host.push_event(egui::Event::PointerMoved(at));
+                host.push_event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let _ = host.run((w, h), |ctx| pages.draw(ctx));
+            }
+            assert_eq!(pages.choice.dismissed, "launch");
+            assert_eq!(draw(&mut host, &mut pages, "message-away").0, None);
+            pages.messages = news::read(warning.as_bytes()).unwrap().0;
+            assert!(draw(&mut host, &mut pages, "message-important").0.is_some());
+            pages.page = Page::Updates;
+            assert_eq!(draw(&mut host, &mut pages, "message-switch").0, None);
         }
     }
 
@@ -1953,7 +2182,7 @@ mod tests {
     fn home_uses_a_fixed_rail_and_a_single_amber_primary_at_both_sizes() {
         let install = Install::here().unwrap();
         for (w, h, rail, x, y) in [(1280, 720, 232, 300, 260), (960, 600, 184, 235, 185)] {
-            let pixels = render(&install, w, h);
+            let pixels = render(&install, Vec::new(), w, h);
             assert_eq!(pixels.get_pixel(rail - 2, 1).0, RAISED.to_array());
             assert_eq!(pixels.get_pixel(x, y).0, AMBER.to_array());
             assert_eq!(pixels.get_pixel(w - 2, h - 2).0, FIELD.to_array());
