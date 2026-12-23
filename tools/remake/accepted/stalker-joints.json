@@ -1,0 +1,14 @@
+{
+  "node_4": {
+    "part": "SK1LULEG",
+    "away": 31.1,
+    "seat": 8.6,
+    "why": "PENDING, not passed by the owner: the hinge is on the drawn hip socket's centre (read off both pieces, regrouped8\\hipdisc.png), 33.5 from the game's; the finder's round form 31 off is a curve of the hip block lower down, no socket. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_8": {
+    "part": "SK1RULEG",
+    "away": 31.1,
+    "seat": 8.8,
+    "why": "PENDING, not passed by the owner: the hinge is on the drawn hip socket's centre (read off both pieces, regrouped8\\hipdisc.png), 33.5 from the game's; the finder's round form 31 off is a curve of the hip block lower down, no socket. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}

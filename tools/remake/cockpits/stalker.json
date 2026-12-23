@@ -1,0 +1,733 @@
+{
+  "about": "The Stalker's cockpit (ADR 0044), fitted by tools/remake/cockpit_layout.py; written by imports/remake/stalker/session-scripts/stalker_layout.py (its header has the canopy's measures). The eye 40 over and 56 ahead of the archive's; the panel `raised`.",
+  "model": "chain13-painted/painted.blend",
+  "head": "SK1_HEAD",
+  "glass": "SK1WINSH",
+  "drop_no_area": true,
+  "fit": {
+    "over_hull": 30.0,
+    "sill_samples": 240,
+    "smoothing": 0,
+    "overlap": 2.0,
+    "not_drawn": [
+      "SK1DECLL",
+      "SK1DECLR"
+    ],
+    "room": {
+      "profile": [
+        [
+          -148.0,
+          -104.0
+        ],
+        [
+          76.0,
+          -104.0
+        ],
+        [
+          76.0,
+          38.0
+        ],
+        [
+          -109.0,
+          38.0
+        ],
+        [
+          -148.0,
+          -43.40000000000009
+        ]
+      ],
+      "width": 184.0,
+      "thick": 4,
+      "mat": "panel",
+      "samples": 72,
+      "near": 0.85,
+      "far": 8.0,
+      "glass_in_walls": true,
+      "solver": "MANIFOLD",
+      "glass_cuts": 0,
+      "glass_creases": true
+    },
+    "coaming": {
+      "width": 3,
+      "thick": 2.5,
+      "inset": 1.2
+    },
+    "struts": {
+      "width": 6,
+      "thick": 5,
+      "inset": 6,
+      "over": 3
+    },
+    "symmetric": "left",
+    "clean_window": {
+      "points": 200,
+      "smoothing": 6,
+      "flat_front": 28.0,
+      "flat_blend": 20.0,
+      "median": 16
+    }
+  },
+  "lights": [
+    {
+      "why": "the footwell's emergency light (the Catapult's, 240): over the pedals",
+      "at": [
+        0,
+        -50,
+        -64.0
+      ],
+      "toward": [
+        0,
+        -0.2,
+        -1
+      ],
+      "colour": [
+        1.0,
+        0.12,
+        0.05
+      ],
+      "strength": 240,
+      "area": 6
+    },
+    {
+      "why": "the red warning light (the Catapult's, 1500; dark until the game lights it by its channel): on the ceiling over the eye, washing the panel",
+      "channel": "warning",
+      "at": [
+        0,
+        -1,
+        12.0
+      ],
+      "toward": [
+        0,
+        -0.7,
+        -0.714
+      ],
+      "colour": [
+        1.0,
+        0.08,
+        0.04
+      ],
+      "strength": 1500,
+      "area": 10
+    }
+  ],
+  "pieces": [
+    {
+      "piece": "seat",
+      "at": [
+        0,
+        16.5,
+        -102.4
+      ],
+      "scale": 1.35,
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "left console",
+      "box": {
+        "size": [
+          20,
+          36,
+          40
+        ],
+        "mat": "hull",
+        "chamfer": 0.6
+      },
+      "at": [
+        52,
+        -22,
+        -84.0
+      ],
+      "on": [
+        "tub",
+        "frames"
+      ]
+    },
+    {
+      "name": "right console",
+      "box": {
+        "size": [
+          20,
+          36,
+          40
+        ],
+        "mat": "hull",
+        "chamfer": 0.6
+      },
+      "at": [
+        -52,
+        -22,
+        -84.0
+      ],
+      "on": [
+        "tub",
+        "frames"
+      ]
+    },
+    {
+      "piece": "throttle",
+      "as": "throttle",
+      "at": [
+        54,
+        -27,
+        -64.0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "left console"
+      ]
+    },
+    {
+      "piece": "stick",
+      "as": "stick",
+      "at": [
+        -54,
+        -24,
+        -64.0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "right console"
+      ]
+    },
+    {
+      "piece": "pedals",
+      "at": [
+        0,
+        -62,
+        -92.0
+      ],
+      "turn": [
+        0,
+        0,
+        180
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "dash",
+      "prism": {
+        "profile": [
+          [
+            -53.2,
+            -52.986
+          ],
+          [
+            -62.0,
+            -20.145
+          ],
+          [
+            -65.864,
+            -21.18
+          ],
+          [
+            -57.064,
+            -54.022
+          ]
+        ],
+        "width": 92.0,
+        "mat": "hull",
+        "chamfer": 0.5
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "on": [
+        "frames",
+        "tub"
+      ]
+    },
+    {
+      "name": "glare shield",
+      "prism": {
+        "profile": [
+          [
+            -65.864,
+            -21.18
+          ],
+          [
+            -145.0,
+            -46.284
+          ],
+          [
+            -145.0,
+            -48.284
+          ],
+          [
+            -65.264,
+            -23.18
+          ]
+        ],
+        "width": 86.0,
+        "mat": "hull",
+        "chamfer": 0.3
+      },
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "on": [
+        "dash",
+        "frames",
+        "tub"
+      ]
+    },
+    {
+      "piece": "display large",
+      "as": "dash_centre",
+      "at": [
+        0,
+        -58.894,
+        -31.736
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.68,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "master lamps",
+      "as": "master",
+      "at": [
+        14,
+        -54.106,
+        -49.606
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.4,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "digital gauge",
+      "as": "speed",
+      "at": [
+        27,
+        -55.659,
+        -43.81
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.55,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "digital gauge",
+      "as": "heat",
+      "at": [
+        -27,
+        -55.659,
+        -43.81
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.55,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "guarded switches",
+      "at": [
+        40,
+        -54.494,
+        -48.157
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.4,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "display small",
+      "as": "dash_right",
+      "at": [
+        -27,
+        -59.489,
+        -29.515
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.8,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "annunciator panel",
+      "as": "dash",
+      "at": [
+        -40,
+        -54.753,
+        -47.191
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.35,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "heading display",
+      "as": "heading",
+      "at": [
+        0,
+        -53.847,
+        -50.572
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.55,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "display small",
+      "as": "dash_left",
+      "at": [
+        27,
+        -59.489,
+        -29.515
+      ],
+      "face": [
+        0,
+        0.9659,
+        0.2588
+      ],
+      "scale": 0.8,
+      "on": [
+        "dash"
+      ]
+    },
+    {
+      "piece": "annunciator panel",
+      "as": "weapons",
+      "at": [
+        92.0,
+        -58,
+        -52.0
+      ],
+      "wall": {
+        "offset": 4.5
+      },
+      "scale": 0.6
+    },
+    {
+      "piece": "function keys",
+      "as": "keys_left",
+      "at": [
+        92.0,
+        -58,
+        -66.0
+      ],
+      "wall": {
+        "offset": 4.5
+      },
+      "scale": 0.55
+    },
+    {
+      "name": "centre stack",
+      "piece": "centre stack",
+      "as": "stack",
+      "at": [
+        92.0,
+        9.5,
+        -40.0
+      ],
+      "wall": {
+        "offset": 4.2
+      },
+      "scale": 0.75,
+      "on": [
+        "frames",
+        "stack column"
+      ],
+      "into": [
+        "tub",
+        "stack column"
+      ],
+      "turn": [
+        -8,
+        0,
+        0
+      ]
+    },
+    {
+      "piece": "breaker panel",
+      "at": [
+        92.0,
+        9.5,
+        3.0
+      ],
+      "wall": {
+        "offset": 3
+      },
+      "scale": 0.8,
+      "on": [
+        "breaker mount"
+      ]
+    },
+    {
+      "piece": "comms panel",
+      "as": "comms",
+      "at": [
+        -92.0,
+        -58,
+        -52.0
+      ],
+      "wall": {
+        "offset": 4.5
+      },
+      "scale": 0.65
+    },
+    {
+      "piece": "function keys",
+      "as": "keys_right",
+      "at": [
+        -92.0,
+        -58,
+        -66.0
+      ],
+      "wall": {
+        "offset": 4.5
+      },
+      "scale": 0.55
+    },
+    {
+      "piece": "keypad",
+      "as": "keypad",
+      "at": [
+        -92.0,
+        9.5,
+        -24.0
+      ],
+      "wall": {
+        "offset": 6.6
+      },
+      "scale": 0.75,
+      "turn": [
+        -8,
+        0,
+        0
+      ],
+      "on": [
+        "keypad column"
+      ],
+      "into": [
+        "keypad column"
+      ]
+    },
+    {
+      "piece": "nameplate",
+      "args": {
+        "text": "STALKER",
+        "maker": "STK-3F",
+        "width": 30
+      },
+      "at": [
+        -92.0,
+        9.5,
+        3.0
+      ],
+      "wall": {
+        "offset": 3
+      },
+      "on": [
+        "nameplate mount"
+      ]
+    },
+    {
+      "piece": "bulkhead panel",
+      "at": [
+        -46,
+        76.0,
+        -46.0
+      ],
+      "wall": {
+        "offset": 5
+      },
+      "scale": 0.7
+    },
+    {
+      "piece": "helmet junction",
+      "at": [
+        0,
+        14,
+        36.5
+      ],
+      "face": [
+        0,
+        0,
+        -1
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "warning lamp",
+      "box": {
+        "size": [
+          12,
+          5,
+          2.5
+        ],
+        "mat": "bezel",
+        "chamfer": 0.4
+      },
+      "at": [
+        0,
+        -1,
+        36.75
+      ],
+      "on": [
+        "tub"
+      ]
+    },
+    {
+      "name": "stack column",
+      "box": {
+        "size": [
+          17,
+          11.0,
+          66.5
+        ],
+        "mat": "hull",
+        "chamfer": 0.5
+      },
+      "at": [
+        92.0,
+        9.5,
+        -70.75
+      ],
+      "wall": {
+        "offset": 5.0
+      },
+      "on": [
+        "frames"
+      ]
+    },
+    {
+      "name": "breaker mount",
+      "box": {
+        "size": [
+          18,
+          3.5,
+          8.0
+        ],
+        "mat": "hull",
+        "chamfer": 0.5
+      },
+      "at": [
+        92.0,
+        9.5,
+        3.0
+      ],
+      "wall": {
+        "offset": 1.25
+      },
+      "on": [
+        "frames"
+      ]
+    },
+    {
+      "name": "keypad column",
+      "box": {
+        "size": [
+          17,
+          6.9,
+          88.0
+        ],
+        "mat": "hull",
+        "chamfer": 0.5
+      },
+      "at": [
+        -92.0,
+        9.5,
+        -60.0
+      ],
+      "wall": {
+        "offset": 2.95
+      },
+      "on": [
+        "frames"
+      ]
+    },
+    {
+      "name": "nameplate mount",
+      "box": {
+        "size": [
+          24,
+          3.5,
+          6.0
+        ],
+        "mat": "hull",
+        "chamfer": 0.5
+      },
+      "at": [
+        -92.0,
+        9.5,
+        3.0
+      ],
+      "wall": {
+        "offset": 1.25
+      },
+      "on": [
+        "frames"
+      ]
+    }
+  ],
+  "eye_offset": [
+    0,
+    40.0,
+    56.0
+  ]
+}
