@@ -2238,13 +2238,18 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (13, 21512),
+                (13, 42770),
                 "the_commando_package_validates_against_the_archive"
             );
             assert_eq!(
                 package.parts.iter().filter(|p| p.glass).count(),
                 1,
                 "the_commando_package_validates_against_the_archive"
+            );
+            assert_eq!(
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [6, 6, 1],
+                "the_commando_package_validates_against_the_archive: the chest's six tubes, the arm's six and the laser's"
             );
             // Another chassis's package is refused: its parts are not the Cicada's.
             let cicada = mercs_assets::chassis_model::geometry(&bytes, "cicada", 1);
