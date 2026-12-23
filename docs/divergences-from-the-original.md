@@ -79,6 +79,18 @@ it runs (charging at full throttle he is 92 m off at the fire, at half throttle 
 
 ## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
 
+## SELL and REPAIR act on the row that is picked, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), item 5, no `RULE`: the store asks
+whether the career's rules are Classic's.
+
+**What a player would have seen.** SELL on an intact laser, with a damaged one in the stores, sells the damaged one, at
+15% of its value instead of 60%.
+
+**What ours does.** Under Enhanced each acts on the copy picked, at the price shown. Classic keeps the original's.
+
+**Back to the original:** choose Classic; for every ruleset, `Shell::sells_the_picked_copy` answers no.
+
 ## A damaged part is repaired only where the repair is paid for, both presets, 2026-12-23 — built, unflown
 
 [ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), no `RULE`. Specifications:

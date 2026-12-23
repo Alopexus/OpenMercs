@@ -1,5 +1,5 @@
-// **Damaged parts as drawn** (ADR 0336): the Mechlab's refusal, and a
-// wreck stored as a Mech; on the desktop and the touch frame, under both
+// **Damaged parts as drawn** (ADR 0336): the Mechlab's refusal, a
+// wreck stored as a Mech, and the store's two rows of one item; on the desktop and the touch frame, under both
 // presets. Included beside `controller_traps_tests.rs`, whose `Rig` it uses.
 //
 // ```text
@@ -137,6 +137,100 @@ fn damaged_rows_a_stored_wreck_says_where_its_damaged_parts_went() {
                     rig.name,
                     stores.len() - had
                 ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// **SELL ONE, SELL FIVE and REPAIR ONE on the row picked**, pressed on the
+/// screen by the pointer and the pad: under Enhanced the intact row sells
+/// intact copies, and the damaged row is repaired or scrapped at its own
+/// price; under Classic the intact row's SELL still takes the damaged copy.
+#[test]
+#[ignore = "needs original MW2.PRJ"]
+fn damaged_rows_the_store_sells_the_row_picked() {
+    let archive = archive();
+    let mut failures = Vec::new();
+    for (preset, ruleset) in BOTH_PRESETS {
+        for display in DISPLAYS {
+            for input in [Input::Pointer, Input::Pad] {
+                // The row (damaged or not), the button, the funds' change and
+                // the intact and damaged lasers left of two and one.
+                for (row, button, paid, left) in [
+                    (false, "SELL ONE", 24_000, (1, 1)),
+                    (false, "SELL FIVE", 48_000, (0, 1)),
+                    (true, "SELL ONE", 6_000, (2, 0)),
+                    (true, "REPAIR ONE", -6_000, (3, 0)),
+                ] {
+                    // Classic's intact row sells the damaged one first.
+                    let (paid, left) = match (preset, row, button) {
+                        ("Classic", false, "SELL ONE") => (6_000, (2, 0)),
+                        ("Classic", false, "SELL FIVE") => (54_000, (0, 0)),
+                        _ => (paid, left),
+                    };
+                    let mut rig = Rig::new(&archive, display, "sold-row");
+                    rig.shell.ruleset = ruleset;
+                    stock_copies(&mut rig.shell);
+                    rig.shell.career.as_mut().unwrap().balance = 200_000_000;
+                    // Both rows in sight.
+                    rig.shell
+                        .filter_stock("Medium laser".into(), StockFilter::All);
+                    if rig.touch()
+                        && let Some(at) = rig.settled().lowest("OWNED").map(|r| r.center())
+                    {
+                        rig.click_at(at);
+                    }
+                    let line = rig
+                        .shell
+                        .store_view()
+                        .owned
+                        .into_iter()
+                        .find(|l| l.label == "Medium laser" && (l.condition == "DAMAGED") == row)
+                        .expect("the row");
+                    rig.shell.select_stock(false, line.key);
+                    let seen = rig.settled();
+                    let kind = if row { "damaged" } else { "intact" };
+                    let name = format!("{preset} {} {input:?}: {kind} {button}", display.name());
+                    if input == Input::Pointer && button == "SELL ONE" {
+                        rig.still(
+                            &seen,
+                            &format!("store-{}-{kind}-{}", preset.to_lowercase(), display.name()),
+                        );
+                    }
+                    let shown = format!("+{}", mercs_campaign::debrief::grouped(paid));
+                    if button == "SELL ONE" && !in_sight(&seen, &shown[1..]) {
+                        failures.push(format!("{name}: {shown} is not on screen"));
+                    }
+                    if let Err(why) = press_control(
+                        &mut rig.host,
+                        rig.size,
+                        &mut rig.shell,
+                        &archive,
+                        input,
+                        button,
+                    ) {
+                        failures.push(format!("{name}: {why}"));
+                        continue;
+                    }
+                    let career = rig.shell.career.as_ref().unwrap();
+                    let lasers = |damaged| {
+                        career
+                            .inventory
+                            .iter()
+                            .filter(|i| {
+                                i.class == mercs_campaign::career::ItemClass::Weapon
+                                    && i.catalog_index == catalogue_row("aimlas")
+                                    && i.damaged == damaged
+                            })
+                            .count()
+                    };
+                    let got = (career.balance - 200_000_000, (lasers(false), lasers(true)));
+                    println!("sold-row: {name}: {got:?}, {:?}", rig.shell.notice);
+                    if got != (paid, left) {
+                        failures.push(format!("{name}: {got:?}, not {:?}", (paid, left)));
+                    }
+                }
             }
         }
     }

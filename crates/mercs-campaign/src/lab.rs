@@ -850,6 +850,8 @@ pub enum Refusal {
     NotRepairable,
     /// No damaged copy of the selection is owned.
     NothingToRepair,
+    /// The copy picked is intact ([`store_repair_picked`]).
+    AlreadyIntact,
 }
 
 /// What a transaction did to the balance and the records.
@@ -941,6 +943,24 @@ pub fn store_sell(
             which = damaged;
         }
     }
+    Ok(sell_record(career, offered, which))
+}
+
+/// **The sale of the copy picked** (Enhanced, ADR 0336): the record at
+/// `index` and no other. Everything else is [`store_sell`]'s: the credit,
+/// the disposal of a damaged one, the return of the rest to the market.
+pub fn store_sell_picked(
+    career: &mut Career,
+    offered: &mut Offered,
+    index: usize,
+) -> Result<Receipt, Refusal> {
+    if index >= career.inventory.len() {
+        return Err(Refusal::NoSuchRecord);
+    }
+    Ok(sell_record(career, offered, index))
+}
+
+fn sell_record(career: &mut Career, offered: &mut Offered, which: usize) -> Receipt {
     let mut item = career.inventory.remove(which);
     let factor = if item.damaged {
         DAMAGED_FACTOR
@@ -956,11 +976,11 @@ pub fn store_sell(
     if !destroyed {
         offered.items.push(item);
     }
-    Ok(Receipt {
+    Receipt {
         balance_delta: credit,
         destroyed,
         identity: None,
-    })
+    }
 }
 
 /// The store repair: ammunition refused, the **last** damaged copy of the
@@ -983,6 +1003,23 @@ pub fn store_repair(career: &mut Career, index: usize) -> Result<Receipt, Refusa
         })
         .ok_or(Refusal::NothingToRepair)?;
     // 0x10005027 reads the LAST MATCH's value, not the selected copy's.
+    repair_record(career, which)
+}
+
+/// **The repair of the copy picked** (Enhanced, ADR 0336): the record at
+/// `index`, at 15% of its own value, and no other.
+pub fn store_repair_picked(career: &mut Career, index: usize) -> Result<Receipt, Refusal> {
+    let picked = career.inventory.get(index).ok_or(Refusal::NoSuchRecord)?;
+    if picked.class == ItemClass::Ammunition {
+        return Err(Refusal::NotRepairable);
+    }
+    if !picked.damaged {
+        return Err(Refusal::AlreadyIntact);
+    }
+    repair_record(career, index)
+}
+
+fn repair_record(career: &mut Career, which: usize) -> Result<Receipt, Refusal> {
     let cost = (career.inventory[which].value as f32 * DAMAGED_FACTOR).trunc() as i32;
     // 0x10005058 CMP balance,cost; 0x1000505B JGE commits (equality allowed).
     if !affordable(career.balance, cost) {

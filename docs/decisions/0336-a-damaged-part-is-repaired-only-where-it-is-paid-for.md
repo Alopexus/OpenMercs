@@ -1,7 +1,7 @@
 # ADR 0336: A damaged part is repaired only where the repair is paid for
 
-- Status: **built** (2026-12-23). Both rulesets. No change to protocol, ruleset number,
-  save or design-file format.
+- Status: **built** (2026-12-23). Both rulesets for the parts; the store's sale and repair
+  differ by ruleset (item 5). No change to protocol, ruleset number, save or design-file format.
 - Related: [ADR 0295](0295-a-careers-ferro-and-endo-slots-make-way.md);
   [the lab's and the store's transactions](../behavior/campaign-lab-transactions.md), [salvage](../behavior/campaign-salvage.md).
 
@@ -39,6 +39,9 @@ and a stored wreck kept its damaged parts as if whole.
    500,000, MASC at 400,000, an endo steel kit at 200,000 and CASE at 50,000 (`0x1002694A`). Its figure stays where it
    is the higher: a single heat sink, sold at 2,000, comes off worth 50,000, and a double, sold at 6,000, worth 10,000.
    The lab charges 50,000 for every slot changed, so no part can be fitted and taken off at a profit.
+5. **SELL and REPAIR act on the row that is picked**, under Enhanced and a custom ruleset. The original, and Classic,
+   sell a damaged copy first when an intact one is picked (`0x10004455`), at 15 % instead of 60 %, and repair the last
+   damaged copy whichever is picked.
 
 ## Consequences
 

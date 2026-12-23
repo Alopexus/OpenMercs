@@ -2660,7 +2660,8 @@ fn bay_refusal(refusal: lab::Refusal) -> String {
         }
         lab::Refusal::OverCapacity { .. }
         | lab::Refusal::NotRepairable
-        | lab::Refusal::NothingToRepair => "The bay refused the transaction.".to_owned(),
+        | lab::Refusal::NothingToRepair
+        | lab::Refusal::AlreadyIntact => "The bay refused the transaction.".to_owned(),
     }
 }
 

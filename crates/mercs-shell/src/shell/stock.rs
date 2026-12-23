@@ -283,6 +283,7 @@ pub(super) fn stock_refusal(why: lab::Refusal) -> String {
         }
         lab::Refusal::NotRepairable => "Ammunition cannot be repaired.".into(),
         lab::Refusal::NothingToRepair => "No damaged copy is owned.".into(),
+        lab::Refusal::AlreadyIntact => "This copy is intact.".into(),
         _ => "This record is no longer available.".into(),
     }
 }
@@ -423,10 +424,10 @@ fn many_of(
     career: &Career,
     offered: &Offered,
     state: &StockState,
-    action: StockAction,
+    trade: Trade,
     key: &StockKey,
 ) -> (usize, i32) {
-    let run = run_of(career, offered, state, action, key, STOCK_MANY);
+    let run = run_of(career, offered, state, trade, key, STOCK_MANY);
     (run.totals.len(), run.totals.last().copied().unwrap_or(0))
 }
 /// **Up to `wanted` of the row of `key`, one after another**: the presses
@@ -437,7 +438,7 @@ fn run_of(
     career: &Career,
     offered: &Offered,
     state: &StockState,
-    action: StockAction,
+    trade: Trade,
     key: &StockKey,
     wanted: usize,
 ) -> StockRun {
@@ -445,7 +446,7 @@ fn run_of(
     let (mut index, mut delta) = (key.index, 0i32);
     let mut run = StockRun::default();
     while run.totals.len() < wanted {
-        let receipt = match transact(&mut career, &mut offered, action, index) {
+        let receipt = match transact(&mut career, &mut offered, trade, index) {
             Ok(receipt) => receipt,
             Err(why) => {
                 run.stop = Some(match why {
@@ -458,7 +459,7 @@ fn run_of(
         };
         delta = delta.wrapping_add(receipt.balance_delta);
         run.totals.push(delta);
-        let list = if action == StockAction::Buy {
+        let list = if trade.action == StockAction::Buy {
             &offered.items
         } else {
             &career.inventory
@@ -486,6 +487,13 @@ fn selected(rows: &[StockLine], selection: &Option<StockKey>) -> Option<StockKey
         .or_else(|| rows.first())
         .map(|r| r.key.clone())
 }
+/// An action, and which copy a sale and a repair take:
+/// [`Shell::sells_the_picked_copy`].
+#[derive(Debug, Clone, Copy)]
+struct Trade {
+    action: StockAction,
+    picked: bool,
+}
 /// The single transaction on the row of the record at `index`. **The row's
 /// last copy is taken**: the copies are equal, and a row stands in its list
 /// where its first one does, so taking the first sent a row whose copies
@@ -493,10 +501,10 @@ fn selected(rows: &[StockLine], selection: &Option<StockKey>) -> Option<StockKey
 fn transact(
     career: &mut Career,
     offered: &mut Offered,
-    action: StockAction,
+    trade: Trade,
     index: usize,
 ) -> Result<lab::Receipt, lab::Refusal> {
-    let list = if action == StockAction::Buy {
+    let list = if trade.action == StockAction::Buy {
         &offered.items
     } else {
         &career.inventory
@@ -505,13 +513,51 @@ fn transact(
         .get(index)
         .and_then(|item| list.iter().rposition(|i| same_copy(i, item)))
         .unwrap_or(index);
-    match action {
-        StockAction::Buy => lab::store_buy(career, offered, index),
-        StockAction::Sell => lab::store_sell(career, offered, index),
-        StockAction::Repair => lab::store_repair(career, index),
+    match (trade.action, trade.picked) {
+        (StockAction::Buy, _) => lab::store_buy(career, offered, index),
+        (StockAction::Sell, true) => lab::store_sell_picked(career, offered, index),
+        (StockAction::Sell, false) => lab::store_sell(career, offered, index),
+        (StockAction::Repair, true) => lab::store_repair_picked(career, index),
+        (StockAction::Repair, false) => lab::store_repair(career, index),
+    }
+}
+/// What an action's quote says it does, for its single press.
+fn consequence(trade: Trade, scrapped: bool) -> &'static str {
+    match (trade.action, trade.picked) {
+        (StockAction::Buy, _) => "One offered record moves into owned inventory.",
+        (StockAction::Sell, true) if scrapped => {
+            "Sells this damaged copy at 15%. It is scrapped and cannot be bought back."
+        }
+        (StockAction::Sell, true) => "One copy returns to this contract's market at 60%.",
+        (StockAction::Sell, false) if scrapped => {
+            "Sells a damaged copy at 15%; disposed of permanently. An intact selection substitutes the first damaged duplicate."
+        }
+        (StockAction::Sell, false) => {
+            "One copy returns to this contract's market; credit is 60% intact or 15% damaged."
+        }
+        (StockAction::Repair, true) => {
+            "Repairs a damaged copy at 15% of its value. Its stored value is unchanged."
+        }
+        (StockAction::Repair, false) => {
+            "Repairs the last damaged matching copy at 15% of that copy's value. Stored value is unchanged."
+        }
     }
 }
 impl Shell {
+    /// **Whether SELL and REPAIR act on the row picked** (ADR 0336). The
+    /// original sells a damaged copy first when an intact one is picked
+    /// (`0x10004455`), at 15% instead of 60%, and repairs the last damaged
+    /// copy whichever is picked; Classic keeps both.
+    #[must_use]
+    pub fn sells_the_picked_copy(&self) -> bool {
+        self.ruleset.rules.preset() != Preset::Classic
+    }
+    fn trade(&self, action: StockAction) -> Trade {
+        Trade {
+            action,
+            picked: self.sells_the_picked_copy(),
+        }
+    }
     pub fn filter_stock(&mut self, query: String, filter: StockFilter) {
         self.stock.focus_owned = false;
         self.stock.query = query;
@@ -574,7 +620,8 @@ impl Shell {
             };
             let mut copy = career.clone();
             let mut market = offered.clone();
-            let result = transact(&mut copy, &mut market, action, key.index);
+            let trade = self.trade(action);
+            let result = transact(&mut copy, &mut market, trade, key.index);
             // Refused quotes still show the exact proposed debit, including the
             // last damaged match's value. The transaction is re-run with funds
             // and capacity cleared solely to obtain its receipt.
@@ -590,14 +637,10 @@ impl Shell {
             if action == StockAction::Buy {
                 priced.inventory.clear();
             }
-            let price = transact(&mut priced, &mut offered.clone(), action, key.index).ok();
+            let price = transact(&mut priced, &mut offered.clone(), trade, key.index).ok();
             let delta = price.as_ref().map_or(0, |r| r.balance_delta);
-            let consequence = match action {
-                StockAction::Buy => "One offered record moves into owned inventory.".into(),
-                StockAction::Sell if price.as_ref().is_some_and(|r| r.destroyed) => "Sells a damaged copy at 15%; disposed of permanently. An intact selection substitutes the first damaged duplicate.".into(),
-                StockAction::Sell => "One copy returns to this contract's market; credit is 60% intact or 15% damaged.".into(),
-                StockAction::Repair => "Repairs the last damaged matching copy at 15% of that copy's value. Stored value is unchanged.".into(),
-            };
+            let consequence =
+                consequence(trade, price.as_ref().is_some_and(|r| r.destroyed)).into();
             view.quotes.push(StockQuote {
                 action,
                 key: key.clone(),
@@ -620,7 +663,7 @@ impl Shell {
             });
             let quote = view.quotes.last_mut().expect("just pushed");
             if quote.refusal.is_none() && action != StockAction::Repair {
-                (quote.many, quote.many_delta) = many_of(career, offered, &self.stock, action, key);
+                (quote.many, quote.many_delta) = many_of(career, offered, &self.stock, trade, key);
             }
         }
         view
@@ -650,7 +693,14 @@ impl Shell {
         if list.get(key.index) != Some(&key.item) {
             return refused;
         }
-        run_of(career, &contract.offered, &self.stock, action, key, wanted)
+        run_of(
+            career,
+            &contract.offered,
+            &self.stock,
+            self.trade(action),
+            key,
+            wanted,
+        )
     }
     /// One BUY ONE, SELL ONE or REPAIR ONE: [`Self::transact_stock_up_to`]
     /// with one wanted.
@@ -752,6 +802,7 @@ impl Shell {
         action: StockAction,
         key: &StockKey,
     ) -> Result<(lab::Receipt, Option<StockKey>), lab::Refusal> {
+        let trade = self.trade(action);
         let (Some(career), Some(contract)) = (&mut self.career, &mut self.contract) else {
             return Err(lab::Refusal::NoSuchRecord);
         };
@@ -765,7 +816,7 @@ impl Shell {
         let stood = rows(list, &self.stock)
             .iter()
             .position(|r| same_copy(&r.key.item, &key.item));
-        let receipt = transact(career, &mut contract.offered, action, key.index)?;
+        let receipt = transact(career, &mut contract.offered, trade, key.index)?;
         // **The selection follows the item** (item 24). Clearing it here
         // sent every later press to the list's first row. The row acted on
         // stays selected while a record of it is left; a repaired record is
@@ -1161,9 +1212,117 @@ mod tests {
             2
         );
     }
+    /// An intact row of two (40,000 each), and two damaged copies, one of
+    /// them worth 20,000: three rows, the damaged ones first and last.
+    fn both_rows(ruleset: Ruleset) -> Shell {
+        let mut s = fixture();
+        s.ruleset = ruleset;
+        let copy = |value, damaged| Item {
+            class: ItemClass::Weapon,
+            catalog_index: 56,
+            value,
+            installed: None,
+            damaged,
+        };
+        let career = s.career.as_mut().unwrap();
+        // Rich enough to replace a Mech: no sale ends the session.
+        career.balance = 200_000_000;
+        career.inventory = vec![
+            copy(40_000, true),
+            copy(40_000, false),
+            copy(40_000, false),
+            copy(20_000, true),
+        ];
+        s
+    }
+    /// Presses `action` on the row at `at` as the screens do; the funds'
+    /// change, which is the quote's, and what is owned after.
+    fn on_row(s: &mut Shell, at: usize, action: StockAction) -> (i32, Vec<(i32, bool)>) {
+        let row = s.store_view().owned[at].key.clone();
+        s.select_stock(false, row);
+        let funds = s.career.as_ref().unwrap().balance;
+        let quote = press(s, action);
+        let career = s.career.as_ref().unwrap();
+        let paid = career.balance - funds;
+        if quote.refusal.is_none() {
+            assert_eq!(paid, quote.delta, "the price shown is the one paid");
+        }
+        let owned = career.inventory.iter().map(|i| (i.value, i.damaged));
+        (paid, owned.collect())
+    }
+    /// **Under Enhanced SELL sells the copy on the row picked** (ADR 0336),
+    /// at its own price: the intact row's at 60%, back to the market; the
+    /// damaged row's at 15%, scrapped. A custom ruleset is Enhanced's.
+    #[test]
+    fn enhanced_sells_the_copy_on_the_picked_row() {
+        let mut custom = Ruleset::ENHANCED;
+        custom.rules.leg_loss = Ruleset::CLASSIC.rules.leg_loss;
+        assert_eq!(custom.rules.preset(), Preset::Custom);
+        for ruleset in [Ruleset::ENHANCED, custom] {
+            let mut s = both_rows(ruleset);
+            let market = s.contract.as_ref().unwrap().offered.items.len();
+            let (paid, owned) = on_row(&mut s, 1, StockAction::Sell);
+            assert_eq!(paid, 24_000);
+            assert_eq!(owned, [(40_000, true), (40_000, false), (20_000, true)]);
+            let on_offer = |s: &Shell| s.contract.as_ref().unwrap().offered.items.len();
+            assert_eq!(on_offer(&s), market + 1, "back to the market");
+            let (paid, owned) = on_row(&mut s, 2, StockAction::Sell);
+            assert_eq!((paid, owned.len()), (3_000, 2), "the 20,000 one at 15%");
+            assert!(
+                owned.contains(&(40_000, true)),
+                "the other damaged one stays"
+            );
+            assert_eq!(on_offer(&s), market + 1, "scrapped");
+        }
+    }
+    /// SELL FIVE stays on the row picked: the two intact ones and no
+    /// damaged one. The pad's quantity window counts the same two.
+    #[test]
+    fn enhanced_sell_five_stays_on_the_picked_row() {
+        let mut s = both_rows(Ruleset::ENHANCED);
+        let row = s.store_view().owned[1].key.clone();
+        s.select_stock(false, row.clone());
+        let run = s.stock_run(StockAction::Sell, &row, STOCK_MANY);
+        assert_eq!(run.totals, [24_000, 48_000]);
+        assert_eq!(run.stop, Some(StockStop::Gone));
+        let quote = press_five(&mut s, StockAction::Sell);
+        assert_eq!((quote.many, quote.many_delta), (2, 48_000));
+        let career = s.career.as_ref().unwrap();
+        assert_eq!(career.balance, 200_048_000);
+        assert!(career.inventory.iter().all(|i| i.damaged));
+        assert_eq!(career.inventory.len(), 2);
+    }
+    /// **Under Enhanced REPAIR mends the copy picked**, at 15% of its own
+    /// value, and is refused on an intact row, damaged copies beside it or
+    /// not.
+    #[test]
+    fn enhanced_repairs_the_copy_on_the_picked_row() {
+        let mut s = both_rows(Ruleset::ENHANCED);
+        let (paid, owned) = on_row(&mut s, 1, StockAction::Repair);
+        assert_eq!((paid, owned.len()), (0, 4));
+        assert_eq!(s.notice.as_deref(), Some("This copy is intact."));
+        let (paid, owned) = on_row(&mut s, 0, StockAction::Repair);
+        assert_eq!(paid, -6_000, "the first copy, not the last");
+        assert_eq!(owned[0], (40_000, false));
+        assert_eq!(owned[3], (20_000, true));
+    }
+    /// **Classic keeps the original's sale and repair** (`0x10004455`): an
+    /// intact row sells the first damaged copy, at 15%, and REPAIR on any
+    /// row mends the last.
+    #[test]
+    fn classic_sells_a_damaged_copy_first_and_repairs_the_last() {
+        let mut s = both_rows(Ruleset::CLASSIC);
+        let (paid, owned) = on_row(&mut s, 1, StockAction::Sell);
+        assert_eq!(paid, 6_000);
+        assert_eq!(owned, [(40_000, false), (40_000, false), (20_000, true)]);
+        let (paid, owned) = on_row(&mut s, 0, StockAction::Repair);
+        assert_eq!(paid, -3_000);
+        assert!(owned.iter().all(|(_, damaged)| !damaged));
+    }
     #[test]
     fn grouped_duplicate_preview_matches_sale_and_repair_and_mode_lock() {
         let mut s = fixture();
+        s.ruleset = Ruleset::CLASSIC;
         let item = s.contract.as_ref().unwrap().offered.items[0].clone();
         let mut damaged = item.clone();
         damaged.damaged = true;

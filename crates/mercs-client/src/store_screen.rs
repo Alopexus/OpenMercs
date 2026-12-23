@@ -1324,6 +1324,15 @@ mod tests {
             quote.after,
             "BUY must receive the actual click"
         );
+        // REPAIR mends the row picked (ADR 0336): the damaged one.
+        let damaged = shell
+            .store_view()
+            .owned
+            .into_iter()
+            .find(|row| row.key.item.damaged)
+            .expect("a damaged row");
+        shell.select_stock(false, damaged.key);
+        frame(&mut shell, vec![]);
         let quote = shell
             .store_view()
             .quotes

@@ -1109,6 +1109,14 @@ Confidence: `confirmed` for the capacity rule, both credit factors, the
 damaged-duplicate substitution, the permanent disposal branch, the last-match
 scan, the unchanged stored value, and the unsigned wait comparison.
 
+### SELL and REPAIR on the row picked (OpenMercs, Enhanced, 2026-12-23)
+
+[ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md). Under Enhanced and a custom ruleset
+SELL sells the copy on the row picked: an intact one at 60%, back to the market, a damaged one at 15%, scrapped. REPAIR
+mends the damaged copy picked at 15% of its own value, and is refused on an intact row ("This copy is intact."). SELL
+FIVE and the pad's quantity window stay on the row too. Classic keeps the two routines above, with their texts.
+`Shell::sells_the_picked_copy` decides; the transactions are `lab::store_sell_picked` and `lab::store_repair_picked`.
+
 ### BUY FIVE, SELL FIVE and the details (an addition, 2026-12-19)
 
 The original store buys and sells one record a press. **BUY FIVE** and
@@ -1116,8 +1124,8 @@ The original store buys and sells one record a press. **BUY FIVE** and
 addition above it, under Classic and Enhanced alike: up to five presses of
 the single transaction on the selected row, one after another, each with the
 routine above and its own price, so five of them leave the career exactly as
-five BUY ONEs or SELL ONEs would (a SELL FIVE on an intact row still sells
-damaged duplicates first). They stop at the first refusal (funds, storage),
+five BUY ONEs or SELL ONEs would (under Classic a SELL FIVE on an intact row
+sells damaged duplicates first). They stop at the first refusal (funds, storage),
 when the row's last record has gone, or at a sale that ends the session, and the notice says how many of five
 were taken and why. With none possible the refusal is the single action's.
 The quote shows how many the button would take and what they come to.
@@ -1880,8 +1888,8 @@ the transactions, the save or a co-op edit.
   the one it was bought at.
 - **FIT and SELL take the row's last copy.** A row stands where its first
   copy does, so it keeps its place, and the pad's ring stays on it, until the
-  last is gone; the ring then goes to the row that took its place. SELL on an
-  intact row still sells a damaged duplicate first, as `0x10004455` does.
+  last is gone; the ring then goes to the row that took its place. Under
+  Classic SELL on an intact row sells a damaged duplicate first, as `0x10004455` does.
 - **Salvage** lists its stores by category and name, as its parts are. LEAVE
   and TAKE BACK choose a copy by the item alone (`0x1006565A`), so a line
   there is the item and its condition, whatever the value.
