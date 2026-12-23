@@ -48,7 +48,7 @@ pub use calendar::{CalendarLine, CalendarView};
 mod career_records;
 mod cinematics;
 mod coop;
-pub use coop::{CoopFlown, CoopLaunch, CoopRefitRefusal, CoopSeat};
+pub use coop::{CoopFlown, CoopLaunch, CoopRefitRefusal, CoopSeat, HOLD_FULL};
 mod design_lab;
 pub use design_lab::{DesignAsk, DesignLab};
 mod debrief_text;

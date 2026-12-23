@@ -353,16 +353,21 @@ impl Shell {
                 .map(lab::EditRefusal::message);
             view.ferro_fibrous = lab::has_ferro_fibrous(&draft.mech.config);
             view.endo_steel = lab::has_endo_steel(&draft.mech.config);
+            // A kit returned needs room in the hold as a part does.
+            let words = |why: lab::EditRefusal| {
+                self.players_words(why)
+                    .map_or_else(|| why.detail(), str::to_owned)
+            };
             view.armour_refusal = draft
                 .clone()
                 .set_ferro_fibrous(!view.ferro_fibrous)
                 .err()
-                .map(lab::EditRefusal::detail);
+                .map(words);
             view.structure_refusal = draft
                 .clone()
                 .set_endo_steel(!view.endo_steel)
                 .err()
-                .map(lab::EditRefusal::detail);
+                .map(words);
             view.engine_refusal = draft
                 .clone()
                 .set_alternate_engine(!view.alternate_engine)
@@ -418,7 +423,7 @@ impl Shell {
                             .clone()
                             .remove_critical(section.index, critical.slot)
                             .err()
-                            .map(lab::EditRefusal::message)
+                            .map(|why| self.players_words(why).unwrap_or(why.message()))
                     };
                 }
             }
@@ -938,8 +943,18 @@ impl Shell {
                 self.notice = None;
                 Effect::None
             }
-            Err(why) => self.refuse(why.detail()),
+            Err(why) => {
+                let words = self.players_words(why).map(str::to_owned);
+                self.refuse(words.unwrap_or_else(|| why.detail()))
+            }
         }
+    }
+
+    /// What a co-op player's lab says of a refusal in place of the
+    /// commander's words: a full hold is one he can neither see nor empty.
+    fn players_words(&self, why: lab::EditRefusal) -> Option<&'static str> {
+        (self.coop_lab.is_some() && why == lab::EditRefusal::Capacity)
+            .then_some(super::coop::HOLD_FULL)
     }
 
     pub fn lab_armour(&mut self, section: usize, side: lab::ArmourSide, delta: i32) -> Effect {

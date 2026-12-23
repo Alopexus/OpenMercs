@@ -316,6 +316,11 @@ impl Shell {
 /// What a player's lab says of a refit while the commander takes none.
 pub const REFITS_SHUT: &str = "The commander takes no refits now. Weapon groups can still be sent.";
 
+/// Why a player's part will not come off while the company's hold is full:
+/// it is the commander's to empty, and adding a part needs no room in it.
+pub const HOLD_FULL: &str =
+    "The company's hold is full. The commander must sell parts before this one can come off.";
+
 /// **A player's co-op Mechlab** (ADR 0222 §11, C12f): the state of a shell
 /// made by [`Shell::coop_lab`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -544,7 +549,11 @@ impl CoopRefitRefusal {
             Self::Rule(R::NotAdmitted) => "You are not admitted to this crew.".into(),
             Self::Rule(R::NoMech) => "You have no Mech assigned.".into(),
             Self::Rule(R::Edit { index, refusal }) => {
-                format!("Edit {} was refused: {}", index + 1, refusal.message())
+                let why = match refusal {
+                    lab::EditRefusal::Capacity => HOLD_FULL,
+                    _ => refusal.message(),
+                };
+                format!("Edit {} was refused: {why}", index + 1)
             }
             Self::Rule(R::IncompleteRefit) => "A refit kit was begun and not finished.".into(),
             Self::Rule(R::NoChange) => "The edits change nothing.".into(),
@@ -1167,6 +1176,73 @@ mod tests {
             shell.coop_refit(&key(2), &STRIP),
             Err(CoopRefitRefusal::Rule(rules::RefitRefusal::NotAdmitted))
         );
+    }
+
+    /// **A full hold is why a player's part stays on, and his lab says so in
+    /// words he can act on**: on the slot, in the bar and in the commander's
+    /// answer to a refit that would go over it. Adding a part needs no room,
+    /// so it goes on.
+    #[test]
+    fn a_full_hold_is_told_to_the_player_in_his_own_words() {
+        use mercs_campaign::career::{DROPSHIP_CAPACITY_SLOTS, Item, ItemClass};
+        let mut shell = fixture();
+        let career = shell.career.as_mut().unwrap();
+        career.balance = 10_000_000;
+        rules::admit(career, key(1), "Natasha").unwrap();
+        let mech = add_mech(career, "Natasha's");
+        rules::assign(career, &key(1), mech).unwrap();
+        rules::set_allowance(career, &key(1), rules::Allowance::Unlimited).unwrap();
+        let owned = career.hangar.iter_mut().find(|m| m.identity == Some(mech));
+        let owned = owned.unwrap();
+        owned.config.pieces[1].critical_slots[0] = 5601;
+        owned.config.weapons = vec![mercs_formats::mek::MekWeapon {
+            equipment_code: 5601,
+            weapon_class: 56,
+            instance: 1,
+            mount_metadata: 0,
+        }];
+        owned.config.weapon_count = 1;
+        let record = owned.clone();
+        let bin = Item {
+            class: ItemClass::Ammunition,
+            catalog_index: 35,
+            value: 1_000,
+            installed: None,
+            damaged: false,
+        };
+        let off = [rules::LabEdit::Remove {
+            section: 1,
+            slot: 0,
+        }];
+        for (items, comes_off) in [
+            (DROPSHIP_CAPACITY_SLOTS - 1, true),
+            (DROPSHIP_CAPACITY_SLOTS, false),
+        ] {
+            let hold = vec![bin.clone(); usize::try_from(items).unwrap()];
+            shell.career.as_mut().unwrap().inventory.clone_from(&hold);
+            let store = SaveStore::new(std::env::temp_dir().join("mercs-coop-lab-full-test"));
+            let mut lab_shell = Shell::coop_lab(store, "Company", 0, record.clone(), hold, Some(0));
+            let said = lab_shell.mechlab_view(&NoSource).sections[1].criticals[0].remove_refusal;
+            lab_shell.lab_remove(1, 0);
+            if comes_off {
+                assert_eq!((said, lab_shell.lab_edits().len()), (None, 1));
+                continue;
+            }
+            assert_eq!(said, Some(HOLD_FULL));
+            assert_eq!(lab_shell.notice.as_deref(), Some(HOLD_FULL));
+            let refused = shell.coop_refit(&key(1), &off).unwrap_err().message();
+            assert!(refused.contains(HOLD_FULL), "{refused}");
+            // The commander's own lab keeps its words: the store is his.
+            shell.screen = Screen::Bridge;
+            shell.view_in_mechlab(1);
+            shell.lab_remove(1, 0);
+            assert!(
+                shell
+                    .notice
+                    .as_deref()
+                    .is_some_and(|n| n.contains("dropship"))
+            );
+        }
     }
 
     /// **Between the missions of a contract a player's lab sets his weapon
