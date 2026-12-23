@@ -125,16 +125,15 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
             muted(ui, reason);
         }
     } else if reserved > 0 {
-        // Two lines, for the column to end above the bar at 720 lines: how
-        // reserved slots behave, and the one control that removes them
-        // (their own reason, in place of a footnote a kind).
-        muted(ui, "Drop to fit · reserved slots move aside for parts");
+        // One line, so that the panel under the slots keeps its last row in
+        // sight: each reserved slot says for itself that it moves, and this
+        // names the control that removes them, by its words.
         muted(
             ui,
             if view.sink_switch {
-                "Reserved: set ARMOUR or STRUCTURE to standard to remove"
+                "Drop to fit · TO STANDARD removes the reserved slots"
             } else {
-                "Reserved: RETURN KIT under Whole Mech removes them"
+                "Drop to fit · RETURN KIT removes the reserved slots"
             },
         );
     } else {
@@ -3353,6 +3352,30 @@ mod tests {
                 }
                 let cost = find("COST DETAILS").0;
                 println!("{at}: {words:?}; COST DETAILS {:?}", cost.map(|c| c.1));
+                // The hint over the slots is one line inside its card, and with
+                // it COST DETAILS is in sight at the two 16:9 sizes players
+                // have least room on. Aboard, the shut lab's reason takes its
+                // place, and a design refused both kinds says why under them.
+                let hints: Vec<_> = texts
+                    .iter()
+                    .filter(|(said, ..)| {
+                        said.starts_with("Drop to fit") || said.starts_with("Reserved:")
+                    })
+                    .collect();
+                let hint_fits = hints.len() == 1
+                    && hints[0].1.right() <= whole.right() - 24.0
+                    // A 5:4 screen's column is too narrow for it in one row.
+                    && (hints[0].1.height() < 24.0 || size == (1280, 1024));
+                if !hint_fits {
+                    wrong.push(format!("{at}: the hint {hints:?} in {whole:?}"));
+                }
+                if DESKS[..2].contains(&size)
+                    && !name.contains("aboard")
+                    && !name.contains("refused")
+                    && !cost.is_some_and(|c| c.1)
+                {
+                    wrong.push(format!("{at}: COST DETAILS out of sight, {cost:?}"));
+                }
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
