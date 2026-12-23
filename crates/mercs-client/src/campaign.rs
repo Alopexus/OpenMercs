@@ -1435,6 +1435,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `alone` (or `off`, `before`) the rule before `RULE` 158, `together`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        wake_together: if is(WAKE_TOGETHER_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.wake_together)
+        } else if is(WAKE_TOGETHER_LEVER, &["alone", "off", "before"]) {
+            Some(mercs_campaign::ruleset::WakeTogether::Alone)
+        } else if is(WAKE_TOGETHER_LEVER, &["together", "on"]) {
+            Some(mercs_campaign::ruleset::WakeTogether::Together)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2240,6 +2251,13 @@ pub const SCENE_FORMATIONS_LEVER: &str = "MERCS_SCENE_FORMATIONS";
 /// Classic's and every flight's before the version. The other one in either
 /// makes a flight Custom.
 pub const WAY_OUT_LEVER: &str = "MERCS_WAY_OUT";
+
+/// **`MERCS_WAKE_TOGETHER=together|on`, `alone|off|before` or `classic`**:
+/// whether the held Mechs near one that is hit wake with it (`RULE` 158, ADR
+/// 0334, `mercs_sim::wake_together`). `together` is Enhanced's column,
+/// `alone` Classic's and every flight's before the version. The other one in
+/// either makes a flight Custom.
+pub const WAKE_TOGETHER_LEVER: &str = "MERCS_WAKE_TOGETHER";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4313,6 +4331,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "the_held_mechs_near_one_that_is_hit_wake_with_it_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.wake_together),
+                columns: ["Alone", "Together"],
+                lever: WAKE_TOGETHER_LEVER,
+                words: &[
+                    ("alone off before classic OFF", "Alone"),
+                    ("together on ON", "Together"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5452,6 +5482,17 @@ mod presentation_tests {
                 at: 156,
                 stored: &[],
                 replays: "Presses",
+                words: &[],
+            },
+            // RULE 158: a recording at 157 replays as flown: each held Mech
+            // woke for itself.
+            RecordingRow {
+                test: "the_held_mechs_near_one_that_is_hit_wake_with_it_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.wake_together),
+                careers: both(),
+                at: 157,
+                stored: &[],
+                replays: "Alone",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

@@ -660,6 +660,12 @@ lut5's did not sight him in the few seconds he was inside their 500 m (not
 explained; R16r's report). In practice the change there is all but inert.
 Every other `0x800` hold stays as authored.
 
+**A departure above both kinds, Enhanced's** (`RULE` 158, ADR 0334): on the
+Luthien missions a held Mech that the player's side hits wakes every held one
+within 600 m of it, and each stays after whoever shot when its own hold ends,
+its orders waiting (`mercs_sim::wake_together`). The table above is still what
+wakes one by itself.
+
 ## The update order per tick
 
 From the dispatcher at `0x10008407`, for an actor out of state 12:

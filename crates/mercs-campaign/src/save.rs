@@ -62,7 +62,7 @@ use crate::ruleset::{
     Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd,
     SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive,
     TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes,
-    UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace,
+    UnboundTargets, ViewPitch, WakeTogether, WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace,
     WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
@@ -1186,7 +1186,13 @@ const HEAD_VERSION: u16 = 1;
 /// presses on (Classic's), 1 it backs off and goes round (Enhanced's; ADR
 /// 0331). A save that predates it takes its column's. **A recording that
 /// predates it replays as flown**: pressing on.
-const RULESET_VERSION: u16 = 157;
+/// 158 (a company of sleeping Mechs shot one by one from far back) appends
+/// one byte: **whether the held Mechs near one that is hit wake with it**, 0
+/// each wakes for itself (Classic's), 1 those within 600 m wake together on
+/// the Luthien missions (Enhanced's; ADR 0334). A save that predates it takes
+/// its column's. **A recording that predates it replays as flown**: each held
+/// Mech woke for itself.
+const RULESET_VERSION: u16 = 158;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2644,6 +2650,13 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         WayOut::Presses => 0,
         WayOut::BacksOff => 1,
     });
+    // Version 158: one byte. Whether the held Mechs near one that is hit wake
+    // with it: 0 each wakes for itself, 1 those within 600 m wake together on
+    // the Luthien missions (`mercs_sim::wake_together`).
+    body.u8(match rules.wake_together {
+        WakeTogether::Alone => 0,
+        WakeTogether::Together => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3266,6 +3279,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 157: an actor that gets nowhere presses on.
     if version < 157 {
         ruleset.rules.way_out = WayOut::Presses;
+    }
+    // Flown before version 158: each held Mech woke for itself.
+    if version < 158 {
+        ruleset.rules.wake_together = WakeTogether::Alone;
     }
     Ok(ruleset)
 }
@@ -4657,6 +4674,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.way_out
         },
+        // Nor, from before 158, its rule.
+        wake_together: if version < 158 {
+            Rules::CLASSIC.wake_together
+        } else {
+            ruleset.rules.wake_together
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4673,6 +4696,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
         ruleset.rules.engine_loss = as_classic_now.engine_loss;
         ruleset.rules.way_out = as_classic_now.way_out;
+        ruleset.rules.wake_together = as_classic_now.wake_together;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -5110,6 +5134,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         clan_jenner: Rules::ENHANCED.clan_jenner,
         scene_formations: Rules::ENHANCED.scene_formations,
         way_out: Rules::ENHANCED.way_out,
+        wake_together: Rules::ENHANCED.wake_together,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6625,6 +6650,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 158: whether the held Mechs near one that is hit wake with it.
+    let wake_together = if version >= 158 {
+        Some(cursor.code("waking together", |c| match c {
+            0 => Some(WakeTogether::Alone),
+            1 => Some(WakeTogether::Together),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6788,6 +6823,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         clan_jenner: clan_jenner.unwrap_or(Rules::CLASSIC.clan_jenner),
         scene_formations: scene_formations.unwrap_or(Rules::CLASSIC.scene_formations),
         way_out: way_out.unwrap_or(Rules::CLASSIC.way_out),
+        wake_together: wake_together.unwrap_or(Rules::CLASSIC.wake_together),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6912,6 +6948,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         clan_jenner: clan_jenner.unwrap_or(column.clan_jenner),
         scene_formations: scene_formations.unwrap_or(column.scene_formations),
         way_out: way_out.unwrap_or(column.way_out),
+        wake_together: wake_together.unwrap_or(column.wake_together),
         ..rules
     };
     let as_classic = Presentation {
@@ -7876,7 +7913,8 @@ mod tests {
     /// From `0xba8e_8c10_0c0a_ea5e` by version 156's byte, the formations.
     /// From `0x8a27_74eb_cfa9_f645` by version 157's byte, the way out.
     /// From `0x632b_3789_5c67_c154` by version 150's column, he evades in his own.
-    const FIXTURE_FINGERPRINT: u64 = 0x2eeb_75b6_124e_e506;
+    /// From `0x2eeb_75b6_124e_e506` by version 158's byte, waking together.
+    const FIXTURE_FINGERPRINT: u64 = 0x2c1a_0901_ec66_af8d;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7896,6 +7934,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 158's waking together");
                 assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
                 assert_eq!(
                     body.pop(),
@@ -8603,6 +8642,9 @@ mod tests {
                 156 => 1,
                 // What an actor that gets nowhere does (157).
                 157 => 1,
+                // Whether the held Mechs near one that is hit wake with it
+                // (158).
+                158 => 1,
                 _ => 1,
             })
             .sum()
@@ -9696,6 +9738,7 @@ mod tests {
                     clan_jenner: preset.rules.clan_jenner,
                     scene_formations: preset.rules.scene_formations,
                     way_out: preset.rules.way_out,
+                    wake_together: preset.rules.wake_together,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9867,6 +9910,7 @@ mod tests {
                         clan_jenner: flat_flown.rules.clan_jenner,
                         scene_formations: flat_flown.rules.scene_formations,
                         way_out: flat_flown.rules.way_out,
+                        wake_together: flat_flown.rules.wake_together,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -10158,6 +10202,7 @@ mod tests {
                     clan_jenner: preset.rules.clan_jenner,
                     scene_formations: preset.rules.scene_formations,
                     way_out: preset.rules.way_out,
+                    wake_together: preset.rules.wake_together,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -10207,7 +10252,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                157.. => 100,
+                158.. => 101,
+                157 => 100,
                 156 => 99,
                 155 => 98,
                 154 => 97,
@@ -10434,6 +10480,7 @@ mod tests {
                         clan_jenner: preset.rules.clan_jenner,
                         scene_formations: preset.rules.scene_formations,
                         way_out: preset.rules.way_out,
+                        wake_together: preset.rules.wake_together,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10602,6 +10649,7 @@ mod tests {
                         clan_jenner: preset.rules.clan_jenner,
                         scene_formations: preset.rules.scene_formations,
                         way_out: preset.rules.way_out,
+                        wake_together: preset.rules.wake_together,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10822,6 +10870,7 @@ mod tests {
                 clan_jenner: old_enhanced.rules.clan_jenner,
                 scene_formations: old_enhanced.rules.scene_formations,
                 way_out: old_enhanced.rules.way_out,
+                wake_together: old_enhanced.rules.wake_together,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -11165,6 +11214,7 @@ mod tests {
                 clan_jenner: Rules::ENHANCED.clan_jenner,
                 scene_formations: Rules::ENHANCED.scene_formations,
                 way_out: Rules::ENHANCED.way_out,
+                wake_together: Rules::ENHANCED.wake_together,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -11204,6 +11254,7 @@ mod tests {
                     clan_jenner: ClanJenner::InnerSphere,
                     scene_formations: SceneFormations::Authored,
                     way_out: WayOut::Presses,
+                    wake_together: WakeTogether::Alone,
                     ..flown
                 },
                 "a recording at {version}"
@@ -11267,6 +11318,7 @@ mod tests {
                     clan_jenner: Rules::ENHANCED.clan_jenner,
                     scene_formations: Rules::ENHANCED.scene_formations,
                     way_out: Rules::ENHANCED.way_out,
+                    wake_together: Rules::ENHANCED.wake_together,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -12073,6 +12125,11 @@ mod tests {
                 1,
                 vec![field!(way_out: WayOut; columns WayOut::Presses, WayOut::BacksOff; stores WayOut::Presses, WayOut::BacksOff; replays WayOut::Presses)],
             ),
+            Rule::since(
+                158,
+                1,
+                vec![field!(wake_together: WakeTogether; columns WakeTogether::Alone, WakeTogether::Together; stores WakeTogether::Alone, WakeTogether::Together; replays WakeTogether::Alone)],
+            ),
         ]
     }
 
@@ -12371,6 +12428,7 @@ mod tests {
         expected.rules.clan_jenner = ClanJenner::InnerSphere;
         expected.rules.scene_formations = SceneFormations::Authored;
         expected.rules.way_out = WayOut::Presses;
+        expected.rules.wake_together = WakeTogether::Alone;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12404,6 +12462,7 @@ mod tests {
         file.ruleset.rules.clan_jenner = Rules::ENHANCED.clan_jenner;
         file.ruleset.rules.scene_formations = Rules::ENHANCED.scene_formations;
         file.ruleset.rules.way_out = Rules::ENHANCED.way_out;
+        file.ruleset.rules.wake_together = Rules::ENHANCED.wake_together;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -13220,6 +13279,7 @@ mod tests {
             clan_jenner: ClanJenner::InnerSphere,
             scene_formations: SceneFormations::Authored,
             way_out: WayOut::Presses,
+            wake_together: WakeTogether::Alone,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13329,6 +13389,7 @@ mod tests {
             clan_jenner: ClanJenner::InnerSphere,
             scene_formations: SceneFormations::Authored,
             way_out: WayOut::Presses,
+            wake_together: WakeTogether::Alone,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

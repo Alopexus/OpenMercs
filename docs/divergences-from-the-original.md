@@ -8,6 +8,14 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## The held Mechs near one that is hit wake with it, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0334](decisions/0334-held-mechs-wake-together-and-start-quickly.md), `RULE` version 158, Enhanced's column. **In the
+original** a Mech a mission holds powered down wakes when it is attacked itself, and the ones beside it sleep on: from
+beyond their sight a company of them is taken apart one by one. **Here**, on the Luthien missions (`lut1` to `lut6`),
+one that is hit by the player's side wakes every held one within 600 m, and they go for whoever shot and stay at it.
+**Classic's wake alone.** **To put it back**: `MERCS_WAKE_TOGETHER=alone`. **To have it in Classic**: `together`.
+
 ## An AI actor that gets nowhere backs off and goes round, Enhanced, 2026-12-24 — built, unflown
 
 [ADR 0331](decisions/0331-an-ai-actor-that-gets-nowhere-backs-off-and-goes-round.md), `RULE` version 157, Enhanced's

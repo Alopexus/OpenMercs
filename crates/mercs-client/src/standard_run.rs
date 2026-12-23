@@ -935,6 +935,8 @@ mod tests {
                     scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                     // Nor an actor's way out of what it presses on (157).
                     way_out: mercs_campaign::ruleset::WayOut::Presses,
+                    // Nor the held Mechs near one that is hit woken with it (158).
+                    wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1249,6 +1251,8 @@ mod tests {
                 scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                 // Nor an actor's way out of what it presses on (157).
                 way_out: mercs_campaign::ruleset::WayOut::Presses,
+                // Nor the held Mechs near one that is hit woken with it (158).
+                wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

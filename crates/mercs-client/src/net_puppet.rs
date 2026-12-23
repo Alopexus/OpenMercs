@@ -1386,6 +1386,7 @@ pub(crate) mod tests {
                 clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,
                 scene_formations: mercs_campaign::ruleset::SceneFormations::Authored,
                 way_out: mercs_campaign::ruleset::WayOut::Presses,
+                wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

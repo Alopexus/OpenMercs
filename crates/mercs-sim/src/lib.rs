@@ -128,6 +128,7 @@ pub mod thrown_muzzles;
 pub mod torso_draw;
 pub mod trap_markers;
 pub mod unbound_targets;
+pub mod wake_together;
 pub mod walk_off;
 pub mod walkoff_push;
 pub mod water_cooling;

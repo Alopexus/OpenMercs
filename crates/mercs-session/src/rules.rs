@@ -646,6 +646,12 @@ pub struct FlightRules {
     /// off and goes round under Enhanced, and presses on under Classic and in
     /// an older recording. `MERCS_WAY_OUT=presses` for that.
     pub way_out: mercs_sim::way_out::WayOut,
+    /// Whether the held Mechs near one that is hit wake with it
+    /// (`mercs_sim::wake_together::WakeTogether`, `RULE` version 158, ADR
+    /// 0334): those within 600 m wake together on the Luthien missions under
+    /// Enhanced, each wakes for itself under Classic and in an older
+    /// recording. `MERCS_WAKE_TOGETHER=alone` for that.
+    pub wake_together: mercs_sim::wake_together::WakeTogether,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1512,6 +1518,14 @@ impl FlightRules {
             way_out: match resolved.rules.way_out {
                 mercs_campaign::ruleset::WayOut::Presses => mercs_sim::way_out::WayOut::Presses,
                 mercs_campaign::ruleset::WayOut::BacksOff => mercs_sim::way_out::WayOut::BacksOff,
+            },
+            wake_together: match resolved.rules.wake_together {
+                mercs_campaign::ruleset::WakeTogether::Alone => {
+                    mercs_sim::wake_together::WakeTogether::Alone
+                }
+                mercs_campaign::ruleset::WakeTogether::Together => {
+                    mercs_sim::wake_together::WakeTogether::Together
+                }
             },
             trap_markers: match resolved.rules.trap_markers {
                 mercs_campaign::ruleset::TrapMarkers::Windows => {

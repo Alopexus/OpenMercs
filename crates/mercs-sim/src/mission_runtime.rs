@@ -52,6 +52,7 @@ pub mod pilots;
 pub mod presented;
 pub mod relief_ai;
 pub mod steer_round;
+mod waking;
 mod way_out;
 
 pub use pilots::{Bot, Pilot, PilotReport, Presented};
@@ -2983,6 +2984,13 @@ pub struct MissionRuntime {
     /// 157, ADR 0331): presses on, as both builds, by default. See
     /// [`crate::way_out`].
     pub way_out: crate::way_out::WayOut,
+    /// **Whether the held Mechs near one that is hit wake with it** (`RULE`
+    /// 158, ADR 0334): each for itself, as both builds, by default; the
+    /// assembly sets it on the missions the rule is for. See
+    /// [`crate::wake_together`].
+    pub wake_together: crate::wake_together::WakeTogether,
+    /// The held Mechs hit since the AI last ran, under that rule alone.
+    pub(crate) alarms: crate::wake_together::Alarms,
     /// Each AI actor's way out, under that rule alone.
     pub(crate) way_outs: Vec<crate::way_out::Way>,
     /// The mission second each group of DropShips lost the last that could
@@ -4115,6 +4123,8 @@ impl MissionRuntime {
             craft_arrivals: crate::craft_arrivals::CraftArrivals::Awaited,
             engine_loss: crate::engine_loss::EngineLoss::Hovers,
             way_out: crate::way_out::WayOut::Presses,
+            wake_together: crate::wake_together::WakeTogether::Alone,
+            alarms: crate::wake_together::Alarms::default(),
             way_outs: Vec::new(),
             dropships_lost_at: BTreeMap::new(),
             relief_ai: relief_ai::ReliefAiState::default(),
@@ -4344,6 +4354,8 @@ impl MissionRuntime {
         // **Which craft give way to their flight** (`RULE` 145), read once
         // from where every actor stands before any of them moves.
         self.read_craft_spacing();
+        // **The held Mechs near one that was hit** (`RULE` 158).
+        self.step_alarms();
         // **What the hired fighter gets away from** (`RULE` 150).
         self.step_hired_evasion();
         // **The hired fighter's height over the ground** (`RULE` 149).
@@ -6531,12 +6543,6 @@ impl MissionRuntime {
         let Some(kind) = self.live_kind(star, record) else {
             return;
         };
-        let state = ai::classic_record_change_state(kind);
-        let leader = self.group_leader(group);
-        let leader_handle = leader
-            .and_then(|index| self.ai_slot(index))
-            .map_or(0, |slot| TargetHandle::new(TargetFamily::Actor, slot).0);
-        let following = state == AiState::Follow as i16;
         // R15: bet2's tank takes a go-direct order as it comes, its saved
         // excursion cleared (`TankDrive::Ordered`).
         let breaks_off = crate::bet2_tank::breaks_off(self, group, star, record);
@@ -6546,53 +6552,72 @@ impl MissionRuntime {
         }
 
         for index in 0..self.ai.len() {
-            if self.ai[index].group != group {
-                continue;
+            // Woken by a hit near it and still at it, it takes its orders up
+            // later (`RULE` 158).
+            if self.ai[index].group == group && !self.orders_wait(index) {
+                self.take_record(index, (star, record, kind), breaks_off);
             }
-            if self
-                .actor_flags(index)
-                .intersects(ContactFlags(ai::RECORD_CHANGE_REJECTING_FLAGS))
-            {
-                continue;
-            }
-            let is_leader = leader == Some(index);
-            match ai::classic_ai_rule_profile(kind, is_leader) {
-                Some(profile) => {
-                    let table = self.profile_table(profile);
-                    self.ai[index]
-                        .layers
-                        .install(ai_rules::ORDER_TABLE_SLOT, table);
-                }
-                // The `-1` selection installs the null profile, which clears the
-                // slot rather than leaving the previous order's rules in place.
-                None => self.ai[index].layers.clear(ai_rules::ORDER_TABLE_SLOT),
-            }
-
-            // A leader has nobody to follow, so its entry becomes idle with no
-            // target. The other states carry no target at all.
-            let (state, target) = if following {
-                if is_leader {
-                    (AiState::Idle as i16, 0)
-                } else {
-                    (state, leader_handle)
-                }
-            } else {
-                (state, 0)
-            };
-            let layers = std::mem::take(&mut self.ai[index].layers);
-            if breaks_off {
-                self.ai[index].rules.saved.clear();
-            }
-            ai_rules::enter_state_or_hold(&mut self.ai[index].rules, &layers, state, target);
-            self.ai[index].layers = layers;
-            self.apply_state_transition(index);
-            // `0x1000BA52` clears the low two order bits and sets the record's,
-            // after the change (`0x1000BC3B`, then `0x1000BC46`): so a record
-            // that sends a group to `flee` leaves the record's bits, not the
-            // entry's (R19r).
-            self.ai[index].order_flags =
-                (self.ai[index].order_flags & !3) | self.live_order_flags(star, record);
         }
+    }
+
+    /// [`Self::apply_record_change`] for one member of the group: the
+    /// record's rule profile, its state and its order flags.
+    fn take_record(
+        &mut self,
+        index: usize,
+        (star, record, kind): (usize, Option<usize>, u32),
+        breaks_off: bool,
+    ) {
+        let group = self.ai[index].group;
+        let state = ai::classic_record_change_state(kind);
+        let leader = self.group_leader(group);
+        let leader_handle = leader
+            .and_then(|index| self.ai_slot(index))
+            .map_or(0, |slot| TargetHandle::new(TargetFamily::Actor, slot).0);
+        let following = state == AiState::Follow as i16;
+        if self
+            .actor_flags(index)
+            .intersects(ContactFlags(ai::RECORD_CHANGE_REJECTING_FLAGS))
+        {
+            return;
+        }
+        let is_leader = leader == Some(index);
+        match ai::classic_ai_rule_profile(kind, is_leader) {
+            Some(profile) => {
+                let table = self.profile_table(profile);
+                self.ai[index]
+                    .layers
+                    .install(ai_rules::ORDER_TABLE_SLOT, table);
+            }
+            // The `-1` selection installs the null profile, which clears the
+            // slot rather than leaving the previous order's rules in place.
+            None => self.ai[index].layers.clear(ai_rules::ORDER_TABLE_SLOT),
+        }
+
+        // A leader has nobody to follow, so its entry becomes idle with no
+        // target. The other states carry no target at all.
+        let (state, target) = if following {
+            if is_leader {
+                (AiState::Idle as i16, 0)
+            } else {
+                (state, leader_handle)
+            }
+        } else {
+            (state, 0)
+        };
+        let layers = std::mem::take(&mut self.ai[index].layers);
+        if breaks_off {
+            self.ai[index].rules.saved.clear();
+        }
+        ai_rules::enter_state_or_hold(&mut self.ai[index].rules, &layers, state, target);
+        self.ai[index].layers = layers;
+        self.apply_state_transition(index);
+        // `0x1000BA52` clears the low two order bits and sets the record's,
+        // after the change (`0x1000BC3B`, then `0x1000BC46`): so a record
+        // that sends a group to `flee` leaves the record's bits, not the
+        // entry's (R19r).
+        self.ai[index].order_flags =
+            (self.ai[index].order_flags & !3) | self.live_order_flags(star, record);
     }
 
     /// **A bot takes its seat** (phase 2's D11): AI actor `index` stands in
@@ -6923,6 +6948,8 @@ impl MissionRuntime {
                     && !self
                         .actor_flags(*index)
                         .intersects(ContactFlags(ai::ASSIGNMENT_REJECTING_FLAGS))
+                    // Nor one whose orders wait (`RULE` 158).
+                    && !self.has_orders_waiting(*index)
             })
             .collect();
         if available.is_empty() {
@@ -14939,6 +14966,7 @@ impl MissionRuntime {
             && attacker != self.own_source(struck)
         {
             self.mech_of(struck).last_damaged_by = Some(attacker);
+            self.note_held_hit(struck, attacker);
             if let (Struck::Ai(index), Some(fighter)) = (struck, &mut self.hired_fighter)
                 && fighter.slot == index
             {
@@ -18212,7 +18240,11 @@ impl MissionRuntime {
         // An emplacement's `OFF` arm (`0x10058D58`) takes the draw and sets
         // the timer and plays nothing.
         for index in started {
-            if !self.ai[index].mech.is_emplacement() {
+            // One is heard for all that woke together (`RULE` 158).
+            let unheard = &mut self.alarms.unheard;
+            if let Some(n) = unheard.iter().position(|&other| other == index) {
+                unheard.swap_remove(n);
+            } else if !self.ai[index].mech.is_emplacement() {
                 self.request_startup_sound(index);
             }
         }
@@ -37943,6 +37975,107 @@ mod tests {
         // Beyond every weapon's reach.
         assert_eq!(runtime.select_ai_weapon(0, 500_000.0), None);
         assert_eq!(groups(&runtime), vec![0, 0, 0]);
+    }
+
+    /// Three held Mechs far out of sight, the second 550 m from the first and
+    /// the third 650 m, under `rule`; and what one point of damage from
+    /// `source` on the first does.
+    fn held_company(rule: crate::wake_together::WakeTogether) -> MissionRuntime {
+        let far = 2_000_000.0;
+        let mut runtime = engagement(&[(0.0, far), (0.0, far + 55_000.0), (65_000.0, far)]);
+        let hold = crate::mission::kind::TIMED_ORDER_B;
+        runtime.kinds[0][1] = hold;
+        let record = &mut runtime.mission.spec.stars[0].objectives[1];
+        (record.kind_mask, record.deadline_seconds) = (hold, -1);
+        runtime.wake_together = rule;
+        for _ in 0..3 {
+            runtime.step(&MechInput::default());
+        }
+        for index in 0..3 {
+            assert!(runtime.is_held(index), "{index}");
+            assert!(!runtime.ai[index].mech.power.running(), "{index}");
+        }
+        runtime
+    }
+
+    fn hit_by(runtime: &mut MissionRuntime, index: usize, source: u32) {
+        let hit = ResolvedHit {
+            location: BodyLocation::CenterTorso,
+            facing: damage::ArmorFacing::Front,
+        };
+        let mut report = StepReport::default();
+        runtime.deliver(Struck::Ai(index), 0.0, 1.0, hit, Some(source), &mut report);
+        runtime.step(&MechInput::default());
+    }
+
+    /// **A hit on one held Mech wakes those within 600 m of it** (`RULE`
+    /// 158), who go for whoever shot, and nobody farther; not a hit by one of
+    /// their own; and the woken wake nobody in their turn.
+    #[test]
+    fn a_hit_on_a_held_mech_wakes_those_within_600_m() {
+        use crate::wake_together::WakeTogether;
+        let awake = |runtime: &MissionRuntime| [0, 1, 2].map(|index| !runtime.is_held(index));
+        let mut runtime = held_company(WakeTogether::Alone);
+        let player = runtime.player_shot_source();
+        hit_by(&mut runtime, 0, player);
+        assert_eq!(awake(&runtime), [false; 3], "each for itself");
+
+        let mut runtime = held_company(WakeTogether::Together);
+        let friend = runtime.ai_shot_source(1);
+        hit_by(&mut runtime, 0, friend);
+        assert_eq!(awake(&runtime), [false; 3], "one of their own");
+        hit_by(&mut runtime, 0, player);
+        for _ in 0..200 {
+            runtime.step(&MechInput::default());
+        }
+        assert_eq!(awake(&runtime), [true, true, false]);
+        for index in [0, 1] {
+            let rules = &runtime.ai[index].rules;
+            assert_eq!(rules.state, AiState::Target as i16);
+            assert_eq!(u32::from(rules.targets.working), player);
+        }
+        // The third, hit itself: the others are awake and are left alone.
+        hit_by(&mut runtime, 2, player);
+        assert_eq!(awake(&runtime), [true; 3]);
+
+        // One whose orders make it deaf to attack sleeps on.
+        let mut runtime = held_company(WakeTogether::Together);
+        runtime.ai[1].order_flags |= 1;
+        hit_by(&mut runtime, 0, player);
+        assert_eq!(awake(&runtime), [true, false, false]);
+    }
+
+    /// **Its hold ends while it is still at it: it stays at it**, and takes
+    /// its orders when it has nobody left to go for (`RULE` 158).
+    #[test]
+    fn a_woken_mechs_orders_wait_until_its_fight_is_over() {
+        use crate::wake_together::WakeTogether;
+        let mut runtime = held_company(WakeTogether::Together);
+        let player = runtime.player_shot_source();
+        hit_by(&mut runtime, 0, player);
+        // The third sleeps on, and is sent off with the change.
+        runtime.kinds[0][1] = crate::mission::kind::REACH_TARGET;
+        runtime.apply_record_change(HOSTILE_GROUP, 0, Some(1));
+        let states = |runtime: &MissionRuntime| [0, 1, 2].map(|i| runtime.ai[i].rules.state);
+        let (target, sent) = (AiState::Target as i16, AiState::Follow as i16);
+        assert_eq!(states(&runtime), [target, target, sent]);
+        runtime.step_alarms();
+        assert_eq!(states(&runtime), [target, target, sent]);
+        // A moment between two targets is not the end of it.
+        let idle = AiState::Idle as i16;
+        runtime.ai[1].rules.state = idle;
+        for _ in 1..crate::wake_together::LET_GO_TICKS {
+            runtime.step_alarms();
+        }
+        assert_eq!(states(&runtime), [target, idle, sent]);
+        runtime.step_alarms();
+        assert_eq!(states(&runtime), [target, sent, sent]);
+        // And once is all.
+        runtime.ai[1].rules.state = idle;
+        for _ in 0..2 * crate::wake_together::LET_GO_TICKS {
+            runtime.step_alarms();
+        }
+        assert_eq!(states(&runtime), [target, idle, sent]);
     }
 
     /// **The band is band 2 alone**, so a target sitting exactly on a weapon's

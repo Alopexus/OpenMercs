@@ -2397,6 +2397,22 @@ pub enum WayOut {
     BacksOff,
 }
 
+/// **Whether the held Mechs near one that is hit wake with it** (`RULE`
+/// version 158, Enhanced's column, ADR 0334): on the Luthien missions a held
+/// Mech hit by the player or his lance wakes every held one within 600 m of
+/// it, and they attack who shot. Every recording made before 158 replays as
+/// flown: each held Mech woke for itself. `MERCS_WAKE_TOGETHER=alone` (or
+/// `off`, `before`), `together` (or `on`). See `mercs_sim::wake_together`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WakeTogether {
+    /// Each held Mech wakes for itself, as in both original builds: Classic's
+    /// column, and every recording's made before `RULE` version 158.
+    Alone,
+    /// Those within 600 m of the one hit wake with it on the Luthien
+    /// missions: Enhanced's column.
+    Together,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2930,6 +2946,9 @@ pub struct Rules {
     /// What an AI ground actor does that drives and gets nowhere (`RULE`
     /// version 157): presses on in Classic, backs off in Enhanced.
     pub way_out: WayOut,
+    /// Whether the held Mechs near one that is hit wake with it (`RULE`
+    /// version 158): Enhanced's alone.
+    pub wake_together: WakeTogether,
 }
 
 impl Rules {
@@ -3243,6 +3262,8 @@ impl Rules {
         // An actor that gets nowhere presses on (RULE 157, ADR 0331), as in
         // both builds: `BacksOff` here gives Classic the way out.
         way_out: WayOut::Presses,
+        // A held Mech wakes alone (RULE 158, ADR 0334).
+        wake_together: WakeTogether::Alone,
     };
 
     /// The project's departures, every one: the default.
@@ -3522,6 +3543,9 @@ impl Rules {
         scene_formations: SceneFormations::Standard,
         // An actor that gets nowhere backs off (RULE 157, ADR 0331).
         way_out: WayOut::BacksOff,
+        // The held Mechs near one that is hit wake with it (RULE 158, ADR
+        // 0334).
+        wake_together: WakeTogether::Together,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4583,6 +4607,10 @@ mod tests {
         row!("the_way_out_parts_the_columns";
             way_out: WayOut::Presses, WayOut::BacksOff
             => {way_out: WayOut::Presses}, {way_out: WayOut::BacksOff});
+        // RULE 158: Enhanced's alone.
+        row!("waking_together_parts_the_columns";
+            wake_together: WakeTogether::Alone, WakeTogether::Together
+            => {wake_together: WakeTogether::Alone}, {wake_together: WakeTogether::Together});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

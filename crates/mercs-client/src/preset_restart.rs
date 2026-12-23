@@ -225,6 +225,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         clan_jenner,
         scene_formations,
         way_out,
+        wake_together,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -359,6 +360,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         clan_jenner,
         scene_formations,
         way_out,
+        wake_together,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -595,6 +597,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             clan_jenner: pick!(rules.clan_jenner),
             scene_formations: pick!(rules.scene_formations),
             way_out: pick!(rules.way_out),
+            wake_together: pick!(rules.wake_together),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1169,6 +1172,8 @@ mod tests {
         ("MERCS_ENGINE_LOSS", "classic"),
         // RULE 157: an actor that gets nowhere presses on under Classic.
         ("MERCS_WAY_OUT", "classic"),
+        // RULE 158: a held Mech wakes alone under Classic.
+        ("MERCS_WAKE_TOGETHER", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),
