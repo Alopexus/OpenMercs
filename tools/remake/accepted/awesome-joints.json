@@ -1,0 +1,68 @@
+{
+  "node_10": {
+    "part": "AW1_HEAD",
+    "away": 54.1,
+    "seat": 4.6,
+    "why": "PUT TO THE OWNER, NOT PASSED: the waist ring's own middle is 20 ahead of the game's torso hinge and the finder takes another round form of the hip block; the ring stays covered through the walk's 3 degrees. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_2": {
+    "part": "AW1LULEG",
+    "away": 10.2,
+    "seat": 12.8,
+    "why": "PUT TO THE OWNER, NOT PASSED: on the middle of the drawn axle (up 735); the finder takes the axle's upper half, which is squared off, 10 higher. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_21": {
+    "part": "AW1_LARM",
+    "away": 54.7,
+    "seat": 10.0,
+    "why": "PUT TO THE OWNER, NOT PASSED: the game's own hinge, 30 above the drawn drum's middle: moving it onto the drum did not lower the reading (10 either way), so it was left. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_24": {
+    "part": "AW1_RARM",
+    "away": 55.2,
+    "seat": 11.4,
+    "why": "PUT TO THE OWNER, NOT PASSED: the game's own hinge, 30 above the drawn drum's middle: moving it onto the drum did not lower the reading (10 either way), so it was left. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_3": {
+    "part": "AW1LLLEG",
+    "away": 17.0,
+    "seat": 9.8,
+    "why": "PUT TO THE OWNER, NOT PASSED: on the drawn knee disc's middle, 53 from the game's; the finder takes a smaller ring 17 off; the seat reads 10. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_4": {
+    "part": "AW1LRTOE",
+    "away": 4.0,
+    "seat": 32.4,
+    "why": "PUT TO THE OWNER, NOT PASSED: both foot plates turn about the drawn ankle disc, 58 from the game's hinge: the yoke's lobes lift off the hoses as the foot pitches. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_5": {
+    "part": "AW1LFTOE",
+    "away": 4.0,
+    "seat": 34.4,
+    "why": "PUT TO THE OWNER, NOT PASSED: both foot plates turn about the drawn ankle disc. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_6": {
+    "part": "AW1RULEG",
+    "away": 10.2,
+    "seat": 15.8,
+    "why": "PUT TO THE OWNER, NOT PASSED: on the middle of the drawn axle (up 735); the finder takes the axle's upper half, which is squared off, 10 higher. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_7": {
+    "part": "AW1RLLEG",
+    "away": 17.0,
+    "seat": 9.8,
+    "why": "PUT TO THE OWNER, NOT PASSED: on the drawn knee disc's middle, 53 from the game's; the finder takes a smaller ring 17 off; the seat reads 10. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_8": {
+    "part": "AW1RRTOE",
+    "away": 4.0,
+    "seat": 32.4,
+    "why": "PUT TO THE OWNER, NOT PASSED: both foot plates turn about the drawn ankle disc, 58 from the game's hinge: the yoke's lobes lift off the hoses as the foot pitches. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_9": {
+    "part": "AW1RFTOE",
+    "away": 4.0,
+    "seat": 34.2,
+    "why": "PUT TO THE OWNER, NOT PASSED: both foot plates turn about the drawn ankle disc. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}
