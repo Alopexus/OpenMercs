@@ -553,6 +553,115 @@ fn he_strikes_the_players_target_and_comes_back() {
     assert_eq!(state(&session), following);
 }
 
+/// Send him at `handle` from the player's side and fly `seconds`: his state
+/// each second, his shots, and the metres he came to it.
+fn strike(
+    session: &mut Session,
+    handle: mercs_sim::ai::TargetHandle,
+    seconds: i32,
+    mut each: impl FnMut(&mut Session, i32) -> bool,
+) -> (Vec<i16>, usize, f32) {
+    session.runtime.pilots[0].lock = Some(handle);
+    order(session, ATTACK);
+    let (mut states, mut shots, mut nearest) = (Vec::new(), 0, f32::MAX);
+    for second in 1..=seconds {
+        for _ in 0..SECOND {
+            session.step(&ActionState::default());
+            shots += fighter(session).unwrap().mech.last_shots.len();
+        }
+        let him = fighter(session).unwrap();
+        let (at, state) = (him.mech.position, him.rules.state);
+        if let Some(to) = session.runtime.world.position(handle) {
+            let far = (at.x - to.x).hypot(at.z - to.z) / 100.0;
+            nearest = nearest.min(far);
+            if second % 5 == 0 {
+                let (apart, over) = standing(session);
+                println!(
+                    "strike\t{second}\tstate {state}\tto {far:.0}\tapart {apart:.0}\tover {over:.1}\tshots {shots}"
+                );
+            }
+        }
+        states.push(state);
+        if !each(session, second) {
+            break;
+        }
+    }
+    (states, shots, nearest)
+}
+
+/// **He strikes a building**, the ground floor of a tower whose other storeys
+/// are pieces of their own and stand between him and it, and once it is down he comes back by himself.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn he_strikes_a_building_and_comes_back() {
+    let bytes = archive();
+    let mut session = start(&bytes, &launch(&bytes, "bet1scn1", 0, Ruleset::ENHANCED));
+    disarm(&mut session);
+    for _ in 0..90 * SECOND {
+        session.step(&ActionState::default());
+    }
+    let player = session.runtime.pilots[0].mech.position;
+    let statics = session.runtime.world.statics.iter().enumerate();
+    let (slot, _) = statics
+        .filter(|(_, s)| s.present && s.hit_points > 0)
+        .min_by_key(|(_, s)| {
+            ((s.position.x - player.x).powi(2) + (s.position.z - player.z).powi(2)) as i64
+        })
+        .expect("a building");
+    let building = mercs_sim::ai::TargetHandle::new(
+        mercs_sim::ai::TargetFamily::StaticWorldObject,
+        slot as u8,
+    );
+    println!(
+        "building {:?}",
+        session.runtime.world.statics.get(slot as i32)
+    );
+    let (states, shots, nearest) = strike(&mut session, building, 420, |_, _| true);
+    let back = states.iter().position(|s| *s == FOLLOW);
+    println!("{shots} shots, nearest {nearest:.0} m, back from second {back:?}");
+    println!(
+        "building {:?}",
+        session.runtime.world.statics.get(slot as i32)
+    );
+    assert!(shots > 0, "he fires");
+    let (apart, _) = standing(&session);
+    assert_eq!(*states.last().unwrap(), FOLLOW, "and comes back");
+    assert!(apart < 320.0, "{apart}");
+}
+
+/// **His target dies under him**, beside a wingman and without one: he comes
+/// back to the player by himself.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn his_target_dies_and_he_comes_back() {
+    let bytes = archive();
+    for wingmen in [0, 1] {
+        let mut session = start(
+            &bytes,
+            &launch(&bytes, "bet1scn1", wingmen, Ruleset::ENHANCED),
+        );
+        disarm(&mut session);
+        for _ in 0..90 * SECOND {
+            session.step(&ActionState::default());
+        }
+        let target = nearest_hostile(&session);
+        let index = session.runtime.ai[target].actor_index;
+        let handle = session.runtime.actor_handles[index].expect("it is in the world");
+        let (states, _, _) = strike(&mut session, handle, 150, |session, second| {
+            if second == 20 {
+                let head = &mut session.runtime.ai[target].mech.sections[0];
+                (head.internal, head.front_armor, head.rear_armor) = (0.0, 0.0, 0.0);
+            }
+            true
+        });
+        assert!(states[..19].iter().all(|s| *s != FOLLOW), "{states:?}");
+        assert!(states[22..].iter().all(|s| *s == FOLLOW), "{states:?}");
+        let targets = fighter(&session).unwrap().rules.targets;
+        assert_eq!(targets.working, player_handle(&session));
+        assert!(standing(&session).0 < 320.0);
+    }
+}
+
 /// The high maps, a player walking and then standing.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
@@ -617,41 +726,51 @@ fn shot_down_he_falls_and_the_group_flies_on() {
     assert!(mates.filter(|a| !a.mech.destroyed).count() == 2);
 }
 
-/// **The mission's records do not count him**: iva2 and iva4, whose own
-/// records name the player's roster in a kind that is not a destroy, and
-/// dom1 and out2, where the original bars him, reach the same statuses over
-/// two idle minutes with him and without.
+/// **The mission's records do not count him**, on any map that lets him come:
+/// no record of any group is bound to him, and two idle minutes leave the
+/// player's own group's records as they are without him. An enemy's records
+/// may differ, for its Mechs fight him too.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
 fn the_missions_records_do_not_count_him() {
     let bytes = archive();
-    for scene in ["dom1scn1", "iva2scn1", "iva4scn1", "out2scn1"] {
+    let mut differ = Vec::new();
+    for scene in SCENES {
         let run = |with: bool| {
-            let mut launch = launch(&bytes, scene, 0, Ruleset::ENHANCED);
+            let mut launch = launch(&bytes, scene, 1, Ruleset::ENHANCED);
             if !with {
                 launch.aerotech = None;
             }
             let mut session = start(&bytes, &launch);
             assert_eq!(fighter(&session).is_some(), with);
-            if with {
-                let index = fighter(&session).unwrap().actor_index;
-                let handle = session.runtime.actor_handles[index].expect("in the world");
-                let bound = session.runtime.bound.iter().flatten();
-                assert!(
-                    bound.flat_map(|b| b.handles()).all(|h| h.0 != handle.0),
-                    "{scene}: no record is bound to him"
-                );
+            let him = fighter(&session)
+                .map(|him| session.runtime.actor_handles[him.actor_index].expect("in the world"));
+            for second in 0..120 {
+                if let Some(him) = him
+                    && second % 30 == 0
+                {
+                    let bound = session.runtime.bound.iter().flatten();
+                    assert!(
+                        bound.flat_map(|b| b.handles()).all(|h| h.0 != him.0),
+                        "{scene}: no record is bound to him"
+                    );
+                }
+                for _ in 0..SECOND {
+                    session.step(&ActionState::default());
+                }
             }
-            for _ in 0..120 * SECOND {
-                session.step(&ActionState::default());
-            }
-            let stars = session.runtime.mission.objectives.iter();
-            stars
-                .map(|records| records.iter().map(|o| o.status).collect::<Vec<_>>())
-                .collect::<Vec<_>>()
+            let star = session.runtime.mission.player_star().unwrap_or(0);
+            let records = session.runtime.mission.objectives[star].iter();
+            (
+                records.map(|o| o.status).collect::<Vec<_>>(),
+                session.runtime.mission.outcome(),
+            )
         };
         let (with, without) = (run(true), run(false));
-        println!("{scene}: {with:?}");
-        assert_eq!(with, without, "{scene}");
+        if with != without {
+            println!("DIFFERS {scene}: with {with:?} without {without:?}");
+            differ.push(scene);
+        }
     }
+    assert!(differ.is_empty(), "{differ:?}");
 }

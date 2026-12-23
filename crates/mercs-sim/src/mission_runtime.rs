@@ -10348,18 +10348,24 @@ impl MissionRuntime {
         let Some((from, aim_at)) = self.line_of_fire_ends(index, target) else {
             return false;
         };
-        self.line_of_fire_blocker(from, aim_at, target).is_some()
+        let storeys = self.is_hired_fighter(index);
+        self.line_of_fire_blocker(from, aim_at, target, storeys)
+            .is_some()
     }
 
     /// **The first collider in the way from `from` to `aim_at`**, a point on
     /// `target`, by [`Self::line_of_fire_blocked`]'s rules: the scenery's
     /// index of it, or `None` where the line is clear. The AI's line of fire
-    /// and the missile lock's sight line ([`lock_sight`]) both ask it.
+    /// and the missile lock's sight line ([`lock_sight`]) both ask it. With
+    /// `storeys` the other pieces of a building over or under the target's
+    /// are no cover for it: the hired fighter (`RULE` 149) comes at a tower
+    /// from above, and its lower storeys stand under all the rest.
     fn line_of_fire_blocker(
         &self,
         from: Vector3,
         aim_at: Vector3,
         target: TargetHandle,
+        storeys: bool,
     ) -> Option<usize> {
         let live = |i: &usize| !self.scenery_removed.contains(i);
         let own: Vec<&Target> = (0..self.scenery.len())
@@ -10386,6 +10392,16 @@ impl MissionRuntime {
                 && a.min.z <= b.max.z
                 && b.min.z <= a.max.z
         };
+        let over_or_under = |i: usize| {
+            let piece = &self.scenery[i];
+            self.scenery_statics.get(i).copied().flatten().is_some()
+                && own.iter().any(|mine| {
+                    mine.min.x < piece.max.x
+                        && piece.min.x < mine.max.x
+                        && mine.min.z < piece.max.z
+                        && piece.min.z < mine.max.z
+                })
+        };
         let reach = ((aim_at.x - from.x).squared()
             + (aim_at.y - from.y).squared()
             + (aim_at.z - from.z).squared())
@@ -10397,6 +10413,7 @@ impl MissionRuntime {
                 let collider = &self.scenery[*i];
                 (collider.polygons.is_some() || !holds(collider, aim_at))
                     && !own.iter().any(|mine| overlap(mine, collider))
+                    && !(storeys && over_or_under(*i))
                     && crate::projectiles::segment_hit_indexed(
                         from,
                         aim_at,

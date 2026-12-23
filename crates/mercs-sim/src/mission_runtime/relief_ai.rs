@@ -255,7 +255,10 @@ impl MissionRuntime {
         // its relief already built.
         let blocker = if blocked {
             self.line_of_fire_ends(index, target)
-                .and_then(|(from, aim_at)| self.line_of_fire_blocker(from, aim_at, target))
+                .and_then(|(from, aim_at)| {
+                    let storeys = self.is_hired_fighter(index);
+                    self.line_of_fire_blocker(from, aim_at, target, storeys)
+                })
         } else {
             None
         };

@@ -152,7 +152,7 @@ impl MissionRuntime {
         to: Vector3,
         target: TargetHandle,
     ) -> Option<SightBlock> {
-        if let Some(index) = self.line_of_fire_blocker(from, to, target) {
+        if let Some(index) = self.line_of_fire_blocker(from, to, target, false) {
             return Some(SightBlock::Scenery(index));
         }
         self.floor_crossing(from, to).map(|_| SightBlock::Floor)
