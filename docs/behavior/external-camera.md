@@ -577,3 +577,61 @@ Ctrl-arrow pairs (this client's zoom and trigger). The hit jolt is built
 (2026-10-02, *Mode 0: the hit jolt*). The free camera's
 mode 2, the ordnance view's mode 3 and the ejection's mode 4 are built
 (above).
+
+**While the Mech lives the camera follows the pilot's aim** (`Track::step_aim`,
+both presets; `MERCS_CHASE_AIM=off` puts mode 1's own easing back). It stands
+behind the aim at mode 1's distance and height, and looks at what the sight
+is on. This is this project's own: the original's mode 1 orbits the body's
+heading, and nothing in it tests the scenery, so its camera goes into walls.
+A death, a scene and the viewpoint walk use mode 1 as recovered.
+
+## The follow camera beside walls
+
+The boom, the line from the Mech's eye point to the camera, is cast against
+the scenery the simulation's shots meet (`chase::obstruction`), and the camera
+stands a metre short of what it meets.
+
+**What was wrong.** The camera was put short of the wall and then, on the next
+frame, eased back out toward its whole distance from there. Whether that step
+crossed the metre's margin depended on the frame's length: at a high frame
+rate it crept out for a few frames and was thrown back, over and over, beside
+any wall. Anything that crossed the boom for a moment, a mast a metre wide
+among them, threw it in and let it straight out again. And a roof under the
+camera's place threw it up onto the roof in one frame.
+
+**What it does** (`mercs_render::camera::Boom`):
+
+- **The place it would stand with nothing in the way eases on its own**, and
+  the boom's length is kept apart from it, so the two no longer fight.
+- **In at once** where the wall is on the boom now: the camera never stands
+  behind one. It has usually come in already: the line to where the camera is
+  *swinging* is cast too, and the boom closes on that with a time constant of
+  0.05 s. What that line met is remembered for 0.25 s, since a thing a metre
+  or two wide leaves it again before the boom gets there.
+- **Out slowly**: only once more has been clear for 0.4 s, on a critically
+  damped spring of 2.5 rad/s, which starts and ends gently (95 % of the way
+  in 1.9 s). A way that comes and goes leaves it in.
+- **A narrow thing does not shorten it** (`chase::NARROW`: 2.5 m across or
+  less, either way): a pole, a mast, a post. The camera comes in only where it
+  would stand in one or just behind it. `wol1scn1`'s fences are 2 m high and
+  the boom passes over them.
+- **The height it keeps over the ground eases too** (up 0.1 s, down 0.5 s), so
+  a ledge lifts it. A roof or a hillside higher than both the camera and the
+  Mech's eye is no ground to climb to: the boom stops short of it instead.
+- **All of it by time**, so 60 and 180 frames a second give the same path.
+
+**Measured** (`chase_motion_tests`): a Mech set beside 26 buildings and masts of
+`bet2scn1`, `med1scn1` and `gra1scn1`, walked past each for five seconds, turned
+about in place for six and walked away turning, the camera flown over the same
+walk at 60 and at 180 frames a second. A reversal is its distance from the Mech
+turning from growing to shrinking, or back, by more than 2 cm a frame.
+
+| All 26 walks | 60 a second, before | after | 180 a second, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Reversals | 797 | 74 | 7,340 | 74 |
+| Furthest in, in one frame | 24.6 m | 4.0 m | 31.9 m | 3.3 m |
+| Furthest out, in one frame | 9.9 m | 0.42 m | 11.9 m | 0.14 m |
+| Frames in or behind geometry | 0 | 0 | 0 | 0 |
+
+In the open, the control, it stands as still as it did on `med1scn1` and
+`gra1scn1`; on `bet2scn1` its distance now moves by up to 6 cm a frame.

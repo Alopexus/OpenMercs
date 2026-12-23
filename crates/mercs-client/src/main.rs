@@ -37,6 +37,8 @@ mod bundled;
 mod cages;
 mod campaign;
 mod chase;
+#[cfg(test)]
+mod chase_motion_tests;
 mod checklist_saves;
 mod clan_pages;
 mod class2_world;
@@ -4321,24 +4323,14 @@ impl Client {
                 aim.y * RETICLE_REACH,
                 aim.z * RETICLE_REACH,
             );
-            let runtime = &self.sim.runtime;
-            self.outside.step_aim(
+            chase::follow(
+                &mut self.outside,
+                &self.sim.runtime,
                 at,
                 ray,
                 ticks,
                 orbit,
                 previous,
-                &|x, z, y| support.height_at(x, z, y),
-                |a, b| {
-                    chase::obstruction(
-                        a,
-                        b,
-                        &runtime.scenery,
-                        &runtime.scenery_removed,
-                        &runtime.scenery_polygons,
-                        &runtime.scenery_grids,
-                    )
-                },
             );
             self.remember(view);
             return;
