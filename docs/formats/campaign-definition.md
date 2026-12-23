@@ -71,8 +71,8 @@ them.
 | `AMMO` | `0x10`-byte records | offered inventory Y, one record per unit |
 | `PTLT` | `0x10`-byte resource names | offered personnel A |
 | `THLT` | the same | offered personnel B |
-| `SMHL` | `0x1C`-byte records | the **starting Mech list** |
-| `SWNL` | `0x10`-byte records | the **starting inventory list** |
+| `SMHL` | `0x1C`-byte records | the contract's **salvaged Mechs**; `CAMP`'s are the starting ones |
+| `SWNL` | `0x10`-byte records | the contract's **salvaged items**; `CAMP`'s are the starting ones |
 
 `SMHL` and `SWNL` are the two lists the progression specification recorded
 as a flagged lead, feeding globals outside the twelve serialized
@@ -82,6 +82,12 @@ the owned collections (a starting Mech into owned primary A with a clone
 into B and a fresh identity; a starting item into owned X or Y by its
 class) and then empties them. They are never serialized because by the
 time a save is written they are empty.
+
+**Corrected 2026-12-23**: that holds of `CAMP` alone. On every other
+definition they are the contract's salvage, which the DOS release's shell
+hands over after a win and Titanium's does not. See
+[contract progression](../behavior/campaign-contract-progression.md), *What a
+won contract hands over*.
 
 ### `CPGN`, the header
 
@@ -127,8 +133,8 @@ terminated.
 | `+0x10` | `i32` | primary `+0x998`, neutrally `scalar_998` in the container spec; 0 or 1,000,000 in the corpus |
 | `+0x14` | `i32` | primary `+0x9C3`, the unit's era year |
 
-**`SMHL`, `0x1C` bytes: a starting Mech.** As `MHLT` with one more word:
-`+0x10` goes to primary `+0x9C7`, `+0x14` to `+0x998`, `+0x18` to `+0x9C3`.
+**`SMHL`, `0x1C` bytes: a Mech to hand over.** As `MHLT` with one more word:
+`+0x10`, its chance out of a hundred, goes to primary `+0x9C7`, `+0x14` to `+0x998`, `+0x18` to `+0x9C3`.
 
 **`WNLT`, `0x0C` bytes: a weapon for sale.** `+0x00` the shell weapon
 table's row index (0 through 65), `+0x04` the stored value, `+0x08` the
@@ -147,11 +153,11 @@ appends **one inventory record per unit of the count**, each with the
 weapon row as its index, class 1, condition 100, and the value overwritten
 by the weapon table's ammunition value at `+0x38`.
 
-**`SWNL`, `0x10` bytes: a starting item.** `+0x00` an equipment code in the
+**`SWNL`, `0x10` bytes: an item to hand over.** `+0x00` an equipment code in the
 critical-slot namespace, classified by `0x1004A6C4`: below 7000 a weapon
 (index the code itself), 7000 to 9999 equipment (index resolved through
 the 24-record catalog), 10,000 and above ammunition (index
-`(code − 10000) / 10000`, a weapon row). Then `+0x04`, `+0x08` the value,
+`(code − 10000) / 10000`, a weapon row). Then `+0x04` its chance out of a hundred, `+0x08` the value,
 `+0x0C` the year, laid into the record by class as the three chunks above
 do, with the same value overwrite for weapons and ammunition.
 

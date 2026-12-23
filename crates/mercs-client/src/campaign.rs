@@ -9971,6 +9971,8 @@ fn review_debriefs(
         // short one.
         ("mcc1-won", "mcc1cam1", 2, corrected),
         ("tra1-won", "tra1cam1", 2, corrected),
+        // Won with a list to hand over (ADR 0326).
+        ("gra5-won", "gra5cam1", 2, corrected),
     ] {
         let won = code == 2;
         cases.push((
@@ -14558,6 +14560,7 @@ mod screens {
         record: &mercs_shell::shell::DebriefRecord,
         text: Option<&mercs_shell::shell::DebriefText>,
         news_open: bool,
+        awards: &[String],
     ) {
         use mercs_shell::shell::Block;
         let news = text.and_then(|t| t.news.as_ref());
@@ -14579,6 +14582,8 @@ mod screens {
             .salvage_withheld
             .filter(|_| !record.salvage_allowed)
             .map(|w| w.line());
+        // What the contract hands over, the same way.
+        let mut awards = awards.to_vec();
         egui::ScrollArea::vertical()
             .id_salt(("debrief", news_open))
             .max_height(ui.available_height().max(200.0))
@@ -14594,7 +14599,8 @@ mod screens {
                             text.report.split(|b| matches!(b, Block::Table)).enumerate()
                         {
                             if index > 0 {
-                                objectives_table(ui, &record.table, withheld.take());
+                                objectives_table(ui, &record.table, withheld.take(), &awards);
+                                awards.clear();
                             }
                             authored(ui, part, Register::Orders);
                         }
@@ -14645,6 +14651,9 @@ mod screens {
                 } else if record.salvage_withheld.is_none() {
                     muted(ui, "Salvage: none on this contract.");
                 }
+                for line in &awards {
+                    data(ui, line);
+                }
             });
     }
 
@@ -14652,11 +14661,13 @@ mod screens {
     /// (`0x1001BB15`): *Time*, *Type*, *Objective*, *Status* and, in career
     /// mode, *Reward*, completed objectives first by time; then the cash
     /// bounty, or outside career mode the kill count; then `withheld`, the
-    /// reason a won mission offers no salvage, in the bounty's weight.
+    /// reason a won mission offers no salvage, and `awards`, what the
+    /// contract hands over, in the bounty's weight.
     fn objectives_table(
         ui: &mut Ui,
         table: &mercs_campaign::debrief::Table,
         withheld: Option<&str>,
+        awards: &[String],
     ) {
         ui.add_space(8.0);
         if table.rows.is_empty() {
@@ -14722,7 +14733,10 @@ mod screens {
             }
             None => {}
         }
-        if let Some(line) = withheld {
+        for line in withheld
+            .into_iter()
+            .chain(awards.iter().map(String::as_str))
+        {
             data(ui, line);
         }
         ui.add_space(8.0);
@@ -16812,6 +16826,7 @@ mod screens {
                                     record,
                                     debrief.text.as_ref(),
                                     debrief.news_open,
+                                    &debrief.awards,
                                 );
                             });
                         let moment = debrief_count(&columns[1], record);

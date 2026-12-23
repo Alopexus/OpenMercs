@@ -205,13 +205,18 @@ into B and a fresh identity; an item into X or Y by its class byte) and
 empties them, which is why they are not serialized. The flagged lead is
 closed.
 
+**Corrected 2026-12-23: that is one of their two uses, and not the one
+they were made for.** They are the definition's salvage, which the DOS
+release hands over after a win. See *What a won contract hands over*,
+below.
+
 *"In career mode" means modes 1 and 2, measured 2026-09-23 from the
 initialiser `0x1006CBB4`.* Mode 0 loads `NOVICE`, zeroes the balance and moves
 nothing, so NOVICE's `SMHL` list (`cmd00std`) stays in `0x100CD130`. That list
 is not how a novice pilot gets a Mech. Nothing moves an entry of it into the
 hangar. Its only readers are the loader, the initialiser, the post-mission
 roll `0x1001CE81` (which writes an availability byte at `+0x9CE` that no
-instruction reads) and the frees. The salvage reader `0x1001C96A` appends to
+instruction reads, or none that is reached) and the frees. The salvage reader `0x1001C96A` appends to
 it.
 
 **The novice issue, recovered 2026-09-23.** A linear career has no market
@@ -325,6 +330,121 @@ each item's stored value. The score record is not reproduced; the counters
 the plan's section 11 keeps outside the compatibility kernel carry what it
 recorded.
 
+## What a won contract hands over
+
+Read 2026-12-23 from the DOS shell (`MW2SHELL.EXE`, v1.05, addresses in its
+own image) and from Titanium's, instruction by instruction. Evidence:
+`static`. Confidence: `confirmed` for both.
+
+`SWNL` and `SMHL` are the contract's **salvage lists**. The DOS shell still
+holds the definition compiler, and its keywords are `salvageweapons_begin`
+and `_end` (`0xB2C84`, `0xB28F4`) and `salvagemechs_begin` and `_end`
+(`0xB2C70`, `0xB28AC`). Each record carries a chance out of a hundred: the
+`SWNL` record's `+0x04`, into inventory `+0x12`, and the `SMHL` record's
+`+0x10`, into primary `+0x9C7` (`+0x847` in the DOS record).
+
+**The roll**, DOS `0x3BD9C`, Titanium `0x1001CE81`. The debrief's text
+builder calls it on a win in the career mode, and it does nothing for a
+debrief reopened from a save (`+0x23B7`). A record comes when
+`rand() % 100` is **at most** its chance, so 0 still comes once in a
+hundred. **Ammunition always comes**: the loader lays an ammunition
+record's *year* into `+0x12` and its chance into `+0x16`, which nothing
+reads (DOS `0x6DAEF` and `0x6DAE6`, Titanium `0x1006C970` and
+`0x1006C95E`).
+
+**The debrief's lines.** DOS `0x3C3A4` writes *Salvaged weapons:* and each
+kind once with its count (`%d %s`, `%d tons (%s) ammo`), or *There were no
+weapons salvaged.*; `0x3C668` writes *Salvaged Mechs:* and each name, or
+*There were no mechs salvaged.*
+
+**The hand-over**, DOS `0x3BE9C`, called by the post-debrief selector on a
+win in cases 1, 2 and 3 (`0x3C1A2`, `0x3C289`, `0x3C216`) before the next
+definition loads; cases 0 and 4 never call it. Every item that came joins
+the owned inventory, revalued. Every Mech that came joins the owned Mechs
+with a fresh identity, its mirror built from the chassis's stock resource
+(the name with `00STD` written over its last five characters) and each
+section's maximum copied from that mirror. The lists are then freed.
+Nothing counts the bay or the hold.
+
+**Titanium runs the roll and nothing after it.** It makes the same calls,
+but the hand-over `0x1001CF7F` opens with a jump to its own end
+(`0x1001CF9A`), so does the Mechs' text (`0x1001D93D`), and the weapons' text
+is skipped at the end of `0x1001D4EC` (`0x1001D5B8`). The bodies are all
+there behind the jumps. The [salvage screen](campaign-salvage.md) took their
+place; the DOS shell has none. The Kodiak `OUT3CAM1` lists at 100 is the one
+listed Mech that screen's loader gives by its own code.
+
+**The contracts that hand something over**: 44 of the 173 definitions, 26
+with items and 32 with Mechs; the two releases' archives carry the same
+lists. Twenty-two more carry a list no win reaches: `CAMP` and `NOVICE`, and
+definitions with selector 0. `MCC2CAM2` and `PALACAM1` belong to an early
+chain no career reaches.
+
+| Definition | Items | Mechs |
+| --- | --- | --- |
+| `BET1CAM1` | 1 t SRM 6 ammunition | none |
+| `BET2CAM1` | 2 medium lasers 35%, 1 t SRM 4 ammunition | none |
+| `BET3CAM1` | 3 SRM 6s 50% | `jen50std` 20% |
+| `BET5CAM1` | 3 SRM 6s 50% | `jen50std` 20% |
+| `BETVCAM1` | 1 t SRM 6 ammunition | none |
+| `BETWCAM1` | 2 medium lasers 30%, 1 t SRM 4 ammunition | none |
+| `BETXCAM1` | 3 SRM 6s 50% | `jen50std` 20% |
+| `BETYCAM1` | 1 t SRM 4 ammunition | none |
+| `BETZCAM1` | 3 SRM 6s 50% | `jen50std` 20% |
+| `GRA1CAM1` | 1 t AC/20 ammunition, 2 t LRM 20 ammunition | `hch50std` 30% |
+| `GRA2CAM1` | none | `jen51std` 10%, `hch50std` 10%, `cen50std` 10%, `thg50std` 10% |
+| `GRA3CAM1` | none | `cen50std` 10%, `crb50std` 10%, `fla50std` 10% |
+| `GRA5CAM1` | 4 Clan ER medium lasers 100%, 1 ER large laser 100%, 1 ER PPC 100%, 1 large pulse laser 100% | `cen50std` 10%, `crb50std` 10%, `fla50std` 10% |
+| `IVA1CAM1` | none | `asa50std` 100% |
+| `LUT1CAM1` | 2 Clan ER medium lasers 80%, 1 Clan ER large laser 80%, 1 Clan ER PPC 80%, 1 Clan Ultra AC/20 80%, 2 Clan Streak SRM 6s 50%, 1 t Clan Streak SRM 6 ammunition, 1 t Clan Ultra AC/20 ammunition | none |
+| `LUT2CAM1` | 1 Clan ER large laser 80%, 1 Clan Ultra AC/20 80%, 1 Clan Streak SRM 6 50%, 1 t Clan Streak SRM 6 ammunition, 1 t Clan Ultra AC/20 ammunition | none |
+| `LUT3CAM1` | 2 Clan ER medium lasers 80%, 1 Clan ER large laser 80%, 1 Clan ER PPC 80%, 1 Clan Ultra AC/20 80%, 2 Clan Streak SRM 6s 50%, 1 t Clan Streak SRM 6 ammunition, 1 t Clan Ultra AC/20 ammunition | none |
+| `LUT5CAM1` | 2 Clan ER medium lasers 80%, 1 Clan ER large laser 80%, 1 Clan ER PPC 80%, 1 Clan Ultra AC/20 80%, 2 Clan Streak SRM 6s 50%, 1 t Clan Streak SRM 6 ammunition, 1 t Clan Ultra AC/20 ammunition | none |
+| `LUT6CAM1` | 2 Clan ER medium lasers 80%, 1 Clan ER large laser 80%, 1 Clan ER PPC 80%, 1 Clan Ultra AC/20 80%, 2 Clan Streak SRM 6s 50%, 1 t Clan Streak SRM 6 ammunition, 1 t Clan Ultra AC/20 ammunition | none |
+| `MAS5CAM1` | none | `cat50std` 10%, `cnt50std` 10%, `whw50std` 10%, `tre50std` 10% |
+| `MAS6CAM1` | none | `tbr50std` 30% |
+| `MAS7CAM1` | 2 ER PPCs 100%, 6 medium lasers 100% | none |
+| `MASDCAM1` | none | `cnt50std` 10%, `asa50std` 10%, `sen50std` 10% |
+| `MASGCAM1` | 2 Clan ER large lasers 100%, 2 Clan ER PPCs 100% | none |
+| `MCC2CAM2` | 1 LRM 20 10% | `cmd00std` 100% |
+| `MCC3CAM1` | 1 medium laser 10%, 1 SRM 4 10%, 1 t SRM 4 ammunition, 1 t LRM 10 ammunition | `cmd50std` 20%, `sen50std` 20% |
+| `MCC4CAM1` | 2 medium lasers 50%, 1 AC/20 20% | `pnt51std` 30% |
+| `MCC6CAM1` | none | `jav50std` 20%, `sen50std` 20% |
+| `MCC7CAM1` | none | `pnt52std` 30% |
+| `OUT3CAM1` | none | `kdk00std` 100% |
+| `PALACAM1` | 1 LRM 20 10% | `cmd00std` 100% |
+| `SOL1CAM1` | none | `bmb50std` 20%, `vic50std` 20%, `awe50std` 20% |
+| `SOL2CAM1` | none | `stk50std` 20%, `atl50std` 20%, `thg50std` 20% |
+| `SOL3CAM1` | none | `atl50std` 20%, `vic50std` 20%, `stk50std` 20%, `zeu50std` 20%, `cyc50std` 20% |
+| `SOL4CAM1` | none | `dra50std` 20%, `zeu50std` 20%, `cen50std` 20% |
+| `SOL5CAM1` | none | `thg50std` 20%, `fla50std` 20%, `asa50std` 20% |
+| `SOL6CAM1` | none | `pnt51std` 20%, `vin50std` 20%, `urb50std` 20% |
+| `TRA4CAM1` | none | `jav50std` 35% |
+| `TRAZCAM1` | 2 t SRM 6 ammunition | `jav50std` 35% |
+| `WOL1CAM1` | 4 Clan ER small lasers 20% | `nva50std` 20% |
+| `WOL2CAM1` | 2 Clan small pulse lasers 20%, 1 Clan medium pulse laser 20% | `frm50std` 20% |
+| `WOL3CAM1` | 2 Clan ER large lasers 100%, 1 Clan ER PPC 100% | `whk50std` 20% |
+| `WOL4CAM1` | none | `frm50std` 20% |
+| `WOL5CAM1` | none | `whk50std` 20% |
+
+Three contracts say so in their own words. `MAS7CAM1` pays "1,000,000
+C-Bills and all enemy salvage" on a scene (`wou1scn1`) the salvage screen's
+table always refuses. `GRA5`'s journal speaks of "the possibility of
+capturing some extremely advanced weapons and equipment", and its won
+debrief of "some of the best weapons I've seen", to use or to sell. `OUT3`'s ends with
+keeping the Kodiak.
+
+**A listed Mech is a wreck made by hand**: `CEN50STD` has lost a side
+torso and its missile rack, `BMB50STD` every weapon. Only the `00STD` names
+are stock. `URB50STD` writes the UrbanMech's tonnage as 1.
+
+Built as `mercs_campaign::awards`, in both presets
+([ADR 0326](../decisions/0326-a-won-contract-hands-over-its-list.md)):
+rolled from the settled career rather than the clock, shown by the debrief
+and paid as it is left (`Shell::continue_from_debrief`), in the save that
+moves the campaign on. A Mech past the bay's twelve is left behind, an
+UrbanMech weighs its 30 tons, and the Kodiak stays on the salvage pile.
+
 ## There is no advancing in-shell calendar
 
 This is a negative result, and it is bounded to one module.
@@ -395,7 +515,8 @@ alongside a career, not on an independent consumer that treats them as dates.
   consumer.
 - ~~Two further list globals, `0x100CD12C` and `0x100CD130`.~~ **Resolved
   2026-09-11**: the starting inventory and the starting Mechs, moved into
-  the owned collections at career creation and never serialized.
+  the owned collections at career creation and never serialized. **And the
+  contract's salvage** (2026-12-23): *What a won contract hands over*.
 - Whether a calendar exists on the simulation side.
 
 Two entries previously listed here have been **resolved** and are recorded

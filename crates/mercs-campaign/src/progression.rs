@@ -16,7 +16,7 @@
 //! economic terms. A missing supported catalog/resource leaves an explicit
 //! unavailable offer. See `behavior/campaign-random-contracts.md`.
 
-use mercs_formats::campaign::Definition;
+use mercs_formats::campaign::{Definition, StartingItem};
 use mercs_formats::mek::MekConfig;
 
 use crate::career::{
@@ -117,8 +117,9 @@ pub fn random_scene(name: &str) -> String {
     format!("ran{digit}scn1")
 }
 
-/// The starting lists a definition carries, consumed by career creation
-/// and by nothing else.
+/// The lists a definition hands over whole when a career is founded on it.
+/// After a win they are the contract's salvage, each record at its chance:
+/// [`crate::awards`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StartingLists {
     pub mechs: Vec<Mech>,
@@ -231,10 +232,39 @@ fn support_from_authored(name: &str, authored: AuthoredPerson) -> Support {
 /// as they were and makes no double, and the markets carry the difference.
 pub const DOUBLE_SINKS_STOCKED: usize = 3;
 
+/// An `SWNL` record as the loader classifies and values it. `None` for an
+/// empty code and for an equipment code of no family.
+pub(crate) fn listed_item(listed: &StartingItem) -> Option<Item> {
+    let class = match catalog::classify(listed.code) {
+        CodeClass::Weapon => ItemClass::Weapon,
+        CodeClass::Ammunition => ItemClass::Ammunition,
+        CodeClass::Equipment => ItemClass::Equipment,
+        CodeClass::Empty => return None,
+    };
+    // A weapon's index is the raw code; the other two resolve, and an
+    // equipment code with no family is refused rather than kept.
+    let catalog_index = match class {
+        ItemClass::Weapon => listed.code,
+        _ => i32::try_from(catalog::resolve(listed.code)?).unwrap_or(i32::MAX),
+    };
+    let value = match class {
+        ItemClass::Weapon => weapon_value(listed.code),
+        ItemClass::Ammunition => ammunition_value(catalog_index),
+        ItemClass::Equipment => listed.value,
+    };
+    Some(Item {
+        class,
+        catalog_index,
+        value,
+        installed: None,
+        damaged: false,
+    })
+}
+
 /// A contract from a definition, as the loader at `0x1006B879` fills the
 /// career record and the offered lists. The starting lists come back
-/// beside it for a career being created; every later load discards them,
-/// as the original's initialiser consumes them once.
+/// beside it for a career being created; every later load leaves them in the
+/// definition, where [`crate::awards`] reads them after a win.
 pub fn contract_from_definition(
     name: &str,
     definition: &Definition,
@@ -308,35 +338,9 @@ pub fn contract_from_definition(
                 .push(mech_from_mek(&start.mek_name, config, start.era_year));
         }
     }
-    for item in &definition.starting_items {
-        let class = match catalog::classify(item.code) {
-            CodeClass::Weapon => ItemClass::Weapon,
-            CodeClass::Ammunition => ItemClass::Ammunition,
-            CodeClass::Equipment => ItemClass::Equipment,
-            CodeClass::Empty => continue,
-        };
-        // A weapon's index is the raw code; the other two resolve, and an
-        // equipment code with no family is refused rather than kept.
-        let catalog_index = match class {
-            ItemClass::Weapon => item.code,
-            _ => match catalog::resolve(item.code) {
-                Some(index) => i32::try_from(index).unwrap_or(i32::MAX),
-                None => continue,
-            },
-        };
-        let value = match class {
-            ItemClass::Weapon => weapon_value(item.code),
-            ItemClass::Ammunition => ammunition_value(catalog_index),
-            ItemClass::Equipment => item.value,
-        };
-        starting.items.push(Item {
-            class,
-            catalog_index,
-            value,
-            installed: None,
-            damaged: false,
-        });
-    }
+    starting
+        .items
+        .extend(definition.starting_items.iter().filter_map(listed_item));
     let scenario = if is_random(name) {
         random_scene(name)
     } else {
@@ -871,32 +875,32 @@ mod tests {
             support_offered: vec!["tech1".into()],
             starting_mechs: vec![StartingMech {
                 mek_name: "ply00std".into(),
-                scalar_9c7: 100,
+                chance: 100,
                 scalar_998: 2_000_000,
                 era_year: 3039,
             }],
             starting_items: vec![
                 StartingItem {
                     code: 56,
-                    word_04: 100,
+                    chance: 100,
                     value: 40_000,
                     year: 3039,
                 },
                 StartingItem {
                     code: 400_000,
-                    word_04: 100,
+                    chance: 100,
                     value: 27_000,
                     year: 3039,
                 },
                 StartingItem {
                     code: 7850,
-                    word_04: 0,
+                    chance: 0,
                     value: 0,
                     year: 3039,
                 },
                 StartingItem {
                     code: 0,
-                    word_04: 0,
+                    chance: 0,
                     value: 0,
                     year: 3039,
                 },
@@ -917,7 +921,7 @@ mod tests {
             header: Some(header(3, "mcc1scn1")),
             starting_mechs: vec![StartingMech {
                 mek_name: "ply00std".into(),
-                scalar_9c7: 0,
+                chance: 0,
                 scalar_998: 0,
                 era_year: 3039,
             }],

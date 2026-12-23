@@ -40,6 +40,7 @@ use mercs_formats::proofread::{self, Field};
 use mercs_sim::result::{CareerHandoff, MissionResult, OutcomeClass};
 use std::path::PathBuf;
 
+mod awards;
 mod bay_roster;
 mod briefing_clip;
 pub use briefing_clip::{BRIEFING_CLIP_CORRECTIONS, ClipCorrection, briefing_clip};
@@ -1332,6 +1333,8 @@ impl Shell {
             self.play_cinematic(Cinematic::StoryComplete, after);
             return Effect::None;
         }
+        let awards = self.awards(source);
+        let unseen = self.debrief.is_none();
         let free_play_story_end = cinematics::free_play_story_end(career, contract);
         let next = if free_play_story_end {
             Next::Board
@@ -1343,6 +1346,13 @@ impl Shell {
         };
         let mut career = career.clone();
         let mut contract = contract.clone();
+        // What the contract hands over joins the company in the save that
+        // clears the settled result, so it comes once, however often the
+        // debrief is loaded again. A debrief loaded from a save has no
+        // screen to list it on, and says so here.
+        let lines = awards::lines(&career, &awards);
+        mercs_campaign::awards::hand_over(&mut career, awards);
+        let handed_over = (unseen && !lines.is_empty()).then(|| lines.join(" "));
         let landing = (matches!(contract.campaign_type_selector, 2 | 3) || free_play_story_end)
             && (career.mode == Mode::MercenaryCommander || success)
             && next != Next::Ending;
@@ -1423,7 +1433,7 @@ impl Shell {
                 } else if screen == Screen::Bridge {
                     self.check_replacement_mech();
                 }
-                self.notice = None;
+                self.notice = handed_over;
                 Effect::Saved(path)
             }
             Err(e) => self.refuse(format!("The campaign transition was not saved: {e}")),
@@ -3397,6 +3407,9 @@ pub struct DebriefView {
     pub text: Option<DebriefText>,
     /// The news page is the one shown.
     pub news_open: bool,
+    /// What the won contract hands over as the debrief is left
+    /// ([`mercs_campaign::awards`]), a line each; empty where nothing.
+    pub awards: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

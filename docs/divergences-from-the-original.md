@@ -8,6 +8,16 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A won contract hands over the list its definition carries, both presets, 2026-12-23 — built, unflown
+
+[ADR 0326](decisions/0326-a-won-contract-hands-over-its-list.md), no `RULE`. **In the original** it depends on the
+release. A definition can list weapons, ammunition and Mechs, each with a chance: `GRA5CAM1` lists four Clan ER medium
+lasers, an ER large laser, an ER PPC and a large pulse laser at 100 %, and three damaged Mechs at 10 %. The DOS release
+hands them over after a win and names them in the debrief. Both Windows releases' shell still rolls the chances, but
+its hand-over and its debrief lines are switched off, and the salvage screen stands in their place. **Here** they are
+handed over as the DOS release does it, by every contract whose win can pay a list (44), beside the salvage screen; a
+Mech past the bay's twelve is left behind. **To put Titanium's behaviour back**: `awards::of` returning nothing.
+
 ## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
 
 [ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single

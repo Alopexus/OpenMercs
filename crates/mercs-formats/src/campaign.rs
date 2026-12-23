@@ -99,12 +99,13 @@ pub struct MechForSale {
     pub era_year: i32,
 }
 
-/// An `SMHL` record: a starting Mech, with one word more than a sale.
+/// An `SMHL` record: a Mech a won contract may hand over, and `CAMP`'s
+/// starting one, with one word more than a sale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartingMech {
     pub mek_name: String,
-    /// Into primary `+0x9C7`.
-    pub scalar_9c7: i32,
+    /// The chance out of a hundred that it comes, into primary `+0x9C7`.
+    pub chance: i32,
     pub scalar_998: i32,
     pub era_year: i32,
 }
@@ -138,12 +139,14 @@ pub struct AmmunitionForSale {
     pub year: i32,
 }
 
-/// An `SWNL` record: a starting item, by equipment code in the critical
-/// namespace, classified by the caller.
+/// An `SWNL` record: an item a won contract may hand over, and `CAMP`'s
+/// starting ones, by equipment code in the critical namespace, classified by
+/// the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartingItem {
     pub code: i32,
-    pub word_04: i32,
+    /// The chance out of a hundred that it comes.
+    pub chance: i32,
     pub value: i32,
     pub year: i32,
 }
@@ -485,7 +488,7 @@ pub fn parse(content: &[u8]) -> Result<Definition, CampaignError> {
                     .extend(records(body, 0x1C, tag, residue, |r| {
                         Ok(StartingMech {
                             mek_name: name_at(r, 0, tag)?,
-                            scalar_9c7: i32_at(r, 0x10),
+                            chance: i32_at(r, 0x10),
                             scalar_998: i32_at(r, 0x14),
                             era_year: i32_at(r, 0x18),
                         })
@@ -497,7 +500,7 @@ pub fn parse(content: &[u8]) -> Result<Definition, CampaignError> {
                     .extend(records(body, 0x10, tag, residue, |r| {
                         Ok(StartingItem {
                             code: i32_at(r, 0),
-                            word_04: i32_at(r, 4),
+                            chance: i32_at(r, 4),
                             value: i32_at(r, 8),
                             year: i32_at(r, 12),
                         })
@@ -631,7 +634,7 @@ mod tests {
         assert_eq!(definition.ammunition_for_sale[0].count, 20);
         assert_eq!(definition.crew_offered, ["pilot"]);
         assert!(definition.support_offered.is_empty());
-        assert_eq!(definition.starting_mechs[0].scalar_9c7, 100);
+        assert_eq!(definition.starting_mechs[0].chance, 100);
         assert_eq!(definition.starting_items[0].code, 400_000);
         assert_eq!(definition.unknown.len(), 2, "REV and ZZZZ are kept");
         assert_eq!(definition.unknown[1].tag, *b"ZZZZ");
