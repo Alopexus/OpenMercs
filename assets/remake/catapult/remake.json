@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "catapult",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 40012,
+ "triangles": 44256,
  "parts": {
   "CP1DECLL": {
    "node": 65551,
@@ -16,42 +16,42 @@
   },
   "CP1LFTOE": {
    "node": 65542,
-   "triangles": 656,
+   "triangles": 596,
    "drawn": true
   },
   "CP1LLLEG": {
    "node": 65541,
-   "triangles": 5004,
+   "triangles": 4922,
    "drawn": true
   },
   "CP1LRTOE": {
    "node": 65543,
-   "triangles": 908,
+   "triangles": 978,
    "drawn": true
   },
   "CP1LULEG": {
    "node": 65540,
-   "triangles": 3936,
+   "triangles": 4528,
    "drawn": true
   },
   "CP1RFTOE": {
    "node": 65546,
-   "triangles": 656,
+   "triangles": 596,
    "drawn": true
   },
   "CP1RLLEG": {
    "node": 65545,
-   "triangles": 5004,
+   "triangles": 4922,
    "drawn": true
   },
   "CP1RRTOE": {
    "node": 65547,
-   "triangles": 908,
+   "triangles": 978,
    "drawn": true
   },
   "CP1RULEG": {
    "node": 65544,
-   "triangles": 3936,
+   "triangles": 4528,
    "drawn": true
   },
   "CP1WINSH": {
@@ -61,26 +61,44 @@
   },
   "CP1_HEAD": {
    "node": 65548,
-   "triangles": 10584,
+   "triangles": 12328,
    "drawn": true
   },
   "CP1_HIPS": {
    "node": 65537,
-   "triangles": 1486,
+   "triangles": 1722,
    "drawn": true
   },
   "CP1_LARM": {
    "node": 65560,
-   "triangles": 3316,
+   "triangles": 3928,
    "drawn": true
   },
   "CP1_RARM": {
    "node": 65558,
-   "triangles": 3316,
+   "triangles": 3928,
    "drawn": true
   }
  },
  "moved_nodes": {},
+ "drawn_muzzles": {
+  "65559": {
+   "authored_key": 23,
+   "position": [
+    -347.1,
+    946.1,
+    77.6
+   ]
+  },
+  "65561": {
+   "authored_key": 25,
+   "position": [
+    347.1,
+    946.1,
+    77.6
+   ]
+  }
+ },
  "maps": {
   "albedo.png": [
    2048,

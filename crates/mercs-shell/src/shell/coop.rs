@@ -72,6 +72,8 @@ impl Shell {
     /// cleanup takes no crew with it, single player's settlement, then each
     /// player's Mech lost or brought home by its centre torso, the players'
     /// missions and kills recorded, and the autosave written again.
+    ///
+    /// Called off (`coop_called_off`), there is nothing to settle.
     pub fn coop_mission_returned(
         &mut self,
         mut returned: MissionReturn,
@@ -220,7 +222,16 @@ impl Shell {
     /// connected flies nothing, and their Mech stays home. The same gates
     /// and the same state as [`Shell::launch`], which is not edited: with no
     /// player in the roster the launch is single player's own.
-    pub fn coop_launch(&mut self, connected: &[PlayerKey]) -> Result<CoopLaunch, Effect> {
+    ///
+    /// A player the commander gave no Mech flies `loan`, the archive's
+    /// Savannah Master ([`rules::owed_a_loan`], ADR 0332), after the players
+    /// with a Mech and before the AI; `None` (an archive without one) leaves
+    /// them behind.
+    pub fn coop_launch(
+        &mut self,
+        connected: &[PlayerKey],
+        loan: Option<&Mech>,
+    ) -> Result<CoopLaunch, Effect> {
         if !self.deployed() {
             return Err(self.refuse("Depart Starport before launching a mission."));
         }
@@ -253,7 +264,7 @@ impl Shell {
         let mut carrier = launch.player.mech.clone();
         carrier.identity = None;
         carrier.assigned_crew = None;
-        let players = career
+        let mut players: Vec<_> = career
             .coop
             .joiners
             .iter()
@@ -264,7 +275,18 @@ impl Shell {
                     .and_then(mech_by)
                     .or(supplied.then_some(&carrier))?;
                 Some((Some(j.key), person, mech))
-            });
+            })
+            .collect();
+        if let Some(loan) = loan.filter(|_| !supplied) {
+            players.extend(
+                rules::owed_a_loan(career, connected)
+                    .into_iter()
+                    .filter_map(|key| {
+                        let person = person_by(rules::crew_of(career, &key)?)?;
+                        Some((Some(key), person, loan))
+                    }),
+            );
+        }
         let crew = career
             .crew
             .iter()
@@ -276,6 +298,7 @@ impl Shell {
             .filter_map(|p| p.assigned_mech.and_then(mech_by).map(|m| (None, p, m)));
         let mut seats = Vec::new();
         launch.lance = players
+            .into_iter()
             .chain(crew)
             .take(3)
             .enumerate()
@@ -310,6 +333,22 @@ impl Shell {
         self.aerotech_barred = self.aerotech_stays_in_coop();
         self.screen = Screen::Mission;
         Ok(CoopLaunch { launch, seats })
+    }
+}
+
+impl Shell {
+    /// **The commander called his mission off** (ADR 0327): it goes back to
+    /// before the launch for him and for every player, as an abort in single
+    /// player does. Nothing is settled, paid, charged or counted, and the
+    /// contract waits aboard the DropShip.
+    pub fn coop_called_off(&mut self) -> Effect {
+        if self.cinematic.is_some()
+            || self.progression_pending()
+            || !self.contract.as_ref().is_some_and(|c| c.mission_pending)
+        {
+            return self.refuse("No unsettled mission is awaiting this result.");
+        }
+        self.back_before_the_mission()
     }
 }
 
@@ -733,7 +772,7 @@ mod tests {
             let career = shell.career.as_mut().unwrap();
             rules::unassign(career, &key(1)).unwrap();
             rules::admit(career, key(3), "Third").unwrap();
-            let coop = shell.coop_launch(&[key(3), key(1), key(2)]).unwrap();
+            let coop = shell.coop_launch(&[key(3), key(1), key(2)], None).unwrap();
             let keys: Vec<_> = coop.seats.iter().map(|s| s.key).collect();
             if supplied {
                 assert_eq!(keys, [key(1), key(2), key(3)]);
@@ -761,7 +800,9 @@ mod tests {
             ai,
             ..
         } = grounded();
-        let coop = shell.coop_launch(&[key(2), key(1)]).expect("a launch");
+        let coop = shell
+            .coop_launch(&[key(2), key(1)], None)
+            .expect("a launch");
         // The roster's order, not the order connected; then the AI.
         assert_eq!(lance_mechs(&coop.launch), vec![natasha.1, kurt.1, ai.1]);
         assert_eq!(
@@ -781,7 +822,10 @@ mod tests {
         assert_eq!(coop.launch.lance[0].person_name, "Natasha");
         assert_eq!(shell.screen, Screen::Mission);
         assert!(shell.contract.as_ref().unwrap().mission_pending);
-        assert!(shell.coop_launch(&[]).is_err(), "a mission is under way");
+        assert!(
+            shell.coop_launch(&[], None).is_err(),
+            "a mission is under way"
+        );
     }
 
     /// Audit step: 2 tests folded into one; each block is one of them, named in its
@@ -799,7 +843,9 @@ mod tests {
             } = grounded();
             let career = shell.career.as_mut().unwrap();
             rules::admit(career, key(3), "Mechless").unwrap();
-            let coop = shell.coop_launch(&[key(2), key(3)]).expect("a launch");
+            let coop = shell
+                .coop_launch(&[key(2), key(3)], None)
+                .expect("a launch");
             assert_eq!(
                 lance_mechs(&coop.launch),
                 vec![kurt.1, ai.1],
@@ -826,7 +872,7 @@ mod tests {
             let career = shell.career.as_mut().unwrap();
             let third = join(career, 3, "Third");
             let coop = shell
-                .coop_launch(&[key(1), key(2), key(3)])
+                .coop_launch(&[key(1), key(2), key(3)], None)
                 .expect("a launch");
             assert_eq!(
                 lance_mechs(&coop.launch),
@@ -839,6 +885,71 @@ mod tests {
                 "three_players_leave_no_place_for_the_ai"
             );
         }
+    }
+
+    /// **The loan** (ADR 0332): the player with no Mech flies it after the
+    /// players who have one and before the AI, a Mech standing free or not,
+    /// and never where the contract supplies the craft; and the company
+    /// settles as if it had not flown.
+    #[test]
+    fn a_player_with_no_mech_flies_the_loan_and_the_company_never_owns_it() {
+        let lent = rules::loan(config("UM-R60"));
+        let unassigned = |scene: &str| {
+            let company = grounded();
+            let mut shell = company.shell;
+            shell.contract.as_mut().unwrap().scenario = scene.into();
+            let career = shell.career.as_mut().unwrap();
+            rules::unassign(career, &key(1)).unwrap();
+            (shell, company.natasha, company.kurt, company.ai)
+        };
+        // Natasha's own Mech stands free now, and the commander forgot it:
+        // she flies all the same, and her Mech stays home.
+        let (mut shell, natasha, kurt, ai) = unassigned("bet1scn1");
+        let coop = shell.coop_launch(&[key(1), key(2)], Some(&lent)).unwrap();
+        let flies = |index: usize| &coop.launch.lance[index];
+        assert_eq!(
+            coop.seats
+                .iter()
+                .map(|s| (s.lance_index, s.key))
+                .collect::<Vec<_>>(),
+            [(0, key(2)), (1, key(1))]
+        );
+        assert!(rules::is_loan(&flies(1).mech));
+        assert_eq!(flies(1).person, Some(natasha.0));
+        assert_eq!(flies(1).livery, None);
+        assert_eq!(lance_mechs(&coop.launch), [kurt.1, ai.1]);
+        assert_eq!(shell.launched.len(), 3, "it is no company Mech's record");
+        // Home: whatever became of it, nothing is lost, owed or kept.
+        let before = shell.career.as_ref().unwrap();
+        let contract = shell.contract.as_ref().unwrap();
+        let expected = before.balance + contract.award_a - settlement::expenses(before, contract);
+        let hangar = before.hangar.clone();
+        let flown = [
+            CoopFlown {
+                key: key(1),
+                kills: 2,
+            },
+            CoopFlown {
+                key: key(2),
+                kills: 0,
+            },
+        ];
+        let effect = shell.coop_mission_returned(returned(PILOT_ALIVE, vec![]), &flown);
+        assert!(matches!(effect, Effect::Saved(_)), "{effect:?}");
+        let debrief = shell.debrief.as_ref().unwrap();
+        assert!(debrief.mechs_lost.is_empty() && debrief.crew_lost.is_empty());
+        let career = shell.career.as_ref().unwrap();
+        assert_eq!(career.hangar, hangar);
+        assert_eq!(career.balance, expected);
+        assert_eq!(rules::mech_of(career, &key(1)), None);
+        let record = career.coop.by_key(&key(1)).unwrap();
+        assert_eq!((record.missions, record.kills), (1, 2));
+        assert_eq!(&shell.store.load(AUTOSAVE).unwrap().career, career);
+        // The contract's own craft where it supplies them.
+        let (mut shell, ..) = unassigned("sig4scn1");
+        let coop = shell.coop_launch(&[key(1)], Some(&lent)).unwrap();
+        assert!(coop.launch.lance.iter().all(|s| !rules::is_loan(&s.mech)));
+        assert_eq!(coop.seats.len(), 1);
     }
 
     #[test]
@@ -857,7 +968,7 @@ mod tests {
         let Effect::Launch(single) = alone.launch() else {
             panic!("single player launches");
         };
-        let coop = shell.coop_launch(&[]).expect("a launch");
+        let coop = shell.coop_launch(&[], None).expect("a launch");
         assert_eq!(coop.launch, *single);
         assert!(coop.seats.is_empty());
         assert_eq!(shell.career, alone.career);
@@ -867,7 +978,7 @@ mod tests {
     #[test]
     fn a_coop_launch_from_the_starport_is_refused() {
         let mut shell = fixture();
-        assert!(shell.coop_launch(&[]).is_err());
+        assert!(shell.coop_launch(&[], None).is_err());
         assert!(!shell.contract.as_ref().unwrap().mission_pending);
     }
 
@@ -1089,7 +1200,7 @@ mod tests {
         contract.scenario = "sig2scn1".into();
         contract.award_a = 123_000;
         rules::unassign(shell.career.as_mut().unwrap(), &key(1)).unwrap();
-        shell.coop_launch(&[key(1), key(2)]).unwrap();
+        shell.coop_launch(&[key(1), key(2)], None).unwrap();
         let before = shell.career.as_ref().unwrap();
         let hangar = before.hangar.clone();
         let expected = before.balance + 123_000
@@ -1414,7 +1525,7 @@ mod tests {
             .position(|m| m.identity == Some(natasha.1))
             .unwrap();
         shell.career.as_mut().unwrap().hangar[index].group_fire = [true, false, true, false, false];
-        let launched = shell.coop_launch(&[key(1)]).unwrap();
+        let launched = shell.coop_launch(&[key(1)], None).unwrap();
         let seat = launched.seats.iter().find(|s| s.key == key(1)).unwrap();
         assert_eq!(
             launched.launch.lance[seat.lance_index].mech.group_fire,

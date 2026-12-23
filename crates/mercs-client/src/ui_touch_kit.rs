@@ -530,7 +530,32 @@ pub fn button(
     kind: Kind,
     enabled: bool,
 ) -> egui::Response {
-    let sense = if enabled {
+    button_sensing(ui, id, rect, label, kind, enabled, enabled)
+}
+
+/// [`button`] greyed and pressable all the same, for one whose press says
+/// what it waits for.
+pub fn button_waiting(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    label: &str,
+    kind: Kind,
+    waiting: bool,
+) -> egui::Response {
+    button_sensing(ui, id, rect, label, kind, !waiting, true)
+}
+
+fn button_sensing(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    rect: egui::Rect,
+    label: &str,
+    kind: Kind,
+    enabled: bool,
+    pressable: bool,
+) -> egui::Response {
+    let sense = if pressable {
         egui::Sense::click()
     } else {
         egui::Sense::hover()

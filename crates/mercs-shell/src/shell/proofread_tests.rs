@@ -65,6 +65,7 @@ fn the_board_the_briefing_the_dispatch_and_the_history_agree() {
     };
     contract.offers = vec![offer("bet4cam1"), offer("bet1cam1")];
     shell.screen = Screen::Contracts;
+    shell.select_offer(0);
     let View::Contracts(board) = shell.view(&Source) else {
         panic!("not the board");
     };
@@ -168,4 +169,37 @@ fn the_board_the_briefing_the_dispatch_and_the_history_agree() {
         proofread::objective("See Rebel Command safetly to Nav Delta"),
         "See Rebel Command safely to Nav Delta"
     );
+}
+
+/// **"ALIEN INVASION?" names the player in both places.** `RANQCAM1`'s news
+/// writes one of its two `\p` marks as `/p`. The dispatch is a random
+/// contract's, so MercNet shows the text the career saved, in a career that
+/// already holds it too.
+#[test]
+fn the_alien_invasion_dispatch_names_the_player_twice() {
+    const NEWS: &str = "\\cALIEN INVASION?\\n\n\\n\n\\tAccording to \\p, the invaders are divided into Clans.\\n\n\\n\n\\tThat was the story months ago.  Now it is clear that /p was telling the truth.\\n\n";
+    let mut shell = fixture();
+    let player = shell.player_name();
+    let mut contract = shell.contract.clone().unwrap();
+    contract.definition = "RANQCAM1".into();
+    contract.news_text = NEWS.into();
+    mercs_campaign::records::push_dispatch(
+        &mut shell.career.as_mut().unwrap().records.dispatches,
+        &contract,
+        &player,
+    );
+    let delivered = shell.dispatches().last().unwrap().clone();
+    assert!(delivered.news.contains("/p"), "as the archive writes it");
+    shell.selection.dispatch = shell.dispatches().len() - 1;
+    shell.screen = Screen::MercNet;
+    let View::MercNet(mail) = shell.view(&Source) else {
+        panic!("not MercNet");
+    };
+    let shown = text(&mail.news);
+    assert!(
+        shown.contains(&format!("clear that {player} was telling the truth.")),
+        "{shown}"
+    );
+    assert_eq!(shown.matches(&player).count(), 2, "{shown}");
+    assert_eq!(shell.dispatches().last(), Some(&delivered), "kept as sent");
 }

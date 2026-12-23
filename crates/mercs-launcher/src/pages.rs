@@ -5,13 +5,17 @@ mod setup;
 mod support;
 mod textures;
 mod transfer;
-use setup::Stage;
+use setup::{Stage, field, secondary};
 use transfer::Ask;
 
 use crate::{
     folder_dialog::{self, Chosen},
-    machine::{Change, Control, Machine, Media, Preset, Reply, Request, State, Track},
-    runtime::{self, GameLock, Install, Output, Profile},
+    machine::{
+        Change, Control, Machine, Media, Preset, Reply, Request, ServerStage, ServerState, State,
+        Track,
+    },
+    news,
+    runtime::{self, GameLock, Install, Output, Profile, Server},
 };
 use egui::{Color32 as Color, RichText, Ui, pos2, vec2};
 use std::{
@@ -32,6 +36,10 @@ const DIM: Color = Color::from_rgb(176, 122, 34);
 const BRIGHT: Color = Color::from_rgb(255, 210, 107);
 const BODY: Color = Color::from_rgb(201, 192, 176);
 const TEXT: Color = Color::from_rgb(237, 230, 216);
+
+/// How two notices begin, so that they are known again.
+const STAYS: &str = "The launcher stays open.";
+const SERVER_FAULT: &str = "The server window did not close properly";
 
 fn caption(label: &str, size: f32, tracking: f32) -> RichText {
     RichText::new(label)
@@ -312,7 +320,10 @@ pub struct Pages {
     space: Option<u64>,
     music: String,
     adapters: Vec<String>,
+    /// The game, and the dedicated server beside it: at most one of each.
     child: Option<(Child, GameLock)>,
+    server: Option<Server>,
+    server_password: String,
     logo: egui::TextureHandle,
     art: egui::TextureHandle,
     focus: bool,
@@ -349,6 +360,10 @@ pub struct Pages {
     addons: addons::Panel,
     textures: textures::Panel,
     keyboard_mouse: crate::keyboard_mouse::Editor,
+    /// The messages on their way, those that came, and the player's say.
+    asking: Option<Receiver<Vec<news::Message>>>,
+    messages: Vec<news::Message>,
+    choice: news::Choice,
 }
 
 impl Pages {
@@ -374,6 +389,8 @@ impl Pages {
             music: String::new(),
             adapters: Vec::new(),
             child: None,
+            server: None,
+            server_password: String::new(),
             logo: texture(
                 ctx,
                 "wordmark",
@@ -415,6 +432,9 @@ impl Pages {
             addons: addons::Panel::default(),
             textures: Default::default(),
             keyboard_mouse: Default::default(),
+            asking: None,
+            messages: Vec::new(),
+            choice: news::Choice::default(),
         }
     }
 
@@ -427,6 +447,7 @@ impl Pages {
                     .and_then(|p| runtime::space(p.parent()?));
                 self.profile = Some(p);
                 self.lease = Some(lock);
+                self.choice = news::Choice::load();
                 self.initial = true;
                 self.first_run = !crate::machine::path().is_ok_and(|p| p.exists());
                 if self.first_run {
@@ -447,6 +468,9 @@ impl Pages {
         if self.lease.is_none() || !self.startup.ready() {
             return;
         }
+        if self.install.installed() || news::asked_for() {
+            self.ask_for_messages();
+        }
         if let Err(e) = self.install.health() {
             self.notice = e;
         } else if self.install.installed() && self.update.is_none() && self.offer.is_none() {
@@ -459,6 +483,14 @@ impl Pages {
         }
     }
 
+    /// Look for a message, beside everything else: nothing waits for it.
+    fn ask_for_messages(&mut self) {
+        if !self.choice.off && self.asking.is_none() {
+            self.asking = Some(background(news::fetch));
+        }
+    }
+
+    /// The game runs. A server alone is not the game.
     pub fn running(&self) -> bool {
         self.child.is_some()
     }
@@ -469,8 +501,12 @@ impl Pages {
             && self.keyboard_mouse.event(event)
     }
     pub fn busy(&self) -> bool {
-        self.running()
-            || self.textures.running()
+        self.running() || self.working()
+    }
+
+    /// The launcher itself is at work.
+    fn working(&self) -> bool {
+        self.textures.running()
             || self.addons.job.is_some()
             || self.job.is_some()
             || self
@@ -479,9 +515,39 @@ impl Pages {
                 .is_some_and(|(job, _)| !matches!(*job, "check" | "held" | "cancel"))
     }
 
+    /// Something the launcher stays open for.
+    pub fn occupied(&self) -> bool {
+        self.busy() || self.server.is_some()
+    }
+
+    /// **What a change to the installation, its game files or its ADDONS
+    /// waits for** (ADR 0340), as the player is told it.
+    fn waits(&self) -> Option<&'static str> {
+        match (self.child.is_some(), self.server.is_some()) {
+            (true, true) => Some("Close the game and the server window first."),
+            (true, false) => Some("Close the game first."),
+            (false, true) => Some("Close the server window first."),
+            (false, false) => None,
+        }
+    }
+
+    /// The window's ×: whether the launcher closes. It stays for a game or a
+    /// server, and says which.
+    pub fn may_close(&mut self) -> bool {
+        if let Some(first) = self.waits() {
+            self.notice = format!("{STAYS} {first}");
+        }
+        !self.occupied()
+    }
+
     /// Nothing else is at work, so the settings can be used.
     fn free(&self) -> bool {
         !self.busy() && self.lease.is_some() && self.dialog.is_none()
+    }
+
+    /// Nothing runs that a change to the installation would disturb.
+    fn still(&self) -> bool {
+        self.free() && self.server.is_none()
     }
 
     fn request(&mut self, request: Request) {
@@ -494,6 +560,12 @@ impl Pages {
     fn updater(&mut self, action: &'static str) {
         let install = self.install.clone();
         if self.update.is_some() || self.textures.running() {
+            return;
+        }
+        if matches!(action, "apply" | "repair" | "rollback")
+            && let Some(first) = self.waits()
+        {
+            self.notice = first.into();
             return;
         }
         self.confirmation = None;
@@ -568,6 +640,16 @@ impl Pages {
         let mut changed = self.poll_textures();
         changed |= self.poll_packages() || self.setup == Some(Stage::Search);
         changed |= self.transfer.poll();
+        if let Some(asking) = &self.asking {
+            match asking.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                answer => {
+                    self.asking = None;
+                    self.messages = answer.unwrap_or_default();
+                    changed |= !self.messages.is_empty();
+                }
+            }
+        }
         // Drawn while it sends, and once more for what came of it.
         let sending = self
             .form
@@ -580,7 +662,10 @@ impl Pages {
                     self.child = None;
                     self.keyboard_mouse.reload();
                     self.focus = true;
+                    let notice = std::mem::take(&mut self.notice);
                     self.notice = match code.code() {
+                        // What befell the server meanwhile is still news.
+                        Some(0) if notice.starts_with(SERVER_FAULT) => notice,
                         Some(0) => String::new(),
                         Some(73) => {
                             self.addons = addons::Panel::default();
@@ -597,6 +682,23 @@ impl Pages {
                         }
                     };
                     self.request(Request::State);
+                    changed = true;
+                }
+                Ok(None) => {}
+                Err(e) => self.notice = e.to_string(),
+            }
+        }
+        if let Some(server) = &mut self.server {
+            changed |= server.look();
+            match server.ended() {
+                Ok(Some(status)) => {
+                    self.server = None;
+                    self.server_password.clear();
+                    if !status.success() {
+                        self.notice = format!("{SERVER_FAULT} ({status}).");
+                    } else if self.notice.starts_with(STAYS) {
+                        self.notice.clear();
+                    }
                     changed = true;
                 }
                 Ok(None) => {}
@@ -690,6 +792,12 @@ impl Pages {
         {
             return;
         }
+        if self.page != Page::Sound
+            && let Some(first) = self.waits()
+        {
+            self.notice = first.into();
+            return;
+        }
         match self.page {
             Page::Sound => self.music = path.display().to_string(),
             Page::Addons => {
@@ -723,7 +831,7 @@ impl Pages {
     }
 
     fn play(&mut self, mode: &str) {
-        if self.textures.running() {
+        if self.textures.running() || self.running() && mode != "server" {
             return;
         }
         if let Some(path) = crate::machine::paths::env_path("MERCS_PRJ")
@@ -755,6 +863,38 @@ impl Pages {
             }
             args.extend(["--connect".into(), self.address.trim().into()]);
         }
+        if mode == "my-server" {
+            let Some((address, fingerprint)) = self.server.as_ref().and_then(|server| {
+                let state = &server.state;
+                Some((state.join?, state.fingerprint.clone()))
+            }) else {
+                return;
+            };
+            // Its certificate by name: the one certificate is right, and the
+            // book of servers is left alone.
+            args.extend(["--connect".into(), address.to_string()]);
+            args.extend(["--fingerprint".into(), fingerprint]);
+            if self.server_asks() {
+                if self.server_password.is_empty() {
+                    self.page = Page::Network;
+                    self.notice = "Type your server’s password, then JOIN MY SERVER.".into();
+                    return;
+                }
+                args.extend(["--net-password".into(), self.server_password.clone()]);
+            }
+        }
+        if mode == "server" {
+            if self.server.is_none() {
+                match self.install.serve(&self.machine, &self.media.archive) {
+                    Ok(server) => {
+                        self.server = Some(server);
+                        self.notice.clear();
+                    }
+                    Err(e) => self.notice = e,
+                }
+            }
+            return;
+        }
         match self
             .install
             .play(&self.machine, &self.media.archive, mode, &args)
@@ -767,6 +907,68 @@ impl Pages {
             }
             Err(e) => self.notice = e,
         }
+    }
+
+    fn server_asks(&self) -> bool {
+        self.server.as_ref().is_some_and(|s| s.state.password)
+    }
+
+    /// **The server this launcher started** (ADR 0340): how it stands, the
+    /// way in for a game on this computer, and its window.
+    fn server_row(&mut self, ui: &mut Ui) {
+        let Some(server) = &self.server else {
+            return;
+        };
+        let ServerState { stage, join, .. } = server.state;
+        let words = match (stage, join) {
+            (ServerStage::Open, Some(at)) => format!("Server running on port {}.", at.port()),
+            (ServerStage::Starting, _) => "Your server is starting.".into(),
+            (ServerStage::Ended, _) => "The match on your server has ended.".into(),
+            _ => "The server window is open. Press START in it.".into(),
+        };
+        let open = stage == ServerStage::Open;
+        let free = self.free();
+        let (mut enter, mut show) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            let (dot, _) = ui.allocate_exact_size(vec2(8., 8.), egui::Sense::hover());
+            let tone = if open { GOOD } else { BRIGHT };
+            ui.painter().circle_filled(dot.center(), 4., tone);
+            ui.label(RichText::new(words).size(14.).color(TEXT));
+            if open {
+                if self.page == Page::Network && self.server_asks() {
+                    let password = field(&mut self.server_password, "Password", 140.);
+                    ui.add(password.password(true));
+                }
+                enter = ui
+                    .add_enabled(free, secondary("JOIN MY SERVER", 158.))
+                    .clicked();
+            }
+            show = ui.add(secondary("SHOW SERVER WINDOW", 194.)).clicked();
+        });
+        if enter {
+            self.play("my-server");
+        } else if show && let Some(Err(e)) = self.server.as_mut().map(Server::show) {
+            self.notice = e;
+        }
+    }
+
+    /// The server on Home, under PLAY, which stays ready.
+    fn server_strip(&mut self, ui: &mut Ui, gap: f32) {
+        if self.server.is_none() {
+            return;
+        }
+        ui.add_space(gap);
+        let strip = egui::Frame::NONE
+            .fill(Color::from_white_alpha(10))
+            .stroke((1., Color::from_white_alpha(36)))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(14, 8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.server_row(ui);
+            });
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("review-server"), strip.response.rect));
     }
 
     fn save(&mut self, next: Machine) {
@@ -884,29 +1086,44 @@ impl Pages {
                                 }
                                 let gap = if small { 16. } else { 24. };
                                 if page == Page::Home {
+                                    self.server_strip(ui, gap);
                                     self.update_strip(ui, gap);
                                     self.texture_row(ui);
                                 }
                                 self.banner(ui, page, gap);
                                 if page == Page::Home {
+                                    self.message(ui, gap);
                                     ui.add_space(if small { 16. } else { 28. });
                                 }
+                                let waiting = match page {
+                                    Page::Files => "Other game files wait.",
+                                    Page::Addons => "Changes to ADDONS wait.",
+                                    Page::Updates => "Updates wait.",
+                                    _ => "",
+                                };
+                                if let Some(first) = self.waits().filter(|_| !waiting.is_empty()) {
+                                    ui.colored_label(AMBER, format!("{waiting} {first}"));
+                                }
                                 // Updates keeps its strip in use while the game
-                                // runs, and rests the remainder itself.
-                                ui.add_enabled_ui(page == Page::Updates || self.free(), |ui| {
-                                    match page {
-                                        Page::Home => self.summary(ui, small),
-                                        Page::Files => self.files(ui),
-                                        Page::Display => self.display(ui),
-                                        Page::Sound => self.sound(ui),
-                                        Page::Rules => self.rules(ui),
-                                        Page::Controls => self.controls(ui),
-                                        Page::Network => self.network(ui),
-                                        Page::Updates => self.updates(ui),
-                                        Page::Report => self.reports(ui),
-                                        Page::Addons => self.addons(ui),
-                                        Page::About => self.about(ui),
-                                    }
+                                // runs, and Multiplayer the server's card. They
+                                // rest the remainder themselves.
+                                let usable = match page {
+                                    Page::Updates | Page::Network => true,
+                                    Page::Addons => self.still(),
+                                    _ => self.free(),
+                                };
+                                ui.add_enabled_ui(usable, |ui| match page {
+                                    Page::Home => self.summary(ui, small),
+                                    Page::Files => self.files(ui),
+                                    Page::Display => self.display(ui),
+                                    Page::Sound => self.sound(ui),
+                                    Page::Rules => self.rules(ui),
+                                    Page::Controls => self.controls(ui),
+                                    Page::Network => self.network(ui),
+                                    Page::Updates => self.updates(ui),
+                                    Page::Report => self.reports(ui),
+                                    Page::Addons => self.addons(ui),
+                                    Page::About => self.about(ui),
                                 });
                             });
                     });
@@ -1046,9 +1263,10 @@ impl Pages {
                     ui.add_space(12.);
                     if ui
                         .add_enabled(
-                            !self.busy(),
+                            !self.occupied(),
                             egui::Button::new(text("QUIT", 15.)).min_size(vec2(69., 36.)),
                         )
+                        .on_disabled_hover_text(self.waits().unwrap_or("OpenMercs is at work."))
                         .clicked()
                     {
                         self.quit = true;
@@ -1382,7 +1600,11 @@ impl Pages {
                             }
                         }
                         if action == Action::Update {
-                            if button(ui, "RESTART TO FINISH") {
+                            let still = self.server.is_none();
+                            if ui
+                                .add_enabled_ui(still, |ui| button(ui, "RESTART TO FINISH"))
+                                .inner
+                            {
                                 self.page = Page::Updates;
                                 self.confirmation = Some("apply");
                                 self.modal_opening = true;
@@ -1407,6 +1629,88 @@ impl Pages {
                     });
                 });
             });
+    }
+
+    /// **The message from the team** (`crate::news`), under whatever the
+    /// launcher itself has to say. PLAY above it neither waits nor moves.
+    fn message(&mut self, ui: &mut Ui, gap: f32) {
+        if self.choice.off {
+            return;
+        }
+        let Some(message) = news::choose(
+            &self.messages,
+            &self.install.version,
+            news::now(),
+            &self.choice.dismissed,
+        )
+        .cloned() else {
+            return;
+        };
+        ui.add_space(gap);
+        let (fill, stroke) = if message.important {
+            (AMBER.gamma_multiply(0.08), AMBER.gamma_multiply(0.4))
+        } else {
+            (Color::from_white_alpha(10), Color::from_white_alpha(36))
+        };
+        let panel = egui::Frame::NONE
+            .fill(fill)
+            .stroke((1., stroke))
+            .corner_radius(6)
+            .inner_margin(egui::Margin {
+                left: 16,
+                right: 8,
+                top: 10,
+                bottom: 14,
+            })
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_top(|ui| {
+                    let width = (ui.available_width() - 40.).max(140.);
+                    ui.allocate_ui_with_layout(
+                        vec2(width, 0.),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            ui.spacing_mut().item_spacing.y = 6.;
+                            ui.add_space(4.);
+                            let tone = if message.important { BRIGHT } else { TEXT };
+                            ui.add(egui::Label::new(text(&message.title, 17.).color(tone)).wrap());
+                            if !message.text.is_empty() {
+                                let body = RichText::new(&message.text).size(14.);
+                                let body = body.line_height(Some(20.)).color(BODY);
+                                ui.add(egui::Label::new(body).wrap());
+                            }
+                            if let Some(link) = &message.link {
+                                ui.add_space(2.);
+                                let label = format!("{} ›", link.label);
+                                let go = ui
+                                    .add(
+                                        egui::Label::new(caption(&label, 13., 0.1).color(AMBER))
+                                            .sense(egui::Sense::click()),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(&link.url);
+                                if go.clicked()
+                                    && let Err(e) = open_page(&link.url)
+                                {
+                                    self.notice = e;
+                                }
+                            }
+                        },
+                    );
+                    let away = ui
+                        .add_sized([32., 32.], egui::Button::new("×").frame(false))
+                        .on_hover_text("Dismiss");
+                    if away.clicked() {
+                        self.choice.dismissed.clone_from(&message.id);
+                        // Not kept is gone for this visit all the same.
+                        let _ = self.choice.save();
+                        self.focus = true;
+                    }
+                });
+            });
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("review-message"), panel.response.rect));
     }
 
     fn summary(&mut self, ui: &mut Ui, small: bool) {
@@ -1527,7 +1831,25 @@ fn open_folder(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
+/// Opens one of the project's own pages in the player's browser.
+fn open_page(url: &str) -> Result<(), String> {
+    if !news::allowed(url) {
+        return Err("That link does not lead to OpenMercs.".into());
+    }
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| format!("Your browser could not be opened. The page is {url}"))
+}
+
+fn render(install: &Install, messages: Vec<news::Message>, w: u32, h: u32) -> image::RgbaImage {
     let mut host = crate::ui::UiHost::new();
     host.set_reference_height(h as f32);
     let mut pages = Pages::new(install.clone(), host.context());
@@ -1539,6 +1861,7 @@ fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
     pages.media.archive = PathBuf::from("Mercenaries/MW2.PRJ");
     pages.state.bindings = vec![(String::new(), String::new()); 31];
     pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+    pages.messages = messages;
     let mut frame = mercs_render::raster::Framebuffer::new(w, h);
     for _ in 0..2 {
         let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
@@ -1548,14 +1871,29 @@ fn render(install: &Install, w: u32, h: u32) -> image::RgbaImage {
     image::RgbaImage::from_raw(w, h, frame.colour.into_flattened()).unwrap()
 }
 
-/// Render the exact same Home paint with fixed sample data, offline.
-pub fn snapshot(install: &Install, path: &str) -> Result<(), String> {
+/// Render the exact same Home paint with fixed sample data, offline. With a
+/// message file (`crate::news`), as a player of this version would see it now;
+/// a fault in the file is an error, so it is found before it is published.
+pub fn snapshot(install: &Install, path: &str, messages: Option<&str>) -> Result<(), String> {
+    let messages = match messages {
+        None => Vec::new(),
+        Some(file) => {
+            let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+            let (good, faults) = news::read(&bytes)?;
+            if !faults.is_empty() {
+                return Err(faults.join("\n"));
+            }
+            good
+        }
+    };
     let (w, h) = if path.ends_with("960.png") {
         (960, 600)
     } else {
         (1280, 720)
     };
-    render(install, w, h).save(path).map_err(|e| e.to_string())
+    render(install, messages, w, h)
+        .save(path)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1672,6 +2010,318 @@ mod tests {
             pages.poll();
             assert_eq!(pages.source, source);
             frame(&mut host, &mut pages, "addons");
+        }
+    }
+
+    /// The process the tests below start in place of the client: it lives
+    /// until its standard input closes. Run as a test it does nothing.
+    #[test]
+    fn stand_in() {
+        if std::env::var_os("MERCS_STAND_IN").is_some() {
+            for _ in std::io::stdin().lines() {}
+        }
+    }
+
+    fn stand_in_command() -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "pages::tests::stand_in"])
+            .env("MERCS_STAND_IN", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null());
+        command
+    }
+
+    /// What `play` leaves behind for the game.
+    fn start_game(pages: &mut Pages) {
+        let lease = GameLock::launcher(&pages.install).unwrap();
+        pages.child = Some((stand_in_command().spawn().unwrap(), lease));
+    }
+
+    /// What `play("server")` leaves behind, and the file it speaks through.
+    fn start_server(pages: &mut Pages, name: &str) -> PathBuf {
+        let file = std::env::temp_dir().join(format!("server-{name}-{}.json", std::process::id()));
+        let lease = GameLock::launcher(&pages.install).unwrap();
+        pages.server = Some(Server::start(stand_in_command(), lease, file.clone()).unwrap());
+        file
+    }
+
+    /// As the last frame drew it, then the launcher's look at its children.
+    fn until(pages: &mut Pages, what: impl Fn(&Pages) -> bool) {
+        let start = std::time::Instant::now();
+        while !what(pages) {
+            assert!(start.elapsed().as_secs() < 30, "waited in vain");
+            pages.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // The game's end asks the client for its settings: there is none here.
+        pages.job = None;
+    }
+
+    fn server_test_pages(ctx: &egui::Context) -> Pages {
+        let mut pages = Pages::new(Install::here().unwrap(), ctx);
+        pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+        pages.media.usable = true;
+        pages.media.tested = true;
+        pages.media.archive = "Mercenaries/MW2.PRJ".into();
+        pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+        pages
+    }
+
+    /// **A game and a server, in each order of starting and ending** (ADR
+    /// 0340): the server alone takes nothing of PLAY; a change to the
+    /// installation waits for both and is told which; `running`, by which the
+    /// window goes down and comes back, is the game's alone.
+    #[test]
+    fn a_game_and_a_server_start_and_end_in_any_order() {
+        const GAME: Option<&str> = Some("Close the game first.");
+        const SERVER: Option<&str> = Some("Close the server window first.");
+        const BOTH: Option<&str> = Some("Close the game and the server window first.");
+        for (server_first, server_ends_first) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let mut pages = server_test_pages(&egui::Context::default());
+            assert!(pages.free() && pages.still() && pages.may_close());
+            if server_first {
+                start_server(&mut pages, "order");
+                assert!(!pages.running() && !pages.busy() && pages.free());
+                assert!(!pages.still() && pages.occupied());
+                assert_eq!(pages.waits(), SERVER);
+                start_game(&mut pages);
+            } else {
+                start_game(&mut pages);
+                assert!(pages.running() && !pages.free() && !pages.working());
+                assert_eq!(pages.waits(), GAME);
+                start_server(&mut pages, "order");
+            }
+            assert!(pages.running() && !pages.free() && !pages.still());
+            assert_eq!(pages.waits(), BOTH);
+            assert!(!pages.may_close());
+            assert!(pages.notice.contains(BOTH.unwrap()), "{}", pages.notice);
+            if server_ends_first {
+                pages.server.as_mut().unwrap().let_go();
+                until(&mut pages, |p| p.server.is_none());
+                assert!(pages.running(), "the server's end took the game's place");
+                assert_eq!((pages.waits(), &*pages.notice), (GAME, ""));
+            }
+            drop(pages.child.as_mut().unwrap().0.stdin.take());
+            until(&mut pages, |p| p.child.is_none());
+            assert!(!pages.running() && pages.free(), "PLAY did not come back");
+            if !server_ends_first {
+                assert_eq!(pages.waits(), SERVER);
+                assert!(!pages.may_close());
+                assert!(pages.notice.contains(SERVER.unwrap()));
+                pages.server.as_mut().unwrap().let_go();
+                until(&mut pages, |p| p.server.is_none());
+                assert_eq!(pages.notice, "");
+            }
+            assert!(pages.still() && pages.may_close());
+        }
+    }
+
+    /// **What the server holds up, and what it says**: an update is not
+    /// installed, no other game files are chosen, a second server is not
+    /// started; its port and the way in come from the file it writes.
+    #[test]
+    fn a_server_holds_up_changes_and_says_where_it_is() {
+        let mut pages = server_test_pages(&egui::Context::default());
+        // Any file there is, and the one an override names.
+        pages.media.archive = crate::machine::paths::env_path("MERCS_PRJ")
+            .unwrap_or_else(|| std::env::current_exe().unwrap());
+        let file = start_server(&mut pages, "says");
+        let digest = "f".repeat(64);
+        pages.offer = runtime::Offer::parse(&format!("READY {digest} 1.2.0 500")).ok();
+        for action in ["apply", "repair", "rollback"] {
+            pages.notice.clear();
+            pages.updater(action);
+            assert_eq!(pages.notice, "Close the server window first.");
+            assert!(pages.update.is_none() && pages.offer.is_some(), "{action}");
+        }
+        pages.choose_folder();
+        pages.dropped("elsewhere".into());
+        assert!(pages.setup.is_none() && pages.job.is_none() && pages.media.usable);
+        assert_eq!(pages.server.as_ref().unwrap().state, ServerState::default());
+        // Not open: no way in.
+        pages.notice.clear();
+        pages.play("my-server");
+        assert!(pages.child.is_none() && pages.notice.is_empty());
+        let open = ServerState {
+            stage: ServerStage::Open,
+            join: Some("127.0.0.1:47163".parse().unwrap()),
+            fingerprint: "ab".repeat(32),
+            password: true,
+        };
+        std::fs::write(&file, serde_json::to_vec(&open).unwrap()).unwrap();
+        assert!(pages.poll(), "its news is not drawn");
+        assert!(!pages.poll(), "drawn again with nothing new");
+        assert_eq!(pages.server.as_ref().unwrap().state, open);
+        // Its password is asked for on its page before anything starts.
+        pages.play("my-server");
+        assert!(pages.child.is_none() && pages.page == Page::Network);
+        assert!(pages.notice.contains("password"), "{}", pages.notice);
+        // Half a line is no news and loses nothing.
+        std::fs::write(&file, b"{\"stage\":").unwrap();
+        assert!(!pages.poll());
+        assert_eq!(pages.server.as_ref().unwrap().state, open);
+        pages.server.as_mut().unwrap().let_go();
+        until(&mut pages, |p| p.server.is_none());
+        assert!(!file.exists() && pages.still());
+    }
+
+    /// **Home and the server's page**: nothing running, the server alone,
+    /// both. PLAY stands where it stood and stays amber beside a server.
+    #[test]
+    fn the_server_shows_on_home_and_on_its_page() {
+        for (w, h) in [(960, 600), (1280, 720)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = server_test_pages(host.context());
+            pages.focus = false;
+            let mut draw = |pages: &mut Pages, name: &str| {
+                let strip = egui::Id::new("review-server");
+                host.context().data_mut(|d| d.remove::<egui::Rect>(strip));
+                let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+                for _ in 0..2 {
+                    let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+                    frame.clear_transparent();
+                    paint.paint(&mut frame);
+                }
+                let play = if h < 680 { (235, 185) } else { (300, 260) };
+                let play = frame.colour[(play.1 * w + play.0) as usize];
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                    image::RgbaImage::from_raw(w, h, frame.colour.into_flattened())
+                        .unwrap()
+                        .save(PathBuf::from(dir).join(format!("{w}-{name}.png")))
+                        .unwrap();
+                }
+                let strip = host.context().data(|d| d.get_temp::<egui::Rect>(strip));
+                (strip, play == AMBER.to_array())
+            };
+            let mut both = |pages: &mut Pages, name: &str| {
+                if name == "3-server" {
+                    for (page, name) in [
+                        (Page::Updates, "updates"),
+                        (Page::Files, "files"),
+                        (Page::Addons, "addons"),
+                    ] {
+                        pages.page = page;
+                        pages.addons.fixture();
+                        draw(pages, &format!("server-{name}"));
+                    }
+                }
+                pages.page = Page::Network;
+                draw(pages, &format!("server-page-{name}"));
+                pages.page = Page::Home;
+                draw(pages, &format!("server-home-{name}"))
+            };
+            assert_eq!(both(&mut pages, "1-nothing"), (None, true));
+            start_server(&mut pages, "shows");
+            let (strip, play) = both(&mut pages, "2-window");
+            assert!(strip.is_some() && play);
+            pages.server.as_mut().unwrap().state = ServerState {
+                stage: ServerStage::Open,
+                join: Some("127.0.0.1:47100".parse().unwrap()),
+                ..Default::default()
+            };
+            let (strip, play) = both(&mut pages, "3-server");
+            assert!(play, "a server took PLAY away");
+            let strip = strip.unwrap();
+            assert!(
+                strip.width() > 600. && strip.bottom() < h as f32,
+                "{strip:?}"
+            );
+            pages.server.as_mut().unwrap().state.password = true;
+            both(&mut pages, "4-password");
+            pages.server.as_mut().unwrap().state.password = false;
+            start_game(&mut pages);
+            let (strip, play) = both(&mut pages, "5-both");
+            assert!(strip.is_some() && !play);
+            drop(pages.child.as_mut().unwrap().0.stdin.take());
+            pages.server.as_mut().unwrap().let_go();
+            until(&mut pages, |p| p.child.is_none() && p.server.is_none());
+        }
+    }
+
+    /// **The team's message**: under PLAY, which stays where it was and ready;
+    /// gone for good by its ×; not there when the player wants none.
+    #[test]
+    fn a_message_shows_under_play_until_it_is_put_away() {
+        let sheet = r#"{"schema":1,"messages":[
+            {"id":"launch","title":"OpenMercs is here","text":"Thank you for flying with us on day one. If something goes wrong, Report a problem sends us what we need to fix it.\nThe trailer and the full list of what is new are on the website.",
+             "link":{"label":"WHAT IS NEW","url":"https://openmercs.com/news"}}]}"#;
+        let warning = r#"{"schema":1,"messages":[
+            {"id":"down","important":true,"title":"Multiplayer is down for an hour","text":"The server list is being moved. Single player is not affected."}]}"#;
+        for (w, h) in [(960, 600), (1280, 720)] {
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(h as f32);
+            let mut pages = Pages::new(Install::here().unwrap(), host.context());
+            pages.lease = Some(File::open(std::env::current_exe().unwrap()).unwrap());
+            pages.media.usable = true;
+            pages.media.tested = true;
+            pages.media.archive = "Mercenaries/MW2.PRJ".into();
+            pages.state.display = "Fullscreen  1920 x 1080  /  Hardware".into();
+            let draw = |host: &mut crate::ui::UiHost, pages: &mut Pages, name: &str| {
+                let panel = egui::Id::new("review-message");
+                host.context().data_mut(|d| d.remove::<egui::Rect>(panel));
+                let mut frame = mercs_render::raster::Framebuffer::new(w, h);
+                for _ in 0..2 {
+                    let (paint, _) = host.run((w, h), |ctx| pages.draw(ctx));
+                    frame.clear_transparent();
+                    paint.paint(&mut frame);
+                }
+                let band = frame.colour[..(w * if h < 680 { 200 } else { 290 }) as usize].to_vec();
+                if let Some(dir) = std::env::var_os("MERCS_REVIEW_UI") {
+                    image::RgbaImage::from_raw(w, h, frame.colour.into_flattened())
+                        .unwrap()
+                        .save(PathBuf::from(dir).join(format!("{w}-{name}.png")))
+                        .unwrap();
+                }
+                (
+                    host.context().data(|d| d.get_temp::<egui::Rect>(panel)),
+                    band,
+                )
+            };
+            // On its way: nothing is said of it, and PLAY is ready.
+            let (_sender, receiver) = mpsc::channel();
+            pages.asking = Some(receiver);
+            let (panel, play) = draw(&mut host, &mut pages, "message-none");
+            assert_eq!(panel, None);
+            assert!(!pages.busy() && pages.free(), "looking took PLAY away");
+            let (sender, receiver) = mpsc::channel();
+            pages.asking = Some(receiver);
+            sender
+                .send(news::read(sheet.as_bytes()).unwrap().0)
+                .unwrap();
+            assert!(pages.poll() && pages.asking.is_none());
+            let (panel, band) = draw(&mut host, &mut pages, "message");
+            let panel = panel.expect("no message on Home");
+            assert!(
+                panel.width() > 600. && panel.bottom() < h as f32,
+                "{panel:?}"
+            );
+            assert!(band == play, "the message moved or changed PLAY");
+            pages.choice.off = true;
+            assert_eq!(draw(&mut host, &mut pages, "message-off").0, None);
+            pages.choice.off = false;
+            // Its ×, pressed. A press lands on what the frame before it drew.
+            assert_eq!(draw(&mut host, &mut pages, "message").0, Some(panel));
+            let at = panel.right_top() + vec2(-24., 26.);
+            for pressed in [true, false] {
+                host.push_event(egui::Event::PointerMoved(at));
+                host.push_event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let _ = host.run((w, h), |ctx| pages.draw(ctx));
+            }
+            assert_eq!(pages.choice.dismissed, "launch");
+            assert_eq!(draw(&mut host, &mut pages, "message-away").0, None);
+            pages.messages = news::read(warning.as_bytes()).unwrap().0;
+            assert!(draw(&mut host, &mut pages, "message-important").0.is_some());
+            pages.page = Page::Updates;
+            assert_eq!(draw(&mut host, &mut pages, "message-switch").0, None);
         }
     }
 
@@ -1953,7 +2603,7 @@ mod tests {
     fn home_uses_a_fixed_rail_and_a_single_amber_primary_at_both_sizes() {
         let install = Install::here().unwrap();
         for (w, h, rail, x, y) in [(1280, 720, 232, 300, 260), (960, 600, 184, 235, 185)] {
-            let pixels = render(&install, w, h);
+            let pixels = render(&install, Vec::new(), w, h);
             assert_eq!(pixels.get_pixel(rail - 2, 1).0, RAISED.to_array());
             assert_eq!(pixels.get_pixel(x, y).0, AMBER.to_array());
             assert_eq!(pixels.get_pixel(w - 2, h - 2).0, FIELD.to_array());

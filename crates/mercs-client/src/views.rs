@@ -1142,9 +1142,10 @@ mod tests {
         // itself in its rectangle in every pixel, and the right eye drawn at
         // the origin differs in 3,239 pixels (the CPU world, past
         // ORIGIN_TOLERANCE's 2,257 at this size) against 1,250 on the floor.
-        // This test compares the views, not the relief. (Run it alone with
-        // MERCS_RADAR_MAP_WAIT=1, as the archive suites do, or the dash's map
-        // arriving between draws differs in about 120,000.)
+        // This test compares the views, not the relief. The dash's
+        // radar map is waited for: drawn on a thread and arriving between
+        // draws, it differs in about 120,000.
+        let _maps = crate::radar_map::wait_on_this_thread();
         let mut enhanced = Ruleset::ENHANCED;
         enhanced.rules.ground_relief = mercs_campaign::ruleset::GroundRelief::Flat;
         for (preset, ruleset) in [("enhanced", enhanced), ("classic", Ruleset::CLASSIC)] {

@@ -2224,17 +2224,80 @@ pub enum Masc {
 /// original's fighter with its faults fixed, single player first"): the
 /// support pilot assigned to the mission takes off with the lance in the
 /// original's fighter, at formation slot 4, whatever the lance's size, on his
-/// own attributes and at his height over the ground under him. Classic flies
-/// without him, as it has, and so does every recording made before 149.
+/// own attributes and at his height over the ground under him. **150 gives
+/// him to Classic too**, on the owner's word of the same day ("Should Classic
+/// get him too?", "yes to all"): a Classic career saved at 149 moves with its
+/// column, and a recording made at 149 replays what it stored, one made
+/// before it without him.
 /// `MERCS_HIRED_FIGHTER=off` (or `absent`, `before`) for none, `flown` (or
 /// `on`) for him. See `mercs_sim::hired_fighter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HiredFighter {
-    /// He stays behind: Classic's column and every recording made before
-    /// `RULE` version 149.
+    /// He stays behind: Classic's column at 149 and every recording made
+    /// before it.
     Absent,
-    /// He flies: Enhanced's column.
+    /// He flies: Enhanced's column, and Classic's from 150.
     Flown,
+}
+
+/// **Whose rules send an actor to its group's leader where they name him**
+/// (`RULE` version 151, ADR 0323). The owner, 23 December 2026, asked about
+/// "an older wingman fault": "With two wingmen, the second one walks to the
+/// wrong place after a kill instead of back to you", answered "yes to all".
+/// **The player's group's in both columns.** The original expands every
+/// group's; that moves enemies, which he has not been asked. Every recording
+/// made before 151 and `MERCS_LEADER_SELECTOR=slot` (or `off`, `before`)
+/// keep the raw word; `lance` (or `on`) is the columns', `every` (or
+/// `original`) the original's. See `mercs_sim::leader_selector`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaderSelector {
+    /// Nobody's: an actor sent to its leader walks to whoever stands in world
+    /// slot 1. Every recording made before `RULE` version 151.
+    WorldSlot,
+    /// The player's group's: both columns.
+    PlayersGroup,
+    /// Every group's, as the original's.
+    EveryGroup,
+}
+
+/// **What a hired aerotech pilot does while he has no order** (`RULE` version
+/// 150, ADR 0322). The owner, 23 December 2026, asked whether he should
+/// defend himself before he is sent, answering "aircraft and DropShips only,
+/// then return to you": "yes to all"; and shot at by anything else "he should
+/// attempt to distance himself while evading the attacker", unless he has an
+/// order to attack. A recording made before 150 has him do neither.
+/// `MERCS_HIRED_CONDUCT=evades` (or `on`), `defends`, `escort` (or `off`,
+/// `before`) or `direct` (or `original`). See `mercs_sim::hired_fighter::HiredConduct`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiredConduct {
+    /// He circles the player and answers nobody: every recording made before
+    /// `RULE` version 150.
+    Escort,
+    /// He circles the player, and answers an aircraft or a DropShip that
+    /// comes after him.
+    Defends,
+    /// He flies at the player and turns about over his head, as the
+    /// original's does, and answers nobody.
+    Direct,
+    /// He answers as he does under `Defends`, and gets away from anything
+    /// else that shoots at him: Enhanced's column.
+    Evades,
+}
+
+/// **The fighter a hired aerotech pilot flies** (`RULE` version 150, ADR
+/// 0322). The owner, 23 December 2026, shown the eight and asked "Each
+/// pilot's own fighter: yes or no?": "Yes. With hit areas and flames to
+/// match." Both columns fly the one his record names; every recording made
+/// before 150 the Stuka, which the original's launch gives all ten by a
+/// fault. `MERCS_HIRED_FIGHTER_MODEL=own` (or `on`) or `stuka` (or `off`,
+/// `before`). See `mercs_sim::hired_fighter::HiredModel`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiredModel {
+    /// The Stuka, whoever flies, his hits spread over his sections: every
+    /// recording made before `RULE` version 150.
+    Stuka,
+    /// The one his record names, struck where it is hit: both columns.
+    Own,
 }
 
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
@@ -2739,9 +2802,19 @@ pub struct Rules {
     /// 146's): the original's in Classic and MechWarrior Online's in
     /// Enhanced from 148.
     pub masc: Masc,
-    /// Whether a hired aerotech pilot flies (`RULE` version 149): not in
-    /// Classic, he does in Enhanced.
+    /// Whether a hired aerotech pilot flies (`RULE` version 149): he does in
+    /// both, in Classic from 150.
     pub hired_fighter: HiredFighter,
+    /// What he does while he has no order (`RULE` version 150, its byte after
+    /// 149's): he answers a craft after him in Enhanced, nobody in Classic.
+    pub hired_conduct: HiredConduct,
+    /// The fighter he flies (`RULE` version 150, in the conduct's byte): his
+    /// own in both.
+    pub hired_model: HiredModel,
+    /// Whose rules send an actor to its group's leader where they name him
+    /// (`RULE` version 151, its byte after 150's): the player's group's in
+    /// both.
+    pub leader_selector: LeaderSelector,
 }
 
 impl Rules {
@@ -3033,8 +3106,13 @@ impl Rules {
         // A pilot's MASC, the original's (RULE 148, ADR 0319; the owner,
         // 2026-12-23: "Yes, classic gets MASC too").
         masc: Masc::Original,
-        // No hired fighter (RULE 149, ADR 0321): as Classic has flown.
-        hired_fighter: HiredFighter::Absent,
+        // The hired aerotech pilot flies (RULE 150, ADR 0322; the owner,
+        // 2026-12-23), and answers nobody, as the original's.
+        hired_fighter: HiredFighter::Flown,
+        hired_conduct: HiredConduct::Escort,
+        hired_model: HiredModel::Own,
+        // A wingman is sent back to the player (RULE 151, ADR 0323).
+        leader_selector: LeaderSelector::PlayersGroup,
     };
 
     /// The project's departures, every one: the default.
@@ -3294,8 +3372,14 @@ impl Rules {
         trap_markers: TrapMarkers::Dos,
         // A pilot's MASC, MechWarrior Online's (RULE 148, ADR 0320).
         masc: Masc::Online,
-        // The hired aerotech pilot flies (RULE 149, ADR 0321).
+        // The hired aerotech pilot flies (RULE 149, ADR 0321), answers a
+        // craft that comes after him and gets away from anything else that
+        // shoots at him (RULE 150, ADR 0322).
         hired_fighter: HiredFighter::Flown,
+        hired_conduct: HiredConduct::Evades,
+        hired_model: HiredModel::Own,
+        // A wingman is sent back to the player (RULE 151, ADR 0323).
+        leader_selector: LeaderSelector::PlayersGroup,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4315,10 +4399,24 @@ mod tests {
         row!("the_masc_parts_the_columns";
             masc: Masc::Original, Masc::Online
             => {masc: Masc::Absent}, {masc: Masc::Original}, {masc: Masc::Online});
-        // RULE 149's hired fighter: Enhanced's alone.
-        row!("the_hired_fighter_parts_the_columns";
-            hired_fighter: HiredFighter::Absent, HiredFighter::Flown
-            => {hired_fighter: HiredFighter::Absent}, {hired_fighter: HiredFighter::Flown});
+        // RULE 149's hired fighter: both, Classic from 150.
+        row!("the_hired_fighter_flies_in_both_columns";
+            hired_fighter: HiredFighter::Flown, HiredFighter::Flown
+            => {hired_fighter: HiredFighter::Absent});
+        // RULE 151's leader: the player's group's in both.
+        row!("the_leader_is_the_player_s_group_s_in_both_columns";
+            leader_selector: LeaderSelector::PlayersGroup, LeaderSelector::PlayersGroup
+            => {leader_selector: LeaderSelector::WorldSlot},
+               {leader_selector: LeaderSelector::EveryGroup});
+        // RULE 150's fighter: his own in both.
+        row!("the_hired_pilot_flies_his_own_fighter_in_both_columns";
+            hired_model: HiredModel::Own, HiredModel::Own
+            => {hired_model: HiredModel::Stuka});
+        // RULE 150's conduct: he answers a craft and evades in Enhanced alone.
+        row!("the_hired_conduct_parts_the_columns";
+            hired_conduct: HiredConduct::Escort, HiredConduct::Evades
+            => {hired_conduct: HiredConduct::Escort}, {hired_conduct: HiredConduct::Defends},
+               {hired_conduct: HiredConduct::Direct}, {hired_conduct: HiredConduct::Evades});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

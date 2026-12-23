@@ -47,6 +47,7 @@ pub(super) fn body(ui: &mut Ui) {
             return;
         };
         let debrief = remote.debrief().cloned();
+        let called_off = remote.called_off();
         let chat = remote.chat().to_vec();
         let refit = remote.refit().cloned();
         let waiting = remote.refit_waiting();
@@ -65,6 +66,15 @@ pub(super) fn body(ui: &mut Ui) {
         if let Some(changed) = &changed {
             ui.label(
                 RichText::new(changed)
+                    .font(ui::font_id(&type_ramp::BODY))
+                    .color(colour(palette::AMBER)),
+            );
+            ui.add_space(8.0);
+        }
+        // He called the last mission off: said until it launches again.
+        if called_off {
+            ui.label(
+                RichText::new(mercs_coop::page::CALLED_OFF)
                     .font(ui::font_id(&type_ramp::BODY))
                     .color(colour(palette::AMBER)),
             );
@@ -143,7 +153,7 @@ pub(crate) fn lance_line(row: &RosterRow) -> String {
     } else {
         format!("{} (AI)", row.name)
     };
-    let mech = row.mech.as_ref().map_or("no Mech", |(_, d)| d.as_str());
+    let mech = mercs_coop::page::mech_words(row);
     let mark = match (row.player, row.connected, row.ready) {
         (false, ..) => "",
         (true, false, _) => "  offline",
@@ -167,6 +177,22 @@ fn own_mech(
     section(ui, "Your Mech");
     let me = guest(state, crew);
     match me.and_then(|r| r.mech.as_ref()) {
+        Some(_) if me.is_some_and(|row| row.loan) => {
+            note(
+                ui,
+                &me.map(mercs_coop::page::mech_words).unwrap_or_default(),
+            );
+            note(
+                ui,
+                "The commander has given you no Mech, so you fly this hovercraft for the mission. Losing it costs nothing.",
+            );
+            if state.bay.iter().any(|b| b.crewed_by.is_empty()) {
+                note(
+                    ui,
+                    "The company has a Mech nobody crews: you can ask for it.",
+                );
+            }
+        }
         Some((_, name)) => note(ui, name),
         None if state
             .contract
@@ -264,6 +290,7 @@ fn contract(
                 MechHome::Destroyed => "Mech destroyed, home for repair",
                 MechHome::Lost => "Mech lost: its engine destroyed",
                 MechHome::Contract => "Flew the contract's own Mech",
+                MechHome::Loan => "Flew the Savannah Master on loan",
             };
             note(ui, &format!("{}: {} kills. {fate}.", line.name, line.kills));
         }

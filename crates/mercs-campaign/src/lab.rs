@@ -835,7 +835,7 @@ pub fn commit_groups(mech: &mut Mech, working: &Mech) -> Accept {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     NoSuchRecord,
-    /// The dropship's 200 slots would be exceeded.
+    /// The dropship's slots would be exceeded.
     OverCapacity {
         used: i32,
         cost: i32,
@@ -850,6 +850,8 @@ pub enum Refusal {
     NotRepairable,
     /// No damaged copy of the selection is owned.
     NothingToRepair,
+    /// The copy picked is intact ([`store_repair_picked`]).
+    AlreadyIntact,
 }
 
 /// What a transaction did to the balance and the records.
@@ -941,6 +943,24 @@ pub fn store_sell(
             which = damaged;
         }
     }
+    Ok(sell_record(career, offered, which))
+}
+
+/// **The sale of the copy picked** (Enhanced, ADR 0336): the record at
+/// `index` and no other. Everything else is [`store_sell`]'s: the credit,
+/// the disposal of a damaged one, the return of the rest to the market.
+pub fn store_sell_picked(
+    career: &mut Career,
+    offered: &mut Offered,
+    index: usize,
+) -> Result<Receipt, Refusal> {
+    if index >= career.inventory.len() {
+        return Err(Refusal::NoSuchRecord);
+    }
+    Ok(sell_record(career, offered, index))
+}
+
+fn sell_record(career: &mut Career, offered: &mut Offered, which: usize) -> Receipt {
     let mut item = career.inventory.remove(which);
     let factor = if item.damaged {
         DAMAGED_FACTOR
@@ -956,11 +976,11 @@ pub fn store_sell(
     if !destroyed {
         offered.items.push(item);
     }
-    Ok(Receipt {
+    Receipt {
         balance_delta: credit,
         destroyed,
         identity: None,
-    })
+    }
 }
 
 /// The store repair: ammunition refused, the **last** damaged copy of the
@@ -983,6 +1003,23 @@ pub fn store_repair(career: &mut Career, index: usize) -> Result<Receipt, Refusa
         })
         .ok_or(Refusal::NothingToRepair)?;
     // 0x10005027 reads the LAST MATCH's value, not the selected copy's.
+    repair_record(career, which)
+}
+
+/// **The repair of the copy picked** (Enhanced, ADR 0336): the record at
+/// `index`, at 15% of its own value, and no other.
+pub fn store_repair_picked(career: &mut Career, index: usize) -> Result<Receipt, Refusal> {
+    let picked = career.inventory.get(index).ok_or(Refusal::NoSuchRecord)?;
+    if picked.class == ItemClass::Ammunition {
+        return Err(Refusal::NotRepairable);
+    }
+    if !picked.damaged {
+        return Err(Refusal::AlreadyIntact);
+    }
+    repair_record(career, index)
+}
+
+fn repair_record(career: &mut Career, which: usize) -> Result<Receipt, Refusal> {
     let cost = (career.inventory[which].value as f32 * DAMAGED_FACTOR).trunc() as i32;
     // 0x10005058 CMP balance,cost; 0x1000505B JGE commits (equality allowed).
     if !affordable(career.balance, cost) {
@@ -1585,7 +1622,7 @@ mod tests {
             Err(Refusal::Unaffordable { .. })
         ));
         // Capacity: fill to the brim with ammunition, then refuse.
-        for _ in 0..199 {
+        for _ in 1..DROPSHIP_CAPACITY_SLOTS {
             career
                 .inventory
                 .push(item(ItemClass::Ammunition, 56, 0, false));
@@ -1593,7 +1630,7 @@ mod tests {
         career.balance = 1_000_000;
         assert_eq!(
             used_capacity(&career),
-            199 + catalog::SHELL_WEAPONS[56].critical_slots
+            DROPSHIP_CAPACITY_SLOTS - 1 + catalog::SHELL_WEAPONS[56].critical_slots
         );
         assert!(matches!(
             store_buy(&mut career, &mut offered, 0),
@@ -1743,7 +1780,8 @@ mod tests {
     #[test]
     fn store_capacity_precedes_money_and_ammo_sale_always_returns_to_market() {
         let mut c = Career::new(Mode::MercenaryCommander, "s", "u", "p", 0);
-        c.inventory = vec![item(ItemClass::Ammunition, 35, 1_000, false); 200];
+        c.inventory =
+            vec![item(ItemClass::Ammunition, 35, 1_000, false); DROPSHIP_CAPACITY_SLOTS as usize];
         let mut market = Offered::default();
         market
             .items
@@ -1751,7 +1789,10 @@ mod tests {
         let before = (c.clone(), market.clone());
         assert_eq!(
             store_buy(&mut c, &mut market, 0),
-            Err(Refusal::OverCapacity { used: 200, cost: 1 })
+            Err(Refusal::OverCapacity {
+                used: DROPSHIP_CAPACITY_SLOTS,
+                cost: 1
+            })
         );
         assert_eq!((c.clone(), market.clone()), before);
         c.inventory[0].damaged = true;

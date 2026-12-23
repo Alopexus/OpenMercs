@@ -1,11 +1,11 @@
 //! The installation directory is always the launcher's own. No executable
 //! is searched for on PATH, in an addon, or in the player's original game.
-use crate::machine::{self, Machine, Media, Reply, Request};
+use crate::machine::{self, Machine, Media, Reply, Request, ServerState};
 use std::{
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
 };
 
 #[cfg(any(windows, test))]
@@ -226,13 +226,8 @@ impl Install {
         }
     }
 
-    pub fn play(
-        &self,
-        machine: &Machine,
-        archive: &Path,
-        mode: &str,
-        args: &[String],
-    ) -> Result<(Child, GameLock), String> {
+    /// The client with what every window of it is given.
+    fn client(&self, machine: &Machine, archive: &Path) -> Result<Command, String> {
         if !archive.is_file() {
             return Err(format!(
                 "The original has moved. Check {} in Game Files.",
@@ -242,25 +237,7 @@ impl Install {
         let mut command = self.command("mercs-client");
         command
             .env("MERCS_PRJ", archive)
-            .env("MERCS_SUPERVISED", "1")
-            .args(args);
-        match mode {
-            #[cfg(windows)]
-            "vr" => {
-                steamvr::configure(&mut command, &self.root, |key| std::env::var_os(key))?;
-            }
-            #[cfg(not(windows))]
-            "vr" if std::env::var_os("MERCS_VR").is_none() => {
-                command.env("MERCS_VR", "openxr");
-            }
-            "controls" | "multiplayer" => {
-                command.env("MERCS_START_PAGE", mode);
-            }
-            "server" => {
-                command.arg("--server-window");
-            }
-            _ => {}
-        }
+            .env("MERCS_SUPERVISED", "1");
         if let Some(adapter) = &machine.adapter
             && std::env::var_os("MERCS_ADAPTER").is_none()
         {
@@ -277,6 +254,41 @@ impl Install {
         }
         if machine.safe {
             command.env("MERCS_ADDONS_SAFE", "1");
+        }
+        Ok(command)
+    }
+
+    /// **The dedicated server's window** (ADR 0340), beside the game or
+    /// without it: its lease is the server's own.
+    pub fn serve(&self, machine: &Machine, archive: &Path) -> Result<Server, String> {
+        let mut command = self.client(machine, archive)?;
+        command.arg("--server-window");
+        let file = machine::path()?.with_extension("server.json");
+        Server::start(command, GameLock::host(self)?, file)
+    }
+
+    pub fn play(
+        &self,
+        machine: &Machine,
+        archive: &Path,
+        mode: &str,
+        args: &[String],
+    ) -> Result<(Child, GameLock), String> {
+        let mut command = self.client(machine, archive)?;
+        command.args(args);
+        match mode {
+            #[cfg(windows)]
+            "vr" => {
+                steamvr::configure(&mut command, &self.root, |key| std::env::var_os(key))?;
+            }
+            #[cfg(not(windows))]
+            "vr" if std::env::var_os("MERCS_VR").is_none() => {
+                command.env("MERCS_VR", "openxr");
+            }
+            "controls" | "multiplayer" => {
+                command.env("MERCS_START_PAGE", mode);
+            }
+            _ => {}
         }
         let lease = GameLock::start(self)?;
         command
@@ -465,6 +477,11 @@ impl GameLock {
         Self::acquire(install, "launcher.lock")
     }
 
+    /// What a server started by hand from this installation holds too.
+    fn host(install: &Install) -> Result<Self, String> {
+        Self::acquire(install, "host.lock")
+    }
+
     fn acquire(install: &Install, name: &str) -> Result<Self, String> {
         // Packaged versions share a helper-visible lock. Standalone or
         // read-only development bundles only need the user profile lease.
@@ -472,7 +489,14 @@ impl GameLock {
             return Ok(Self(None, PathBuf::new()));
         }
         let path = install.root.join(name);
-        let handle = machine::exclusive(&path)?;
+        let handle = machine::exclusive(&path).map_err(|e| {
+            if name == "host.lock" {
+                "A dedicated server already runs from this installation. Stop it and try again."
+                    .into()
+            } else {
+                e
+            }
+        })?;
         let state: serde_json::Value = serde_json::from_slice(
             &fs::read(install.root.parent().unwrap().join("current.json"))
                 .map_err(|e| e.to_string())?,
@@ -492,6 +516,82 @@ impl Drop for GameLock {
         if self.0.take().is_some() && cfg!(windows) {
             let _ = fs::remove_file(&self.1);
         }
+    }
+}
+
+/// **The dedicated server's window as the launcher's child** (ADR 0340). It
+/// tells how it stands in a file beside the launcher's settings, and comes
+/// to the front at a line on its standard input. It outlives the launcher.
+pub struct Server {
+    child: Child,
+    _lease: GameLock,
+    file: PathBuf,
+    pub state: ServerState,
+}
+
+impl Server {
+    pub(crate) fn start(
+        mut command: Command,
+        lease: GameLock,
+        file: PathBuf,
+    ) -> Result<Self, String> {
+        if let Some(dir) = file.parent() {
+            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        // What a launcher that fell left behind.
+        let _ = fs::remove_file(&file);
+        let child = command
+            .env(machine::SERVER_STATE, &file)
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Cannot start the installed server: {e}"))?;
+        Ok(Self {
+            child,
+            _lease: lease,
+            file,
+            state: ServerState::default(),
+        })
+    }
+
+    pub fn ended(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.child.try_wait()
+    }
+
+    /// Read what it says of itself. Whether that is news.
+    pub fn look(&mut self) -> bool {
+        let said = fs::read(&self.file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        match said {
+            Some(state) if state != self.state => {
+                self.state = state;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Bring its window to the front.
+    pub fn show(&mut self) -> Result<(), String> {
+        self.child
+            .stdin
+            .as_mut()
+            .and_then(|input| writeln!(input, "show").ok())
+            .ok_or_else(|| "The server window does not answer.".into())
+    }
+}
+
+#[cfg(test)]
+impl Server {
+    /// A stand-in ends as its standard input closes.
+    pub(crate) fn let_go(&mut self) {
+        self.child.stdin = None;
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.file);
     }
 }
 
@@ -681,6 +781,173 @@ mod tests {
         fs::write(pointer, br#"{"active":"slot-other"}"#).unwrap();
         assert!(GameLock::launcher(&install).is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// **The game and the server hold a lease each** (ADR 0340), one of
+    /// either, and while one is held the updater, which asks for both, is
+    /// refused.
+    #[test]
+    fn the_game_and_the_server_hold_a_lease_each() {
+        let dir = std::env::temp_dir().join(format!("mercs-leases-{}", std::process::id()));
+        let install = Install {
+            root: dir.join("slot-test"),
+            version: String::new(),
+        };
+        fs::create_dir_all(&install.root).unwrap();
+        fs::write(dir.join("current.json"), br#"{"active":"slot-test"}"#).unwrap();
+        let updater = |name: &str| machine::exclusive(&install.root.join(name)).is_ok();
+        let game = GameLock::start(&install).unwrap();
+        let host = GameLock::host(&install).unwrap();
+        assert!(GameLock::start(&install).is_err());
+        let twice = GameLock::host(&install).err().unwrap();
+        assert!(
+            twice.starts_with("A dedicated server already runs"),
+            "{twice}"
+        );
+        assert!(!updater("game.lock") && !updater("host.lock"));
+        drop(game);
+        assert!(updater("game.lock") && !updater("host.lock"));
+        drop(host);
+        assert!(updater("host.lock"));
+        // A server started by hand shares its lease with others like it
+        // (`mercs-server`), and not with the launcher's.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let by_hand = || {
+                File::options()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .read(true)
+                    .share_mode(3)
+                    .open(install.root.join("host.lock"))
+            };
+            let hand = by_hand().unwrap();
+            assert!(by_hand().is_ok());
+            assert!(GameLock::host(&install).is_err());
+            assert!(GameLock::start(&install).is_ok());
+            drop(hand);
+            let _host = GameLock::host(&install).unwrap();
+            assert!(by_hand().is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// **The real thing on this computer alone**: the client's server window
+    /// over the loopback, a bot let in by what the launcher is told, a
+    /// self-test of the game beside it, and both ended.
+    #[test]
+    #[ignore = "needs MERCS_TEST_CLIENT (a folder with mercs-client and mercs-bot), MERCS_PRJ and a desktop"]
+    fn a_real_server_and_a_game_beside_it() {
+        use std::time::{Duration, Instant};
+        let install = Install {
+            root: PathBuf::from(std::env::var_os("MERCS_TEST_CLIENT").unwrap()),
+            version: String::new(),
+        };
+        let archive = PathBuf::from(std::env::var_os("MERCS_PRJ").unwrap());
+        let machine = Machine::default();
+        let mut command = install.client(&machine, &archive).unwrap();
+        // As `serve`, with START pressed and a server nobody else sees.
+        command.args(["--server-window-start", "--map", "FRE2", "--name", "Mine"]);
+        command.args([
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            "47163",
+            "--discovery-port",
+            "0",
+        ]);
+        command.args(["--fresh-cert", "--no-bans", "--password", "let me in"]);
+        let file = machine::path().unwrap().with_extension("server.json");
+        let lease = GameLock::host(&install).unwrap();
+        let mut server = Server::start(command, lease, file.clone()).unwrap();
+        // A fault below leaves no window on the desk.
+        struct Ends(u32);
+        impl Drop for Ends {
+            fn drop(&mut self) {
+                if std::thread::panicking() && cfg!(windows) {
+                    let _ = Command::new("taskkill")
+                        .args(["/F", "/PID", &self.0.to_string()])
+                        .status();
+                }
+            }
+        }
+        let _ends = Ends(server.child.id());
+        let start = Instant::now();
+        while server.state.stage != machine::ServerStage::Open {
+            assert!(server.ended().unwrap().is_none(), "the server ended");
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "{:?}",
+                server.state
+            );
+            if server.look() {
+                println!("{:.1} s {:?}", start.elapsed().as_secs_f32(), server.state);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let at = server.state.join.unwrap();
+        assert_eq!(at.to_string(), "127.0.0.1:47163");
+        assert!(server.state.password && server.state.fingerprint.len() == 64);
+        server.show().unwrap();
+        let words = std::env::var("MERCS_TEST_GAME").unwrap_or("--selftest".into());
+        let words: Vec<String> = words.split_whitespace().map(str::to_owned).collect();
+        let (mut game, _game) = install.play(&machine, &archive, "play", &words).unwrap();
+        let bot = install
+            .command("mercs-bot")
+            .env("MERCS_PRJ", &archive)
+            .args([
+                "--server",
+                &at.to_string(),
+                "--fingerprint",
+                &server.state.fingerprint,
+            ])
+            .args(["--password", "let me in", "--seconds", "8"])
+            .output()
+            .unwrap();
+        println!(
+            "{}{}",
+            String::from_utf8_lossy(&bot.stdout),
+            String::from_utf8_lossy(&bot.stderr)
+        );
+        assert!(bot.status.success(), "the bot was not let in");
+        let ended = game.wait().unwrap();
+        println!("the game ended with {ended}");
+        assert!(ended.success());
+        assert!(
+            server.ended().unwrap().is_none(),
+            "the server fell with the game"
+        );
+        // Its window closed as a player closes it.
+        #[cfg(windows)]
+        {
+            let close = format!(
+                "$p = Get-Process -Id {}; if (-not $p.CloseMainWindow()) {{ exit 1 }}",
+                server.child.id()
+            );
+            assert!(
+                Command::new("powershell")
+                    .args(["-NoProfile", "-Command", &close])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = server.ended().unwrap() {
+                break status;
+            }
+            if start.elapsed() > Duration::from_secs(20) {
+                server.child.kill().unwrap();
+                panic!("the server did not end");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(status.success(), "{status}");
+        drop(server);
+        assert!(!file.exists());
     }
 
     #[test]

@@ -117,7 +117,10 @@ use crate::motion::OwnMotion;
 /// server at every step. A 31 client could read neither.
 /// 33 (`RULE` 148, ADR 0320): the MASC's gauge in a pilot's own movement
 /// state ([`crate::motion::MotionMasc::charge`]).
-pub const PROTOCOL_VERSION: u16 = 33;
+/// 34 (ADR 0332): a co-op lobby's roster row says a player flies the loan
+/// ([`crate::coop::RosterRow::loan`]) and the debrief that he flew it
+/// ([`crate::coop::MechHome::Loan`]). A match's own messages are 33's.
+pub const PROTOCOL_VERSION: u16 = 34;
 
 /// The server's simulation tick (182 Hz).
 pub type Tick = u32;
@@ -3540,13 +3543,13 @@ mod tests {
         }
     }
 
-    /// **Protocol 33 and 32 refuse each other** (ADR 0320: the MASC's gauge
-    /// in a pilot's movement state, which a 32 client cannot read; before it,
-    /// the MASC's own 32 against 31): a server of either side refuses a hello of the
+    /// **Protocol 34 and 33 refuse each other** (ADR 0332: the co-op loan in
+    /// a lobby's roster, which a 33 client cannot read; before it, the MASC's
+    /// gauge, 33 against 32): a server of either side refuses a hello of the
     /// other by the protocol, saying both numbers, whatever else matches.
     #[test]
-    fn protocol_33_and_32_refuse_each_other() {
-        assert_eq!(PROTOCOL_VERSION, 33, "the gauge's one protocol change");
+    fn protocol_34_and_33_refuse_each_other() {
+        assert_eq!(PROTOCOL_VERSION, 34, "the loan's one protocol change");
         let terms = HandshakeTerms {
             build: "b1".into(),
             prj_hash: hash(1),
@@ -3565,17 +3568,17 @@ mod tests {
             password: [0; 32],
             design: None,
         };
-        assert!(terms.check_hello(&hello(33)).is_ok());
-        let refused = terms.check_hello(&hello(32)).unwrap_err();
+        assert!(terms.check_hello(&hello(34)).is_ok());
+        let refused = terms.check_hello(&hello(33)).unwrap_err();
         assert_eq!(refused.reason, RefuseReason::Protocol);
-        assert_eq!(refused.detail, "server 33, client 32");
-        // The hello crosses the wire with its number: a 32 client's
-        // reaches a 33 server as 32.
-        let m = ClientReliable::Hello(Box::new(hello(32)));
+        assert_eq!(refused.detail, "server 34, client 33");
+        // The hello crosses the wire with its number: a 33 client's
+        // reaches a 34 server as 33.
+        let m = ClientReliable::Hello(Box::new(hello(33)));
         let ClientReliable::Hello(back) = ClientReliable::decode(&m.encode()).unwrap() else {
             panic!("a hello");
         };
-        assert_eq!(back.protocol, 32);
+        assert_eq!(back.protocol, 33);
     }
 
     /// **The join carries an optional design** (protocol 30, the owner's

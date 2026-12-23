@@ -216,6 +216,9 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         trap_markers,
         masc,
         hired_fighter,
+        hired_conduct,
+        hired_model,
+        leader_selector,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -341,6 +344,9 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         trap_markers,
         masc,
         hired_fighter,
+        hired_conduct,
+        hired_model,
+        leader_selector,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -568,6 +574,9 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             trap_markers: pick!(rules.trap_markers),
             masc: pick!(rules.masc),
             hired_fighter: pick!(rules.hired_fighter),
+            hired_conduct: pick!(rules.hired_conduct),
+            hired_model: pick!(rules.hired_model),
+            leader_selector: pick!(rules.leader_selector),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1000,6 +1009,9 @@ pub(crate) fn restart(
     let flight = flight.map(|flight| crate::campaign::Flight {
         career_flies: crate::campaign::career_lance_reaches(&built.closure),
         abandoned: false,
+        // The shell's own answer at the launch, which a restart leaves as it
+        // is: the shell settles the flight by its own ruleset.
+        flies_again: flight.flies_again,
         over_since: None,
         launch: launch.unwrap_or(flight.launch),
     });
@@ -1134,8 +1146,8 @@ mod tests {
         ("MERCS_CRAFT_SPACING", "classic"),
         // RULE 148: the original's MASC under Classic.
         ("MERCS_MASC", "classic"),
-        // RULE 149: no hired fighter under Classic.
-        ("MERCS_HIRED_FIGHTER", "classic"),
+        // RULE 150: a hired fighter flies under Classic, answering nobody.
+        ("MERCS_HIRED_CONDUCT", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),

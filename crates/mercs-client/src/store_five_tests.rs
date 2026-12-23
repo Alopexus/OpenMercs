@@ -223,7 +223,7 @@ fn buy_five_sell_five_and_the_details_on_the_drawn_store() {
                 .expect("the bought row");
             shell.select_stock(false, row.key.clone());
             let sell = quote(&shell, StockAction::Sell);
-            // Every copy, a damaged duplicate (sold first) with the rest.
+            // Every copy, a damaged one with the rest.
             let copies = |shell: &Shell| {
                 let damaged = mercs_campaign::career::Item {
                     damaged: true,

@@ -8,17 +8,70 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
-## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
+## A co-op player without a Mech is lent a Savannah Master, both presets, 2026-12-23 — built, unflown
 
-[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single
-player. **In the original** the support pilot assigned to a mission flies a Stuka from 2 km behind the player, sent
+[ADR 0332](decisions/0332-a-player-without-a-mech-is-lent-a-savannah-master.md), no `RULE`, protocol 34. **The original
+has no co-operative campaign.** A player without a Mech at the launch flies the archive's Savannah Master
+(`sva00std`), on any mission that does not supply its own craft. It is in no bay, save or price list, leaves no wreck,
+and losing it costs nothing. Single player is untouched. **To take it away**: `CoopLobby`'s `loan` set to `None`.
+
+## The credits roll after the story's last mission, both presets, 2026-12-24 — built, unflown
+
+[ADR 0339](decisions/0339-the-credits-roll-after-the-storys-last-mission.md), no `RULE`. **In the original** the story
+ends on its films and the menu. **Here** OpenMercs's credits follow the film that ends it (`MRICH`, `MPOORW`, or `MEND`
+in the linear mode), or come before the Bridge when the company plays on, over the remade "Opening Cinematic". Two
+presses of anything skip them. **To take them away**: the three places in `shell/cinematics.rs` that play them.
+
+## A won contract hands over the list its definition carries, both presets, 2026-12-23 — built, unflown
+
+[ADR 0326](decisions/0326-a-won-contract-hands-over-its-list.md), no `RULE`. **In the original** it depends on the
+release. A definition can list weapons, ammunition and Mechs, each with a chance: `GRA5CAM1` lists four Clan ER medium
+lasers, an ER large laser, an ER PPC and a large pulse laser at 100 %, and three damaged Mechs at 10 %. The DOS release
+hands them over after a win and names them in the debrief. Both Windows releases' shell still rolls the chances, but
+its hand-over and its debrief lines are switched off, and the salvage screen stands in their place. **Here** they are
+handed over as the DOS release does it, by every contract whose win can pay a list (44), beside the salvage screen; a
+Mech past the bay's twelve is left behind. **To put Titanium's behaviour back**: `awards::of` returning nothing.
+
+## An abort does not end the career, and a defeat has the film that fits it, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0327](decisions/0327-an-abort-is-not-the-end-of-a-career.md), no `RULE`. **In the original** eleven contracts
+(`SIG2CAM1` and `SIG3CAM1` among them) end the career on any failure, an abort is a failure, and the film is the rich
+or the poor ending by the company's worth. **Here**, under Enhanced, aborting one goes back to before the mission with
+nothing recorded, to fly it again, a co-op commander's for every player; and losing one ends the career on the death
+film or the poor ending's, by what the contract's own report says became of the pilot, with a line that says it. That
+includes the story's last battle, whose loss the original rewards with the story's end. **Classic is the original's.**
+**To put that back in Enhanced**: `ending::abort_flies_again` and `ending::defeat_has_its_own_ending`.
+
+## The hold takes 4,000 slots, both presets, 2026-12-23 — built, unflown
+
+No `RULE`. **In the original** the DropShip holds 200 critical slots of parts and refuses the next purchase, part
+taken off or salvage past them. **Here** it holds 4,000, the most a co-operative player's Mechlab can be sent, and the
+screens show what is used and not what it is out of. **To put the original's back**: `career::DROPSHIP_CAPACITY_SLOTS`.
+
+## A hired aerotech flies with the lance, in both presets, 2026-12-23 — built, unflown
+
+[ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md) and
+[ADR 0322](decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md), `RULE` versions 149 (Enhanced) and
+150 (Classic), single player. **In the original** the support pilot assigned to a mission flies a Stuka, whatever fighter his record names, from 2 km behind the player, sent
 with `ALT+X` and recalled with `ALT+C`, but only beside a lance of at most one wingman, on another pilot's attributes,
-and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, Enhanced flies him beside any lance,
+and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, he flies beside any lance,
+in the fighter his record names, with its own hit areas and muzzles and, under Enhanced, its engine flames,
 on his own attributes, 45 m over the ground under him, and he circles the player 250 m out where the original's turns
-about over his head. Where a mission bars him, the roster says so and his salary is not charged for it; the original
-charges it. He does not come to co-op. **Classic's column has none**, as this project has flown it until now, so this
-is a gap in Classic until the owner's word closes it. **To put it back**: `MERCS_HIRED_FIGHTER=off`. **To have him in
-Classic**: `MERCS_HIRED_FIGHTER=flown`.
+about over his head and into Mechs and craft there. Where a mission bars him, the roster says so and his salary is not
+charged for it; the original charges it. He does not come to co-op. **Under Enhanced** he also answers an aircraft or a
+DropShip that comes after him before he is sent, and gets away from anything else that shoots at him: he climbs to
+395 m, goes up to 800 m from the player, and comes back when it stops. The original's does neither, nor does Classic's.
+**To put it back**: `MERCS_HIRED_CONDUCT=escort` for one who does neither, `defends` for the answer alone, `direct` for the original's way beside the player,
+`MERCS_HIRED_FIGHTER_MODEL=stuka` for the Stuka whoever flies, `MERCS_HIRED_FIGHTER=off` for none.
+
+## An enemy sent back to its group's leader may walk to another actor, 2026-12-23 — a known gap, both presets
+
+[ADR 0323](decisions/0323-a-wingman-comes-back-to-the-player.md), `RULE` version 151. **In the original** an actor whose
+rules send it to its group's leader goes to him, in every group. **Here** that holds for the player's group from 151, so
+a wingman comes back to the player after a kill. In every other group the word still reads as whoever stands in the
+world's first slot after the player's; in five-minute fights on the 108 scenes an enemy stood on it on 13. Correcting it
+moves enemies and waits for the owner's word. **To have the original's**: `MERCS_LEADER_SELECTOR=every`; `slot` for the
+rule before.
 
 ## A pilot's MASC is MechWarrior Online's, Enhanced; the original's in Classic, 2026-12-23 — built, unflown
 
@@ -78,6 +131,34 @@ it runs (charging at full throttle he is 92 m off at the fire, at half throttle 
 `MERCS_TRAP_MARKERS=full` (the DOS release, its whole effect).
 
 ## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
+
+## SELL and REPAIR act on the row that is picked, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), item 5, no `RULE`: the store asks
+whether the career's rules are Classic's.
+
+**What a player would have seen.** SELL on an intact laser, with a damaged one in the stores, sells the damaged one, at
+15% of its value instead of 60%.
+
+**What ours does.** Under Enhanced each acts on the copy picked, at the price shown. Classic keeps the original's.
+
+**Back to the original:** choose Classic; for every ruleset, `Shell::sells_the_picked_copy` answers no.
+
+## A damaged part is repaired only where the repair is paid for, both presets, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), no `RULE`. Specifications:
+[the lab](behavior/campaign-lab-transactions.md), [salvage](behavior/campaign-salvage.md).
+
+**What a player would have seen.** Fit an intact heat sink with a damaged one in the stores, take it off, and both are
+intact. Store a wreck as a Mech and every part the salvage screen called damaged comes off it intact. A ferro-fibrous kit
+bought for 500,000 comes back worth 10,000.
+
+**What ours does.** A damaged part cannot be fitted, a fitting uses up the copy picked, and a stored wreck's damaged
+parts go to the stores damaged. A part that comes off is worth no less than a market asks for it. And a single heat
+sink bought for 2,000 no longer becomes one of 50,000 by going on a Mech and off again, which cost nothing.
+
+**Back to the original:** `intact_kit` without its test, `SalvageSession::store` without the parts it takes off, and
+`returned_value` without its `max`; `take_off` and `use_up` as a plain push and remove.
 
 ## A player salvages only Mechs, both presets, 2026-12-20 — built, unflown
 

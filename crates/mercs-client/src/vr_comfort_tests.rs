@@ -25,6 +25,9 @@ fn comfort_frame(
 #[ignore = "needs original MW2.PRJ and scheduled GPU; functional V7 evidence"]
 fn vr7_comfort_and_camera_restoration() {
     use mercs_campaign::ruleset::{GroundRelief, Ruleset};
+    // The dash's radar map is drawn on a thread: not waited for, it arrives
+    // between the seated frame and the recovered one.
+    let _maps = crate::radar_map::wait_on_this_thread();
     let path = std::env::var("MERCS_PRJ").unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let out = std::env::var("MERCS_VIEWS_OUT").unwrap();

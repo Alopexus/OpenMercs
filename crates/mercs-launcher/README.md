@@ -58,6 +58,9 @@ Append `--` followed by client arguments for scripted checks. Exit 72
 indicates that neither graphics presentation path could open.
 `--snapshot home.png` renders Home with sample data. Use `home960.png`
 for the compact layout. Neither snapshot starts the game.
+`--snapshot home.png v1.json` draws Home with a message file as well
+(`tools/motd/README.md`), or says what is wrong with it. `MERCS_MOTD_URL`
+names another address for the message.
 
 In a versioned install `--check` acknowledges health after validating the
 original and reading settings. `--update` explicitly authorizes checking and
@@ -85,6 +88,15 @@ the launcher choices at the title. Saved careers retain their own rules.
 Named client environment overrides still win. `MERCS_ADAPTER` selects
 the exact adapter name and falls back to automatic selection if missing.
 `MERCS_START_PAGE` accepts `controls` or `multiplayer`.
+
+## The server beside the game
+
+**Multiplayer** starts the dedicated server's window
+(`mercs-client --server-window`) as a second child, under `host.lock`. The
+game keeps `game.lock`. The window writes how it stands to the file
+`MERCS_SERVER_STATE` names, `launcher.server.json` beside `launcher.json`,
+and comes to the front at the line `show` on its standard input
+([ADR 0340](../../docs/decisions/0340-a-server-and-the-game-from-one-launcher.md)).
 
 The optional sibling executables are `mercs-addons` for local packages
 and `mercs-update` for signed releases. Report export is local only.

@@ -51,6 +51,12 @@ const NEAR_IN: f32 = 150.0;
 const LEAST_PIXELS: f32 = 1.0;
 /// The least a flake is drawn across, pixels.
 const LEAST_FLAKE: f32 = 1.5;
+/// A flake this many pixels across or more is drawn round and soft; a smaller
+/// one is a dot whose shape does not show.
+const ROUND_FROM: f32 = 3.0;
+/// A round flake's rim from its middle, in sides of the square it stands for: a
+/// cone of light over a round this wide holds nearly what the square did.
+const ROUND_REACH: f32 = 0.95;
 /// A rain streak's length is its fall in this many seconds.
 const STREAK_SECONDS: f32 = 0.08;
 /// The drift's share of the record's own sideways-to-down ratio.
@@ -284,7 +290,13 @@ impl Field {
                     } else {
                         (side, 1.0)
                     };
-                    out.push(square(a, drawn, bytes(colour, alpha * share)));
+                    if drawn < ROUND_FROM {
+                        out.push(square(a, drawn, bytes(colour, alpha * share)));
+                    } else {
+                        out.extend(round(a, drawn, bytes(colour, alpha), |k| {
+                            self.unit(i, 7 + k)
+                        }));
+                    }
                 }
                 Fall::None => {}
             }
@@ -326,6 +338,37 @@ fn square(at: OnScreen, side: f32, colour: [u8; 4]) -> [DeviceVertex; 4] {
         v: 0.0,
     };
     [corner(-h, -h), corner(-h, h), corner(h, h), corner(h, -h)]
+}
+
+/// **A flake near enough to have a shape** (the owner, 2026-12-23: near the
+/// camera they were hard white squares): a soft, slightly uneven round about its
+/// point, its middle at full and its rim clear, in four quads of three rim
+/// points each. As wide as takes the light of a square of `side` pixels.
+fn round(
+    at: OnScreen,
+    side: f32,
+    colour: [u8; 4],
+    unit: impl Fn(u32) -> f32,
+) -> [[DeviceVertex; 4]; 4] {
+    let vertex = |x: f32, y: f32, alpha: u8| DeviceVertex {
+        x,
+        y,
+        depth: at.depth,
+        reciprocal_w: at.reciprocal_w,
+        intensity: [DeviceVertex::FULL; 3],
+        colour: [colour[0], colour[1], colour[2], alpha],
+        fog: 255,
+        u: 0.0,
+        v: 0.0,
+    };
+    let turn = std::f32::consts::TAU * unit(0);
+    let rim: [DeviceVertex; 8] = std::array::from_fn(|k| {
+        let reach = side * ROUND_REACH * (0.82 + 0.36 * unit(1 + k as u32));
+        let (sin, cos) = (turn + std::f32::consts::FRAC_PI_4 * k as f32).sin_cos();
+        vertex(at.x + reach * cos, at.y + reach * sin, 0)
+    });
+    let middle = vertex(at.x, at.y, colour[3]);
+    std::array::from_fn(|q| [middle, rim[2 * q], rim[2 * q + 1], rim[(2 * q + 2) % 8]])
 }
 
 /// **How bright a falling thing is under the scene's light**: the ambient
@@ -453,6 +496,44 @@ mod tests {
     }
 
     /// The light: the ambient and half the key, lifted by a flash.
+    /// **A near flake is a soft round, not a square**: its rim clear, its
+    /// middle at the flake's own alpha, no corner standing out, and the light
+    /// it takes near the square's; a far one is one small dot.
+    #[test]
+    fn a_near_flake_is_round_and_soft() {
+        let at = OnScreen {
+            x: 100.0,
+            y: 80.0,
+            depth: 0.5,
+            reciprocal_w: 1.0,
+            w: 1.0,
+        };
+        for flake in 0..50_u32 {
+            let quads = round(at, 20.0, [240, 244, 255, 200], |k| {
+                ((flake * 37 + k * 101) % 97) as f32 / 97.0
+            });
+            let mut held = 0.0;
+            for quad in &quads {
+                assert_eq!(
+                    (quad[0].x, quad[0].y, quad[0].colour[3]),
+                    (100.0, 80.0, 200)
+                );
+                for rim in &quad[1..] {
+                    assert_eq!(rim.colour[3], 0, "the rim is clear");
+                    let reach = (rim.x - at.x).hypot(rim.y - at.y);
+                    assert!((15.0..23.0).contains(&reach), "a rim at {reach}");
+                }
+                for pair in quad[1..].windows(2) {
+                    let (a, b) = (&pair[0], &pair[1]);
+                    let area = ((a.x - at.x) * (b.y - at.y) - (b.x - at.x) * (a.y - at.y)).abs();
+                    held += 0.5 * area * 200.0 / 3.0;
+                }
+            }
+            let square = 20.0 * 20.0 * 200.0;
+            assert!((0.6..1.2).contains(&(held / square)), "{}", held / square);
+        }
+    }
+
     #[test]
     fn a_drop_is_lit_by_the_ambient_and_half_the_key() {
         let light = SceneLight {

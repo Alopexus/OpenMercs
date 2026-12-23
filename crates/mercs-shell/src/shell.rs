@@ -40,6 +40,7 @@ use mercs_formats::proofread::{self, Field};
 use mercs_sim::result::{CareerHandoff, MissionResult, OutcomeClass};
 use std::path::PathBuf;
 
+mod awards;
 mod bay_roster;
 mod briefing_clip;
 pub use briefing_clip::{BRIEFING_CLIP_CORRECTIONS, ClipCorrection, briefing_clip};
@@ -60,13 +61,17 @@ pub use debrief_text::DebriefText;
 #[cfg(test)]
 mod aerotech_tests;
 #[cfg(test)]
+mod damaged_parts_tests;
+#[cfg(test)]
 mod deployment_tests;
-pub use deployment::{DepartureView, Service};
+pub use deployment::{CHOOSE_A_CONTRACT, DepartureView, Service};
 mod hangar_loadout;
 mod mechlab;
 mod mechlab_equipment;
 #[cfg(test)]
 mod named_scenario_tests;
+#[cfg(test)]
+mod picks_tests;
 #[cfg(test)]
 mod proofread_tests;
 mod recovery;
@@ -99,7 +104,8 @@ pub fn critical_name(code: u16, config: &mercs_formats::mek::MekConfig) -> Strin
     mechlab::critical_label(code, config)
 }
 pub use recovery::{
-    SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageView, SalvageWreckLine,
+    SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageStoreLine, SalvageView,
+    SalvageWreckLine,
 };
 pub use repair::{BulkRepair, RepairPart, RepairScope, RepairSection, RepairView};
 pub use roster::PersonnelFamily;
@@ -108,7 +114,7 @@ pub use stock::{
     StockStop, StoreView,
 };
 
-/// The inventory's capacity, the store's 200 slots.
+/// The inventory's capacity, the store's slots.
 pub const STORAGE_CAPACITY: i32 = mercs_campaign::career::DROPSHIP_CAPACITY_SLOTS;
 
 /// What the hangar says over its FOR SALE list.
@@ -417,9 +423,11 @@ pub enum BayList {
 }
 
 /// What each list has selected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Selection {
-    pub offer: usize,
+    /// The contract picked on the board, if one is
+    /// ([`Shell::picked_offer`] answers it).
+    offer: Option<deployment::OfferPick>,
     pub dispatch: usize,
     pub person: usize,
     /// An index into the career's hangar, shared by the personnel screen,
@@ -432,7 +440,15 @@ pub struct Selection {
     /// follow. Set by [`Shell::select_for_sale`] and [`Shell::select_mech`];
     /// no other screen reads it.
     pub bay: BayList,
-    pub slot: usize,
+    /// The hangar's picked row has been bought, or sold: the row that took
+    /// its place is not picked until the player picks it.
+    bought: bool,
+    sold: bool,
+    /// An index into the saves listed; none once the picked one is deleted.
+    pub slot: Option<usize>,
+    /// The player picked that save, where the list opens with its newest
+    /// marked.
+    slot_picked: bool,
     /// The briefing shows its journal page rather than its orders.
     pub journal: bool,
     /// The debrief shows its news page rather than its report.
@@ -463,6 +479,8 @@ pub struct Shell {
     departure: Option<String>,
     departure_offer: Option<Offer>,
     cinematic: Option<PendingCinematic>,
+    /// The ending on screen has had its credits (ADR 0339); never saved.
+    credits_rolled: bool,
     store: SaveStore,
     slots: Vec<SlotSummary>,
     slot_name_entry: String,
@@ -522,6 +540,7 @@ impl Shell {
             departure: None,
             departure_offer: None,
             cinematic: None,
+            credits_rolled: false,
             store,
             slots: Vec::new(),
             slot_name_entry: String::new(),
@@ -644,7 +663,8 @@ impl Shell {
         self.note_origin();
         let (slots, unreadable) = self.store.listing();
         self.slots = slots;
-        self.selection.slot = 0;
+        self.selection.slot = Some(0);
+        self.selection.slot_picked = false;
         self.screen = Screen::SaveLoad;
         // A save that will not read is left out of the list, and said to be:
         // a career from a newer build must not look like one that was lost.
@@ -738,6 +758,11 @@ impl Shell {
         if self.cinematic.is_some() {
             self.screen = Screen::Cinematic;
             return Effect::None;
+        }
+        // The ending's one way on is the main menu: a career that is over has
+        // no Bridge to go back to.
+        if self.screen == Screen::Ending {
+            return self.ending_to_title();
         }
         // A design's working copy: BACK (Escape, a pad's B, Android's Back)
         // is its frame's CANCEL, which leaves or asks about the edits. Its
@@ -951,7 +976,7 @@ impl Shell {
         if self.deployed() {
             return self.refuse("The company is committed to its current contract.");
         }
-        self.selection.offer = index;
+        self.pick_offer(Some(index));
         Effect::None
     }
 
@@ -976,6 +1001,8 @@ impl Shell {
         let seed =
             mercs_campaign::save::fingerprint(&mercs_campaign::save::encode(&migration)) as u32;
         let mut rng = mercs_campaign::random_contract::RngSeed::new(seed);
+        // The same offer once it is generated: a pick stays on it.
+        let picked = self.picked_offer();
         let contract = self.contract.as_mut().unwrap();
         for offer in &mut contract.offers {
             if offer.random && offer.generated.is_none() && offer.generation_error.is_none() {
@@ -997,6 +1024,7 @@ impl Shell {
                 }
             }
         }
+        self.pick_offer(picked);
     }
 
     /// Review the selected offer, committing its terms only at departure.
@@ -1107,6 +1135,14 @@ impl Shell {
             || !self.contract.as_ref().is_some_and(|c| c.mission_pending)
         {
             return self.refuse("No unsettled mission is awaiting this result.");
+        }
+        // Aborted: the client's result has no outcome (code 0) and the pilot
+        // is alive, where a mission lost says 3 and one out of time 4.
+        if self.abort_flies_again()
+            && returned.result.outcome_code == 0
+            && returned.handoff.status == PILOT_ALIVE
+        {
+            return self.back_before_the_mission();
         }
         let Some(career) = &self.career else {
             return self.refuse("No career is open.");
@@ -1317,26 +1353,40 @@ impl Shell {
         else {
             return self.refuse("There is no settled mission to continue from.");
         };
-        if career.mode == Mode::MercenaryCommander && career.balance < 0 {
-            self.play_cinematic(Cinematic::Insolvency, AfterCinematic::EndSession);
+        // A defeat with an ending of its own is that ending, in debt or not,
+        // and on the story's last battle too (ADR 0327).
+        let defeated = self.ends_in_defeat(career, contract, success);
+        if career.mode == Mode::MercenaryCommander && career.balance < 0 && !defeated {
+            // In debt at the story's end: its poor film is this one.
+            let after = if cinematics::ends_the_story(career, contract) {
+                AfterCinematic::CreditsThenEndSession
+            } else {
+                AfterCinematic::EndSession
+            };
+            self.play_cinematic(Cinematic::Insolvency, after);
             return Effect::None;
         }
         // The story's end, once: a free-play `LUT4CAM1` settles below like
         // any contract that ends on the board (ADR 0297, 2026-12-20).
         if cinematics::ends_the_story(career, contract)
+            && !defeated
             && (career.mode == Mode::MercenaryCommander || success)
         {
             let after = if career.mode == Mode::MercenaryCommander {
                 AfterCinematic::Screen(Screen::StoryComplete)
             } else {
-                AfterCinematic::EndSession
+                AfterCinematic::CreditsThenEndSession
             };
             self.play_cinematic(Cinematic::StoryComplete, after);
             return Effect::None;
         }
+        let awards = self.awards(source);
+        let unseen = self.debrief.is_none();
         let free_play_story_end = cinematics::free_play_story_end(career, contract);
         let next = if free_play_story_end {
             Next::Board
+        } else if defeated {
+            Next::Ending
         } else {
             match progression::after_debrief(career, contract, success) {
                 Ok(next) => next,
@@ -1345,6 +1395,13 @@ impl Shell {
         };
         let mut career = career.clone();
         let mut contract = contract.clone();
+        // What the contract hands over joins the company in the save that
+        // clears the settled result, so it comes once, however often the
+        // debrief is loaded again. A debrief loaded from a save has no
+        // screen to list it on, and says so here.
+        let lines = awards::lines(&career, &awards);
+        mercs_campaign::awards::hand_over(&mut career, awards);
+        let handed_over = (unseen && !lines.is_empty()).then(|| lines.join(" "));
         let landing = (matches!(contract.campaign_type_selector, 2 | 3) || free_play_story_end)
             && (career.mode == Mode::MercenaryCommander || success)
             && next != Next::Ending;
@@ -1418,14 +1475,19 @@ impl Shell {
                 self.career = Some(file.career);
                 self.contract = file.contract;
                 self.debrief = None;
-                self.selection.offer = 0;
+                // Another contract: nothing on its board is picked, and its
+                // market's lists start at their heads.
+                self.pick_offer(None);
+                self.selection.for_sale = 0;
+                self.selection.bought = false;
+                self.roster.offer(0);
                 self.screen = screen;
                 if landing && screen != Screen::Ending {
                     self.play_cinematic(Cinematic::Landing, AfterCinematic::Screen(screen));
                 } else if screen == Screen::Bridge {
                     self.check_replacement_mech();
                 }
-                self.notice = None;
+                self.notice = handed_over;
                 Effect::Saved(path)
             }
             Err(e) => self.refuse(format!("The campaign transition was not saved: {e}")),
@@ -1465,6 +1527,7 @@ impl Shell {
         }
         self.selection.mech = index;
         self.selection.bay = BayList::Owned;
+        self.selection.sold = false;
         if self.screen == Screen::MechLab {
             self.begin_mechlab();
         }
@@ -1482,6 +1545,7 @@ impl Shell {
         match personnel::hire_crew(career, &mut contract.offered, index) {
             Ok(_) => {
                 career_records::register_crew(career);
+                self.roster.hired = true;
                 Effect::None
             }
             Err(refusal) => self.refuse(hire_refusal(refusal)),
@@ -1496,7 +1560,10 @@ impl Shell {
             return self.refuse("No career is open.");
         };
         match personnel::hire_support(career, &mut contract.offered, index) {
-            Ok(_) => Effect::None,
+            Ok(_) => {
+                self.roster.hired = true;
+                Effect::None
+            }
             Err(refusal) => self.refuse(hire_refusal(refusal)),
         }
     }
@@ -1513,6 +1580,9 @@ impl Shell {
             return self.refuse("The commander cannot be released.");
         }
         if personnel::release_crew(career, &mut contract.offered, identity) {
+            // Back to the commander, who cannot be released: not to the
+            // person who took the released one's row.
+            self.selection.person = career.crew.iter().position(|p| p.is_player).unwrap_or(0);
             Effect::None
         } else {
             self.refuse("No such crew member.")
@@ -1570,6 +1640,7 @@ impl Shell {
         }
         self.selection.for_sale = index;
         self.selection.bay = BayList::ForSale;
+        self.selection.bought = false;
         Effect::None
     }
 
@@ -1610,9 +1681,11 @@ impl Shell {
         };
         match lab::bay_buy(career, &mut contract.offered, index, career_year) {
             Ok(_) => {
-                // The list is one shorter; the selection follows it back.
+                // The list is one shorter; the selection follows it back,
+                // and is no pick of the player's.
                 let offered = self.offered_mech_count();
                 self.selection.for_sale = self.selection.for_sale.min(offered.saturating_sub(1));
+                self.selection.bought = true;
                 Effect::None
             }
             Err(refusal) => self.refuse(bay_refusal(refusal)),
@@ -1648,6 +1721,7 @@ impl Shell {
                 career.mech_names.remove(&identity);
                 let owned = self.career.as_ref().map_or(0, |c| c.hangar.len());
                 self.selection.mech = self.selection.mech.min(owned.saturating_sub(1));
+                self.selection.sold = true;
                 self.check_replacement_mech();
                 Effect::None
             }
@@ -1860,7 +1934,8 @@ impl Shell {
     // --------------------------------------------------------------- the saves
 
     pub fn select_slot(&mut self, index: usize) -> Effect {
-        self.selection.slot = index;
+        self.selection.slot = Some(index);
+        self.selection.slot_picked = true;
         Effect::None
     }
 
@@ -1896,11 +1971,26 @@ impl Shell {
         match self.write_slot(&name) {
             Ok(path) => {
                 self.slot = Some(name);
+                // The save just written goes to the list's head and moves
+                // the rest: a pick stays on the save it was on, and the
+                // newest's mark goes to the new one.
+                let picked = self
+                    .picked_slot()
+                    .filter(|_| self.selection.slot_picked)
+                    .map(|summary| summary.slot);
                 self.slots = self.store.slots();
+                self.selection.slot = match picked {
+                    Some(picked) => self.slots.iter().position(|s| s.slot == picked),
+                    None => self.selection.slot,
+                };
                 Effect::Saved(path)
             }
             Err(notice) => self.refuse(notice),
         }
+    }
+
+    fn picked_slot(&self) -> Option<SlotSummary> {
+        self.slots.get(self.selection.slot?).cloned()
     }
 
     /// Load the selected slot.
@@ -1908,7 +1998,7 @@ impl Shell {
         if self.lab_blocks_navigation() {
             return Effect::None;
         }
-        let Some(summary) = self.slots.get(self.selection.slot).cloned() else {
+        let Some(summary) = self.picked_slot() else {
             return self.refuse("Choose a slot.");
         };
         let file = match self.store.load(&summary.slot) {
@@ -1928,15 +2018,18 @@ impl Shell {
         Effect::Loaded(summary.slot)
     }
 
+    /// Delete the selected slot. Nothing is selected after it, so a second
+    /// press deletes no save the player did not pick.
     pub fn delete_selected(&mut self) -> Effect {
-        let Some(summary) = self.slots.get(self.selection.slot).cloned() else {
+        let Some(summary) = self.picked_slot() else {
             return self.refuse("Choose a slot.");
         };
         if let Err(error) = self.store.delete(&summary.slot) {
             return self.refuse(format!("{} could not be deleted: {error}", summary.slot));
         }
         self.slots = self.store.slots();
-        self.selection.slot = self.selection.slot.min(self.slots.len().saturating_sub(1));
+        self.selection.slot = None;
+        self.selection.slot_picked = false;
         Effect::None
     }
 
@@ -1978,6 +2071,7 @@ impl Shell {
         self.departure = None;
         self.departure_offer = None;
         self.cinematic = None;
+        self.credits_rolled = false;
         self.launched.clone_from(&file.career.deployment.launched);
         self.lab_working = None;
         self.repair_selection = [false; 8];
@@ -2014,8 +2108,12 @@ impl Shell {
 
     // ------------------------------------------------------------- the ending
 
+    /// To the main menu; past the ending's film if it still plays, so by way
+    /// of the credits where they are due.
     pub fn ending_to_title(&mut self) -> Effect {
-        self.screen = Screen::Title;
+        if !self.roll_the_endings_credits(Screen::Title) {
+            self.screen = Screen::Title;
+        }
         Effect::None
     }
 
@@ -2310,9 +2408,10 @@ impl Shell {
                 .enumerate()
                 .map(|(index, offer)| offer_line(index, offer, source))
                 .collect();
-            let selected = self.selection.offer.min(offers.len().saturating_sub(1));
-            let detail = offers.get(selected).map(|line| {
-                progression::load_offer(&contract.offers[selected], source)
+            let selected = self.picked_offer();
+            let detail = selected.map(|at| {
+                let line = &offers[at];
+                progression::load_offer(&contract.offers[at], source)
                     .map(|c| {
                         contract_detail(
                             &c,
@@ -2333,13 +2432,19 @@ impl Shell {
                 selected,
                 detail,
                 mission_pending: contract.mission_pending,
-                calendar: self.offer_calendar(selected, source),
+                calendar: selected.map_or_else(
+                    || CalendarView {
+                        date: self.date_label(),
+                        lines: Vec::new(),
+                    },
+                    |at| self.offer_calendar(at, source),
+                ),
             }
         } else {
             ContractsView {
                 board_open: false,
                 offers: Vec::new(),
-                selected: 0,
+                selected: None,
                 detail: Some(contract_detail(
                     contract,
                     &self.player_name(),
@@ -2495,14 +2600,18 @@ impl Shell {
         } else {
             self.selection.bay
         };
-        let selected_for_sale = self
-            .selection
-            .for_sale
-            .min(for_sale.len().saturating_sub(1));
-        let selected_owned = self.selection.mech.min(owned.len().saturating_sub(1));
+        // A row bought or sold leaves its list with nothing picked.
+        let Selection { bought, sold, .. } = self.selection;
+        let selected_for_sale = (!bought).then(|| {
+            self.selection
+                .for_sale
+                .min(for_sale.len().saturating_sub(1))
+        });
+        let selected_owned =
+            (!sold).then(|| self.selection.mech.min(owned.len().saturating_sub(1)));
         let selected = match focus {
-            BayList::ForSale => for_sale.get(selected_for_sale),
-            BayList::Owned => owned.get(selected_owned),
+            BayList::ForSale => selected_for_sale.and_then(|at| for_sale.get(at)),
+            BayList::Owned => selected_owned.and_then(|at| owned.get(at)),
         }
         .cloned();
         let price = selected.as_ref().map_or(0, |row| row.price);
@@ -2576,7 +2685,8 @@ impl Shell {
             balance: career.balance,
             net_worth: ending::net_worth(career, year),
             threshold: ending::RICH_THRESHOLD,
-            resource: ending::resource(career, year),
+            resource: self.ending_film().unwrap_or(ending::POOR_ENDING),
+            defeat: self.defeat().map(|(defeat, loss)| defeat.line(loss)),
             contracts_completed: self.contracts_completed(),
             missions_flown: self.missions_flown(),
         }
@@ -2659,7 +2769,8 @@ fn bay_refusal(refusal: lab::Refusal) -> String {
         }
         lab::Refusal::OverCapacity { .. }
         | lab::Refusal::NotRepairable
-        | lab::Refusal::NothingToRepair => "The bay refused the transaction.".to_owned(),
+        | lab::Refusal::NothingToRepair
+        | lab::Refusal::AlreadyIntact => "The bay refused the transaction.".to_owned(),
     }
 }
 
@@ -3212,10 +3323,13 @@ pub struct ContractDetail {
 pub struct ContractsView {
     pub board_open: bool,
     pub offers: Vec<OfferLine>,
-    pub selected: usize,
+    /// The offer picked; none until the player picks one, unless the board
+    /// has only the one ([`Shell::picked_offer`]).
+    pub selected: Option<usize>,
+    /// The picked offer's contract, or the held one on a closed board.
     pub detail: Option<ContractDetail>,
     pub mission_pending: bool,
-    /// The current date and, on an open board, what taking the selected
+    /// The current date and, on an open board, what taking the picked
     /// offer would mean for the date and for the other offers.
     pub calendar: CalendarView,
 }
@@ -3281,7 +3395,8 @@ pub struct PersonnelView {
     pub family: PersonnelFamily,
     pub query: String,
     pub selected_support: usize,
-    pub selected_offered: usize,
+    /// None once the picked one is hired, until another is picked.
+    pub selected_offered: Option<usize>,
     pub salary_rate: i32,
     pub settlement_expenses: i32,
     pub deployment: Vec<LanceLine>,
@@ -3338,8 +3453,10 @@ pub struct HangarView {
     pub for_sale: Vec<HangarRow>,
     /// The career's hangar, in its own order.
     pub owned: Vec<HangarRow>,
-    pub selected_for_sale: usize,
-    pub selected_owned: usize,
+    /// The row marked on each list; none on the list a Mech has just been
+    /// bought or sold from, until the player picks another.
+    pub selected_for_sale: Option<usize>,
+    pub selected_owned: Option<usize>,
     /// Which list the detail pane and the readout follow.
     pub focus: BayList,
     /// That row, already resolved; `None` when both lists are empty.
@@ -3373,8 +3490,8 @@ impl Default for HangarView {
             market_available: false,
             for_sale: Vec::new(),
             owned: Vec::new(),
-            selected_for_sale: 0,
-            selected_owned: 0,
+            selected_for_sale: Some(0),
+            selected_owned: Some(0),
             focus: BayList::default(),
             selected: None,
             balance: 0,
@@ -3399,6 +3516,9 @@ pub struct DebriefView {
     pub text: Option<DebriefText>,
     /// The news page is the one shown.
     pub news_open: bool,
+    /// What the won contract hands over as the debrief is left
+    /// ([`mercs_campaign::awards`]), a line each; empty where nothing.
+    pub awards: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3410,6 +3530,9 @@ pub struct EndingView {
     pub net_worth: i32,
     pub threshold: i32,
     pub resource: &'static str,
+    /// What became of the pilot, where the career ended on a mission it
+    /// lost: said in place of the company's worth (never under Classic).
+    pub defeat: Option<&'static str>,
     pub contracts_completed: u32,
     pub missions_flown: u32,
 }
@@ -3424,6 +3547,7 @@ impl Default for EndingView {
             net_worth: 0,
             threshold: ending::RICH_THRESHOLD,
             resource: ending::POOR_ENDING,
+            defeat: None,
             contracts_completed: 0,
             missions_flown: 0,
         }
@@ -3440,7 +3564,8 @@ pub struct OptionsView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaveLoadView {
     pub slots: Vec<SlotSummary>,
-    pub selected: usize,
+    /// None once the selected save is deleted, until another is picked.
+    pub selected: Option<usize>,
     pub current_slot: Option<String>,
     pub can_save: bool,
     pub slot_name_entry: String,
@@ -3625,7 +3750,10 @@ mod tests {
                 view.selected.as_ref().map(|r| (r.list, r.index)),
                 Some((list, 1))
             );
-            assert_eq!((view.selected_owned, view.selected_for_sale), (1, 1));
+            assert_eq!(
+                (view.selected_owned, view.selected_for_sale),
+                (Some(1), Some(1))
+            );
         }
         assert_eq!(shell.career, original, "switching tabs is selection only");
         shell.career.as_mut().unwrap().hangar.clear();
@@ -3777,6 +3905,7 @@ mod tests {
         for _ in 0..HANGAR_CAPACITY {
             shell.buy_mech(0);
         }
+        shell.select_for_sale(0);
         let view = hangar_view_of(&shell);
         assert!(view.hangar_full && !view.can_buy);
         assert_eq!(

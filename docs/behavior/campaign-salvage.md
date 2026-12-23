@@ -184,8 +184,11 @@ The debrief text `0x1001D4EC`, reached from the text builder `0x1001E89A`
 on a success in career mode, appends "No opportunity for salvage was
 available" when `0x100C994C` is set, or "No mechs were salvaged" when it is
 clear and the count is zero. The shell also carries the strings "Salvaged
-Mechs:" and "Salvaged weapons:", and no reference to either was found; the
-positive listing is an open item.
+Mechs:" and "Salvaged weapons:". **Settled 2026-12-23**: they list the
+contract's own salvage lists, which the DOS release hands over and Titanium
+switched off when this screen came
+([contract progression](campaign-contract-progression.md), *What a won contract
+hands over*).
 
 ## The salvage screen
 
@@ -428,7 +431,9 @@ percentage: offered support records against `+0x12`, and the records on
 readings can hold, but the roll means the list is also consulted after a
 mission, and the `SMHL` record's extra word at `+0x9C7` is a percentage.
 *Settled 2026-09-23:* no instruction in the shell reads `+0x9CE`, and nothing
-moves an entry of `0x100CD130` into the hangar in mode 0. A novice pilot's
+moves an entry of `0x100CD130` into the hangar in mode 0. *And 2026-12-23*:
+the other list is the definition's `SWNL` items, not support records; both are
+the contract's salvage, live in the DOS release. A novice pilot's
 Mechs come from the definition's offered list instead. See *The start
 definitions* in [contract progression](campaign-contract-progression.md).
 
@@ -437,7 +442,6 @@ definitions* in [contract progression](campaign-contract-progression.md).
 - The `0x18` bytes after each section's three floats, and the `0x70` and
   `0x300` blocks the node carries that the writer does not emit.
 - Whether `0x1001D1D3` after the screen re-applies the settlement.
-- The positive listing under "Salvaged Mechs:" and "Salvaged weapons:".
 - `0x10048DF5` on the commit.
 
 ## A contract's promised salvage (OpenMercs departure, both presets, 2026-12-19)
@@ -600,6 +604,12 @@ Corrections to the earlier prose:
 - The CASE conversion rounds to a hundred then compares against 9550. That arm
   is unreachable; the safe compiled-result choice and bounds on an out-of-range
   candidate roll are explicit in ADR 0028, not claimed as defined legacy output.
+
+**A stored wreck's damaged parts (OpenMercs, both rulesets, [ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md)).**
+The original stores a wreck without reading `+0x4E8`, and its Mech has no place for a part's condition, so every part
+the screen called damaged came off in the lab intact. `SalvageSession::store` now takes them off first, as TAKE does:
+damaged, into the stores, their slots free. They need room in the hold (the store is refused without it) and do not count
+towards the 18 of a category. The wreck's line counts them.
 
 The +0x4E8 table's scalar consumers are the salvage loader, display and item
 transfer. Yield damage tags extracted inventory; destroyed critical codes are

@@ -1,6 +1,6 @@
 use super::*;
 use mercs_campaign::lab::ArmourSide;
-use mercs_shell::shell::{LabCategory, LabInventoryLine, MechLabView};
+use mercs_shell::shell::{LabCategory, LabInventoryLine, MechLabView, StockFilter};
 
 #[derive(Clone, Copy)]
 enum LabDrag {
@@ -27,9 +27,125 @@ fn dragged_stock<'a>(
     }
 }
 
+/// **Two clicks on one thing are one press** of its own action: a row of
+/// the inventory fits, a fitted part comes off. `clicked` is this pass's
+/// click on `what`; the answer is whether it is the second within
+/// [`TWO_CLICKS`] of the first. The toolkit's own double click counts any
+/// two clicks near in time, so one on FIT and one on the row that moved up
+/// under the pointer would be a pair.
+pub(super) fn twice(context: &egui::Context, what: egui::Id, clicked: bool) -> bool {
+    if !clicked {
+        return false;
+    }
+    let now = context.input(|i| i.time);
+    let key = egui::Id::new("lab-first-click");
+    context.data_mut(|d| {
+        let pair = d
+            .get_temp::<(egui::Id, f64)>(key)
+            .is_some_and(|(first, at)| first == what && now - at <= TWO_CLICKS);
+        if pair {
+            d.remove::<(egui::Id, f64)>(key);
+        } else {
+            d.insert_temp(key, (what, now));
+        }
+        pair
+    })
+}
+
+/// The longest between two clicks that are a pair, in seconds: Windows' own
+/// default, and slow enough for a finger.
+const TWO_CLICKS: f64 = 0.5;
+
+/// **A surface that takes the clicks behind what it holds**: laid down
+/// before `add`'s widgets, so each button on it keeps its own (a frame that
+/// interacts after its children covers them). The pointer's alone: no stop
+/// for the focus, and a drag goes to the list it lies in.
+fn pressable<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::CLICK), |ui| {
+        // A label whose text can be marked takes the press.
+        ui.style_mut().interaction.selectable_labels = false;
+        add(ui)
+    })
+}
+
+/// **What a drag takes up, and what a click presses**: the toolkit's drag
+/// source, which starts its drag as the button goes down and hears no click.
+/// Here the drag starts once the pointer moves, so a press leaves the words
+/// where they are. The answer's focus is the source's own stop, which the
+/// pad passes over as before; its clicks are the pointer's.
+fn drag_source(
+    ui: &mut Ui,
+    id: egui::Id,
+    payload: LabDrag,
+    contents: impl FnOnce(&mut Ui),
+) -> egui::Response {
+    if ui.ctx().is_being_dragged(id) {
+        return ui.dnd_drag_source(id, payload, contents).response;
+    }
+    let drawn = ui.scope(contents).response.rect;
+    let stop = ui.interact(drawn, id.with("stop"), egui::Sense::drag());
+    let hand = ui
+        .interact(drawn, id, ui::POINTER_ONLY)
+        .on_hover_cursor(egui::CursorIcon::Grab);
+    stop | hand
+}
+
+/// **A fitted part's name with its technology under it**, in the words of
+/// the inventory's rows, so the mark takes nothing from the name's width; a
+/// part without one is [`equipment_label`]'s. A narrow cell says `IS`.
+fn part_label(ui: &mut Ui, title: &str, tint: theme::Colour, technology: Option<&str>) {
+    let Some(technology) = technology else {
+        equipment_label(ui, title, tint);
+        return;
+    };
+    equipment_stripe(ui, tint);
+    let (place, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), PART_LINES),
+        egui::Sense::hover(),
+    );
+    let mut name = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(place)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    equipment_name(&mut name, title);
+    let ink = colour(palette::TEXT_MUTED);
+    let line = |words: &str| {
+        ui.painter()
+            .layout_no_wrap(words.to_owned(), ui::font_id(&type_ramp::LIST_SUB), ink)
+    };
+    let mut mark = line(technology);
+    if mark.size().x > place.width() {
+        mark = line(short_technology(technology));
+    }
+    let at = egui::pos2(place.left(), place.bottom() - mark.size().y);
+    ui.painter().galley(at, mark, ink);
+}
+
+/// A technology's words where they have no room, as the Hangar's loadout
+/// writes them: `IS` for `Inner Sphere`.
+pub(super) fn short_technology(technology: &str) -> &str {
+    if technology == "Inner Sphere" {
+        "IS"
+    } else {
+        technology
+    }
+}
+
+/// The height of a part's name and its technology in a slot.
+const PART_LINES: f32 = 34.0;
+
 fn equipment_label(ui: &mut Ui, title: &str, tint: theme::Colour) {
+    equipment_stripe(ui, tint);
+    equipment_name(ui, title);
+}
+
+fn equipment_stripe(ui: &mut Ui, tint: theme::Colour) {
     let (stripe, _) = ui.allocate_exact_size(egui::vec2(4.0, 28.0), egui::Sense::hover());
     ui.painter().rect_filled(stripe, 1.0, colour(tint));
+}
+
+fn equipment_name(ui: &mut Ui, title: &str) {
     let font = ui::font_id(&type_ramp::BODY_SMALL);
     let response = ui.add(
         egui::Label::new(
@@ -43,6 +159,91 @@ fn equipment_label(ui: &mut Ui, title: &str, tint: theme::Colour) {
         ui::explain_on_focus(ui, &response, title);
     }
     response.on_hover_text(title);
+}
+
+/// **The count of a row's copies** as the store writes it, `× 4`; nothing
+/// for a single one.
+pub(super) fn copies_words(quantity: usize) -> Option<String> {
+    (quantity > 1).then(|| format!("× {quantity}"))
+}
+
+/// **An inventory row's name and its count of copies**, the name cut to
+/// leave the count whole.
+fn stock_label(ui: &mut Ui, item: &LabInventoryLine, count: Option<&str>) {
+    let tint = category_colour(item.category);
+    let Some(count) = count else {
+        equipment_label(ui, &item.label, tint);
+        return;
+    };
+    label_beside(
+        ui,
+        &item.label,
+        tint,
+        count,
+        &type_ramp::BODY_SMALL,
+        palette::TEXT,
+    );
+}
+
+/// A part's name and, beside it, `words` in full: the name is cut to leave
+/// them their room.
+fn label_beside(
+    ui: &mut Ui,
+    title: &str,
+    tint: theme::Colour,
+    words: &str,
+    style: &theme::TypeStyle,
+    ink: theme::Colour,
+) {
+    let (font, ink) = (ui::font_id(style), colour(ink));
+    let wide = ui
+        .painter()
+        .layout_no_wrap(words.to_owned(), font.clone(), ink)
+        .size()
+        .x;
+    let gap = ui.spacing().item_spacing.x;
+    let room = (ui.available_width() - wide - gap).max(0.0);
+    ui.scope(|ui| {
+        ui.set_max_width(room);
+        equipment_label(ui, title, tint);
+    });
+    ui.add(egui::Label::new(RichText::new(words).font(font).color(ink)).extend());
+}
+
+/// **The inventory's tabs**, the weapons in the lab's order and their
+/// ammunition after them, with the word each frame writes.
+pub(super) const STOCK_TABS: [(StockFilter, &str); 6] = [
+    (StockFilter::All, "All"),
+    (StockFilter::Missile, "Missiles"),
+    (StockFilter::Ballistic, "Ballistics"),
+    (StockFilter::Energy, "Energy"),
+    (StockFilter::Ammunition, "Ammo"),
+    (StockFilter::Equipment, "Equipment"),
+];
+
+/// The tab's ink, its items' own: none for ALL and AMMO, which hold every
+/// weapon's.
+pub(super) fn tab_category(filter: StockFilter) -> Option<LabCategory> {
+    match filter {
+        StockFilter::Missile => Some(LabCategory::Missile),
+        StockFilter::Ballistic => Some(LabCategory::Ballistic),
+        StockFilter::Energy => Some(LabCategory::Energy),
+        StockFilter::Equipment => Some(LabCategory::Equipment),
+        StockFilter::All | StockFilter::Ammunition | StockFilter::Damaged => None,
+    }
+}
+
+/// **The inventory's rows under a tab and a search** (`search` in lower
+/// case), desktop and touch.
+pub(super) fn stock_shown<'a>(
+    view: &'a MechLabView,
+    filter: StockFilter,
+    search: &'a str,
+) -> impl Iterator<Item = &'a LabInventoryLine> {
+    view.inventory.iter().filter(move |item| {
+        filter.lists(item.category, item.ammunition, item.damaged)
+            && item.label.to_lowercase().contains(search)
+    })
 }
 
 fn drop_into_section(
@@ -177,7 +378,8 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                 } else {
                     critical.label.clone()
                 };
-                let frame = egui::Frame::new()
+                let mut pressed = false;
+                let cell = pressable(ui, |ui| egui::Frame::new()
                     .inner_margin(6)
                     .fill(if target {
                         colour(tint).gamma_multiply(0.18)
@@ -206,13 +408,13 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                                         palette::TEXT_MUTED,
                                         &format!("{:02}", critical.slot + 1),
                                     );
-                                    equipment_label(ui, &title, tint);
+                                    part_label(ui, &title, tint, critical.technology);
                                 });
                             };
                             let source = if critical.code != 0 && critical.remove_refusal.is_none()
                             {
                                 Some(
-                                    ui.dnd_drag_source(
+                                    drag_source(ui,
                                         egui::Id::new((
                                             "lab-installed",
                                             section.index,
@@ -224,13 +426,13 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                                         },
                                         contents,
                                     )
-                                    .response
-                                    .on_hover_text("Drag to inventory to remove this item."),
+                                    .on_hover_text("Double-click, or drag to the inventory, to remove this item."),
                                 )
                             } else {
                                 contents(ui);
                                 None
                             };
+                            pressed = source.as_ref().is_some_and(egui::Response::clicked);
                             if critical.code != 0 {
                                 let minus = step_response(ui, "−", critical.remove_refusal);
                                 let part = Ringed::Fitted(section.index, critical.slot);
@@ -269,7 +471,17 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
                                 }
                             }
                         });
-                    });
+                    }));
+                let frame = cell.inner;
+                // Two clicks take off the part the slot belongs to, all its
+                // slots with it; a fixed or a reserved one stays and the bar
+                // says why.
+                let part = egui::Id::new(("lab-slot", section.index, critical.slot, critical.code));
+                if critical.code != 0
+                    && twice(ui.ctx(), part, pressed || cell.response.clicked())
+                {
+                    take_off(shell, section.index, critical);
+                }
                 if critical.changed {
                     ui.painter().circle_filled(
                         frame.response.rect.right_top() + egui::vec2(-4.0, 4.0),
@@ -321,6 +533,23 @@ fn critical_grid(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) -> Option<e
         );
     }
     first_off
+}
+
+/// **Two clicks on a fitted part** (a touch slot's two taps): it comes off
+/// as its `−` takes it off, and one that stays says why in the notice, which
+/// a dark `−` leaves to a hover.
+pub(super) fn take_off(
+    shell: &mut Shell,
+    section: usize,
+    part: &mercs_shell::shell::CriticalLine,
+) -> Effect {
+    match part.remove_refusal {
+        Some(why) => {
+            shell.notice = Some(why.to_owned());
+            Effect::None
+        }
+        None => remove_part(shell, section, part.slot),
+    }
 }
 
 /// **A fitted part taken off, and a line in the log when the lab refuses
@@ -748,12 +977,16 @@ fn step_response(ui: &mut Ui, text: &str, refusal: Option<&str>) -> egui::Respon
 /// A cell of the weapon groups' grid: lit when it is the choice, dark
 /// with its reason while the lab's edits are refused.
 fn group_cell(ui: &mut Ui, text: &str, lit: bool, refusal: Option<&str>, hint: &str) -> bool {
+    // Exactly a column wide: the kit's padding made CHAIN wider than G1, and
+    // put the columns after it out of line with the rows below.
+    let padding = std::mem::replace(&mut ui.spacing_mut().button_padding.x, 0.0);
     let response = ui.add_enabled(
         refusal.is_none(),
         egui::Button::new(text)
             .selected(lit)
             .min_size(egui::vec2(GROUP_CELL, GROUP_ROW)),
     );
+    ui.spacing_mut().button_padding.x = padding;
     let response = ui::follow_focus(response);
     if let Some(reason) = refusal {
         ui::explain_on_focus(ui, &response, reason);
@@ -762,8 +995,9 @@ fn group_cell(ui: &mut Ui, text: &str, lit: bool, refusal: Option<&str>, hint: &
     response.on_hover_text(hint).clicked()
 }
 
-/// The weapon groups' grid: five cells to a row beside the row's name.
-const GROUP_CELL: f32 = 60.0;
+/// The weapon groups' grid: five cells to a row beside the row's name, each
+/// as wide as a heading of two figures ("G1 \u{b7} 14").
+const GROUP_CELL: f32 = 76.0;
 const GROUP_ROW: f32 = 28.0;
 const GROUP_GAP: f32 = 4.0;
 /// The most of the weapons' rows shown before they scroll.
@@ -771,7 +1005,7 @@ const GROUP_ROWS_SHOWN: f32 = 10.0;
 /// The weapon groups' strip at the right column's foot, its panel's height.
 const GROUPS_STRIP: f32 = 64.0;
 /// The weapon groups' window, and whether it is open (a context key).
-const GROUPS_WINDOW_WIDTH: f32 = 560.0;
+const GROUPS_WINDOW_WIDTH: f32 = 700.0;
 const WEAPON_GROUPS_OPEN: &str = "lab-weapon-groups-open";
 /// The Fitting costs window, open, and the pass it was last drawn.
 const COST_DETAILS_OPEN: &str = "lab-cost-details";
@@ -1223,6 +1457,10 @@ fn refused_in_bar(ui: &mut Ui, notice: &Option<String>, reason: Option<&str>) {
     );
 }
 
+/// What ALLOCATE REMAINING ARMOUR does.
+const FILL_ARMOUR_HINT: &str = "Spread the armour the free tonnage allows evenly over the front. \
+     Rear armour stays as it is.";
+
 /// One row of the Whole Mech panel: in a card too narrow for it (a 5:4
 /// screen's) it wraps rather than widen the card, and in one narrower than
 /// 16:9 gives, its controls stand a little closer.
@@ -1266,6 +1504,9 @@ const NARROW_CARD: f32 = 500.0;
 /// 16:9 the kinds take the small type too. Why a button is refused is under
 /// the line, once where both say the same.
 fn kinds_line(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
+    if !(view.sink_switch || view.ferro_fibrous || view.endo_steel) {
+        return;
+    }
     let room = ui.available_width();
     let narrow = room < NARROW_CARD;
     let mut reasons: Vec<&str> = Vec::new();
@@ -1364,7 +1605,12 @@ fn groups_strip(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
             muted(ui, &fire);
         });
     });
+    // Its own opaque ground: the kit's window is glass, and a grid of small
+    // cells cannot be read over the cards and the Mech behind it.
+    let ground =
+        egui::Frame::window(&context.style()).fill(colour(palette::PANEL_GLASS).to_opaque());
     let shown = egui::Window::new("Weapon groups")
+        .frame(ground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -1484,7 +1730,19 @@ fn weapon_groups(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                 row(
                     ui,
                     &mut |ui| {
-                        equipment_label(ui, &weapon.label, category_colour(weapon.category));
+                        let tint = category_colour(weapon.category);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        match weapon.technology {
+                            Some(technology) => label_beside(
+                                ui,
+                                &weapon.label,
+                                tint,
+                                technology,
+                                &type_ramp::LIST_SUB,
+                                palette::TEXT_MUTED,
+                            ),
+                            None => equipment_label(ui, &weapon.label, tint),
+                        }
                     },
                     &mut |ui, group| {
                         let here = weapon.in_group(group);
@@ -2099,7 +2357,10 @@ pub(super) fn draw(
             });
             ui.add_space(16.0);
             section_label(ui, "Inventory");
-            muted(ui, "Drag to criticals or a section; drag back to remove");
+            muted(
+                ui,
+                "Double-click to fit or remove, or drag to a slot and back",
+            );
             let search_id = egui::Id::new("lab-stock-search");
             let mut search = context
                 .data(|d| d.get_temp::<String>(search_id))
@@ -2113,26 +2374,16 @@ pub(super) fn draw(
             context.data_mut(|d| d.insert_temp(search_id, search.clone()));
             let filter_id = egui::Id::new("lab-stock-filter");
             let mut filter = context
-                .data(|d| d.get_temp::<Option<LabCategory>>(filter_id))
-                .flatten();
+                .data(|d| d.get_temp::<StockFilter>(filter_id))
+                .unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
-                if ui.selectable_label(filter.is_none(), "All").clicked() {
-                    filter = None;
-                }
-                for (category, title) in [
-                    (LabCategory::Missile, "Missiles"),
-                    (LabCategory::Ballistic, "Ballistics"),
-                    (LabCategory::Energy, "Energy"),
-                    (LabCategory::Equipment, "Equipment"),
-                ] {
-                    if ui
-                        .selectable_label(
-                            filter == Some(category),
-                            RichText::new(title).color(colour(category_colour(category))),
-                        )
-                        .clicked()
-                    {
-                        filter = Some(category);
+                for (tab, title) in STOCK_TABS {
+                    let mut words = RichText::new(title);
+                    if let Some(category) = tab_category(tab) {
+                        words = words.color(colour(category_colour(category)));
+                    }
+                    if ui.selectable_label(filter == tab, words).clicked() {
+                        filter = tab;
                     }
                 }
             });
@@ -2149,16 +2400,14 @@ pub(super) fn draw(
                         muted(ui, "No loose equipment. Removed items appear here.");
                     }
                     // The rows' places, for the ring kept after A (ADR 0302).
-                    for (place, item) in view
-                        .inventory
-                        .iter()
-                        .filter(|item| {
-                            (filter.is_none() || filter == Some(item.category))
-                                && item.label.to_lowercase().contains(&search.to_lowercase())
-                        })
-                        .enumerate()
-                    {
-                        egui::Frame::new()
+                    let words = search.to_lowercase();
+                    for (place, item) in stock_shown(view, filter, &words).enumerate() {
+                        let source = egui::Id::new(("lab-stock-item", item.index));
+                        // A drag takes one copy: what it carries has no count.
+                        let count = copies_words(item.quantity)
+                            .filter(|_| !context.is_being_dragged(source));
+                        let mut pressed = false;
+                        let row = pressable(ui, |ui| egui::Frame::new()
                             .fill(colour(palette::ROW))
                             .inner_margin(6)
                             .show(ui, |ui| {
@@ -2181,17 +2430,17 @@ pub(super) fn draw(
                                         ui.set_width((ui.available_width() - 2.0).max(60.0));
                                         ui.vertical(|ui| {
                                             ui.horizontal(|ui| {
-                                                equipment_label(
-                                                    ui,
-                                                    &item.label,
-                                                    category_colour(item.category),
-                                                );
+                                                stock_label(ui, item, count.as_deref());
                                             });
                                             if !item.detail.is_empty() {
                                                 label(
                                                     ui,
                                                     &type_ramp::FOOTNOTE,
-                                                    palette::TEXT_MUTED,
+                                                    if item.damaged {
+                                                        palette::MONEY_NEG
+                                                    } else {
+                                                        palette::TEXT_MUTED
+                                                    },
                                                     &item.detail,
                                                 );
                                             }
@@ -2199,17 +2448,18 @@ pub(super) fn draw(
                                     };
                                     let response = if item.draggable && view.distribution.is_none()
                                     {
-                                        ui.dnd_drag_source(
-                                            egui::Id::new(("lab-stock-item", item.index)),
+                                        drag_source(
+                                            ui,
+                                            source,
                                             LabDrag::Stock(item.index),
                                             contents,
                                         )
-                                        .response
                                     } else {
                                         ui.scope(contents).response
                                     };
+                                    pressed = response.clicked();
                                     let hint = item.place_detail.as_deref().unwrap_or(
-                                        "Drag onto a section or empty critical to fit.",
+                                        "Double-click to fit into the selected section, or drag onto a section or empty critical.",
                                     );
                                     // Y on either of the row's stops fits it
                                     // (ADR 0302); a dark FIT's stop is its
@@ -2271,7 +2521,16 @@ pub(super) fn draw(
                                     }
                                     response.on_hover_text(hint);
                                 });
-                            });
+                            }));
+                        // Two clicks do what FIT does, and where FIT is dark
+                        // the refusal is the bar's.
+                        if twice(
+                            context,
+                            source.with(&item.label),
+                            pressed || row.response.clicked(),
+                        ) {
+                            shell.lab_place(item.index, view.selected_section);
+                        }
                         ui.add_space(4.0);
                     }
                     if let Some(LabDrag::Installed { .. }) =
@@ -2312,6 +2571,9 @@ pub(super) fn draw(
                                     shell.buy_lab_refit(kit.index);
                                 }
                                 label(ui, &type_ramp::BODY_SMALL, palette::TEXT, kit.label);
+                                if let Some(count) = copies_words(kit.quantity) {
+                                    label(ui, &type_ramp::BODY_SMALL, palette::TEXT, &count);
+                                }
                             });
                             if let Some(reason) = kit.refusal.filter(|_| !view.pending) {
                                 muted(ui, reason);
@@ -2333,62 +2595,79 @@ pub(super) fn draw(
             |ui| {
                 for index in indices {
                     if let Some(section) = view.sections.get(index) {
-                        let card = lab_panel(ui, "", |ui| {
-                            ui.set_min_height(theme::mechlab::SECTION_CARD_HEIGHT - 34.0);
-                            let name = ui.selectable_label(
-                                view.selected_section == index,
-                                section.name.to_uppercase(),
-                            );
-                            if name.clicked() {
-                                shell.select_lab_section(index);
-                            }
-                            ringed(context, &[name.id], Ringed::Section(index));
-                            data(
-                                ui,
-                                &format!(
-                                    "{} / {}",
-                                    section.front + section.rear.max(0),
-                                    section.armour_max
-                                ),
-                            );
-                            muted(ui, "ARMOUR");
-                            data(ui, &format!("{}", section.internal));
-                            muted(ui, "INTERNAL");
-                            let filled = section
-                                .criticals
-                                .iter()
-                                .filter(|c| c.active && c.code != 0)
-                                .count();
-                            muted(
-                                ui,
-                                &format!(
-                                    "{filled} / {} criticals",
-                                    section.criticals.iter().filter(|c| c.active).count()
-                                ),
-                            );
-                            let (rack, _) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), 6.0),
-                                egui::Sense::hover(),
-                            );
-                            let slots: Vec<_> =
-                                section.criticals.iter().filter(|c| c.active).collect();
-                            let cell = rack.width() / slots.len().max(1) as f32;
-                            for (i, critical) in slots.iter().enumerate() {
-                                let rect = egui::Rect::from_min_size(
-                                    rack.min + egui::vec2(i as f32 * cell, 0.0),
-                                    egui::vec2((cell - 2.0).max(1.0), 6.0),
+                        let card = pressable(ui, |ui| {
+                            lab_panel(ui, "", |ui| {
+                                ui.set_min_height(theme::mechlab::SECTION_CARD_HEIGHT - 34.0);
+                                let name = ui.selectable_label(
+                                    view.selected_section == index,
+                                    section.name.to_uppercase(),
                                 );
-                                ui.painter().rect_filled(
-                                    rect,
-                                    1.0,
-                                    colour(if critical.code == 0 {
-                                        palette::STROKE_GLASS
-                                    } else {
-                                        category_colour(critical.category)
-                                    }),
+                                if name.clicked() {
+                                    shell.select_lab_section(index);
+                                }
+                                ringed(context, &[name.id], Ringed::Section(index));
+                                data(
+                                    ui,
+                                    &format!(
+                                        "{} / {}",
+                                        section.front + section.rear.max(0),
+                                        section.armour_max
+                                    ),
                                 );
-                            }
+                                muted(ui, "ARMOUR");
+                                data(ui, &format!("{}", section.internal));
+                                muted(ui, "INTERNAL");
+                                let filled = section
+                                    .criticals
+                                    .iter()
+                                    .filter(|c| c.active && c.code != 0)
+                                    .count();
+                                muted(
+                                    ui,
+                                    &format!(
+                                        "{filled} / {} criticals",
+                                        section.criticals.iter().filter(|c| c.active).count()
+                                    ),
+                                );
+                                let (rack, _) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 6.0),
+                                    egui::Sense::hover(),
+                                );
+                                let slots: Vec<_> =
+                                    section.criticals.iter().filter(|c| c.active).collect();
+                                let cell = rack.width() / slots.len().max(1) as f32;
+                                for (i, critical) in slots.iter().enumerate() {
+                                    let rect = egui::Rect::from_min_size(
+                                        rack.min + egui::vec2(i as f32 * cell, 0.0),
+                                        egui::vec2((cell - 2.0).max(1.0), 6.0),
+                                    );
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        1.0,
+                                        colour(if critical.code == 0 {
+                                            palette::STROKE_GLASS
+                                        } else {
+                                            category_colour(critical.category)
+                                        }),
+                                    );
+                                }
+                            })
                         });
+                        // The whole card is the button its name is; the name
+                        // stays the pad's stop.
+                        if card.response.clicked() {
+                            shell.select_lab_section(index);
+                        }
+                        let pointed = card.response.hovered();
+                        let card = card.inner;
+                        if pointed {
+                            ui.painter().rect_stroke(
+                                card.rect,
+                                0.0,
+                                egui::Stroke::new(1.0, colour(palette::STROKE_CONTROL)),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                         drop_into_section(&card, shell, view, index);
                         bumper_badges(
                             ui.painter(),
@@ -2535,9 +2814,19 @@ pub(super) fn draw(
                         let mut open = context
                             .data(|d| d.get_temp::<(bool, u64)>(cost_id))
                             .is_some_and(|(open, _)| open);
-                        if ui.small_button("COST DETAILS").clicked() {
-                            open = true;
-                        }
+                        whole_mech_row(ui, |ui| {
+                            let fill =
+                                step_response(ui, "ALLOCATE REMAINING ARMOUR", view.fill_refusal);
+                            if fill.clicked() {
+                                shell.lab_fill_armour();
+                            }
+                            if view.fill_refusal.is_none() {
+                                fill.on_hover_text(FILL_ARMOUR_HINT);
+                            }
+                            if ui.small_button("COST DETAILS").clicked() {
+                                open = true;
+                            }
+                        });
                         let shown = egui::Window::new("Fitting costs")
                             .open(&mut open)
                             .collapsible(false)
@@ -3351,6 +3640,17 @@ mod tests {
                     ));
                 }
                 let cost = find("COST DETAILS").0;
+                // ALLOCATE REMAINING ARMOUR stands on its line, in the card
+                // and in sight where it is, live or dark.
+                match find("ALLOCATE REMAINING ARMOUR") {
+                    (Some((fill, seen)), 0)
+                        if seen == cost.is_some_and(|c| c.1)
+                            && fill.left() > whole.left()
+                            && fill.right() < whole.right() - 24.0 => {}
+                    // Scrolled out of the column together.
+                    (None, 0) if cost.is_none() => {}
+                    found => wrong.push(format!("{at}: the armour button {found:?}, {cost:?}")),
+                }
                 println!("{at}: {words:?}; COST DETAILS {:?}", cost.map(|c| c.1));
                 // The hint over the slots is one line inside its card, and with
                 // it COST DETAILS is in sight at the two 16:9 sizes players
@@ -3375,6 +3675,103 @@ mod tests {
                     && !cost.is_some_and(|c| c.1)
                 {
                     wrong.push(format!("{at}: COST DETAILS out of sight, {cost:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// **The weapon groups' window is a grid**: at every desktop size each
+    /// group's heading, its fire mode and its button on every weapon's row
+    /// have one centre, five columns evenly apart, no word over another, and
+    /// the window's ground hides the page behind it.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_weapon_groups_window_keeps_its_columns() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut wrong = Vec::new();
+        for size in DESKS {
+            let at = format!("{}x{}", size.0, size.1);
+            let (_, mut shell) = lab_states(&archive).remove(0);
+            shell.lab_group_fire(1, true);
+            let view = shell.mechlab_view(&archive);
+            assert!(view.weapons.len() > 1, "{at}: weapons to list");
+            let mut host = crate::ui::UiHost::new();
+            host.set_reference_height(theme::frame::HEIGHT);
+            let (mut notice, mut effect) = (None, None);
+            let mut texts = Vec::new();
+            let mut opaque = false;
+            for _ in 0..30 {
+                host.run(size, |context| {
+                    let pass = context.cumulative_pass_nr();
+                    context.data_mut(|d| {
+                        d.insert_temp(egui::Id::new(WEAPON_GROUPS_OPEN), (true, pass));
+                    });
+                    super::super::draw(context, &mut shell, &archive, &mut notice, &mut effect);
+                    texts = shown(context);
+                    let window =
+                        egui::LayerId::new(egui::Order::Middle, egui::Id::new("Weapon groups"));
+                    opaque = context.graphics(|g| {
+                        g.get(window).is_some_and(|list| {
+                            list.all_entries().any(|c| match &c.shape {
+                                egui::Shape::Rect(r) => r.rect.width() > 600.0 && r.fill.a() == 255,
+                                egui::Shape::Vec(all) => all.iter().any(|s| {
+                                    matches!(s, egui::Shape::Rect(r)
+                                        if r.rect.width() > 600.0 && r.fill.a() == 255)
+                                }),
+                                _ => false,
+                            })
+                        })
+                    });
+                });
+            }
+            let mut columns: [Vec<egui::Rect>; 5] = Default::default();
+            for (group, column) in columns.iter_mut().enumerate() {
+                let count = view.weapons.iter().filter(|w| w.in_group(group)).count();
+                let heading = format!("G{} · {count}", group + 1);
+                let button = format!("G{}", group + 1);
+                column.extend(
+                    texts
+                        .iter()
+                        .filter(|(said, _, seen)| *seen && (*said == heading || *said == button))
+                        .map(|t| t.1),
+                );
+            }
+            let mut modes: Vec<egui::Rect> = texts
+                .iter()
+                .filter(|(said, _, seen)| *seen && (said == "CHAIN" || said == "GROUP"))
+                .map(|t| t.1)
+                // The row's own name is GROUP too.
+                .filter(|r| r.left() > columns[0][0].left() - 20.0)
+                .collect();
+            modes.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            if modes.len() != 5 || !opaque {
+                wrong.push(format!("{at}: modes {modes:?}, an opaque ground {opaque}"));
+                continue;
+            }
+            if modes
+                .iter()
+                .any(|r| (r.center().y - modes[0].center().y).abs() > 0.5)
+            {
+                wrong.push(format!("{at}: the modes are not level: {modes:?}"));
+            }
+            for (group, column) in columns.iter_mut().enumerate() {
+                column.push(modes[group]);
+                let centre = modes[0].center().x + 80.0 * group as f32;
+                let off = column
+                    .iter()
+                    .map(|r| (r.center().x - centre).abs())
+                    .fold(0.0, f32::max);
+                // The heading, the mode and a button a weapon shown.
+                if column.len() < 4 || off > 1.5 {
+                    wrong.push(format!("{at}: G{} is {off} out: {column:?}", group + 1));
+                }
+                if column.iter().any(|r| r.width() > 78.0) {
+                    wrong.push(format!(
+                        "{at}: G{} runs into the next: {column:?}",
+                        group + 1
+                    ));
                 }
             }
         }
@@ -3957,12 +4354,8 @@ mod tests {
             .center();
         drag_between(&context, shell, &archive, source, target);
         let after = shell.mechlab_view(&archive);
-        assert_eq!(
-            after.inventory.len() + 1,
-            before.inventory.len(),
-            "{:?}",
-            shell.notice
-        );
+        let copies = |view: &MechLabView| view.inventory.iter().map(|i| i.quantity).sum::<usize>();
+        assert_eq!(copies(&after) + 1, copies(&before), "{:?}", shell.notice);
         assert!(
             after.sections[section]
                 .criticals

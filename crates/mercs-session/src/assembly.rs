@@ -817,7 +817,12 @@ pub fn start_on(
                     bytes,
                     launch,
                     rules.durability,
+                    rules.hired_model,
                 );
+                // What he does with no order (`RULE` 150, ADR 0322).
+                if let Some(fighter) = &mut runtime.hired_fighter {
+                    fighter.conduct = rules.hired_conduct;
+                }
             }
             // Sections the career's Mechs lost before are lost from the
             // start, as the original's start-of-mission sweep has them.
@@ -1059,6 +1064,11 @@ pub fn configure(
         "AI state entry: {:?} (MERCS_AI_ENTRY=held for the rule before RULE 107: a saved excursion kept across a rule's entry, so an order could be refused for good, and the selector 0x2100 naming nothing: myb1scn1's escort stood after its first fight)",
         rules.state_entry
     );
+    // **Where a rule that names the group's leader sends an actor** (`RULE`
+    // 151, ADR 0323): in the player's group, to the player; an older
+    // recording and `MERCS_LEADER_SELECTOR=slot` keep the raw word, which
+    // reads as world slot 1.
+    runtime.leader_selector = rules.leader_selector;
     let models = measure_actors(bytes, runtime, report);
     // **Mechs pass through the nuke markers** (the owner's correction, both
     // presets; `MERCS_NUKE_MARKERS=solid` and a recording before `RULE` 20
@@ -1871,6 +1881,15 @@ pub fn configure(
     }
     for (pilot, name) in runtime.pilots.iter_mut().zip(&chassis_of_pilot) {
         pilot.landing_nodes = landing_nodes_of(name);
+    }
+    // **The hired aerotech's Stuka is struck as it was flown** (ADR 0337): a
+    // recording made before `RULE` 150, and `MERCS_HIRED_FIGHTER_MODEL=stuka`,
+    // spread his hits and throw no parts. In his own fighter he is struck
+    // where he is hit and comes apart (ADR 0322).
+    if let Some(fighter) = runtime.hired_fighter
+        && fighter.model == mercs_sim::hired_fighter::HiredModel::Stuka
+    {
+        runtime.clear_actor_tables(runtime.ai[fighter.slot].actor_index);
     }
     Configured {
         controller,

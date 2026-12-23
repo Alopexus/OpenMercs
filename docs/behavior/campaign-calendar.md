@@ -96,10 +96,20 @@ every job, so no offer is lost to another.
    such) and still counts as one (a return in a start's own month is uncertain); only the words
    are gone. A year alone still reads `3039 (month not on record)`. Nothing saved changes.
 5. **A listed start is a planning date.** A projected return after another offer's start is a
-   warning. Nothing is refused, removed or rerolled by date.
+   warning on the board. Nothing is refused, removed or rerolled by date.
 
 The departure signs the deployment's time (`Calendar::sign`) and the save keeps what was
 signed, so the dates charged are the ones the departure review showed.
+
+## What each screen says
+
+The contracts board shows two kinds of line beside the picked offer: its own (its dates, the
+wait, the projected return, that one outcome ends the career, that it leads on to the story's
+last mission), and what taking it does to the other offers and to the board. The departure
+review shows the first kind alone (since 2026-12-24): there the player signs one contract, and a
+line that named another offer read as one of its terms. Both come from `Shell::offer_lines`;
+`BOARD_NOTES` and `DEPARTURE_NOTES` in `crates/mercs-shell/src/shell/calendar.rs` say which
+screen has which.
 
 ## Decisions taken here
 

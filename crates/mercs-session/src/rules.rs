@@ -597,9 +597,25 @@ pub struct FlightRules {
     pub masc: mercs_sim::masc::Masc,
     /// Whether a hired aerotech pilot flies
     /// (`mercs_sim::hired_fighter::HiredFighter`, `RULE` version 149, ADR
-    /// 0321): he does under Enhanced, not under Classic nor in an older
+    /// 0321): he does, under Classic from 150, and not in an older
     /// recording. `MERCS_HIRED_FIGHTER=off` for none.
     pub hired_fighter: mercs_sim::hired_fighter::HiredFighter,
+    /// What he does while he has no order
+    /// (`mercs_sim::hired_fighter::HiredConduct`, `RULE` version 150, ADR
+    /// 0322): under Enhanced he answers a craft that comes after him and gets
+    /// away from anything else that shoots at him.
+    /// `MERCS_HIRED_CONDUCT=escort` for neither.
+    pub hired_conduct: mercs_sim::hired_fighter::HiredConduct,
+    /// The fighter he flies (`mercs_sim::hired_fighter::HiredModel`, `RULE`
+    /// version 150, ADR 0322): the one his record names in both presets, the
+    /// Stuka in an older recording. `MERCS_HIRED_FIGHTER_MODEL=stuka` for that.
+    pub hired_model: mercs_sim::hired_fighter::HiredModel,
+    /// Whose rules send an actor to its group's leader where they name him
+    /// (`mercs_sim::leader_selector::LeaderSelector`, `RULE` version 151, ADR
+    /// 0323): the player's group's in both columns, so that a wingman comes
+    /// back to the player after a kill; nobody's in an older recording.
+    /// `MERCS_LEADER_SELECTOR=slot` for that.
+    pub leader_selector: mercs_sim::leader_selector::LeaderSelector,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1390,6 +1406,39 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredFighter::Flown => {
                     mercs_sim::hired_fighter::HiredFighter::Flown
+                }
+            },
+            leader_selector: match resolved.rules.leader_selector {
+                mercs_campaign::ruleset::LeaderSelector::WorldSlot => {
+                    mercs_sim::leader_selector::LeaderSelector::WorldSlot
+                }
+                mercs_campaign::ruleset::LeaderSelector::PlayersGroup => {
+                    mercs_sim::leader_selector::LeaderSelector::PlayersGroup
+                }
+                mercs_campaign::ruleset::LeaderSelector::EveryGroup => {
+                    mercs_sim::leader_selector::LeaderSelector::EveryGroup
+                }
+            },
+            hired_conduct: match resolved.rules.hired_conduct {
+                mercs_campaign::ruleset::HiredConduct::Escort => {
+                    mercs_sim::hired_fighter::HiredConduct::Escort
+                }
+                mercs_campaign::ruleset::HiredConduct::Defends => {
+                    mercs_sim::hired_fighter::HiredConduct::Defends
+                }
+                mercs_campaign::ruleset::HiredConduct::Direct => {
+                    mercs_sim::hired_fighter::HiredConduct::Direct
+                }
+                mercs_campaign::ruleset::HiredConduct::Evades => {
+                    mercs_sim::hired_fighter::HiredConduct::Evades
+                }
+            },
+            hired_model: match resolved.rules.hired_model {
+                mercs_campaign::ruleset::HiredModel::Stuka => {
+                    mercs_sim::hired_fighter::HiredModel::Stuka
+                }
+                mercs_campaign::ruleset::HiredModel::Own => {
+                    mercs_sim::hired_fighter::HiredModel::Own
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

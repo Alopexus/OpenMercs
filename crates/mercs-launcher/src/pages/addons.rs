@@ -262,7 +262,7 @@ impl Pages {
         if self.addons.status.is_none()
             && self.addons.error.is_none()
             && self.addons.job.is_none()
-            && ui.is_enabled()
+            && self.free()
         {
             self.query_packages(Action::Refresh);
         }

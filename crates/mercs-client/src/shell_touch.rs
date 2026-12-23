@@ -120,6 +120,9 @@ pub(super) enum Act {
     /// MechLab: a slot's remove button, its section and slot
     /// (`lab_remove`).
     LabRemove(usize, usize),
+    /// Two taps on a fitted part: as [`Self::LabRemove`], and one that
+    /// stays says why.
+    LabTakeOff(usize, usize),
     /// MechLab: an armour stepper, its section, REAR (true) or FRONT, and
     /// the step (`lab_armour`).
     LabArmour(usize, bool, i32),
@@ -138,6 +141,8 @@ pub(super) enum Act {
     LabEndoSteel(bool),
     /// MechLab: ARMOUR SPACE's step (`lab_armour_allowance`).
     LabAllowance(i32),
+    /// MechLab: ALLOCATE REMAINING beside it (`lab_fill_armour`).
+    LabFillArmour,
     /// A design's MechLab, PAINT: a row's step (ADR 0287,
     /// `mechlab_screen::step_paint`).
     LabPaint(mechlab_screen::PaintRow, i8),
@@ -1004,7 +1009,8 @@ pub(super) fn accept_label(board_open: bool, progression_pending: bool) -> &'sta
 /// the reading pane (504, the data line on top); the primary at the bottom
 /// bar's right, as the desktop words it. With the board closed, the left
 /// panel is the story's next contract's figures. The pad starts on the
-/// selected offer.
+/// picked offer, or on the first one with none picked, which it does not
+/// pick; the primary is greyed until one is.
 pub(super) fn contracts(
     context: &egui::Context,
     board: &mercs_shell::shell::ContractsView,
@@ -1048,7 +1054,7 @@ pub(super) fn contracts(
                         .refusal
                         .clone()
                         .unwrap_or_else(|| super::offer_summary(offer));
-                    let selected = offer.index == board.selected;
+                    let selected = Some(offer.index) == board.selected;
                     let id = egui::Id::new(("touch-offer", offer.index));
                     let refused = offer.refusal.is_some();
                     let pressed = row_two(
@@ -1075,7 +1081,7 @@ pub(super) fn contracts(
                         ),
                         selected,
                     );
-                    if selected {
+                    if offer.index == board.selected.unwrap_or(0) {
                         start_here(ui, id);
                     }
                     if pressed.clicked() {
@@ -1134,7 +1140,7 @@ pub(super) fn contracts(
                     if let Some(refusal) = board
                         .offers
                         .iter()
-                        .find(|o| o.index == board.selected)
+                        .find(|o| Some(o.index) == board.selected)
                         .and_then(|o| o.refusal.as_ref())
                     {
                         read_line(ui, &touch_ramp().data, palette::MONEY_NEG, refusal);
@@ -1171,7 +1177,7 @@ pub(super) fn contracts(
                     ui,
                     &touch_ramp().data,
                     palette::TEXT_MUTED,
-                    "Choose an offer.",
+                    mercs_shell::shell::CHOOSE_A_CONTRACT,
                 ),
             },
         );
@@ -1179,7 +1185,10 @@ pub(super) fn contracts(
             let label = accept_label(board.board_open, progression_pending);
             let width = kit::button_width(ui.painter(), label, Kind::Primary).max(240.0);
             let id = egui::Id::new("touch-accept");
-            if kit::button(ui, id, bar.primary(width), label, Kind::Primary, true).clicked() {
+            let waiting = board.board_open && board.selected.is_none();
+            if kit::button_waiting(ui, id, bar.primary(width), label, Kind::Primary, waiting)
+                .clicked()
+            {
                 act = Some(Act::Accept);
             }
             if board.offers.is_empty() || !board.board_open {
@@ -1458,37 +1467,19 @@ pub(super) fn departure(
         )
         .bottom()
             + 8.0;
-        // The date and what this departure means for it (item 17): every
-        // warning, and the two lines that say how long and when back. The
-        // board showed the rest; this page has no scroll.
+        // The date and what this departure means for it (item 17).
         let dated = format!("Current date  {}", departure.calendar.date);
         let mut notes: Vec<(&str, theme::Colour)> = Vec::new();
         if !departure.calendar.date.is_empty() {
             notes.push((&dated, palette::TEXT));
-            let (warnings, plain): (Vec<_>, Vec<_>) =
-                departure.calendar.lines.iter().partition(|l| l.warning);
-            notes.extend(
-                plain
-                    .iter()
-                    .filter(|l| {
-                        [
-                            "Runs ",
-                            "A generated",
-                            "Projected return",
-                            "The company waits",
-                            "No dates",
-                            "This campaign",
-                        ]
-                        .iter()
-                        .any(|start| l.text.starts_with(start))
-                    })
-                    .map(|l| (l.text.as_str(), palette::TEXT_MUTED)),
-            );
-            notes.extend(
-                warnings
-                    .iter()
-                    .map(|l| (l.text.as_str(), palette::AMBER_BRIGHT)),
-            );
+            notes.extend(departure.calendar.lines.iter().map(|l| {
+                let ink = if l.warning {
+                    palette::AMBER_BRIGHT
+                } else {
+                    palette::TEXT_MUTED
+                };
+                (l.text.as_str(), ink)
+            }));
         }
         notes.push((
             "Commit to this contract and its intervening missions. Purchases, hiring and sales resume when the contract is resolved.",
@@ -1847,6 +1838,10 @@ pub(super) fn debrief(
                 None => {}
             }
             ui.add_space(12.0);
+            // What the contract hands over, after the outcome it is for.
+            for line in &debrief.awards {
+                read_line(ui, &touch_ramp().data, palette::TEXT_MUTED, line);
+            }
             let aerotech: Vec<String> = record.aerotech_lost.iter().cloned().collect();
             for (lost, what) in [
                 (&record.mechs_lost, "Mechs lost"),
@@ -2414,7 +2409,7 @@ fn salvage_page(
                 x,
                 cy,
                 &format!(
-                    "Hangar {} / 12 · storage {} / {HOLD_CAPACITY} · no charge or credit",
+                    "Hangar {} / 12 · storage {} slots · no charge or credit",
                     view.hangar_count, view.capacity
                 ),
                 kit::size::LABEL,
@@ -2785,6 +2780,9 @@ fn salvage_wrecks(
                 wreck.tonnage,
                 count_of(wreck.parts, "part", "parts")
             );
+            if wreck.damaged > 0 {
+                sub += &format!(" · {} damaged", wreck.damaged);
+            }
             if !wreck.lost.is_empty() {
                 sub += &format!(" · {} destroyed", wreck.lost.join(", "));
             }
@@ -2851,24 +2849,25 @@ fn salvage_wrecks(
                 egui::Id::new(("touch-salvage-leave-mech", *index)),
             ));
         }
-        for (index, name) in &view.inventory {
+        // An item's row by its place, which it keeps while a copy is left.
+        for (place, line) in view.inventory.iter().enumerate() {
             rows.push((
-                name.clone(),
+                line.title(),
                 "item".to_owned(),
                 "LEAVE ITEM",
                 Kind::Glass,
-                Act::SalvageLeaveItem(*index),
-                egui::Id::new(("touch-salvage-leave-item", *index)),
+                Act::SalvageLeaveItem(line.index),
+                egui::Id::new(("touch-salvage-leave-item", place)),
             ));
         }
-        for (index, name) in &view.discarded {
+        for (place, line) in view.discarded.iter().enumerate() {
             rows.push((
-                name.clone(),
+                line.title(),
                 "left behind".to_owned(),
                 "TAKE BACK",
                 Kind::Glass,
-                Act::SalvageTakeBack(*index),
-                egui::Id::new(("touch-salvage-take-back", *index)),
+                Act::SalvageTakeBack(line.index),
+                egui::Id::new(("touch-salvage-take-back", place)),
             ));
         }
         for (name, sub, label, kind, pressed, id) in rows {
@@ -2968,6 +2967,7 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
                 tonnage: 20,
                 storable: true,
                 parts: 3,
+                damaged: 1,
                 lost: vec!["LA"],
             },
             SalvageWreckLine {
@@ -2975,12 +2975,21 @@ pub(super) fn salvage_fixture() -> mercs_shell::shell::SalvageView {
                 tonnage: 20,
                 storable: false,
                 parts: 0,
+                damaged: 0,
                 lost: Vec::new(),
             },
         ],
         mechs: vec![(0, "Commando".into())],
-        inventory: vec![(4, "Large Laser".into())],
-        discarded: vec![(0, "SRM 2 Ammo".into())],
+        inventory: vec![mercs_shell::shell::SalvageStoreLine {
+            index: 4,
+            name: "Large Laser".into(),
+            quantity: 3,
+        }],
+        discarded: vec![mercs_shell::shell::SalvageStoreLine {
+            index: 0,
+            name: "SRM 2 Ammo".into(),
+            quantity: 1,
+        }],
         hangar_count: 1,
         capacity: 7,
         confirm: None,
@@ -3372,7 +3381,7 @@ pub(super) fn hangar(
                     egui::vec2(rows.width(), kit::ROW_TWO),
                     egui::Sense::hover(),
                 );
-                let chosen = entry.index == selected;
+                let chosen = Some(entry.index) == selected;
                 let (title, sub, ink) = match entry.list {
                     BayList::Owned => (
                         format!("BAY {} · {}", entry.index + 1, entry.mech.display_name),
@@ -4076,7 +4085,7 @@ pub(super) fn store(
         line(
             &painter,
             frame.at(x, kit::PAGE_TOP + 8.0),
-            &format!("{} / 200\nstorage slots", view.used),
+            &format!("{} storage\nslots used", view.used),
             kit::size::LABEL,
             Face::Mono,
             0.0,
@@ -4124,7 +4133,7 @@ pub(super) fn store(
                 let id = egui::Id::new(("touch-store-row", owned, line.key.index));
                 let (words, ink) = if owned {
                     (
-                        line.condition.to_owned(),
+                        store_screen::condition_words(line, false),
                         if line.condition == "DAMAGED" {
                             palette::MONEY_NEG
                         } else {
@@ -4238,7 +4247,11 @@ pub(super) fn store(
             stock_facts(ui, &item.facts);
             para(
                 ui,
-                &format!("{} · {}", item.detail, item.condition),
+                &format!(
+                    "{} · {}",
+                    item.detail,
+                    store_screen::condition_words(item, !owned)
+                ),
                 kit::size::DATA,
                 Face::Mono,
                 if item.condition == "DAMAGED" {
@@ -4285,7 +4298,7 @@ pub(super) fn store(
                 );
                 para(
                     ui,
-                    &format!("Storage after: {} / 200", quote.capacity_after),
+                    &format!("Storage after: {} slots", quote.capacity_after),
                     kit::size::LABEL,
                     Face::Mono,
                     palette::TEXT_MUTED,
@@ -5234,6 +5247,7 @@ mod tests {
     use super::*;
     use crate::pad_bindings::MenuNav;
     use mercs_shell::shell::Block;
+    use mercs_shell::shell::LabCategory;
     use std::collections::HashSet;
 
     /// One pass of a page on a touch host: what it answered, the
@@ -5345,6 +5359,25 @@ mod tests {
 
     fn words(text: &str) -> Vec<Block> {
         vec![Block::Paragraph(text.to_owned())]
+    }
+
+    /// The departure's date lines at their fullest: the contract's own.
+    fn own_calendar() -> mercs_shell::shell::CalendarView {
+        let mut calendar = calendar();
+        calendar.lines.retain(|l| {
+            ["Runs ", "The company waits", "Projected", "One outcome"]
+                .iter()
+                .any(|own| l.text.starts_with(own))
+        });
+        assert_eq!(calendar.lines.len(), 4);
+        calendar.lines.insert(
+            3,
+            mercs_shell::shell::CalendarLine {
+                warning: false,
+                text: "This contract leads on to the story's last mission.".into(),
+            },
+        );
+        calendar
     }
 
     /// A selected offer's date lines at their fullest: a wait, a return, a
@@ -5617,7 +5650,7 @@ mod tests {
                     dates: "1 June 3044 to 15 July 3044".into(),
                 })
                 .collect(),
-            selected: 0,
+            selected: Some(0),
             detail: Some(detail()),
             mission_pending: false,
             calendar: calendar(),
@@ -5639,6 +5672,22 @@ mod tests {
             &mut |context| contracts(context, &board, false, false, &None),
             "touch-offers",
             "touch-accept",
+        );
+        // Nothing picked: the pad starts on the first row and picks nothing
+        // by it, and the greyed primary is still pressed, to say why.
+        let waiting = mercs_shell::shell::ContractsView {
+            selected: None,
+            detail: None,
+            ..board
+        };
+        check(
+            "contracts, none picked",
+            &mut |context| contracts(context, &waiting, false, false, &None),
+            egui::Id::new(("touch-offer", 0usize)),
+            &[
+                ((100.0, 104.0 + 42.0 + 28.0), Act::SelectOffer(0)),
+                ((900.0, 396.0), Act::Accept),
+            ],
         );
         assert_eq!(accept_label(true, false), "ACCEPT · TO BRIEFING");
         assert_eq!(accept_label(false, true), "CONTINUE CONTRACT");
@@ -5860,7 +5909,7 @@ mod tests {
                 tonnage: 0,
             }],
             can_depart: true,
-            calendar: calendar(),
+            calendar: own_calendar(),
             terms: terms(),
         };
         check(
@@ -5963,6 +6012,7 @@ mod tests {
     fn debrief_is_the_boards() {
         let view = mercs_shell::shell::DebriefView {
             record: Some(record()),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: Some(mercs_shell::shell::DebriefText {
                 name: "GRA3DBFS".into(),
@@ -6026,6 +6076,7 @@ mod tests {
             record.salvage_withheld = withheld;
             let view = mercs_shell::shell::DebriefView {
                 record: Some(record),
+                awards: Vec::new(),
                 balance: 1_257_500,
                 text: None,
                 news_open: false,
@@ -6062,6 +6113,7 @@ mod tests {
         report.extend((0..4).map(|_| Block::Paragraph(long.clone())));
         mercs_shell::shell::DebriefView {
             record: Some(record),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: Some(mercs_shell::shell::DebriefText {
                 name: "MCC1DBFS".into(),
@@ -6135,7 +6187,7 @@ mod tests {
         for _ in 0..2 {
             host.run((1920, 1080), |context| {
                 egui::CentralPanel::default().show(context, |ui| {
-                    debrief_text(ui, &mut shell, &record, view.text.as_ref(), false);
+                    debrief_text(ui, &mut shell, &record, view.text.as_ref(), false, &[]);
                 });
                 drawn = texts(context);
             });
@@ -6159,6 +6211,63 @@ mod tests {
             "{rect:?} is not directly under {:?}",
             bounty.3
         );
+    }
+
+    /// **What a won contract hands over is on both debriefs once** (ADR
+    /// 0326): under the desktop's cash bounty, and on touch after the
+    /// report's text, which opens with the outcome.
+    #[test]
+    fn both_debriefs_list_what_the_contract_hands_over() {
+        let line = "Salvaged weapons: 4 x Clan ER medium laser, 1 x ER PPC.";
+        let mut view = withheld_view();
+        view.awards = vec![line.into()];
+        if let Some(text) = &mut view.text {
+            text.report = vec![
+                Block::Title("Mission successful".into()),
+                Block::Paragraph("The report.".into()),
+                Block::Table,
+                Block::Paragraph("After the table.".into()),
+            ];
+        }
+        let record = view.record.clone().unwrap();
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-awards-line-{}", std::process::id())),
+        ));
+        let mut host = crate::ui::UiHost::new();
+        host.set_reference_height(theme::frame::HEIGHT);
+        let mut desktop = Vec::new();
+        for _ in 0..2 {
+            host.run((1920, 1080), |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    debrief_text(
+                        ui,
+                        &mut shell,
+                        &record,
+                        view.text.as_ref(),
+                        false,
+                        &view.awards,
+                    );
+                });
+                desktop = texts(context);
+            });
+        }
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let mut touch = Vec::new();
+        for _ in 0..2 {
+            host.run(phone, |context| {
+                let _ = debrief(context, &view, Some(1_257_500), &None);
+                touch = texts(context);
+            });
+        }
+        let at = |drawn: &[(String, f32, String, egui::Rect)], words: &str| {
+            let found: Vec<_> = drawn.iter().filter(|t| t.0.starts_with(words)).collect();
+            assert_eq!(found.len(), 1, "{words}: {drawn:?}");
+            found[0].3
+        };
+        assert!(at(&desktop, line).top() > at(&desktop, "Cash bounty for").top());
+        assert!(at(&touch, line).top() >= at(&touch, "MISSION SUCCESSFUL").bottom());
+        assert!(at(&touch, line).top() >= at(&touch, "After the table.").bottom());
     }
 
     /// What one debrief drew on the phone: its pixels and its texts.
@@ -6226,6 +6335,7 @@ mod tests {
         let after = record.settlement.balance_after;
         let view = mercs_shell::shell::DebriefView {
             record: Some(record.clone()),
+            awards: Vec::new(),
             balance: after,
             text: None,
             news_open: false,
@@ -6360,6 +6470,7 @@ mod tests {
     fn continue_works_while_the_figures_count() {
         let view = mercs_shell::shell::DebriefView {
             record: Some(record()),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: None,
             news_open: false,
@@ -6537,7 +6648,7 @@ mod tests {
         for id in [
             egui::Id::new(("touch-salvage-store", 0usize)),
             egui::Id::new(("touch-salvage-leave-mech", 0usize)),
-            egui::Id::new(("touch-salvage-leave-item", 4usize)),
+            egui::Id::new(("touch-salvage-leave-item", 0usize)),
             egui::Id::new(("touch-salvage-take-back", 0usize)),
         ] {
             assert!(ids.contains(&id), "WRECKS AND HOLD shows {id:?}");
@@ -6677,8 +6788,8 @@ mod tests {
             market_available: true,
             owned,
             for_sale,
-            selected_owned: 0,
-            selected_for_sale: 1,
+            selected_owned: Some(0),
+            selected_for_sale: Some(1),
             focus,
             selected: Some(selected),
             balance: 500_000,
@@ -6978,6 +7089,7 @@ mod tests {
             quantity: 1 + index,
             slots_each: 1,
             value: 40_000,
+            worth_tells: false,
             facts: vec![("Heat", "3".into()), ("Range", "270 m".into())],
         };
         let offered = vec![
@@ -7183,6 +7295,7 @@ mod tests {
                         } else {
                             "Empty".into()
                         },
+                        technology: (index == 2 && slot < 2).then_some("Inner Sphere"),
                         category: LabCategory::Missile,
                         active: slot < 12,
                         changed: index == 2 && slot == 0,
@@ -7201,6 +7314,9 @@ mod tests {
             .collect();
         let stock = |index: usize, label: &str, refusal: Option<&'static str>| LabInventoryLine {
             index,
+            quantity: 1 + index,
+            ammunition: false,
+            damaged: false,
             label: label.into(),
             detail: "Inner Sphere · 1 crit · 1.00 T".into(),
             category: LabCategory::Energy,
@@ -7372,8 +7488,8 @@ mod tests {
         }
         assert_eq!(
             host.context()
-                .data(|d| d.get_temp::<Option<LabCategory>>(egui::Id::new(LAB_FILTER))),
-            Some(Some(LabCategory::Missile))
+                .data(|d| d.get_temp::<StockFilter>(egui::Id::new(LAB_FILTER))),
+            Some(StockFilter::Missile)
         );
         // ARMOUR: steppers by a finger, and by the pad's Right.
         check(
@@ -7645,6 +7761,7 @@ mod tests {
         .map(|(index, (label, group))| LabWeaponLine {
             index,
             label: label.to_owned(),
+            technology: Some("Inner Sphere"),
             category: if index == 2 {
                 LabCategory::Missile
             } else {
@@ -7820,6 +7937,7 @@ mod tests {
             .map(|index| mercs_shell::shell::LabWeaponLine {
                 index,
                 label: format!("Medium Laser #{}", index + 1),
+                technology: Some("Inner Sphere"),
                 category: LabCategory::Energy,
                 group: index % 2,
                 groups: 1 << (index % 2),
@@ -8376,6 +8494,7 @@ mod tests {
                 (Some(11), "JR7-D Jenner".into(), Some(2)),
             ],
             selected_person: 1,
+            selected_offered: Some(0),
             crew_capacity: 4,
             support_capacity: 1,
             ..Default::default()
@@ -8535,8 +8654,10 @@ mod tests {
                 connected: true,
                 ready: player,
                 mech: Some((7, mech.into())),
+                loan: false,
                 allowance_left: None,
             },
+            note: None,
             key: key.map(|k| [k; 32]),
             allowance: key.map(|_| mercs_campaign::coop::Allowance::Limit(50_000)),
             spent: 0,
@@ -9388,7 +9509,7 @@ mod tests {
                 scenario: "3".into(),
                 dates: "One calendar month".into(),
             }],
-            selected: 0,
+            selected: Some(0),
             detail: Some(detail()),
             mission_pending: false,
             calendar: Default::default(),
@@ -9409,6 +9530,7 @@ mod tests {
         };
         let debrief_view = mercs_shell::shell::DebriefView {
             record: Some(record()),
+            awards: Vec::new(),
             balance: 1_257_500,
             text: Some(mercs_shell::shell::DebriefText {
                 name: "GRA3DBFS".into(),

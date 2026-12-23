@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "kitfox",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 40222,
+ "triangles": 44682,
  "parts": {
   "KF1DECLL": {
    "node": 65559,
@@ -16,42 +16,42 @@
   },
   "KF1LFOOT": {
    "node": 65542,
-   "triangles": 1858,
+   "triangles": 2120,
    "drawn": true
   },
   "KF1LFTOE": {
    "node": 65543,
-   "triangles": 748,
+   "triangles": 786,
    "drawn": true
   },
   "KF1LLLEG": {
    "node": 65541,
-   "triangles": 3048,
+   "triangles": 4026,
    "drawn": true
   },
   "KF1LULEG": {
    "node": 65539,
-   "triangles": 3246,
+   "triangles": 3574,
    "drawn": true
   },
   "KF1RFOOT": {
    "node": 65548,
-   "triangles": 1858,
+   "triangles": 2120,
    "drawn": true
   },
   "KF1RFTOE": {
    "node": 65549,
-   "triangles": 748,
+   "triangles": 786,
    "drawn": true
   },
   "KF1RLLEG": {
    "node": 65547,
-   "triangles": 3048,
+   "triangles": 4026,
    "drawn": true
   },
   "KF1RULEG": {
    "node": 65545,
-   "triangles": 3246,
+   "triangles": 3574,
    "drawn": true
   },
   "KF1WINSH": {
@@ -61,27 +61,27 @@
   },
   "KF1_HEAD": {
    "node": 65550,
-   "triangles": 8790,
+   "triangles": 8376,
    "drawn": true
   },
   "KF1_LARM": {
    "node": 65558,
-   "triangles": 1880,
+   "triangles": 1864,
    "drawn": true
   },
   "KF1_LHIP": {
    "node": 65538,
-   "triangles": 3692,
+   "triangles": 4328,
    "drawn": true
   },
   "KF1_RARM": {
    "node": 65561,
-   "triangles": 3168,
+   "triangles": 3574,
    "drawn": true
   },
   "KF1_RHIP": {
    "node": 65544,
-   "triangles": 3692,
+   "triangles": 4328,
    "drawn": true
   }
  },
@@ -132,6 +132,24 @@
     -259.666,
     58.392,
     92.0
+   ]
+  }
+ },
+ "drawn_muzzles": {
+  "65560": {
+   "authored_key": 24,
+   "position": [
+    448.1,
+    495.0,
+    289.0
+   ]
+  },
+  "65562": {
+   "authored_key": 26,
+   "position": [
+    -454.3,
+    458.6,
+    524.4
    ]
   }
  },

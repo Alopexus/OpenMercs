@@ -61,12 +61,22 @@ pub enum SeatCraft {
     /// owner's answer: "their own career Mechs").
     Career,
     /// A configuration of the archive on its chassis, not the career's:
-    /// more of `sig2scn1`'s Pegasuses, `sig4scn1`'s three mediums. Nothing
-    /// of it comes home.
+    /// more of `sig2scn1`'s Pegasuses, `sig4scn1`'s three mediums, and the
+    /// loan on any scene ([`loaned`], ADR 0332). Nothing of it comes home.
     Configuration {
         chassis: String,
         designation: String,
     },
+}
+
+/// The craft of a person whose lance place carries the loan
+/// ([`mercs_campaign::coop::loan`]), which is not the career's.
+#[must_use]
+pub fn loaned(bytes: &[u8], seat: &mercs_campaign::career::LanceSlot) -> Option<SeatCraft> {
+    mercs_campaign::coop::is_loan(&seat.mech).then(|| SeatCraft::Configuration {
+        chassis: crate::launch::chassis_of(bytes, &seat.mech.chassis_key, &seat.mech.designation),
+        designation: seat.mech.designation.clone(),
+    })
 }
 
 /// **Where the `nth` guest of a scene that authors its own player
@@ -412,7 +422,8 @@ fn seat_people(
         );
         seating.pilots.push((index, place));
         seating.slots.push((index, actor.formation_slot));
-        seating.crafts.push((index, SeatCraft::Career));
+        let craft = loaned(bytes, seat).unwrap_or(SeatCraft::Career);
+        seating.crafts.push((index, craft));
     }
     seating
 }
@@ -563,14 +574,13 @@ fn seat_own_roster(
             seating.unseated.push(place);
             continue;
         };
-        let actor_index = runtime.actors.len();
-        runtime.actors.push(mercs_sim::formation::MemberPlacement {
+        let placed = mercs_sim::formation::MemberPlacement {
             x: position.x,
             y: position.y,
             z: position.z,
             heading_degrees,
-        });
-        runtime.actor_handles.push(Some(handle));
+        };
+        let actor_index = runtime.seat_actor(placed, handle);
         report.actor_chassis.push(chassis.clone());
         report
             .actor_labels
@@ -580,6 +590,12 @@ fn seat_own_roster(
         let mut pilot = Pilot::new(mech);
         pilot.group = group;
         pilot.actor_index = Some(actor_index);
+        // The loan flies as a career Mech does, from its lance place, and is
+        // not one: nothing of it comes home.
+        let craft = match craft {
+            SeatCraft::Career => loaned(bytes, seat).unwrap_or(SeatCraft::Career),
+            supplied => supplied,
+        };
         // **The fire modes saved on his career Mech** (item 32); a craft of
         // the scene's starts every group in chain fire.
         if craft == SeatCraft::Career {

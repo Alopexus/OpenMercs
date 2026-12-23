@@ -346,6 +346,9 @@ fn a_creeping_head_moves_the_picture_on_every_frame() {
     use mercs_campaign::ruleset::Ruleset;
     use mercs_render::camera::ViewMode;
     const FRAMES: u16 = 40;
+    // The dash's radar map is drawn on a thread: not waited for, it arrives
+    // under a still head and is a picture of its own.
+    let _maps = crate::radar_map::wait_on_this_thread();
     let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
     let bytes = std::fs::read(&path).expect("the archive reads");
     let out = std::env::var("MERCS_VR_MOTION_OUT").ok();

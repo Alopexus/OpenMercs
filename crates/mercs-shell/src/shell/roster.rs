@@ -25,6 +25,16 @@ pub(super) struct RosterState {
     pub query: String,
     pub support: usize,
     pub offered: usize,
+    /// The offered person picked has been hired: the one who took the row
+    /// is not picked until the player picks them.
+    pub hired: bool,
+}
+impl RosterState {
+    /// Mark the offered person at `index`.
+    pub(super) fn offer(&mut self, index: usize) {
+        self.offered = index;
+        self.hired = false;
+    }
 }
 impl Shell {
     /// **Mend personnel text an earlier build saved with its marks lost**
@@ -188,7 +198,7 @@ impl Shell {
 
     pub fn personnel_family(&mut self, family: PersonnelFamily) {
         self.roster.family = family;
-        self.roster.offered = 0;
+        self.roster.offer(0);
     }
     pub fn search_personnel(&mut self, query: String) {
         self.roster.query = query;
@@ -197,14 +207,14 @@ impl Shell {
         self.roster.support = index;
     }
     pub fn select_offered_person(&mut self, index: usize) {
-        self.roster.offered = index;
+        self.roster.offer(index);
     }
 
     /// **What becomes of the company's aerotech pilot on the next mission**
     /// (`RULE` 149), said before the launch: the original left him behind
     /// without a word.
     pub(super) fn aerotech_line(&self, source: &impl ResourceSource) -> String {
-        use mercs_campaign::ruleset::HiredFighter;
+        use mercs_campaign::ruleset::{HiredConduct, HiredFighter};
         let (Some(career), Some(contract)) = (&self.career, &self.contract) else {
             return String::new();
         };
@@ -231,6 +241,17 @@ impl Shell {
             );
         }
         match pilot {
+            Some(p)
+                if p.selected
+                    && matches!(
+                        self.ruleset.rules.hired_conduct,
+                        HiredConduct::Defends | HiredConduct::Evades
+                    ) =>
+            {
+                format!(
+                    "{name} flies this mission: until you send him he answers only aircraft and DropShips."
+                )
+            }
             Some(p) if p.selected => {
                 format!("{name} flies this mission and holds his fire until you send him.")
             }
@@ -277,14 +298,16 @@ impl Shell {
                 .roster
                 .support
                 .min(career.support.len().saturating_sub(1)),
-            selected_offered: self.roster.offered.min(
-                contract
-                    .map_or(0, |c| match self.roster.family {
-                        PersonnelFamily::Crew => c.offered.crew.len(),
-                        _ => c.offered.support.len(),
-                    })
-                    .saturating_sub(1),
-            ),
+            selected_offered: (!self.roster.hired).then(|| {
+                self.roster.offered.min(
+                    contract
+                        .map_or(0, |c| match self.roster.family {
+                            PersonnelFamily::Crew => c.offered.crew.len(),
+                            _ => c.offered.support.len(),
+                        })
+                        .saturating_sub(1),
+                )
+            }),
             salary_rate,
             settlement_expenses: contract.map_or(0, |c| {
                 let barred =

@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "centurio",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 40050,
+ "triangles": 45692,
  "parts": {
   "CT1DECLF": {
    "node": 65548,
@@ -11,42 +11,42 @@
   },
   "CT1LFTOE": {
    "node": 65540,
-   "triangles": 400,
+   "triangles": 484,
    "drawn": true
   },
   "CT1LLLEG": {
    "node": 65539,
-   "triangles": 2696,
+   "triangles": 3540,
    "drawn": true
   },
   "CT1LRTOE": {
    "node": 65541,
-   "triangles": 498,
+   "triangles": 572,
    "drawn": true
   },
   "CT1LULEG": {
    "node": 65538,
-   "triangles": 2482,
+   "triangles": 2560,
    "drawn": true
   },
   "CT1RFTOE": {
    "node": 65544,
-   "triangles": 400,
+   "triangles": 484,
    "drawn": true
   },
   "CT1RLLEG": {
    "node": 65543,
-   "triangles": 2696,
+   "triangles": 3540,
    "drawn": true
   },
   "CT1RRTOE": {
    "node": 65545,
-   "triangles": 498,
+   "triangles": 572,
    "drawn": true
   },
   "CT1RULEG": {
    "node": 65542,
-   "triangles": 2482,
+   "triangles": 2560,
    "drawn": true
   },
   "CT1WINSH": {
@@ -56,29 +56,29 @@
   },
   "CT1_HEAD": {
    "node": 65546,
-   "triangles": 13948,
+   "triangles": 13892,
    "drawn": true
   },
   "CT1_HIPS": {
    "node": 65537,
-   "triangles": 2208,
+   "triangles": 2474,
    "drawn": true
   },
   "CT1_LARM": {
    "node": 65557,
-   "triangles": 4476,
+   "triangles": 6936,
    "drawn": true
   },
   "CT1_RARM": {
    "node": 65559,
-   "triangles": 5214,
+   "triangles": 6026,
    "drawn": true
   }
  },
  "cockpit_parts": {
   "CT1_HEAD": {
    "node": 65546,
-   "triangles": 13502
+   "triangles": 13547
   }
  },
  "moved_nodes": {
@@ -164,6 +164,51 @@
   }
  },
  "drawn_muzzles": {
+  "65555": {
+   "authored_key": 19,
+   "position": [
+    55.5,
+    872.75,
+    107.1
+   ],
+   "more": [
+    [
+     98.5,
+     875.5,
+     107.1
+    ],
+    [
+     55.75,
+     835.75,
+     107.1
+    ],
+    [
+     98.75,
+     838.25,
+     107.1
+    ],
+    [
+     56.25,
+     796.5,
+     107.1
+    ],
+    [
+     99.0,
+     797.75,
+     107.1
+    ],
+    [
+     55.75,
+     756.25,
+     107.1
+    ],
+    [
+     98.25,
+     758.0,
+     107.1
+    ]
+   ]
+  },
   "65558": {
    "authored_key": 22,
    "position": [

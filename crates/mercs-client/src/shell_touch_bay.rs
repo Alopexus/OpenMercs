@@ -624,7 +624,7 @@ pub(super) fn personnel_person(
         } else {
             &view.offered_support
         };
-        list.get(view.selected_offered).filter(visible)
+        list.get(view.selected_offered?).filter(visible)
     } else if crew {
         view.crew.get(view.selected_person).filter(visible)
     } else {
@@ -878,9 +878,9 @@ fn personnel_page(
         let (people, chosen) = if hiring {
             (offered, view.selected_offered)
         } else if crew {
-            (owned, view.selected_person)
+            (owned, Some(view.selected_person))
         } else {
-            (owned, view.selected_support)
+            (owned, Some(view.selected_support))
         };
         let list = frame.rect(kit::MARGIN, 216.0, 320.0, 136.0 + extra);
         panel_box(&painter, list, palette::PANEL_GLASS, None);
@@ -900,7 +900,7 @@ fn personnel_page(
                     egui::vec2(rows.width(), kit::ROW_TWO),
                     egui::Sense::hover(),
                 );
-                let selected = index == chosen;
+                let selected = Some(index) == chosen;
                 let id = egui::Id::new(("touch-person-row", crew, hiring, index));
                 let sub = person_sub(person, crew);
                 if row_two(
@@ -1970,11 +1970,10 @@ fn coop_hosting(
                         (true, true, true) => "READY",
                         (true, true, false) => "NOT READY",
                     };
-                    let mut sub = r
-                        .mech
-                        .as_ref()
-                        .map_or("no Mech", |(_, d)| d.as_str())
-                        .to_owned();
+                    let mut sub = mercs_coop::page::mech_words(r);
+                    if row.note == Some(mercs_coop::page::FREE_MECH_NOTE) {
+                        sub.push_str(" · one stands free in the bay");
+                    }
                     if r.commander {
                         sub.push_str(" · commander");
                     }

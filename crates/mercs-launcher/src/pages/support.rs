@@ -1,6 +1,6 @@
 //! Local reports, maintenance consent, multiplayer entry and bundled licences.
 use super::settings::{row, toggle};
-use super::setup::{field, reading, secondary, section};
+use super::setup::{reading, section};
 use super::*;
 
 use mercs_master::report::form::{self, Form, Stage};
@@ -61,12 +61,20 @@ impl Pages {
                     "Set the rules, teams, port and listing in the server window.",
                 );
                 ui.add_space(30.);
-                let host = ui.add(secondary("HOST A DEDICATED SERVER", 220.));
+                if self.server.is_some() {
+                    self.server_row(ui);
+                    return;
+                }
+                let ready = !self.working() && self.lease.is_some() && self.dialog.is_none();
+                let host = ui.add_enabled(ready, secondary("HOST A DEDICATED SERVER", 220.));
                 entry_focus(&host);
                 if host.clicked() {
                     self.play("server");
                 }
             });
+            if !self.free() {
+                cols[1].disable();
+            }
             card().show(&mut cols[1], |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.label(text("DIRECT CONNECT", 20.).color(Color::WHITE));
@@ -84,6 +92,9 @@ impl Pages {
             });
         });
         ui.add_space(14.);
+        if !self.free() {
+            ui.disable();
+        }
         if ui
             .add(secondary("OPEN MULTIPLAYER IN THE GAME", 258.))
             .clicked()
@@ -107,7 +118,8 @@ impl Pages {
 
     pub(super) fn updates(&mut self, ui: &mut Ui) {
         let free = self.free();
-        let idle = free && self.update.is_none();
+        let still = self.still();
+        let idle = still && self.update.is_none();
         card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -122,7 +134,7 @@ impl Pages {
                 }
             }
             if self.offer.is_some() {
-                ui.add_enabled_ui(free, |ui| {
+                ui.add_enabled_ui(still, |ui| {
                     ui.horizontal(|ui| {
                         let apply = ui.add(
                             egui::Button::new(text("RESTART TO FINISH", 17.).color(INK))
@@ -153,6 +165,24 @@ impl Pages {
         if next != self.machine {
             self.save(next);
         }
+        ui.add_enabled_ui(free, |ui| {
+            let mut shown = !self.choice.off;
+            row(
+                ui,
+                "Show messages from the OpenMercs team on Home",
+                56.,
+                |ui| toggle(ui, &mut shown),
+            );
+            if shown == self.choice.off {
+                self.choice.off = !shown;
+                if let Err(e) = self.choice.save() {
+                    self.notice = e;
+                }
+                if shown && self.messages.is_empty() {
+                    self.ask_for_messages();
+                }
+            }
+        });
         ui.add_enabled_ui(idle, |ui| {
             row(ui, "Check and download updates", 56., |ui| {
                 if ui.add(secondary("CHECK NOW", 120.)).clicked() {
@@ -505,19 +535,16 @@ impl Pages {
                         }
                         close = cancel.clicked();
                         accept = ui
-                            .add_enabled_ui(
-                                cancelling || !self.busy() && self.lease.is_some(),
-                                |ui| {
-                                    primary(
-                                        ui,
-                                        if cancelling {
-                                            "CANCEL DOWNLOAD"
-                                        } else {
-                                            "CONFIRM"
-                                        },
-                                    )
-                                },
-                            )
+                            .add_enabled_ui(cancelling || self.still(), |ui| {
+                                primary(
+                                    ui,
+                                    if cancelling {
+                                        "CANCEL DOWNLOAD"
+                                    } else {
+                                        "CONFIRM"
+                                    },
+                                )
+                            })
                             .inner
                             && !open;
                     });

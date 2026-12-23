@@ -91,6 +91,8 @@ fn authored_cancellation_return_and_story_completion_reach_playable_boards() {
         shell.finish_story(true, &source),
         Effect::Saved(_)
     ));
+    assert_eq!(shell.cinematic(), Some(Cinematic::Credits));
+    shell.finish_cinematic();
     let offer = shell
         .contract
         .as_ref()
@@ -403,7 +405,16 @@ fn a_customised_mech_leaves_the_lab_launches_saves_and_sells_at_its_live_value()
     assert_eq!(view.price, credit);
     shell.sell_mech(accepted.identity.unwrap());
     assert_eq!(shell.career.as_ref().unwrap().balance, before + credit);
-    assert!(shell.career.as_ref().unwrap().hangar.is_empty());
+    // What is left came with the contracts won on the way (ADR 0326).
+    assert!(
+        !shell
+            .career
+            .as_ref()
+            .unwrap()
+            .hangar
+            .iter()
+            .any(|mech| mech.identity == accepted.identity)
+    );
 }
 
 fn scratch_store(name: &str) -> SaveStore {
@@ -807,6 +818,9 @@ fn the_linear_mode_starts_with_its_bulk_hire_and_no_money() {
 }
 
 fn to_briefing(shell: &mut Shell, source: &Archive) {
+    if shell.contract_to_choose() {
+        shell.select_offer(0);
+    }
     shell.accept_offer(source);
     if shell.screen == Screen::Departure {
         assert!(
@@ -987,4 +1001,25 @@ fn the_instant_action_setup_page_builds_launches_and_goes_back() {
             .unwrap()
             .launch
     );
+}
+
+/// **Every market asks one price for an item of equipment**, the one
+/// `catalog::market_equipment_value` holds (ADR 0336).
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_market_asks_one_price_for_an_item_of_equipment() {
+    use mercs_campaign::progression::ResourceSource;
+    let source = archive();
+    let names = mercs_formats::prj_directory::parse_group(source.bytes(), "BWD")
+        .unwrap()
+        .symbols;
+    let mut sold = 0;
+    for definition in names.iter().filter_map(|s| source.definition(&s.name)) {
+        for item in definition.equipment_for_sale {
+            let wanted = mercs_campaign::catalog::market_equipment_value(item.refit_action);
+            assert_eq!(wanted, Some(item.value), "{item:?}");
+            sold += 1;
+        }
+    }
+    assert!(sold > 1_000, "{sold}");
 }

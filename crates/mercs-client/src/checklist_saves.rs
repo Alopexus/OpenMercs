@@ -614,6 +614,9 @@ fn save(shell: &mut Shell, slot: &str) -> Result<(), String> {
 
 fn to_briefing(shell: &mut Shell, source: &Archive) {
     shell.select_tab(Tab::Contracts);
+    if shell.contract_to_choose() {
+        shell.select_offer(0);
+    }
     shell.accept_offer(source);
     if shell.screen == Screen::Departure {
         shell.depart(source);
@@ -669,7 +672,7 @@ pub(crate) fn scene_result(
         outcome_code: if succeed {
             mercs_sim::result::OUTCOME_SUCCESS
         } else {
-            0
+            3
         },
         unknown_08: -1,
         unknown_0c: -1,

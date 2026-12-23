@@ -175,6 +175,9 @@ pub fn selftest_shell_navigation(bytes: Vec<u8>) {
         }
     }
     assert_eq!(after, before, "presentation must not transact");
+    if shell.contract_to_choose() {
+        shell.select_offer(0);
+    }
     shell.accept_offer(&archive);
     p.settle(&mut shell, &archive);
     assert!(matches!(shell.depart(&archive), Effect::Saved(_)));

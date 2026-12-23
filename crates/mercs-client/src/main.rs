@@ -53,6 +53,7 @@ mod controls_page;
 mod count_up;
 mod cpu_hint;
 mod crash_report;
+mod credits;
 mod crest;
 mod debris;
 mod designations;
@@ -7774,9 +7775,11 @@ impl Client {
     /// remade package, from a fire location the package names a drawn
     /// muzzle for (`remake::Package::muzzles`, the Panther's PPC), the
     /// barrel's tip as drawn now (the remade pivots, the planted walk, the
-    /// drawn placement; `RemadeMission::anchor`) less that slot's origin as
-    /// the simulation poses it now (`MissionRuntime::posed_muzzle`), both
-    /// carried by the Mech alike. The slot is the one the pool noted the
+    /// drawn placement; `RemadeMission::anchor`) less the place the shot
+    /// was fired from: so its tail stays on the barrel while the Mech moves
+    /// on or turns under it. A missile's, whose way is not its start's, is
+    /// less that slot's origin as the simulation poses it now
+    /// (`MissionRuntime::posed_muzzle`) instead. The slot is the one the pool noted the
     /// shot left from (`ProjectilePool::launcher`), else the one whose origin
     /// lies nearest where the shot started. A ground vehicle carries that posed
     /// origin through its hull inclination instead. `None` for every other shot, under
@@ -7784,9 +7787,11 @@ impl Client {
     /// list. The simulation's shot is untouched (ADR 0043).
     ///
     /// **An arm of several barrels** (the Warhawk's two) gives each of its
-    /// weapons one, in turn (`remake::barrel_of`), and there every weapon is
-    /// drawn from its barrel. A single barrel is a PPC's or a Gauss rifle's
-    /// alone, as it was.
+    /// weapons one, in turn (`remake::barrel_of`). **A launcher of several
+    /// tubes** (several mouths, no gun barrel among them) gives a salvo's
+    /// missiles its tubes in turn, by when each left (`remake::tube_of`).
+    /// Every kind of weapon is drawn from its muzzle (the owner,
+    /// 2026-12-23).
     fn drawn_muzzle_shift(
         &self,
         entry: usize,
@@ -7807,8 +7812,9 @@ impl Client {
         if incline.is_none() && muzzles.is_none() {
             return None;
         }
-        let single = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
-        if !single && !muzzles.is_some_and(|m| m.values().any(|barrels| barrels.len() > 1)) {
+        // (A vehicle's inclined hull carries a PPC's or a Gauss rifle's alone.)
+        let bolt = matches!(shot.weapon_type, bolts::PPC_TYPE | bolts::GAUSS_TYPE);
+        if incline.is_some() && !bolt {
             return None;
         }
         let model = self.models.get(name)?;
@@ -7846,13 +7852,19 @@ impl Client {
             .iter()
             .map(|w| w.location_under(self.runtime.mek_join))
             .collect();
-        let location = (*locations.get(slot)?)?;
+        let location = usize::from((*locations.get(slot)?)?);
         let mission = self.remade.as_ref()?;
-        let barrels = muzzles?.get(&usize::from(location))?;
-        if barrels.len() < 2 && !single {
-            return None;
-        }
-        let muzzle = barrels.get(remake::barrel_of(&locations, slot, barrels.len()))?;
+        let barrels = muzzles?.get(&location)?;
+        let missile = bolts::is_missile(shot.weapon_type);
+        let nth = remake::barrel_of(&locations, slot, barrels.len());
+        let nth = if missile && !mission.barrels(name).iter().any(|b| b.location == location) {
+            let cadence = mech.spec.weapons[slot].class.cadence_ticks;
+            let left = self.runtime.tick - shot.elapsed_ticks;
+            remake::tube_of(nth, left, cadence, barrels.len())
+        } else {
+            nth
+        };
+        let muzzle = barrels.get(nth)?;
         let channels = if self.is_local_pilot(index) {
             self.player_channels(model)
         } else {
@@ -7905,12 +7917,15 @@ impl Client {
                 own.map(|o| o.map(|c| (c * 10.0).round() / 10.0)),
             );
         }
+        let from = if missile {
+            [sim.x, sim.y, sim.z]
+        } else {
+            start
+        };
         #[allow(clippy::cast_possible_truncation)]
-        Some([
-            (drawn[0] - f64::from(sim.x)) as f32,
-            (drawn[1] - f64::from(sim.y)) as f32,
-            (drawn[2] - f64::from(sim.z)) as f32,
-        ])
+        Some(std::array::from_fn(|i| {
+            (drawn[i] - f64::from(from[i])) as f32
+        }))
     }
 
     /// **One actor drawn from its remade package**, or `None` where the
@@ -15980,12 +15995,21 @@ fn cards_for(client: &Client, pose_dolls: bool) -> enhanced_hud::Mechs<'_> {
         }?;
         shape.posed(&pose)
     };
+    // The loan by its name (ADR 0332), where its chassis says "savanna".
+    let own_name = if client
+        .player_configuration
+        .eq_ignore_ascii_case(mercs_campaign::coop::LOAN)
+    {
+        mercs_campaign::coop::LOAN_NAME
+    } else {
+        &client.player_chassis
+    };
     let own = enhanced_hud::Card {
         posed: posed(&client.player_chassis, None),
         ..card(
             &client.player_chassis,
             &client.player_configuration,
-            &client.player_chassis,
+            own_name,
             &runtime.pilots[0].mech,
         )
     };
@@ -19337,9 +19361,16 @@ impl App {
 
     /// What stands behind this mission, for the menu's rows.
     fn menu_situation(&self) -> mission_menu::Situation {
+        let coop = self.client.net.as_ref().and_then(|net| net.coop);
         mission_menu::Situation {
             shell_behind: self.shell_behind,
-            campaign: self.campaign.is_some(),
+            // A co-op commander's mission is his contract's, flown over the
+            // net (ADR 0222 §11).
+            campaign: self.campaign.is_some()
+                || matches!(coop, Some(mission_menu::Coop::Commander { .. })),
+            flies_again: self.campaign.as_ref().is_some_and(|f| f.flies_again)
+                || coop == Some(mission_menu::Coop::Commander { flies_again: true }),
+            coop,
             over: self.client.runtime.mission_over(),
             cockpit: enhanced_hud::enabled().then_some(self.client.cockpit_mode),
             displays_in_view: self.client.displays_in_view.get(),
@@ -20193,7 +20224,9 @@ impl App {
                 println!(
                     "mission: {} from the mission menu{}",
                     if self.quit_requested { "quit" } else { "left" },
-                    if self.campaign.is_some() && !over {
+                    if self.campaign.as_ref().is_some_and(|f| f.flies_again) && !over {
+                        ", back to before the mission"
+                    } else if self.campaign.is_some() && !over {
                         ", counted as a failure"
                     } else {
                         ""
@@ -25934,6 +25967,8 @@ fn main() {
             let situation = mission_menu::Situation {
                 shell_behind: true,
                 campaign: true,
+                flies_again: false,
+                coop: None,
                 over: false,
                 // The cockpit's row under the Enhanced HUD only, in the run's
                 // mode, as a flight's menu has it (`menu_situation`), so a
@@ -25944,6 +25979,25 @@ fn main() {
                 restart_as: None,
                 remade_cockpit: enhanced_hud::enabled(),
                 classic_look: hardware::image_look::classic_images(),
+            };
+            // **And a contract whose abort goes back to before the mission**
+            // (ADR 0327): the row and both questions, as
+            // `mission-menu-again.png`, `mission-menu-again-abort.png` and
+            // `mission-menu-again-quit.png`.
+            let again = mission_menu::Situation {
+                flies_again: true,
+                ..situation
+            };
+            // **And a co-op mission's** for its commander, whose abort goes
+            // back for everyone, and for a guest, who leaves alone.
+            let commander = mission_menu::Situation {
+                coop: Some(mission_menu::Coop::Commander { flies_again: true }),
+                ..again
+            };
+            let guest = mission_menu::Situation {
+                campaign: false,
+                coop: Some(mission_menu::Coop::Guest),
+                ..situation
             };
             // **And the restart as the other preset** (X1): its row on the
             // first page, its question, and "please wait, switching...", as
@@ -25981,6 +26035,13 @@ fn main() {
                 "mission-menu-options-sound",
                 "mission-menu-options-vr",
                 "mission-menu-abort",
+                "mission-menu-again",
+                "mission-menu-again-abort",
+                "mission-menu-again-quit",
+                "mission-menu-coop-commander",
+                "mission-menu-coop-commander-abort",
+                "mission-menu-coop-guest",
+                "mission-menu-coop-guest-abort",
                 "mission-menu-restart",
                 "mission-menu-restart-ask",
                 "mission-menu-switching",
@@ -26015,6 +26076,38 @@ fn main() {
                         menu.open();
                         menu.take(2, situation);
                         situation
+                    }
+                    "mission-menu-again" => {
+                        menu.open();
+                        menu.hover(2, again);
+                        again
+                    }
+                    "mission-menu-again-abort" => {
+                        menu.take(2, again);
+                        again
+                    }
+                    "mission-menu-again-quit" => {
+                        menu.open();
+                        menu.take(3, again);
+                        again
+                    }
+                    "mission-menu-coop-commander" => {
+                        menu.open();
+                        menu.hover(2, commander);
+                        commander
+                    }
+                    "mission-menu-coop-commander-abort" => {
+                        menu.take(2, commander);
+                        commander
+                    }
+                    "mission-menu-coop-guest" => {
+                        menu.open();
+                        menu.hover(2, guest);
+                        guest
+                    }
+                    "mission-menu-coop-guest-abort" => {
+                        menu.take(2, guest);
+                        guest
                     }
                     "mission-menu-restart" => {
                         menu.open();

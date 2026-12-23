@@ -495,6 +495,7 @@ mod tests {
                 connected: true,
                 ready: false,
                 mech: None,
+                loan: false,
                 allowance_left: Some(0),
             }],
             bay: vec![],

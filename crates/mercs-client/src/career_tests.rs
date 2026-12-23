@@ -411,7 +411,13 @@ fn a_commander_career_plays_its_story_to_the_finale_forks_and_founds_a_second() 
     assert!(resumed.career.as_ref().unwrap().terminated);
 
     // And a second career begins from the title, fresh.
+    // By way of the credits: the story is over (ADR 0339).
     shell.ending_to_title();
+    assert_eq!(
+        shell.cinematic(),
+        Some(mercs_shell::shell::Cinematic::Credits)
+    );
+    finish_cinematics(&mut shell);
     assert_eq!(shell.screen, Screen::Title);
     shell.new_career();
     shell.form.mode = Mode::MercenaryCommander;
@@ -1210,6 +1216,7 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         let others = shell
@@ -1518,6 +1525,7 @@ fn the_groups_set_in_flight_come_home_with_the_mech() {
             launch: *launch,
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         assert!(
@@ -1820,6 +1828,7 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             launch,
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         // The player's Mech, the first two of the player group's slots and
@@ -1895,12 +1904,19 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
 
 /// **A hired aerotech, from the hiring to the debrief** (`RULE` 149): the
 /// archive's own pilot flies the company's first mission in the client's own
-/// build of it, a restart as Classic leaves him behind and loses nobody, and
-/// the return the client makes settles him: home, he flies again after a save
-/// and a reload; shot down, he is gone from the company and the save.
+/// build of it, a flight at the rule before leaves him behind and loses
+/// nobody, and the return the client makes settles him: home, he flies again
+/// after a save and a reload; shot down, he is gone from the company and the
+/// save. Under Enhanced, and under Classic (`RULE` 150).
 #[test]
 #[ignore = "needs original MW2.PRJ and sibling MW2SHELL.DLL"]
 fn a_hired_aerotech_flies_comes_home_and_is_lost() {
+    for preset in [Ruleset::ENHANCED, Ruleset::CLASSIC] {
+        a_hired_aerotech_s_career(preset);
+    }
+}
+
+fn a_hired_aerotech_s_career(preset: Ruleset) {
     use mercs_campaign::hired_aerotech::FORMATION_SLOT;
     use mercs_campaign::progression::ResourceSource;
     let source = archive();
@@ -1912,10 +1928,10 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
     shell.new_career();
     shell.form.unit_name = "Roughriders".into();
     shell.form.player_name = "Kell".into();
-    shell.ruleset = Ruleset::ENHANCED;
+    shell.ruleset = preset;
     assert!(matches!(shell.found_company(&source), Effect::Saved(_)));
     finish_cinematics(&mut shell);
-    shell.ruleset = Ruleset::ENHANCED;
+    shell.ruleset = preset;
     let career = shell.career.as_mut().unwrap();
     career.balance = 50_000_000;
     let pilot = source.person("aerotec5").expect("the archive's pilot");
@@ -1944,6 +1960,7 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
             launch: launch.clone(),
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
+            flies_again: false,
             over_since: None,
         };
         (client, flight)
@@ -1974,11 +1991,14 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
                 .all(|seat| seat.person != Some(identity))
         );
 
-        pin_ruleset(Some(Ruleset::CLASSIC));
-        let (classic, flight) = build(&launch);
+        assert_eq!(launch.ruleset.rules, preset.rules);
+        let mut before = preset;
+        before.rules.hired_fighter = mercs_campaign::ruleset::HiredFighter::Absent;
+        pin_ruleset(Some(before));
+        let (without, flight) = build(&launch);
         pin_ruleset(None);
-        assert_eq!(fighter(&classic), None);
-        assert_eq!(aerotech_lost(&classic.runtime, &flight), None);
+        assert_eq!(fighter(&without), None);
+        assert_eq!(aerotech_lost(&without.runtime, &flight), None);
 
         // The attempt before a restart settles nothing: shot down in it, he
         // flies the one that counts.
@@ -1993,8 +2013,8 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
         assert_eq!(aerotech_lost(&client.runtime, &flight), None);
         let slot = fighter(&client).expect("he flies");
         let index = client.runtime.ai[slot].actor_index;
-        assert_eq!(client.actor_chassis[index], "stuka");
-        assert_eq!(client.actor_labels[index], "Stuka");
+        assert_eq!(client.actor_chassis[index], "stingray");
+        assert_eq!(client.actor_labels[index], "Stingray");
         for _ in 0..181 {
             client.runtime.step(&mercs_sim::mech::MechInput::default());
         }
@@ -2014,6 +2034,7 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
         let periods = shell.contract.as_ref().unwrap().expense_period_multiplier;
         assert_eq!(record.expense_breakdown.support, pilot.salary * periods);
         shell = reload(&store, AUTOSAVE);
+        assert_eq!(shell.ruleset.rules, preset.rules, "the save's own rules");
         let support = &shell.career.as_ref().unwrap().support;
         assert_eq!(support.len(), usize::from(!down));
         if !down {
