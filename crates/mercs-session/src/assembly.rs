@@ -845,6 +845,7 @@ pub fn start_on(
                     bytes,
                     launch,
                     rules.durability,
+                    rules.hired_model,
                 );
                 // What he does with no order (`RULE` 150, ADR 0322).
                 if let Some(fighter) = &mut runtime.hired_fighter {
@@ -1930,10 +1931,13 @@ pub fn configure(
     for (pilot, name) in runtime.pilots.iter_mut().zip(&chassis_of_pilot) {
         pilot.landing_nodes = landing_nodes_of(name);
     }
-    // **The hired aerotech's fighter is struck as it was flown** (ADR 0337):
-    // his own hit area is decided with his conduct (`RULE` 150, ADR 0322),
-    // so what the lance gains here he does not take with it.
-    if let Some(fighter) = runtime.hired_fighter {
+    // **The hired aerotech's Stuka is struck as it was flown** (ADR 0337): a
+    // recording made before `RULE` 150, and `MERCS_HIRED_FIGHTER_MODEL=stuka`,
+    // spread his hits and throw no parts. In his own fighter he is struck
+    // where he is hit and comes apart (ADR 0322).
+    if let Some(fighter) = runtime.hired_fighter
+        && fighter.model == mercs_sim::hired_fighter::HiredModel::Stuka
+    {
         runtime.clear_actor_tables(runtime.ai[fighter.slot].actor_index);
     }
     Configured {

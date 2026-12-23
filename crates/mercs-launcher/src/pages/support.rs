@@ -153,6 +153,24 @@ impl Pages {
         if next != self.machine {
             self.save(next);
         }
+        ui.add_enabled_ui(free, |ui| {
+            let mut shown = !self.choice.off;
+            row(
+                ui,
+                "Show messages from the OpenMercs team on Home",
+                56.,
+                |ui| toggle(ui, &mut shown),
+            );
+            if shown == self.choice.off {
+                self.choice.off = !shown;
+                if let Err(e) = self.choice.save() {
+                    self.notice = e;
+                }
+                if shown && self.messages.is_empty() {
+                    self.ask_for_messages();
+                }
+            }
+        });
         ui.add_enabled_ui(idle, |ui| {
             row(ui, "Check and download updates", 56., |ui| {
                 if ui.add(secondary("CHECK NOW", 120.)).clicked() {

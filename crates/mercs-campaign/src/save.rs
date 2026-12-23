@@ -51,19 +51,19 @@ use crate::ruleset::{
     DamageShade, DeathCard, DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg,
     EffectCards, EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap,
     FlyerClass, FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow,
-    HeldWake, HiredConduct, HiredFighter, HoverStrafe, HudStyle, HullAlignment, JumpLanding,
-    JumpLift, Landing, LbtFlee, LeadRise, LeaderSelector, LegLoss, LightLaw, MachineGunRounds,
-    ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility, MissileAim, MissileLead,
-    MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers,
-    ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe, PairFrame, PathClearance,
-    PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation, ReliefAi, ReticleLock,
-    RoofTiers, Rotor, Rules, Ruleset, SceneFormations, SealedBoxes, SealedFloor, SheetFloats,
-    ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace,
-    SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere,
-    StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter,
-    Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch,
-    WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
-    WreckClearance, WreckParts,
+    HeldWake, HiredConduct, HiredFighter, HiredModel, HoverStrafe, HudStyle, HullAlignment,
+    JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LeaderSelector, LegLoss, LightLaw,
+    MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility,
+    MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
+    NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
+    PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
+    ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SceneFormations, SealedBoxes,
+    SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack,
+    Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd,
+    SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive,
+    TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes,
+    UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WayOut, WeaponFire, WeaponPace,
+    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1143,7 +1143,9 @@ const HEAD_VERSION: u16 = 1;
 /// return to you", and "Should Classic get him too?", "yes to all") appends
 /// one byte: **what a hired fighter does while he has no order**, 0 circles
 /// the player and answers nobody, 1 answers a craft that comes after him, 2
-/// flies at the player as the original's does (Enhanced 1; ADR 0322); and
+/// flies at the player as the original's does, 3 answers as 1 and gets away
+/// from anything else that shoots at him (Enhanced 3; ADR 0322), **and 4 more
+/// where he flies the fighter his record names** and not the Stuka (both); and
 /// Classic's column in 149's byte is 1, he flies. A Classic career saved at
 /// 149, which stored 0 as its column, takes 1 ([`take_corrections`]). A save
 /// that predates it takes its column's. **A recording that predates it
@@ -2585,11 +2587,18 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
     });
     // Version 150: one byte. 0 with no order he circles the player and
     // answers nobody; 1 he answers a craft after him; 2 he flies at the
-    // player (`mercs_sim::hired_fighter::HiredConduct`).
-    body.u8(match rules.hired_conduct {
+    // player; 3 he answers a craft and evades the rest (`mercs_sim::hired_fighter::HiredConduct`).
+    // And 4 more where he flies the fighter his record names, not the Stuka
+    // (`mercs_sim::hired_fighter::HiredModel`).
+    let conduct = match rules.hired_conduct {
         HiredConduct::Escort => 0,
         HiredConduct::Defends => 1,
         HiredConduct::Direct => 2,
+        HiredConduct::Evades => 3,
+    };
+    body.u8(match rules.hired_model {
+        HiredModel::Stuka => conduct,
+        HiredModel::Own => conduct + 4,
     });
     // Version 151: one byte. Whose rules send an actor to its group's leader
     // where they name him: 0 nobody's, 1 the player's group's, 2 every
@@ -3225,9 +3234,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     if version < 149 {
         ruleset.rules.hired_fighter = HiredFighter::Absent;
     }
-    // Flown before version 150: he circles and answers nobody.
+    // Flown before version 150: he circles in the Stuka and answers nobody.
     if version < 150 {
         ruleset.rules.hired_conduct = HiredConduct::Escort;
+        ruleset.rules.hired_model = HiredModel::Stuka;
     }
     // Flown before version 151: the leader's selector was world slot 1.
     if version < 151 {
@@ -4623,6 +4633,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.hired_conduct
         },
+        // Nor the fighter he flies.
+        hired_model: if version < 150 {
+            Rules::CLASSIC.hired_model
+        } else {
+            ruleset.rules.hired_model
+        },
         // Nor, from before 152, the grant of a lost arrival.
         craft_arrivals: if version < 152 {
             Rules::CLASSIC.craft_arrivals
@@ -4653,6 +4669,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.masc = as_classic_now.masc;
         ruleset.rules.hired_fighter = as_classic_now.hired_fighter;
         ruleset.rules.hired_conduct = as_classic_now.hired_conduct;
+        ruleset.rules.hired_model = as_classic_now.hired_model;
         ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
         ruleset.rules.engine_loss = as_classic_now.engine_loss;
         ruleset.rules.way_out = as_classic_now.way_out;
@@ -5085,6 +5102,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: Rules::ENHANCED.masc,
         hired_fighter: Rules::ENHANCED.hired_fighter,
         hired_conduct: Rules::ENHANCED.hired_conduct,
+        hired_model: Rules::ENHANCED.hired_model,
         leader_selector: Rules::ENHANCED.leader_selector,
         craft_arrivals: Rules::ENHANCED.craft_arrivals,
         engine_loss: Rules::ENHANCED.engine_loss,
@@ -6516,16 +6534,25 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
-    // Version 150: what a hired fighter does while he has no order.
-    let hired_conduct = if version >= 150 {
-        Some(cursor.code("hired conduct", |c| match c {
-            0 => Some(HiredConduct::Escort),
-            1 => Some(HiredConduct::Defends),
-            2 => Some(HiredConduct::Direct),
-            _ => None,
-        })?)
+    // Version 150: what a hired fighter does while he has no order, and 4
+    // more where he flies the fighter his record names.
+    let (hired_conduct, hired_model) = if version >= 150 {
+        let (conduct, model) = cursor.code("hired conduct", |c| {
+            let conduct = match c % 4 {
+                0 => HiredConduct::Escort,
+                1 => HiredConduct::Defends,
+                2 => HiredConduct::Direct,
+                _ => HiredConduct::Evades,
+            };
+            match c / 4 {
+                0 => Some((conduct, HiredModel::Stuka)),
+                1 => Some((conduct, HiredModel::Own)),
+                _ => None,
+            }
+        })?;
+        (Some(conduct), Some(model))
     } else {
-        None
+        (None, None)
     };
     // Version 151: whose rules have the leader's selector expanded.
     let leader_selector = if version >= 151 {
@@ -6753,6 +6780,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: masc.unwrap_or(Rules::CLASSIC.masc),
         hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
         hired_conduct: hired_conduct.unwrap_or(Rules::CLASSIC.hired_conduct),
+        hired_model: hired_model.unwrap_or(Rules::CLASSIC.hired_model),
         leader_selector: leader_selector.unwrap_or(Rules::CLASSIC.leader_selector),
         craft_arrivals: craft_arrivals.unwrap_or(Rules::CLASSIC.craft_arrivals),
         engine_loss: engine_loss.unwrap_or(Rules::CLASSIC.engine_loss),
@@ -6876,6 +6904,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: masc.unwrap_or(column.masc),
         hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
         hired_conduct: hired_conduct.unwrap_or(column.hired_conduct),
+        hired_model: hired_model.unwrap_or(column.hired_model),
         leader_selector: leader_selector.unwrap_or(column.leader_selector),
         craft_arrivals: craft_arrivals.unwrap_or(column.craft_arrivals),
         engine_loss: engine_loss.unwrap_or(column.engine_loss),
@@ -7846,7 +7875,8 @@ mod tests {
     /// From `0x67cb_a578_cd2d_313a` by the four bytes of versions 152 to 155.
     /// From `0xba8e_8c10_0c0a_ea5e` by version 156's byte, the formations.
     /// From `0x8a27_74eb_cfa9_f645` by version 157's byte, the way out.
-    const FIXTURE_FINGERPRINT: u64 = 0x632b_3789_5c67_c154;
+    /// From `0x632b_3789_5c67_c154` by version 150's column, he evades in his own.
+    const FIXTURE_FINGERPRINT: u64 = 0x2eeb_75b6_124e_e506;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7867,8 +7897,6 @@ mod tests {
             }
             if tag == TAG_RULESET {
                 assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
-                assert_eq!(body.pop(), Some(1), "version 151's leader, our group's");
-                assert_eq!(body.pop(), Some(1), "version 150's conduct, defends");
                 assert_eq!(
                     body.pop(),
                     Some(1),
@@ -7878,6 +7906,12 @@ mod tests {
                 assert_eq!(body.pop(), Some(1), "version 154's arena starts, the caves");
                 assert_eq!(body.pop(), Some(1), "version 153's engine loss, the crash");
                 assert_eq!(body.pop(), Some(1), "version 152's craft arrivals, granted");
+                assert_eq!(body.pop(), Some(1), "version 151's leader, our group's");
+                assert_eq!(
+                    body.pop(),
+                    Some(7),
+                    "version 150's conduct, evades in his own"
+                );
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
                 assert_eq!(body.pop(), Some(1), "version 146's trap markers, the bait");
@@ -9654,6 +9688,7 @@ mod tests {
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
                     hired_conduct: preset.rules.hired_conduct,
+                    hired_model: preset.rules.hired_model,
                     leader_selector: preset.rules.leader_selector,
                     craft_arrivals: preset.rules.craft_arrivals,
                     engine_loss: preset.rules.engine_loss,
@@ -9824,6 +9859,7 @@ mod tests {
                         masc: flat_flown.rules.masc,
                         hired_fighter: flat_flown.rules.hired_fighter,
                         hired_conduct: flat_flown.rules.hired_conduct,
+                        hired_model: flat_flown.rules.hired_model,
                         leader_selector: flat_flown.rules.leader_selector,
                         craft_arrivals: flat_flown.rules.craft_arrivals,
                         engine_loss: flat_flown.rules.engine_loss,
@@ -10114,6 +10150,7 @@ mod tests {
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
                     hired_conduct: preset.rules.hired_conduct,
+                    hired_model: preset.rules.hired_model,
                     leader_selector: preset.rules.leader_selector,
                     craft_arrivals: preset.rules.craft_arrivals,
                     engine_loss: preset.rules.engine_loss,
@@ -10389,6 +10426,7 @@ mod tests {
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
                         hired_conduct: preset.rules.hired_conduct,
+                        hired_model: preset.rules.hired_model,
                         leader_selector: preset.rules.leader_selector,
                         craft_arrivals: preset.rules.craft_arrivals,
                         engine_loss: preset.rules.engine_loss,
@@ -10556,6 +10594,7 @@ mod tests {
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
                         hired_conduct: preset.rules.hired_conduct,
+                        hired_model: preset.rules.hired_model,
                         leader_selector: preset.rules.leader_selector,
                         craft_arrivals: preset.rules.craft_arrivals,
                         engine_loss: preset.rules.engine_loss,
@@ -10775,6 +10814,7 @@ mod tests {
                 masc: old_enhanced.rules.masc,
                 hired_fighter: old_enhanced.rules.hired_fighter,
                 hired_conduct: old_enhanced.rules.hired_conduct,
+                hired_model: old_enhanced.rules.hired_model,
                 leader_selector: old_enhanced.rules.leader_selector,
                 craft_arrivals: old_enhanced.rules.craft_arrivals,
                 engine_loss: old_enhanced.rules.engine_loss,
@@ -11117,6 +11157,7 @@ mod tests {
                 masc: Rules::ENHANCED.masc,
                 hired_fighter: Rules::ENHANCED.hired_fighter,
                 hired_conduct: Rules::ENHANCED.hired_conduct,
+                hired_model: Rules::ENHANCED.hired_model,
                 leader_selector: Rules::ENHANCED.leader_selector,
                 craft_arrivals: Rules::ENHANCED.craft_arrivals,
                 engine_loss: Rules::ENHANCED.engine_loss,
@@ -11155,6 +11196,7 @@ mod tests {
                     masc: Masc::Absent,
                     hired_fighter: HiredFighter::Absent,
                     hired_conduct: HiredConduct::Escort,
+                    hired_model: HiredModel::Stuka,
                     leader_selector: LeaderSelector::WorldSlot,
                     craft_arrivals: CraftArrivals::Awaited,
                     engine_loss: EngineLoss::Hovers,
@@ -11217,6 +11259,7 @@ mod tests {
                     masc: Rules::ENHANCED.masc,
                     hired_fighter: Rules::ENHANCED.hired_fighter,
                     hired_conduct: Rules::ENHANCED.hired_conduct,
+                    hired_model: Rules::ENHANCED.hired_model,
                     leader_selector: Rules::ENHANCED.leader_selector,
                     craft_arrivals: Rules::ENHANCED.craft_arrivals,
                     engine_loss: Rules::ENHANCED.engine_loss,
@@ -11992,7 +12035,8 @@ mod tests {
             Rule::since(
                 150,
                 1,
-                vec![field!(hired_conduct: HiredConduct; columns HiredConduct::Escort, HiredConduct::Defends; stores HiredConduct::Direct; replays HiredConduct::Escort)],
+                vec![field!(hired_conduct: HiredConduct; columns HiredConduct::Escort, HiredConduct::Evades; stores HiredConduct::Defends, HiredConduct::Direct; replays HiredConduct::Escort),
+                     field!(hired_model: HiredModel; columns HiredModel::Own, HiredModel::Own; stores HiredModel::Stuka; replays HiredModel::Stuka)],
             ),
             Rule::since(
                 151,
@@ -12262,6 +12306,47 @@ mod tests {
         }};
     }
 
+    /// **`RULE` 150's one byte holds what a hired fighter does and which he
+    /// flies**: each pair is kept by a career and a recording, a byte under 4
+    /// is the Stuka's, one over 7 is refused, and a recording made before it
+    /// replays the Stuka where a career takes his own.
+    #[test]
+    fn the_hired_conducts_byte_holds_his_fighter_too() {
+        use HiredConduct::{Defends, Direct, Escort, Evades};
+        let at = |bytes: &[u8]| bytes.len() - appended_since(150) - 1;
+        for preset in [Ruleset::CLASSIC, Ruleset::ENHANCED] {
+            assert_eq!(preset.rules.hired_model, HiredModel::Own);
+            let mut byte = 0u8;
+            for model in [HiredModel::Stuka, HiredModel::Own] {
+                for conduct in [Escort, Defends, Direct, Evades] {
+                    let mut file = fixture();
+                    file.ruleset = preset;
+                    file.ruleset.rules.hired_conduct = conduct;
+                    file.ruleset.rules.hired_model = model;
+                    let recorded = encode_ruleset(&file.ruleset);
+                    assert_eq!(recorded[at(&recorded)], byte);
+                    assert_eq!(decode_ruleset(&recorded), Ok(file.ruleset));
+                    assert_eq!(decode(&encode(&file)).unwrap().ruleset, file.ruleset);
+                    byte += 1;
+                }
+            }
+            let mut bad = encode_ruleset(&preset);
+            let place = at(&bad);
+            bad[place] = 8;
+            assert!(decode_ruleset(&bad).is_err());
+            let mut file = fixture();
+            file.ruleset = preset;
+            let career = decode(&ruleset_at(&encode(&file), 149)).unwrap().ruleset;
+            assert_eq!(career, preset);
+            let mut flown = encode_ruleset(&preset);
+            flown.truncate(flown.len() - appended_since(149));
+            flown[..2].copy_from_slice(&149u16.to_le_bytes());
+            let replayed = decode_ruleset(&flown).unwrap().rules;
+            assert_eq!(replayed.hired_model, HiredModel::Stuka);
+            assert_eq!(replayed.hired_conduct, Escort);
+        }
+    }
+
     // Frozen with the 0239cac14 encoder, before changing either column.
     #[test]
     fn classic_139_migrates_only_the_career_rules_preset() {
@@ -12278,6 +12363,7 @@ mod tests {
         expected.rules.masc = Masc::Absent;
         expected.rules.hired_fighter = HiredFighter::Absent;
         expected.rules.hired_conduct = HiredConduct::Escort;
+        expected.rules.hired_model = HiredModel::Stuka;
         expected.rules.leader_selector = LeaderSelector::WorldSlot;
         expected.rules.craft_arrivals = CraftArrivals::Awaited;
         expected.rules.engine_loss = EngineLoss::Hovers;
@@ -12310,6 +12396,7 @@ mod tests {
         file.ruleset.rules.masc = Rules::ENHANCED.masc;
         file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
         file.ruleset.rules.hired_conduct = Rules::ENHANCED.hired_conduct;
+        file.ruleset.rules.hired_model = Rules::ENHANCED.hired_model;
         file.ruleset.rules.leader_selector = Rules::ENHANCED.leader_selector;
         file.ruleset.rules.craft_arrivals = Rules::ENHANCED.craft_arrivals;
         file.ruleset.rules.engine_loss = Rules::ENHANCED.engine_loss;
@@ -13125,6 +13212,7 @@ mod tests {
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
             hired_conduct: HiredConduct::Escort,
+            hired_model: HiredModel::Stuka,
             leader_selector: LeaderSelector::WorldSlot,
             craft_arrivals: CraftArrivals::Awaited,
             engine_loss: EngineLoss::Hovers,
@@ -13233,6 +13321,7 @@ mod tests {
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
             hired_conduct: HiredConduct::Escort,
+            hired_model: HiredModel::Stuka,
             leader_selector: LeaderSelector::WorldSlot,
             craft_arrivals: CraftArrivals::Awaited,
             engine_loss: EngineLoss::Hovers,

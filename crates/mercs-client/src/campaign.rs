@@ -1331,17 +1331,32 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
-        // `defends` (or `on`) he answers a craft after him (`RULE` 150);
-        // `escort` (or `off`, `before`) nobody; `direct` (or `original`) he
+        // `evades` (or `on`) he answers a craft after him and gets away from
+        // anything else that shoots at him (`RULE` 150); `defends` the first
+        // alone; `escort` (or `off`, `before`) nobody; `direct` (or `original`) he
         // flies at the player; `classic` Classic's column.
         hired_conduct: if is(HIRED_CONDUCT_LEVER, &["classic"]) {
             Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_conduct)
-        } else if is(HIRED_CONDUCT_LEVER, &["defends", "on"]) {
+        } else if is(HIRED_CONDUCT_LEVER, &["evades", "on"]) {
+            Some(mercs_campaign::ruleset::HiredConduct::Evades)
+        } else if is(HIRED_CONDUCT_LEVER, &["defends"]) {
             Some(mercs_campaign::ruleset::HiredConduct::Defends)
         } else if is(HIRED_CONDUCT_LEVER, &["escort", "off", "before"]) {
             Some(mercs_campaign::ruleset::HiredConduct::Escort)
         } else if is(HIRED_CONDUCT_LEVER, &["direct", "original"]) {
             Some(mercs_campaign::ruleset::HiredConduct::Direct)
+        } else {
+            None
+        },
+        // `own` (or `on`) the fighter his record names (`RULE` 150); `stuka`
+        // (or `off`, `before`) the Stuka, the rule before; `classic`
+        // Classic's column.
+        hired_model: if is(HIRED_MODEL_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.hired_model)
+        } else if is(HIRED_MODEL_LEVER, &["own", "on"]) {
+            Some(mercs_campaign::ruleset::HiredModel::Own)
+        } else if is(HIRED_MODEL_LEVER, &["stuka", "off", "before"]) {
+            Some(mercs_campaign::ruleset::HiredModel::Stuka)
         } else {
             None
         },
@@ -2157,15 +2172,24 @@ pub const MASC_LEVER: &str = "MERCS_MASC";
 /// Custom.
 pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
 
-/// **`MERCS_HIRED_CONDUCT=defends|on`, `escort|off|before`,
+/// **`MERCS_HIRED_CONDUCT=evades|on`, `defends`, `escort|off|before`,
 /// `direct|original` or `classic`**: what a hired aerotech pilot does while
 /// he has no order (`RULE` 150, ADR 0322,
-/// `mercs_sim::hired_fighter::HiredConduct`). `defends`, Enhanced's column:
-/// he answers an aircraft or a DropShip that comes after him. `escort`: he
+/// `mercs_sim::hired_fighter::HiredConduct`). `evades`, Enhanced's column: he
+/// answers an aircraft or a DropShip that comes after him, and gets away from
+/// anything else that shoots at him. `defends`: only the first. `escort`: he
 /// circles the player and answers nobody. `direct`: he flies at the player
 /// and turns about over his head, as the original's. Another than the
 /// column's makes a flight Custom.
 pub const HIRED_CONDUCT_LEVER: &str = "MERCS_HIRED_CONDUCT";
+
+/// **`MERCS_HIRED_FIGHTER_MODEL=own|on`, `stuka|off|before` or `classic`**:
+/// the fighter a hired aerotech pilot flies (`RULE` 150, ADR 0322,
+/// `mercs_sim::hired_fighter::HiredModel`). `own`, both columns': the one his
+/// record names, with its own hit areas, muzzles and engine flames. `stuka`:
+/// the Stuka for all of them, his hits spread over his sections, as every
+/// flight before the version, which makes a flight Custom.
+pub const HIRED_MODEL_LEVER: &str = "MERCS_HIRED_FIGHTER_MODEL";
 
 /// **`MERCS_LEADER_SELECTOR=lance|on`, `slot|off|before` or
 /// `every|original`**: whose rules send an actor to its group's leader where
@@ -4193,12 +4217,25 @@ mod presentation_tests {
             LeverRow {
                 test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_conduct),
-                columns: ["Escort", "Defends"],
+                columns: ["Escort", "Evades"],
                 lever: HIRED_CONDUCT_LEVER,
                 words: &[
                     ("escort off before classic OFF", "Escort"),
-                    ("defends on ON", "Defends"),
+                    ("evades on ON", "Evades"),
+                    ("defends", "Defends"),
                     ("direct original", "Direct"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
+                test: "a_hired_aerotech_flies_his_own_fighter_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_model),
+                columns: ["Own", "Own"],
+                lever: HIRED_MODEL_LEVER,
+                words: &[
+                    ("stuka off before STUKA", "Stuka"),
+                    ("own on classic OWN", "Own"),
                     ("nonsense", COLUMN),
                 ],
                 ..ROW
@@ -5352,6 +5389,16 @@ mod presentation_tests {
                 at: 149,
                 stored: &[],
                 replays: "Escort",
+                words: &[],
+            },
+            // And in the Stuka.
+            RecordingRow {
+                test: "a_hired_aerotech_flies_his_own_fighter_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.hired_model),
+                careers: both(),
+                at: 149,
+                stored: &[],
+                replays: "Stuka",
                 words: &[],
             },
             // RULE 153: a recording at 152 replays a fighter without its engines hovers.

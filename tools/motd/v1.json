@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "messages": [
+    {
+      "id": "2026-12-25-launch",
+      "title": "OpenMercs is here",
+      "text": "Thank you for flying with us on day one.\nIf something goes wrong, Report a problem on the left sends us what we need to fix it.",
+      "link": { "label": "VISIT THE WEBSITE", "url": "https://openmercs.com" },
+      "from": "2026-12-25"
+    }
+  ]
+}

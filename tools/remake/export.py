@@ -55,7 +55,7 @@ Panther's PPC, 2026-11-16): where a drawn barrel's tip stands, in
 rig check is unchanged: the simulation fires from the archive's origin, and
 the client draws that shot from the drawn tip, easing it onto the
 simulation's line (`bolts::DRAWN_MUZZLE_EASE`; the client refuses a tip
-more than 150 from its origin). The Panther's PPC barrel ends 87.9 from its
+more than 185 from its origin). The Panther's PPC barrel ends 87.9 from its
 origin, 61.5 behind it and 63 outboard, after the owner shortened the
 forearm. **Given again for the same node** (the Warhawk's arms, two barrels
 each and one fire origin, 2026-12-22), it names the next barrel: the first is

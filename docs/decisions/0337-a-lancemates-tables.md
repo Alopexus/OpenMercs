@@ -66,7 +66,8 @@ a Mech with no part box), lost no limb to be seen, and left nothing at its death
   an arm goes with it (`RULE` 95), a fall tests his two body nodes, and his death
   throws his pieces. He no longer loses his head to a shot at his leg.
 - The hired aerotech's fighter still takes his hits by the spread and throws no
-  pieces, until his hit area is decided.
+  pieces, until his hit area is decided. (It was on 24 December: from `RULE` 150 he is struck where he is hit, in his own
+  fighter, [ADR 0322](0322-the-hired-fighter-answers-craft-and-flies-in-classic.md); a recording from before keeps this.)
 - A flight recorded with a lance before this can part from its recording once a
   lancemate is hit. Flights with no lance do not move.
 - In co-op both sides must be the same build, as they must already.

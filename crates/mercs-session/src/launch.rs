@@ -486,18 +486,40 @@ fn tables_agree(runtime: &MissionRuntime, report: &assembly::AssemblyReport) {
 /// in every standard formation, whatever the size of the lance, on the
 /// pilot's own attributes. He is already flying: the original leaves him
 /// hanging where he was placed until his reactor starts, and nothing sees
-/// him there. Returns his actor index.
+/// him there. **He flies the fighter the seat names** under
+/// `HiredModel::Own` (`RULE` 150, ADR 0322), else the Stuka: its box, its
+/// height, its muzzles and its parts are then what the assembly measures him
+/// by. What every fighter keeps is `hired_fighter::COLLISION_RADIUS`; the
+/// weapons, the armour and the speed are the configuration's, the same bytes
+/// for all ten pilots. Returns his actor index.
 pub fn seat_aerotech(
     runtime: &mut MissionRuntime,
     report: &mut assembly::AssemblyReport,
     bytes: &[u8],
     launch: &Launch,
     durability: f32,
+    model: mercs_sim::hired_fighter::HiredModel,
 ) -> Option<usize> {
+    use mercs_sim::hired_fighter::{COLLISION_RADIUS, HiredModel};
     let seat = launch.aerotech.as_ref()?;
-    let chassis = chassis_of(bytes, &seat.mech.chassis_key, &seat.mech.designation);
-    let built =
-        assembly::fighter_from_config(bytes, &chassis, &seat.mech.config, &catalog, durability);
+    let build = |chassis: &str| {
+        assembly::fighter_from_config(bytes, chassis, &seat.mech.config, &catalog, durability)
+    };
+    let shared = chassis_of(bytes, &seat.mech.chassis_key, &seat.mech.designation);
+    let named = mercs_campaign::hired_aerotech::fighter(&seat.mech.config.display_name);
+    let own = named
+        .filter(|_| model == HiredModel::Own)
+        .and_then(|(_, chassis)| Some((chassis.to_owned(), build(chassis)?)));
+    let (chassis, built) = match own {
+        Some((chassis, mut mech)) => {
+            mech.spec.collision_radius = COLLISION_RADIUS;
+            (chassis, Some(mech))
+        }
+        None => {
+            let built = build(&shared);
+            (shared, built)
+        }
+    };
     let Some(mut mech) = built else {
         println!(
             "launch: the aerotech's {} could not be built on {chassis}",
@@ -524,13 +546,25 @@ pub fn seat_aerotech(
     let heading = mech.heading_degrees.to_radians();
     mech.motion_x.velocity = speed * heading.sine();
     mech.motion_z.velocity = speed * heading.cosine();
-    runtime.hired_fighter = Some(mercs_sim::hired_fighter::Fighter::new(ai));
+    runtime.hired_fighter = Some(mercs_sim::hired_fighter::Fighter {
+        model,
+        ..mercs_sim::hired_fighter::Fighter::new(ai)
+    });
+    // The HUD names the one he flies, where that is not the one he is said to.
+    let flown = mercs_campaign::hired_aerotech::FIGHTERS
+        .into_iter()
+        .find(|(_, stem)| *stem == chassis);
+    if let (Some(_), Some((label, _)), Some(shown)) = (named, flown, report.actor_labels.last_mut())
+    {
+        label.clone_into(shown);
+    }
+    let shown = report.actor_labels.last().cloned().unwrap_or_default();
     tables_agree(runtime, report);
     println!(
         "launch: aerotech {} flies {} ({} on {chassis}) at formation slot {slot}, \
          ({:.0}, {:.0}, {:.0}) facing {:.0}",
         seat.person_name,
-        seat.mech.config.display_name,
+        shown,
         seat.mech.designation,
         placement.x,
         placement.y,

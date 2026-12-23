@@ -1367,7 +1367,8 @@ pub(crate) mod tests {
         // `RULE` 144 the repairs alone (gra5 runs on); Classic's column
         // closes its protect. And one made before `RULE` 146 lut1's trap at
         // its own markers; Classic's column sets it on its bait. And one made
-        // before 149 no hired fighter, and before 151 the raw leader's word.
+        // before 149 no hired fighter, before 150 the Stuka whoever flew, and
+        // before 151 the raw leader's word.
         // Before 154 sol1's champions start in the middle of the arena, and
         // before 155 a Clan Jenner stands on the Inner Sphere's chassis, and
         // before 156 wou1's lance has no formation, and before 157 an actor
@@ -1379,6 +1380,7 @@ pub(crate) mod tests {
                 trap_markers: mercs_campaign::ruleset::TrapMarkers::Windows,
                 masc: mercs_campaign::ruleset::Masc::Absent,
                 hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
+                hired_model: mercs_campaign::ruleset::HiredModel::Stuka,
                 leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                 arena_starts: mercs_campaign::ruleset::ArenaStarts::Titanium,
                 clan_jenner: mercs_campaign::ruleset::ClanJenner::InnerSphere,

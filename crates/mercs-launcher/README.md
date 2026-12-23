@@ -58,6 +58,9 @@ Append `--` followed by client arguments for scripted checks. Exit 72
 indicates that neither graphics presentation path could open.
 `--snapshot home.png` renders Home with sample data. Use `home960.png`
 for the compact layout. Neither snapshot starts the game.
+`--snapshot home.png v1.json` draws Home with a message file as well
+(`tools/motd/README.md`), or says what is wrong with it. `MERCS_MOTD_URL`
+names another address for the message.
 
 In a versioned install `--check` acknowledges health after validating the
 original and reading settings. `--update` explicitly authorizes checking and

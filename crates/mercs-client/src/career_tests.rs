@@ -2003,8 +2003,8 @@ fn a_hired_aerotech_s_career(preset: Ruleset) {
         assert_eq!(aerotech_lost(&client.runtime, &flight), None);
         let slot = fighter(&client).expect("he flies");
         let index = client.runtime.ai[slot].actor_index;
-        assert_eq!(client.actor_chassis[index], "stuka");
-        assert_eq!(client.actor_labels[index], "Stuka");
+        assert_eq!(client.actor_chassis[index], "stingray");
+        assert_eq!(client.actor_labels[index], "Stingray");
         for _ in 0..181 {
             client.runtime.step(&mercs_sim::mech::MechInput::default());
         }

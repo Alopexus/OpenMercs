@@ -45,10 +45,13 @@
 //! **Under Enhanced he answers a craft that comes after him** ([`Defence`],
 //! `RULE` version 150, ADR 0322): an aircraft or a DropShip, never a Mech, a
 //! vehicle or a turret. He does not chase it, and the player's two orders
-//! come before it. Under Classic he does not ([`HiredConduct`]).
+//! come before it. Under Classic he does not ([`HiredConduct`]). **From
+//! anything else that shoots at him he gets away** ([`crate::hired_evasion`]),
+//! unless the player sent him.
 //!
 //! His two orders and his guns are every AI actor's.
 
+use crate::hired_evasion::Evasion;
 use crate::movement::Vector3;
 use mercs_maths::Maths;
 
@@ -71,12 +74,44 @@ pub enum HiredConduct {
     #[default]
     Escort,
     /// He circles the player and answers an aircraft or a DropShip that comes
-    /// after him ([`Defence`]): Enhanced's column.
+    /// after him ([`Defence`]).
     Defends,
     /// He flies at the player and turns about over his head, as both builds'
     /// follower does, and answers nobody.
     Direct,
+    /// He answers as [`Self::Defends`] does, and gets away from anything else
+    /// that shoots at him ([`crate::hired_evasion`]): Enhanced's column.
+    Evades,
 }
+
+impl HiredConduct {
+    /// Whether he answers a craft that comes after him.
+    #[must_use]
+    pub fn answers(self) -> bool {
+        matches!(self, Self::Defends | Self::Evades)
+    }
+}
+
+/// **The fighter he flies** (`RULE` version 150, ADR 0322). Every pilot's
+/// configuration is the same `aro00std`, and the original's launch finds the
+/// chassis by its first three letters, which is the Stuka's row for all of
+/// them; the one each is said to fly is only in his record's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiredModel {
+    /// The Stuka, whoever flies, and his hits spread over his eight sections
+    /// wherever they land: every recording made before version 150.
+    #[default]
+    Stuka,
+    /// The one his record names, with its own box, parts and muzzles: struck
+    /// where he is hit, he comes apart in his own pieces. Both columns.
+    Own,
+}
+
+/// **How far he keeps from what he may touch, whichever fighter he flies**,
+/// world units: 15.5 m, the radius the Stuka's chassis and five of the others
+/// author. The Thrush's and the Sholagar's author 40 m, the two smallest,
+/// which is more than his clearance over a roof.
+pub const COLLISION_RADIUS: f32 = 1_550.0;
 
 /// How near a craft after him must be for him to answer it, world units:
 /// 500 m. An AI actor opens fire inside 350 m.
@@ -231,8 +266,12 @@ pub struct Fighter {
     pub home: Option<f32>,
     /// What he does while he has no order.
     pub conduct: HiredConduct,
-    /// The craft he answers by himself, under [`HiredConduct::Defends`].
+    /// The fighter he flies.
+    pub model: HiredModel,
+    /// The craft he answers by himself, where he [`HiredConduct::answers`].
     pub defence: Defence,
+    /// His way out from what shoots at him, under [`HiredConduct::Evades`].
+    pub evasion: Evasion,
 }
 
 impl Fighter {
@@ -247,7 +286,9 @@ impl Fighter {
             look_in: 0,
             home: None,
             conduct: HiredConduct::default(),
+            model: HiredModel::default(),
             defence: Defence::default(),
+            evasion: Evasion::default(),
         }
     }
 
@@ -268,7 +309,7 @@ impl Fighter {
         let speed = speed.max(1.0);
         let ease = speed * EASE;
         let from = self.lift.unwrap_or(self.wanted);
-        let apart = self.wanted - from;
+        let apart = self.wanted + self.evasion.climb() - from;
         // Slower over the last of it, so that he settles on it and does not
         // pass it: a sink the more so, with the floor under it.
         let rate = if apart > 0.0 {
@@ -482,6 +523,33 @@ mod tests {
         for (_, height, _) in fly(None, 60, |_, _| 0.0) {
             assert_eq!(height, CRUISE);
         }
+    }
+
+    /// **Getting away he climbs, and comes back down after it**, his vertical
+    /// speed never jumping.
+    #[test]
+    fn getting_away_he_climbs_and_comes_back_down() {
+        use crate::hired_evasion::{CLIMB, Threat};
+        let mut fighter = Fighter::new(0);
+        fighter.lift = Some(0.0);
+        let at_him = [Threat {
+            out: (0.0, 10_000.0),
+            craft: false,
+        }];
+        let (mut before, mut heights) = (0.0f32, Vec::new());
+        for second in 0..160 {
+            for _ in 0..181 {
+                let threats: &[Threat] = if second < 30 { &at_him } else { &[] };
+                fighter.evasion.step((0.0, 0.0), 0.0, threats);
+                let was = fighter.lift.unwrap();
+                let rise = fighter.step(SPEED) - was;
+                assert!((rise - before).abs() <= SPEED * EASE + 0.02, "{second}");
+                before = rise;
+            }
+            heights.push(fighter.lift.unwrap());
+        }
+        assert!((heights[29] - CLIMB).abs() < 200.0, "{}", heights[29]);
+        assert!(heights[159] < 200.0, "{}", heights[159]);
     }
 
     /// He starts at his height over a plateau, not inside it.
