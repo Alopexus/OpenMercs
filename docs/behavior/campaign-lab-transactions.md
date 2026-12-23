@@ -1856,6 +1856,9 @@ own Starport, the player's shell still parked); the desktop lab writes each
 reason a part cannot come out under the slots, as the touch lab does; a part
 dragged to a stock list that a search or filter has emptied still comes off;
 and the client's log names each refused removal (`mechlab: removal refused`).
+Since 2026-12-23 the message of any refused edit is read whole in the desktop
+lab's bar, left of its buttons, in a career's lab and a co-op player's as in a
+design's: it was laid out past the bar's right edge (`refused_in_bar`).
 
 ## Related specifications
 

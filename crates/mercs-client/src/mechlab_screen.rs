@@ -1204,6 +1204,26 @@ fn whole_mech_title(ui: &mut Ui, view: &MechLabView) {
     ui.add_space(8.0);
 }
 
+/// **The lab's word on an edit it refused, in the bar**, in the room its
+/// buttons and lines leave: the lab's bar is laid out from the right and
+/// fills it, so the notice every other bar puts after its buttons fell past
+/// the right edge. Nothing where `reason`, already in the bar, says it.
+/// Wrapped where a narrow screen leaves less than its one line.
+fn refused_in_bar(ui: &mut Ui, notice: &Option<String>, reason: Option<&str>) {
+    let Some(text) = notice.as_deref().filter(|text| Some(*text) != reason) else {
+        return;
+    };
+    ui.add_space(8.0);
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(ui::font_id(&type_ramp::BODY))
+                .color(colour(palette::AMBER_BRIGHT)),
+        )
+        .wrap(),
+    );
+}
+
 /// One row of the Whole Mech panel: in a card too narrow for it (a 5:4
 /// screen's) it wraps rather than widen the card, and in one narrower than
 /// 16:9 gives, its controls stand a little closer.
@@ -1805,7 +1825,7 @@ pub(super) fn draw(
     // **A player's co-op Mechlab** (ADR 0222 §11, C12f): ACCEPT sends the
     // edits to the commander; BACK TO LOBBY gives the player's shell back.
     if let Some(lab) = shell.coop_lab_state().cloned() {
-        bottom_bar(context, shell, notice, |ui, shell| {
+        bottom_bar(context, shell, &None, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let send = primary_enabled_response(
                     ui,
@@ -1826,6 +1846,7 @@ pub(super) fn draw(
                 if let Some(reason) = view.accept_refusal {
                     muted(ui, reason);
                 }
+                refused_in_bar(ui, notice, view.accept_refusal);
             });
         });
     } else if let Some(lab) = shell.design_lab_state().cloned() {
@@ -1833,7 +1854,7 @@ pub(super) fn draw(
         // and its bar is the copy's thin frame. APPLY puts the copy in the
         // slot it was opened for; the client answers each of the four.
         use mercs_shell::shell::DesignAsk;
-        bottom_bar(context, shell, notice, |ui, shell| {
+        bottom_bar(context, shell, &None, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let apply = primary_enabled_response(
                     ui,
@@ -1872,13 +1893,11 @@ pub(super) fn draw(
                 if let Some(reason) = view.accept_refusal {
                     muted(ui, reason);
                 }
-                // The lab's own word on an edit it refused: the bar's
-                // notice is laid out past these, beyond the right edge.
-                notice_line(ui, notice);
+                refused_in_bar(ui, notice, view.accept_refusal);
             });
         });
     } else {
-        bottom_bar(context, shell, notice, |ui, shell| {
+        bottom_bar(context, shell, &None, |ui, shell| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let accept = primary_enabled_response(
                     ui,
@@ -1914,6 +1933,7 @@ pub(super) fn draw(
                 if let Some(reason) = view.accept_refusal {
                     muted(ui, reason);
                 }
+                refused_in_bar(ui, notice, view.accept_refusal);
             });
         });
     }
@@ -3333,6 +3353,95 @@ mod tests {
                 }
                 let cost = find("COST DETAILS").0;
                 println!("{at}: {words:?}; COST DETAILS {:?}", cost.map(|c| c.1));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// **A refused edit's message is read whole in the bar**: in a career's
+    /// lab with the longest message beside a price of seven figures and the
+    /// reason ACCEPT is dark, in a design's lab and in a co-op player's, at
+    /// every desktop size the message is drawn once, inside the bar, over
+    /// no button and no other text.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn a_refused_edits_message_is_read_whole_in_the_bar() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut states = lab_states(&archive);
+        states.retain(|(name, _)| ["refused-edit", "design", "aboard"].contains(name));
+        let kitted = &states.iter().find(|(n, _)| *n == "design").unwrap().1;
+        let mech = kitted.career.as_ref().unwrap().hangar[0].clone();
+        let store = mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("mercs-lab-bar-{}", std::process::id())),
+        );
+        let mut coop = Shell::coop_lab(store, "Company", 9_000_000, mech, Vec::new(), Some(1));
+        let view = coop.mechlab_view(&archive);
+        let (section, slot) = view
+            .sections
+            .iter()
+            .find_map(|s| Some((s.index, s.criticals.iter().find(|c| c.reserved)?.slot)))
+            .unwrap();
+        coop.lab_remove(section, slot);
+        states.push(("co-op", coop));
+        let mut wrong = Vec::new();
+        for (name, mut shell) in states {
+            let message = shell.notice.clone().expect("a refused edit");
+            println!("{name}: {message:?}");
+            for size in DESKS {
+                let at = format!("{name} {}x{}", size.0, size.1);
+                let mut host = crate::ui::UiHost::new();
+                host.set_reference_height(theme::frame::HEIGHT);
+                let (mut notice, mut effect) = (Some(message.clone()), None);
+                let mut texts = Vec::new();
+                let mut screen = egui::Rect::NOTHING;
+                for _ in 0..4 {
+                    host.run(size, |context| {
+                        super::super::draw(context, &mut shell, &archive, &mut notice, &mut effect);
+                        texts = shown(context);
+                        screen = context.screen_rect();
+                    });
+                }
+                let bar = egui::Rect::from_min_max(
+                    egui::pos2(16.0, screen.bottom() - theme::frame::BOTTOM_BAR),
+                    screen.max - egui::vec2(16.0, 0.0),
+                );
+                let mut buttons = Vec::new();
+                host.context().viewport(|viewport| {
+                    for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                        buttons.extend(
+                            widgets
+                                .iter()
+                                .filter(|w| w.sense.senses_click() && w.interact_rect.is_positive())
+                                .map(|w| w.interact_rect)
+                                .filter(|r| bar.contains_rect(*r)),
+                        );
+                    }
+                });
+                assert!(buttons.len() >= 2, "{at}: the bar's buttons");
+                // Said by the lab's own reason too (aboard), it is once.
+                let said: Vec<_> = texts
+                    .iter()
+                    .filter(|(said, rect, _)| *said == message && rect.top() >= bar.top())
+                    .collect();
+                let others = texts.iter().filter(|(said, rect, seen)| {
+                    *said != message && *seen && bar.contains(rect.center())
+                });
+                let [(_, rect, seen)] = said[..] else {
+                    wrong.push(format!("{at}: drawn {} times: {said:?}", said.len()));
+                    continue;
+                };
+                let over: Vec<_> = buttons
+                    .iter()
+                    .copied()
+                    .chain(others.map(|(_, rect, _)| *rect))
+                    // Not the message's own label.
+                    .filter(|r| r.center().distance(rect.center()) > 2.0)
+                    .filter(|r| r.shrink(0.5).intersects(*rect))
+                    .collect();
+                if !seen || !bar.contains_rect(*rect) || !over.is_empty() {
+                    wrong.push(format!("{at}: at {rect:?} in {bar:?}, over {over:?}"));
+                }
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
