@@ -37,6 +37,20 @@ cost. His salary joins every settlement he could have flown for.
 send a following craft at the player and never slow it, so it reaches him and turns about over his head for as long as
 he stands. Measured before the change on `bet1scn1`: within 20 m of the player, at 9 to 25 m a second.
 
+**He leaves the player only when he is sent.** The original's rules let a follower turn on whoever aims at him, and
+that took him off after the first Mech that did, back to whoever stood in world slot 1 and not to the player
+(`wol2scn1`, from the 61st second on). Under fire he now stays beside the player, the record of the player's group
+gives him no work, and when his target is destroyed he comes back by himself. Two of the archive's flying machines
+needed a rule of their own: a DropShip that hunts him does not lead him off (`gra2scn1`), and a craft rising beside
+him is gone round, never climbed over (`spa2scn1`'s carrier, 475 m tall).
+
+**A building is one target.** Its storeys are pieces of their own in the archive, and the ones over the piece the
+player picked would hold his fire from above for as long as he flew round it. They do not count as cover for him.
+
+**How he is ordered**: `ALT+X` and `ALT+C`, both on the Controls page; *Aerotech* in the Command Computer, the list and
+the radial, with his two orders and no other; on the touch screen `AERO` among the orders, there only while he flies.
+*Command All* does not reach him, as in the original.
+
 **Where he may fly** is the original's rule: a mission that allows three starmates or more, and generated contracts.
 The number is the archive's (`SDSC`, `mercs_formats::starmates`). The roster and the briefing say before the launch
 whether he comes. A mission that bars him charges no support salary. That number is not applied to the wingmen: the

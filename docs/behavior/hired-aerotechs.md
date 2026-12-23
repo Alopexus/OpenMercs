@@ -233,8 +233,10 @@ him.
 | The launch | `Launch::aerotech`, set by `Shell::launch_from`; the launch codec's version 4 |
 | The seat | `seat_aerotech` (`mercs-session/src/launch.rs`), `JoiningFormation::seat_leader` |
 | His height and his circle | `mercs_sim::hired_fighter` |
+| Staying with the player until he is sent | `MissionRuntime::keep_hired_fighter_on_the_player` |
 | Orders | `command_computer::leader_takes`: attack and join, addressed alone |
 | The keys | `Alt+X`, `Alt+C`; *Aerotech strike* and *Aerotech recall* on the Controls page |
+| The menu, the radial and the touch screen | *Aerotech* where the original has *Command Point 5*; `ORDERS`, `AERO` |
 | Voice | set 32, `lance_voices.rs` |
 | Loss | `MissionReturn::aerotech_lost`, then the cleanup's own removal flag |
 
@@ -252,6 +254,19 @@ the aerotech being spawned after the roster is bound, so no record waits on him.
 The original registers each of the shell's actors: a destroy order there asks for
 every bound target, so a fighter still flying keeps an enemy's from succeeding.
 The player's own group never names the roster in a protect record.
+
+Flown over two idle minutes on each of the 38 scenes that let him come, with him and without: no record is bound to
+him, and none of the player's fails because of him. 36 scenes end the two minutes with the same statuses. On `mcc2scn1`
+the two scouts of group 1 turn on him and do not reach the marker that raises the alarm at the 51st second, with any
+number of wingmen, so the player's hidden record 1 stays open; on `wol4scn1` record 2, a destroy, comes 45 seconds
+later. Both are enemies fighting him as they do a lancemate. dom1 and out2 bar him, so their records do not meet him.
+
+**A rule that names the leader's selector is not expanded here.** `DEFLT`'s way back from a lost target is *follow*
+`0x2201`; the original expands it at the entry to the group's leader, and this project keeps the raw word, which
+reads as world slot 1. Measured on `bet1scn1` in both presets with two wingmen: the second, back from a kill, walks to
+whoever holds slot 1 and not to the player. The first wingman does not show it, for a group's first AI member takes
+the leader's rewrite and is sent back to the player. The hired fighter is kept from it; the lancemates are not, for
+that would change recorded flights and wants a rule of its own.
 
 What a later build could add: each pilot in the fighter his record names (all
 eight have a chassis and a model in the archive, though the shell's table spells

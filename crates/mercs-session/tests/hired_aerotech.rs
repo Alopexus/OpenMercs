@@ -727,9 +727,11 @@ fn shot_down_he_falls_and_the_group_flies_on() {
 }
 
 /// **The mission's records do not count him**, on any map that lets him come:
-/// no record of any group is bound to him, and two idle minutes leave the
-/// player's own group's records as they are without him. An enemy's records
-/// may differ, for its Mechs fight him too.
+/// no record of any group is bound to him, and over two idle minutes none of
+/// the player's own fails that would not without him. They may come at other
+/// times, for enemies fight him as they do a lancemate: `mcc2scn1`'s two
+/// scouts turn on him before they reach the marker that raises the alarm,
+/// and `wol4scn1`'s first kill is 45 seconds later.
 #[test]
 #[ignore = "needs the archive (MERCS_PRJ)"]
 fn the_missions_records_do_not_count_him() {
@@ -771,6 +773,14 @@ fn the_missions_records_do_not_count_him() {
             println!("DIFFERS {scene}: with {with:?} without {without:?}");
             differ.push(scene);
         }
+        let failed = mercs_sim::mission::Status::Failed;
+        for (n, (with, without)) in with.0.iter().zip(&without.0).enumerate() {
+            assert!(
+                *with != failed || *without == failed,
+                "{scene}: record {n} fails with him"
+            );
+        }
+        assert!(with.1.is_none() || with.1 == without.1, "{scene}");
     }
-    assert!(differ.is_empty(), "{differ:?}");
+    println!("{} scenes differ: {differ:?}", differ.len());
 }
