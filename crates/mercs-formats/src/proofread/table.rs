@@ -2,7 +2,7 @@
 //! One row a resource, field and exact text; `*` is any scene's objective.
 use super::{Correction, Field};
 
-pub const CORRECTIONS: [Correction; 169] = [
+pub const CORRECTIONS: [Correction; 170] = [
     Correction {
         resource: "*",
         field: Field::Objective,
@@ -728,6 +728,12 @@ pub const CORRECTIONS: [Correction; 169] = [
         field: Field::News,
         find: "Rasalhauge",
         replace: "Rasalhague",
+    },
+    Correction {
+        resource: "ranqcam1",
+        field: Field::News,
+        find: "/p was telling",
+        replace: "\\p was telling",
     },
     Correction {
         resource: "ranrcam1",
