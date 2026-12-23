@@ -1,6 +1,9 @@
 // Included inside vr_frames::eye_tests (N06) to reuse the real stand-in
 // device harness: the status HUD drawn through the frame's own path.
 
+/// How far round the aim's pixel its reticle is kept out of a mask, pixels.
+const AIM_KEEP_OUT: f32 = 80.0;
+
 /// The pixels of an eye the status HUD changed: the eye drawn with it
 /// against the same eye without, in RGB, outside `keep_out` (the aim's
 /// reticle, which is not the status HUD's).
@@ -10,15 +13,27 @@ fn hud_mask(bare: &[u8], with: &[u8], side: u32, keep_out: Option<[f32; 2]>) -> 
         .enumerate()
         .map(|(i, (a, b))| {
             let (x, y) = ((i as u32 % side) as f32, (i as u32 / side) as f32);
-            let near_aim = keep_out.is_some_and(|p| (x - p[0]).hypot(y - p[1]) < 80.0);
+            let near_aim = keep_out.is_some_and(|p| (x - p[0]).hypot(y - p[1]) < AIM_KEEP_OUT);
             !near_aim && a[..3] != b[..3]
         })
         .collect()
 }
 
-/// One eye's measure at a pose: the HUD's mask, its centroid, the aim's
-/// pixel.
-type EyeMeasure = (Vec<bool>, [f32; 2], [f32; 2]);
+/// One eye's measure at a pose: the HUD's mask and the aim's pixel.
+type EyeMeasure = (Vec<bool>, [f32; 2]);
+
+/// `mask` without the pixels round `aim` that [`hud_mask`] keeps out of a
+/// mask of its own aim (none where the aim is off the eye, not a number).
+fn without_aim(mask: &[bool], side: u32, aim: [f32; 2]) -> Vec<bool> {
+    mask.iter()
+        .enumerate()
+        .map(|(i, on)| {
+            let (x, y) = ((i as u32 % side) as f32, (i as u32 / side) as f32);
+            let near_aim = (x - aim[0]).hypot(y - aim[1]) < AIM_KEEP_OUT;
+            *on && !near_aim
+        })
+        .collect()
+}
 
 /// A mask's centroid and count.
 fn centroid(mask: &[bool], side: u32) -> ([f32; 2], usize) {
@@ -72,6 +87,13 @@ fn write_eye(out: &std::path::Path, name: &str, extent: (u32, u32), eye: &[u8]) 
 fn n06_the_status_hud_follows_the_head_and_the_aim_stays_in_the_world() {
     use crate::vr_hud_place::{self as place, Anchor, Resolved};
     use mercs_campaign::ruleset::{GroundRelief, Ruleset};
+    // The HUD is what two draws of a pose differ in, so nothing else may
+    // change between them: the far cascade is drawn every frame (by default
+    // every other one, a turned head's first draw reading the pose before
+    // it), and the dash's radar map, drawn on a thread, is waited for.
+    let mut env = crate::test_switches::Environment::hold();
+    env.set("MERCS_SHADOW_REFRESH", "1");
+    let _maps = crate::radar_map::wait_on_this_thread();
     let path = std::env::var("MERCS_PRJ").expect("archive");
     let bytes = std::fs::read(&path).expect("archive reads");
     let out = std::path::PathBuf::from(std::env::var("MERCS_VIEWS_OUT").expect("fresh folder"));
@@ -210,14 +232,18 @@ fn n06_the_status_hud_follows_the_head_and_the_aim_stays_in_the_world() {
                         "{name} eye {k}: the HUD drew only {n} pixels"
                     );
                     let hud_px = noted.eyes[k].pixel.unwrap_or([f32::NAN; 2]);
+                    // The aim is kept out of each mask, and it moves over
+                    // the HUD as the head turns, so a panel is missing from
+                    // one mask and not from the other: the two are compared
+                    // where neither pose's aim is kept out.
                     let (shift, shared) = rest.as_ref().map_or((0.0, 1.0), |r| {
-                        (
-                            (c[0] - r[k].1[0]).hypot(c[1] - r[k].1[1]),
-                            overlap(&mask, &r[k].0),
-                        )
+                        let here = without_aim(&mask, side, r[k].1);
+                        let rest = without_aim(&r[k].0, side, aim_px.unwrap_or([f32::NAN; 2]));
+                        let (a, b) = (centroid(&here, side).0, centroid(&rest, side).0);
+                        ((a[0] - b[0]).hypot(a[1] - b[1]), overlap(&here, &rest))
                     });
                     let aim_moved = rest.as_ref().and_then(|r| {
-                        aim_px.map(|a| (a[0] - r[k].2[0]).hypot(a[1] - r[k].2[1]))
+                        aim_px.map(|a| (a[0] - r[k].1[0]).hypot(a[1] - r[k].1[1]))
                     });
                     println!(
                         "n06: {},{renderer},{name},eye={k},hud_pixels={n},hud_centroid=({:.1},{:.1}),centroid_shift={shift:.2},shared={shared:.3},hud_centre_px={hud_px:?},hud_centre_eye_m={:?},aim_px={aim_px:?},aim_moved={aim_moved:?}",
@@ -266,7 +292,7 @@ fn n06_the_status_hud_follows_the_head_and_the_aim_stays_in_the_world() {
                     if rest.is_none() {
                         rest_centre[k] = hud_px;
                     }
-                    now.push((mask, c, aim_px.unwrap_or([f32::NAN; 2])));
+                    now.push((mask, aim_px.unwrap_or([f32::NAN; 2])));
                     let stem = format!("{renderer}-{}-{name}-eye{k}", anchor.word());
                     if gpu || k == 0 {
                         write_eye(&out, &stem, extent, &eyes[k]);

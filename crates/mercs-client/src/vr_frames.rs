@@ -1898,6 +1898,11 @@ mod eye_tests {
         // this test checks, so it holds the paint its budgets were measured
         // with.
         env.set(crate::archive_paint::LEVER, crate::archive_paint::ARCHIVE);
+        // Each device asks for the dash's radar map itself, and the map is
+        // drawn on a thread: the second device's first frames would have the
+        // radar without its contours (70,703 pixels of an eye, all on the
+        // centre display), for as long as the machine took to draw it.
+        let _maps = crate::radar_map::wait_on_this_thread();
         let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
         let bytes = std::fs::read(&path).expect("the archive reads");
         let out = std::env::var("MERCS_VIEWS_OUT").ok();
@@ -2080,6 +2085,9 @@ mod eye_tests {
         let bytes = std::fs::read(&path).expect("the archive reads");
         let out = std::env::var("MERCS_VIEWS_OUT").ok();
         let _watchdog = watchdog("the_stand_ins_eyes_see_one_remade_sky");
+        // The sky is the pixels two draws differ in: the dash's radar map,
+        // drawn on a thread, must not arrive between them.
+        let _maps = crate::radar_map::wait_on_this_thread();
         let mut client = flight(&bytes, &path, Ruleset::ENHANCED);
         client.plumes = crate::plumes::Plumes::default();
         client.atmospherics = crate::atmospherics::Atmospherics::new(false);
@@ -2449,6 +2457,9 @@ mod eye_tests {
         // compares each eye with its own camera, so every frame draws its own.
         let mut env = crate::test_switches::Environment::hold();
         env.set("MERCS_SHADOW_REFRESH", "1");
+        // And the dash's radar map waited for: drawn on a thread, it would
+        // arrive between the frames compared.
+        let _maps = crate::radar_map::wait_on_this_thread();
         let path = std::env::var("MERCS_PRJ").expect("MERCS_PRJ names the archive");
         let bytes = std::fs::read(&path).expect("the archive reads");
         let out = std::env::var("MERCS_VIEWS_OUT").ok();

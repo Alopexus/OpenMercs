@@ -1519,6 +1519,10 @@ mod tests {
         env.set("MERCS_SHADOWS", "modern");
         env.set("MERCS_RELIEF", "off");
         env.remove(COCKPIT_LEVER);
+        // The walk takes the Mech past the edge of the dash's radar map,
+        // which is then drawn again on a thread: not waited for, the new map
+        // can arrive between a step's two draws of one state.
+        let _maps = crate::radar_map::wait_on_this_thread();
         let out = std::env::var("MERCS_RENDER_OUT")
             .ok()
             .map(std::path::PathBuf::from);
