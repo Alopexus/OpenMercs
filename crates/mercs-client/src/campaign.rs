@@ -7467,6 +7467,13 @@ pub fn selftest_screens(bytes: &[u8]) {
     }
     shell.screen = mercs_shell::Screen::Ending;
     shoot("ending", &mut shell);
+    // **And one that ended on a mission it lost** (ADR 0327).
+    if let Ok(mut lost) = mercs_campaign::progression::load_definition("sig2cam1", &archive) {
+        lost.last_mission_success = false;
+        let was = shell.contract.replace(lost);
+        shoot("ending-defeated", &mut shell);
+        shell.contract = was;
+    }
     // **Instant Action's setup page** (ADR 0274; `MERCS_INSTANT_ACTION=setup`
     // opens it from the title), on a fixed seed, its planets from the
     // original's shell beside `MERCS_PRJ`, over a title with no career open.
@@ -10037,6 +10044,11 @@ fn review_debriefs(
             // Every case settles against the career as it was founded, so
             // the two presets' pictures differ only where the screen does.
             shell.career.clone_from(&founded);
+            // On the contract, as the launch has it: a settled result with
+            // no deployment is no state a save can hold.
+            if let Some(career) = &mut shell.career {
+                career.deployment.depart(name.clone());
+            }
             shell.mission_returned(MissionReturn {
                 aerotech_lost: None,
                 launched_under: ruleset,

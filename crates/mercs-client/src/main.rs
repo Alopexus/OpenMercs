@@ -25898,6 +25898,14 @@ fn main() {
                 remade_cockpit: enhanced_hud::enabled(),
                 classic_look: hardware::image_look::classic_images(),
             };
+            // **And a contract whose abort goes back to before the mission**
+            // (ADR 0327): the row and both questions, as
+            // `mission-menu-again.png`, `mission-menu-again-abort.png` and
+            // `mission-menu-again-quit.png`.
+            let again = mission_menu::Situation {
+                flies_again: true,
+                ..situation
+            };
             // **And the restart as the other preset** (X1): its row on the
             // first page, its question, and "please wait, switching...", as
             // `mission-menu-restart.png`, `mission-menu-restart-ask.png` and
@@ -25934,6 +25942,9 @@ fn main() {
                 "mission-menu-options-sound",
                 "mission-menu-options-vr",
                 "mission-menu-abort",
+                "mission-menu-again",
+                "mission-menu-again-abort",
+                "mission-menu-again-quit",
                 "mission-menu-restart",
                 "mission-menu-restart-ask",
                 "mission-menu-switching",
@@ -25968,6 +25979,20 @@ fn main() {
                         menu.open();
                         menu.take(2, situation);
                         situation
+                    }
+                    "mission-menu-again" => {
+                        menu.open();
+                        menu.hover(2, again);
+                        again
+                    }
+                    "mission-menu-again-abort" => {
+                        menu.take(2, again);
+                        again
+                    }
+                    "mission-menu-again-quit" => {
+                        menu.open();
+                        menu.take(3, again);
+                        again
                     }
                     "mission-menu-restart" => {
                         menu.open();

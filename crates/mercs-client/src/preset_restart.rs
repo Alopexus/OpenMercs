@@ -1000,7 +1000,9 @@ pub(crate) fn restart(
     let flight = flight.map(|flight| crate::campaign::Flight {
         career_flies: crate::campaign::career_lance_reaches(&built.closure),
         abandoned: false,
-        flies_again: false,
+        // The shell's own answer at the launch, which a restart leaves as it
+        // is: the shell settles the flight by its own ruleset.
+        flies_again: flight.flies_again,
         over_since: None,
         launch: launch.unwrap_or(flight.launch),
     });

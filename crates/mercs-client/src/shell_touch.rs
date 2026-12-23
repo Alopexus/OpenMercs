@@ -1826,10 +1826,6 @@ pub(super) fn debrief(
             if let Some(withheld) = withheld {
                 read_line(ui, &touch_ramp().data, palette::TEXT_MUTED, withheld.line());
             }
-            // What the contract hands over, the same way.
-            for line in &debrief.awards {
-                read_line(ui, &touch_ramp().data, palette::TEXT_MUTED, line);
-            }
             match &debrief.text {
                 // The objectives have their own panel: the report's `\q`
                 // is left out here.
@@ -1851,6 +1847,10 @@ pub(super) fn debrief(
                 None => {}
             }
             ui.add_space(12.0);
+            // What the contract hands over, after the outcome it is for.
+            for line in &debrief.awards {
+                read_line(ui, &touch_ramp().data, palette::TEXT_MUTED, line);
+            }
             let aerotech: Vec<String> = record.aerotech_lost.iter().cloned().collect();
             for (lost, what) in [
                 (&record.mechs_lost, "Mechs lost"),
@@ -6169,13 +6169,21 @@ mod tests {
     }
 
     /// **What a won contract hands over is on both debriefs once** (ADR
-    /// 0326), with the results: under the desktop's cash bounty, and in the
-    /// touch report's first lines, above the fold.
+    /// 0326): under the desktop's cash bounty, and on touch after the
+    /// report's text, which opens with the outcome.
     #[test]
     fn both_debriefs_list_what_the_contract_hands_over() {
         let line = "Salvaged weapons: 4 x Clan ER medium laser, 1 x ER PPC.";
         let mut view = withheld_view();
         view.awards = vec![line.into()];
+        if let Some(text) = &mut view.text {
+            text.report = vec![
+                Block::Title("Mission successful".into()),
+                Block::Paragraph("The report.".into()),
+                Block::Table,
+                Block::Paragraph("After the table.".into()),
+            ];
+        }
         let record = view.record.clone().unwrap();
         let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
             std::env::temp_dir().join(format!("mercs-awards-line-{}", std::process::id())),
@@ -6213,7 +6221,8 @@ mod tests {
             found[0].3
         };
         assert!(at(&desktop, line).top() > at(&desktop, "Cash bounty for").top());
-        assert!(at(&touch, line).bottom() <= at(&touch, "MISSION SUCCESSFUL").top());
+        assert!(at(&touch, line).top() >= at(&touch, "MISSION SUCCESSFUL").bottom());
+        assert!(at(&touch, line).top() >= at(&touch, "After the table.").bottom());
     }
 
     /// What one debrief drew on the phone: its pixels and its texts.

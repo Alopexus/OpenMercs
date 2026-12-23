@@ -66,7 +66,7 @@ fn debriefed_in(
     definition: &str,
     outcome: i32,
 ) -> Shell {
-    let mut shell = Shell::new(store);
+    let mut shell = Shell::new(store.clone());
     shell.form.preset = preset;
     shell.form.unit_name = "Awards".into();
     shell.form.player_name = "Pilot".into();
@@ -107,6 +107,16 @@ fn debriefed_in(
         damage: Vec::new(),
     });
     assert!(matches!(effect, Effect::Saved(_)), "{:?}", shell.notice);
+    // The debrief opens with the autosave written, read back and equal: no
+    // line on it says a save failed.
+    assert_eq!(shell.notice, None);
+    let saved = store.load(mercs_shell::saves::AUTOSAVE).unwrap();
+    assert_eq!(Some(&saved.career), shell.career.as_ref());
+    assert!(saved.career.deployment.is_deployed());
+    assert_eq!(
+        saved.career.deployment.result,
+        Some(outcome == OUTCOME_SUCCESS)
+    );
     shell
 }
 
