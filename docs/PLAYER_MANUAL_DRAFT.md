@@ -74,6 +74,8 @@ The launcher remembers the folder. Its other pages set the display, soundtrack, 
 
 **Updates.** The launcher looks for a new version when it starts, unless you turn that off on its **UPDATES** page. It downloads and checks the update while you play, and **RESTART TO FINISH** installs it. Versions after 1.0.1 show the download's progress and let you pause, resume or cancel it. **ROLL BACK** returns to the version before, though an older version may not read newer saves. Do not run a new setup over an installed copy.
 
+**Messages.** Under **PLAY** the launcher can show a short message from the OpenMercs team: news, or a known fault. The × puts it away. It asks `motd.openmercs.com` when it opens. That address sees your internet address, as any website does, and the launcher sends it nothing else about you or your computer. **Show messages from the OpenMercs team on Home**, on the **UPDATES** page, turns it off.
+
 On Linux, **BROWSE** needs `zenity` or `kdialog` installed. Without one the window says so, and pasting or dropping still works.
 
 When you plug in a stick, a throttle or pedals for the first time, the game asks, over the main menu, which setup it is. Answer with the device's own trigger, or with the keyboard: Enter applies the setup shown, and Esc is "not now". If you choose "not now", it asks again at the next start; an answer is remembered in `controls.json`.
