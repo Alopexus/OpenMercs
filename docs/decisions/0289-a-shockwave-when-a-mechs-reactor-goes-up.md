@@ -72,6 +72,19 @@ landing, left to play. A wreck is now known by its handle however far it moves (
 only when it has none, so a death throws one ring, where and when it happens, and a landing none. A death on the ground
 is unchanged. Presentation only, as before: no `RULE`, no protocol, nothing in a recording.
 
+## Amended 2026-12-23: a Mech standing before the blast
+
+The ring tore the outline of a Mech between the eye and the blast: its hips and guns came out jagged and doubled (found in
+the action shots of that day; the owner: "I do agree with the faults"). Each pixel read from where its push ended. Beside a
+nearer Mech that place could be the Mech, so the sky took its colour; and the Mech's own pixels, moved where the shell passed
+through it, took the sky's. A pixel's push is now
+held to 0.7 of the way to the first outline along it, where a thing not wholly behind the blast begins or ends: it comes to
+nothing at the outline and grows evenly from it, so nothing crosses, nothing is drawn twice, and the scene beside a Mech
+only stretches. A ridge against the sky, wholly behind the blast, moves as before. (Stopping at the last of six fixed steps
+short of the outline was tried first and drew the Mech's edge in repeated slices.) Before the blast and in it
+only what lies like ground ripples: a Mech, a wall and a tree stand still, or a Mech's own paint stretched as the ring
+passed through it. Only pixels a ring moves pay for the looks.
+
 ## Evidence
 
 Measured on the RTX 3090 (2026-12-19), the self-test on `tra1scn1`.

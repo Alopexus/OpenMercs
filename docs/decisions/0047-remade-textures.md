@@ -1882,6 +1882,11 @@ done*.
   on `mcc3` (59). The lightning: a scene light and a fog colour a tick, and
   the sky's existing `flash`.
 
+**Near flakes are round (2026-12-23).** Each flake was one plain square, whatever its size, and near the camera the squares
+showed (the action shots of that day; the owner: "I do agree with the faults"). A flake of 3 pixels or more is now a soft,
+slightly uneven round: its middle at the flake's alpha, its rim clear, in four quads. It takes nearly the light its square
+did. Smaller ones stay one dot. Ash the same.
+
 ### The thunder and the comfort row (W8, wave 5 stage 3)
 
 Status **Built, to fly** (2026-10-15). A section of decision 24, not a new
