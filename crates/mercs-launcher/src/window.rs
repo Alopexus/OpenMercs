@@ -145,7 +145,7 @@ impl ApplicationHandler for WindowApp {
     }
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested if !self.pages.busy() => events.exit(),
+            WindowEvent::CloseRequested if self.pages.may_close() => events.exit(),
             WindowEvent::CloseRequested => {
                 if let Some(w) = &self.window {
                     w.set_minimized(true)
@@ -184,7 +184,7 @@ impl ApplicationHandler for WindowApp {
             }
             w.request_redraw();
         }
-        if self.pages.quit && !self.pages.busy() {
+        if self.pages.quit && !self.pages.occupied() {
             events.exit();
         }
         events.set_control_flow(ControlFlow::WaitUntil(

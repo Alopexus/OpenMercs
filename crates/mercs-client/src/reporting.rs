@@ -151,10 +151,7 @@ pub fn before_start(arguments: &[String]) -> Option<i32> {
 /// processes of their own and keep none (the setup's lines are in the log
 /// of the start that runs it).
 pub fn start(arguments: &[String], played: bool) {
-    if arguments
-        .iter()
-        .any(|a| a == "--server-window" || a == "--install-setup")
-    {
+    if crate::server_window::wanted(arguments) || arguments.iter().any(|a| a == "--install-setup") {
         return;
     }
     let Some(folder) = folder(played) else {

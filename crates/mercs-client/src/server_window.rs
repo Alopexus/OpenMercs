@@ -35,6 +35,7 @@
 //! its loop; the pages are drawn in `campaign` (`screens::server_page`).
 
 use std::collections::{BTreeMap, VecDeque};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -53,6 +54,7 @@ use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{Window, WindowId};
 
+use crate::machine::{SERVER_STATE, ServerStage, ServerState};
 use crate::ui;
 
 /// The option that opens the server's window.
@@ -985,12 +987,91 @@ impl ServerWindow {
         }
     }
 
+    /// **How the server stands**, for the launcher that started the window
+    /// (ADR 0340).
+    #[must_use]
+    pub(crate) fn state(&self) -> ServerState {
+        let stage = match &self.phase {
+            Phase::Settings => ServerStage::Settings,
+            Phase::Starting { .. } => ServerStage::Starting,
+            Phase::Ended(_) => ServerStage::Ended,
+            Phase::Running { handle, .. } => {
+                return ServerState {
+                    stage: ServerStage::Open,
+                    join: Some(from_this_computer(handle.local_addr())),
+                    fingerprint: mercs_net::identity::hex(&handle.fingerprint()),
+                    password: self.form.args().get("password").is_some(),
+                };
+            }
+        };
+        ServerState {
+            stage,
+            ..ServerState::default()
+        }
+    }
+
     /// The end report, on the end's page.
     #[must_use]
     pub(crate) fn ended(&self) -> Option<&Ended> {
         match &self.phase {
             Phase::Ended(e) => Some(e),
             _ => None,
+        }
+    }
+}
+
+/// **Where a game on this computer joins a server bound at `bound`**: the
+/// loopback for one that listens everywhere, else the one address it has.
+fn from_this_computer(bound: SocketAddr) -> SocketAddr {
+    let ip = match bound.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(ip) if ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+        ip => ip,
+    };
+    SocketAddr::new(ip, bound.port())
+}
+
+/// **The launcher that started this window** (ADR 0340): told how the
+/// server stands in the file [`SERVER_STATE`] names, whenever that changes;
+/// a line `show` on standard input brings the window to the front.
+struct Launcher {
+    file: PathBuf,
+    told: Option<ServerState>,
+    asked: mpsc::Receiver<()>,
+}
+
+impl Launcher {
+    fn from_env() -> Option<Self> {
+        let file = std::env::var_os(SERVER_STATE).filter(|f| !f.is_empty())?;
+        let (ask, asked) = mpsc::channel();
+        // Ends with the launcher: the server goes on without it.
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if line.trim() == "show" && ask.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        Some(Self {
+            file: PathBuf::from(file),
+            told: None,
+            asked,
+        })
+    }
+
+    /// Written beside and moved into place, so that it is never read half
+    /// written. One that could not be written is tried again.
+    fn tell(&mut self, state: ServerState) {
+        if self.told.as_ref() == Some(&state) {
+            return;
+        }
+        let pending = self.file.with_extension("pending");
+        let written = serde_json::to_vec(&state)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| std::fs::write(&pending, bytes))
+            .and_then(|()| std::fs::rename(&pending, &self.file));
+        if written.is_ok() {
+            self.told = Some(state);
         }
     }
 }
@@ -1232,6 +1313,7 @@ impl Remote {
 
 struct App {
     window: ServerWindow,
+    launcher: Option<Launcher>,
     remote: Option<Remote>,
     os_window: Option<Arc<Window>>,
     surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
@@ -1248,6 +1330,7 @@ impl App {
         ui.set_reference_height(REFERENCE_HEIGHT);
         Self {
             window,
+            launcher: Launcher::from_env(),
             remote: Remote::from_env(),
             os_window: None,
             surface: None,
@@ -1388,6 +1471,15 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let mut changed = self.window.pump();
+        if let Some(launcher) = &mut self.launcher {
+            launcher.tell(self.window.state());
+            if launcher.asked.try_iter().count() > 0
+                && let Some(w) = &self.os_window
+            {
+                w.set_minimized(false);
+                w.focus_window();
+            }
+        }
         if let Some(remote) = &mut self.remote {
             remote.read(self.ui.scale());
             for event in remote.take_due() {
@@ -1631,6 +1723,46 @@ mod tests {
         assert_eq!(console_key(egui::Key::A, egui::Modifiers::NONE), None);
         w.key(Key::PageUp);
         assert_eq!(w.scroll_pages, -1);
+    }
+
+    /// **What the launcher is told** (ADR 0340): a server on every address
+    /// is joined over the loopback, one on a single address at that one.
+    /// The file changes with the state and is not written again without.
+    #[test]
+    fn the_launcher_is_told_where_a_game_on_this_computer_joins() {
+        for (bound, join) in [
+            ("0.0.0.0:47100", "127.0.0.1:47100"),
+            ("127.0.0.1:47163", "127.0.0.1:47163"),
+            ("192.168.7.32:47100", "192.168.7.32:47100"),
+            ("[::]:47100", "[::1]:47100"),
+        ] {
+            assert_eq!(
+                from_this_computer(bound.parse().unwrap()),
+                join.parse().unwrap()
+            );
+        }
+        let w = ServerWindow::new(Form::from_args(Args::default()));
+        assert_eq!(w.state(), ServerState::default());
+        let file = std::env::temp_dir().join(format!("server-state-{}.json", std::process::id()));
+        let mut launcher = Launcher {
+            file: file.clone(),
+            told: None,
+            asked: mpsc::channel().1,
+        };
+        let read = || serde_json::from_slice::<ServerState>(&std::fs::read(&file).unwrap());
+        launcher.tell(w.state());
+        assert_eq!(read().unwrap(), w.state());
+        let open = ServerState {
+            stage: ServerStage::Open,
+            join: Some("127.0.0.1:47163".parse().unwrap()),
+            fingerprint: "ab".repeat(32),
+            password: true,
+        };
+        launcher.tell(open.clone());
+        assert_eq!(read().unwrap(), open);
+        std::fs::remove_file(&file).unwrap();
+        launcher.tell(open);
+        assert!(!file.exists(), "written again with nothing new");
     }
 
     #[test]
