@@ -5648,6 +5648,13 @@ No decoded media or simulation state changes.
   economics remain in force. Faction logos are not exported to scratch CEL files;
   the shell uses its existing faction presentation.
 
+- The volumes: the original's *Audio Ctrl* menu has two, sound effects and
+  music. Ours has a master, effects, speech, music and interface, and a switch
+  for the shell's music. Each sound is given its kind where it is started
+  (`mercs_audio::Kind`), and a level multiplies the voice's own gain, so with
+  every level at full the mix is the same samples as without them. A film's
+  sound is one mixed track and follows the master alone; a contract's briefing
+  and the founding letter are speech.
 - Instant Action's seed (ADR 0274, for the owner's word): the original seeds
   the stream with the clock and shows no seed. Ours shows one and mixes the
   typed seed (`instant_action::mix_seed`, MurmurHash3's `fmix32` over the seed
@@ -5740,9 +5747,11 @@ See ADR 0048's G4b appendix and `docs/world-assets/slope-materials.md`.
 
 ## VR comfort and seated camera feeds (V7)
 
-Under VR, the measured cockpit clamp gains a smooth black fade based on the
-unclamped physical head's excess distance (`MERCS_VR_FADE=on|off`, default
-on; full black at 10 cm). Optional turning vignette
+Under VR, the measured cockpit clamp gains a smooth black fade as the head's
+own eyes go past the cockpit's faces, never within ordinary seated movement
+(`MERCS_VR_FADE=on|off`, default on; full black at 10 cm; ADR 0333).
+Unpausing and putting the headset back on recentre the head
+(`MERCS_VR_RECENTRE_ON_RESUME=on|off`, default on). Optional turning vignette
 (`MERCS_VR_VIGNETTE=on|off`, default off) follows cockpit heading speed,
 excluding physical head turns. Outside/free/ordnance views temporarily use
 the remade centre display while the head stays seated; selected instruments

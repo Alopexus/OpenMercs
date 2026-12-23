@@ -254,6 +254,13 @@ pub trait Pacer: Send {
         false
     }
 
+    /// **Whether the session was hidden and is shown again since the last
+    /// call** ([`Shown`]): the headset was taken off and put back on. Taken
+    /// once.
+    fn take_shown_again(&mut self) -> bool {
+        false
+    }
+
     /// **What the runtime said of the last located views** (N07): the raw
     /// `XrViewStateFlags` bits `xrLocateViews` returned with them
     /// ([`VIEW_ORIENTATION_VALID`], [`VIEW_POSITION_VALID`],
@@ -280,6 +287,35 @@ pub const VIEW_POSITION_TRACKED: u64 = 0x8;
 #[must_use]
 pub fn moves_the_seat(space: xr::ReferenceSpaceType) -> bool {
     space == xr::ReferenceSpaceType::LOCAL
+}
+
+/// **Whether the player can see the session**, from its states: `VISIBLE` and
+/// `FOCUSED` are seen, every other is not. A runtime takes a session out of
+/// both when the headset comes off. Its own menu over the game takes the
+/// focus alone and leaves the session `VISIBLE`, so it is not told as taking
+/// the headset off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    seen: bool,
+    hidden: bool,
+    again: bool,
+}
+
+impl Shown {
+    /// The session entered `state`.
+    pub fn enter(&mut self, state: xr::SessionState) {
+        if matches!(state, xr::SessionState::VISIBLE | xr::SessionState::FOCUSED) {
+            self.again |= std::mem::take(&mut self.hidden);
+            self.seen = true;
+        } else if std::mem::take(&mut self.seen) {
+            self.hidden = true;
+        }
+    }
+
+    /// Whether it was hidden and is shown again since the last call.
+    pub fn take_again(&mut self) -> bool {
+        std::mem::take(&mut self.again)
+    }
 }
 
 /// The session's state between events, kept apart from the OpenXR calls so
@@ -413,6 +449,8 @@ pub struct OpenXrLoop {
     focused: bool,
     /// The runtime moved the seated space (V4), not yet taken.
     reference_changed: bool,
+    /// The session hidden and shown again ([`Shown`]).
+    shown: Shown,
     exit_requested_at: Option<Instant>,
     /// The flags `xrLocateViews` returned last ([`Pacer::view_flags`]).
     view_flags: Option<u64>,
@@ -470,6 +508,7 @@ impl OpenXrLoop {
             running: Arc::new(AtomicBool::new(false)),
             focused: false,
             reference_changed: false,
+            shown: Shown::default(),
             exit_requested_at: None,
             view_flags: None,
         })
@@ -579,6 +618,7 @@ impl Pacer for OpenXrLoop {
             let event = match event {
                 xr::Event::SessionStateChanged(change) => {
                     self.focused = change.state() == xr::SessionState::FOCUSED;
+                    self.shown.enter(change.state());
                     SessionEvent::from_state(change.state())
                 }
                 xr::Event::InstanceLossPending(_) => SessionEvent::InstanceLost,
@@ -724,6 +764,10 @@ impl Pacer for OpenXrLoop {
         std::mem::take(&mut self.reference_changed)
     }
 
+    fn take_shown_again(&mut self) -> bool {
+        self.shown.take_again()
+    }
+
     fn view_flags(&self) -> Option<u64> {
         self.view_flags
     }
@@ -781,6 +825,10 @@ pub struct StandIn {
     script: HeadScript,
     /// A runtime's recentre, announced and not yet taken (V4's tests).
     reference_changed: bool,
+    /// The headset put back on, announced and not yet taken.
+    shown_again: bool,
+    /// What it says of its views, as a runtime does ([`Pacer::view_flags`]).
+    flags: Option<u64>,
 }
 
 /// **One pose of the stand-in's head** (V4): turned `yaw_degrees` to the
@@ -1199,6 +1247,8 @@ impl StandIn {
             exit_requested: false,
             script: HeadScript::Swing,
             reference_changed: false,
+            shown_again: false,
+            flags: None,
         })
     }
 
@@ -1211,6 +1261,18 @@ impl StandIn {
     /// [`Pacer::take_reference_change`] says the seated space moved.
     pub fn announce_reference_change(&mut self) {
         self.reference_changed = true;
+    }
+
+    /// **The headset put back on, stood in for**: the next
+    /// [`Pacer::take_shown_again`] says the session was hidden and is shown.
+    pub fn announce_shown_again(&mut self) {
+        self.shown_again = true;
+    }
+
+    /// **A runtime's view flags, stood in for**: what
+    /// [`Pacer::view_flags`] says from now.
+    pub fn set_view_flags(&mut self, flags: Option<u64>) {
+        self.flags = flags;
     }
 
     /// **The two eyes of a head at `pose`**, for eyes `aspect` across: the
@@ -1480,11 +1542,43 @@ impl Pacer for StandIn {
     fn take_reference_change(&mut self) -> bool {
         std::mem::take(&mut self.reference_changed)
     }
+
+    fn take_shown_again(&mut self) -> bool {
+        std::mem::take(&mut self.shown_again)
+    }
+
+    fn view_flags(&self) -> Option<u64> {
+        self.flags
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The headset taken off and put back on** is a session hidden and
+    /// shown again: not its first showing, and not the runtime's own menu,
+    /// which takes the focus alone.
+    #[test]
+    fn a_headset_put_back_on_is_told_once() {
+        use xr::SessionState as S;
+        let mut shown = Shown::default();
+        for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE, S::FOCUSED] {
+            shown.enter(state);
+        }
+        assert!(!shown.take_again(), "the first showing");
+        shown.enter(S::VISIBLE);
+        shown.enter(S::FOCUSED);
+        assert!(!shown.take_again(), "the runtime's menu");
+        for state in [S::VISIBLE, S::SYNCHRONIZED] {
+            shown.enter(state);
+        }
+        assert!(!shown.take_again(), "still off");
+        shown.enter(S::VISIBLE);
+        shown.enter(S::FOCUSED);
+        assert!(shown.take_again());
+        assert!(!shown.take_again(), "taken once");
+    }
 
     #[test]
     fn ready_begins_and_stopping_ends() {

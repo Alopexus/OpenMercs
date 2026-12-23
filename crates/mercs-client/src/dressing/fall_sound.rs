@@ -281,7 +281,13 @@ impl crate::Client {
                 .pan_for(listener.position, listener.heading_degrees, at);
             let rate = rate_for(fall.metres);
             let tempo = tempo_for(fall.metres, fall.pace);
-            self.sound.own_play(&sound.at(rate, tempo), gain, pan, held);
+            self.sound.own_play(
+                &sound.at(rate, tempo),
+                mercs_audio::Kind::Effects,
+                gain,
+                pan,
+                held,
+            );
         }
     }
 }

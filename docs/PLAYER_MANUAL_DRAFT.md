@@ -245,6 +245,7 @@ The left button is not the trigger. The trigger is `Left Ctrl`.
 | Game | Mission menu (pauses the mission) | Esc |
 | Game | After the mission ends: next viewpoint; leave | Space; Ctrl+Q |
 | Game | Recentre a tracked head (head tracking only) | Insert |
+| Game | Recentre the headset (VR only) | Keypad 5 |
 
 <!-- /BLOCK -->
 
@@ -374,6 +375,15 @@ The touch settings change the hand, size, opacity and look speed.
 
 ---
 
+### 5.6 A VR headset
+
+**PLAY IN STEAMVR** in the launcher starts the game in the headset. Your head does the looking and the leaning; the weapons still go where the torso aims.
+
+- **Sit as you mean to fly.** The game takes the way you sit as the pilot's seat a moment after the headset is on and still.
+- **Keypad 5 recentres the view**, at any time. Look ahead when you press it: the way you face becomes ahead. You may look down to find the key.
+- **Unpausing recentres it too.** Closing the mission menu takes the place your head is in. If you are looking well to the side at that moment, ahead stays where it was. Taking the headset off and putting it back on does the same, where the headset's software reports it.
+- **The view goes dark when you lean into the cockpit's wall, canopy or dash.** Lean back and it clears. If it is dark while you sit normally, press keypad 5.
+
 ## 6. Flying a mission
 
 ### 6.1 The HUD
@@ -456,7 +466,7 @@ The title's **INSTANT ACTION** sets up a single mission, outside any career.
 - **Your lance** and the **enemy lance** have three places each. The arrows step through a chassis's variants and then your saved designs, and **CHANGE MECH** opens the list to search. Any enemy can be random. Your lancemates' places and the second and third enemies' can be left empty.
 - **EDIT A COPY IN MECHLAB** opens the MechLab on a copy: the loadout, armour, engine, heat sinks, weapon groups and paint. **SAVE AS** keeps it as a design you can pick here and in multiplayer.
 - **The mission** is random, search and destroy, defend or recon, on a random or chosen planet, at EASY, MEDIUM or HARD, which sets the enemy pilots' skill.
-- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one.
+- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one, and so does opening the page from the main menu. Coming back from the mission keeps the seed, so you can fly it again.
 - **LAUNCH** flies it. You come back to this page when it ends.
 
 ---
@@ -495,7 +505,7 @@ Co-op is a career with friends. The commander hosts the career, up to three play
 **Options** has four tabs.
 
 - **GAMEPLAY**: the preset, the difficulty, the combat, AI and ground switches (section 4).
-- **PRESENTATION**: the preset, the Mechs, the picture, music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
+- **PRESENTATION**: the preset, the Mechs, the picture, the volumes and the music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
 - **GRAPHICS**: this machine's settings, saved in `graphics.json` and not in a career. Six tabs of rows: **DISPLAY** (resolution, window mode, vertical sync, frame cap, render scale, anti-aliasing, bloom, field of view and others), **QUALITY**, **COCKPIT**, **HUD**, **VR** and **ADVANCED**. Each row has a line under it that says what it does and whether a change takes effect at once, at the next flight, or at the next start.
 - **CONTROLS**: section 5.
 
@@ -511,7 +521,27 @@ Classic's look keeps the original's picture whatever the quality rows say, and t
 
 ---
 
-## 11. The original soundtrack
+## 11. Sound and music
+
+### 11.1 The volumes
+
+Options, **PRESENTATION**, **Volume**, each from off to full in steps of 5 percent:
+
+| Volume | What it covers |
+| --- | --- |
+| **Master volume** | everything, over the volumes below and the films' own sound |
+| **Effects** | weapons, engines, blasts, weather, and the menus' rooms and doors |
+| **Speech** | your Mech's computer, your lance, briefings, the founding letter and the starport's announcements |
+| **Music** | the missions' tracks and the menus' music |
+| **Interface** | the menus' own sounds: the terminal's chime and a page writing itself in |
+
+A change is heard at once, and a short sound of that kind plays when you let go. All start at full except the music, which starts at 55 percent. On the desktop, **DEFAULT** on a row you have moved puts it back. In a mission, `Esc`, Options, **SOUND** has the first four.
+
+**Music in the menus** turns the menus' music off and leaves the missions' alone.
+
+These are this machine's, kept in `sound.json`, and both presets use them.
+
+### 11.2 The original soundtrack
 
 The original game's music was CD audio. OpenMercs plays either the project's remade soundtrack or your own copy of the original's tracks. The remade set is the default under Enhanced. Classic plays your copy, from a folder you name; if no folder is set, a mission under Classic plays the remade set.
 
@@ -519,7 +549,6 @@ Options, **PRESENTATION**, **Music**:
 
 - The switch "Missions play the remade soundtrack" (off: your own copy, from the folder below).
 - **Original soundtrack folder** (this machine): a folder of the original CD's tracks.
-- **Music level**: this machine's, zero is off.
 - A track's loop: with no gap, or to its end and on at the next poll (the disc's gap).
 
 Your folder may hold Ogg Vorbis, FLAC, MP3, WAV or Opus files. The game numbers them by their track-number tag, else by the number the file's name opens with, else by the number after the word "Track" in its name. Numbered from 01, with 01 as Scalpel, makes it CD track 2: the data track is left out, so 01 plays for CD track 2 and 21 for CD track 22. A rip numbered 02 to 22, as the disc, is read as the disc. A collection numbered any other way is refused in the log rather than guessed, and two files claiming one number leave that number unplayed.

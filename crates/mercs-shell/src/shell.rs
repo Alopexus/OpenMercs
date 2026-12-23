@@ -674,14 +674,16 @@ impl Shell {
     }
 
     /// **Instant Action's setup page opened** beside the title (the lever's
-    /// INSTANT ACTION): the record as it was left, or a new one on `seed`.
+    /// INSTANT ACTION): the choices as they were left, or the defaults, on
+    /// `seed`. A page already showing, as it is on the way back from a
+    /// mission, keeps the seed it has.
     pub fn open_instant_action_setup(&mut self, archive: &crate::Archive, seed: u32) -> Effect {
         if self.lab_blocks_navigation() {
             return Effect::None;
         }
         self.screen = Screen::Title;
         match &mut self.instant_action {
-            Some(page) => page.open = true,
+            Some(page) => page.show(seed),
             None => {
                 self.instant_action = Some(crate::instant_action::SetupPage::new(
                     archive,

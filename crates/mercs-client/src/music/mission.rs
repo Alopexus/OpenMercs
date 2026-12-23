@@ -686,7 +686,7 @@ impl MissionMusic {
         if !self.available() {
             return;
         }
-        let level = crate::sound_settings::music_level();
+        let level = crate::sound_settings::music_gain();
         let queued = self.queue.lock().map_or(0, |q| q.queued());
         // **Run dry mid-track**: the frame thread fell further behind than
         // the queue holds, and the output held its last frame. Counted and

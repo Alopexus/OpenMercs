@@ -182,9 +182,12 @@ and per controller anything that should move. Each is a line in the tables.
 
 ## Recentring the head (V4)
 
-The head is recentred at the session's first pose, whenever the runtime's
+The head is recentred at the session's first pose that holds still, on
+closing the mission menu, on putting the headset back on
+(`MERCS_VR_RECENTRE_ON_RESUME=off` for neither), whenever the runtime's
 own recentre moves its seated space (SteamVR's *Reset seated position*),
-and on **keypad 5**. The action set has a **`recentre`** action ("Recentre
+and on **keypad 5**. Each takes the place the head has upright, so looking
+down for the key does no harm (ADR 0333). The action set has a **`recentre`** action ("Recentre
 the head" on SteamVR's binding screen), which **no table binds**: bind it
 there to a spare control to recentre from the controllers. A scheme can
 give it a control too (`scheme::Layout::recentre`); none does yet. The

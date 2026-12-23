@@ -37,6 +37,8 @@ mod bundled;
 mod cages;
 mod campaign;
 mod chase;
+#[cfg(test)]
+mod chase_motion_tests;
 mod checklist_saves;
 mod clan_pages;
 mod class2_world;
@@ -214,6 +216,8 @@ mod standard_run;
 mod static_box;
 mod store_prop;
 mod target_anchor;
+#[cfg(test)]
+mod target_card_tests;
 mod telemetry;
 mod terrain_tiles;
 #[cfg(test)]
@@ -3902,8 +3906,12 @@ impl Client {
                 self.pending_sounds
                     .push((tick + request.placement.delay_ticks, request));
             } else {
-                self.sound
-                    .request_heard_from(&request, listener, listener_heading);
+                self.sound.request_heard_from(
+                    &request,
+                    mercs_audio::Kind::Effects,
+                    listener,
+                    listener_heading,
+                );
             }
         }
         let due: Vec<mercs_sim::audio::SoundRequest> = {
@@ -3915,8 +3923,12 @@ impl Client {
             ready.into_iter().map(|(_, request)| request).collect()
         };
         for request in due {
-            self.sound
-                .request_heard_from(&request, listener, listener_heading);
+            self.sound.request_heard_from(
+                &request,
+                mercs_audio::Kind::Effects,
+                listener,
+                listener_heading,
+            );
         }
         // **The library's held loops** (ADR 0275): the player's jump jets
         // and the wrecks burning, from the runtime's state.
@@ -4319,24 +4331,14 @@ impl Client {
                 aim.y * RETICLE_REACH,
                 aim.z * RETICLE_REACH,
             );
-            let runtime = &self.sim.runtime;
-            self.outside.step_aim(
+            chase::follow(
+                &mut self.outside,
+                &self.sim.runtime,
                 at,
                 ray,
                 ticks,
                 orbit,
                 previous,
-                &|x, z, y| support.height_at(x, z, y),
-                |a, b| {
-                    chase::obstruction(
-                        a,
-                        b,
-                        &runtime.scenery,
-                        &runtime.scenery_removed,
-                        &runtime.scenery_polygons,
-                        &runtime.scenery_grids,
-                    )
-                },
             );
             self.remember(view);
             return;
@@ -15793,6 +15795,13 @@ fn selftest_actor_by_label(client: &Client, label: &str) -> Option<TargetHandle>
 /// its chassis's silhouettes, its name and designation as a pilot on `side`
 /// names it, its tonnage, its range band and its weapons in the chassis's
 /// order. No faction or rank: [`mech_cards`] gives the target those.
+///
+/// **A unit whose model authors no muzzle at all lists no weapons**: the
+/// trucks (`VEHICLEI`) and the scripted nuke's marker (`DUMBFUCK`). The
+/// archive builds each on some Mech's or tank's loadout (`sig2scn1`'s Hover
+/// Truck on the Pegasus's: two SRM 6 and a medium laser), and in the
+/// original a weapon with no muzzle never fires
+/// (`docs/behavior/weapons-without-a-muzzle.md`).
 fn card_of<'a>(
     client: &'a Client,
     chassis: &str,
@@ -15802,9 +15811,14 @@ fn card_of<'a>(
     side: designations::Side,
 ) -> enhanced_hud::Card<'a> {
     use mercs_sim::weapon_catalog::entry_at;
+    let gunless = client
+        .models
+        .get(chassis)
+        .is_some_and(|model| model.fire_origins.iter().all(Option::is_none));
     let mounted: Vec<_> = mech
         .slots
         .iter()
+        .filter(|_| !gunless)
         .filter_map(|slot| {
             let index = slot.mount.catalog_index?;
             Some((index, entry_at(index)?, slot.destroyed))
@@ -20152,6 +20166,11 @@ impl App {
             Outcome::Resume => {
                 if std::mem::take(&mut self.menu_paused) {
                     self.session.resume();
+                    // **The head recentred on unpausing** (VR, ADR 0333): at
+                    // the next located pose, the first frame without the menu.
+                    if self.vr.active() {
+                        vr_head::request_recentre(vr_head::Recentre::Resume);
+                    }
                 }
                 self.free_cursor(false);
                 // The time the menu was up is not owed to the simulation.
@@ -20202,9 +20221,9 @@ impl App {
                     self.client.switch_cockpit_mode();
                 }
             }
-            Setting::Music => {
-                if let Some(level) = mission_menu::music_after(change)
-                    && let Err(error) = sound_settings::change(|sound| sound.music_level = level)
+            Setting::Volume(which) => {
+                if let Some(level) = mission_menu::volume_after(which, change)
+                    && let Err(error) = which.set(level)
                 {
                     eprintln!("sound: {error}");
                 }

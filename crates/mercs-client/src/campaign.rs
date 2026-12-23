@@ -7513,6 +7513,17 @@ pub fn selftest_screens(bytes: &[u8]) {
     shoot("options-about", &mut shell);
     screens::show_tab(screens::Tab::Presentation);
     shoot("options-presentation", &mut shell);
+    // The same page at its volumes and its music, on touch by the pad's
+    // focus on the last of the levels.
+    screens::hold_at_volume(true);
+    if touch_frame {
+        focus.set(Some(egui::Id::new(("touch-option-row", "Interface"))));
+    }
+    // Twice: the page moves on the pass after it is asked to.
+    shoot("options-sound", &mut shell);
+    shoot("options-sound", &mut shell);
+    screens::hold_at_volume(false);
+    focus.set(None);
     screens::show_tab(screens::Tab::Graphics);
     shoot("options-graphics", &mut shell);
     if touch_frame {
@@ -12527,6 +12538,9 @@ impl<'a> ShellApp<'a> {
                         .ok()
                         .as_deref(),
                 ),
+            muted: !crate::sound_settings::current().shell_music,
+            // A screen with music of its own names its track here.
+            feature: None,
         }
     }
 
@@ -13631,6 +13645,9 @@ impl ApplicationHandler for ShellApp<'_> {
         // bed ran dry and stuttered with the pointer. `MERCS_MUSIC_FEED=frames`
         // puts that back.
         self.music.keep_fed();
+        if self.music.sample_over() {
+            self.repaint_due = true;
+        }
         // A settled screen repaints on input alone; a scripted run has none,
         // so its budget asks for the frames itself. The MULTIPLAYER page
         // waits on threads and sockets as well as input: this loop polls
@@ -13849,11 +13866,12 @@ mod screens {
     }
     use super::*;
     use egui::{Align, Color32, Layout, RichText, Ui};
-    /// The Options page's tabs, for the screen self-test.
     pub(super) use menu_pages::{
         AboutDetail, Tab, close_detail, open_detail, reset_tab, show_graphics_tab, show_tab,
         take_fox_request,
     };
+    /// The Options page's tabs, for the screen self-test.
+    pub(super) use sound_page::hold_at_volume;
 
     /// The touch Hangar's detail tab's context key (0 STATS, 1 CONDITION,
     /// 2 CREW), for the self-test's stills.
@@ -17906,12 +17924,9 @@ mod screens {
                 if !title_alone {
                     back(shell);
                 }
-                // Reproduce an Instant Action setup from a review command.
-                // This only seeds the first visit. ROLL still reads the clock.
-                let seed = std::env::var("MERCS_INSTANT_ACTION_SEED")
-                    .ok()
-                    .and_then(|v| v.trim().parse::<u32>().ok())
-                    .unwrap_or_else(ia_page::clock_seed);
+                let seed = ia_page::opening_seed(
+                    std::env::var("MERCS_INSTANT_ACTION_SEED").ok().as_deref(),
+                );
                 let fresh = shell.instant_action.is_none();
                 if fresh {
                     design_bay::reset_ia();

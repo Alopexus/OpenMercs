@@ -34,6 +34,10 @@ struct View {
 #[derive(Default)]
 pub struct Player {
     pub(crate) letter_volume: Option<f32>,
+    /// A clip that is someone speaking over a still or a map (a contract's
+    /// briefing), and so follows the player's level for speech. Any other
+    /// is a film, its sound already mixed, and follows the master alone.
+    pub(crate) spoken: bool,
     key: Option<String>,
     path: Option<PathBuf>,
     worker: Option<Worker>,
@@ -199,7 +203,21 @@ impl Player {
             }
         }
     }
+    /// What the sound is multiplied by now. The letter's volume has the
+    /// level for speech in it already.
+    fn gain(&self) -> f32 {
+        let kind = if self.spoken {
+            mercs_audio::Kind::Speech
+        } else {
+            mercs_audio::Kind::Film
+        };
+        self.letter_volume
+            .unwrap_or_else(|| crate::sound_settings::levels().of(kind))
+    }
     pub fn publish(&mut self, context: &egui::Context) {
+        if let Some(sound) = &self.sound {
+            sound.set_gain(self.gain());
+        }
         if self.letter_volume.is_some() && self.sound.as_ref().is_some_and(|s| !s.available()) {
             self.stop();
         }
@@ -219,7 +237,7 @@ impl Player {
                 self.last_progress = Some(Instant::now());
                 match event {
                     Event::Info(i) => {
-                        let sound = sound::Sound::new(self.letter_volume.unwrap_or(1.));
+                        let sound = sound::Sound::new(self.gain());
                         if self.letter_volume.is_some()
                             && (!sound.available() || !i.audio.iter().any(|a| a[0] != 0))
                         {

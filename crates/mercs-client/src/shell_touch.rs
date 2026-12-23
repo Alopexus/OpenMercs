@@ -8735,6 +8735,72 @@ mod tests {
         assert!(!drawn.iter().any(|t| t.contains("0.0.0.0")), "{drawn:?}");
     }
 
+    /// **The volumes on touch**: the pad reaches each of them down the
+    /// Presentation page, a step on one moves it and keeps it chosen, and
+    /// asks for that kind's sample once it is let go.
+    #[test]
+    fn the_pad_reaches_every_volume_and_moves_it() {
+        use crate::sound_settings::{self as sound, Level};
+        let mut shell = Shell::new(mercs_shell::saves::SaveStore::new(
+            std::env::temp_dir().join(format!("volumes-{}", std::process::id())),
+        ));
+        super::super::menu_pages::reset_tab();
+        super::super::menu_pages::show_tab(super::super::menu_pages::Tab::Presentation);
+        let mut page = |context: &egui::Context| {
+            let view = mercs_shell::shell::OptionsView {
+                ruleset: shell.ruleset,
+                rules_preset: shell.ruleset.rules.preset(),
+                presentation_preset: shell.ruleset.presentation.preset(),
+            };
+            options(context, &mut shell, &view).then_some(Act::OptionsBack)
+        };
+        let (phone, density) = kit::DISPLAYS[0];
+        let mut host = kit::test_host(720.0, density);
+        let row = |label: &str| egui::Id::new(("touch-option-row", label));
+        let focused = |host: &crate::ui::UiHost| host.context().memory(egui::Memory::focused);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        let mut walked = Vec::new();
+        for _ in 0..80 {
+            host.push_pad_step(MenuNav::Down);
+            for _ in 0..3 {
+                pass(&mut host, phone, Vec::new(), &mut page);
+            }
+            let now = focused(&host).expect("a stop");
+            if walked.last() == Some(&now) {
+                break;
+            }
+            walked.push(now);
+        }
+        for level in Level::ALL {
+            assert!(
+                walked.contains(&row(level.name())),
+                "the walk reaches {level:?}"
+            );
+        }
+        assert!(walked.contains(&row("Music in the menus")));
+        // The interface's, which no other test's sound is of.
+        let level = Level::Interface;
+        let before = level.now();
+        host.context()
+            .memory_mut(|m| m.request_focus(row(level.name())));
+        for _ in 0..3 {
+            pass(&mut host, phone, Vec::new(), &mut page);
+        }
+        host.push_pad_step(MenuNav::Left);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        pass(&mut host, phone, Vec::new(), &mut page);
+        assert!(
+            (level.now() - (before - 0.05)).abs() < 1e-4,
+            "{}",
+            level.now()
+        );
+        assert_eq!(focused(&host), Some(row(level.name())));
+        assert_eq!(sound::take_sample(|_| true), Some(level));
+        level.set(before).expect("kept for the run");
+        super::super::menu_pages::reset_tab();
+    }
+
     #[test]
     fn options_is_the_boards() {
         use mercs_campaign::ruleset::SoundPan;

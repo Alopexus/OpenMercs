@@ -414,6 +414,119 @@ pub struct Track {
     yaw: f32,
     pitch: f32,
     running: bool,
+    /// Where [`Self::step_aim`]'s camera would stand with nothing in the
+    /// way, from the eye point; `offset` is it, shortened to `boom`.
+    free: [f32; 3],
+    /// The height it keeps over, eased from the ground under it: a world
+    /// height, `None` before its first frame.
+    floor: Option<f32>,
+    boom: Boom,
+}
+
+/// **How far out along its boom the follow camera stands** while something
+/// is, or has just been, in the way. It is never past what is clear; it
+/// comes in quickly toward what the way it is swinging leaves clear, and
+/// goes out again only once more has been clear for [`BOOM_HOLD`], on a
+/// spring that starts and ends gently. All of it by time: the same at any
+/// frame rate.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Boom {
+    /// The distance it is held at; `None` with its whole length clear.
+    held: Option<f32>,
+    /// How fast it is going out, units a second.
+    speed: f32,
+    /// How long more than `held` has been clear, seconds.
+    clear: f32,
+    /// The nearest thing lately met where it was swinging to, and how long
+    /// ago, seconds: a narrow thing crosses that line and leaves it again
+    /// before the boom itself gets there.
+    met: Option<(f32, f32)>,
+}
+
+/// How long the way must have been clear before the boom goes out, seconds.
+const BOOM_HOLD: f32 = 0.4;
+/// The time constant it comes in with toward what is about to be in the
+/// way, seconds.
+const BOOM_IN: f32 = 0.05;
+/// How long what stood where it was swinging to is remembered, seconds: over
+/// the lag the boom swings with.
+const BOOM_RECALL: f32 = 0.25;
+/// Its spring going out, radians a second (critically damped): 95 % of the
+/// way in 1.9 s.
+const BOOM_OUT: f32 = 2.5;
+/// How much more than `held` must be clear before it counts as clear, units.
+const BOOM_SLACK: f32 = 10.0;
+/// What the camera keeps between itself and a wall, units: its near plane.
+const BOOM_MARGIN: f32 = 100.0;
+/// The time constants the height it keeps over the ground under it rises and
+/// sinks with, seconds.
+const FLOOR_UP: f32 = 0.1;
+const FLOOR_DOWN: f32 = 0.5;
+
+impl Boom {
+    /// One frame of `seconds`: `full` the boom's whole length, `clear_now`
+    /// what is clear along it and `clear_ahead` along where it is swinging,
+    /// each no longer than `full`. The distance to stand at.
+    fn step(&mut self, seconds: f32, full: f32, clear_now: f32, clear_ahead: f32) -> f32 {
+        self.met = match self.met {
+            Some((near, age)) if clear_ahead >= near => {
+                Some((near, age + seconds)).filter(|(_, age)| *age < BOOM_RECALL)
+            }
+            _ if clear_ahead < full => Some((clear_ahead, 0.0)),
+            _ => None,
+        };
+        let recalled = self.met.map_or(full, |(near, _)| near);
+        self.go(seconds, full, clear_now, clear_ahead.min(recalled))
+    }
+
+    /// [`Self::step`] with what it recalls in `clear_ahead`.
+    fn go(&mut self, seconds: f32, full: f32, clear_now: f32, clear_ahead: f32) -> f32 {
+        let target = clear_now.min(clear_ahead).min(full);
+        let Some(held) = self.held else {
+            if target >= full {
+                return full;
+            }
+            self.held = Some(full);
+            return self.go(seconds, full, clear_now, clear_ahead);
+        };
+        let mut out = held;
+        if target < out {
+            out = target + (out - target) * (-seconds / BOOM_IN).exp();
+            (self.speed, self.clear) = (0.0, 0.0);
+        } else if target < full && target - out <= BOOM_SLACK {
+            // As far out as the wall lets it stand.
+            (self.speed, self.clear) = (0.0, 0.0);
+        } else {
+            let before = self.clear;
+            self.clear += seconds;
+            let run = seconds.min((before + seconds - BOOM_HOLD).max(0.0));
+            if run > 0.0 {
+                // The critically damped spring's own solution over `run`.
+                let short = out - target;
+                let decay = (-BOOM_OUT * run).exp();
+                let pull = (self.speed + BOOM_OUT * short) * run;
+                out = target + (short + pull) * decay;
+                self.speed = ((self.speed - BOOM_OUT * pull) * decay).max(0.0);
+            }
+        }
+        out = out.min(clear_now);
+        self.held = Some(out).filter(|out| target < full || full - *out > 1.0);
+        if self.held.is_none() {
+            (self.speed, self.clear) = (0.0, 0.0);
+            return full;
+        }
+        out
+    }
+
+    /// Hold it at `out`, nearer than it stood: something is where it would
+    /// stand.
+    fn hold(&mut self, out: f32) {
+        *self = Self {
+            held: Some(out),
+            met: self.met,
+            ..Self::default()
+        };
+    }
 }
 
 /// **The orbit a death forces**, degrees a tick: a quarter, 45.25 a second,
@@ -448,6 +561,9 @@ impl Default for Track {
             yaw: 0.0,
             pitch: 0.0,
             running: false,
+            free: [0.0; 3],
+            floor: None,
+            boom: Boom::default(),
         }
     }
 }
@@ -543,12 +659,16 @@ impl Track {
             self.yaw + ease(0.0, wrap_degrees(to_yaw - self.yaw), ticks, TRACK_EASE_LOOK),
         );
         self.pitch = ease(self.pitch, to_pitch, ticks, TRACK_EASE_LOOK);
+        // The follow camera takes over from where this one stands.
+        self.free = self.offset;
+        (self.floor, self.boom) = (None, Boom::default());
     }
 
     /// Follow a point on the pilot's aim ray, independently of input device.
     /// Orbit keys rotate that ray and the boom together. Keep the horizontal
     /// boom behind the subject even when looking up from near the ground.
-    /// The obstruction query returns the nearest distance along the boom.
+    /// The obstruction query returns the nearest distance along the boom:
+    /// where it shortens the boom and how that eases is [`Boom`]'s.
     #[allow(clippy::too_many_arguments)]
     pub fn step_aim(
         &mut self,
@@ -563,7 +683,8 @@ impl Track {
         let first = !self.running;
         if first {
             let from = previous_eye.minus(at);
-            self.offset = [from.x, from.y, from.z];
+            self.free = [from.x, from.y, from.z];
+            (self.floor, self.boom) = (None, Boom::default());
             self.running = true;
         }
         self.orbit = (self.orbit + orbit_per_tick * ticks).rem_euclid(360.0);
@@ -580,24 +701,70 @@ impl Track {
         ];
         // Dampen the boom separately so a reversal never drags the sight
         // through the long easing of the original camera.
-        for (v, target) in self.offset.iter_mut().zip(goal) {
+        for (v, target) in self.free.iter_mut().zip(goal) {
             *v += (target - *v) * (1.0 - (-seconds / 0.11).exp());
         }
-        let [x, y, z] = self.offset;
-        let floor = ground(at.x + x, at.z + z, at.y + y);
-        let clear = if floor <= 0.0 {
-            TRACK_CLEARANCE_LOW
-        } else {
-            TRACK_CLEARANCE
+        // The height to keep over the ground under `[x, y, z]`, and the one it
+        // never goes under. A roof or a hillside over both the camera and the
+        // Mech's eye is no ground to stand on: the camera would vault on to
+        // it, and the boom's own cast stops it short instead.
+        let ground_under = |[x, y, z]: [f32; 3]| {
+            let eye = at.y + y;
+            let floor = ground(at.x + x, at.z + z, eye);
+            let clear = if floor <= 0.0 {
+                TRACK_CLEARANCE_LOW
+            } else {
+                TRACK_CLEARANCE
+            };
+            if floor <= at.y {
+                (floor + clear, floor + TRACK_CLEARANCE_LOW)
+            } else if floor <= eye {
+                (floor + clear, eye)
+            } else {
+                (eye, eye)
+            }
         };
-        self.offset[1] = y.max(floor + clear - at.y);
-        // Compress immediately against scenery, then ease out from the
-        // shortened boom. Leave a metre between the lens and a wall.
-        let eye = Vec3::new(at.x + x, at.y + self.offset[1], at.z + z);
-        if let Some(distance) = obstruction(at, eye) {
-            let scale = ((distance - 100.0) / eye.minus(at).length().max(1.0)).clamp(0.0, 1.0);
-            self.offset = self.offset.map(|v| v * scale);
+        let over = |[x, y, z]: [f32; 3], height: f32| [x, y.max(height - at.y), z];
+        // That height eases, so a ledge the camera swings over lifts it and
+        // does not throw it.
+        let (height, least) = ground_under(self.free);
+        let kept = self.floor.map_or(height, |kept| {
+            let constant = if height > kept { FLOOR_UP } else { FLOOR_DOWN };
+            height + (kept - height) * (-seconds / constant).exp()
+        });
+        self.floor = Some(kept);
+        let whole = over(self.free, kept.max(least));
+        // What is clear along the boom, a metre kept between the lens and a
+        // wall, one standing just past the boom's end among them.
+        let clear = |[x, y, z]: [f32; 3]| {
+            let length = Vec3::new(x, y, z).length();
+            let reach = (length + BOOM_MARGIN) / length.max(1.0);
+            let end = Vec3::new(at.x + x * reach, at.y + y * reach, at.z + z * reach);
+            let clear =
+                obstruction(at, end).map_or(length, |hit| (hit - BOOM_MARGIN).clamp(0.0, length));
+            (length, clear)
+        };
+        let (full, now) = clear(whole);
+        // And along where it is swinging to, so it has come in by the time
+        // the corner of a wall gets there.
+        let (length, ahead) = clear(over(goal, ground_under(goal).0));
+        let ahead = if ahead < length {
+            ahead.min(full)
+        } else {
+            full
+        };
+        let mut out = self.boom.step(seconds, full, now, ahead);
+        let along = |distance: f32| whole.map(|v| v * distance / full.max(1.0));
+        // A pole the whole boom reaches past may stand where the shortened
+        // one ends.
+        if out < full {
+            let (_, there) = clear(along(out));
+            if there < out - 1.0 {
+                self.boom.hold(there);
+                out = there;
+            }
         }
+        self.offset = along(out);
         let [x, _, z] = self.offset;
         // Correct parallax from the actual, possibly raised eye.
         let (to_yaw, to_pitch) = Self::look([
@@ -917,9 +1084,200 @@ mod tests {
                 assert!(eye.z > -wall);
             }
             let before = camera.offset[2];
+            // The wall gone, it waits a moment, then eases out.
             camera.step_aim(at, ray, 181.0 / fps as f32, 0.0, at, &flat, |_, _| None);
-            assert!(camera.offset[2] < before && camera.offset[2] > -2000.0);
+            assert!((camera.offset[2] - before).abs() < 0.1);
+            for _ in 0..fps {
+                camera.step_aim(at, ray, 181.0 / fps as f32, 0.0, at, &flat, |_, _| None);
+            }
+            assert!(camera.offset[2] < before - 500.0 && camera.offset[2] > -3900.0);
         }
+    }
+
+    /// The follow camera of a standing Mech over `seconds`, a frame every
+    /// `1/fps`: its distance from the eye point at each frame, `clear(t)` the
+    /// distance along the boom that is clear at that time.
+    fn boom_over(fps: usize, seconds: f32, clear: impl Fn(f32) -> Option<f32>) -> Vec<f32> {
+        let at = Vec3::new(0.0, 1100.0, 0.0);
+        let ray = Vec3::new(0.0, 0.0, 20000.0);
+        let flat = |_: f32, _: f32, _: f32| 0.0;
+        let mut camera = Track::default();
+        camera.size(800.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let frames = (seconds * fps as f32) as usize;
+        (0..frames)
+            .map(|frame| {
+                let wall = clear(frame as f32 / fps as f32);
+                camera.step_aim(at, ray, 181.0 / fps as f32, 0.0, at, &flat, |a, b| {
+                    wall.filter(|wall| b.minus(a).length() > *wall)
+                });
+                let eye = camera.placement(at, 0.0, &flat).eye;
+                let distance = eye.minus(at).length();
+                assert!(wall.is_none_or(|wall| distance <= wall), "through the wall");
+                distance
+            })
+            .collect()
+    }
+
+    /// **A wall behind a standing Mech holds the camera still**: it stood on
+    /// the wall's near side and eased out into it again the next frame, so
+    /// it rocked between the two at any frame rate, worst at a high one.
+    #[test]
+    fn a_wall_behind_holds_the_camera_still() {
+        // Near the Mech, and just short of the camera's whole distance.
+        for (fps, wall) in [30, 60, 90, 180]
+            .map(|f| [(f, 2000.0), (f, 3500.0)])
+            .concat()
+        {
+            let distances = boom_over(fps, 5.0, |_| Some(wall));
+            let settled = &distances[2 * fps..];
+            let (low, high) = settled
+                .iter()
+                .fold((f32::MAX, 0.0_f32), |(l, h), d| (l.min(*d), h.max(*d)));
+            println!("wall at {wall}: {fps} fps: {low:.1} to {high:.1}");
+            assert!(high - low < 1.0, "{fps} fps: {low} to {high}");
+        }
+    }
+
+    /// **What comes and goes behind the Mech does not pump the camera**: the
+    /// way blocked a tenth of a second in every half, it stays in at the
+    /// shorter distance; clear for good, it goes out slowly, starting and
+    /// ending gently, all the way.
+    #[test]
+    fn a_way_that_comes_and_goes_does_not_pump_the_camera() {
+        for fps in [60, 180] {
+            let blinking = |t: f32| (t < 6.0 && t % 0.5 < 0.1).then_some(2000.0);
+            let distances = boom_over(fps, 12.0, blinking);
+            let held = &distances[fps..5 * fps];
+            let out = held.iter().fold(0.0_f32, |far, d| far.max(*d));
+            println!("blink: {fps} fps: out to {out:.1}");
+            assert!(out < 2000.0, "{fps} fps: pumped out to {out}");
+            let fastest = distances[6 * fps..]
+                .windows(2)
+                .map(|d| (d[1] - d[0]) * fps as f32)
+                .fold(0.0_f32, f32::max);
+            println!("blink: {fps} fps: out at {fastest:.0} a second");
+            assert!(fastest < 4_000.0, "{fps} fps: out at {fastest} a second");
+            assert!(*distances.last().unwrap() > 3_990.0, "all the way out");
+        }
+    }
+
+    /// **The follow camera takes over from the recovered one where it
+    /// stands**: a scene over, or the viewpoint back from another actor.
+    #[test]
+    fn the_follow_camera_takes_over_where_the_other_stood() {
+        let at = Vec3::new(0.0, 1100.0, 0.0);
+        let ray = Vec3::new(0.0, 0.0, 20000.0);
+        let flat = |_: f32, _: f32, _: f32| 0.0;
+        let mut camera = Track::default();
+        camera.size(800.0);
+        for _ in 0..120 {
+            camera.step_aim(at, ray, 3.0, 0.0, at, &flat, |_, _| None);
+        }
+        for _ in 0..120 {
+            camera.step(at, 90.0, 3.0, 0.0, at, &flat);
+        }
+        let stood = camera.placement(at, 0.0, &flat).eye;
+        camera.step_aim(at, ray, 1.0, 0.0, at, &flat, |_, _| None);
+        let moved = camera.placement(at, 0.0, &flat).eye.minus(stood).length();
+        // The two stand a quarter turn apart; one tick eases a twentieth.
+        assert!(moved < 400.0, "{moved}");
+    }
+
+    /// **A thing a metre or two wide the camera swings past brings it in over
+    /// some frames**: the look ahead meets it and is past it again before the
+    /// boom gets there, and is remembered until it does.
+    #[test]
+    fn a_thing_swung_past_brings_the_camera_in_over_frames() {
+        let at = Vec3::new(0.0, 1100.0, 0.0);
+        let flat = |_: f32, _: f32, _: f32| 0.0;
+        for fps in [60_usize, 180] {
+            let mut camera = Track::default();
+            camera.size(800.0);
+            let mut last: Option<f32> = None;
+            let mut most = 0.0_f32;
+            let mut nearest = f32::MAX;
+            for frame in 0..4 * fps {
+                let time = frame as f32 / fps as f32;
+                let aim = direction(60.0 * time, 0.0);
+                let ray = Vec3::new(aim.x * 20000.0, 0.0, aim.z * 20000.0);
+                // It stands 20 m off at a bearing of 120 to 124 degrees
+                // behind the aim's zero, so the boom meets it at two seconds.
+                camera.step_aim(at, ray, 181.0 / fps as f32, 0.0, at, &flat, |a, b| {
+                    let d = b.minus(a);
+                    let bearing = (-d.x).atan2(-d.z).to_degrees().rem_euclid(360.0);
+                    ((120.0..124.0).contains(&bearing) && d.length() > 2000.0).then_some(2000.0)
+                });
+                let distance = camera.placement(at, 0.0, &flat).eye.minus(at).length();
+                if let Some(last) = last.filter(|_| time > 1.0) {
+                    most = most.max(last - distance);
+                }
+                nearest = nearest.min(if time > 1.0 { distance } else { f32::MAX });
+                last = Some(distance);
+            }
+            println!("swung past: {fps} fps: in by at most {most:.0} a frame, to {nearest:.0}");
+            assert!(nearest <= 1900.1, "it comes in: {nearest}");
+            assert!(most < 48_000.0 / fps as f32, "{fps} fps: {most} in a frame");
+        }
+    }
+
+    /// **Ground that comes up under the camera lifts it, not throws it**: a
+    /// ledge 14 m up the camera swings out over, and off again.
+    #[test]
+    fn a_ledge_lifts_the_camera_gently() {
+        let at = Vec3::new(0.0, 1100.0, 0.0);
+        let ray = Vec3::new(0.0, 0.0, 20000.0);
+        for fps in [60_usize, 180] {
+            let mut camera = Track::default();
+            camera.size(800.0);
+            let mut last: Option<f32> = None;
+            let mut most = 0.0_f32;
+            for frame in 0..6 * fps {
+                let time = frame as f32 / fps as f32;
+                let floor = if (2.0..4.0).contains(&time) {
+                    1_400.0
+                } else {
+                    0.0
+                };
+                let ground = |_: f32, _: f32, _: f32| floor;
+                camera.step_aim(at, ray, 181.0 / fps as f32, 0.0, at, &ground, |_, _| None);
+                let y = camera.placement(at, 0.0, &ground).eye.y;
+                assert!(y >= floor + 200.0 - 0.1, "under the ledge: {y}");
+                if let Some(last) = last.filter(|_| time > 1.0) {
+                    most = most.max((y - last).abs());
+                }
+                last = Some(y);
+                if (3.5..4.0).contains(&time) {
+                    assert!(y > floor + 495.0, "clear of it: {y}");
+                }
+            }
+            println!("ledge: {fps} fps: at most {most:.1} a frame");
+            assert!(most < 4_500.0 / fps as f32, "{fps} fps: {most} in a frame");
+        }
+    }
+
+    /// **The camera moves by time, not by frames**: a wall that closes in,
+    /// stands and draws off gives the same distances at 60 and at 180 frames
+    /// a second.
+    #[test]
+    fn the_boom_moves_the_same_at_any_frame_rate() {
+        let wall = |t: f32| match t {
+            t if t < 2.0 => None,
+            t if t < 4.0 => Some(3500.0 - 900.0 * (t - 2.0)),
+            t if t < 5.0 => Some(1700.0),
+            t if t < 7.0 => Some(1700.0 + 700.0 * (t - 5.0)),
+            _ => None,
+        };
+        let slow = boom_over(60, 10.0, wall);
+        let fast = boom_over(180, 10.0, wall);
+        let apart = slow
+            .iter()
+            .enumerate()
+            .skip(60)
+            .map(|(k, d)| (d - fast[3 * k + 2]).abs())
+            .fold(0.0_f32, f32::max);
+        println!("rates: at most {apart:.1} apart");
+        assert!(apart < 40.0, "{apart}");
     }
 
     #[test]

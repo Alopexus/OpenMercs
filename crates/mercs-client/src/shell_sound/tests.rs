@@ -281,6 +281,7 @@ fn a_voice_plays_once_and_retires() {
         clip,
         position: 0.0,
         gain: 0.5,
+        heard: Heard::new(Kind::Effects),
     });
     // At the same rate, one output frame consumes one source sample.
     let mut out = [0.0f32; 50];
@@ -298,6 +299,59 @@ fn a_voice_plays_once_and_retires() {
     assert!(out.iter().all(|s| *s == 0.0), "silence once nothing plays");
 }
 
+/// **The player's levels reach the shell's sounds by kind**: at full, a
+/// bed, the letters writing in and a one-shot are what their own gains make
+/// of them, to the bit; with speech off only the one speaking goes.
+#[test]
+fn a_level_reaches_its_kind_and_at_full_changes_nothing() {
+    let wave = |k: f32| Clip {
+        samples: Arc::new((0..64).map(|i| (i as f32 * k).sin() * 0.3).collect()),
+        rate: 100,
+        channels: 1,
+    };
+    let steady = |k, kind| Bed {
+        clip: wave(k),
+        position: 0.0,
+        gain: 0.25,
+        target: 0.25,
+        leaving: false,
+        heard: Heard::new(kind),
+    };
+    let scene = |levels: Levels| {
+        let mut voices = Voices {
+            bed: Some(steady(0.3, Kind::Effects)),
+            text_draw: Some(steady(0.7, Kind::Interface)),
+            levels,
+            ..Voices::default()
+        };
+        voices.playing.push(Voice {
+            clip: wave(0.5),
+            position: 0.0,
+            gain: 0.5,
+            heard: Heard::new(Kind::Speech),
+        });
+        let mut out = [0.0f32; 32];
+        voices.render(&mut out, 1, 100);
+        out
+    };
+    let made = |gains: [f32; 3]| -> [f32; 32] {
+        let [bed, letters, line] = [wave(0.3), wave(0.7), wave(0.5)];
+        std::array::from_fn(|i| {
+            bed.samples[i] * gains[0] + letters.samples[i] * gains[1] + line.samples[i] * gains[2]
+        })
+    };
+    assert_eq!(scene(Levels::default()), made([0.25, 0.25, 0.5]));
+    let only = |edit: fn(&mut Levels)| {
+        let mut levels = Levels::default();
+        edit(&mut levels);
+        scene(levels)
+    };
+    assert_eq!(only(|l| l.speech = 0.0), made([0.25, 0.25, 0.0]));
+    assert_eq!(only(|l| l.effects = 0.0), made([0.0, 0.25, 0.5]));
+    assert_eq!(only(|l| l.interface = 0.0), made([0.25, 0.0, 0.5]));
+    assert_eq!(only(|l| l.master = 0.0), [0.0; 32]);
+}
+
 /// Two sounds at once sum, and the sum is held inside full scale.
 #[test]
 fn overlapping_voices_sum_without_clipping() {
@@ -312,6 +366,7 @@ fn overlapping_voices_sum_without_clipping() {
             clip: clip.clone(),
             position: 0.0,
             gain: 0.5,
+            heard: Heard::new(Kind::Effects),
         });
     }
     let mut out = [0.0f32; 16];
@@ -336,6 +391,7 @@ fn a_player_without_an_archive_is_silent_but_alive() {
         item: 80,
         level: 50,
         stand_in: false,
+        kind: Kind::Speech,
     });
     assert!(sound.history().is_empty(), "nothing can have been played");
     assert!(!sound.describe().is_empty());
@@ -503,9 +559,6 @@ fn a_bed_is_never_also_an_arrival() {
 #[test]
 fn a_bed_loops_and_ramps_to_its_level() {
     let mut voices = Voices {
-        opening: None,
-        playing: Vec::new(),
-        text_draw: None,
         bed: Some(Bed {
             clip: Clip {
                 samples: Arc::new(vec![1.0; 16]),
@@ -516,7 +569,9 @@ fn a_bed_loops_and_ramps_to_its_level() {
             gain: 0.0,
             target: 1.0,
             leaving: false,
+            heard: Heard::new(Kind::Effects),
         }),
+        ..Voices::default()
     };
     // One second of output at 1 kHz: sixty-two times round a 16-sample loop.
     let mut out = [0.0f32; 1000];
@@ -1092,6 +1147,7 @@ fn letter_defers_until_chime_then_restores_bed_level() {
         gain: 0.,
         target: 0.,
         leaving: false,
+        heard: Heard::new(Kind::Effects),
     });
     sound.letter_mix(true, false);
     let level = || sound.voices.lock().unwrap().bed.as_ref().unwrap().target;
@@ -1281,6 +1337,7 @@ fn the_text_draw_leaves_the_bed_alone() {
         gain: 0.0,
         target: 30.0 / FULL_LEVEL,
         leaving: false,
+        heard: Heard::new(Kind::Effects),
     };
     let mut control = Voices {
         bed: Some(bed()),

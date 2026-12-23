@@ -16,7 +16,12 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use crate::{Device, MAX_VOICES, SILENCE, emitter::EMITTER_SLOTS, own::OWN_VOICES};
+use crate::{
+    Device, MAX_VOICES, SILENCE,
+    emitter::EMITTER_SLOTS,
+    kind::{Heard, Kind, Levels},
+    own::OWN_VOICES,
+};
 
 /// Every voice the mixer holds: the [`MAX_VOICES`] the one-shot policy
 /// allocates, then the [`EMITTER_SLOTS`] the sound tasks' runner holds, at
@@ -93,6 +98,8 @@ struct MixerVoice {
     /// **A release in progress**: the seconds left of its fade and the
     /// fade's whole length. The voice falls idle at its end.
     release: Option<(f32, f32)>,
+    /// What kind of sound it is, and the player's level for it.
+    heard: Heard,
 }
 
 impl MixerVoice {
@@ -112,6 +119,7 @@ impl MixerVoice {
             loop_start: None,
             wraps: 0,
             release: None,
+            heard: Heard::new(Kind::Effects),
         }
     }
 
@@ -142,6 +150,8 @@ pub struct Mixer {
     /// clip playing when the mission holds resumes where it stopped when the
     /// hold ends. No buffer drains, so no completion is owed meanwhile.
     paused: bool,
+    /// The player's level for each kind of sound.
+    levels: Levels,
 }
 
 impl Default for Mixer {
@@ -159,6 +169,21 @@ impl Mixer {
             clipped_frames: 0,
             capture: None,
             paused: false,
+            levels: Levels::default(),
+        }
+    }
+
+    /// The player's levels, heard at once in every voice sounding.
+    pub fn set_levels(&mut self, levels: Levels) {
+        self.levels = levels;
+    }
+
+    /// What kind of sound a voice fed through [`Device`] plays, named with
+    /// its gain as it is opened. [`Self::play_wide`] and the others that
+    /// start a whole sound take theirs.
+    pub fn set_kind(&mut self, voice: usize, kind: Kind) {
+        if let Some(v) = self.voices.get_mut(voice) {
+            v.heard = Heard::new(kind);
         }
     }
 
@@ -193,9 +218,18 @@ impl Mixer {
     /// **Play a sound of the project's own** on `voice`, once, from its
     /// start: signed 16-bit samples at `rate`, at a level (`0..=1`) and a
     /// pan (`0` left to `1` right). Whatever the voice held is dropped.
-    pub fn play_wide(&mut self, voice: usize, samples: Arc<[i16]>, rate: i32, gain: f32, pan: f32) {
+    pub fn play_wide(
+        &mut self,
+        voice: usize,
+        kind: Kind,
+        samples: Arc<[i16]>,
+        rate: i32,
+        gain: f32,
+        pan: f32,
+    ) {
         if let Some(v) = self.voices.get_mut(voice) {
             *v = MixerVoice::idle();
+            v.heard = Heard::new(kind);
             v.rate = rate;
             v.gain = gain.clamp(0.0, 1.0);
             v.pan = pan.clamp(0.0, 1.0);
@@ -210,12 +244,13 @@ impl Mixer {
     pub fn play_library(
         &mut self,
         voice: usize,
+        kind: Kind,
         samples: Arc<[i16]>,
         rate: i32,
         gain: f32,
         pan: f32,
     ) {
-        self.play_wide(voice, samples, rate, 1.0, pan);
+        self.play_wide(voice, kind, samples, rate, 1.0, pan);
         if let Some(v) = self.voices.get_mut(voice) {
             v.gain = gain.clamp(0.0, LIBRARY_GAIN_MAX);
         }
@@ -230,6 +265,7 @@ impl Mixer {
     pub fn play_held(
         &mut self,
         voice: usize,
+        kind: Kind,
         samples: Arc<[i16]>,
         right: Option<Arc<[i16]>>,
         rate: i32,
@@ -238,7 +274,7 @@ impl Mixer {
         loop_start: Option<usize>,
     ) {
         let length = samples.len();
-        self.play_library(voice, samples, rate, gain, pan);
+        self.play_library(voice, kind, samples, rate, gain, pan);
         if let Some(v) = self.voices.get_mut(voice) {
             v.right = right.filter(|right| right.len() == length);
             v.loop_start = loop_start.filter(|start| *start < length);
@@ -380,8 +416,9 @@ impl Mixer {
             for voice in &mut self.voices {
                 if let Some((l_sample, r_sample)) = voice_frame(voice, output_rate) {
                     let (l, r) = voice.weights();
-                    left += l_sample * l;
-                    right += r_sample * r;
+                    let level = voice.heard.step(&self.levels, output_rate);
+                    left += l_sample * l * level;
+                    right += r_sample * r * level;
                 }
             }
             self.rendered_frames += 1;
@@ -720,7 +757,7 @@ mod tests {
         let mut mixer = Mixer::new();
         let own = FIRST_OWN_VOICE;
         let samples: Arc<[i16]> = vec![1i16, -16_384, 32_767].into();
-        mixer.play_wide(own, samples.clone(), RATE as i32, 1.0, 0.5);
+        mixer.play_wide(own, Kind::Effects, samples.clone(), RATE as i32, 1.0, 0.5);
         assert!(mixer.is_playing(own));
         assert_eq!(mixer.remaining_samples(own), 3.0);
         let mut out = vec![0.0f32; 4];
@@ -729,7 +766,7 @@ mod tests {
         assert!(!mixer.is_playing(own), "idle at its end");
         assert!(mixer.take_completions().iter().all(|c| *c == 0));
 
-        mixer.play_wide(own, samples, RATE as i32, 0.5, 0.5);
+        mixer.play_wide(own, Kind::Effects, samples, RATE as i32, 0.5, 0.5);
         mixer.set_held(own, true);
         voice(&mut mixer, 0, &[&[255u8; 2]]);
         let mut out = vec![0.0f32; 1];
@@ -756,7 +793,16 @@ mod tests {
         let voice = FIRST_HELD_VOICE;
         let left: Arc<[i16]> = vec![1_000i16, 2_000, 3_000, 4_000].into();
         let right: Arc<[i16]> = vec![-1_000i16, -2_000, -3_000, -4_000].into();
-        mixer.play_held(voice, left, Some(right), RATE as i32, 1.0, 0.5, Some(1));
+        mixer.play_held(
+            voice,
+            Kind::Effects,
+            left,
+            Some(right),
+            RATE as i32,
+            1.0,
+            0.5,
+            Some(1),
+        );
         let mut out = vec![0.0f32; 2 * 8];
         mixer.render(&mut out, 2, RATE);
         let lefts: Vec<i32> = out
@@ -834,5 +880,94 @@ mod tests {
             (out[0] - 127.0 / 128.0).abs() < 1e-6,
             "the loop goes on from where it was held"
         );
+    }
+
+    /// Every way a sound is started, at once: two archive voices (one a
+    /// loop), a sound of the project's own, a library's one-shot over full
+    /// level and a stereo held loop.
+    fn everything_at_once(levels: Levels) -> Vec<f32> {
+        let mut seed = 0x2F6E_2B1Du32;
+        let mut noise = |count: usize| -> Vec<i16> {
+            (0..count)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (seed >> 16) as u16 as i16 / 3
+                })
+                .collect()
+        };
+        let mut mixer = Mixer::new();
+        mixer.set_levels(levels);
+        let bytes: Vec<u8> = noise(900).iter().map(|s| (s >> 8) as u8 ^ 128).collect();
+        voice(&mut mixer, 0, &[&bytes[..500], &bytes[500..], &[]]);
+        mixer.set_kind(0, Kind::Speech);
+        mixer.set_gain(0, 0.7);
+        mixer.set_pan(0, 0.3);
+        voice(&mut mixer, MAX_VOICES, &[&bytes[..333]]);
+        mixer.set_looping(MAX_VOICES, true);
+        mixer.set_gain(MAX_VOICES, 0.25);
+        mixer.play_library(1, Kind::Effects, noise(3_000).into(), 44_100, 1.8, 0.6);
+        mixer.play_wide(
+            FIRST_OWN_VOICE,
+            Kind::Effects,
+            noise(2_000).into(),
+            22_050,
+            0.9,
+            0.5,
+        );
+        let (left, right) = (noise(700).into(), noise(700).into());
+        mixer.play_held(
+            FIRST_HELD_VOICE,
+            Kind::Effects,
+            left,
+            Some(right),
+            44_100,
+            0.8,
+            0.5,
+            Some(100),
+        );
+        let mut out = vec![0.0f32; 2 * 4_096];
+        mixer.render(&mut out, 2, 48_000);
+        out
+    }
+
+    /// **With every level at full the mix is what it was before there were
+    /// levels**, sample for sample: the digest is of this scene rendered by
+    /// the mixer as it stood then.
+    #[test]
+    fn at_full_levels_the_mix_is_what_it_was() {
+        let digest = everything_at_once(Levels::default())
+            .iter()
+            .flat_map(|s| s.to_bits().to_le_bytes())
+            .fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+            });
+        assert_eq!(digest, 0x950D_1C9E_51ED_1987, "{digest:#018X}");
+    }
+
+    /// **A level reaches its own kind**: at no speech the voice speaking is
+    /// silent and the rest of the scene is as it was.
+    #[test]
+    fn a_kind_turned_down_leaves_the_others_as_they_were() {
+        let alone = |spoken: f32, rest: f32| {
+            let mut mixer = Mixer::new();
+            mixer.set_levels(Levels {
+                speech: spoken,
+                effects: rest,
+                ..Levels::default()
+            });
+            voice(&mut mixer, 0, &[&[192u8; 64]]);
+            mixer.set_kind(0, Kind::Speech);
+            let steady: Arc<[i16]> = vec![8_192i16; 64].into();
+            mixer.play_library(1, Kind::Effects, steady, RATE as i32, 1.0, 0.5);
+            let mut out = vec![0.0f32; 8];
+            mixer.render(&mut out, 1, RATE);
+            out[0]
+        };
+        assert_eq!(alone(1.0, 1.0), 0.75);
+        assert_eq!(alone(0.0, 1.0), 0.25);
+        assert_eq!(alone(1.0, 0.0), 0.5);
+        assert_eq!(alone(0.5, 0.5), 0.375);
     }
 }
