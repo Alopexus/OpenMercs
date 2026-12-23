@@ -1162,6 +1162,48 @@ fn discard_question(context: &egui::Context, shell: &mut Shell, view: &MechLabVi
     }
 }
 
+/// **WHOLE MECH, and at the card's right edge how many of its armour points
+/// are allocated** (the owner, 23 December 2026: "there's space there for
+/// it"), small, on the title's baseline.
+fn whole_mech_title(ui: &mut Ui, view: &MechLabView) {
+    let lay = |ui: &Ui, text: String, style: &theme::TypeStyle, ink: theme::Colour| {
+        ui.painter()
+            .layout_no_wrap(text, ui::font_id(style), colour(ink))
+    };
+    let baseline = |galley: &egui::Galley| {
+        galley
+            .rows
+            .first()
+            .and_then(|row| Some(row.pos.y + row.glyphs.first()?.pos.y))
+            .unwrap_or(0.0)
+    };
+    let title = lay(
+        ui,
+        "WHOLE MECH".to_owned(),
+        &type_ramp::PANEL_TITLE,
+        palette::TEXT_TITLE,
+    );
+    let points = lay(
+        ui,
+        format!(
+            "{} / {} points allocated",
+            view.armour_points, view.armour_points_allowed
+        ),
+        &type_ramp::LIST_SUB,
+        palette::TEXT_MUTED,
+    );
+    let row = egui::vec2(ui.available_width(), title.size().y);
+    let (rect, _) = ui.allocate_exact_size(row, egui::Sense::hover());
+    let at = egui::pos2(
+        rect.right() - points.size().x,
+        rect.top() + baseline(&title) - baseline(&points),
+    );
+    ui.painter()
+        .galley(rect.min, title, colour(palette::TEXT_TITLE));
+    ui.painter().galley(at, points, colour(palette::TEXT_MUTED));
+    ui.add_space(8.0);
+}
+
 /// One row of the Whole Mech panel: in a card too narrow for it (a 5:4
 /// screen's) it wraps rather than widen the card, and in one narrower than
 /// 16:9 gives, its controls stand a little closer.
@@ -1178,6 +1220,17 @@ fn whole_mech_row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     } else {
         ui.horizontal(add);
     }
+}
+
+/// A value in a full row of the Whole Mech panel, in the small type where
+/// the card is `narrow`.
+fn whole_mech_value(ui: &mut Ui, narrow: bool, text: &str) {
+    let style = if narrow {
+        &type_ramp::LIST_SUB
+    } else {
+        &type_ramp::DATA
+    };
+    label(ui, style, palette::TEXT, text);
 }
 
 /// The room in the Whole Mech panel under which its rows are drawn closer:
@@ -1224,13 +1277,7 @@ fn kinds_line(ui: &mut Ui, shell: &mut Shell, view: &MechLabView) {
                 ui.add_space((from + room * 0.5 - ui.cursor().left()).max(0.0));
             }
             muted(ui, title);
-            let style = if narrow {
-                &type_ramp::LIST_SUB
-            } else {
-                &type_ramp::DATA
-            };
-            let kind_now = if fitted { kind } else { "STANDARD" };
-            label(ui, style, palette::TEXT, kind_now);
+            whole_mech_value(ui, narrow, if fitted { kind } else { "STANDARD" });
             let (words, hint) = if !view.sink_switch {
                 (
                     "RETURN KIT".to_owned(),
@@ -2391,7 +2438,8 @@ pub(super) fn draw(
                 right_card(ui, "section", _card.rect);
                 ui.add_space(8.0);
                 if view.distribution.is_none() {
-                    let _card = lab_panel(ui, "Whole Mech", |ui| {
+                    let _card = lab_panel(ui, "", |ui| {
+                        whole_mech_title(ui, view);
                         whole_mech_row(ui, |ui| {
                             muted(ui, "WALK");
                             if let Some(by) = value_steps(ui, view.movement_refusals, |ui| {
@@ -2424,11 +2472,13 @@ pub(super) fn draw(
                         {
                             muted(ui,reason);
                         }
+                        let narrow = ui.available_width() < NARROW_CARD;
                         whole_mech_row(ui, |ui| {
                             muted(ui, "ARMOUR SPACE");
                             if let Some(by) = value_steps(ui, view.allowance_refusals, |ui| {
-                                data(
+                                whole_mech_value(
                                     ui,
+                                    narrow,
                                     &format!("{:.1} T", view.armour_allowance as f32 / 100.0),
                                 );
                             }) {
@@ -2459,13 +2509,6 @@ pub(super) fn draw(
                             }
                         });
                         kinds_line(ui, shell, view);
-                        muted(
-                            ui,
-                            &format!(
-                                "{} / {} points allocated",
-                                view.armour_points, view.armour_points_allowed
-                            ),
-                        );
                         let cost_id = egui::Id::new(COST_DETAILS_OPEN);
                         let pass = context.cumulative_pass_nr();
                         // Open until closed, as before; B closes it too
@@ -2987,8 +3030,11 @@ mod tests {
     /// The lab's states its layout is held in: the founding Mech; the
     /// fullest one (both kits' reserved slots, fourteen weapons over the
     /// five groups, each in group fire, the longest name, a refused edit);
-    /// that one aboard; its working copy as a design; and a design with
-    /// both kinds standard, open and (every slot taken) refused.
+    /// that one aboard; its working copy as a design; a design with both
+    /// kinds standard, open and (every slot taken) refused; an assault
+    /// Mech's design, whose armour points take three digits; and a career's
+    /// lab that has just refused an edit in its longest words, with work
+    /// pending at a price of seven figures it cannot pay.
     fn lab_states(archive: &Archive) -> Vec<(&'static str, Shell)> {
         use mercs_campaign::career::{Item, ItemClass};
         let store = |name: &str| {
@@ -3105,6 +3151,44 @@ mod tests {
         let refused = Shell::design_lab(store("refused"), packed, Vec::new(), "YOU", "stock");
         let view = refused.mechlab_view(archive);
         assert!(view.armour_refusal.is_some() && view.structure_refusal.is_some());
+        let mut heavy = plain.career.as_ref().unwrap().hangar[0].clone();
+        heavy.config =
+            mercs_campaign::progression::ResourceSource::mek(archive, "atl01std").unwrap();
+        "atl".clone_into(&mut heavy.chassis_key);
+        "atl01std".clone_into(&mut heavy.designation);
+        let heavy = Shell::design_lab(store("heavy"), heavy, Vec::new(), "YOU", "stock");
+        assert!(heavy.mechlab_view(archive).armour_points >= 100);
+        let mut told = founded("told");
+        for catalog_index in [8, 7] {
+            told.career.as_mut().unwrap().inventory.push(Item {
+                class: ItemClass::Equipment,
+                catalog_index,
+                value: 10_000,
+                installed: None,
+                damaged: false,
+            });
+        }
+        told.discard_mechlab();
+        told.choose_lab_mech(0);
+        for kit in ["Endo steel", "Ferro-fibrous armour"] {
+            let view = told.mechlab_view(archive);
+            let at = view.inventory.iter().find(|i| i.label == kit).unwrap();
+            told.lab_place(at.index, 0);
+        }
+        let view = told.mechlab_view(archive);
+        assert!(view.charge >= 1_000_000 && view.accept_refusal.is_some());
+        let (section, slot) = view
+            .sections
+            .iter()
+            .find_map(|s| {
+                let ferro = |c: &&mercs_shell::shell::CriticalLine| {
+                    c.reserved && c.label.starts_with("Ferro")
+                };
+                Some((s.index, s.criticals.iter().find(ferro)?.slot))
+            })
+            .unwrap();
+        told.select_lab_section(section);
+        told.lab_remove(section, slot);
         vec![
             ("founding", plain),
             ("fullest", fullest),
@@ -3112,6 +3196,8 @@ mod tests {
             ("design", design),
             ("design-standard", standard),
             ("design-refused", refused),
+            ("heavy", heavy),
+            ("refused-edit", told),
         ]
     }
 
@@ -3133,6 +3219,8 @@ mod tests {
         }
         let screen = context.screen_rect();
         let mut layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        // The bar's layer, once whether the memory lists it or not.
+        layers.retain(|layer| *layer != egui::LayerId::background());
         layers.push(egui::LayerId::background());
         let mut out = Vec::new();
         context.graphics(|graphics| {
@@ -3145,6 +3233,109 @@ mod tests {
             }
         });
         out
+    }
+
+    /// Each text's baseline, by its words, for the card `inside`.
+    fn baselines(context: &egui::Context, inside: egui::Rect) -> Vec<(String, f32)> {
+        fn walk(shape: &egui::Shape, inside: egui::Rect, out: &mut Vec<(String, f32)>) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    let row = text.galley.rows.first();
+                    if let Some((row, glyph)) = row.and_then(|r| Some((r, r.glyphs.first()?)))
+                        && inside.contains(text.pos)
+                    {
+                        let at = text.pos.y + row.pos.y + glyph.pos.y;
+                        out.push((text.galley.job.text.clone(), at));
+                    }
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        walk(shape, inside, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let layers: Vec<egui::LayerId> = context.memory(|m| m.layer_ids().collect());
+        let mut out = Vec::new();
+        context.graphics(|graphics| {
+            for list in layers.iter().filter_map(|layer| graphics.get(*layer)) {
+                for c in list.all_entries() {
+                    walk(&c.shape, inside, &mut out);
+                }
+            }
+        });
+        out
+    }
+
+    /// The desktop sizes the right column and the bar are held at.
+    const DESKS: [(u32, u32); 6] = [
+        (1920, 1080),
+        (1280, 720),
+        (2560, 1440),
+        (3440, 1440),
+        (1920, 1200),
+        (1280, 1024),
+    ];
+
+    /// **The points line stands on the WHOLE MECH title's own line** (the
+    /// owner, 23 December 2026), at the card's inner right edge and on the
+    /// title's baseline, clear of it, in each of [`lab_states`] at every
+    /// desktop size; and the row it had is gone, COST DETAILS next under
+    /// the controls. Where COST DETAILS falls is printed.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_points_line_stands_beside_the_whole_mech_title() {
+        let archive =
+            Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
+        let mut wrong = Vec::new();
+        for (name, mut shell) in lab_states(&archive) {
+            for size in DESKS {
+                let at = format!("{name} {}x{}", size.0, size.1);
+                let mut host = crate::ui::UiHost::new();
+                host.set_reference_height(theme::frame::HEIGHT);
+                let (mut notice, mut effect) = (None, None);
+                let (mut texts, mut lines) = (Vec::new(), Vec::new());
+                let mut whole = egui::Rect::NOTHING;
+                for _ in 0..4 {
+                    host.run(size, |context| {
+                        super::super::draw(context, &mut shell, &archive, &mut notice, &mut effect);
+                        let id = egui::Id::new(("lab-right-card", "whole"));
+                        whole = context.data(|d| d.get_temp(id)).unwrap();
+                        texts = shown(context);
+                        lines = baselines(context, whole);
+                    });
+                }
+                let view = shell.mechlab_view(&archive);
+                let words = format!(
+                    "{} / {} points allocated",
+                    view.armour_points, view.armour_points_allowed
+                );
+                let find = |words: &str| {
+                    let mut all = texts.iter().filter(|(said, ..)| said == words);
+                    (all.next().map(|t| (t.1, t.2)), all.count())
+                };
+                let base = |words: &str| lines.iter().find(|l| l.0 == words).map(|l| l.1);
+                let (Some((title, _)), (Some((points, seen)), 0)) =
+                    (find("WHOLE MECH").0, find(&words))
+                else {
+                    wrong.push(format!("{at}: no title, or {words:?} not once"));
+                    continue;
+                };
+                let edge = whole.right() - 25.0 - points.right();
+                let off = base("WHOLE MECH")
+                    .zip(base(&words))
+                    .map_or(f32::MAX, |(a, b)| (a - b).abs());
+                if !seen || edge.abs() > 1.0 || off > 1.0 || points.left() < title.right() + 4.0 {
+                    wrong.push(format!(
+                        "{at}: {words:?} at {points:?}, the title {title:?}, {edge} off the edge, {off} off the baseline, shown {seen}"
+                    ));
+                }
+                let cost = find("COST DETAILS").0;
+                println!("{at}: {words:?}; COST DETAILS {:?}", cost.map(|c| c.1));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// **The right column's cards share their edges, and ARMOUR and
@@ -3162,14 +3353,7 @@ mod tests {
             Archive::open(std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap()).unwrap();
         let mut wrong = Vec::new();
         for (name, mut shell) in lab_states(&archive) {
-            for size in [
-                (1920, 1080),
-                (1280, 720),
-                (2560, 1440),
-                (3440, 1440),
-                (1920, 1200),
-                (1280, 1024),
-            ] {
+            for size in DESKS {
                 let at = format!("{name} {}x{}", size.0, size.1);
                 let mut host = crate::ui::UiHost::new();
                 host.set_reference_height(theme::frame::HEIGHT);
@@ -3298,6 +3482,8 @@ mod tests {
         });
         let mut hidden = Vec::new();
         for (name, mut shell) in lab_states(&archive) {
+            // A refused edit's message, for every size's picture.
+            let told = shell.notice.clone();
             for (size, density) in [
                 ((1920, 1080), None),
                 ((1280, 720), None),
@@ -3314,7 +3500,7 @@ mod tests {
                     ),
                 };
                 host.set_reference_height(theme::frame::HEIGHT);
-                let (mut notice, mut effect) = (None, None);
+                let (mut notice, mut effect) = (told.clone(), None);
                 let mut seen = false;
                 let mut painted = None;
                 for _ in 0..4 {
