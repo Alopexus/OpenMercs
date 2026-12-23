@@ -2,7 +2,7 @@
  "format": "mercs-remake-package/1",
  "chassis": "panther",
  "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
- "triangles": 41780,
+ "triangles": 48474,
  "parts": {
   "PR1DECLL": {
    "node": 65540,
@@ -16,42 +16,42 @@
   },
   "PR1LFTOE": {
    "node": 65541,
-   "triangles": 512,
+   "triangles": 654,
    "drawn": true
   },
   "PR1LLLEG": {
    "node": 65539,
-   "triangles": 2942,
+   "triangles": 3888,
    "drawn": true
   },
   "PR1LRTOE": {
    "node": 65542,
-   "triangles": 756,
+   "triangles": 1106,
    "drawn": true
   },
   "PR1LULEG": {
    "node": 65538,
-   "triangles": 2084,
+   "triangles": 2442,
    "drawn": true
   },
   "PR1RFTOE": {
    "node": 65546,
-   "triangles": 512,
+   "triangles": 654,
    "drawn": true
   },
   "PR1RLLEG": {
    "node": 65544,
-   "triangles": 2942,
+   "triangles": 3888,
    "drawn": true
   },
   "PR1RRTOE": {
    "node": 65547,
-   "triangles": 756,
+   "triangles": 1106,
    "drawn": true
   },
   "PR1RULEG": {
    "node": 65543,
-   "triangles": 2084,
+   "triangles": 2442,
    "drawn": true
   },
   "PR1WINSH": {
@@ -61,22 +61,22 @@
   },
   "PR1_HEAD": {
    "node": 65548,
-   "triangles": 13222,
+   "triangles": 11892,
    "drawn": true
   },
   "PR1_HIPS": {
    "node": 65537,
-   "triangles": 4062,
+   "triangles": 6136,
    "drawn": true
   },
   "PR1_LARM": {
    "node": 65558,
-   "triangles": 3366,
+   "triangles": 3788,
    "drawn": true
   },
   "PR1_RARM": {
    "node": 65560,
-   "triangles": 4934,
+   "triangles": 6870,
    "drawn": true
   }
  },
@@ -107,6 +107,41 @@
   }
  },
  "drawn_muzzles": {
+  "65554": {
+   "authored_key": 18,
+   "position": [
+    -33.3,
+    739.1,
+    81.4
+   ],
+   "more": [
+    [
+     -0.2,
+     739.1,
+     81.4
+    ],
+    [
+     32.9,
+     739.1,
+     81.4
+    ],
+    [
+     -33.3,
+     696.1,
+     67.1
+    ],
+    [
+     -0.2,
+     696.1,
+     67.1
+    ],
+    [
+     32.9,
+     696.1,
+     67.1
+    ]
+   ]
+  },
   "65561": {
    "authored_key": 25,
    "position": [

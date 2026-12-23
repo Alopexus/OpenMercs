@@ -88,8 +88,10 @@ const RIG_LIMIT: f64 = 10.0;
 /// drawn barrel onto the simulation's line over its first
 /// `bolts::DRAWN_MUZZLE_EASE`, and from farther its bolt would bend visibly.
 /// The Panther's PPC barrel is 87.9 from it (the owner shortened the
-/// forearm; the arm stands 63 outboard of the archive's).
-const DRAWN_MUZZLE_REACH: f32 = 150.0;
+/// forearm; the arm stands 63 outboard of the archive's), and the six tubes
+/// in its chest 170 to 180 behind the SRM's (150 until 2026-12-24, on the
+/// owner's word: its missiles began 1.7 m ahead of them).
+const DRAWN_MUZZLE_REACH: f32 = 185.0;
 const ATLAS_MAPS: [&str; 7] = [
     "albedo.png",
     "orm.png",
@@ -1882,7 +1884,7 @@ mod tests {
         );
         assert!(
             drawn_muzzles(
-                &pair(serde_json::json!([[-258.0, 638.0, 300.0]])),
+                &pair(serde_json::json!([[-258.0, 638.0, 280.0]])),
                 &model,
                 &both
             )
@@ -1890,7 +1892,7 @@ mod tests {
         );
         assert!(drawn_muzzles(&pair(serde_json::json!(7)), &model, &both).is_err());
         // Past the reach of its origin; on no fire origin; its arm not drawn.
-        assert!(drawn_muzzles(&named("65561", [-258.0, 638.0, 300.0]), &model, &both).is_err());
+        assert!(drawn_muzzles(&named("65561", [-258.0, 638.0, 280.0]), &model, &both).is_err());
         assert!(drawn_muzzles(&named("65560", tip), &model, &both).is_err());
         assert!(drawn_muzzles(&named("65561", tip), &model, &BTreeSet::from([0])).is_err());
         assert!(
@@ -2695,7 +2697,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (13, 41780),
+                (13, 48474),
                 "the_panther_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2720,7 +2722,8 @@ mod tests {
                 "the_panther_package_validates_against_the_archive"
             );
             // The PPC drawn from its barrel's tip, on the arm it hangs under:
-            // only the PPC's origin has one (the owner, 2026-11-16).
+            // the PPC's origin has one (the owner, 2026-11-16) and the SRM's
+            // the chest's six tubes (2026-12-24).
             let ppc = model
                 .fire_origin_nodes
                 .iter()
@@ -2732,9 +2735,9 @@ mod tests {
                 "the_panther_package_validates_against_the_archive"
             );
             assert_eq!(
-                package.muzzles.len(),
-                1,
-                "the_panther_package_validates_against_the_archive"
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [6, 1],
+                "the_panther_package_validates_against_the_archive: the chest's six tubes and the PPC's bore"
             );
             let spelled = super::package("Panther", &model).unwrap();
             assert!(

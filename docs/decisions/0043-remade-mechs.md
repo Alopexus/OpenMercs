@@ -287,7 +287,7 @@ shortened the PPC forearm (61.5 behind the origin, 63 outboard), and he
 asked for the shots to come from the barrel with the simulation unmoved.
 The package may now name **a drawn muzzle**: the remade barrel's tip for a
 fire origin (`remake.json`'s `drawn_muzzles`, `export.py --drawn-muzzle
-<authored key>=<x>,<y>,<z>`), on that origin's node, within 150 of it
+<authored key>=<x>,<y>,<z>`), on that origin's node, within 185 of it
 (`remake::DRAWN_MUZZLE_REACH`), on a drawn part. The fire origin itself is
 not moved and the rig check is unchanged. Under Enhanced, a PPC bolt or
 Gauss slug fired from that origin is drawn from the tip as the drawn rig

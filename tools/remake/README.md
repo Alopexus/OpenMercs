@@ -254,7 +254,7 @@ and export with
 `parts.json`'s axes). It only adds `drawn_muzzles` to `remake.json`; the
 origin and the rig check stay as they were. Under Enhanced the PPC's bolt
 and a Gauss slug are then drawn from the tip, easing onto the simulation's
-shot over 30 m; the client refuses a tip more than 150 from its origin.
+shot over 30 m; the client refuses a tip more than 185 from its origin.
 
 **A barrel that recoils is cut from its arm by the export** (the owner, of
 the Warhawk, 2026-12-23): `--barrels <part>=<z>`, once for each arm, `z` the
