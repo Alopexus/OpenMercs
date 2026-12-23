@@ -1940,9 +1940,13 @@ mod tests {
         let player = career.player().and_then(|p| p.identity).unwrap();
         let mech = career.hangar[0].identity.unwrap();
         personnel::assign(&mut career, player, mech).expect("the seat");
-        let launch =
-            super::super::build_launch(&career, shell.contract.as_ref().unwrap(), shell.ruleset)
-                .expect("the launch");
+        let launch = super::super::build_launch(
+            &career,
+            shell.contract.as_ref().unwrap(),
+            shell.ruleset,
+            mercs_campaign::lance_limit::LANCE,
+        )
+        .expect("the launch");
         assert_eq!(
             launch.player.mech.group_fire,
             [false, false, true, false, false]

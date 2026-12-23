@@ -7047,6 +7047,13 @@ pub fn selftest_screens(bytes: &[u8]) {
         println!("selftest-shell: aerotech ok");
         return;
     }
+    // `MERCS_SELFTEST_LANCE_PAGES`: the pages that say how many lancemates a
+    // mission takes (ADR 0330), and nothing else.
+    if std::env::var_os("MERCS_SELFTEST_LANCE_PAGES").is_some() {
+        review_lance_limit(&mut shell, &archive, &touch_flag, &mut shoot);
+        println!("selftest-shell: lance ok");
+        return;
+    }
     if let Some(seed) = random_seed {
         let contract = shell.contract.as_mut().unwrap();
         let index = contract.offers.iter().position(|o| o.random).unwrap();
@@ -10475,6 +10482,54 @@ fn review_aerotech(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(
         shell.select_tab(mercs_shell::Tab::Personnel);
         shell.personnel_family(mercs_shell::shell::PersonnelFamily::Support);
         shoot(&format!("aerotech-{name}"), shell);
+    }
+}
+
+/// **A company with three hired pilots in Mechs** on the way to a mission
+/// that takes them all (`bet1scn1`), one (`wou1scn1`) and none (`sig3scn1`):
+/// the contract, the briefing with its lance and the roster.
+fn review_lance_limit(
+    shell: &mut Shell,
+    archive: &Archive,
+    flag: &std::cell::Cell<Option<(&'static str, bool)>>,
+    shoot: &mut impl FnMut(&str, &mut Shell),
+) {
+    shell.select_tab(mercs_shell::Tab::Contracts);
+    shell.select_offer(0);
+    review_briefing(shell, archive);
+    let career = shell.career.as_mut().expect("a company");
+    for name in ["R. Tanaka", "K. Jones", "M. Weiss"] {
+        let person = career.allocate_identity();
+        career.crew.push(mercs_campaign::career::Person {
+            resource: None,
+            name: name.into(),
+            identity: Some(person),
+            assigned_mech: None,
+            attributes: [-1; mercs_campaign::career::ATTRIBUTE_SLOTS],
+            salary: 10_000,
+            text_a: String::new(),
+            text_b: String::new(),
+            biography: String::new(),
+            is_player: false,
+        });
+        let mut mech = career.hangar[0].clone();
+        let identity = career.allocate_identity();
+        mech.identity = Some(identity);
+        mech.assigned_crew = None;
+        career.hangar.push(mech);
+        mercs_campaign::personnel::assign(career, person, identity).expect("a free Mech");
+    }
+    for scene in ["bet1scn1", "wou1scn1", "sig3scn1"] {
+        shell.contract.as_mut().expect("a contract").scenario = scene.into();
+        shell.select_tab(mercs_shell::Tab::Contracts);
+        shoot(&format!("lance-{scene}-contract"), shell);
+        shell.screen = mercs_shell::Screen::Briefing;
+        flag.set(Some((screens::TOUCH_BRIEFING_LANCE, true)));
+        shoot(&format!("lance-{scene}-briefing"), shell);
+        flag.set(None);
+        shell.select_tab(mercs_shell::Tab::Personnel);
+        shell.personnel_family(mercs_shell::shell::PersonnelFamily::Crew);
+        shoot(&format!("lance-{scene}-roster"), shell);
     }
 }
 
@@ -16021,6 +16076,14 @@ mod screens {
         {
             briefing.aerotech = Some(mercs_coop::page::AEROTECH_STAYS.to_owned());
         }
+        // And who of the lance goes: the players, then the AI mates the
+        // mission takes (ADR 0330).
+        if let View::Briefing(briefing) = &mut view
+            && let Some(connected) =
+                crate::coop_host::with(|h| h.lobby().map(|lobby| lobby.connected()))
+        {
+            (briefing.lance, briefing.lance_limit) = shell.coop_lance(&connected, archive);
+        }
         // The main menu's drawing says it is up (`main_menu`), for the
         // first-connect prompt.
         crate::devices::prompt::with(|p| p.main_menu = false);
@@ -16682,7 +16745,7 @@ mod screens {
                                 });
                                 ui.add_space(4.0);
                             }
-                            if let Some(words) = &briefing.aerotech {
+                            for words in briefing.lance_limit.iter().chain(&briefing.aerotech) {
                                 muted(ui, words);
                             }
                             ui.add_space(12.0);

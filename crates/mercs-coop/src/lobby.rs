@@ -747,11 +747,14 @@ impl CoopLobby {
             return Err("A mission is already in flight.".into());
         }
         let connected = self.connected();
-        let coop = shell.coop_launch(&connected).map_err(|effect| {
-            shell
-                .take_notice()
-                .unwrap_or_else(|| format!("the shell did not launch: {effect:?}"))
-        })?;
+        let lancemates = shell.coop_lancemates(&self.config.archive);
+        let coop = shell
+            .coop_launch(&connected, lancemates)
+            .map_err(|effect| {
+                shell
+                    .take_notice()
+                    .unwrap_or_else(|| format!("the shell did not launch: {effect:?}"))
+            })?;
         let places: Vec<usize> = coop.seats.iter().map(|s| s.lance_index).collect();
         let settings = MatchSettings::new(coop.launch.clone()).with_coop_people(places.clone());
         let (assembled, seating) =

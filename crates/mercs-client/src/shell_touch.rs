@@ -1341,7 +1341,7 @@ pub(super) fn briefing(
                             ),
                         );
                     }
-                    if let Some(words) = &briefing.aerotech {
+                    for words in briefing.lance_limit.iter().chain(&briefing.aerotech) {
                         ui.add_space(6.0);
                         read_line(ui, &touch_ramp().section, palette::TEXT_MUTED, words);
                     }
@@ -5409,6 +5409,7 @@ mod tests {
             },
             mission_pay: Some("250,000 C-Bills plus bounty and bonus.".into()),
             maximum_is_whole_contract: false,
+            lancemates: None,
         }
     }
 

@@ -24,6 +24,7 @@ use mercs_campaign::career::{
 use mercs_campaign::ending;
 use mercs_campaign::hired_aerotech;
 use mercs_campaign::lab;
+use mercs_campaign::lance_limit;
 use mercs_campaign::personnel::{self, AssignRefusal, HireRefusal};
 use mercs_campaign::progression::{self, Next, ResourceSource};
 use mercs_campaign::ruleset::{
@@ -61,6 +62,8 @@ pub use debrief_text::DebriefText;
 mod aerotech_tests;
 #[cfg(test)]
 mod deployment_tests;
+#[cfg(test)]
+mod lance_limit_tests;
 pub use deployment::{DepartureView, Service};
 mod hangar_loadout;
 mod mechlab;
@@ -1043,7 +1046,12 @@ impl Shell {
             }
             _ => None,
         };
-        let mut effect = self.launch();
+        // The lance the mission takes (ADR 0330).
+        let lancemates = self
+            .contract
+            .as_ref()
+            .map_or(lance_limit::LANCE, |c| lance_limit::of(c, source));
+        let mut effect = self.launch_within(lancemates);
         if let Effect::Launch(launch) = &mut effect {
             launch.aerotech = aerotech;
         }
@@ -1051,8 +1059,13 @@ impl Shell {
     }
 
     /// [`Self::launch_from`] without the archive: the player and the Mech
-    /// crew alone.
+    /// crew alone, no mission's limit known.
     pub fn launch(&mut self) -> Effect {
+        self.launch_within(lance_limit::LANCE)
+    }
+
+    /// The launch with the first `lancemates` of the assigned crew.
+    fn launch_within(&mut self, lancemates: usize) -> Effect {
         if !self.deployed() {
             return self.refuse("Depart Starport before launching a mission.");
         }
@@ -1071,7 +1084,7 @@ impl Shell {
         if progression::is_random(&contract.definition) && contract.generated.is_none() {
             return self.refuse("This random contract has no generated mission.");
         }
-        let launch = match build_launch(career, contract, self.ruleset) {
+        let launch = match build_launch(career, contract, self.ruleset, lancemates) {
             Ok(launch) => launch,
             Err(notice) => return self.refuse(notice),
         };
@@ -2356,22 +2369,28 @@ impl Shell {
             return BriefingView::default();
         };
         let career = self.career.as_ref();
+        // At a Starport the contract is not the next mission's yet.
+        let lancemates = if self.deployed() {
+            lance_limit::of(contract, source)
+        } else {
+            lance_limit::LANCE
+        };
+        let crew: Vec<&Person> = career
+            .iter()
+            .flat_map(|career| &career.crew)
+            .filter(|p| !p.is_player && p.assigned_mech.is_some())
+            .collect();
+        let (flying, staying) = crew.split_at(crew.len().min(lancemates));
+        let staying: Vec<&str> = staying.iter().map(|p| p.name.as_str()).collect();
         let lance: Vec<LanceLine> = career
             .map(|career| {
-                let mut lines = Vec::new();
-                if let Some(player) = career.player() {
-                    lines.push(lance_line(career, player, 0));
-                }
-                for (slot, person) in career
-                    .crew
-                    .iter()
-                    .filter(|p| !p.is_player && p.assigned_mech.is_some())
-                    .take(3)
+                career
+                    .player()
+                    .into_iter()
+                    .chain(flying.iter().copied())
                     .enumerate()
-                {
-                    lines.push(lance_line(career, person, slot + 1));
-                }
-                lines
+                    .map(|(slot, person)| lance_line(career, person, slot))
+                    .collect()
             })
             .unwrap_or_default();
         let refusal = if !self.deployed() {
@@ -2379,7 +2398,7 @@ impl Shell {
         } else if self.progression_pending() || self.has_salvage() {
             Some("Resolve the previous mission before launching again.".into())
         } else {
-            career.and_then(|c| build_launch(c, contract, self.ruleset).err())
+            career.and_then(|c| build_launch(c, contract, self.ruleset, lance_limit::LANCE).err())
         };
         let raw = contract
             .generated
@@ -2424,6 +2443,7 @@ impl Shell {
                 source,
             ),
             lance,
+            lance_limit: lance_limit::line(lancemates, &staying),
             aerotech: self
                 .career
                 .as_ref()
@@ -2662,7 +2682,12 @@ fn bay_refusal(refusal: lab::Refusal) -> String {
 }
 
 /// The launch from the career and the contract, or why not.
-fn build_launch(career: &Career, contract: &Contract, ruleset: Ruleset) -> Result<Launch, String> {
+fn build_launch(
+    career: &Career,
+    contract: &Contract,
+    ruleset: Ruleset,
+    lancemates: usize,
+) -> Result<Launch, String> {
     if career.terminated {
         return Err("This career has ended.".into());
     }
@@ -2698,7 +2723,7 @@ fn build_launch(career: &Career, contract: &Contract, ruleset: Ruleset) -> Resul
         .iter()
         .filter(|p| !p.is_player)
         .filter_map(|p| p.assigned_mech.and_then(mech_of).map(|m| (p, m)))
-        .take(3)
+        .take(lancemates)
         .enumerate()
         .map(|(slot, (person, mech))| slot_of(person, mech, slot as i32 + 1))
         .collect();
@@ -2814,6 +2839,9 @@ pub struct Terms {
     /// ([`mercs_campaign::terms::AUDITED_WHOLE_CONTRACT`]); never read out
     /// of the text.
     pub maximum_is_whole_contract: bool,
+    /// How many of the lance its mission takes, where that is none or one
+    /// (ADR 0330): the original's screens say so only when they refuse.
+    pub lancemates: Option<&'static str>,
 }
 
 impl Terms {
@@ -2833,6 +2861,7 @@ impl Terms {
             ("Minimum pay", self.declared.minimum_pay.as_deref()),
             ("Mission pay", self.mission_pay.as_deref()),
             ("Salvage rights", self.declared.salvage_rights.as_deref()),
+            ("Lancemates", self.lancemates),
         ]
         .into_iter()
         .filter_map(|(label, value)| value.map(|value| (label, value)))
@@ -2879,6 +2908,11 @@ pub(crate) fn terms_of(contract: &Contract, source: &impl ResourceSource) -> Ter
         mission_pay: briefing_orders(contract, |name| source.briefing_orders(name))
             .and_then(|orders| mercs_campaign::terms::mission_pay(&orders)),
         maximum_is_whole_contract,
+        lancemates: match lance_limit::of(contract, source) {
+            0 => Some("none"),
+            1 => Some("one"),
+            _ => None,
+        },
     }
 }
 
@@ -3246,6 +3280,9 @@ pub struct BriefingView {
     pub video: String,
     pub detail: ContractDetail,
     pub lance: Vec<LanceLine>,
+    /// What the mission allows of the lance and who stays behind, where it
+    /// allows less than the whole (ADR 0330).
+    pub lance_limit: Option<String>,
     /// What becomes of the company's aerotech pilot on this mission, where
     /// it has one.
     pub aerotech: Option<String>,
@@ -3283,6 +3320,8 @@ pub struct PersonnelView {
     pub salary_rate: i32,
     pub settlement_expenses: i32,
     pub deployment: Vec<LanceLine>,
+    /// The next mission's limit on the lance: [`BriefingView::lance_limit`].
+    pub lance_limit: Option<String>,
     pub crew: Vec<PersonLine>,
     pub support: Vec<PersonLine>,
     pub offered_crew: Vec<PersonLine>,
@@ -3922,12 +3961,13 @@ mod tests {
     fn the_launch_needs_the_commander_seated_and_takes_the_seated_crew() {
         let mut career = Career::new(Mode::MercenaryCommander, "s", "u", "p", 0);
         let contract = blank_contract();
-        assert!(build_launch(&career, &contract, Ruleset::ENHANCED).is_err());
+        assert!(build_launch(&career, &contract, Ruleset::ENHANCED, lance_limit::LANCE).is_err());
         let mut mech = mech("Urb00std");
         mech.identity = Some(career.allocate_identity());
         career.hangar.push(mech);
         seat_player_if_unseated(&mut career);
-        let launch = build_launch(&career, &contract, Ruleset::ENHANCED).unwrap();
+        let launch =
+            build_launch(&career, &contract, Ruleset::ENHANCED, lance_limit::LANCE).unwrap();
         assert_eq!(launch.scene, "urb1scn1");
         assert_eq!(launch.player.person, Some(0));
         assert!(launch.lance.is_empty());
@@ -3970,7 +4010,8 @@ mod tests {
             });
             personnel::assign(&mut career, person_identity, mech_identity).unwrap();
         }
-        let launch = build_launch(&career, &contract, Ruleset::ENHANCED).unwrap();
+        let launch =
+            build_launch(&career, &contract, Ruleset::ENHANCED, lance_limit::LANCE).unwrap();
         let seats: Vec<[i16; 8]> = launch.lance.iter().map(|seat| seat.attributes).collect();
         assert_eq!(
             seats,

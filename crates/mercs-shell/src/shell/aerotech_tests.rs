@@ -177,9 +177,9 @@ fn the_roster_says_whether_he_flies() {
     shell.ruleset.rules.hired_conduct = conduct;
     assert_eq!(
         said(&shell, Some(1)),
-        "This mission allows one starmate: John Gutierrez stays behind, and no support salary is charged for it."
+        "This mission allows one lancemate: John Gutierrez stays behind, and no support salary is charged for it."
     );
-    assert!(said(&shell, Some(0)).starts_with("This mission allows no starmates:"));
+    assert!(said(&shell, Some(0)).starts_with("This mission allows no lancemates:"));
     shell.career.as_mut().unwrap().support[0].selected = false;
     assert!(said(&shell, None).ends_with("is not selected and stays behind."));
     shell.ruleset.rules.hired_fighter = HiredFighter::Absent;
@@ -248,7 +248,9 @@ fn he_is_lost_with_his_fighter_and_kept_with_it() {
 fn he_stays_behind_in_co_op() {
     let mut shell = company();
     assert!(shell.aerotech_stays_in_coop());
-    let coop = shell.coop_launch(&[]).expect("the mission launches");
+    let coop = shell
+        .coop_launch(&[], lance_limit::LANCE)
+        .expect("the mission launches");
     assert!(coop.launch.aerotech.is_none());
     returned(&mut shell, None);
     assert_eq!(shell.debrief.as_ref().unwrap().expense_breakdown.support, 0);

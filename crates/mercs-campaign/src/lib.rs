@@ -53,6 +53,7 @@ pub mod ending;
 pub mod hired_aerotech;
 pub mod instant_action;
 pub mod lab;
+pub mod lance_limit;
 pub mod livery;
 pub mod named_scenarios;
 pub mod personnel;

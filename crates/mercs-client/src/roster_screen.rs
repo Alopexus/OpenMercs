@@ -366,7 +366,9 @@ ui::pad_scroll(ui);
                         });
                     muted(
                         ui,
-                        "The commander and first three assigned crew in roster order deploy.",
+                        roster.lance_limit.as_deref().unwrap_or(
+                            "The commander and first three assigned crew in roster order deploy.",
+                        ),
                     );
                     section_label(ui, "Company expenses");
                     data(ui, &format!("Salary rate  {}", money(roster.salary_rate)));

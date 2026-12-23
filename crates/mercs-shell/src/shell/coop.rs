@@ -58,6 +58,58 @@ impl Shell {
         Some((contract.scenario.clone(), authored::plain(&page)))
     }
 
+    /// How many AI lancemates the contract's mission takes (ADR 0330), read
+    /// from the lobby's archive.
+    #[must_use]
+    pub fn coop_lancemates(&self, archive: &[u8]) -> usize {
+        let scene = self
+            .contract
+            .as_ref()
+            .filter(|c| c.generated.is_none())
+            .map(|c| &c.scenario);
+        scene.map_or(lance_limit::LANCE, |scene| {
+            lance_limit::lancemates(crate::archive::starmate_limit_from(archive, scene))
+        })
+    }
+
+    /// **The briefing's lance while the commander hosts**: who
+    /// [`Shell::coop_launch`] would seat with the `connected` players, and
+    /// what the mission's limit leaves behind.
+    #[must_use]
+    pub fn coop_lance(
+        &self,
+        connected: &[PlayerKey],
+        source: &impl ResourceSource,
+    ) -> (Vec<LanceLine>, Option<String>) {
+        let (Some(career), Some(contract)) = (&self.career, &self.contract) else {
+            return Default::default();
+        };
+        let lancemates = if self.deployed() {
+            lance_limit::of(contract, source)
+        } else {
+            lance_limit::LANCE
+        };
+        let supplied = Self::coop_supplies_craft(&contract.scenario);
+        let flying = places(career, connected, supplied, lancemates);
+        let staying: Vec<&str> = ai_mates(career)
+            .map(|(_, person, _)| person)
+            .filter(|person| !flying.iter().any(|(_, p, _)| std::ptr::eq(*p, *person)))
+            .map(|person| person.name.as_str())
+            .collect();
+        let mut line = lance_limit::line(lancemates, &staying);
+        if let Some(line) = &mut line {
+            line.push_str(" Other players always fly.");
+        }
+        let lines = career
+            .player()
+            .into_iter()
+            .chain(flying.iter().map(|(_, person, _)| *person))
+            .enumerate()
+            .map(|(slot, person)| lance_line(career, person, slot))
+            .collect();
+        (lines, line)
+    }
+
     /// Only the two contract-supplied missions accept unassigned guests.
     #[must_use]
     pub fn coop_supplies_craft(scene: &str) -> bool {
@@ -220,7 +272,15 @@ impl Shell {
     /// connected flies nothing, and their Mech stays home. The same gates
     /// and the same state as [`Shell::launch`], which is not edited: with no
     /// player in the roster the launch is single player's own.
-    pub fn coop_launch(&mut self, connected: &[PlayerKey]) -> Result<CoopLaunch, Effect> {
+    ///
+    /// `lancemates` is how many AI mates the mission takes
+    /// ([`Shell::coop_lancemates`]). The players are not counted against it
+    /// and always fly.
+    pub fn coop_launch(
+        &mut self,
+        connected: &[PlayerKey],
+        lancemates: usize,
+    ) -> Result<CoopLaunch, Effect> {
         if !self.deployed() {
             return Err(self.refuse("Depart Starport before launching a mission."));
         }
@@ -239,12 +299,10 @@ impl Shell {
         if progression::is_random(&contract.definition) && contract.generated.is_none() {
             return Err(self.refuse("This random contract has no generated mission."));
         }
-        let mut launch = match build_launch(career, contract, self.ruleset) {
+        let mut launch = match build_launch(career, contract, self.ruleset, lancemates) {
             Ok(launch) => launch,
             Err(notice) => return Err(self.refuse(notice)),
         };
-        let mech_by = |id: Identity| career.hangar.iter().find(|m| m.identity == Some(id));
-        let person_by = |id: Identity| career.crew.iter().find(|p| p.identity == Some(id));
         // Only these two scenes supply guest craft. The launch codec still
         // requires a complete Mech in each slot. An identity-free carrier
         // keeps an unassigned person in the roster without claiming a bay
@@ -253,31 +311,9 @@ impl Shell {
         let mut carrier = launch.player.mech.clone();
         carrier.identity = None;
         carrier.assigned_crew = None;
-        let players = career
-            .coop
-            .joiners
-            .iter()
-            .filter(|j| connected.contains(&j.key))
-            .filter_map(|j| {
-                let person = person_by(rules::crew_of(career, &j.key)?)?;
-                let mech = rules::mech_of(career, &j.key)
-                    .and_then(mech_by)
-                    .or(supplied.then_some(&carrier))?;
-                Some((Some(j.key), person, mech))
-            });
-        let crew = career
-            .crew
-            .iter()
-            .filter(|p| !p.is_player)
-            .filter(|p| {
-                p.identity
-                    .is_none_or(|id| career.coop.by_crew(id).is_none())
-            })
-            .filter_map(|p| p.assigned_mech.and_then(mech_by).map(|m| (None, p, m)));
         let mut seats = Vec::new();
-        launch.lance = players
-            .chain(crew)
-            .take(3)
+        launch.lance = places(career, connected, supplied, lancemates)
+            .into_iter()
             .enumerate()
             .map(|(index, (key, person, mech))| {
                 if let Some(key) = key {
@@ -289,7 +325,7 @@ impl Shell {
                 lance_slot(
                     career,
                     person,
-                    mech.clone(),
+                    mech.unwrap_or(&carrier).clone(),
                     index as i32 + 1,
                     launch.star_index,
                 )
@@ -481,6 +517,55 @@ impl Shell {
         ));
         Effect::None
     }
+}
+
+/// A lance place's player, who has it and the Mech, `None` where the scene
+/// supplies the craft.
+type Place<'a> = (Option<PlayerKey>, &'a Person, Option<&'a Mech>);
+
+/// The career's AI lance mates with a Mech, in crew order.
+fn ai_mates(career: &Career) -> impl Iterator<Item = Place<'_>> {
+    career
+        .crew
+        .iter()
+        .filter(|p| !p.is_player)
+        .filter(|p| {
+            p.identity
+                .is_none_or(|id| career.coop.by_crew(id).is_none())
+        })
+        .filter_map(|p| {
+            let id = p.assigned_mech?;
+            let mech = career.hangar.iter().find(|m| m.identity == Some(id))?;
+            Some((None, p, Some(mech)))
+        })
+}
+
+/// **Who takes a co-op mission's lance places**: the `connected` players in
+/// the roster's order, each with a Mech or a craft of the scene's
+/// (`supplied`), then the AI mates, `lancemates` of them at most, up to
+/// three in all.
+fn places<'a>(
+    career: &'a Career,
+    connected: &[PlayerKey],
+    supplied: bool,
+    lancemates: usize,
+) -> Vec<Place<'a>> {
+    let players = career
+        .coop
+        .joiners
+        .iter()
+        .filter(|j| connected.contains(&j.key))
+        .filter_map(|j| {
+            let id = rules::crew_of(career, &j.key)?;
+            let person = career.crew.iter().find(|p| p.identity == Some(id))?;
+            let mech = rules::mech_of(career, &j.key)
+                .and_then(|id| career.hangar.iter().find(|m| m.identity == Some(id)));
+            (mech.is_some() || supplied).then_some((Some(j.key), person, mech))
+        });
+    players
+        .chain(ai_mates(career).take(lancemates))
+        .take(lance_limit::LANCE)
+        .collect()
 }
 
 /// A lance place as single player's launch writes one (`build_launch`'s).
@@ -733,7 +818,9 @@ mod tests {
             let career = shell.career.as_mut().unwrap();
             rules::unassign(career, &key(1)).unwrap();
             rules::admit(career, key(3), "Third").unwrap();
-            let coop = shell.coop_launch(&[key(3), key(1), key(2)]).unwrap();
+            let coop = shell
+                .coop_launch(&[key(3), key(1), key(2)], lance_limit::LANCE)
+                .unwrap();
             let keys: Vec<_> = coop.seats.iter().map(|s| s.key).collect();
             if supplied {
                 assert_eq!(keys, [key(1), key(2), key(3)]);
@@ -761,7 +848,9 @@ mod tests {
             ai,
             ..
         } = grounded();
-        let coop = shell.coop_launch(&[key(2), key(1)]).expect("a launch");
+        let coop = shell
+            .coop_launch(&[key(2), key(1)], lance_limit::LANCE)
+            .expect("a launch");
         // The roster's order, not the order connected; then the AI.
         assert_eq!(lance_mechs(&coop.launch), vec![natasha.1, kurt.1, ai.1]);
         assert_eq!(
@@ -781,11 +870,60 @@ mod tests {
         assert_eq!(coop.launch.lance[0].person_name, "Natasha");
         assert_eq!(shell.screen, Screen::Mission);
         assert!(shell.contract.as_ref().unwrap().mission_pending);
-        assert!(shell.coop_launch(&[]).is_err(), "a mission is under way");
+        assert!(
+            shell.coop_launch(&[], lance_limit::LANCE).is_err(),
+            "a mission is under way"
+        );
     }
 
     /// Audit step: 2 tests folded into one; each block is one of them, named in its
     /// assertion messages.
+    /// **The mission's limit takes AI mates alone** (ADR 0330): on a mission
+    /// that takes none, both players fly and the hired pilot stays, and the
+    /// commander's briefing says so.
+    #[test]
+    fn a_missions_limit_never_keeps_a_player_out() {
+        struct Allows(i32);
+        impl ResourceSource for Allows {
+            fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
+                None
+            }
+            fn mek(&self, _: &str) -> Option<MekConfig> {
+                None
+            }
+            fn person(&self, _: &str) -> Option<progression::AuthoredPerson> {
+                None
+            }
+            fn starmate_limit(&self, _: &str) -> Option<i32> {
+                Some(self.0)
+            }
+        }
+        for (limit, connected, players, ai_flies) in [
+            (0, vec![key(1), key(2)], 2, false),
+            (0, vec![], 0, false),
+            (1, vec![key(1)], 1, true),
+            (3, vec![key(1)], 1, true),
+        ] {
+            let Company { mut shell, ai, .. } = grounded();
+            let (lines, line) = shell.coop_lance(&connected, &Allows(limit));
+            let coop = shell
+                .coop_launch(&connected, lance_limit::lancemates(Some(limit)))
+                .expect("a launch");
+            assert_eq!(coop.seats.len(), players);
+            assert_eq!(lance_mechs(&coop.launch).contains(&ai.1), ai_flies);
+            let flying: Vec<&str> = lines[1..].iter().map(|l| l.pilot.as_str()).collect();
+            let seated: Vec<&str> = coop
+                .launch
+                .lance
+                .iter()
+                .map(|s| s.person_name.as_str())
+                .collect();
+            assert_eq!(flying, seated, "the briefing says who flies");
+            assert_eq!(line.is_some(), limit < 3);
+            assert_eq!(line.is_some_and(|l| l.contains("Hired")), !ai_flies);
+        }
+    }
+
     #[test]
     fn the_coop_launch_seats_hold() {
         // a_player_not_connected_or_with_no_mech_stays_home
@@ -799,7 +937,9 @@ mod tests {
             } = grounded();
             let career = shell.career.as_mut().unwrap();
             rules::admit(career, key(3), "Mechless").unwrap();
-            let coop = shell.coop_launch(&[key(2), key(3)]).expect("a launch");
+            let coop = shell
+                .coop_launch(&[key(2), key(3)], lance_limit::LANCE)
+                .expect("a launch");
             assert_eq!(
                 lance_mechs(&coop.launch),
                 vec![kurt.1, ai.1],
@@ -826,7 +966,7 @@ mod tests {
             let career = shell.career.as_mut().unwrap();
             let third = join(career, 3, "Third");
             let coop = shell
-                .coop_launch(&[key(1), key(2), key(3)])
+                .coop_launch(&[key(1), key(2), key(3)], lance_limit::LANCE)
                 .expect("a launch");
             assert_eq!(
                 lance_mechs(&coop.launch),
@@ -857,7 +997,9 @@ mod tests {
         let Effect::Launch(single) = alone.launch() else {
             panic!("single player launches");
         };
-        let coop = shell.coop_launch(&[]).expect("a launch");
+        let coop = shell
+            .coop_launch(&[], lance_limit::LANCE)
+            .expect("a launch");
         assert_eq!(coop.launch, *single);
         assert!(coop.seats.is_empty());
         assert_eq!(shell.career, alone.career);
@@ -867,7 +1009,7 @@ mod tests {
     #[test]
     fn a_coop_launch_from_the_starport_is_refused() {
         let mut shell = fixture();
-        assert!(shell.coop_launch(&[]).is_err());
+        assert!(shell.coop_launch(&[], lance_limit::LANCE).is_err());
         assert!(!shell.contract.as_ref().unwrap().mission_pending);
     }
 
@@ -1089,7 +1231,9 @@ mod tests {
         contract.scenario = "sig2scn1".into();
         contract.award_a = 123_000;
         rules::unassign(shell.career.as_mut().unwrap(), &key(1)).unwrap();
-        shell.coop_launch(&[key(1), key(2)]).unwrap();
+        shell
+            .coop_launch(&[key(1), key(2)], lance_limit::LANCE)
+            .unwrap();
         let before = shell.career.as_ref().unwrap();
         let hangar = before.hangar.clone();
         let expected = before.balance + 123_000
@@ -1414,7 +1558,7 @@ mod tests {
             .position(|m| m.identity == Some(natasha.1))
             .unwrap();
         shell.career.as_mut().unwrap().hangar[index].group_fire = [true, false, true, false, false];
-        let launched = shell.coop_launch(&[key(1)]).unwrap();
+        let launched = shell.coop_launch(&[key(1)], lance_limit::LANCE).unwrap();
         let seat = launched.seats.iter().find(|s| s.key == key(1)).unwrap();
         assert_eq!(
             launched.launch.lance[seat.lance_index].mech.group_fire,
