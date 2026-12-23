@@ -2407,13 +2407,16 @@ mod tests {
                     (off - 60.0).abs() < 1.0,
                     "slot {slot}: {off} from its muzzle"
                 );
-                // The muzzle drawn is within reach of where the simulation
-                // fires from now, however far the Mech has walked since.
+                // The muzzle drawn is over where the simulation fires from
+                // now, however far the Mech has walked since. Across the
+                // ground alone: the planted walk sets the drawn hull's height
+                // by its feet, here up to 220 below the simulation's, while
+                // the muzzle stays 25 to 65 from the archive's origin on the
+                // drawn rig (`MERCS_DRAWN_MUZZLE_TRACE`, 2026-12-23), whose
+                // reach is checked as the package loads.
                 let now = client.runtime.posed_muzzle(own, slot).unwrap();
-                let far = (muzzle[0] - now.x)
-                    .hypot(muzzle[1] - now.y)
-                    .hypot(muzzle[2] - now.z);
-                assert!(far < 150.0, "slot {slot}: its muzzle {far} from its origin");
+                let far = (muzzle[0] - now.x).hypot(muzzle[2] - now.z);
+                assert!(far < 100.0, "slot {slot}: its muzzle {far} from its origin");
             }
         }
         let head = |slot: usize| {
