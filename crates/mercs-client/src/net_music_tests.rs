@@ -33,6 +33,7 @@ fn seat(bytes: &[u8], identity: i32, configuration: &str, name: &str) -> LanceSl
         .expect("the configuration is in the archive");
     LanceSlot {
         mech: Mech {
+            damaged_parts: Default::default(),
             repair_levels: None,
             repair_config: None,
             group_fire: Default::default(),
