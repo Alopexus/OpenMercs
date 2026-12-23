@@ -18,6 +18,13 @@ fn in_sight(seen: &Look, words: &str) -> bool {
     })
 }
 
+/// Whether `words` are drawn whole on the screen in the damaged rows' red.
+fn in_sight_red(seen: &Look, words: &str) -> bool {
+    seen.texts.iter().any(|t| {
+        t.red.contains(words) && t.clip.contains_rect(t.rect) && seen.screen.contains_rect(t.rect)
+    })
+}
+
 /// The lab with an intact medium laser's row and a damaged one's in sight,
 /// and the damaged row.
 fn lab_with_a_damaged_laser<'a>(
@@ -74,7 +81,7 @@ fn damaged_rows_the_lab_names_the_repair() {
 /// **STORE MECH on a wreck with damaged parts**: its line counts them, and
 /// the screen says to repair them in the bay. Then the Mech as the lab, the
 /// weapon groups, the Hangar, the bay and the launch page show it: each marks
-/// what is damaged, and the bay's REPAIR mends it.
+/// what is damaged in the same red, and the bay's REPAIR mends it.
 #[test]
 #[ignore = "needs original MW2.PRJ"]
 fn damaged_rows_a_stored_wreck_keeps_its_damaged_parts_and_says_so() {
@@ -101,7 +108,7 @@ fn damaged_rows_a_stored_wreck_keeps_its_damaged_parts_and_says_so() {
                 rig.click_at(at.center());
             }
             let seen = rig.settled();
-            let counted = in_sight(&seen, " damaged");
+            let counted = in_sight_red(&seen, " damaged");
             if preset == "Enhanced" {
                 rig.still(&seen, &format!("salvage-before-{}", display.name()));
             }
@@ -148,8 +155,11 @@ fn damaged_rows_a_stored_wreck_keeps_its_damaged_parts_and_says_so() {
             }
             let mut check = |rig: &Rig, seen: &Look, page: &str, words: &str| {
                 rig.still(seen, &format!("{page}-{}", display.name()));
-                if !in_sight(seen, words) {
-                    failures.push(format!("{}: {page} does not say {words:?}", rig.name));
+                if !in_sight_red(seen, words) {
+                    failures.push(format!(
+                        "{}: {page} does not say {words:?} in red",
+                        rig.name
+                    ));
                 }
             };
             SHOWN.with_borrow_mut(|shown| *shown = None);
@@ -210,8 +220,13 @@ fn damaged_rows_a_stored_wreck_keeps_its_damaged_parts_and_says_so() {
                 let parts = seen.lowest("PARTS").expect("the parts' list");
                 rig.click_at(parts.center());
                 seen = rig.settled();
+            } else {
+                // The parts are under the order's fold.
+                let parts = seen.lowest("REPLACEMENT PARTS").expect("the parts");
+                rig.wheel(parts.center(), -400.0);
+                seen = rig.settled();
             }
-            check(&rig, &seen, "bay", "Damaged");
+            check(&rig, &seen, "bay", " · Damaged");
             rig.shell
                 .repair_scope(mercs_shell::shell::RepairScope::Selected, &archive);
             let seen = rig.settled();

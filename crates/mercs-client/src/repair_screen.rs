@@ -1,6 +1,6 @@
 use super::*;
 use mercs_shell::shell::{
-    BulkRepair, MechLine, RepairScope, RepairSection, RepairView, SectionCondition, SectionLine,
+    BulkRepair, MechLine, RepairPart, RepairScope, RepairSection, RepairView, SectionCondition, SectionLine,
 };
 
 /// The bay's list column, the Hangar's width.
@@ -263,6 +263,11 @@ fn mech_row(
     })
 }
 
+/// What a part's row says after its name when the part is damaged.
+pub(super) const fn part_damage(part: &RepairPart) -> &'static str {
+    if part.damaged { " · Damaged" } else { "" }
+}
+
 /// The strip over the model and the order: which Mech, and who flies it.
 fn header(ui: &mut Ui, mech: Option<&MechLine>) {
     let title = mech.map_or_else(|| "The bay".to_owned(), |m| m.display_name.clone());
@@ -321,21 +326,23 @@ fn order(ui: &mut Ui, shell: &mut Shell, view: &RepairView) {
                 }
                 for part in &view.parts {
                     ui.horizontal(|ui| {
-                        label(
-                            ui,
-                            &type_ramp::BODY_SMALL,
-                            if part.missing {
-                                palette::MONEY_NEG
-                            } else {
-                                palette::TEXT
-                            },
-                            &format!(
-                                "{} · {}{}",
-                                part.label,
-                                part.section,
-                                if part.missing { " · MISSING" } else { "" }
-                            ),
+                        let ink = if part.missing {
+                            palette::MONEY_NEG
+                        } else {
+                            palette::TEXT
+                        };
+                        let after = format!(
+                            " · {}{}",
+                            part.section,
+                            if part.missing { " · MISSING" } else { "" }
                         );
+                        ui.label(damage_line(
+                            [&part.label, part_damage(part), &after],
+                            &egui::TextFormat::simple(
+                                ui::font_id(&type_ramp::BODY_SMALL),
+                                colour(ink),
+                            ),
+                        ));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             muted(
                                 ui,

@@ -391,16 +391,16 @@ pub(super) fn repair(
                     );
                 }
                 for part in &view.parts {
-                    para(
+                    let after = format!(
+                        " · {}{} · {} · {}",
+                        part.section,
+                        if part.missing { " · MISSING" } else { "" },
+                        part.source,
+                        repair_screen::price(view, part.charge)
+                    );
+                    para_damage(
                         ui,
-                        &format!(
-                            "{} · {}{} · {} · {}",
-                            part.label,
-                            part.section,
-                            if part.missing { " · MISSING" } else { "" },
-                            part.source,
-                            repair_screen::price(view, part.charge)
-                        ),
+                        [&part.label, repair_screen::part_damage(part), &after],
                         kit::size::DATA,
                         Face::Mono,
                         if part.missing {

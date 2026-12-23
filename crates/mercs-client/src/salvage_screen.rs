@@ -1,6 +1,6 @@
 use super::*;
 use mercs_campaign::salvage::{HOLD_CAPACITY, TAKE_LIMIT};
-use mercs_shell::shell::{SalvageLeaveView, SalvagePartLine, SalvageView};
+use mercs_shell::shell::{SalvageLeaveView, SalvagePartLine, SalvageView, SalvageWreckLine};
 
 /// The parts list's share of the page. The part and wreck column and the
 /// company column split the rest.
@@ -454,6 +454,26 @@ fn detail(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
     );
 }
 
+/// A wreck's line: what is left on it, how many of those parts are damaged
+/// (drawn in red), and the sections it lost.
+pub(super) fn wreck_words(wreck: &SalvageWreckLine) -> [String; 3] {
+    let left = format!(
+        "{} t · {} left",
+        wreck.tonnage,
+        count(wreck.parts, "part", "parts")
+    );
+    let damaged = match wreck.damaged {
+        0 => String::new(),
+        damaged => format!(" · {damaged} damaged"),
+    };
+    let lost = if wreck.lost.is_empty() {
+        String::new()
+    } else {
+        format!(" · {} destroyed", wreck.lost.join(", "))
+    };
+    [left, damaged, lost]
+}
+
 /// The wrecks: what is left on each, what was destroyed, and STORE MECH on
 /// any that can be recovered whole. The selected part's wreck is lit.
 fn wrecks(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
@@ -500,18 +520,14 @@ fn wrecks(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                                     }
                                 });
                             });
-                            let mut line = format!(
-                                "{} t · {} left",
-                                wreck.tonnage,
-                                count(wreck.parts, "part", "parts")
-                            );
-                            if wreck.damaged > 0 {
-                                line += &format!(" · {} damaged", wreck.damaged);
-                            }
-                            if !wreck.lost.is_empty() {
-                                line += &format!(" · {} destroyed", wreck.lost.join(", "));
-                            }
-                            muted(ui, &line);
+                            let words = wreck_words(wreck);
+                            ui.label(damage_line(
+                                words.each_ref().map(String::as_str),
+                                &egui::TextFormat::simple(
+                                    ui::font_id(&type_ramp::LIST_SUB),
+                                    colour(palette::TEXT_MUTED),
+                                ),
+                            ));
                         });
                     });
                 }

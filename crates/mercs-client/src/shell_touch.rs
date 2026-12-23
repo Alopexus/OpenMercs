@@ -2781,26 +2781,15 @@ fn salvage_wrecks(
                 palette::TEXT_TITLE,
                 None,
             );
-            let mut sub = format!(
-                "{} t · {} left",
-                wreck.tonnage,
-                count_of(wreck.parts, "part", "parts")
-            );
-            if wreck.damaged > 0 {
-                sub += &format!(" · {} damaged", wreck.damaged);
-            }
-            if !wreck.lost.is_empty() {
-                sub += &format!(" · {} destroyed", wreck.lost.join(", "));
-            }
-            line(
-                &painter.with_clip_rect(rect),
+            let words = super::salvage_screen::wreck_words(wreck);
+            let sub = painter.layout_job(super::damage_line(
+                words.each_ref().map(String::as_str),
+                &kit::format(kit::size::LABEL, Face::Mono, 0.0),
+            ));
+            painter.with_clip_rect(rect).galley(
                 rect.min + egui::vec2(0.0, 32.0),
-                &sub,
-                kit::size::LABEL,
-                Face::Mono,
-                0.0,
-                palette::TEXT_MUTED,
-                None,
+                sub,
+                kit::colour(palette::TEXT_MUTED),
             );
             if wreck.storable {
                 let id = egui::Id::new(("touch-salvage-store", index));
@@ -3030,14 +3019,14 @@ pub(super) const HANGAR_DETAIL: &str = "touch-hangar-detail";
 /// **A paragraph** in the kit's type (`kit::text`, so the size lever acts
 /// on it), wrapped to `ui`'s width, in its flow.
 fn para(ui: &mut Ui, words: &str, size: f32, face: Face, ink: theme::Colour) {
-    let galley = kit::text(
-        ui.painter(),
-        words,
-        size,
-        face,
-        0.0,
-        Some(ui.available_width()),
-    );
+    para_damage(ui, [words, "", ""], size, face, ink);
+}
+
+/// [`para`], the middle of its words the damage's, in red.
+fn para_damage(ui: &mut Ui, words: [&str; 3], size: f32, face: Face, ink: theme::Colour) {
+    let mut job = super::damage_line(words, &kit::format(size, face, 0.0));
+    job.wrap.max_width = ui.available_width();
+    let galley = ui.painter().layout_job(job);
     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
     ui.painter().galley(rect.min, galley, kit::colour(ink));
 }
@@ -8357,6 +8346,7 @@ mod tests {
                 source: "Store",
                 charge: 8_000,
                 missing: true,
+                damaged: false,
             }],
             charge: 12_000,
             balance_after: 988_000,

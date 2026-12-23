@@ -14409,6 +14409,24 @@ mod screens {
         );
     }
 
+    /// **A line with its words of damage in the red of the inventory's
+    /// damaged rows** (ADR 0336), what stands before and after them in the
+    /// line's own `format`.
+    fn damage_line(
+        [before, damage, after]: [&str; 3],
+        format: &egui::TextFormat,
+    ) -> egui::text::LayoutJob {
+        let red = egui::TextFormat {
+            color: colour(palette::MONEY_NEG),
+            ..format.clone()
+        };
+        let mut job = egui::text::LayoutJob::default();
+        for (words, format) in [(before, format), (damage, &red), (after, format)] {
+            job.append(words, 0.0, format.clone());
+        }
+        job
+    }
+
     fn section_label(ui: &mut Ui, text: &str) {
         label(
             ui,

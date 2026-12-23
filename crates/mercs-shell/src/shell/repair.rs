@@ -8,6 +8,8 @@ pub struct RepairPart {
     pub source: &'static str,
     pub charge: i32,
     pub missing: bool,
+    /// Fitted and damaged, and mended where it is (ADR 0336).
+    pub damaged: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairSection {
@@ -523,12 +525,9 @@ impl Shell {
             .into_iter()
             .map(|n| RepairPart {
                 section: SECTION_NAMES[n.section],
-                label: if n.mended {
-                    format!(
-                        "{} · Damaged",
-                        mechlab::critical_label(n.code as u16, &mech.config)
-                    )
-                } else if n.class == ItemClass::Equipment && n.sourcing == lab::Sourcing::Charged {
+                label: if n.mended
+                    || n.class == ItemClass::Equipment && n.sourcing == lab::Sourcing::Charged
+                {
                     mechlab::critical_label(n.code as u16, &mech.config)
                 } else {
                     stock::item_label(&Item {
@@ -552,6 +551,7 @@ impl Shell {
                 },
                 charge: n.charge,
                 missing: n.missing,
+                damaged: n.mended,
             })
             .collect();
         view

@@ -75,6 +75,8 @@ pub(super) struct Shown {
     pub(super) text: String,
     pub(super) rect: egui::Rect,
     clip: egui::Rect,
+    /// What of it is in the red of a damaged row.
+    red: String,
 }
 
 /// One settled look at the store (two passes): the texts drawn, the
@@ -113,6 +115,24 @@ impl Look {
     }
 }
 
+/// The words of `text` painted in [`palette::MONEY_NEG`].
+fn in_red(text: &egui::epaint::TextShape) -> String {
+    let c = palette::MONEY_NEG;
+    let red = egui::Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a);
+    let job = &text.galley.job;
+    job.sections
+        .iter()
+        .filter(|section| {
+            let own = match section.format.color {
+                egui::Color32::PLACEHOLDER => text.fallback_color,
+                own => own,
+            };
+            text.override_text_color.unwrap_or(own) == red
+        })
+        .map(|section| &job.text[section.byte_range.clone()])
+        .collect()
+}
+
 pub(super) fn texts(context: &egui::Context) -> Vec<Shown> {
     fn walk(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<Shown>) {
         match shape {
@@ -120,6 +140,7 @@ pub(super) fn texts(context: &egui::Context) -> Vec<Shown> {
                 text: text.galley.text().to_owned(),
                 rect: egui::Rect::from_min_size(text.pos, text.galley.size()),
                 clip,
+                red: in_red(text),
             }),
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, clip, out)),
             _ => {}

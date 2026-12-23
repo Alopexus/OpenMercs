@@ -214,20 +214,24 @@ pub fn text(
     tracking: f32,
     wrap: Option<f32>,
 ) -> Arc<egui::Galley> {
-    let size = sizes().size(size, face);
-    let mut job = egui::text::LayoutJob::single_section(
-        words.to_owned(),
-        egui::TextFormat {
-            font_id: egui::FontId::new(size, face.family()),
-            extra_letter_spacing: tracking * size,
-            color: egui::Color32::PLACEHOLDER,
-            ..Default::default()
-        },
-    );
+    let mut job =
+        egui::text::LayoutJob::single_section(words.to_owned(), format(size, face, tracking));
     if let Some(width) = wrap {
         job.wrap.max_width = width;
     }
     painter.layout_job(job)
+}
+
+/// [`text`]'s format, in the painter's colour.
+#[must_use]
+pub fn format(size: f32, face: Face, tracking: f32) -> egui::TextFormat {
+    let size = sizes().size(size, face);
+    egui::TextFormat {
+        font_id: egui::FontId::new(size, face.family()),
+        extra_letter_spacing: tracking * size,
+        color: egui::Color32::PLACEHOLDER,
+        ..Default::default()
+    }
 }
 
 /// A theme colour as the toolkit's.

@@ -275,7 +275,7 @@ fn the_bay_repairs_a_damaged_part_on_the_mech() {
             let price: i32 = battered_parts().iter().map(|i| i.value * 15 / 100).sum();
             assert_eq!(view.this_mech.charge, price, "{preset:?}");
             assert_eq!(view.mechs[at].repair_cost, price);
-            let listed = view.parts.iter().filter(|p| p.label.contains("Damaged"));
+            let listed = view.parts.iter().filter(|p| p.damaged);
             assert_eq!(listed.map(|p| p.charge).sum::<i32>(), price);
             assert!(view.sections[4].damaged && view.sections[4].charge == price);
             let balance = shell.career.as_ref().unwrap().balance;
