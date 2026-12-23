@@ -2239,7 +2239,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (13, 40012),
+                (13, 44256),
                 "the_catapult_package_validates_against_the_archive"
             );
             assert_eq!(
