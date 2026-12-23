@@ -68,6 +68,17 @@ pub fn finish(
     event_loop.exit();
 }
 
+/// The window and device that wait in the slot, if they do, looked at where
+/// they are: the loading picture borrows the surface between two apps
+/// (`crate::flight_loading::moving`).
+pub(crate) fn with_waiting(look: impl FnOnce(&Arc<Window>, &mut Hardware)) {
+    SLOT.with(|slot| {
+        if let Some((window, device)) = slot.borrow_mut().as_mut() {
+            look(window, device);
+        }
+    });
+}
+
 /// **The window and device the last app left**, for an app taking them up.
 #[must_use]
 pub fn take() -> Option<(Arc<Window>, Hardware)> {

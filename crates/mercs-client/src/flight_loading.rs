@@ -2,7 +2,9 @@
 //! Only the game thread owns the mission. On Windows the outgoing presenter
 //! can keep the activity light moving while that thread loads assets. On
 //! Linux that thread turns its event loop between pieces of the load, so the
-//! desktop finds the game answering ([`breathing`], ADR 0315).
+//! desktop finds the game answering ([`breathing`], ADR 0315). On macOS a
+//! thread is lent the window's surface and keeps the light moving
+//! ([`moving`]).
 use crate::ui;
 use egui::{Align2, Color32, Rect, pos2, vec2};
 use mercs_render::raster::Framebuffer;
@@ -207,6 +209,8 @@ mod presenter {
 #[cfg(target_os = "windows")]
 pub(crate) use presenter::finish;
 
+pub(crate) mod moving;
+
 #[cfg(target_os = "linux")]
 pub(crate) mod breathing;
 #[cfg(target_os = "linux")]
@@ -250,6 +254,7 @@ pub(crate) fn stage(next: Stage) {
     crate::vr_frames::loading_stage(next);
     #[cfg(target_os = "windows")]
     presenter::stage(next);
+    moving::stage(next);
 }
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn finish() {}
@@ -266,13 +271,15 @@ impl Transition {
             presenter::start(device, std::mem::replace(layer, Framebuffer::new(1, 1)));
         }
         #[cfg(not(target_os = "windows"))]
-        let _ = (device, layer);
+        let _ = device;
+        moving::start(layer);
         Self
     }
 }
 impl Drop for Transition {
     fn drop(&mut self) {
         finish();
+        moving::finish_waiting();
     }
 }
 

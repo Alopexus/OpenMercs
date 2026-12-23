@@ -17150,6 +17150,10 @@ impl ApplicationHandler for App {
             let _input = flight_loading::android_input::LoadingInput::new();
             self.open_device(&window, handed);
         }
+        // The loading picture's thread gives the surface back (macOS).
+        if let Some(device) = &mut self.hardware {
+            flight_loading::moving::finish(&window, device);
+        }
         self.settle_eight_bit();
         if self.client.hitboxes {
             println!(

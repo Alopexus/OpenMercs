@@ -3,6 +3,8 @@
 - Status: **built** (2026-12-21). Linux only. No change to the vendored winit, to how the Wayland or X11
   connection is read, to the mission that is built, or to protocol (31), ruleset (146), save, design-file or
   recording format. Windows, macOS and Android compile an empty `breathe` and a lease that does nothing.
+- Amended 2026-12-24: on macOS the loading picture moves (below, "The picture on macOS"). Built, not yet run on a
+  Mac.
 - Related: `crates/mercs-client/src/flight_loading.rs`, `flight_loading/breathing.rs`, `App::fill_ahead` and
   `App::open_device` in `main.rs`, `campaign.rs` (`run`, `fly_restarting`, `selftest_flight`), `net_play.rs`
   (`enter_match`), `reporting.rs` (`note_loading`), `mercs-session`'s `WorldHooks::between`,
@@ -82,6 +84,34 @@ seconds on this machine, once per shader variant per machine, until the driver's
 first frame makes the pipelines it draws with (the plumes, the sky, the spires and the rest) inside the frame's own
 callback, outside any load: cold, about 1.5 s (Instant Action), 1.8 s (career) and 4.3 to 4.6 s (join) on this machine, once; the window still shows the loading card meanwhile.
 Making those at load as well is the next step if a slower machine shows the prompt there.
+
+## The picture on macOS (amendment)
+
+A tester's loading screen stood still on macOS. The turns above are not what moves the picture: they answer the
+desktop, and on Linux the card stays as the shell left it. On Windows the light moves because the shell's device is
+of no further use and is handed to a thread that shows the picture every 66 ms (`flight_loading`'s `presenter`)
+while the window's thread assembles the mission. On macOS the shell's window and device are the flight's own
+(`handover.rs`: a flight drawing through a second Metal layer in the process drew wrongly), so they waited in their
+slot through the load, and nothing drew.
+
+There, now, a thread is lent the window's **surface** alone (`hardware/lent_surface.rs`, `flight_loading/moving.rs`),
+with a second hold on the device and queue, which `wgpu` shares between threads. The device stands meanwhile as an
+Android app's does off the screen, and is filled as ever, so the picture moves through all four stages; on Windows it
+stands still through the last, since the flight opens a surface of its own there. `App::resumed` takes the surface
+back when the device is filled; a launch that no flight took up gives it back when it ends.
+
+- **What stays on the window's thread**: the window, its events, and the surface's making and resizing. The lent
+  surface never asks the window its size or scale. `CAMetalLayer`'s `nextDrawable` and a drawable's present may be
+  called from any thread, and `wgpu`'s Metal surface is not shown in a Core Animation transaction, so a picture does
+  not wait for the window's thread.
+- **A thread that does not give the surface back** within five seconds is stuck in the driver: the flight says so and
+  makes another surface.
+- **The log says how it went**, a line a load on the console and in the game's own log: `loading: the picture was
+  drawn N times in T s (Mission a, Terrain b, Mechs c, Renderer d), M missed, the longest wait between two W ms`. A
+  Metal layer has at most three images and gives one again only once the display is done with it, so a count well
+  over three is a picture that reached the display. `MERCS_LOADING_PICTURE=still` is the control.
+- **Not done on macOS: the turns.** The window's thread still answers nothing during a load there, so the pointer
+  may turn into the wait cursor. winit allows the same turns there; they are left until this has been seen on a Mac.
 
 ## Why not the earlier way
 
