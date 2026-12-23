@@ -549,7 +549,7 @@ fn second_is_active(was: bool, first: &PadState, second: &PadState) -> bool {
 
 /// The client's button for each of `mercs_xr`'s, which share their names
 /// and their order.
-const fn from_xr_button(button: mercs_xr::input::GamepadButton) -> PadButton {
+pub(crate) const fn from_xr_button(button: mercs_xr::input::GamepadButton) -> PadButton {
     use mercs_xr::input::GamepadButton as Xr;
     match button {
         Xr::South => PadButton::South,

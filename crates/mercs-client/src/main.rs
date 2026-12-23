@@ -17017,6 +17017,8 @@ struct App {
     /// shaken.
     rumble: rumble::Rumble,
     pad_in_use: bool,
+    /// What was used last, for the CONTROLS page's first tab.
+    last_source: mission_menu::controls::Source,
     /// What was held when the pad last changed hands, let go until released;
     /// and which of the two menus had the pad last frame, to see it change.
     pad_latch: pad_bindings::HandoverLatch,
@@ -17232,6 +17234,19 @@ impl ApplicationHandler for App {
             }
             _ => event,
         };
+        match &event {
+            WindowEvent::Touch(_) if ui::touch::touch_shell() => {
+                self.last_source = mission_menu::controls::Source::Touch;
+            }
+            WindowEvent::KeyboardInput { event: key, .. } if key.state.is_pressed() => {
+                self.last_source = mission_menu::controls::Source::KeyboardMouse;
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } => self.last_source = mission_menu::controls::Source::KeyboardMouse,
+            _ => {}
+        }
         if ui::touch::touch_shell() {
             if matches!(
                 event,
@@ -19375,7 +19390,39 @@ impl App {
                     .interior_drawn(device.holds_resident(), device.holds_interior())
             }),
             classic_look: hardware::image_look::classic_images(),
+            controls: mission_menu::controls::Offered {
+                devices: !self.controls.bindings.is_empty()
+                    || self
+                        .hat_source
+                        .as_ref()
+                        .is_some_and(|source| !source.devices().is_empty()),
+                touch: ui::touch::touch_shell(),
+                last: self.last_source,
+            },
         }
+    }
+
+    /// **What the CONTROLS page shows**: the bindings this flight flies.
+    fn controls_sheet(&self) -> mission_menu::controls::Sheet {
+        mission_menu::controls::Sheet::of(mission_menu::controls::Live {
+            controls: &self.controls,
+            pad: &self.pad_before,
+            keyboard: &self.keyboard_mouse,
+            bindings: self
+                .device_binder
+                .as_ref()
+                .map_or(&[][..], |binder| &binder.bindings.list),
+            devices: self
+                .hat_source
+                .as_ref()
+                .map_or(&[][..], |source| source.devices()),
+            scheme: mercs_xr::input::Settings::from_env().scheme,
+            touch: if ui::touch::touch_shell() {
+                self.client.touch_glance()
+            } else {
+                Vec::new()
+            },
+        })
     }
 
     /// **Open the mission menu**: the mission holds, the cursor is freed.
@@ -19956,11 +20003,28 @@ impl App {
         } else {
             pad_bindings::at_rest(&polled)
         };
-        self.pad_in_use |= now.buttons.iter().any(|held| *held)
+        let used = now.buttons.iter().any(|held| *held)
             || now.triggers.iter().any(|pull| *pull > 0.2)
             || [now.left, now.right]
                 .iter()
                 .any(|stick| stick[0].hypot(stick[1]) > 0.3);
+        self.pad_in_use |= used;
+        // What the CONTROLS page opens on. A flight device's axes rest
+        // anywhere, so its buttons and hats alone count.
+        if used {
+            self.last_source = if now.hands {
+                mission_menu::controls::Source::Hands
+            } else {
+                mission_menu::controls::Source::Controller
+            };
+        } else if self.hat_source.as_ref().is_some_and(|source| {
+            source.devices().iter().any(|device| {
+                device.buttons.iter().any(|held| *held)
+                    || device.hats.iter().any(|hat| *hat != devices::Hat::Centre)
+            })
+        }) {
+            self.last_source = mission_menu::controls::Source::Devices;
+        }
         for line in pad::take_notices() {
             post_renderer_line(
                 &mut self.client.sim.runtime.message_bar,
@@ -20323,13 +20387,17 @@ impl App {
         let situation = self.menu_situation();
         let subtitle = menu_subtitle(self.client.runtime.tick);
         let menu = self.menu;
+        let sheet = (menu.page() == mission_menu::Page::Controls).then(|| self.controls_sheet());
         let mut pointer = mission_menu::Pointer::default();
         // **The first-connect prompt over the menu** (ADR 0110, phase 5's
         // second part): the menu behind takes no pointer while it is up.
         let prompt = devices::prompt::with(|p| p.shown().cloned());
         let mut taken = None;
         let (paint, run) = self.menu_ui.run(size, |context| {
-            pointer = mission_menu::draw(context, menu, situation, &subtitle);
+            pointer = match &sheet {
+                Some(sheet) => mission_menu::controls::draw(context, menu, situation, sheet),
+                None => mission_menu::draw(context, menu, situation, &subtitle),
+            };
             if let Some(question) = &prompt {
                 taken = first_connect_page::draw(context, question, false);
                 pointer = mission_menu::Pointer::default();
@@ -22663,6 +22731,135 @@ fn flight_recording(
     Some(flight_record::Recording::new(path, header))
 }
 
+/// **The CONTROLS page as pictures** (a self-test's): each tab over the
+/// cockpit with the default bindings, an Xbox and a PlayStation pad's and a
+/// stand-in stick's, as `mission-menu-controls-<tab>.png`; and the
+/// headset's controllers alone on its canvas.
+fn controls_stills(
+    client: &mut Client,
+    frame: &mut Framebuffer,
+    host: &mut ui::UiHost,
+    situation: mission_menu::Situation,
+) {
+    use mission_menu::controls::{self, ControlsTab, Live, Sheet};
+    let Ok(directory) = std::env::var("MERCS_RENDER_OUT") else {
+        return;
+    };
+    let stick = devices::DeviceSnapshot {
+        identity: "model:0000:0000".to_owned(),
+        name: "Stick".to_owned(),
+        kind: devices::DeviceKind::Stick,
+        vendor: None,
+        product: None,
+        axes: vec![0.0; 4],
+        buttons: vec![false; 12],
+        hats: vec![devices::Hat::Centre],
+    };
+    let keyboard = keyboard_mouse::Flight::default();
+    let settings = pad_bindings::Controls::default();
+    let sheet = |pad: &pad::PadState, client: &Client| {
+        Sheet::of(Live {
+            controls: &settings,
+            pad,
+            keyboard: &keyboard,
+            bindings: &devices::profiles::Profile::EnhancedStick.bindings(&stick),
+            devices: std::slice::from_ref(&stick),
+            scheme: mercs_xr::input::Scheme::default(),
+            touch: client.touch_glance(),
+        })
+    };
+    let pad = |kind| pad::PadState {
+        connected: true,
+        kind,
+        ..pad::PadState::default()
+    };
+    let hands = pad::PadState {
+        connected: true,
+        hands: true,
+        name: mercs_xr::input::PROFILES
+            .iter()
+            .find(|p| p.family == mercs_xr::input::Family::Touch)
+            .map_or_else(String::new, |p| p.name.to_owned()),
+        ..pad::PadState::default()
+    };
+    let headset = mission_menu::Situation {
+        vr: true,
+        ..situation
+    };
+    let write = |name: &str, picture: &Framebuffer| {
+        let path =
+            std::path::Path::new(&directory).join(format!("mission-menu-controls-{name}.png"));
+        let png = mercs_render::png::encode_rgba(picture.width, picture.height, &picture.colour);
+        match std::fs::write(&path, png) {
+            Ok(()) => println!("selftest: wrote {}", path.display()),
+            Err(error) => println!("selftest: could not write {}: {error}", path.display()),
+        }
+    };
+    for (name, tab, kind) in [
+        ("controller", ControlsTab::Controller, pad::PadKind::Xbox),
+        (
+            "playstation",
+            ControlsTab::Controller,
+            pad::PadKind::PlayStation,
+        ),
+        ("movement", ControlsTab::Movement, pad::PadKind::Xbox),
+        ("weapons", ControlsTab::Weapons, pad::PadKind::Xbox),
+        ("displays", ControlsTab::Displays, pad::PadKind::Xbox),
+        ("devices", ControlsTab::Devices, pad::PadKind::Xbox),
+        ("touch", ControlsTab::Touch, pad::PadKind::Xbox),
+    ] {
+        if !controls::tabs(situation).contains(&tab) {
+            continue;
+        }
+        let sheet = sheet(&pad(kind), client);
+        let mut menu = mission_menu::MissionMenu::default();
+        menu.show_controls(tab, situation);
+        let size = (frame.width, frame.height);
+        let mut paint = None;
+        for _ in 0..2 {
+            let (painted, _) = host.run(size, |context| {
+                controls::draw(context, menu, situation, &sheet);
+            });
+            paint = Some(painted);
+        }
+        let mut layer = Framebuffer::new(size.0, size.1);
+        layer.clear_transparent();
+        if let Some(paint) = paint {
+            paint.paint(&mut layer);
+        }
+        client.ui_layer = Some(std::rc::Rc::new(layer));
+        client.ui_revision = ui::next_revision();
+        compose(frame, client, ViewMode::Cockpit);
+        write(name, frame);
+    }
+    client.ui_layer = None;
+    let sheet = sheet(&hands, client);
+    for (name, tab) in [
+        ("canvas-vr", ControlsTab::Hands),
+        ("canvas-controller", ControlsTab::Controller),
+        ("canvas-displays", ControlsTab::Displays),
+    ] {
+        let mut menu = mission_menu::MissionMenu::default();
+        menu.show_controls(tab, headset);
+        let mut host = ui::UiHost::new();
+        let mut paint = None;
+        for _ in 0..2 {
+            let (painted, _) = host.run(vr_hud::CANVAS, |context| {
+                controls::draw(context, menu, headset, &sheet);
+            });
+            paint = Some(painted);
+        }
+        let mut canvas = Framebuffer::new(vr_hud::CANVAS.0, vr_hud::CANVAS.1);
+        for texel in &mut canvas.colour {
+            *texel = mercs_shell::theme::palette::FIELD_BLACK.array();
+        }
+        if let Some(paint) = paint {
+            paint.paint(&mut canvas);
+        }
+        write(name, &canvas);
+    }
+}
+
 /// The line under the menu's title: where the mission clock stands, at 181
 /// ticks a second.
 fn menu_subtitle(tick: i32) -> String {
@@ -22739,6 +22936,11 @@ impl App {
             pad_hold: pad_bindings::ModifierHold::default(),
             rumble: rumble::Rumble::default(),
             pad_in_use: false,
+            last_source: if ui::touch::touch_shell() {
+                mission_menu::controls::Source::Touch
+            } else {
+                mission_menu::controls::Source::default()
+            },
             // A button still down from the screen that launched the mission
             // is not a command to the Mech.
             pad_latch: pad_bindings::HandoverLatch::swallowing_first_frame(),
@@ -25961,6 +26163,11 @@ fn main() {
                 restart_as: None,
                 remade_cockpit: enhanced_hud::enabled(),
                 classic_look: hardware::image_look::classic_images(),
+                controls: mission_menu::controls::Offered {
+                    devices: true,
+                    touch: ui::touch::touch_shell(),
+                    last: mission_menu::controls::Source::Controller,
+                },
             };
             // **And a contract whose abort goes back to before the mission**
             // (ADR 0327): the row and both questions, as
@@ -26056,48 +26263,48 @@ fn main() {
                     }
                     "mission-menu-abort" => {
                         menu.open();
-                        menu.take(2, situation);
+                        menu.take(3, situation);
                         situation
                     }
                     "mission-menu-again" => {
                         menu.open();
-                        menu.hover(2, again);
+                        menu.hover(3, again);
                         again
                     }
                     "mission-menu-again-abort" => {
-                        menu.take(2, again);
+                        menu.take(3, again);
                         again
                     }
                     "mission-menu-again-quit" => {
                         menu.open();
-                        menu.take(3, again);
+                        menu.take(4, again);
                         again
                     }
                     "mission-menu-coop-commander" => {
                         menu.open();
-                        menu.hover(2, commander);
+                        menu.hover(3, commander);
                         commander
                     }
                     "mission-menu-coop-commander-abort" => {
-                        menu.take(2, commander);
+                        menu.take(3, commander);
                         commander
                     }
                     "mission-menu-coop-guest" => {
                         menu.open();
-                        menu.hover(2, guest);
+                        menu.hover(3, guest);
                         guest
                     }
                     "mission-menu-coop-guest-abort" => {
-                        menu.take(2, guest);
+                        menu.take(3, guest);
                         guest
                     }
                     "mission-menu-restart" => {
                         menu.open();
-                        menu.hover(2, restartable);
+                        menu.hover(3, restartable);
                         restartable
                     }
                     "mission-menu-restart-ask" => {
-                        menu.take(2, restartable);
+                        menu.take(3, restartable);
                         restartable
                     }
                     "mission-menu-switching" => {
@@ -26171,6 +26378,7 @@ fn main() {
                     }
                 }
             }
+            controls_stills(&mut client, &mut frame, &mut host, situation);
             settings_rows::show_as_played(false);
         }
         println!("selftest: ok");
