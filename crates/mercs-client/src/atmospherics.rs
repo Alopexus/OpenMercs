@@ -22,7 +22,8 @@
 //! active"), from two nozzles on the back of its torso, turning and tilting
 //! with the torso as it is drawn ([`Marks::nozzles`]; the owner: "connect
 //! them to the back of the torso and have them stay with it as it
-//! rotates"), down and back ([`THRUSTER_WAY`]); and under Enhanced the
+//! rotates"), down and back ([`THRUSTER_WAY`]). A hovercraft has
+//! them low under its stern, pointing back ([`HULL_WAY`]). And under Enhanced the
 //! original's jet card at each leg's fire origin, effect `0x19`, is left
 //! undrawn ([`Atmospherics::hides`], the owner: "disable the original's
 //! jump jet smoke cards in enhanced mode").
@@ -70,6 +71,7 @@ use mercs_render::device::{Plume, PlumeKind};
 
 use crate::dressing::splinters::unit;
 use crate::mech_gait::Walker;
+use mercs_sim::projectiles::{LEFT_LEG, RIGHT_LEG};
 
 /// `MERCS_ATMOSPHERICS=off` leaves them all out; a list of `footfalls`,
 /// `jets`, `damage`, `heat` and `weather` leaves those out.
@@ -139,6 +141,15 @@ const THRUSTER_THICKNESS: (f32, f32) = (50.0, 0.6);
 /// the way it "flies" is up and ahead, so the flame trails down and back
 /// out of the torso's back.
 pub const THRUSTER_WAY: [f32; 2] = [0.55, 1.0];
+/// **The same on a hovercraft**, in its hull's axes: straight back. The
+/// Pegasus has a single jet, whose push is under
+/// its weight on `sig2scn1` (0.0148 against 0.0237 units a tick a tick): it
+/// slides over the ground on it and never leaves it, so a flame pointed
+/// down from under its hull would burn in the ground.
+pub const HULL_WAY: [f32; 2] = [1.0, 0.0];
+/// How far over its hull's foot a hovercraft's flames leave its stern where
+/// the archive authors no place for them: half a flame's thickness.
+const STERN_HEIGHT: f32 = 35.0;
 
 /// **Damage smoke**: a section smokes once its structure is hit or its
 /// armour is under this share of its own; a puff every [`SMOKE_EVERY`]
@@ -598,7 +609,12 @@ pub type Piece = (usize, [f32; 3], f32);
 /// torso's upper part (the one that twists) over its top, and the jets'
 /// two nozzles on that part's back, a third of its width apart either side
 /// and under half its height (the owner: "connect them to the back of the
-/// torso and have them stay with it as it rotates"). The model's axes are
+/// torso and have them stay with it as it rotates"). **A body with
+/// no parts tagged as legs** (a hovercraft, an Elemental) has an aerial or a
+/// visor for its highest part, so its nozzles are where the archive authors
+/// its legs' fire origins (the original's jet card stands there), carried by
+/// its largest part; a hovercraft that authors none has them low on its
+/// stern. The model's axes are
 /// the world's about its origin: `+Y` up, facing `+Z`, `+X` the Mech's
 /// left. No chassis has side-torso parts (their tag is the centre torso's,
 /// as the doll's silhouette finds), so a side torso is a point on the
@@ -609,6 +625,16 @@ pub struct Marks {
     pub pieces: [Vec<Piece>; 8],
     pub vent: Option<(usize, [f32; 3])>,
     pub nozzles: Option<(usize, [[f32; 3]; 2])>,
+    /// Whether it is a hovercraft, its nozzles under its stern.
+    pub hull: bool,
+}
+
+impl Marks {
+    /// The way the jets' flames point, in the axes of the part they are on.
+    #[must_use]
+    pub fn thrust(&self) -> [f32; 2] {
+        if self.hull { HULL_WAY } else { THRUSTER_WAY }
+    }
 }
 
 /// **Where a point of a part is drawn**, world units: the part's pose and
@@ -642,9 +668,9 @@ fn rest_middle(pieces: &[Piece]) -> Option<[f32; 3]> {
         .then(|| std::array::from_fn(|k| pieces.iter().map(|p| p.1[k] * p.2).sum::<f32>() / total))
 }
 
-/// [`Marks`] read from `model`'s tagged parts.
+/// [`Marks`] read from `chassis`'s `model`, by its tagged parts.
 #[must_use]
-pub fn section_marks(model: &ChassisModel) -> Marks {
+pub fn section_marks(chassis: &str, model: &ChassisModel) -> Marks {
     let mut pieces: [Vec<Piece>; 8] = Default::default();
     // The centre torso's parts' bounds, for its upper part's back and top.
     let mut bounds: Vec<(usize, [f32; 3], [f32; 3])> = Vec::new();
@@ -703,7 +729,21 @@ pub fn section_marks(model: &ChassisModel) -> Marks {
             [(low[0] + high[0]) * 0.5, high[1], (low[2] + high[2]) * 0.5],
         )
     });
-    let nozzles = upper.map(|(part, low, high)| {
+    let hull = mercs_sim::hover_strafe::is_hover_chassis(chassis);
+    // The body: the centre torso's part of the most corners.
+    let largest = pieces[2].iter().max_by(|a, b| a.2.total_cmp(&b.2));
+    let body = largest.and_then(|(part, ..)| bounds.iter().find(|b| b.0 == *part));
+    let legless = pieces[LEFT_LEG].is_empty() && pieces[RIGHT_LEG].is_empty();
+    let authored = body.filter(|_| legless).and_then(|&(part, ..)| {
+        let [left, right] = [LEFT_LEG, RIGHT_LEG].map(|leg| model.fire_origins[leg]);
+        Some((part, [left?, right?]))
+    });
+    let on_stern = body.filter(|_| hull).map(|&(part, low, high)| {
+        let (middle, across) = ((low[0] + high[0]) * 0.5, (high[0] - low[0]) * 0.1);
+        let at = |x: f32| [x, low[1] + STERN_HEIGHT, low[2]];
+        (part, [at(middle - across), at(middle + across)])
+    });
+    let on_back = upper.map(|(part, low, high)| {
         let (middle, across) = ((low[0] + high[0]) * 0.5, (high[0] - low[0]) / 3.0);
         let y = low[1] + (high[1] - low[1]) * 0.45;
         (
@@ -714,7 +754,8 @@ pub fn section_marks(model: &ChassisModel) -> Marks {
     Marks {
         pieces,
         vent,
-        nozzles,
+        nozzles: authored.or(on_stern).or(on_back),
+        hull,
     }
 }
 
@@ -1074,6 +1115,9 @@ pub struct Seen {
     /// [`THRUSTER_WAY`] carried as the torso is).
     pub nozzles: [[f64; 3]; 2],
     pub thrust: [f64; 3],
+    /// Whether they are under a hull ([`Marks::hull`]): its exhaust leaves
+    /// from them, not from a Mech's height.
+    pub hull: bool,
     /// Its feet dragged along the ground by its jets, if they are
     /// ([`Skate`]).
     pub skate: Option<Skate>,
@@ -1196,7 +1240,7 @@ impl Atmospherics {
         std::rc::Rc::clone(
             self.marks
                 .entry(chassis.to_ascii_lowercase())
-                .or_insert_with(|| std::rc::Rc::new(section_marks(model))),
+                .or_insert_with(|| std::rc::Rc::new(section_marks(chassis, model))),
         )
     }
 
@@ -1284,8 +1328,13 @@ impl Atmospherics {
             }
             if now.firing && tick % EXHAUST_EVERY == 0 {
                 let rise = f64::from(EXHAUST_HEIGHT.0 + EXHAUST_HEIGHT.1 * tons);
+                let [left, right] = mech.nozzles;
                 self.puffs.push(Puff {
-                    at: [mech.at[0], mech.at[1] + rise, mech.at[2]],
+                    at: if mech.hull {
+                        std::array::from_fn(|k| (left[k] + right[k]) * 0.5)
+                    } else {
+                        [mech.at[0], mech.at[1] + rise, mech.at[2]]
+                    },
                     tick,
                     look: Look::Exhaust,
                 });
@@ -1805,8 +1854,25 @@ mod tests {
                 [1_040.0, 800.0 + over, 2_000.0],
             ],
             thrust: [0.0, 0.0, 1.0],
+            hull: false,
             skate: None,
         }
+    }
+
+    /// A hull's exhaust leaves from between its nozzles, a Mech's from over
+    /// its feet.
+    #[test]
+    fn a_hulls_exhaust_leaves_from_its_nozzles() {
+        let from = |hull: bool| {
+            let mut a = on();
+            let mut seen = mech(Walker::Player, 0.0, true);
+            seen.nozzles = [[960.0, 516.0, 1_574.0], [1_040.0, 516.0, 1_574.0]];
+            seen.hull = hull;
+            a.observe(&[seen], [0.0; 3], EXHAUST_EVERY);
+            a.puffs[0].at
+        };
+        assert_eq!(from(true), [1_000.0, 516.0, 1_574.0]);
+        assert_eq!(from(false), [1_000.0, 950.0, 2_000.0]);
     }
 
     /// **The jets burn two flames** while they fire and not after: two
@@ -2098,7 +2164,7 @@ mod tests {
         let rest = |_: usize, p: [f32; 3]| p.map(f64::from);
         for chassis in ["isjenner", "commando", "timbrwlf"] {
             let model = mercs_assets::chassis_model::geometry(&bytes, chassis, 1);
-            let marks = section_marks(&model);
+            let marks = section_marks(chassis, &model);
             let at = |s: usize| {
                 marks
                     .section(s, &rest)
@@ -2138,6 +2204,66 @@ mod tests {
                 "{chassis}: either side"
             );
         }
+    }
+
+    /// **The jets of a body with no leg sections push from its own place for
+    /// them, not from its highest part**, which on the Pegasus is an aerial,
+    /// on an Elemental its visor and on the hover truck its cargo box. The
+    /// three are all the archive's own spawns fit with jets.
+    #[test]
+    #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+    fn the_jets_of_a_body_without_leg_sections_are_not_on_its_highest_part() {
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        let read = |chassis: &str| {
+            let model = mercs_assets::chassis_model::geometry(&bytes, chassis, 1);
+            let marks = section_marks(chassis, &model);
+            (model, marks)
+        };
+        let mut legless: Vec<String> = mercs_assets::mission_runtime::spawnable_mechs(&bytes)
+            .iter()
+            .filter(|m| m.jump > 0)
+            .map(|m| m.chassis.to_ascii_lowercase())
+            .filter(|name| {
+                let (model, marks) = read(name);
+                !model.triangles.is_empty() && marks.pieces[LEFT_LEG].is_empty()
+            })
+            .collect();
+        legless.sort();
+        legless.dedup();
+        assert_eq!(legless, ["bodyarmr", "pegasus", "vehiclei"]);
+        // Where the archive authors the legs' fire origins, the original's
+        // own jet cards' place: under the hull's stern, behind its skirt
+        // (which is 55 high at its foot), and on the Elemental's back.
+        for (chassis, on, way, y, z) in [
+            ("pegasus", "PS1_MAIN", HULL_WAY, 71.0, -426.0),
+            ("bodyarmr", "BA1_HEAD", THRUSTER_WAY, 144.0, -31.0),
+        ] {
+            let (model, marks) = read(chassis);
+            let (part, nozzles) = marks.nozzles.unwrap();
+            assert_eq!(model.part_names[part], on, "{chassis}: {nozzles:?}");
+            let authored = [LEFT_LEG, RIGHT_LEG].map(|leg| model.fire_origins[leg].unwrap());
+            assert_eq!(nozzles, authored, "{chassis}");
+            assert!(
+                nozzles[0][0] * nozzles[1][0] < 0.0,
+                "{chassis}: either side"
+            );
+            for [_, up, ahead] in nozzles {
+                assert!((up - y).abs() < 1.0 && (ahead - z).abs() < 1.0, "{chassis}");
+            }
+            assert_eq!(marks.thrust(), way, "{chassis}");
+        }
+        // It authors none: low on its stern, its hull 137 to 315 high.
+        let (model, marks) = read("vehiclei");
+        let (part, nozzles) = marks.nozzles.unwrap();
+        assert_eq!(model.part_names[part], "VI1_MAIN");
+        assert!(nozzles[0][0] < 0.0 && nozzles[1][0] > 0.0);
+        for [_, y, z] in nozzles {
+            assert!(
+                (y - 172.0).abs() < 1.0 && (z + 655.0).abs() < 1.0,
+                "{y}, {z}"
+            );
+        }
+        assert_eq!(marks.thrust(), HULL_WAY);
     }
 
     /// The lever's words: a biome, `burnt` for burnt forest, `night` after

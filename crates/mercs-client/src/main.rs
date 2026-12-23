@@ -5603,10 +5603,10 @@ impl Client {
             let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
             v.map(|c| c / length)
         };
-        // The jets' way where no torso is found: up and ahead of the legs.
-        let [ahead, up] = atmospherics::THRUSTER_WAY.map(f64::from);
-        let heading_thrust = |heading: f32| {
+        // The jets' way where the model has no place for them.
+        let heading_thrust = |heading: f32, [ahead, up]: [f32; 2]| {
             let (sin, cos) = f64::from(heading).to_radians().sin_cos();
+            let [ahead, up] = [ahead, up].map(f64::from);
             unit([sin * ahead, up, cos * ahead])
         };
         let runtime = &self.sim.runtime;
@@ -5784,20 +5784,17 @@ impl Client {
                         let vent = marks
                             .vent
                             .map(|(part, p)| (at(part, p), atmospherics::vent_share(mech.heat)));
-                        // The jets on the torso's back, their way carried
-                        // by the torso as it turns and tilts.
+                        // The jets on the torso's back (under a hull's
+                        // stern), their way carried by the part as it
+                        // turns and tilts.
+                        let [ahead, up] = marks.thrust();
                         let (nozzles, thrust) = marks.nozzles.map_or(
-                            (mech.legs, heading_thrust(mech.heading)),
+                            (mech.legs, heading_thrust(mech.heading, marks.thrust())),
                             |(part, [left, right])| {
                                 let from = at(part, left);
-                                #[allow(clippy::cast_possible_truncation)]
                                 let tip = at(
                                     part,
-                                    [
-                                        left[0],
-                                        left[1] + (up * 100.0) as f32,
-                                        left[2] + (ahead * 100.0) as f32,
-                                    ],
+                                    [left[0], left[1] + up * 100.0, left[2] + ahead * 100.0],
                                 );
                                 (
                                     [from, at(part, right)],
@@ -5807,8 +5804,13 @@ impl Client {
                         );
                         (hurt, vent, nozzles, thrust)
                     }
-                    None => (Vec::new(), None, mech.legs, heading_thrust(mech.heading)),
+                    None => {
+                        let way = heading_thrust(mech.heading, atmospherics::THRUSTER_WAY);
+                        (Vec::new(), None, mech.legs, way)
+                    }
                 };
+                let hull = (drawn.as_ref())
+                    .is_some_and(|(marks, _)| marks.hull && marks.nozzles.is_some());
                 atmospherics::Seen {
                     who: mech.who,
                     at: [mech.at.x, mech.at.y, mech.at.z].map(f64::from),
@@ -5841,6 +5843,7 @@ impl Client {
                     vent,
                     nozzles,
                     thrust,
+                    hull,
                     skate: skate_of(mech.who, mech.velocity),
                 }
             })
