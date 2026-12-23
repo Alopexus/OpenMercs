@@ -387,6 +387,7 @@ The touch settings change the hand, size, opacity and look speed.
 - **A group key** fires its group. `[` and `]` are groups 1 and 2; the five mouse buttons are groups 1 to 5. `;` fires the current group.
 - **Chain fire and group fire.** Under chain fire a press fires one weapon of the group, then the next press fires the next. Under group fire a press fires every ready weapon of the group together. `\` toggles between them.
 - **Alpha strike** (`G`) fires every weapon.
+- **Range** (Enhanced). A shot does its full damage out to the range the weapons table lists, then less and less, down to nothing at twice that range. The table shows a weapon in yellow while your target is past its range, and its range in red where nothing would be left.
 
 ### 6.3 Heat
 

@@ -100,6 +100,7 @@ pub mod polygon_grid;
 pub mod projectiles;
 pub mod quick_start;
 pub mod random;
+pub mod range_falloff;
 pub mod relief;
 pub mod result;
 pub mod scene_formations;

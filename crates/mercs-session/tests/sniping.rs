@@ -1,4 +1,5 @@
-//! **A held company shot at from far back** (`RULE` 158 and 159, ADR 0334; the report: a player with several ER PPCs stands far back on
+//! **A held company shot at from far back** (`RULE` 158 to 160, ADRs 0334
+//! and 0335; the report: a player with several ER PPCs stands far back on
 //! `lut2scn1` and destroys the enemy before it powers up).
 //!
 //! The scene is flown with nothing drawn by a scripted player with four ER
@@ -24,6 +25,7 @@ use mercs_sim::mission::Status;
 use mercs_sim::mission_runtime::MissionRuntime;
 use mercs_sim::movement::Vector3;
 use mercs_sim::quick_start::QuickStart;
+use mercs_sim::range_falloff::RangeFalloff;
 use mercs_sim::wake_together::WakeTogether;
 use mercs_sim::weapons::{SlotPhase, WeaponMount, WeaponSlot};
 
@@ -301,6 +303,11 @@ fn rules(name: &str, runtime: &mut MissionRuntime) {
     } else {
         QuickStart::Cold
     };
+    runtime.range_falloff = if on("160") {
+        RangeFalloff::Falls
+    } else {
+        RangeFalloff::Whole
+    };
 }
 
 /// **The table**: both players, five starts each, under each rule alone and
@@ -311,7 +318,7 @@ fn rules(name: &str, runtime: &mut MissionRuntime) {
 #[ignore = "a measurement: needs the archive (MERCS_PRJ)"]
 fn the_yardstick() {
     let bytes = archive();
-    let named = std::env::var("SNIPE_RULES").unwrap_or("before,158,159,all".to_owned());
+    let named = std::env::var("SNIPE_RULES").unwrap_or("before,158,159,160,all".to_owned());
     let starts: u32 = std::env::var("SNIPE_STARTS").map_or(5, |n| n.parse().expect("a number"));
     let mut jobs = Vec::new();
     for brawls in [false, true] {
@@ -566,6 +573,7 @@ fn enhanced_has_the_rules_and_classic_has_none() {
         let runtime = &flight.session.runtime;
         assert_eq!(runtime.wake_together == WakeTogether::Together, together);
         assert_eq!(runtime.quick_start == QuickStart::Quick, enhanced);
+        assert_eq!(runtime.range_falloff == RangeFalloff::Falls, enhanced);
     }
 }
 
@@ -641,4 +649,184 @@ fn a_hit_wakes_the_company_and_the_luthien_missions_go_on() {
         }
     }
     assert!(seen > 2, "{seen}");
+}
+
+/// One shot of record `name`, the player's, straight down onto `at` from
+/// `over` world units above it, its muzzle noted as a fired one's is. What it
+/// did there: the point it struck, if it struck.
+fn drop_on(runtime: &mut MissionRuntime, name: &str, at: Vector3, over: f32) -> Option<Vector3> {
+    let class = mercs_sim::weapon_catalog::index_of(name)
+        .and_then(mercs_sim::weapon_catalog::class)
+        .expect("a record");
+    let from = Vector3 {
+        y: at.y + over,
+        ..at
+    };
+    let source = runtime.player_shot_source();
+    let spawned = runtime.projectiles.spawn_from(
+        mercs_sim::projectiles::Spawn {
+            position: from,
+            velocity: Vector3 {
+                x: 0.0,
+                y: -2_000.0,
+                z: 0.0,
+            },
+            acceleration: Vector3::default(),
+            damage: class.damage_per_projectile,
+            heat_payload: 0.0,
+            source,
+            impact_effect: class.impact_effect,
+            lifetime_ticks: 200,
+            cadence_remainder: 0,
+            weapon_type: class.weapon_type,
+            streak: false,
+            carries_light: false,
+            target: None,
+        },
+        0,
+    );
+    let mercs_sim::projectiles::SpawnOutcome::Created(entry) = spawned else {
+        panic!("no room for {name}");
+    };
+    if runtime.range_falloff == RangeFalloff::Falls {
+        runtime
+            .projectiles
+            .note_muzzle(entry, from, class.maximum_range_units);
+    }
+    for _ in 0..150 {
+        runtime.step(&MechInput::default());
+        if let Some(met) = runtime.step_impacts.iter().find(|i| i.entry == entry) {
+            return Some(met.position);
+        }
+    }
+    None
+}
+
+/// **Full to the listed range, a straight line to nothing at twice it**
+/// (`RULE` 160): on a Mech and on a building, a PPC's splash with its bolt
+/// and a missile's whole; and every shot anybody fires is under the rule.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn damage_falls_off_past_the_listed_range() {
+    let bytes = archive();
+    let mut flight = start(&bytes, "lut2scn1", Ruleset::ENHANCED);
+    let runtime = &mut flight.session.runtime;
+    asked(runtime);
+    runtime.wake_together = WakeTogether::Alone;
+    for _ in 0..10 * SECOND {
+        runtime.step(&MechInput::default());
+    }
+    let falls = runtime.range_falloff == RangeFalloff::Falls;
+    let sleeper = (0..runtime.ai.len())
+        .find(|&i| runtime.is_held(i))
+        .expect("a held Mech");
+    // Deaf to attack it stays where it is, and nobody else shoots.
+    runtime.ai[sleeper].order_flags |= 1;
+    for actor in &mut runtime.ai {
+        actor.mech.slots.clear();
+    }
+    // What one shot from `over` takes off it: at the strike, and by the
+    // splash after it.
+    let one = |runtime: &mut MissionRuntime, name: &str, over: f32| -> (f32, f32, f32) {
+        for section in &mut runtime.ai[sleeper].mech.sections {
+            (section.front_armor, section.rear_armor, section.internal) = (500.0, 500.0, 500.0);
+        }
+        let class = mercs_sim::weapon_catalog::index_of(name)
+            .and_then(mercs_sim::weapon_catalog::class)
+            .expect("a record");
+        let at = runtime.ai[sleeper].mech.position;
+        let full = whole(&runtime.ai[sleeper].mech);
+        let met = drop_on(runtime, name, at, over).expect("it strikes");
+        let direct = full - whole(&runtime.ai[sleeper].mech);
+        for _ in 0..600 {
+            runtime.step(&MechInput::default());
+        }
+        let both = full - whole(&runtime.ai[sleeper].mech);
+        let flown = at.y + over - met.y;
+        (direct, both - direct, flown / class.maximum_range_units)
+    };
+    for (name, points, fades) in [
+        ("PPC", 10.0, true),
+        ("LRM5", 1.0, false),
+        ("AC10", 10.0, true),
+    ] {
+        let (_, near_splash, _) = one(runtime, name, 10_000.0);
+        for share in [0.9, 1.2, 1.5, 1.8, 2.1] {
+            let listed = mercs_sim::weapon_catalog::index_of(name)
+                .and_then(mercs_sim::weapon_catalog::class)
+                .expect("a record")
+                .maximum_range_units;
+            let (direct, splash, flown) = one(runtime, name, listed * share);
+            let left = (2.0 - flown).clamp(0.0, 1.0);
+            println!(
+                "{name} at {flown:.2} of its range: {direct:.2} direct, {splash:.2} splash; near {points:.2}, {near_splash:.2}"
+            );
+            let splashes = if fades {
+                near_splash * left
+            } else {
+                near_splash
+            };
+            // The splash's first pulse lands on the tick the shot does.
+            assert!(
+                (direct + splash - points * left - splashes).abs() < 0.3,
+                "{name} at {flown:.2}: {direct} and {splash}"
+            );
+        }
+    }
+
+    // A building, the first one a shot straight down meets.
+    let links = runtime.scenery_statics.iter().enumerate();
+    let buildings: Vec<(usize, i32)> = links
+        .filter_map(|(n, link)| {
+            let link = link.as_ref().filter(|link| link.category != 0xB0)?;
+            let slot = i32::from(link.handle.slot());
+            let alive = runtime.world.statics.get(slot)?.hit_points > 0;
+            alive.then_some((n, slot))
+        })
+        .collect();
+    let taken = |runtime: &mut MissionRuntime, (index, slot): (usize, i32), share: f32| {
+        let space = &runtime.scenery[index];
+        let top = Vector3 {
+            x: f32::midpoint(space.min.x, space.max.x),
+            y: space.max.y,
+            z: f32::midpoint(space.min.z, space.max.z),
+        };
+        let object = runtime.world.statics.get_mut(slot).expect("it stands");
+        object.hit_points = 1_000;
+        drop_on(runtime, "AC20", top, 27_000.0 * share);
+        1_000 - runtime.world.statics.get(slot).map_or(0, |o| o.hit_points)
+    };
+    let hit = buildings
+        .into_iter()
+        .find(|&building| taken(runtime, building, 0.5) > 0)
+        .expect("a building");
+    for (share, points) in [(0.5, 20), (1.5, 10), (2.1, 0)] {
+        let off = taken(runtime, hit, share);
+        println!("AC20 at {share} of its range: {off} off a building");
+        assert!((off - points).abs() <= 1, "{share}: {off}");
+    }
+
+    // Every shot fired is noted: the player's, and the Uller's at him.
+    let mut flight = start(&bytes, "lut2scn1", Ruleset::ENHANCED);
+    let runtime = &mut flight.session.runtime;
+    asked(runtime);
+    let mut fired = [0; 2];
+    arm(runtime);
+    let far = Vector3 {
+        x: 1.0e6,
+        ..Vector3::default()
+    };
+    for tick in 0..60 * SECOND {
+        runtime.step(&MechInput {
+            fire_all: tick % SECOND == 0,
+            ..MechInput::default()
+        });
+        let me = runtime.player_shot_source();
+        for (entry, shot) in runtime.projectiles.live_entries() {
+            fired[usize::from(shot.source != me)] += 1;
+            let left = runtime.projectiles.damage_left(entry, far);
+            assert_eq!(left == 0.0, falls, "{shot:?}");
+        }
+    }
+    assert!(falls && fired.iter().all(|n| *n > 0), "{fired:?}");
 }

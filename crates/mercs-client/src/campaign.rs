@@ -1457,6 +1457,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `whole` (or `off`, `before`) the rule before `RULE` 160, `falls`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        range_falloff: if is(RANGE_FALLOFF_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.range_falloff)
+        } else if is(RANGE_FALLOFF_LEVER, &["whole", "off", "before"]) {
+            Some(mercs_campaign::ruleset::RangeFalloff::Whole)
+        } else if is(RANGE_FALLOFF_LEVER, &["falls", "on"]) {
+            Some(mercs_campaign::ruleset::RangeFalloff::Falls)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2276,6 +2287,13 @@ pub const WAKE_TOGETHER_LEVER: &str = "MERCS_WAKE_TOGETHER";
 /// and every flight's before the version. The other one in either makes a
 /// flight Custom.
 pub const QUICK_START_LEVER: &str = "MERCS_QUICK_START";
+
+/// **`MERCS_RANGE_FALLOFF=falls|on`, `whole|off|before` or `classic`**:
+/// whether a shot does less damage past its listed range (`RULE` 160, ADR
+/// 0335, `mercs_sim::range_falloff`). `falls` is Enhanced's column, `whole`
+/// Classic's and every flight's before the version. The other one in either
+/// makes a flight Custom.
+pub const RANGE_FALLOFF_LEVER: &str = "MERCS_RANGE_FALLOFF";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4373,6 +4391,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "damage_falls_off_past_the_listed_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.range_falloff),
+                columns: ["Whole", "Falls"],
+                lever: RANGE_FALLOFF_LEVER,
+                words: &[
+                    ("whole off before classic OFF", "Whole"),
+                    ("falls on ON", "Falls"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5534,6 +5564,17 @@ mod presentation_tests {
                 at: 158,
                 stored: &[],
                 replays: "Cold",
+                words: &[],
+            },
+            // RULE 160: a recording at 159 replays as flown: a shot did all
+            // of its damage to the end of its flight.
+            RecordingRow {
+                test: "damage_falls_off_past_the_listed_range_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.range_falloff),
+                careers: both(),
+                at: 159,
+                stored: &[],
+                replays: "Whole",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

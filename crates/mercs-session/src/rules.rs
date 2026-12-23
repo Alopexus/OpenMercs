@@ -658,6 +658,12 @@ pub struct FlightRules {
     /// under Classic and in an older recording. `MERCS_QUICK_START=cold` for
     /// that.
     pub quick_start: mercs_sim::quick_start::QuickStart,
+    /// Whether a shot does less damage past its listed range
+    /// (`mercs_sim::range_falloff::RangeFalloff`, `RULE` version 160, ADR
+    /// 0335): from the listed range a straight line down to nothing at double
+    /// under Enhanced, all of it to the end of its flight under Classic and
+    /// in an older recording. `MERCS_RANGE_FALLOFF=whole` for that.
+    pub range_falloff: mercs_sim::range_falloff::RangeFalloff,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1539,6 +1545,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::QuickStart::Quick => {
                     mercs_sim::quick_start::QuickStart::Quick
+                }
+            },
+            range_falloff: match resolved.rules.range_falloff {
+                mercs_campaign::ruleset::RangeFalloff::Whole => {
+                    mercs_sim::range_falloff::RangeFalloff::Whole
+                }
+                mercs_campaign::ruleset::RangeFalloff::Falls => {
+                    mercs_sim::range_falloff::RangeFalloff::Falls
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

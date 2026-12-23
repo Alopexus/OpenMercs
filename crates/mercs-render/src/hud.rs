@@ -127,6 +127,10 @@ pub struct WeaponState {
     /// such a slot's phase reads `Absent` above).
     pub slot: u8,
     pub band_m: [f32; 2],
+    /// Where nothing is left of its shot, metres, under the fall-off
+    /// (`RULE` 160): twice the band's far edge, or where the shot dies if
+    /// that is nearer. 0 where no rule has it fall off.
+    pub nothing_m: f32,
     pub recycle_left_s: f32,
     pub recycle_spent: f32,
     pub destroyed: bool,

@@ -2429,6 +2429,24 @@ pub enum QuickStart {
     Quick,
 }
 
+/// **Whether a shot does less damage past its listed range** (`RULE` version
+/// 160, Enhanced's column, ADR 0335): full damage to the listed range, then a
+/// straight line down to nothing at double, on every weapon's direct hit and
+/// a PPC's splash; a missile's splash keeps its own. Every recording made
+/// before 160 replays as flown: a shot did all of its damage to the end of
+/// its flight. `MERCS_RANGE_FALLOFF=whole` (or `off`, `before`), `falls` (or
+/// `on`). See `mercs_sim::range_falloff`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeFalloff {
+    /// All of its damage to the end of its flight, as in both original
+    /// builds: Classic's column, and every recording's made before `RULE`
+    /// version 160.
+    Whole,
+    /// Full to the listed range, a straight line to nothing at double:
+    /// Enhanced's column.
+    Falls,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2968,6 +2986,9 @@ pub struct Rules {
     /// How long a held Mech woken by an attack takes to start up (`RULE`
     /// version 159): Enhanced's alone.
     pub quick_start: QuickStart,
+    /// Whether a shot does less damage past its listed range (`RULE` version
+    /// 160): Enhanced's alone.
+    pub range_falloff: RangeFalloff,
 }
 
 impl Rules {
@@ -3285,6 +3306,9 @@ impl Rules {
         wake_together: WakeTogether::Alone,
         // A Mech woken by an attack starts from cold (RULE 159, ADR 0334).
         quick_start: QuickStart::Cold,
+        // A shot does all of its damage to the end of its flight (RULE 160,
+        // ADR 0335).
+        range_falloff: RangeFalloff::Whole,
     };
 
     /// The project's departures, every one: the default.
@@ -3570,6 +3594,8 @@ impl Rules {
         // A Mech woken by an attack starts in three seconds (RULE 159, ADR
         // 0334).
         quick_start: QuickStart::Quick,
+        // A shot does less damage past its listed range (RULE 160, ADR 0335).
+        range_falloff: RangeFalloff::Falls,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4639,6 +4665,10 @@ mod tests {
         row!("the_quick_start_parts_the_columns";
             quick_start: QuickStart::Cold, QuickStart::Quick
             => {quick_start: QuickStart::Cold}, {quick_start: QuickStart::Quick});
+        // RULE 160: Enhanced's alone.
+        row!("the_fall_off_parts_the_columns";
+            range_falloff: RangeFalloff::Whole, RangeFalloff::Falls
+            => {range_falloff: RangeFalloff::Whole}, {range_falloff: RangeFalloff::Falls});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

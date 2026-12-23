@@ -57,13 +57,14 @@ use crate::ruleset::{
     MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
     NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
     PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
-    QuickStart, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SceneFormations,
-    SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan,
-    Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre,
-    SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour,
-    TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers,
-    TurnedBoxes, UnboundTargets, ViewPitch, WakeTogether, WalkOff, WalkOffPush, WayOut, WeaponFire,
-    WeaponPace, WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
+    QuickStart, RangeFalloff, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
+    SceneFormations, SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes,
+    SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement,
+    SplashCentre, SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck,
+    StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles,
+    TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch, WakeTogether, WalkOff,
+    WalkOffPush, WayOut, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
+    WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1198,7 +1199,13 @@ const HEAD_VERSION: u16 = 1;
 /// (Enhanced's; ADR 0334). A save that predates it takes its column's. **A
 /// recording that predates it replays as flown**: a held Mech woken by an
 /// attack started from cold.
-const RULESET_VERSION: u16 = 159;
+/// 160 (several ER PPCs fired from far beyond their range) appends one byte:
+/// **whether a shot does less damage past its listed range**, 0 all of it to
+/// the end of its flight (Classic's), 1 from the listed range a straight line
+/// down to nothing at double (Enhanced's; ADR 0335). A save that predates it
+/// takes its column's. **A recording that predates it replays as flown**: a
+/// shot did all of its damage to the end of its flight.
+const RULESET_VERSION: u16 = 160;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2670,6 +2677,13 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         QuickStart::Cold => 0,
         QuickStart::Quick => 1,
     });
+    // Version 160: one byte. Whether a shot does less damage past its listed
+    // range: 0 all of it to the end of its flight, 1 from the listed range a
+    // straight line down to nothing at double (`mercs_sim::range_falloff`).
+    body.u8(match rules.range_falloff {
+        RangeFalloff::Whole => 0,
+        RangeFalloff::Falls => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3301,6 +3315,11 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // cold.
     if version < 159 {
         ruleset.rules.quick_start = QuickStart::Cold;
+    }
+    // Flown before version 160: a shot did all of its damage to the end of
+    // its flight.
+    if version < 160 {
+        ruleset.rules.range_falloff = RangeFalloff::Whole;
     }
     Ok(ruleset)
 }
@@ -4704,6 +4723,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.quick_start
         },
+        // Nor, from before 160, its rule.
+        range_falloff: if version < 160 {
+            Rules::CLASSIC.range_falloff
+        } else {
+            ruleset.rules.range_falloff
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4722,6 +4747,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.way_out = as_classic_now.way_out;
         ruleset.rules.wake_together = as_classic_now.wake_together;
         ruleset.rules.quick_start = as_classic_now.quick_start;
+        ruleset.rules.range_falloff = as_classic_now.range_falloff;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -5161,6 +5187,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         way_out: Rules::ENHANCED.way_out,
         wake_together: Rules::ENHANCED.wake_together,
         quick_start: Rules::ENHANCED.quick_start,
+        range_falloff: Rules::ENHANCED.range_falloff,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6696,6 +6723,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 160: whether a shot does less damage past its listed range.
+    let range_falloff = if version >= 160 {
+        Some(cursor.code("fall-off", |c| match c {
+            0 => Some(RangeFalloff::Whole),
+            1 => Some(RangeFalloff::Falls),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6861,6 +6898,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         way_out: way_out.unwrap_or(Rules::CLASSIC.way_out),
         wake_together: wake_together.unwrap_or(Rules::CLASSIC.wake_together),
         quick_start: quick_start.unwrap_or(Rules::CLASSIC.quick_start),
+        range_falloff: range_falloff.unwrap_or(Rules::CLASSIC.range_falloff),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6987,6 +7025,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         way_out: way_out.unwrap_or(column.way_out),
         wake_together: wake_together.unwrap_or(column.wake_together),
         quick_start: quick_start.unwrap_or(column.quick_start),
+        range_falloff: range_falloff.unwrap_or(column.range_falloff),
         ..rules
     };
     let as_classic = Presentation {
@@ -7953,7 +7992,8 @@ mod tests {
     /// From `0x632b_3789_5c67_c154` by version 150's column, he evades in his own.
     /// From `0x2eeb_75b6_124e_e506` by version 158's byte, waking together.
     /// From `0x2c1a_0901_ec66_af8d` by version 159's byte, the quick start.
-    const FIXTURE_FINGERPRINT: u64 = 0x9c00_962d_846a_08e4;
+    /// From `0x9c00_962d_846a_08e4` by version 160's byte, the fall-off.
+    const FIXTURE_FINGERPRINT: u64 = 0xef5e_1989_fcf4_6c33;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7973,6 +8013,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 160's fall-off");
                 assert_eq!(body.pop(), Some(1), "version 159's quick start");
                 assert_eq!(body.pop(), Some(1), "version 158's waking together");
                 assert_eq!(body.pop(), Some(1), "version 157's way out, backs off");
@@ -8688,6 +8729,9 @@ mod tests {
                 // How long a held Mech woken by an attack takes to start up
                 // (159).
                 159 => 1,
+                // Whether a shot does less damage past its listed range
+                // (160).
+                160 => 1,
                 _ => 1,
             })
             .sum()
@@ -9783,6 +9827,7 @@ mod tests {
                     way_out: preset.rules.way_out,
                     wake_together: preset.rules.wake_together,
                     quick_start: preset.rules.quick_start,
+                    range_falloff: preset.rules.range_falloff,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9956,6 +10001,7 @@ mod tests {
                         way_out: flat_flown.rules.way_out,
                         wake_together: flat_flown.rules.wake_together,
                         quick_start: flat_flown.rules.quick_start,
+                        range_falloff: flat_flown.rules.range_falloff,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -10249,6 +10295,7 @@ mod tests {
                     way_out: preset.rules.way_out,
                     wake_together: preset.rules.wake_together,
                     quick_start: preset.rules.quick_start,
+                    range_falloff: preset.rules.range_falloff,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -10298,7 +10345,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                159.. => 102,
+                160.. => 103,
+                159 => 102,
                 158 => 101,
                 157 => 100,
                 156 => 99,
@@ -10529,6 +10577,7 @@ mod tests {
                         way_out: preset.rules.way_out,
                         wake_together: preset.rules.wake_together,
                         quick_start: preset.rules.quick_start,
+                        range_falloff: preset.rules.range_falloff,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10699,6 +10748,7 @@ mod tests {
                         way_out: preset.rules.way_out,
                         wake_together: preset.rules.wake_together,
                         quick_start: preset.rules.quick_start,
+                        range_falloff: preset.rules.range_falloff,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10921,6 +10971,7 @@ mod tests {
                 way_out: old_enhanced.rules.way_out,
                 wake_together: old_enhanced.rules.wake_together,
                 quick_start: old_enhanced.rules.quick_start,
+                range_falloff: old_enhanced.rules.range_falloff,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -11266,6 +11317,7 @@ mod tests {
                 way_out: Rules::ENHANCED.way_out,
                 wake_together: Rules::ENHANCED.wake_together,
                 quick_start: Rules::ENHANCED.quick_start,
+                range_falloff: Rules::ENHANCED.range_falloff,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -11307,6 +11359,7 @@ mod tests {
                     way_out: WayOut::Presses,
                     wake_together: WakeTogether::Alone,
                     quick_start: QuickStart::Cold,
+                    range_falloff: RangeFalloff::Whole,
                     ..flown
                 },
                 "a recording at {version}"
@@ -11372,6 +11425,7 @@ mod tests {
                     way_out: Rules::ENHANCED.way_out,
                     wake_together: Rules::ENHANCED.wake_together,
                     quick_start: Rules::ENHANCED.quick_start,
+                    range_falloff: Rules::ENHANCED.range_falloff,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -12188,6 +12242,11 @@ mod tests {
                 1,
                 vec![field!(quick_start: QuickStart; columns QuickStart::Cold, QuickStart::Quick; stores QuickStart::Cold, QuickStart::Quick; replays QuickStart::Cold)],
             ),
+            Rule::since(
+                160,
+                1,
+                vec![field!(range_falloff: RangeFalloff; columns RangeFalloff::Whole, RangeFalloff::Falls; stores RangeFalloff::Whole, RangeFalloff::Falls; replays RangeFalloff::Whole)],
+            ),
         ]
     }
 
@@ -12488,6 +12547,7 @@ mod tests {
         expected.rules.way_out = WayOut::Presses;
         expected.rules.wake_together = WakeTogether::Alone;
         expected.rules.quick_start = QuickStart::Cold;
+        expected.rules.range_falloff = RangeFalloff::Whole;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -12523,6 +12583,7 @@ mod tests {
         file.ruleset.rules.way_out = Rules::ENHANCED.way_out;
         file.ruleset.rules.wake_together = Rules::ENHANCED.wake_together;
         file.ruleset.rules.quick_start = Rules::ENHANCED.quick_start;
+        file.ruleset.rules.range_falloff = Rules::ENHANCED.range_falloff;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -13341,6 +13402,7 @@ mod tests {
             way_out: WayOut::Presses,
             wake_together: WakeTogether::Alone,
             quick_start: QuickStart::Cold,
+            range_falloff: RangeFalloff::Whole,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -13452,6 +13514,7 @@ mod tests {
             way_out: WayOut::Presses,
             wake_together: WakeTogether::Alone,
             quick_start: QuickStart::Cold,
+            range_falloff: RangeFalloff::Whole,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

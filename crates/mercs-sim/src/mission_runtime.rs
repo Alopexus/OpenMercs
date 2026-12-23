@@ -2997,6 +2997,10 @@ pub struct MissionRuntime {
     pub quick_start: crate::quick_start::QuickStart,
     /// The AI actors about to start up quickly, under that rule alone.
     pub(crate) quick_starts: Vec<usize>,
+    /// **Whether a shot does less damage past its listed range** (`RULE` 160,
+    /// ADR 0335): all of it, as both builds, by default. See
+    /// [`crate::range_falloff`].
+    pub range_falloff: crate::range_falloff::RangeFalloff,
     /// Each AI actor's way out, under that rule alone.
     pub(crate) way_outs: Vec<crate::way_out::Way>,
     /// The mission second each group of DropShips lost the last that could
@@ -4132,6 +4136,7 @@ impl MissionRuntime {
             wake_together: crate::wake_together::WakeTogether::Alone,
             quick_start: crate::quick_start::QuickStart::Cold,
             quick_starts: Vec::new(),
+            range_falloff: crate::range_falloff::RangeFalloff::Whole,
             alarms: crate::wake_together::Alarms::default(),
             way_outs: Vec::new(),
             dropships_lost_at: BTreeMap::new(),
@@ -13900,6 +13905,7 @@ impl MissionRuntime {
             body_pitch_degrees: self.ai[index].mech.pitch_degrees,
             elevation_degrees: self.elevation_channel(actor_index).unwrap_or(0.0),
         };
+        let falls = self.range_falloff == crate::range_falloff::RangeFalloff::Falls;
         let shots = std::mem::take(&mut self.ai[index].mech.last_shots);
         // Gathered rather than flashed in place, because the loop below holds
         // the actor's weapon list borrowed and the effect pool needs `self`.
@@ -13953,8 +13959,12 @@ impl MissionRuntime {
             // Noting the slot it left from: its launcher, for RULE 101.
             match self.projectiles.spawn_from(spawn, shot.slot) {
                 SpawnOutcome::PoolFull => report.refused_spawns += 1,
-                SpawnOutcome::Created(_) => {
+                SpawnOutcome::Created(entry) => {
                     self.effects.place_tracer(&spawn);
+                    if falls && let Some(mount) = weapons.get(shot.slot) {
+                        let listed = mount.class.maximum_range_units;
+                        self.projectiles.note_muzzle(entry, launch, listed);
+                    }
                     created = true;
                 }
             }
@@ -19687,6 +19697,11 @@ impl MissionRuntime {
             } else {
                 crate::audio::SoundCue::Unnamed
             };
+            // A PPC's splash fades with its bolt (`RULE` 160).
+            if usize::try_from(impact.impact_effect) == Ok(crate::range_falloff::PPC_IMPACT) {
+                let left = self.projectiles.damage_left(impact.entry, impact.position);
+                self.effects.fade_next(left);
+            }
             self.spawn_effect_along(
                 impact.impact_effect,
                 impact.position,
@@ -19717,6 +19732,14 @@ impl MissionRuntime {
                 }
                 continue;
             }
+            // **What is left of it past its listed range** (`RULE` 160).
+            let left = self.projectiles.damage_left(impact.entry, impact.position);
+            let whole = impact.damage;
+            let impact = &crate::projectiles::Impact {
+                damage: impact.damage * left,
+                heat_payload: impact.heat_payload * left,
+                ..*impact
+            };
             if impact.target >= THROWN_PART_TARGET_BASE {
                 // A thrown part: the shot's damage comes off its hit points
                 // and the pool's next advance explodes it below zero. The
@@ -19740,13 +19763,15 @@ impl MissionRuntime {
                 if self.relief.as_ref().is_some_and(|r| r.is_relief(index)) {
                     report.relief_impacts += 1;
                 }
-                self.damage_static(
-                    index,
-                    impact.damage,
-                    impact.position,
-                    Some(impact.source),
-                    &mut report,
-                );
+                if left > 0.0 {
+                    self.damage_static(
+                        index,
+                        impact.damage,
+                        impact.position,
+                        Some(impact.source),
+                        &mut report,
+                    );
+                }
                 continue;
             };
             let handle = TargetHandle(raw);
@@ -19882,6 +19907,13 @@ impl MissionRuntime {
                 impact.heat_payload,
                 heat.current + heat.input,
             );
+            // With nothing left it is felt, and does nothing.
+            if left <= 0.0 {
+                if let Struck::Pilot(p) = struck {
+                    self.jolt(p, JoltCause::Projectile, impact.direction);
+                }
+                continue;
+            }
             // **A machine gun's round under `RULE` 138** gates its
             // breach-critical attempts, so a unit's three rounds have
             // today's chance of one ([`crate::machine_gun_rounds`]).
@@ -19889,7 +19921,7 @@ impl MissionRuntime {
                 && crate::machine_gun_rounds::is_machine_gun_round(
                     impact.weapon_type,
                     impact.impact_effect,
-                    impact.damage,
+                    whole,
                 )
             {
                 self.round_gate = Some(salt);
@@ -20525,6 +20557,12 @@ impl MissionRuntime {
                 SpawnOutcome::PoolFull => report.refused_spawns += 1,
                 SpawnOutcome::Created(entry) => {
                     self.effects.place_tracer(&spawn);
+                    if self.range_falloff == crate::range_falloff::RangeFalloff::Falls
+                        && let Some(mount) = self.pilots[p].mech.spec.weapons.get(shot.slot)
+                    {
+                        let listed = mount.class.maximum_range_units;
+                        self.projectiles.note_muzzle(entry, launch, listed);
+                    }
                     // The ordnance camera's latch: the newest player shot,
                     // kept only when it is a missile.
                     self.pilots[p].missile_entry =

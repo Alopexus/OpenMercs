@@ -1808,6 +1808,13 @@ Version 159 (the same report) appends one byte: **how long a parked Mech woken b
 flown (from cold). `MERCS_QUICK_START=cold` gives 0, `quick` 1. See
 [0334](0334-held-mechs-wake-together-and-start-quickly.md).
 
+Version 160 (the same report) appends one byte: **whether a shot does less damage past its listed range**,
+`Rules::range_falloff`, 0 all of it to the end of its flight (`Whole`, **Classic's column**, both builds'), 1 a straight
+line from the listed range to nothing at twice it, a PPC's splash with it and a missile's not (`Falls`, **Enhanced's
+column**). A save that predates it takes its column's; a recording that predates it replays as flown (whole).
+`MERCS_RANGE_FALLOFF=whole` gives 0, `falls` 1. See
+[0335](0335-damage-falls-off-with-distance-and-the-ai-answers.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

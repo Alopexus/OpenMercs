@@ -939,6 +939,8 @@ mod tests {
                     wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                     // Nor a Mech woken by an attack started quickly (159).
                     quick_start: mercs_campaign::ruleset::QuickStart::Cold,
+                    // Nor less damage past the listed range (160).
+                    range_falloff: mercs_campaign::ruleset::RangeFalloff::Whole,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1257,6 +1259,8 @@ mod tests {
                 wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                 // Nor a Mech woken by an attack started quickly (159).
                 quick_start: mercs_campaign::ruleset::QuickStart::Cold,
+                // Nor less damage past the listed range (160).
+                range_falloff: mercs_campaign::ruleset::RangeFalloff::Whole,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

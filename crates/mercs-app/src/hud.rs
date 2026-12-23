@@ -76,7 +76,8 @@ pub fn state_from_runtime(
 ) -> HudState {
     let mech = &runtime.pilots[0].mech;
     let mut state = state_from_mech(mech, selected);
-    state.weapons = weapon_columns(mech, selected, runtime.mek_join);
+    let falls = runtime.range_falloff == mercs_sim::range_falloff::RangeFalloff::Falls;
+    state.weapons = weapon_columns(mech, selected, runtime.mek_join, falls);
     // **Each group's fire mode** under `RULE` 135 (ADR 0267), for the
     // Enhanced HUD's group squares; none under the whole Mech's toggle.
     state.group_fire_by_group = runtime
@@ -284,6 +285,7 @@ fn weapon_columns(
     mech: &MechState,
     selected: Option<usize>,
     join: mercs_sim::mek_join::MekJoin,
+    falls: bool,
 ) -> [WeaponState; WEAPON_SLOTS] {
     let now = mech.ticks;
     const FIRST: [u8; 3] = [5, 3, 7];
@@ -389,6 +391,13 @@ fn weapon_columns(
                 class.minimum_range_units / UNITS_PER_METRE,
                 class.maximum_range_units / UNITS_PER_METRE,
             ],
+            nothing_m: if falls {
+                mercs_sim::range_falloff::nothing_past(class.maximum_range_units)
+                    .min(class.range_units())
+                    / UNITS_PER_METRE
+            } else {
+                0.0
+            },
             recycle_left_s,
             recycle_spent,
             destroyed: weapon.destroyed,
@@ -2377,8 +2386,8 @@ mod tests {
             ..spec()
         };
         let mech = MechState::new(shapes, ClassicGravity::default());
-        let before = weapon_columns(&mech, Some(0), MekJoin::FirstMatch);
-        let original = weapon_columns(&mech, Some(0), MekJoin::Original);
+        let before = weapon_columns(&mech, Some(0), MekJoin::FirstMatch, false);
+        let original = weapon_columns(&mech, Some(0), MekJoin::Original, false);
         assert_eq!(before, original);
         assert_eq!(before.iter().filter(|w| w.present).count(), 6);
         // The control: a code in the head and an arm, which the archive
@@ -2391,8 +2400,8 @@ mod tests {
             ClassicGravity::default(),
         );
         assert_ne!(
-            weapon_columns(&unshipped, Some(0), MekJoin::FirstMatch),
-            weapon_columns(&unshipped, Some(0), MekJoin::Original)
+            weapon_columns(&unshipped, Some(0), MekJoin::FirstMatch, false),
+            weapon_columns(&unshipped, Some(0), MekJoin::Original, false)
         );
     }
 

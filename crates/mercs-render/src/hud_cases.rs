@@ -138,6 +138,7 @@ fn populated(width: i32, height: i32) -> HudState {
             phase: phases[slot],
             slot: slot as u8,
             band_m: [0.0, 270.0 + 180.0 * (slot % 3) as f32],
+            nothing_m: 0.0,
             recycle_left_s: if phases[slot] == WeaponPhase::Recycling {
                 1.5
             } else {

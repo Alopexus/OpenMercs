@@ -1225,6 +1225,9 @@ pub struct ProjectilePool {
     /// The creator's bookkeeping, beside the entries; nothing the pool does
     /// reads it.
     launchers: Vec<Option<u16>>,
+    /// Beside `launchers`: where each entry's shot left from and its weapon's
+    /// listed range, under `RULE` 160 alone. See [`Self::damage_left`].
+    muzzles: Vec<Option<(Vector3, f32)>>,
     /// **Each entry's kill distance** (`RULE` 112, the original's pool
     /// `+0x60`): [`crate::anti_missile::UNROLLED`] until an anti-missile
     /// system rolls it, then the distance inside which any AMS shoots it
@@ -1254,6 +1257,7 @@ impl ProjectilePool {
             sluggish: crate::missile_agility::SLUGGISH,
             shot_ground: crate::shot_ground::ShotGround::Plane,
             launchers: vec![None; POOL_CAPACITY],
+            muzzles: vec![None; POOL_CAPACITY],
             kill_distances: vec![crate::anti_missile::UNROLLED; POOL_CAPACITY],
             shot_down: vec![false; POOL_CAPACITY],
         }
@@ -1370,6 +1374,7 @@ impl ProjectilePool {
             Some(index) => {
                 self.entries[index] = Some(projectile);
                 self.launchers[index] = None;
+                self.muzzles[index] = None;
                 self.kill_distances[index] = crate::anti_missile::UNROLLED;
                 self.shot_down[index] = false;
                 SpawnOutcome::Created(index)
@@ -1398,6 +1403,29 @@ impl ProjectilePool {
             self.launchers[index] = u16::try_from(slot).ok();
         }
         outcome
+    }
+
+    /// **Where the shot in `entry` left from and its weapon's listed range**,
+    /// for a rule that has its damage fall off (`RULE` version 160;
+    /// [`crate::range_falloff`]). A shot nobody notes keeps all of it.
+    pub fn note_muzzle(&mut self, entry: usize, at: Vector3, listed: f32) {
+        if let Some(muzzle) = self.muzzles.get_mut(entry) {
+            *muzzle = Some((at, listed));
+        }
+    }
+
+    /// **What is left of the damage of the shot in `entry`** where it struck,
+    /// `at`: 1 for one [`Self::note_muzzle`] was not told of. Read as
+    /// [`Self::launcher`] is, on the update it struck.
+    #[must_use]
+    pub fn damage_left(&self, entry: usize, at: Vector3) -> f32 {
+        let Some((from, listed)) = self.muzzles.get(entry).copied().flatten() else {
+            return 1.0;
+        };
+        let flown = (at.x - from.x)
+            .hypotenuse(at.z - from.z)
+            .hypotenuse(at.y - from.y);
+        crate::range_falloff::damage_left(flown, listed)
     }
 
     /// **The weapon slot the shot in `entry` left from**, as
@@ -1445,6 +1473,7 @@ impl ProjectilePool {
                     arrived: None,
                 });
                 self.launchers[index] = None;
+                self.muzzles[index] = None;
                 self.kill_distances[index] = crate::anti_missile::UNROLLED;
                 self.shot_down[index] = false;
                 SpawnOutcome::Created(index)

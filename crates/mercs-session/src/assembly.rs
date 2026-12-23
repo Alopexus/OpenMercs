@@ -1649,6 +1649,13 @@ pub fn configure(
         "quick start: {:?} (Quick: a parked Mech woken by an attack is up in 3 s, RULE 159; Cold: in 6 to 8 as any start-up, Classic's and before RULE 159; MERCS_QUICK_START=cold|quick)",
         rules.quick_start
     );
+    // **Damage falls off past the listed range** (`RULE` 160, ADR 0335,
+    // Enhanced's column; Classic's and an older recording's is whole).
+    runtime.range_falloff = rules.range_falloff;
+    println!(
+        "range fall-off: {:?} (Falls: a shot does its full damage to its listed range and a straight line less to nothing at twice it, a PPC's splash with it, RULE 160; Whole: all of it to the end of its flight, Classic's and before RULE 160; MERCS_RANGE_FALLOFF=whole|falls)",
+        rules.range_falloff
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

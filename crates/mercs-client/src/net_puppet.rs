@@ -1388,6 +1388,7 @@ pub(crate) mod tests {
                 way_out: mercs_campaign::ruleset::WayOut::Presses,
                 wake_together: mercs_campaign::ruleset::WakeTogether::Alone,
                 quick_start: mercs_campaign::ruleset::QuickStart::Cold,
+                range_falloff: mercs_campaign::ruleset::RangeFalloff::Whole,
                 ..Ruleset::CLASSIC.rules
             },
             ..Ruleset::CLASSIC

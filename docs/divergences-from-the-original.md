@@ -8,6 +8,15 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## Damage falls off past the listed range, Enhanced, 2026-12-24 — built, unflown
+
+[ADR 0335](decisions/0335-damage-falls-off-with-distance-and-the-ai-answers.md), `RULE` version 160, Enhanced's column.
+**In the original** a shot does all of its damage until its life runs out, an ER PPC's at more than twice its listed
+range. **Here** everybody's does all of it to the listed range and a straight line less to nothing at twice it; a PPC's
+splash fades with it, a missile's does not; no round flies farther or less far. The Enhanced HUD's weapons table turns a
+weapon's range red where nothing would be left. **Classic's keep all of it.** **To put it back**:
+`MERCS_RANGE_FALLOFF=whole`. **To have it in Classic**: `falls`.
+
 ## A Mech woken by an attack starts in three seconds, Enhanced, 2026-12-24 — built, unflown
 
 [ADR 0334](decisions/0334-held-mechs-wake-together-and-start-quickly.md), `RULE` version 159, Enhanced's column. **In the

@@ -2421,14 +2421,29 @@ fn flat_panel(size: (u32, u32), fitted: [f32; 9], right: bool, bottom: bool, wid
     Panel::from_forward(times(flat, wide))
 }
 
+/// The colour of a weapon's range in the table: its row's `ink`, and red
+/// where the target stands so far that nothing would be left of the shot.
+fn range_ink(
+    weapon: &mercs_render::hud::WeaponState,
+    distance: Option<f32>,
+    ink: Colour,
+) -> Colour {
+    if weapon.nothing_m > 0.0 && distance.is_some_and(|d| d >= weapon.nothing_m) {
+        RED
+    } else {
+        ink
+    }
+}
+
 /// **The weapons table**, the reference's, on its plane at the frame's
 /// bottom right: a row a weapon in the chassis's order under AMMO, RANGE,
 /// WEAPON, STATUS and GROUP; its rounds or `∞`, its range (the far edge of
 /// the band the reticle tests), its name as BattleTech writes it, its
 /// status (RDY, FIRE, the recycle's seconds, EMPTY, DST), and the five
 /// groups' numerals, its own on a lit square. The selected row outlined; a
-/// row yellow while the target stands outside its band; a lost weapon's
-/// red and hatched.
+/// row yellow while the target stands outside its band, its range red where
+/// nothing would be left of the shot ([`range_ink`]); a lost weapon's red and
+/// hatched.
 ///
 /// **At the top right** (`top_right`, the Active cockpit's place, the
 /// board's) the table lies on the target panel's fitted plane, which leans
@@ -2523,7 +2538,14 @@ fn weapons(pen: &mut Pen<'_, '_>, hud: &HudState, place: Table) {
             }
         }
         let range = format!("{}", weapon.band_m[1].round() as i32);
-        pen.text(at(RANGE_RIGHT, base), TABLE_TEXT, &range, ink, Align::Right);
+        let range_ink = range_ink(weapon, distance, ink);
+        pen.text(
+            at(RANGE_RIGHT, base),
+            TABLE_TEXT,
+            &range,
+            range_ink,
+            Align::Right,
+        );
         let name = crate::cockpit_instruments::weapon_label(&weapon.name);
         pen.text(at(NAME_LEFT, base), TABLE_TEXT, &name, ink, Align::Left);
         let (words, colour) = match status {
@@ -7614,6 +7636,23 @@ mod tests {
         hud
     }
 
+    /// **A weapon's range is its row's colour, and red once nothing would be
+    /// left of its shot** (`RULE` 160): yellow from its listed range to
+    /// there, and to any distance where no rule has it fall off.
+    #[test]
+    fn a_range_is_red_where_nothing_is_left_of_the_shot() {
+        let mut weapon = catapult().weapons[0];
+        assert_eq!(weapon.band_m, [0.0, 270.0]);
+        weapon.nothing_m = 507.0;
+        for (distance, ink) in [(200.0, GREEN), (300.0, YELLOW), (506.0, YELLOW)] {
+            assert_eq!(range_ink(&weapon, Some(distance), ink), ink);
+        }
+        assert_eq!(range_ink(&weapon, Some(507.0), YELLOW), RED);
+        assert_eq!(range_ink(&weapon, None, GREEN), GREEN);
+        weapon.nothing_m = 0.0;
+        assert_eq!(range_ink(&weapon, Some(2_000.0), YELLOW), YELLOW);
+    }
+
     /// **The table lists the weapons in the chassis's order**, whatever
     /// order the recovered columns hold them in.
     #[test]
@@ -9031,6 +9070,7 @@ mod tests {
                 phase,
                 slot: slot as u8,
                 band_m: [0.0, range],
+                nothing_m: 0.0,
                 recycle_left_s: 0.7,
                 recycle_spent: 0.75,
                 destroyed,

@@ -1132,6 +1132,10 @@ pub struct Effect {
     /// sweep alone deals damage there. Such an effect is drawn and heard as
     /// any other and splashes nothing. `false` for every other effect.
     pub splash_withheld: bool,
+    /// **What is left of its splash** (`RULE` version 160, ADR 0335;
+    /// [`crate::range_falloff`]): under 1 only for a PPC's impact past the
+    /// weapon's listed range. See [`EffectPool::fade_next`].
+    pub fade: f32,
 }
 
 /// The requested effect indices whose spawn registers a point light and a
@@ -1386,6 +1390,8 @@ pub struct EffectPool {
     /// in [`EffectPool::advance`] beside the cards'. Always empty under the
     /// original's rule. See [`crate::splash_crowd`].
     launched: Vec<LaunchedSplash>,
+    /// What is left of the next impact's splash: [`EffectPool::fade_next`].
+    next_fade: f32,
 }
 
 /// **One launcher's splash** under the per-launcher crowd (`RULE` version
@@ -1405,6 +1411,8 @@ pub struct LaunchedSplash {
     pub remaining_ticks: i32,
     /// The actor the damage is attributed to.
     pub owner: Option<u32>,
+    /// What is left of it, as [`Effect::fade`].
+    pub fade: f32,
 }
 
 /// **What a rising mover's move meets above it**: the segment its top
@@ -1456,6 +1464,7 @@ impl EffectPool {
             cosmetic_draws: CosmeticDraws::Simulation,
             presentation_random: ClassicRandom::new(),
             launched: Vec::new(),
+            next_fade: 1.0,
         }
     }
 
@@ -2122,6 +2131,7 @@ impl EffectPool {
             lit: registers_light(index),
             launcher: None,
             splash_withheld: false,
+            fade: 1.0,
         });
         if BURST_FOLLOWERS.contains(&index) {
             // The second effect, after the card is placed; its own outcome
@@ -2172,6 +2182,13 @@ impl EffectPool {
         outcome
     }
 
+    /// **The next shot's impact splashes `left` of what it would** (`RULE`
+    /// version 160, ADR 0335): told before [`Self::spawn_from`], which spends
+    /// it. A PPC's alone is asked; at nothing it splashes nothing.
+    pub fn fade_next(&mut self, left: f32) {
+        self.next_fade = left;
+    }
+
     /// **Spawn a shot's impact effect, knowing its launcher** (`RULE`
     /// version 101, ADR 0204; see [`crate::splash_crowd`]).
     ///
@@ -2195,7 +2212,13 @@ impl EffectPool {
         struck: Option<u32>,
         launcher: Option<crate::splash_crowd::Launcher>,
     ) -> SpawnOutcome {
+        let fade = std::mem::replace(&mut self.next_fade, 1.0);
         let outcome = self.spawn_on(code, position, owner, struck);
+        if let SpawnOutcome::Created(slot) = outcome
+            && let Some(card) = self.slots[slot].effect.as_mut()
+        {
+            card.fade = fade;
+        }
         let Some(launcher) = launcher else {
             return outcome;
         };
@@ -2233,6 +2256,7 @@ impl EffectPool {
             position,
             remaining_ticks: record.lifetime_ticks,
             owner,
+            fade,
         });
         outcome
     }
@@ -2279,7 +2303,10 @@ impl EffectPool {
             let Some(record) = TABLE.get(splash.index) else {
                 return false;
             };
-            if record.splashes() && (bypass || SPLASH_INDICES.contains(&splash.index)) {
+            if record.splashes()
+                && splash.fade > 0.0
+                && (bypass || SPLASH_INDICES.contains(&splash.index))
+            {
                 let elapsed = record.lifetime_ticks - splash.remaining_ticks;
                 let slot = &slots[splash.slot];
                 let under = |rule: SplashSphere| {
@@ -2293,8 +2320,8 @@ impl EffectPool {
                         position: splash.position,
                         radius: under(sphere),
                         other_radius: under(sphere.other()),
-                        damage: record.damage_per_tick * scale,
-                        heat: record.heat_per_tick * scale,
+                        damage: record.damage_per_tick * scale * splash.fade,
+                        heat: record.heat_per_tick * scale * splash.fade,
                         owner: splash.owner,
                     },
                 ));
@@ -2357,6 +2384,7 @@ impl EffectPool {
                 lit: false,
                 launcher: None,
                 splash_withheld: false,
+                fade: 1.0,
             });
             placed += 1;
         }
@@ -2549,6 +2577,7 @@ impl EffectPool {
             let carried = effect.launcher.is_some();
             if !carried
                 && !effect.splash_withheld
+                && effect.fade > 0.0
                 && record.splashes()
                 && (bypass || SPLASH_INDICES.contains(&effect.index))
             {
@@ -2565,8 +2594,8 @@ impl EffectPool {
                     position: effect.position,
                     radius: under(sphere),
                     other_radius: under(sphere.other()),
-                    damage: record.damage_per_tick * scale,
-                    heat: record.heat_per_tick * scale,
+                    damage: record.damage_per_tick * scale * effect.fade,
+                    heat: record.heat_per_tick * scale * effect.fade,
                     owner: effect.owner,
                 });
                 turns.push(turn);
