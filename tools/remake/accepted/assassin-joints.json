@@ -1,0 +1,44 @@
+{
+  "node_10": {
+    "part": "AS1RFTOE",
+    "away": 48.8,
+    "seat": 7.4,
+    "why": "the archive's own ankle hinge, on the top of the front plate, unmoved: the round form found is the plate's outline, no disc. A tongue of the shin in both plates fills the joint (chain1\\ankle.png). The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_11": {
+    "part": "AS1RRTOE",
+    "away": 42.4,
+    "seat": 20.9,
+    "why": "the archive's own heel hinge, unmoved: the round form found is the heel plate's outline, no disc; the seat's 21 is the original keys' heel flex, the game's walk keeps the foot flat. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_12": {
+    "part": "AS1_HEAD",
+    "away": 55.5,
+    "seat": 2.7,
+    "why": "the archive's waist hinge, over the middle of the drawn turntable; the round form found is the hip block's side. The seat is 3. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_22": {
+    "part": "AS1_LARM",
+    "away": 50.8,
+    "seat": 13.7,
+    "why": "the archive's shoulder hinge, inside the shoulder cap; the round form found is the cap's own chamfers. The arms swing 14 degrees at most. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_24": {
+    "part": "AS1_RARM",
+    "away": 51.5,
+    "seat": 14.4,
+    "why": "the archive's shoulder hinge, inside the shoulder cap; the round form found is the cap's own chamfers. The arms swing 14 degrees at most. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_5": {
+    "part": "AS1LFTOE",
+    "away": 48.8,
+    "seat": 8.0,
+    "why": "the archive's own ankle hinge, on the top of the front plate, unmoved: the round form found is the plate's outline, no disc. A tongue of the shin in both plates fills the joint (chain1\\ankle.png). The owner flew the Mech and passed it as it stands (2026-12-23)"
+  },
+  "node_6": {
+    "part": "AS1LRTOE",
+    "away": 42.4,
+    "seat": 20.9,
+    "why": "the archive's own heel hinge, unmoved: the round form found is the heel plate's outline, no disc; the seat's 21 is the original keys' heel flex, the game's walk keeps the foot flat. The owner flew the Mech and passed it as it stands (2026-12-23)"
+  }
+}

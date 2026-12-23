@@ -1,0 +1,247 @@
+{
+ "format": "mercs-remake-package/1",
+ "chassis": "assassin",
+ "axes": "archive model units, y up; the Mech faces +z, so its own left is +x",
+ "triangles": 40273,
+ "parts": {
+  "AS1DECLL": {
+   "node": 65540,
+   "triangles": 0,
+   "drawn": false
+  },
+  "AS1DECLR": {
+   "node": 65545,
+   "triangles": 0,
+   "drawn": false
+  },
+  "AS1LFTOE": {
+   "node": 65541,
+   "triangles": 1084,
+   "drawn": true
+  },
+  "AS1LLLEG": {
+   "node": 65539,
+   "triangles": 2030,
+   "drawn": true
+  },
+  "AS1LRTOE": {
+   "node": 65542,
+   "triangles": 444,
+   "drawn": true
+  },
+  "AS1LULEG": {
+   "node": 65538,
+   "triangles": 2764,
+   "drawn": true
+  },
+  "AS1RFTOE": {
+   "node": 65546,
+   "triangles": 1084,
+   "drawn": true
+  },
+  "AS1RLLEG": {
+   "node": 65544,
+   "triangles": 2030,
+   "drawn": true
+  },
+  "AS1RRTOE": {
+   "node": 65547,
+   "triangles": 444,
+   "drawn": true
+  },
+  "AS1RULEG": {
+   "node": 65543,
+   "triangles": 2764,
+   "drawn": true
+  },
+  "AS1WINSH": {
+   "node": 65549,
+   "triangles": 1036,
+   "drawn": true
+  },
+  "AS1_HEAD": {
+   "node": 65548,
+   "triangles": 12838,
+   "drawn": true
+  },
+  "AS1_HIPS": {
+   "node": 65537,
+   "triangles": 3094,
+   "drawn": true
+  },
+  "AS1_LARM": {
+   "node": 65558,
+   "triangles": 5072,
+   "drawn": true
+  },
+  "AS1_RARM": {
+   "node": 65560,
+   "triangles": 4540,
+   "drawn": true
+  }
+ },
+ "cockpit_parts": {
+  "AS1_HEAD": {
+   "node": 65548,
+   "triangles": 12421
+  }
+ },
+ "moved_nodes": {
+  "65538": {
+   "authored_key": 2,
+   "position": [
+    106.0,
+    505.5,
+    5.2
+   ]
+  },
+  "65539": {
+   "authored_key": 3,
+   "position": [
+    153.0,
+    283.6,
+    14.0
+   ]
+  },
+  "65543": {
+   "authored_key": 7,
+   "position": [
+    -110.0,
+    505.5,
+    5.2
+   ]
+  },
+  "65544": {
+   "authored_key": 8,
+   "position": [
+    -157.0,
+    283.6,
+    14.0
+   ]
+  }
+ },
+ "drawn_muzzles": {
+  "65559": {
+   "authored_key": 23,
+   "position": [
+    352.0,
+    650.0,
+    345.0
+   ]
+  },
+  "65561": {
+   "authored_key": 25,
+   "position": [
+    -371.3,
+    652.2,
+    311.0
+   ]
+  }
+ },
+ "barrels": [
+  {
+   "part": "AS1_RARM",
+   "mesh": "AS1_RARM@barrel0",
+   "muzzle": 25,
+   "tip": [
+    -371.3,
+    652.2,
+    311.0
+   ],
+   "root": 102.0,
+   "triangles": 1049
+  }
+ ],
+ "gait": {
+  "bob": 0.2,
+  "crouch": 0.1,
+  "duty_floor": 0.7,
+  "lead": 0.72,
+  "reverse_bob": 0.43,
+  "reverse_centre": 0.56,
+  "reverse_duty": 0.45,
+  "reverse_lead": 0.65,
+  "reverse_stride": 1.6,
+  "run_bob": 0.58,
+  "run_compress": 0.07,
+  "run_duty": 0.2,
+  "run_lift": 1,
+  "run_rise": 0.03,
+  "run_stride": 1.99,
+  "stretch": 0.35,
+  "stride": 0.88,
+  "toward_higher": 0.1
+ },
+ "maps": {
+  "albedo.png": [
+   2048,
+   2048
+  ],
+  "orm.png": [
+   2048,
+   2048
+  ],
+  "paint_mask.png": [
+   2048,
+   2048
+  ],
+  "camo.png": [
+   2048,
+   2048
+  ],
+  "normal.png": [
+   2048,
+   2048
+  ],
+  "number.png": [
+   2048,
+   2048
+  ],
+  "insignia.png": [
+   2048,
+   2048
+  ]
+ },
+ "rig_check": {
+  "watched": {
+   "fire origin centre_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin head": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin left_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_arm": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_leg": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "fire origin right_torso": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   },
+   "the eye": {
+    "moved": 0.0,
+    "hinges_moved": 0.0
+   }
+  },
+  "limit": 10.0,
+  "forced": false
+ }
+}
