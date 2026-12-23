@@ -593,6 +593,18 @@ fn the_departure_screen_names_no_other_contract() {
             );
         }
     }
+    // A contract's own two lines beside its dates.
+    for (name, own) in [
+        ("lut1cam1", "leads on to the story's last mission"),
+        ("gra1cam1", "ends the career"),
+    ] {
+        let mut shell = company(&archive, &[name, "mas8cam1"], name);
+        shell.select_offer(0);
+        shell.accept_offer(&archive);
+        for texts in both(&mut shell, &archive, &format!("{name}-departure")) {
+            assert!(texts.iter().any(|t| t.contains(own)), "{own}: {texts:?}");
+        }
+    }
 }
 
 fn result(success: bool) -> MissionReturn {

@@ -1462,37 +1462,19 @@ pub(super) fn departure(
         )
         .bottom()
             + 8.0;
-        // The date and what this departure means for it (item 17): every
-        // warning, and the two lines that say how long and when back. The
-        // board showed the rest; this page has no scroll.
+        // The date and what this departure means for it (item 17).
         let dated = format!("Current date  {}", departure.calendar.date);
         let mut notes: Vec<(&str, theme::Colour)> = Vec::new();
         if !departure.calendar.date.is_empty() {
             notes.push((&dated, palette::TEXT));
-            let (warnings, plain): (Vec<_>, Vec<_>) =
-                departure.calendar.lines.iter().partition(|l| l.warning);
-            notes.extend(
-                plain
-                    .iter()
-                    .filter(|l| {
-                        [
-                            "Runs ",
-                            "A generated",
-                            "Projected return",
-                            "The company waits",
-                            "No dates",
-                            "This campaign",
-                        ]
-                        .iter()
-                        .any(|start| l.text.starts_with(start))
-                    })
-                    .map(|l| (l.text.as_str(), palette::TEXT_MUTED)),
-            );
-            notes.extend(
-                warnings
-                    .iter()
-                    .map(|l| (l.text.as_str(), palette::AMBER_BRIGHT)),
-            );
+            notes.extend(departure.calendar.lines.iter().map(|l| {
+                let ink = if l.warning {
+                    palette::AMBER_BRIGHT
+                } else {
+                    palette::TEXT_MUTED
+                };
+                (l.text.as_str(), ink)
+            }));
         }
         notes.push((
             "Commit to this contract and its intervening missions. Purchases, hiring and sales resume when the contract is resolved.",
@@ -5355,6 +5337,25 @@ mod tests {
         vec![Block::Paragraph(text.to_owned())]
     }
 
+    /// The departure's date lines at their fullest: the contract's own.
+    fn own_calendar() -> mercs_shell::shell::CalendarView {
+        let mut calendar = calendar();
+        calendar.lines.retain(|l| {
+            ["Runs ", "The company waits", "Projected", "One outcome"]
+                .iter()
+                .any(|own| l.text.starts_with(own))
+        });
+        assert_eq!(calendar.lines.len(), 4);
+        calendar.lines.insert(
+            3,
+            mercs_shell::shell::CalendarLine {
+                warning: false,
+                text: "This contract leads on to the story's last mission.".into(),
+            },
+        );
+        calendar
+    }
+
     /// A selected offer's date lines at their fullest: a wait, a return, a
     /// date warning with its note, a board change and an ending.
     fn calendar() -> mercs_shell::shell::CalendarView {
@@ -5884,7 +5885,7 @@ mod tests {
                 tonnage: 0,
             }],
             can_depart: true,
-            calendar: calendar(),
+            calendar: own_calendar(),
             terms: terms(),
         };
         check(

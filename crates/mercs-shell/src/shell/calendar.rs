@@ -134,6 +134,22 @@ fn board_keeps(board: &[String], offer: &Offer, source: &impl ResourceSource) ->
     })
 }
 
+/// Which of an offer's lines a screen shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Notes {
+    /// What is about that contract alone: its dates, the wait, the return,
+    /// and whether it ends the career or the story.
+    OwnTerms,
+    /// Those, and what taking it does to the other offers and the board.
+    WithTheBoard,
+}
+
+/// What the contracts board says beside the picked offer.
+const BOARD_NOTES: Notes = Notes::WithTheBoard;
+/// What the departure says of the contract about to be signed: nothing of
+/// any other.
+const DEPARTURE_NOTES: Notes = Notes::OwnTerms;
+
 impl Shell {
     /// **Give a career its calendar, or bring an older one up to what it can
     /// now show.** A career saved before the calendar gets an estimate from
@@ -259,6 +275,15 @@ impl Shell {
         index: usize,
         source: &impl ResourceSource,
     ) -> CalendarView {
+        self.offer_lines(index, source, BOARD_NOTES)
+    }
+
+    fn offer_lines(
+        &self,
+        index: usize,
+        source: &impl ResourceSource,
+        notes: Notes,
+    ) -> CalendarView {
         let mut view = CalendarView {
             date: self.date_label(),
             lines: Vec::new(),
@@ -309,9 +334,15 @@ impl Shell {
         }
         let after =
             (!career.free_play_unlocked).then(|| progression::aftermath(&offer.definition, source));
+        let with_the_board = notes == Notes::WithTheBoard;
         let mut planning_note = false;
         let mut redrawn = false;
-        for (other_index, other) in contract.offers.iter().enumerate() {
+        let others: &[Offer] = if with_the_board {
+            &contract.offers
+        } else {
+            &[]
+        };
+        for (other_index, other) in others.iter().enumerate() {
             if other_index == index {
                 continue;
             }
@@ -399,15 +430,16 @@ impl Shell {
                 view.lines
                     .push(warning("One outcome of this contract ends the career."));
             }
-            if after.unresolved && after.boards.is_empty() && !after.completes_story {
+            let unknown = after.unresolved && after.boards.is_empty() && !after.completes_story;
+            if with_the_board && unknown {
                 view.lines
                     .push(info("What follows this contract is not on record."));
-            } else if !after.boards.is_empty() {
+            } else if with_the_board && !after.boards.is_empty() {
                 view.lines.push(info(
                     "Taking a job replaces this board with the one its story branch opens.",
                 ));
             }
-        } else {
+        } else if with_the_board {
             view.lines
                 .push(info("Free play: the board is drawn again after every job."));
         }
@@ -418,8 +450,8 @@ impl Shell {
         view
     }
 
-    /// The departure review's lines: the offer being signed, or the linear
-    /// campaign's next contract.
+    /// The departure review's lines: the offer being signed and no other,
+    /// or the linear campaign's next contract.
     pub(super) fn departure_calendar(&self, source: &impl ResourceSource) -> CalendarView {
         let board = self
             .contract
@@ -429,7 +461,7 @@ impl Shell {
             && self.departure_offer.is_some()
             && let Some(at) = self.picked_offer()
         {
-            return self.offer_calendar(at, source);
+            return self.offer_lines(at, source, DEPARTURE_NOTES);
         }
         let mut view = CalendarView {
             date: self.date_label(),

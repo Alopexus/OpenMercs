@@ -6,8 +6,8 @@ pub struct DepartureView {
     pub definition: String,
     pub lance: Vec<LanceLine>,
     pub can_depart: bool,
-    /// The current date and what this departure means for it and for the
-    /// other offers, as the board showed them.
+    /// The current date and what this departure means for it: the board's
+    /// lines about this contract, and none about the other offers.
     pub calendar: CalendarView,
     /// The contract's terms as the board showed them (item 25).
     pub terms: Terms,
