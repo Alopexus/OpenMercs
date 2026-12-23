@@ -6256,6 +6256,10 @@ pub fn selftest_screens(bytes: &[u8]) {
     if std::env::var_os("MERCS_SELFTEST_COOP").is_some() {
         return selftest_coop_page(bytes);
     }
+    // `MERCS_SELFTEST_CREDITS=skip|whole`: the credits in a window alone.
+    if let Ok(how) = std::env::var("MERCS_SELFTEST_CREDITS") {
+        return selftest_credits(bytes.to_vec(), how.trim() == "whole");
+    }
     let root = std::env::temp_dir().join(format!("mercs-shell-selftest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut shell = Shell::new(SaveStore::new(root.clone()));
@@ -11695,6 +11699,8 @@ fn instant_action_seated(
 /// carry out.
 struct ShellApp<'a> {
     opening: Option<crate::opening::Opening>,
+    /// The credits while they roll (ADR 0339).
+    credits: Option<crate::credits::Roll>,
     vr: crate::vr_frames::VrFrames,
     pointers: crate::vr_shell::Pointers,
     environment: crate::shell_environment::Environment,
@@ -11904,6 +11910,23 @@ fn shell_menu_steps(
     steps
 }
 
+/// Whether this frame has a press that asks to skip the credits: any of the
+/// pad's buttons, or a step a flight device's button (or a script) made.
+fn skips_credits(
+    now: &crate::pad::PadState,
+    before: &crate::pad::PadState,
+    steps: &[crate::pad_bindings::MenuNav],
+) -> bool {
+    use crate::pad_bindings::MenuNav as Nav;
+    (now.connected
+        && crate::pad::PadButton::ALL
+            .iter()
+            .any(|&button| now.pressed(before, button)))
+        || steps
+            .iter()
+            .any(|step| !matches!(step, Nav::Up | Nav::Down | Nav::Left | Nav::Right))
+}
+
 /// **One frame's pad steps through the shell** (`ShellApp::read_pad`'s
 /// tail, and a test's way in): the on-screen keyboard's, B's chain of
 /// backs, Menu's LAUNCH, and the rest as the focus's moves and presses.
@@ -12091,6 +12114,7 @@ impl<'a> ShellApp<'a> {
         keyboard.set_board(ui.fits_touch());
         Self {
             opening: None,
+            credits: None,
             vr: crate::vr_frames::VrFrames::for_shell(),
             pointers: Default::default(),
             archive,
@@ -12200,6 +12224,10 @@ impl<'a> ShellApp<'a> {
     fn shell_back(&mut self) {
         if let Some(opening) = &mut self.opening {
             opening.skip();
+            return;
+        }
+        if let Some(roll) = &mut self.credits {
+            roll.press();
             return;
         }
         use crate::pad_bindings::MenuNav;
@@ -12359,6 +12387,13 @@ impl<'a> ShellApp<'a> {
         if self.focus_log && !steps.is_empty() {
             println!("pad-focus: frame {frame} steps {steps:?}");
         }
+        // The credits take every button; a stick at rest or drifting is none.
+        if let Some(roll) = &mut self.credits {
+            if skips_credits(&now, &before, &steps) {
+                roll.press();
+            }
+            return;
+        }
         // **The prompt up takes the steps** (the devices', the pad's, a
         // script's): nothing behind it moves.
         if crate::devices::prompt::with(|p| p.shown().is_some()) {
@@ -12484,6 +12519,11 @@ impl<'a> ShellApp<'a> {
         }
     }
 
+    /// Whether the shell is at the credits (ADR 0339).
+    fn credits_rolling(&self) -> bool {
+        self.shell.cinematic() == Some(mercs_shell::shell::Cinematic::Credits)
+    }
+
     fn directory_visibility(&self) {
         crate::net_shell::with(|p| {
             if p.open {
@@ -12576,7 +12616,18 @@ impl<'a> ShellApp<'a> {
             .environment
             .room_settled(self.shell.screen, self.shell.deployed());
         let situation = self.situation();
-        if self.opening.is_none() {
+        // The credits have the output to themselves while they roll.
+        if !self.credits_rolling() {
+            if self.credits.take().is_some() {
+                self.music.end_credits();
+            }
+        } else if self.credits.is_none() {
+            self.credits = Some(crate::credits::Roll::start(&mut self.music));
+        }
+        if let Some(roll) = &mut self.credits {
+            roll.step(&mut self.music);
+            self.repaint_due = true;
+        } else if self.opening.is_none() {
             self.music.update(&situation, curtain, settled);
         }
         let heard = crate::shell_sound::heard_as(self.shell.screen, self.shell.in_main_menu());
@@ -12651,6 +12702,7 @@ impl<'a> ShellApp<'a> {
                 pad_driving,
                 title_live,
                 pointers,
+                credits,
                 ..
             } = self;
             let mut effect = None;
@@ -12664,7 +12716,10 @@ impl<'a> ShellApp<'a> {
                     d.insert_temp(egui::Id::new(screens::TITLE_LIVE), *title_live);
                     d.remove::<bool>(egui::Id::new(screens::TITLE_SHOWN));
                 });
-                screens::draw(context, shell, archive, notice, &mut effect);
+                match credits.as_mut() {
+                    Some(roll) => roll.show(context),
+                    None => screens::draw(context, shell, archive, notice, &mut effect),
+                }
                 // P7: the traced textures built from the player's archive.
                 crate::resident_world::textures::traced::draw_progress(context);
                 title_up = context
@@ -12709,7 +12764,11 @@ impl<'a> ShellApp<'a> {
                     settled,
                 );
                 let before = shell.screen;
-                let produced = media.advance_shell(shell);
+                let produced = if credits.as_ref().is_some_and(crate::credits::Roll::over) {
+                    shell.finish_cinematic()
+                } else {
+                    media.advance_shell(shell)
+                };
                 if !matches!(produced, Effect::None) {
                     effect = Some(produced);
                 }
@@ -13623,6 +13682,8 @@ impl ApplicationHandler for ShellApp<'_> {
                 || self.ui.has_input()
                 || self.paint.is_none()
                 || self.media.active()
+                || self.credits.is_some()
+                || self.credits_rolling()
                 || self.letter.pending()
                 || self.budget.is_some()
                 || self.environment.busy()
@@ -15861,6 +15922,14 @@ mod screens {
         }
         // **The touch shell's pages of board 2** (`shell_touch`), on the
         // kit's frame; the desktop's below, unchanged, when it is not.
+        // The ending's film has gone and the credits come next: black between.
+        if shell.credits_due() && crate::media::ended(context) {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(Color32::BLACK))
+                .show(context, |_| {});
+            context.request_repaint();
+            return;
+        }
         let touch = crate::ui::touch::kit::fitted(context);
         if !touch && movie_fills_window(shell.screen) && crate::media::draw_fullscreen(context) {
             return;
@@ -18400,6 +18469,34 @@ mod screens {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod credits_input_tests {
+    use super::*;
+    use crate::pad::{PadButton, PadState};
+    use crate::pad_bindings::MenuNav as Nav;
+
+    /// **Any button of the pad skips the credits, no stick does**, and a
+    /// flight device's button does by the step it makes.
+    #[test]
+    fn every_pad_button_is_a_press_and_a_stick_is_not() {
+        let rest = PadState {
+            connected: true,
+            ..PadState::default()
+        };
+        for (index, button) in PadButton::ALL.into_iter().enumerate() {
+            let mut now = rest.clone();
+            now.buttons[index] = true;
+            assert!(skips_credits(&now, &rest, &[]), "{button:?}");
+            assert!(!skips_credits(&now, &now, &[]), "{button:?} held");
+        }
+        let mut pushed = rest.clone();
+        pushed.left = [0.0, -1.0];
+        assert!(!skips_credits(&pushed, &rest, &[Nav::Down]));
+        assert!(skips_credits(&rest, &rest, &[Nav::Accept]));
+        assert!(skips_credits(&rest, &rest, &[Nav::Back]));
     }
 }
 

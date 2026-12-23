@@ -464,6 +464,8 @@ pub struct Shell {
     departure: Option<String>,
     departure_offer: Option<Offer>,
     cinematic: Option<PendingCinematic>,
+    /// The ending on screen has had its credits (ADR 0339); never saved.
+    credits_rolled: bool,
     store: SaveStore,
     slots: Vec<SlotSummary>,
     slot_name_entry: String,
@@ -523,6 +525,7 @@ impl Shell {
             departure: None,
             departure_offer: None,
             cinematic: None,
+            credits_rolled: false,
             store,
             slots: Vec::new(),
             slot_name_entry: String::new(),
@@ -737,6 +740,11 @@ impl Shell {
         if self.cinematic.is_some() {
             self.screen = Screen::Cinematic;
             return Effect::None;
+        }
+        // The ending's one way on is the main menu: a career that is over has
+        // no Bridge to go back to.
+        if self.screen == Screen::Ending {
+            return self.ending_to_title();
         }
         // A design's working copy: BACK (Escape, a pad's B, Android's Back)
         // is its frame's CANCEL, which leaves or asks about the edits. Its
@@ -1328,7 +1336,13 @@ impl Shell {
         // and on the story's last battle too (ADR 0327).
         let defeated = self.ends_in_defeat(career, contract, success);
         if career.mode == Mode::MercenaryCommander && career.balance < 0 && !defeated {
-            self.play_cinematic(Cinematic::Insolvency, AfterCinematic::EndSession);
+            // In debt at the story's end: its poor film is this one.
+            let after = if cinematics::ends_the_story(career, contract) {
+                AfterCinematic::CreditsThenEndSession
+            } else {
+                AfterCinematic::EndSession
+            };
+            self.play_cinematic(Cinematic::Insolvency, after);
             return Effect::None;
         }
         // The story's end, once: a free-play `LUT4CAM1` settles below like
@@ -1340,7 +1354,7 @@ impl Shell {
             let after = if career.mode == Mode::MercenaryCommander {
                 AfterCinematic::Screen(Screen::StoryComplete)
             } else {
-                AfterCinematic::EndSession
+                AfterCinematic::CreditsThenEndSession
             };
             self.play_cinematic(Cinematic::StoryComplete, after);
             return Effect::None;
@@ -2000,6 +2014,7 @@ impl Shell {
         self.departure = None;
         self.departure_offer = None;
         self.cinematic = None;
+        self.credits_rolled = false;
         self.launched.clone_from(&file.career.deployment.launched);
         self.lab_working = None;
         self.repair_selection = [false; 8];
@@ -2036,8 +2051,12 @@ impl Shell {
 
     // ------------------------------------------------------------- the ending
 
+    /// To the main menu; past the ending's film if it still plays, so by way
+    /// of the credits where they are due.
     pub fn ending_to_title(&mut self) -> Effect {
-        self.screen = Screen::Title;
+        if !self.roll_the_endings_credits(Screen::Title) {
+            self.screen = Screen::Title;
+        }
         Effect::None
     }
 

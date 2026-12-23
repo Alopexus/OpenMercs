@@ -15,6 +15,13 @@ has no co-operative campaign.** A player without a Mech at the launch flies the 
 (`sva00std`), on any mission that does not supply its own craft. It is in no bay, save or price list, leaves no wreck,
 and losing it costs nothing. Single player is untouched. **To take it away**: `CoopLobby`'s `loan` set to `None`.
 
+## The credits roll after the story's last mission, both presets, 2026-12-24 — built, unflown
+
+[ADR 0339](decisions/0339-the-credits-roll-after-the-storys-last-mission.md), no `RULE`. **In the original** the story
+ends on its films and the menu. **Here** OpenMercs's credits follow the film that ends it (`MRICH`, `MPOORW`, or `MEND`
+in the linear mode), or come before the Bridge when the company plays on, over the remade "Opening Cinematic". Two
+presses of anything skip them. **To take them away**: the three places in `shell/cinematics.rs` that play them.
+
 ## A won contract hands over the list its definition carries, both presets, 2026-12-23 — built, unflown
 
 [ADR 0326](decisions/0326-a-won-contract-hands-over-its-list.md), no `RULE`. **In the original** it depends on the

@@ -125,6 +125,13 @@ out of time) plays `MDEATH` or `MPOORW` by what the contract's own report says
 became of the pilot, a lost `LUT4CAM1` in place of `MEND` among them. Classic is
 the original's. The table is in [ADR 0327](../decisions/0327-an-abort-is-not-the-end-of-a-career.md).
 
+## The credits after the story (OpenMercs, 2026-12-24)
+
+The original shows none. Here a roll follows the film that ends the story, under both presets: `MRICH` or `MPOORW` after
+`LUT4CAM1`, `MEND` in the linear mode, or the choice to play on. No other ending has it. It is one of the shell's
+cinematics (`Cinematic::Credits`), with no film. The cases are in
+[ADR 0339](../decisions/0339-the-credits-roll-after-the-storys-last-mission.md).
+
 ## What the films show
 
 Looked at 2026-12-23, eight frames or more from each. No film that could end a

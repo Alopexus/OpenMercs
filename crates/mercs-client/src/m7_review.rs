@@ -235,3 +235,85 @@ pub fn selftest_m7_native(bytes: Vec<u8>) {
         window = front.window.take();
     }
 }
+
+/// **The credits in the game's own window** (`MERCS_SELFTEST_CREDITS`, under
+/// `--selftest-shell`): a career that lost the story's last battle, on its
+/// ending. Its film, the credits after it on their track, then a skip
+/// (`=skip`), or the roll to its end (`=whole`); and the ending's page after
+/// them, its film not played again. Shots go to `MERCS_RENDER_OUT`.
+pub fn selftest_credits(bytes: Vec<u8>, whole: bool) {
+    let archive = Archive::open(bytes).unwrap();
+    let mut shell = Shell::new(SaveStore::new(
+        std::env::temp_dir().join(format!("mercs-credits-review-{}", std::process::id())),
+    ));
+    prepare_m7_review(&mut shell, &archive);
+    let mut lost = mercs_campaign::progression::load_definition("lut4cam1", &archive).unwrap();
+    lost.last_mission_success = false;
+    shell.contract = Some(lost);
+    let career = shell.career.as_mut().unwrap();
+    career.free_play_unlocked = false;
+    career.terminated = true;
+    shell.screen = mercs_shell::Screen::Ending;
+    assert!(shell.credits_due());
+    let mut event_loop = crate::new_event_loop().unwrap();
+    let mut front = ShellApp::new(&archive, &mut shell, None);
+    let mut turn = |front: &mut ShellApp, frames: u64| {
+        front.budget = Some(front.frames + frames);
+        front.repaint_due = true;
+        event_loop.run_app_on_screen(front).unwrap();
+    };
+    let shot = |front: &mut ShellApp, name: &str| {
+        front.shot = Some(format!("credits-{name}"));
+        front.write_shot();
+        front.shot = None;
+    };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !front.credits_rolling() {
+        assert!(Instant::now() < deadline, "the film never gave way");
+        turn(&mut front, 5);
+    }
+    println!("credits: they follow the film ({})", front.media.report());
+    let begun = Instant::now();
+    let place = |front: &ShellApp| {
+        format!(
+            "{:.2} s by the wall, the roll {}, the track {:?}, {} frames",
+            begun.elapsed().as_secs_f32(),
+            front.credits.as_ref().map_or("gone".into(), |r| r.place()),
+            front.music.credits_position(),
+            front.presented
+        )
+    };
+    let mut said = 0;
+    while begun.elapsed() < Duration::from_secs(8) || (whole && front.credits_rolling()) {
+        turn(&mut front, 30);
+        if begun.elapsed().as_secs() / 10 >= said {
+            println!("credits: {}", place(&front));
+            shot(&mut front, &format!("{:03}s", said * 10));
+            said += 1;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(200), "they never end");
+    }
+    if !whole {
+        front.shell_back();
+        turn(&mut front, 10);
+        assert!(front.credits_rolling(), "one press asks");
+        shot(&mut front, "ask");
+        front.shell_back();
+    }
+    let left = Instant::now();
+    while front.credits_rolling() {
+        assert!(left.elapsed() < Duration::from_secs(5), "they do not leave");
+        turn(&mut front, 5);
+    }
+    println!("credits: over at {:.2} s", begun.elapsed().as_secs_f32());
+    turn(&mut front, 60);
+    assert_eq!(front.shell.screen, mercs_shell::Screen::Ending);
+    assert!(front.media.completed(), "the film is not played again");
+    assert!(front.credits.is_none() && front.music.credits_position().is_none());
+    assert!(front.presented > 0 && !front.refused);
+    shot(&mut front, "after");
+    println!(
+        "credits: ok; the ending's page again, {}",
+        front.music.describe()
+    );
+}

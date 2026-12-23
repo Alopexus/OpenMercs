@@ -594,4 +594,4 @@ The [releases page](https://github.com/Alopexus/OpenMercs/releases) lists each v
 
 ## 15. Credits
 
-See the [credits and licences](../tools/release/NOTICE.txt) or open About in the game.
+See the [credits and licences](../tools/release/NOTICE.txt) or open About in the game. They also roll once the story's last mission is over; press any key or button twice to skip them.

@@ -52,7 +52,15 @@ pub struct Player {
 }
 pub fn requested(shell: &mercs_shell::Shell) -> Option<String> {
     match shell.screen {
-        mercs_shell::Screen::Cinematic => shell.cinematic().map(|c| c.resource().into()),
+        // The credits between the ending's film and its page keep the film,
+        // played, so that the page does not play it again.
+        mercs_shell::Screen::Cinematic if shell.credits_lead_to_the_ending() => {
+            shell.ending_film().map(str::to_owned)
+        }
+        mercs_shell::Screen::Cinematic => shell
+            .cinematic()
+            .and_then(|c| c.resource())
+            .map(str::to_owned),
         mercs_shell::Screen::Takeoff => Some("MTO".into()),
         mercs_shell::Screen::Briefing => shell
             .contract
@@ -81,12 +89,12 @@ pub(crate) fn root() -> PathBuf {
 }
 impl Player {
     pub fn advance_shell(&mut self, shell: &mut mercs_shell::Shell) -> mercs_shell::Effect {
-        if let Some(movie) = shell.cinematic()
-            && self.key.as_deref() == Some(movie.resource())
+        if let Some(film) = shell.cinematic().and_then(|c| c.resource())
+            && self.key.as_deref() == Some(film)
             && self.ended
         {
             let failure = (!matches!(self.status.as_str(), "Video complete" | "Video skipped"))
-                .then(|| format!("{}: {}", movie.resource(), self.status));
+                .then(|| format!("{film}: {}", self.status));
             let effect = shell.finish_cinematic();
             if let Some(failure) = failure {
                 shell.notice = Some(match shell.notice.take() {
@@ -96,6 +104,9 @@ impl Player {
             }
             self.sync(requested(shell));
             return effect;
+        }
+        if shell.credits_due() && self.key.as_deref() == shell.ending_film() && self.ended {
+            shell.ending_film_over();
         }
         if shell.screen == mercs_shell::Screen::Takeoff
             && self.key.as_deref() == Some("MTO")
@@ -486,6 +497,11 @@ fn current(context: &egui::Context) -> View {
     context
         .data(|d| d.get_temp::<View>(egui::Id::new("movie-view")))
         .unwrap_or_default()
+}
+
+/// Whether the film asked for has played, been skipped or not opened.
+pub fn ended(context: &egui::Context) -> bool {
+    current(context).ended
 }
 
 /// **The touch shell's picture** (board 2): black at `rect`, and the

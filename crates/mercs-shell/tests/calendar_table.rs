@@ -193,6 +193,8 @@ fn walk(source: &Archive, mode: Mode, policy: Policy, name: &str) -> Walk {
             Screen::StoryComplete => {
                 walk.ended = "the story's completion";
                 assert!(matches!(shell.finish_story(true, source), Effect::Saved(_)));
+                // The credits, then the Bridge.
+                shell.finish_cinematic();
                 assert!(shell.career.as_ref().unwrap().free_play_unlocked);
                 walk.log
                     .push(format!("story complete  {}", shell.date_label()));

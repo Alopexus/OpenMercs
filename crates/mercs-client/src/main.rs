@@ -51,6 +51,7 @@ mod controls_page;
 mod count_up;
 mod cpu_hint;
 mod crash_report;
+mod credits;
 mod crest;
 mod debris;
 mod designations;

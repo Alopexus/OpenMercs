@@ -411,7 +411,13 @@ fn a_commander_career_plays_its_story_to_the_finale_forks_and_founds_a_second() 
     assert!(resumed.career.as_ref().unwrap().terminated);
 
     // And a second career begins from the title, fresh.
+    // By way of the credits: the story is over (ADR 0339).
     shell.ending_to_title();
+    assert_eq!(
+        shell.cinematic(),
+        Some(mercs_shell::shell::Cinematic::Credits)
+    );
+    finish_cinematics(&mut shell);
     assert_eq!(shell.screen, Screen::Title);
     shell.new_career();
     shell.form.mode = Mode::MercenaryCommander;

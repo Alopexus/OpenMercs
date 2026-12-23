@@ -199,6 +199,47 @@ pub struct Music {
     /// The fade a bed is held at its level with: [`FADE_SECONDS`], or the
     /// main menu's first play's longer rise.
     holding_fade: f32,
+    /// The credits' track while they roll.
+    credits: Option<CreditsTrack>,
+}
+
+/// The remade soundtrack's "Opening Cinematic", behind the credits.
+const CREDITS_TRACK: Number = 21;
+
+/// **The credits' track** ([`Music::start_credits`]): once through, on the
+/// output the shell's own music leaves to it.
+#[derive(Default)]
+struct CreditsTrack {
+    /// `None` once decoded to its end, or where it did not open.
+    track: Option<Track>,
+    /// The shell's music has gone quiet and this has the output.
+    live: bool,
+    /// Skipped: fading out.
+    leaving: bool,
+}
+
+impl CreditsTrack {
+    /// Keep `queue` ahead, up to the track's last frame.
+    fn feed(&mut self, queue: &Mutex<MusicQueue>) {
+        while let Some(track) = &mut self.track {
+            if queue.lock().map_or(AHEAD, |q| q.queued()) >= AHEAD {
+                return;
+            }
+            let mut frames = Vec::with_capacity(CHUNK);
+            if let Err(reason) = track.fill(&mut frames, CHUNK) {
+                eprintln!("music: the credits go on in silence ({reason})");
+                self.track = None;
+                return;
+            }
+            let done = frames.is_empty() || track.finished();
+            if let Ok(mut queue) = queue.lock() {
+                queue.push(&frames);
+            }
+            if done {
+                self.track = None;
+            }
+        }
+    }
 }
 
 /// Whether the main menu's track has started yet in this run of the program.
@@ -354,6 +395,79 @@ impl Music {
         }
     }
 
+    /// **The credits' track in place of the shell's music**, which goes
+    /// quiet first and waits where it was ([`Self::end_credits`]): once
+    /// through, at the music level, whatever the shell's own music is set to
+    /// do. Its length in seconds, or `None` where the file does not open; the
+    /// shell's music makes room either way.
+    pub fn start_credits(&mut self) -> Option<f32> {
+        let track = match mission::remade_library().open(CREDITS_TRACK) {
+            Ok(track) => Some(track),
+            Err(reason) => {
+                eprintln!("music: the credits roll in silence ({reason})");
+                None
+            }
+        };
+        let seconds = track.as_ref().map(|track| track.seconds() as f32);
+        if let Some(seconds) = seconds {
+            println!("music: the credits over {CREDITS_TRACK} Opening Cinematic, {seconds:.1} s");
+        }
+        if self.enabled && self._stream.is_some() {
+            self.fade_to(0.0, DUCK_SECONDS);
+            self.credits = Some(CreditsTrack {
+                track,
+                ..CreditsTrack::default()
+            });
+        }
+        seconds
+    }
+
+    /// Seconds of the credits' track heard so far; `None` with none playing.
+    #[must_use]
+    pub fn credits_position(&self) -> Option<f32> {
+        if !self.credits.as_ref().is_some_and(|c| c.live) || self.failed.load(Ordering::Relaxed) {
+            return None;
+        }
+        let queue = self.queue.lock().ok()?;
+        Some((queue.played() as f64 / f64::from(mercs_audio::music::RATE)) as f32)
+    }
+
+    /// Keep the credits' track at its level and ahead of the device.
+    pub fn feed_credits(&mut self) {
+        let Some(credits) = &mut self.credits else {
+            return;
+        };
+        self.volume = crate::sound_settings::music_level();
+        if let Ok(mut queue) = self.queue.lock() {
+            if !credits.live {
+                if !queue.settled() || queue.gain() > 1e-4 {
+                    return;
+                }
+                self.suspended_queue = Some(std::mem::take(&mut *queue));
+                queue.fade_to(self.volume, 0.0);
+                credits.live = true;
+            } else if !credits.leaving {
+                queue.fade_to(self.volume, DUCK_SECONDS);
+            }
+        }
+        credits.feed(&self.queue);
+    }
+
+    /// Skipped: the track goes with the picture.
+    pub fn leave_credits(&mut self, seconds: f32) {
+        if let Some(credits) = &mut self.credits {
+            credits.leaving = true;
+        }
+        self.fade_to(0.0, seconds / self.volume.max(0.05));
+    }
+
+    /// The shell's own music back, where it was.
+    pub fn end_credits(&mut self) {
+        if self.credits.take().is_some_and(|credits| credits.live) {
+            self.end_opening();
+        }
+    }
+
     /// Open the device and find the tracks. A machine with no output device,
     /// or no music on disk, gets a player that does nothing.
     #[must_use]
@@ -389,6 +503,7 @@ impl Music {
             between_frames: feeds_between_frames(std::env::var(FEED_LEVER).ok().as_deref()),
             feeds: FeedLog::default(),
             holding_fade: FADE_SECONDS,
+            credits: None,
         };
         // One line beside the mission's own "audio:" lines, so a run log says
         // what the music is doing and which decoder is in the build.
@@ -556,6 +671,10 @@ impl Music {
     /// fade or level changes between frames). [`FEED_LEVER`] `=frames` makes
     /// it do nothing, as before.
     pub fn keep_fed(&mut self) {
+        if self.credits.is_some() {
+            self.feed_credits();
+            return;
+        }
         if self.suspended_queue.is_some() || !self.available() || self.playing.is_none() {
             return;
         }
@@ -945,6 +1064,60 @@ mod tests {
 
     fn library() -> Library {
         Library::discover()
+    }
+
+    /// **The credits' track plays once, whole**, and says nothing more: its
+    /// own frames in their order, 163.2 s of them, then the queue runs out
+    /// with no loop. Played through the device's side of the queue.
+    #[test]
+    fn the_credits_track_plays_once_to_its_end() {
+        let library =
+            Library::at(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/soundtrack"));
+        assert_eq!(library.title(CREDITS_TRACK), Some("Opening Cinematic"));
+        let track = library.open(CREDITS_TRACK).unwrap();
+        assert!(
+            (track.seconds() - 163.2).abs() < 0.001,
+            "{}",
+            track.seconds()
+        );
+        let mut credits = CreditsTrack {
+            track: Some(track),
+            ..CreditsTrack::default()
+        };
+        let queue = Mutex::new(MusicQueue::new());
+        queue.lock().unwrap().fade_to(1.0, 0.0);
+        let mut out = vec![0.0; 48_000 / 5 * 2];
+        let (mut passes, mut energy) = (0, 0.0_f64);
+        loop {
+            credits.feed(&queue);
+            let mut queue = queue.lock().unwrap();
+            if queue.queued() <= 1 {
+                break;
+            }
+            queue.render(&mut out, 2, 48_000);
+            energy += out.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
+            passes += 1;
+            assert!(passes < 1_000, "it loops");
+        }
+        assert!(credits.track.is_none());
+        assert_eq!(queue.lock().unwrap().played(), 7_833_600 - 1);
+        assert!(energy > 0.0);
+        // Fed again, nothing more comes.
+        credits.feed(&queue);
+        assert!(queue.lock().unwrap().queued() <= 1);
+    }
+
+    /// A track that is not there is none, and holds nothing up.
+    #[test]
+    fn no_credits_track_is_silence() {
+        let queue = Mutex::new(MusicQueue::new());
+        CreditsTrack::default().feed(&queue);
+        assert_eq!(queue.lock().unwrap().queued(), 0);
+        assert!(
+            Library::at(Path::new("no-such-folder"))
+                .open(CREDITS_TRACK)
+                .is_err()
+        );
     }
 
     #[test]

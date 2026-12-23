@@ -91,6 +91,8 @@ fn authored_cancellation_return_and_story_completion_reach_playable_boards() {
         shell.finish_story(true, &source),
         Effect::Saved(_)
     ));
+    assert_eq!(shell.cinematic(), Some(Cinematic::Credits));
+    shell.finish_cinematic();
     let offer = shell
         .contract
         .as_ref()
