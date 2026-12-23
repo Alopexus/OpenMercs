@@ -5635,6 +5635,13 @@ No decoded media or simulation state changes.
   economics remain in force. Faction logos are not exported to scratch CEL files;
   the shell uses its existing faction presentation.
 
+- The volumes: the original's *Audio Ctrl* menu has two, sound effects and
+  music. Ours has a master, effects, speech, music and interface, and a switch
+  for the shell's music. Each sound is given its kind where it is started
+  (`mercs_audio::Kind`), and a level multiplies the voice's own gain, so with
+  every level at full the mix is the same samples as without them. A film's
+  sound is one mixed track and follows the master alone; a contract's briefing
+  and the founding letter are speech.
 - Instant Action's seed (ADR 0274, for the owner's word): the original seeds
   the stream with the clock and shows no seed. Ours shows one and mixes the
   typed seed (`instant_action::mix_seed`, MurmurHash3's `fmix32` over the seed

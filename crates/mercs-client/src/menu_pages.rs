@@ -2383,6 +2383,23 @@ pub(super) fn stepper(
     stepper_with(ui, text, value, range, step, &format!("{value:.2}"), None, None, ROW_HEIGHT)
 }
 
+/// **A level**: a stepper from off to full by twentieths, its figure a
+/// percentage and a DEFAULT key where it has been moved.
+pub(super) fn level_row(ui: &mut Ui, text: &str, value: f32, default: f32) -> Option<f32> {
+    let figure = crate::sound_settings::level_words(value);
+    stepper_with(
+        ui,
+        text,
+        value,
+        0.0..=1.0,
+        0.05,
+        &figure,
+        Some(default),
+        None,
+        ROW_HEIGHT,
+    )
+}
+
 /// **A stepper with its figure written by the caller**, and, given a
 /// default, a mark on the track where the default stands and a DEFAULT key
 /// on the row, left of the figure, that returns it there (lit while the

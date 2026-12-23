@@ -1,14 +1,16 @@
 // **The Options page's music**, on the Presentation tab (the mission-music
-// ADR): the career's two settings, the soundtrack and its loop, then this
-// machine's two, the original soundtrack's folder and the music level, in
-// `sound.json` beside the saves (`sound_settings`); and the sound library
-// Enhanced plays (ADR 0208), this machine's too.
+// ADR): the volume of each kind of sound; the career's two settings, the
+// soundtrack and its loop; then this machine's, whether the shell has music
+// and the original soundtrack's folder, in `sound.json` beside the saves
+// (`sound_settings`); and the sound library Enhanced plays (ADR 0208), this
+// machine's too.
 //
 // Included into the shell's screens beside `menu_pages`, whose controls it
 // draws with.
 
-use super::menu_pages::{choice_row, field, note, section, stepper, toggle};
+use super::menu_pages::{choice_row, field, level_row, note, section, toggle};
 use super::*;
+use crate::sound_settings::Level;
 use mercs_campaign::ruleset::{MusicLoop, Soundtrack};
 
 thread_local! {
@@ -19,6 +21,60 @@ thread_local! {
     /// file's tags, which is not a thing to do every frame.
     static FOUND: std::cell::RefCell<Option<(std::path::PathBuf, String)>> =
         const { std::cell::RefCell::new(None) };
+    /// The level moved and not yet heard: its sample waits for the pointer
+    /// to be let go.
+    static MOVED: std::cell::Cell<Option<Level>> = const { std::cell::Cell::new(None) };
+    /// The page held at its volumes, for the screen self-test's picture.
+    static AT_VOLUME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Hold the page scrolled to its volumes, or let it go.
+pub(crate) fn hold_at_volume(hold: bool) {
+    AT_VOLUME.with(|at| at.set(hold));
+}
+
+/// **Volume**: a row a level, in one column. A level moved is heard at once
+/// in whatever is sounding, and a short sound of its kind is played when it
+/// is let go.
+fn volume(ui: &mut Ui) {
+    ui.add_space(8.0);
+    if AT_VOLUME.with(std::cell::Cell::get) {
+        ui.scroll_to_cursor_animation(Some(egui::Align::Min), egui::style::ScrollAnimation::none());
+    }
+    section(ui, "Volume");
+    for level in Level::ALL {
+        if level == Level::Music
+            && let Some(set) = crate::sound_settings::music_lever()
+        {
+            note(
+                ui,
+                &format!(
+                    "Music: {} (set by {})",
+                    crate::sound_settings::level_words(set),
+                    crate::sound_settings::MUSIC_LEVER
+                ),
+            );
+            continue;
+        }
+        if let Some(value) = level_row(ui, level.name(), level.now(), level.default()) {
+            if let Err(error) = level.set(value) {
+                eprintln!("sound: {error}");
+            }
+            MOVED.with(|moved| moved.set(Some(level)));
+            ui.ctx().request_repaint();
+        }
+    }
+    if !ui.input(|i| i.pointer.any_down())
+        && let Some(level) = MOVED.with(std::cell::Cell::take)
+    {
+        crate::sound_settings::play_sample(level);
+        ui.ctx().request_repaint();
+    }
+    ui.add_space(6.0);
+    note(
+        ui,
+        "Speech is the Mech's computer, your lance, briefings and announcements. Films follow the master volume.",
+    );
 }
 
 /// What the folder holds, read once per folder.
@@ -36,9 +92,10 @@ fn found(folder: &std::path::Path) -> String {
     })
 }
 
-/// **Music**: the career's soundtrack and loop, then the machine's folder
-/// and level.
+/// **Volume**, then **Music**: the career's soundtrack and loop, then the
+/// machine's switch for the shell's and its folder.
 pub(super) fn music(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::OptionsView) {
+    volume(ui);
     let p = view.ruleset.presentation;
     ui.add_space(8.0);
     section(ui, "Music");
@@ -63,6 +120,12 @@ pub(super) fn music(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::O
         } else {
             MusicLoop::Seamless
         });
+    }
+    let menus = crate::sound_settings::current().shell_music;
+    if toggle(ui, "Music in the menus", menus)
+        && let Err(error) = crate::sound_settings::change(|s| s.shell_music = !menus)
+    {
+        eprintln!("sound: {error}");
     }
     ui.add_space(6.0);
     note(
@@ -110,32 +173,6 @@ pub(super) fn music(ui: &mut Ui, shell: &mut Shell, view: &mercs_shell::shell::O
         (None, None) => "No folder selected. Using remade tracks. Original tracks use tags or numbered filenames.".to_string(),
     };
     note(ui, &shown);
-    ui.add_space(8.0);
-    match crate::sound_settings::music_lever() {
-        Some(level) => {
-            section(ui, "Music level");
-            note(
-                ui,
-                &format!(
-                    "{} (set by {})",
-                    crate::sound_settings::level_words(level),
-                    crate::sound_settings::MUSIC_LEVER
-                ),
-            );
-        }
-        None => {
-            if let Some(level) = stepper(
-                ui,
-                "Music volume",
-                settings.music_level,
-                0.0..=1.0,
-                0.05,
-            ) && let Err(error) = crate::sound_settings::change(|s| s.music_level = level)
-            {
-                eprintln!("sound: {error}");
-            }
-        }
-    }
     library(ui, view);
 }
 

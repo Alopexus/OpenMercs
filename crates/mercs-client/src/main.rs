@@ -3906,8 +3906,12 @@ impl Client {
                 self.pending_sounds
                     .push((tick + request.placement.delay_ticks, request));
             } else {
-                self.sound
-                    .request_heard_from(&request, listener, listener_heading);
+                self.sound.request_heard_from(
+                    &request,
+                    mercs_audio::Kind::Effects,
+                    listener,
+                    listener_heading,
+                );
             }
         }
         let due: Vec<mercs_sim::audio::SoundRequest> = {
@@ -3919,8 +3923,12 @@ impl Client {
             ready.into_iter().map(|(_, request)| request).collect()
         };
         for request in due {
-            self.sound
-                .request_heard_from(&request, listener, listener_heading);
+            self.sound.request_heard_from(
+                &request,
+                mercs_audio::Kind::Effects,
+                listener,
+                listener_heading,
+            );
         }
         // **The library's held loops** (ADR 0275): the player's jump jets
         // and the wrecks burning, from the runtime's state.
@@ -20199,9 +20207,9 @@ impl App {
                     self.client.switch_cockpit_mode();
                 }
             }
-            Setting::Music => {
-                if let Some(level) = mission_menu::music_after(change)
-                    && let Err(error) = sound_settings::change(|sound| sound.music_level = level)
+            Setting::Volume(which) => {
+                if let Some(level) = mission_menu::volume_after(which, change)
+                    && let Err(error) = which.set(level)
                 {
                     eprintln!("sound: {error}");
                 }

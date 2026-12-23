@@ -503,7 +503,7 @@ Co-op is a career with friends. The commander hosts the career, up to three play
 **Options** has four tabs.
 
 - **GAMEPLAY**: the preset, the difficulty, the combat, AI and ground switches (section 4).
-- **PRESENTATION**: the preset, the Mechs, the picture, music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
+- **PRESENTATION**: the preset, the Mechs, the picture, the volumes and the music (section 11), and the weapon and Mech sounds library (original or the remade one, Enhanced only).
 - **GRAPHICS**: this machine's settings, saved in `graphics.json` and not in a career. Six tabs of rows: **DISPLAY** (resolution, window mode, vertical sync, frame cap, render scale, anti-aliasing, bloom, field of view and others), **QUALITY**, **COCKPIT**, **HUD**, **VR** and **ADVANCED**. Each row has a line under it that says what it does and whether a change takes effect at once, at the next flight, or at the next start.
 - **CONTROLS**: section 5.
 
@@ -519,7 +519,27 @@ Classic's look keeps the original's picture whatever the quality rows say, and t
 
 ---
 
-## 11. The original soundtrack
+## 11. Sound and music
+
+### 11.1 The volumes
+
+Options, **PRESENTATION**, **Volume**, each from off to full in steps of 5 percent:
+
+| Volume | What it covers |
+| --- | --- |
+| **Master volume** | everything, over the volumes below and the films' own sound |
+| **Effects** | weapons, engines, blasts, weather, and the menus' rooms and doors |
+| **Speech** | your Mech's computer, your lance, briefings, the founding letter and the starport's announcements |
+| **Music** | the missions' tracks and the menus' music |
+| **Interface** | the menus' own sounds: the terminal's chime and a page writing itself in |
+
+A change is heard at once, and a short sound of that kind plays when you let go. All start at full except the music, which starts at 55 percent. On the desktop, **DEFAULT** on a row you have moved puts it back. In a mission, `Esc`, Options, **SOUND** has the first four.
+
+**Music in the menus** turns the menus' music off and leaves the missions' alone.
+
+These are this machine's, kept in `sound.json`, and both presets use them.
+
+### 11.2 The original soundtrack
 
 The original game's music was CD audio. OpenMercs plays either the project's remade soundtrack or your own copy of the original's tracks. The remade set is the default under Enhanced. Classic plays your copy, from a folder you name; if no folder is set, a mission under Classic plays the remade set.
 
@@ -527,7 +547,6 @@ Options, **PRESENTATION**, **Music**:
 
 - The switch "Missions play the remade soundtrack" (off: your own copy, from the folder below).
 - **Original soundtrack folder** (this machine): a folder of the original CD's tracks.
-- **Music level**: this machine's, zero is off.
 - A track's loop: with no gap, or to its end and on at the next poll (the disc's gap).
 
 Your folder may hold Ogg Vorbis, FLAC, MP3, WAV or Opus files. The game numbers them by their track-number tag, else by the number the file's name opens with, else by the number after the word "Track" in its name. Numbered from 01, with 01 as Scalpel, makes it CD track 2: the data track is left out, so 01 plays for CD track 2 and 21 for CD track 22. A rip numbered 02 to 22, as the disc, is read as the disc. A collection numbered any other way is refused in the log rather than guessed, and two files claiming one number leave that number unplayed.

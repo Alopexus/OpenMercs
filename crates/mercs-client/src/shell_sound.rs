@@ -37,6 +37,7 @@ use std::sync::{
 };
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use mercs_audio::{Kind, Levels, kind::Heard};
 use mercs_shell::Screen;
 
 /// The top of the original's level scale. A screen's level is a whole number
@@ -114,6 +115,8 @@ struct Voice {
     /// the file rate rarely agree.
     position: f64,
     gain: f32,
+    /// What kind of sound it is, and the player's level for it.
+    heard: Heard,
 }
 
 /// The room's looping bed, and the ramp it is on.
@@ -131,6 +134,8 @@ struct Bed {
     target: f32,
     /// Set when the bed should be dropped once it has faded away.
     leaving: bool,
+    /// What kind of sound it is, and the player's level for it.
+    heard: Heard,
 }
 
 /// The voices, shared with the output callback.
@@ -138,7 +143,9 @@ struct Bed {
 struct Voices {
     playing: Vec<Voice>,
     bed: Option<Bed>,
-    opening: Option<mercs_audio::music::MusicQueue>,
+    opening: Option<(mercs_audio::music::MusicQueue, Heard)>,
+    /// The player's level for each kind of sound.
+    levels: Levels,
     /// **The text-draw sound** ([`TEXT_DRAW_ITEM`]), looping while a page's
     /// letters write themselves in: a second loop beside the room's bed,
     /// with its own ramp, which the bed never sees.
@@ -157,12 +164,19 @@ impl Voices {
         if channels == 0 {
             return;
         }
-        if let Some(opening) = &mut self.opening {
+        if let Some((opening, heard)) = &mut self.opening {
             opening.render(out, channels, rate);
+            for frame in out.chunks_mut(channels) {
+                let level = heard.step(&self.levels, f64::from(rate));
+                for slot in frame {
+                    *slot *= level;
+                }
+            }
         }
         self.render_bed(out, channels, rate);
         render_loop(
             &mut self.text_draw,
+            &self.levels,
             out,
             channels,
             rate,
@@ -178,6 +192,7 @@ impl Voices {
                     break;
                 }
                 let fraction = (voice.position - index as f64) as f32;
+                let level = voice.heard.step(&self.levels, f64::from(rate));
                 for (channel, slot) in frame.iter_mut().enumerate() {
                     let (a, b) = if channels == 1 {
                         (voice.clip.mono(index), voice.clip.mono(index + 1))
@@ -187,7 +202,7 @@ impl Voices {
                             voice.clip.sample(index + 1, channel),
                         )
                     };
-                    *slot += (a * (1.0 - fraction) + b * fraction) * voice.gain;
+                    *slot += (a * (1.0 - fraction) + b * fraction) * voice.gain * level;
                 }
                 voice.position += step;
             }
@@ -211,7 +226,14 @@ impl Voices {
     /// project inventing a crossfade the original never had, so the seam is
     /// left where the authors put it.
     fn render_bed(&mut self, out: &mut [f32], channels: usize, rate: u32) {
-        render_loop(&mut self.bed, out, channels, rate, FADE_SECONDS);
+        render_loop(
+            &mut self.bed,
+            &self.levels,
+            out,
+            channels,
+            rate,
+            FADE_SECONDS,
+        );
     }
 }
 
@@ -221,6 +243,7 @@ impl Voices {
 /// leave.
 fn render_loop(
     held: &mut Option<Bed>,
+    levels: &Levels,
     out: &mut [f32],
     channels: usize,
     rate: u32,
@@ -248,6 +271,7 @@ fn render_loop(
         let index = bed.position as usize;
         let next = (index + 1) % length;
         let fraction = (bed.position - index as f64) as f32;
+        let level = bed.heard.step(levels, f64::from(rate));
         for (channel, slot) in frame.iter_mut().enumerate() {
             let (a, b) = if channels == 1 {
                 (bed.clip.mono(index), bed.clip.mono(next))
@@ -257,7 +281,7 @@ fn render_loop(
                     bed.clip.sample(next, channel),
                 )
             };
-            *slot += (a * (1.0 - fraction) + b * fraction) * bed.gain;
+            *slot += (a * (1.0 - fraction) + b * fraction) * bed.gain * level;
         }
         bed.position += step;
         if bed.position >= length as f64 {
@@ -691,6 +715,38 @@ pub fn chatter(screen: Screen, deployed: bool) -> Option<&'static [u32]> {
     }
 }
 
+/// **What an item of the chatter tables is**: 106 to 115 are the voices
+/// (115 is 106 again), the rest things being moved about
+/// (`docs/behavior/shell-audio.md`, *Ambience and the chatter*).
+fn chatter_kind(item: u32) -> Kind {
+    if (106..=115).contains(&item) {
+        Kind::Speech
+    } else {
+        Kind::Effects
+    }
+}
+
+/// **What is played to let a level be judged**, once it has been moved: a
+/// door for the effects and, under the master alone, for the master; the
+/// computer's "Accessing" for speech; a button for the interface. Music is
+/// `crate::music`'s to play.
+fn sample_of(level: crate::sound_settings::Level) -> Option<Arrival> {
+    use crate::sound_settings::Level;
+    let (item, level, kind) = match level {
+        Level::Master => (67, 40, Kind::Film),
+        Level::Effects => (67, 40, Kind::Effects),
+        Level::Speech => (54, 50, Kind::Speech),
+        Level::Interface => (53, 50, Kind::Interface),
+        Level::Music => None?,
+    };
+    Some(Arrival {
+        item,
+        level,
+        stand_in: true,
+        kind,
+    })
+}
+
 /// A door this client can hear, and what the original plays for it.
 ///
 /// Item 67 is the door, and item 68 the Starport's Dropship door — both named
@@ -712,6 +768,7 @@ pub fn door(door: crate::shell_navigation::Door) -> Arrival {
         item,
         level,
         stand_in: false,
+        kind: Kind::Effects,
     }
 }
 
@@ -724,6 +781,8 @@ pub struct Arrival {
     pub level: u32,
     /// True where the binding is this project's rather than the original's.
     pub stand_in: bool,
+    /// What the player's levels take it for.
+    pub kind: Kind,
 }
 
 /// **What the original announces as a screen comes up.**
@@ -787,6 +846,12 @@ pub fn arrival(screen: Screen, deployed: bool) -> Option<Arrival> {
         item,
         level,
         stand_in,
+        // The terminal chimes; every other screen here is announced in words.
+        kind: if screen == Screen::MercNet {
+            Kind::Interface
+        } else {
+            Kind::Speech
+        },
     })
 }
 
@@ -1067,7 +1132,10 @@ impl ShellSound {
             .and_then(|v| v.parse::<f32>().ok())
             .unwrap_or(DEFAULT_VOLUME)
             .clamp(0.0, 4.0);
-        let voices = Arc::new(Mutex::new(Voices::default()));
+        let voices = Arc::new(Mutex::new(Voices {
+            levels: crate::sound_settings::levels(),
+            ..Voices::default()
+        }));
         let failed = Arc::new(AtomicBool::new(false));
         let (bank, stream) = if enabled {
             let bank = match Bank::open() {
@@ -1145,13 +1213,13 @@ impl ShellSound {
             if let Some(bed) = &mut voices.bed {
                 bed.target = 0.;
             }
-            voices.opening = effects;
+            voices.opening = effects.map(|queue| (queue, Heard::new(Kind::Effects)));
         }
     }
 
     pub fn skip_opening(&self) {
         if let Ok(mut voices) = self.voices.lock()
-            && let Some(queue) = &mut voices.opening
+            && let Some((queue, _)) = &mut voices.opening
         {
             queue.fade_to(0., 0.15 / self.volume.max(0.05));
         }
@@ -1210,6 +1278,16 @@ impl ShellSound {
             screen == Screen::MercNet && self.showing != Some((screen, deployed));
         self.curtain = curtain;
         self.apply_level();
+        // The player's levels as the Options page last left them, and what
+        // it asked to have played at one.
+        if let Ok(mut voices) = self.voices.lock() {
+            voices.levels = crate::sound_settings::levels();
+        }
+        if let Some(sample) = crate::sound_settings::take_sample(|level| sample_of(level).is_some())
+            .and_then(sample_of)
+        {
+            self.play(sample);
+        }
         if self.showing != Some((screen, deployed)) {
             let first = self.showing.is_none();
             self.showing = Some((screen, deployed));
@@ -1287,6 +1365,7 @@ impl ShellSound {
                 item,
                 level: CHATTER_LEVEL,
                 stand_in: false,
+                kind: chatter_kind(item),
             };
             self.play(arrival);
             self.seconds_of(item).unwrap_or(SILENCE_SECONDS)
@@ -1315,10 +1394,11 @@ impl ShellSound {
         self.play(arrival);
     }
 
-    /// Local narration follows the shell output level.
+    /// Local narration follows the shell output level and the player's
+    /// level for speech.
     pub fn voice_volume(&self) -> f32 {
         if self.enabled && self.volume.is_finite() {
-            self.volume
+            self.volume * crate::sound_settings::levels().of(Kind::Speech)
         } else {
             0.
         }
@@ -1439,6 +1519,7 @@ impl ShellSound {
             gain: 0.0,
             target: gain,
             leaving: false,
+            heard: Heard::new(Kind::Effects),
         });
     }
 
@@ -1459,6 +1540,7 @@ impl ShellSound {
                 clip,
                 position: 0.0,
                 gain,
+                heard: Heard::new(Kind::Effects),
             });
         }
     }
@@ -1496,6 +1578,7 @@ impl ShellSound {
                 },
                 position: 0.,
                 gain: self.gain_for(4),
+                heard: Heard::new(Kind::Effects),
             });
         }
     }
@@ -1550,6 +1633,7 @@ impl ShellSound {
                     gain: 0.0,
                     target: gain,
                     leaving: false,
+                    heard: Heard::new(Kind::Interface),
                 });
             }
             (None, Some(voice)) => {
@@ -1583,6 +1667,7 @@ impl ShellSound {
             item,
             level: ACCENT_LEVEL,
             stand_in: true,
+            kind: Kind::Effects,
         });
     }
 
@@ -1608,6 +1693,7 @@ impl ShellSound {
             clip,
             position: 0.0,
             gain,
+            heard: Heard::new(arrival.kind),
         });
         drop(voices);
         self.history.push(arrival);

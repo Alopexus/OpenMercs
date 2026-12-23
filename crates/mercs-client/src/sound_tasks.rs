@@ -495,7 +495,7 @@ impl SoundTasks {
                     Some((resource, SoundClass::Sflx)) if self.sflx => resource,
                     _ => continue,
                 };
-                if !host.emitter_open(slot, resource) {
+                if !host.emitter_open(slot, mercs_audio::Kind::Effects, resource) {
                     continue;
                 }
                 self.slots[slot] = Some(index);

@@ -744,7 +744,8 @@ impl crate::Client {
             let pan = self
                 .sound
                 .pan_for(listener.position, listener.heading_degrees, at);
-            self.sound.own_play(&sound, gain * level, pan, held);
+            self.sound
+                .own_play(&sound, mercs_audio::Kind::Effects, gain * level, pan, held);
         }
     }
 }
