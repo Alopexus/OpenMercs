@@ -198,6 +198,8 @@ impl WorkingCopy {
         }
         let each = heat_sink_slots_each(&self.mech.config, self.mech.technology_base);
         let mut cells = 0;
+        let sinks = |code: &u16| *code / 100 == 80;
+        let mut damaged = self.mech.fitted_damaged().filter(sinks).count();
         for piece in &mut self.mech.config.pieces {
             let active = piece.active_critical_slots().len();
             for code in &mut piece.critical_slots[..active] {
@@ -215,8 +217,9 @@ impl WorkingCopy {
                 catalog_index: kind,
                 value: catalog::CRITICAL_EQUIPMENT[kind as usize].value_per_critical,
                 installed: None,
-                damaged: false,
+                damaged: damaged > 0,
             });
+            damaged = damaged.saturating_sub(1);
         }
         self.mech.config.trailer_unknown[1] = i32::from(double);
         self.refresh_cooling();
@@ -505,12 +508,13 @@ impl WorkingCopy {
 
     pub(super) fn remove_distributed(&mut self, code: u16) -> Result<(), EditRefusal> {
         let kit = if code == 9000 { 8 } else { 7 };
+        let damaged = self.mech.fitted_damaged().any(|c| c / 10 == code / 10);
         let item = Item {
             class: ItemClass::Equipment,
             catalog_index: kit,
             value: returned_value(kit),
             installed: None,
-            damaged: false,
+            damaged,
         };
         if self.mode == Mode::MercenaryCommander
             && self.inventory.iter().map(slot_cost).sum::<i32>() + removal_space(code)

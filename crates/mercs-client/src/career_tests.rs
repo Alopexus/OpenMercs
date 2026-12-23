@@ -1790,6 +1790,7 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
         },
         person: None,
         person_name: "Test pilot".into(),

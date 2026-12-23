@@ -1,7 +1,8 @@
 # ADR 0336: A damaged part is repaired only where the repair is paid for
 
-- Status: **built** (2026-12-23). Both rulesets for the parts; the store's sale and repair
-  differ by ruleset (item 5). No change to protocol, ruleset number, save or design-file format.
+- Status: **built** (2026-12-23; item 3 replaced 2026-12-24). Both rulesets for the parts; the store's sale and repair
+  differ by ruleset (item 5). No ruleset number. Item 3 adds a version to the save's Mech record, the launch codec and
+  the co-op Mech record (inside protocol 34), written only for a Mech with a damaged part.
 - Related: [ADR 0295](0295-a-careers-ferro-and-endo-slots-make-way.md);
   [the lab's and the store's transactions](../behavior/campaign-lab-transactions.md), [salvage](../behavior/campaign-salvage.md).
 
@@ -27,13 +28,22 @@ and a stored wreck kept its damaged parts as if whole.
 
 ## Decision
 
-1. **A damaged part cannot be fitted.** The lab says "This part is damaged. Repair it in the Store first." A fitted
-   part that carried its damage would need a field in the save.
+1. **A damaged part cannot be fitted.** The lab says "This part is damaged. Repair it in the Store first."
 2. **Fitting uses up the copy that was picked**, or, where a co-op refit or an old save names no copy, an intact one.
-3. **A wreck stored as a Mech brings its damaged parts as damaged parts**: they go to the company's stores as TAKE takes
-   them, and their slots on the Mech are free. The salvage screen counts them on the wreck and says so when it is
-   stored. They count towards the storage's 200 slots, and a wreck whose damaged parts have no room is not stored; they
-   do not count towards the 18 of a category a visit may take.
+3. **A wreck stored as a Mech keeps its damaged parts, fitted and damaged** (`Mech::damaged_parts`, by critical code;
+   2026-12-24, in place of sending them to the stores).
+   - Weapons, heat sinks, jump jets and CASE: what the original's salvage marks (`+0x4E8`). Ammunition is never damaged,
+     and a kit or MASC is never marked by a wreck.
+   - **The repair bay mends one where it is** for 15 % of its value, the store's price for the same repair, by its
+     section or with everything else. The lab charges nothing for it.
+   - **Taken off, it is a damaged item** at the market's value, whatever takes it off: the lab a slot at a time, a
+     heat-sink kit, TAKE from a Mech left on the salvage pile. Fitted again it is not, by item 1.
+   - **In flight it does nothing.** The Mech is built without its damaged sinks, jets and CASE, as without lost ones
+     (`Mech::flown_config`), and a damaged weapon starts in the state a critical hit leaves one in, so the display lists
+     it as destroyed. They come home with their sections (`combat::returned_mech`). The simulation knows nothing of it.
+   - The Mech is worth 15 % of the part, not the whole of it, so selling it whole is no way round.
+   - The launch page says how many weapons will not fire, and launches.
+   - A Mech that comes home damaged is as it was before: its parts are whole or lost, as the original's are.
 4. **An intact part keeps its worth.** A part taken off a Mech is worth no less than the markets ask for it, which is
    one price an item in all of the archive's definitions. The original gives 10,000 for a ferro-fibrous kit sold at
    500,000, MASC at 400,000, an endo steel kit at 200,000 and CASE at 50,000 (`0x1002694A`). Its figure stays where it
@@ -53,12 +63,14 @@ and a stored wreck kept its damaged parts as if whole.
 
 ## Consequences
 
-- A Mech stored from a wreck has more empty slots than it did: about a third of its weapons and equipment, by the
-  original's own rolls. Each can be repaired for 15 % of its value and fitted.
+- About a third of a stored wreck's weapons and equipment do not work until they are repaired, by the original's own
+  rolls.
+- An older save reads as nothing damaged. An older build refuses a save with a damaged part fitted by its record's
+  version, as it does every newer record; one without is byte for byte what it was.
+- A lab visit that puts an intact part in a damaged one's place, under the same code, changes no slot and is charged
+  nothing. The intact one was paid for, and the damaged one is in the stores.
 - A Mech stored before this keeps what it has.
 - Item 4 opens no profit. Of the 627 Mechs the archive's definitions offer or give, none bought, stripped and sold back
   comes nearer than a loss of 1.2 million. A wreck had for nothing is worth little more in parts than whole: only a MASC
   of few slots sells for more than the lab charges to take it off, 184,000 over the 3.7 to 4 million of a Fire Moth sold
   whole and 16,000 on an Executioner.
-- A part TAKEn from a wreck that is then stored no longer shows as lost on the Mech, waiting for the bay: its slots are
-  free.

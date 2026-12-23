@@ -6072,8 +6072,8 @@ fn returned_from(
         .filter(|_| flight.career_flies);
     if let Some(identity) = player_mech {
         damage.push(MechDamage {
-            configuration: Some(mercs_campaign::combat::returned_config(
-                &flight.launch.player.mech.config,
+            configuration: Some(mercs_campaign::combat::returned_mech(
+                &flight.launch.player.mech,
                 &runtime.pilots[0].mech,
             )),
             identity,
@@ -6097,8 +6097,8 @@ fn returned_from(
             .and_then(|l| l.mech.identity)
         {
             damage.push(MechDamage {
-                configuration: Some(mercs_campaign::combat::returned_config(
-                    &flight.launch.lance[slot - 1].mech.config,
+                configuration: Some(mercs_campaign::combat::returned_mech(
+                    &flight.launch.lance[slot - 1].mech,
                     &actor.mech,
                 )),
                 identity,
@@ -16434,6 +16434,9 @@ mod screens {
                             }
                             if let Some(words) = &briefing.aerotech {
                                 muted(ui, words);
+                            }
+                            for words in &briefing.damaged {
+                                label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, words);
                             }
                             ui.add_space(12.0);
                             for line in term_lines(&briefing.detail.terms, 9, "allowed on success")

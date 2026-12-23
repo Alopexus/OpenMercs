@@ -68,6 +68,7 @@ fn seat(source: &Archive, identity: i32, configuration: &str) -> mercs_campaign:
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
         },
         person: None,
         person_name: "Census pilot".into(),

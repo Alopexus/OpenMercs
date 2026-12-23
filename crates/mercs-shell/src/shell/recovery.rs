@@ -151,7 +151,7 @@ pub struct SalvageWreckLine {
     pub storable: bool,
     /// Parts still on it, in every category.
     pub parts: usize,
-    /// How many of them are damaged, which STORE MECH sends to the stores
+    /// How many of them are damaged, which a Mech stored from it keeps so
     /// (ADR 0336).
     pub damaged: usize,
     /// Its destroyed sections.
@@ -319,9 +319,9 @@ impl Shell {
         let effect = self.salvage_result(result.map(|_| ()));
         if parts > 0 {
             self.notice = Some(if parts == 1 {
-                "Mech stored. Repair its damaged part in the Store.".into()
+                "Mech stored. 1 part is damaged: repair it in the bay.".into()
             } else {
-                format!("Mech stored. Repair its {parts} damaged parts in the Store.")
+                format!("Mech stored. {parts} parts are damaged: repair them in the bay.")
             });
         }
         effect

@@ -78,7 +78,7 @@ pub fn apply_launch(
 ) -> Vec<(usize, usize)> {
     let mech = &launch.player.mech;
     let chassis = chassis_of(bytes, &mech.chassis_key, &mech.designation);
-    match assembly::mech_from_config(bytes, &chassis, &mech.config, &catalog, durability) {
+    match assembly::mech_from_config(bytes, &chassis, &mech.flown_config(), &catalog, durability) {
         Some(mut built) => {
             inherit_mission_spawn(&mut built, &runtime.pilots[0].mech);
             // **What its repair would restore** (the owner's answer 6 to the
@@ -105,6 +105,7 @@ pub fn apply_launch(
             // **And its weapons' groups** (tester feedback item 29), read
             // under `RULE` 142 only.
             apply_weapon_sets(&mut runtime.pilots[0].mech, mech);
+            apply_damaged_parts(&mut runtime.pilots[0].mech, mech);
             if let Some(index) = runtime.pilots[0].actor_index
                 && let Some(slot) = report.actor_chassis.get_mut(index)
             {
@@ -267,9 +268,13 @@ fn spawn_lance(
 
     for (index, seat) in launch.lance.iter().enumerate() {
         let chassis = chassis_of(bytes, &seat.mech.chassis_key, &seat.mech.designation);
-        let Some(mut mech) =
-            assembly::mech_from_config(bytes, &chassis, &seat.mech.config, &catalog, durability)
-        else {
+        let Some(mut mech) = assembly::mech_from_config(
+            bytes,
+            &chassis,
+            &seat.mech.flown_config(),
+            &catalog,
+            durability,
+        ) else {
             println!(
                 "launch: lance mate {} could not be built on {chassis}",
                 seat.mech.designation
@@ -283,6 +288,7 @@ fn spawn_lance(
         }) {
             mech.undamaged = undamaged_from(&levels, &mech.spec.sections, durability);
         }
+        apply_damaged_parts(&mut mech, &seat.mech);
         // **The original's difficulty, at spawn**: a lance mate is friendly,
         // x3 on EASY and MEDIUM, x4 on HARD (`mercs_sim::difficulty`).
         mercs_sim::difficulty::apply_at_spawn(
@@ -661,7 +667,7 @@ pub fn seat_design(
         return false;
     };
     let Some(mut built) =
-        assembly::mech_from_config(bytes, chassis, &mech.config, &catalog, durability)
+        assembly::mech_from_config(bytes, chassis, &mech.flown_config(), &catalog, durability)
     else {
         return false;
     };
@@ -681,6 +687,7 @@ pub fn seat_design(
         crate::assembly::beam_mech(&mut built, beam);
     }
     apply_weapon_sets(&mut built, mech);
+    apply_damaged_parts(&mut built, mech);
     runtime.refit_pilot(p, built, mech.group_fire)
 }
 
@@ -721,6 +728,22 @@ pub fn apply_weapon_sets(
     for slot in &mut seated.slots {
         if let Some(set) = mech.weapon_sets.get(&u32::from(slot.mount.equipment_code)) {
             slot.groups = *set;
+        }
+    }
+}
+
+/// **A career Mech's damaged weapons, out of action from the start** (ADR
+/// 0336): in the state a critical hit leaves a weapon in, so it neither fires
+/// nor is chosen, and the display lists it as destroyed. The damaged sinks,
+/// jets and CASE are off the configuration it is built from
+/// ([`mercs_campaign::career::Mech::flown_config`]).
+pub fn apply_damaged_parts(
+    seated: &mut mercs_sim::mech::MechState,
+    mech: &mercs_campaign::career::Mech,
+) {
+    for slot in &mut seated.slots {
+        if mech.damaged_parts.contains(&slot.mount.equipment_code) {
+            slot.destroyed = true;
         }
     }
 }

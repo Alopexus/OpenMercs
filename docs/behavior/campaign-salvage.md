@@ -603,9 +603,9 @@ Corrections to the earlier prose:
 
 **A stored wreck's damaged parts (OpenMercs, both rulesets, [ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md)).**
 The original stores a wreck without reading `+0x4E8`, and its Mech has no place for a part's condition, so every part
-the screen called damaged came off in the lab intact. `SalvageSession::store` now takes them off first, as TAKE does:
-damaged, into the stores, their slots free. They need room in the hold (the store is refused without it) and do not count
-towards the 18 of a category. The wreck's line counts them.
+the screen called damaged came off in the lab intact. `SalvageSession::store` now marks them on the Mech
+(`Mech::damaged_parts`): fitted, damaged, of no use in flight until the bay repairs them, and damaged when they come off.
+A company Mech left on the pile shows its own there. The wreck's line counts them.
 
 The +0x4E8 table's scalar consumers are the salvage loader, display and item
 transfer. Yield damage tags extracted inventory; destroyed critical codes are

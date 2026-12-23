@@ -72,10 +72,12 @@ fn damaged_rows_the_lab_names_the_repair() {
 }
 
 /// **STORE MECH on a wreck with damaged parts**: its line counts them, and
-/// the screen says they went to the stores, damaged.
+/// the screen says to repair them in the bay. Then the Mech as the lab, the
+/// weapon groups, the Hangar, the bay and the launch page show it: each marks
+/// what is damaged, and the bay's REPAIR mends it.
 #[test]
 #[ignore = "needs original MW2.PRJ"]
-fn damaged_rows_a_stored_wreck_says_where_its_damaged_parts_went() {
+fn damaged_rows_a_stored_wreck_keeps_its_damaged_parts_and_says_so() {
     let archive = archive();
     let mut failures = Vec::new();
     for (preset, ruleset) in BOTH_PRESETS {
@@ -107,7 +109,7 @@ fn damaged_rows_a_stored_wreck_says_where_its_damaged_parts_went() {
             let store = seen.lowest("STORE MECH").expect("STORE MECH");
             rig.click_at(store.center());
             let seen = rig.settled();
-            let words = "damaged parts in the Store";
+            let words = "parts are damaged: repair them in the bay.";
             let clear = !rig.touch()
                 || seen
                     .texts
@@ -129,13 +131,96 @@ fn damaged_rows_a_stored_wreck_says_where_its_damaged_parts_went() {
                 rig.shell.notice
             );
             rig.shell.accept_salvage_leaving_the_rest();
-            let stores = &rig.shell.career.as_ref().unwrap().inventory;
-            let damaged = stores[had..].iter().filter(|i| i.damaged).count();
-            if !(counted && told && damaged > 0 && damaged == stores.len() - had) {
+            let career = rig.shell.career.as_mut().unwrap();
+            career.balance = 50_000_000;
+            let at = career.hangar.len() - 1;
+            let damaged = career.hangar[at].damaged_parts.len();
+            let weapons = career.hangar[at].damaged_weapons();
+            if !(counted && told && damaged > 0 && career.inventory.len() == had) {
                 failures.push(format!(
-                    "{preset} {}: counted {counted}, told {told}, {damaged} damaged of {}",
+                    "{preset} {}: counted {counted}, told {told}, {damaged} damaged, {} more in the stores",
                     rig.name,
-                    stores.len() - had
+                    career.inventory.len() - had
+                ));
+            }
+            if preset != "Enhanced" {
+                continue;
+            }
+            let mut check = |rig: &Rig, seen: &Look, page: &str, words: &str| {
+                rig.still(seen, &format!("{page}-{}", display.name()));
+                if !in_sight(seen, words) {
+                    failures.push(format!("{}: {page} does not say {words:?}", rig.name));
+                }
+            };
+            SHOWN.with_borrow_mut(|shown| *shown = None);
+            // The launch page, the player in it.
+            let career = rig.shell.career.as_mut().unwrap();
+            let (player, mech) = (
+                career.player().unwrap().identity.unwrap(),
+                career.hangar[at].identity.unwrap(),
+            );
+            mercs_campaign::personnel::assign(career, player, mech).unwrap();
+            let (screen, grounded) = (rig.shell.screen, career.deployment.clone());
+            career.deployment.depart("ABOARD".into()).unwrap();
+            rig.shell.screen = mercs_shell::Screen::Briefing;
+            let seen = rig.settled();
+            let words = format!("{weapons} weapons are damaged and will not fire.");
+            check(&rig, &seen, "launch", &words);
+            rig.shell.screen = screen;
+            rig.shell.career.as_mut().unwrap().deployment = grounded;
+            // The lab's slots and its groups.
+            rig.shell.select_mech(at);
+            rig.lab();
+            let view = rig.view();
+            // The one highest in its section's list, so it is in sight.
+            let (slot, section) = view
+                .sections
+                .iter()
+                .filter_map(|s| {
+                    let slot = s.criticals.iter().position(|c| c.damaged)?;
+                    Some((slot, s.index))
+                })
+                .min()
+                .expect("a damaged weapon");
+            rig.shell.select_lab_section(section);
+            rig.lab_page(false);
+            // The touch list shows two rows: the slot's, scrolled up to.
+            if rig.touch() {
+                let seen = rig.settled();
+                let list = seen.lowest("slot 01").expect("the slots").center();
+                rig.wheel(list, -56.0 * (slot / 2) as f32);
+            }
+            let seen = rig.settled();
+            check(&rig, &seen, "lab", "Damaged");
+            if let Some(open) = seen.lowest("WEAPON GROUPS").filter(|_| !rig.touch()) {
+                rig.click_at(open.center());
+                let seen = rig.settled();
+                check(&rig, &seen, "groups", "Damaged");
+            }
+            // The Hangar's loadout.
+            rig.shell.select_tab(mercs_shell::Tab::Hangar);
+            rig.shell.select_mech(at);
+            let seen = rig.settled();
+            rig.still(&seen, &format!("hangar-{}", display.name()));
+            // The bay, before and after.
+            rig.shell.select_tab(mercs_shell::Tab::Repair);
+            rig.shell.select_mech(at);
+            let mut seen = rig.settled();
+            if rig.touch() {
+                let parts = seen.lowest("PARTS").expect("the parts' list");
+                rig.click_at(parts.center());
+                seen = rig.settled();
+            }
+            check(&rig, &seen, "bay", "Damaged");
+            rig.shell
+                .repair_scope(mercs_shell::shell::RepairScope::Selected, &archive);
+            let seen = rig.settled();
+            rig.still(&seen, &format!("bay-repaired-{}", display.name()));
+            let left = &rig.shell.career.as_ref().unwrap().hangar[at];
+            if !left.damaged_parts.is_empty() {
+                failures.push(format!(
+                    "{}: not repaired: {:?}",
+                    rig.name, rig.shell.notice
                 ));
             }
         }

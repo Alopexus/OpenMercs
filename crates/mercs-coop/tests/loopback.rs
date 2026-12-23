@@ -59,6 +59,7 @@ fn bay_mech(shell: &mut Shell, bytes: &[u8], configuration: &str) -> i32 {
         repair_config: None,
         group_fire: Default::default(),
         weapon_sets: Default::default(),
+        damaged_parts: Default::default(),
         identity: Some(identity),
         chassis_key: configuration[..3].to_owned(),
         designation: configuration.to_owned(),

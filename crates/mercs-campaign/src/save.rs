@@ -1186,8 +1186,10 @@ const CAREER_VERSION: u16 = 1;
 /// 2: repair targets; 3: the repair reference, always present; 4: the
 /// reference behind a presence flag, then the `+0x994` lab gate. The writer
 /// takes the lowest version that holds the record, so a save with no
-/// lab-committed Mech keeps its bytes.
-const MECH_VERSION: u16 = 4;
+/// lab-committed Mech keeps its bytes. 5: the damaged parts still fitted
+/// (ADR 0336), after the gate; only a Mech that has one is written so, and
+/// an older build refuses that save by its version.
+const MECH_VERSION: u16 = 5;
 const CREW_VERSION: u16 = 1;
 const SUPPORT_VERSION: u16 = 1;
 const ITEM_VERSION: u16 = 1;
@@ -1413,8 +1415,11 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
     for (half, mechs) in [(HALF_OWNED, &career.hangar), (HALF_OFFERED, &offered.mechs)] {
         for mech in mechs {
             let mut body = Body::default();
-            let version = if mech.lab_committed {
+            let damaged: Vec<u16> = mech.fitted_damaged().collect();
+            let version = if !damaged.is_empty() {
                 MECH_VERSION
+            } else if mech.lab_committed {
+                4
             } else if mech.repair_config.is_some() {
                 3
             } else {
@@ -1435,6 +1440,9 @@ pub fn encode(file: &SaveFile) -> Vec<u8> {
             }
             if version >= 4 {
                 body.bool(mech.lab_committed);
+            }
+            if version >= 5 {
+                write_damaged_parts(&mut body, &damaged);
             }
             push_chunk(&mut out, TAG_MECH, &body.bytes);
         }
@@ -1744,6 +1752,34 @@ fn read_weapon_sets(
         sets.insert(code, set);
     }
     Ok(sets)
+}
+
+/// **A Mech's damaged parts** ([`crate::career::Mech::fitted_damaged`]): a
+/// count, then each part's critical code, in rising order (the `MECH` chunk's
+/// version 5, the launch codec's version 5 and the co-op record's version 4).
+fn write_damaged_parts(body: &mut Body, codes: &[u16]) {
+    body.u16(u16::try_from(codes.len()).unwrap_or(u16::MAX));
+    for code in codes.iter().take(usize::from(u16::MAX)) {
+        body.u16(*code);
+    }
+}
+
+/// [`write_damaged_parts`] read back: refused where the codes are not in
+/// rising order (one state, one byte sequence) or name ammunition, which is
+/// never damaged.
+fn read_damaged_parts(
+    cursor: &mut Cursor<'_>,
+) -> Result<std::collections::BTreeSet<u16>, SaveError> {
+    let count = cursor.u16("damaged part count")?;
+    let mut codes = std::collections::BTreeSet::new();
+    for _ in 0..count {
+        let code = cursor.u16("damaged part")?;
+        if !(1..10_000).contains(&code) || codes.last().is_some_and(|last| code <= *last) {
+            return Err(cursor.invalid("damaged part"));
+        }
+        codes.insert(code);
+    }
+    Ok(codes)
 }
 
 /// [`fire_mode_bits`] read back; `None` for a bit past the five groups.
@@ -2569,7 +2605,10 @@ fn write_career(body: &mut Body, career: &Career) {
 ///
 /// 4 appends one slot after the lance's: the hired aerotech pilot's (`RULE`
 /// 149, ADR 0321), written only for a launch he is in.
-const LAUNCH_VERSION: u16 = 4;
+///
+/// 5 appends each slot's damaged parts (ADR 0336) and says before that slot
+/// whether there is one, since a launch without him may have them.
+const LAUNCH_VERSION: u16 = 5;
 
 /// **A launch as bytes**, for a recorded flight
 /// (`docs/PLAN_SCRIPTED_CAMERA.md`): everything the mission build reads
@@ -2585,8 +2624,13 @@ pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
     let shared = std::iter::once(&launch.player)
         .chain(&launch.lance)
         .any(|slot| !slot.mech.shared_weapon_sets().is_empty());
-    let version = if launch.aerotech.is_some() {
+    let damaged = std::iter::once(&launch.player)
+        .chain(&launch.lance)
+        .any(|slot| slot.mech.fitted_damaged().next().is_some());
+    let version = if damaged {
         LAUNCH_VERSION
+    } else if launch.aerotech.is_some() {
+        4
     } else if shared {
         3
     } else if moded {
@@ -2607,11 +2651,17 @@ pub fn encode_launch(launch: &crate::career::Launch) -> Vec<u8> {
         if version >= 3 {
             write_weapon_sets(body, &slot.mech.shared_weapon_sets());
         }
+        if version >= 5 {
+            write_damaged_parts(body, &slot.mech.fitted_damaged().collect::<Vec<_>>());
+        }
     };
     slot_of(&mut body, &launch.player);
     body.u32(u32::try_from(launch.lance.len()).expect("a lance under four billion"));
     for slot in &launch.lance {
         slot_of(&mut body, slot);
+    }
+    if version >= 5 {
+        body.bool(launch.aerotech.is_some());
     }
     if let Some(aerotech) = &launch.aerotech {
         slot_of(&mut body, aerotech);
@@ -3140,8 +3190,11 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
 pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
     let modes = fire_mode_bits(mech.group_fire);
     let sets = mech.shared_weapon_sets();
-    let version = if !sets.is_empty() {
+    let damaged: Vec<u16> = mech.fitted_damaged().collect();
+    let version = if !damaged.is_empty() {
         COOP_MECH_VERSION
+    } else if !sets.is_empty() {
+        3
     } else if modes != 0 {
         2
     } else {
@@ -3165,6 +3218,9 @@ pub fn encode_coop_mech(mech: &Mech, inventory: &[Item]) -> (Vec<u8>, Vec<u8>) {
     }
     if version >= 3 {
         write_weapon_sets(&mut m, &sets);
+    }
+    if version >= 4 {
+        write_damaged_parts(&mut m, &damaged);
     }
     let mut i = Body::default();
     i.u16(COOP_RECORD_VERSION);
@@ -3219,6 +3275,9 @@ pub fn decode_coop_mech(mech: &[u8], inventory: &[u8]) -> Result<(Mech, Vec<Item
     if version >= 3 {
         read.weapon_sets = read_weapon_sets(&mut cursor)?;
     }
+    if version >= 4 {
+        read.damaged_parts = read_damaged_parts(&mut cursor)?;
+    }
     if cursor.at != mech.len() {
         return Err(cursor.invalid("co-op Mech length"));
     }
@@ -3243,8 +3302,9 @@ const COOP_RECORD_VERSION: u16 = 1;
 
 /// The co-op Mech record's version: 2 carries the fire modes (item 32), 3
 /// each weapon's sets after them (item 29), written only where a weapon's
-/// groups are not its one group, so a guest's lab offers and sends them.
-const COOP_MECH_VERSION: u16 = 3;
+/// groups are not its one group, so a guest's lab offers and sends them. 4
+/// carries the damaged parts (ADR 0336), written only where there is one.
+const COOP_MECH_VERSION: u16 = 4;
 
 fn write_slot(body: &mut Body, slot: &crate::career::LanceSlot) {
     write_mech(body, &slot.mech);
@@ -3653,6 +3713,9 @@ pub fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
                 }
                 if version >= 4 {
                     mech.lab_committed = cursor.bool("lab committed")?;
+                }
+                if version >= 5 {
+                    mech.damaged_parts = read_damaged_parts(&mut cursor)?;
                 }
                 match half {
                     HALF_OWNED => owned_mechs.push(mech),
@@ -6885,6 +6948,9 @@ pub fn decode_launch(bytes: &[u8]) -> Result<crate::career::Launch, SaveError> {
         if version >= 3 {
             slot.mech.weapon_sets = read_weapon_sets(cursor)?;
         }
+        if version >= 5 {
+            slot.mech.damaged_parts = read_damaged_parts(cursor)?;
+        }
         Ok::<_, SaveError>(slot)
     };
     let player = slot_of(&mut cursor)?;
@@ -6893,7 +6959,7 @@ pub fn decode_launch(bytes: &[u8]) -> Result<crate::career::Launch, SaveError> {
     for _ in 0..count {
         lance.push(slot_of(&mut cursor)?);
     }
-    let aerotech = if version >= 4 {
+    let aerotech = if version == 4 || (version >= 5 && cursor.bool("aerotech")?) {
         Some(slot_of(&mut cursor)?)
     } else {
         None
@@ -7044,6 +7110,7 @@ fn read_mech(cursor: &mut Cursor<'_>) -> Result<Mech, SaveError> {
         repair_config: None,
         group_fire: Default::default(),
         weapon_sets: Default::default(),
+        damaged_parts: Default::default(),
         identity,
         chassis_key,
         designation,
@@ -7252,6 +7319,7 @@ mod tests {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity,
             chassis_key: key.to_owned(),
             designation: format!("{key} designation"),
@@ -7995,10 +8063,10 @@ mod tests {
                 truncated[at + 4..at + 8].copy_from_slice(&((len - 1) as u32).to_le_bytes());
                 assert!(decode(&truncated).is_err());
                 let mut future = bytes.clone();
-                future[at + 8..at + 10].copy_from_slice(&5u16.to_le_bytes());
+                future[at + 8..at + 10].copy_from_slice(&6u16.to_le_bytes());
                 assert!(matches!(
                     decode(&future),
-                    Err(SaveError::NewerChunk { version: 5, .. })
+                    Err(SaveError::NewerChunk { version: 6, .. })
                 ));
                 return;
             }
@@ -13559,6 +13627,80 @@ mod tests {
         let (mp, ip) = encode_coop_mech(&plain, inventory);
         assert_eq!(u16::from_le_bytes([mp[0], mp[1]]), 3);
         assert_eq!(decode_coop_mech(&mp, &ip).unwrap().0, plain);
+    }
+
+    /// **Damaged parts cross every codec** (ADR 0336), each at a version of
+    /// its own that only a Mech with one is written at: the save's owned and
+    /// offered Mechs, a launch with a hired aerotech and without, and the
+    /// co-op record. Ammunition, codes out of order and a cut record are
+    /// refused, and a mark of a part no longer fitted is not written.
+    #[test]
+    fn damaged_parts_cross_every_codec_and_change_no_other_record() {
+        let mut file = fixture();
+        let before = encode(&file);
+        let code = file.career.hangar[0].config.weapons[0].equipment_code as u16;
+        file.career.hangar[0].damaged_parts = [6_999].into();
+        assert_eq!(encode(&file), before, "no such part is fitted");
+        file.career.hangar[0].damaged_parts = [code].into();
+        let mut offered = file.career.hangar[0].clone();
+        offered.identity = None;
+        if let Some(contract) = &mut file.contract {
+            contract.offered.mechs.push(offered);
+        }
+        let bytes = encode(&file);
+        let read = decode(&bytes).expect("version 5 reads");
+        assert_eq!(read.career, file.career);
+        assert_eq!(read.contract, file.contract);
+
+        let mech = file.career.hangar[0].clone();
+        let (m, i) = encode_coop_mech(&mech, &[]);
+        assert_eq!(u16::from_le_bytes([m[0], m[1]]), 4);
+        assert_eq!(decode_coop_mech(&m, &i).unwrap().0, mech);
+        assert!(decode_coop_mech(&m[..m.len() - 1], &i).is_err(), "cut");
+        for wrong in [0u16, 10_001] {
+            let mut bad = m.clone();
+            let at = bad.len() - 2;
+            bad[at..].copy_from_slice(&wrong.to_le_bytes());
+            assert!(decode_coop_mech(&bad, &i).is_err(), "{wrong}");
+        }
+        let mut twice = m.clone();
+        let at = twice.len() - 4;
+        twice[at..at + 2].copy_from_slice(&2u16.to_le_bytes());
+        twice.extend(code.to_le_bytes());
+        assert!(decode_coop_mech(&twice, &i).is_err(), "one part twice");
+        let whole = Mech {
+            damaged_parts: Default::default(),
+            ..mech
+        };
+        let (plain, _) = encode_coop_mech(&whole, &[]);
+        assert!(u16::from_le_bytes([plain[0], plain[1]]) < 4);
+
+        let slot = |mech: &Mech| crate::career::LanceSlot {
+            mech: mech.clone(),
+            person: Some(1),
+            person_name: "Pilot".into(),
+            attributes: [0; 8],
+            livery: None,
+        };
+        let hurt = &file.career.hangar[0];
+        for aerotech in [None, Some(slot(&whole))] {
+            let launch = crate::career::Launch {
+                generated: None,
+                crest: None,
+                scene: "bet1scn1".into(),
+                player: slot(&whole),
+                lance: vec![slot(hurt)],
+                aerotech,
+                star_index: 0,
+                ruleset: file.ruleset,
+            };
+            let bytes = encode_launch(&launch);
+            assert_eq!(&bytes[..2], &5u16.to_le_bytes());
+            let read = decode_launch(&bytes).expect("version 5 reads");
+            assert_eq!(read.lance[0].mech.damaged_parts, hurt.damaged_parts);
+            assert!(read.player.mech.damaged_parts.is_empty());
+            assert_eq!(read.aerotech.is_some(), launch.aerotech.is_some());
+        }
     }
 
     /// **A Mech's given name** (tester feedback item 41): the shell names an

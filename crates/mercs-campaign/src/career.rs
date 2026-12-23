@@ -374,9 +374,77 @@ pub struct Mech {
     /// none and its record is what it was. Flown under the rules that give
     /// a weapon several groups; under every other rule unread.
     pub weapon_sets: std::collections::BTreeMap<u32, u8>,
+    /// **The fitted parts that are damaged** (ADR 0336), each by its critical
+    /// code: a weapon, a heat sink, a jump jet or CASE as the wreck the Mech
+    /// was stored from had it. Such a part does nothing in flight
+    /// ([`Self::flown_config`]), is mended in place by the repair bay, and
+    /// comes off damaged. The original has no place for it: its wreck's
+    /// marks (`+0x4E8`) end with the salvage. Ammunition is never damaged.
+    pub damaged_parts: std::collections::BTreeSet<u16>,
 }
 
 impl Mech {
+    /// **The damaged parts that are still fitted**, by critical code.
+    pub fn fitted_damaged(&self) -> impl Iterator<Item = u16> + '_ {
+        self.damaged_parts
+            .iter()
+            .copied()
+            .filter(|&code| self.carries(code))
+    }
+
+    fn carries(&self, code: u16) -> bool {
+        self.config
+            .pieces
+            .iter()
+            .any(|piece| piece.active_critical_slots().contains(&code))
+    }
+
+    /// Lets go the marks of parts no longer fitted: whatever takes a part's
+    /// place, or its code, is another part.
+    pub fn forget_lost_damage(&mut self) {
+        if !self.damaged_parts.is_empty() {
+            self.damaged_parts = self.fitted_damaged().collect();
+        }
+    }
+
+    /// How many of its weapons are damaged and will not fire.
+    #[must_use]
+    pub fn damaged_weapons(&self) -> usize {
+        self.fitted_damaged().filter(|code| *code < 7000).count()
+    }
+
+    /// **The configuration it flies with**: its own, without the damaged
+    /// sinks, jets and CASE, whose cells are as empty as a lost part's and
+    /// whose cooling and lift are gone. A damaged weapon keeps its place,
+    /// for the launch to put out of action and the display to show so.
+    #[must_use]
+    pub fn flown_config(&self) -> MekConfig {
+        let mut config = self.config.clone();
+        let sink = if crate::lab::has_double_heat_sinks(&config) {
+            2
+        } else {
+            1
+        };
+        for code in self.fitted_damaged().filter(|code| *code >= 7000) {
+            match code / 50 * 50 {
+                8000 => config.base_cooling = (config.base_cooling - sink).max(0),
+                8500 => config.jump = (config.jump - 1).max(0),
+                _ => {}
+            }
+            for piece in &mut config.pieces {
+                let active = piece.active_critical_slots().len();
+                for cell in &mut piece.critical_slots[..active] {
+                    if *cell == code {
+                        *cell = 0;
+                        if code / 50 * 50 == 9550 {
+                            piece.location_metadata &= !0x100;
+                        }
+                    }
+                }
+            }
+        }
+        config
+    }
     /// **The model's own name**: its configuration's (`DC Awesome`, what
     /// the archive or a salvage gave it), else its designation. What the
     /// shell shows beside a name the player gave it.

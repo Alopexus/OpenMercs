@@ -93,6 +93,15 @@ fn damaged_sections(mech: &Mech, reference: &MekConfig) -> [bool; 8] {
     std::array::from_fn(|i| {
         current[i].iter().zip(targets[i]).any(|(c, t)| *c < t)
             || mercs_campaign::combat::section_missing(&mech.config, reference, i)
+            || damaged_part_in(mech, i)
+    })
+}
+
+/// Whether section `index` has a damaged part fitted (ADR 0336).
+pub(super) fn damaged_part_in(mech: &Mech, index: usize) -> bool {
+    mech.config.pieces.get(index).is_some_and(|piece| {
+        let cells = piece.active_critical_slots();
+        mech.fitted_damaged().any(|code| cells.contains(&code))
     })
 }
 
@@ -279,7 +288,7 @@ pub(super) fn reference(mech: &Mech, source: &impl ResourceSource) -> Option<Mek
 }
 /// **Whether `mech` shows wear by its own records**: armour or structure under
 /// the levels its repair restores, or a component its repair reference
-/// carries gone. It needs no archive, so it can answer on entering the bay; a
+/// carries gone, or a damaged part. It needs no archive, so it can answer on entering the bay; a
 /// Mech never damaged has no levels and reads unworn.
 fn worn(mech: &Mech) -> bool {
     let current = lab::repair_levels(&mech.config);
@@ -290,7 +299,7 @@ fn worn(mech: &Mech) -> bool {
             .any(|(now, full)| now.iter().zip(full).any(|(n, f)| *n < f))
     }) || mech.repair_config.as_ref().is_some_and(|reference| {
         (0..8).any(|i| mercs_campaign::combat::section_missing(&mech.config, reference, i))
-    })
+    }) || mech.fitted_damaged().next().is_some()
 }
 
 impl Shell {
@@ -514,7 +523,12 @@ impl Shell {
             .into_iter()
             .map(|n| RepairPart {
                 section: SECTION_NAMES[n.section],
-                label: if n.class == ItemClass::Equipment && n.sourcing == lab::Sourcing::Charged {
+                label: if n.mended {
+                    format!(
+                        "{} · Damaged",
+                        mechlab::critical_label(n.code as u16, &mech.config)
+                    )
+                } else if n.class == ItemClass::Equipment && n.sourcing == lab::Sourcing::Charged {
                     mechlab::critical_label(n.code as u16, &mech.config)
                 } else {
                     stock::item_label(&Item {
@@ -525,7 +539,9 @@ impl Shell {
                         damaged: false,
                     })
                 },
-                source: if deferred[n.section] {
+                source: if n.mended {
+                    "REPAIRED ON THE MECH"
+                } else if deferred[n.section] {
                     "DEFERRED"
                 } else {
                     match n.sourcing {

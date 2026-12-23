@@ -1350,6 +1350,10 @@ pub(super) fn briefing(
                         ui.add_space(6.0);
                         read_line(ui, &touch_ramp().section, palette::TEXT_MUTED, words);
                     }
+                    for words in &briefing.damaged {
+                        ui.add_space(6.0);
+                        read_line(ui, &touch_ramp().section, palette::MONEY_NEG, words);
+                    }
                     ui.add_space(12.0);
                     for text in super::term_lines(&detail.terms, 9, "allowed on success") {
                         read_line(ui, &touch_ramp().data, palette::TEXT, &text);
@@ -1401,11 +1405,13 @@ pub(super) fn briefing(
         {
             act = Some(Act::Launch);
         }
-        if let Some(refusal) = &briefing.refusal {
+        // Beside LAUNCH: why it is dark, else the weapons that will not fire
+        // (ADR 0336; the LANCE page lists them all).
+        if let Some(words) = briefing.refusal.as_ref().or(briefing.damaged.first()) {
             let painter = ui.painter();
             let galley = kit::text(
                 painter,
-                refusal,
+                words,
                 kit::size::BODY,
                 Face::Body,
                 0.0,
@@ -6677,6 +6683,7 @@ mod tests {
                     category: LabCategory::Energy,
                     technology: "Inner Sphere",
                     destroyed: false,
+                    damaged: false,
                 }],
                 heat_sinks: 10,
                 movement: 6,
@@ -7212,6 +7219,7 @@ mod tests {
                         category: LabCategory::Missile,
                         active: slot < 12,
                         changed: index == 2 && slot == 0,
+                        damaged: false,
                         remove_refusal: None,
                         reserved: false,
                     })
@@ -7674,6 +7682,7 @@ mod tests {
         .map(|(index, (label, group))| LabWeaponLine {
             index,
             label: label.to_owned(),
+            damaged: false,
             technology: Some("Inner Sphere"),
             category: if index == 2 {
                 LabCategory::Missile
@@ -7850,6 +7859,7 @@ mod tests {
             .map(|index| mercs_shell::shell::LabWeaponLine {
                 index,
                 label: format!("Medium Laser #{}", index + 1),
+                damaged: false,
                 technology: Some("Inner Sphere"),
                 category: LabCategory::Energy,
                 group: index % 2,

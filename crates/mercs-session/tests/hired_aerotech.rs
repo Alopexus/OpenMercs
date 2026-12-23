@@ -57,6 +57,7 @@ fn slot(bytes: &[u8], designation: &str, person: i32, attributes: [i16; 8]) -> L
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
         },
         person: Some(person),
         person_name: format!("Pilot {person}"),

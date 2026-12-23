@@ -34,6 +34,7 @@ fn mech(bytes: &[u8], identity: i32, technology_base: i32, name: &str) -> Mech {
         repair_config: None,
         group_fire: Default::default(),
         weapon_sets: Default::default(),
+        damaged_parts: Default::default(),
         identity: Some(identity),
         chassis_key: "atl".into(),
         designation: config.display_name.clone(),

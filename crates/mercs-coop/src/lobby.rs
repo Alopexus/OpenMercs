@@ -1084,6 +1084,7 @@ fn the_pages_call_a_mech_by_the_name_its_commander_gave_it() {
         repair_config: None,
         group_fire: Default::default(),
         weapon_sets: Default::default(),
+        damaged_parts: Default::default(),
         identity: Some(identity),
         chassis_key: "cat".into(),
         designation: "cat00std".into(),

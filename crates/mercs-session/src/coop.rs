@@ -370,7 +370,7 @@ fn seat_people(
         let Some(mut mech) = built::mech_from_config(
             bytes,
             &chassis,
-            &seat.mech.config,
+            &seat.mech.flown_config(),
             &assembly::catalog,
             durability,
         ) else {
@@ -397,6 +397,7 @@ fn seat_people(
         pilot.group_fire_by_group = seat.mech.group_fire;
         // And his weapons' groups (item 29, `RULE` 142).
         crate::launch::apply_weapon_sets(&mut pilot.mech, &seat.mech);
+        crate::launch::apply_damaged_parts(&mut pilot.mech, &seat.mech);
         if let Some(handle) = runtime.actor_handles.get(actor_index).copied().flatten()
             && let Some(object) = runtime.world.actors.get_mut(i32::from(handle.slot()))
         {
@@ -462,7 +463,7 @@ fn seat_own_roster(
         let (chassis, config, designation, levels) = match &craft {
             SeatCraft::Career => (
                 crate::launch::chassis_of(bytes, &seat.mech.chassis_key, &seat.mech.designation),
-                Some(seat.mech.config.clone()),
+                Some(seat.mech.flown_config()),
                 seat.mech.designation.clone(),
                 seat.mech.repair_levels,
             ),
@@ -585,6 +586,7 @@ fn seat_own_roster(
         if craft == SeatCraft::Career {
             pilot.group_fire_by_group = seat.mech.group_fire;
             crate::launch::apply_weapon_sets(&mut pilot.mech, &seat.mech);
+            crate::launch::apply_damaged_parts(&mut pilot.mech, &seat.mech);
         }
         runtime.pilots.push(pilot);
         let index = runtime.pilots.len() - 1;

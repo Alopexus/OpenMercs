@@ -263,7 +263,9 @@ pub(super) fn equipment_words(
     missing_status: &str,
 ) -> (String, theme::Colour) {
     {
-        let tint = if counts {
+        let tint = if item.damaged {
+            palette::MONEY_NEG
+        } else if counts {
             if item.destroyed {
                 palette::DANGER
             } else {
@@ -289,6 +291,8 @@ pub(super) fn equipment_words(
         };
         let status = if counts && item.destroyed {
             missing_status
+        } else if counts && item.damaged {
+            " (damaged)"
         } else {
             ""
         };
