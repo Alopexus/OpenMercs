@@ -30,7 +30,7 @@ final class RuntimeData {
     // The tree's own protocol (mercs-net) and ruleset (mercs-campaign); the
     // release gate (tools/release/gate.py) holds this line to them.
     static void compatibility(int protocol, int rules, String rollback) throws IOException {
-        require(protocol == 33 && rules == 152 && "previous-healthy".equals(rollback));
+        require(protocol == 33 && rules == 153 && "previous-healthy".equals(rollback));
     }
 
     // Called for regular files already checked for safe names by Media.destination.

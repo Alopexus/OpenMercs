@@ -1,0 +1,63 @@
+# ADR 0325: A fighter without its engines comes down (RULE 153)
+
+Status: built, unflown (2026-12-23). `RULE` version 153, **Enhanced's column**; whether Classic takes it too awaits
+the owner's answer, and is one line (`Rules::CLASSIC`'s `engine_loss`). One byte appended after 152's,
+`Rules::engine_loss`, 0 `Hovers`, 1 `Crashes`.
+
+## The report
+
+A player: "Pirate Aerotech on SIG1CAM1 can have its engines destroyed and then it just hovers in place. Engine
+destruction on an aerotech fighter in atmosphere should cause them to crash into the ground shortly after and be
+destroyed."
+
+## What happens, measured
+
+An aircraft's sections are a Mech's, and its engine parts are tagged as its legs. The first leg to go throws the part
+and writes the drive multiplier (`+0xDE4`) as `0.0` (16-bit `0x1003674F`); the topple after it is
+raw class 1's alone. Class 2's rule then replaces the height with `MGEO` field 0 on every update (`0x1003980F`) and
+class 8's controller holds its own (`0x100090A7`). So both builds leave the craft where it stopped, alive, until
+somebody shoots it again. This project did the same. One leg emptied at 10 s, 80 s flown:
+
+| Fighter | Scene | Before | Height |
+| --- | --- | --- | --- |
+| `AIRCRFTC` ("Pirate Aerotech"), class 8 | `big1scn1` | stops and hangs | 74 m |
+| `AIRCRFTQ` ("Wolf Aerotech"), class 2 | `buz1scn1` | stops within 9 s and hangs | 188 m |
+| `STUKA` ("DC Fighter"), class 2 | `mcc5scn1` | stops within 9 s and hangs | 44 m |
+
+One still waiting to be sent flew on round its circle (ADR 0087) without them.
+
+**SIG1CAM1's own "Pirate Aerotech" is another thing**: a building in the archive's sense (`SIG1ARE2`, 25 hit points)
+flown along a scripted path. It has no engines to lose; the hit that empties it blows it into its seven pieces, which
+fall. The fighter that hangs under that name is `BIG1CAM1`'s.
+
+## The decision
+
+Under `Crashes`, a fighter (raw class 2 or 8, smaller than a DropShip) with no drive left is let go, as ADR 0057 lets
+go of a wreck killed in the air. It keeps the speed it had, falls by the map's gravity with its nose dropping along
+its path, and steers and fires no more. Where it meets the ground, a building or another craft it is destroyed: its
+death's blast and burn, and the whole of it thrown apart, as any wreck that comes down. The kill is that of whoever
+damaged it last when it lost the engine. Killed on the way down, it is its killer's.
+
+**Measured after** (each fighter loses its left engine 40 s in; heights over the ground under it):
+
+| Scene | Fighters | Height when hit | Seconds to the ground | Metres flown on |
+| --- | --- | --- | --- | --- |
+| `big1scn1` | 3 `AIRCRFTC` | 43, 40, 245 m | 3.1, 3.1, 6.8 | 113, 109, 254 |
+| `buz1scn1` | 4 `AIRCRFTQ` | 164, 219, 195, 174 m | 4.7, 7.5, 6.3, 6.5 | 176, 280, 237, 241 |
+| `dow2scn1` | 1 `AIRCRFTC` | 7 m | 1.2 | 18 |
+| `mcc5scn1` | 1 `STUKA` | 39 m | 3.3 | 122 |
+| `out2scn1` | 4 `AIRCRFTC` | 67, 69, 47, 65 m | 4.3, 4.3, 3.7, 4.6 | 185, 185, 152, 165 |
+| `wol2scn1` | 2 `AIRCRFTC` | 42, 38 m | 2.6, 2.5 | 71, 68 |
+
+All fifteen came apart where they landed and were credited to the pilot who shot the engine off, those still powered
+down and circling included.
+
+- **In an atmosphere alone.** A map of less than half a g is in space: the three stations (0.30 g), and no other of
+  the archive's 68 planets, whose least is 0.7. There a fighter without its engines hangs as before.
+- **Every fighter**, the player's hired one too.
+- **Not the DropShips and not the helicopters**, which hang the same way when they lose their engines (`DROPA`,
+  `DROPZ`, `AIRCRFTA`): reported, not changed.
+
+## To put the earlier behaviour back
+
+`MERCS_ENGINE_LOSS=hovers`, or `Rules::ENHANCED`'s `engine_loss`.

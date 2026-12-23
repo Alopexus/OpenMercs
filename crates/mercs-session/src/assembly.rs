@@ -1579,6 +1579,13 @@ pub fn configure(
         "craft arrivals: {:?} (Granted: an order that waits for a DropShip to arrive goes on when a lost one would have, RULE 152; Awaited: it waits for good, Classic's and before RULE 152; MERCS_CRAFT_ARRIVALS=awaited|granted)",
         rules.craft_arrivals
     );
+    // **A fighter without its engines** (`RULE` 153, ADR 0325, Enhanced's
+    // column; Classic's and an older recording's hovers).
+    runtime.engine_loss = rules.engine_loss;
+    println!(
+        "engine loss: {:?} (Crashes: a fighter without its engines falls and is destroyed where it lands, in an atmosphere, RULE 153; Hovers: it hangs where it lost them, Classic's and before RULE 153; MERCS_ENGINE_LOSS=hovers|crashes)",
+        rules.engine_loss
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

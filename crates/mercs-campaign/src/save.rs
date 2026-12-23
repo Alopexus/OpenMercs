@@ -49,11 +49,11 @@ use crate::ruleset::{
     Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftArrivals, CraftClimb, CraftCourse,
     CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard,
     DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards,
-    EffectDepth, EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact,
-    FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredFighter,
-    HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise,
-    LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin,
-    MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
+    EffectDepth, EmptySections, EngineLoss, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass,
+    FlyerContact, FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake,
+    HiredFighter, HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee,
+    LeadRise, LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels,
+    MekJoin, MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
     MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes,
     OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs,
     PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
@@ -1143,7 +1143,12 @@ const HEAD_VERSION: u16 = 1;
 /// DropShip goes on**, 0 never, 1 when it would have arrived (Classic 0,
 /// Enhanced 1; ADR 0324). A save that predates it takes its column's. **A
 /// recording that predates it replays as flown**: it waits.
-const RULESET_VERSION: u16 = 152;
+/// 153 (a fighter whose engines are shot out hung in the air for good)
+/// appends one byte: **what an aerotech fighter without its engines does**,
+/// 0 it hovers, 1 it comes down and is destroyed (Classic 0, Enhanced 1; ADR
+/// 0325). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: it hovers.
+const RULESET_VERSION: u16 = 153;
 /// The version from which Classic's column has the original's MASC and
 /// Enhanced's MechWarrior Online's (`RULE` 148).
 const MASC_COLUMNS_VERSION: u16 = 148;
@@ -2545,6 +2550,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         CraftArrivals::Awaited => 0,
         CraftArrivals::Granted => 1,
     });
+    // Version 153: one byte. 0 a fighter without its engines hovers, 1 it
+    // crashes (`mercs_sim::engine_loss`).
+    body.u8(match rules.engine_loss {
+        EngineLoss::Hovers => 0,
+        EngineLoss::Crashes => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3138,6 +3149,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 152: no lost arrival granted.
     if version < 152 {
         ruleset.rules.craft_arrivals = CraftArrivals::Awaited;
+    }
+    // Flown before version 153: a fighter without its engines hovers.
+    if version < 153 {
+        ruleset.rules.engine_loss = EngineLoss::Hovers;
     }
     Ok(ruleset)
 }
@@ -4501,6 +4516,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.craft_arrivals
         },
+        // Nor, from before 153, the crash of a fighter without its engines.
+        engine_loss: if version < 153 {
+            Rules::CLASSIC.engine_loss
+        } else {
+            ruleset.rules.engine_loss
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4513,6 +4534,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.masc = as_classic_now.masc;
         ruleset.rules.hired_fighter = as_classic_now.hired_fighter;
         ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
+        ruleset.rules.engine_loss = as_classic_now.engine_loss;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -4942,6 +4964,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: Rules::ENHANCED.masc,
         hired_fighter: Rules::ENHANCED.hired_fighter,
         craft_arrivals: Rules::ENHANCED.craft_arrivals,
+        engine_loss: Rules::ENHANCED.engine_loss,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6376,6 +6399,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 153: what a fighter without its engines does.
+    let engine_loss = if version >= 153 {
+        Some(cursor.code("engine loss", |c| match c {
+            0 => Some(EngineLoss::Hovers),
+            1 => Some(EngineLoss::Crashes),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6531,6 +6564,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: masc.unwrap_or(Rules::CLASSIC.masc),
         hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
         craft_arrivals: craft_arrivals.unwrap_or(Rules::CLASSIC.craft_arrivals),
+        engine_loss: engine_loss.unwrap_or(Rules::CLASSIC.engine_loss),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6647,6 +6681,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: masc.unwrap_or(column.masc),
         hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
         craft_arrivals: craft_arrivals.unwrap_or(column.craft_arrivals),
+        engine_loss: engine_loss.unwrap_or(column.engine_loss),
         ..rules
     };
     let as_classic = Presentation {
@@ -7606,7 +7641,8 @@ mod tests {
     /// From `0xc35f_0744_6d3f_778d` by version 148, its value.
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
     /// From `0xdb0d_fce4_1e5b_fbbc` by version 152's byte, the craft arrivals.
-    const FIXTURE_FINGERPRINT: u64 = 0x6c11_2367_98b7_9189;
+    /// From `0x6c11_2367_98b7_9189` by version 153's byte, the engine loss.
+    const FIXTURE_FINGERPRINT: u64 = 0x31e2_2283_0dd9_dc88;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7626,6 +7662,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 153's engine loss, the crash");
                 assert_eq!(body.pop(), Some(1), "version 152's craft arrivals, granted");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
@@ -8307,6 +8344,8 @@ mod tests {
                 150 | 151 => 0,
                 // Whether a lost DropShip's arrival is granted (152).
                 152 => 1,
+                // What a fighter without its engines does (153).
+                153 => 1,
                 _ => 1,
             })
             .sum()
@@ -9392,6 +9431,7 @@ mod tests {
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
                     craft_arrivals: preset.rules.craft_arrivals,
+                    engine_loss: preset.rules.engine_loss,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9555,6 +9595,7 @@ mod tests {
                         masc: flat_flown.rules.masc,
                         hired_fighter: flat_flown.rules.hired_fighter,
                         craft_arrivals: flat_flown.rules.craft_arrivals,
+                        engine_loss: flat_flown.rules.engine_loss,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9838,6 +9879,7 @@ mod tests {
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
                     craft_arrivals: preset.rules.craft_arrivals,
+                    engine_loss: preset.rules.engine_loss,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9887,7 +9929,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                152.. => 93,
+                153.. => 94,
+                152 => 93,
                 149..=151 => 92,
                 147..=148 => 91,
                 146 => 90,
@@ -10099,6 +10142,7 @@ mod tests {
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
                         craft_arrivals: preset.rules.craft_arrivals,
+                        engine_loss: preset.rules.engine_loss,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10259,6 +10303,7 @@ mod tests {
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
                         craft_arrivals: preset.rules.craft_arrivals,
+                        engine_loss: preset.rules.engine_loss,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10471,6 +10516,7 @@ mod tests {
                 masc: old_enhanced.rules.masc,
                 hired_fighter: old_enhanced.rules.hired_fighter,
                 craft_arrivals: old_enhanced.rules.craft_arrivals,
+                engine_loss: old_enhanced.rules.engine_loss,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10806,6 +10852,7 @@ mod tests {
                 masc: Rules::ENHANCED.masc,
                 hired_fighter: Rules::ENHANCED.hired_fighter,
                 craft_arrivals: Rules::ENHANCED.craft_arrivals,
+                engine_loss: Rules::ENHANCED.engine_loss,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10837,6 +10884,7 @@ mod tests {
                     masc: Masc::Absent,
                     hired_fighter: HiredFighter::Absent,
                     craft_arrivals: CraftArrivals::Awaited,
+                    engine_loss: EngineLoss::Hovers,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10892,6 +10940,7 @@ mod tests {
                     masc: Rules::ENHANCED.masc,
                     hired_fighter: Rules::ENHANCED.hired_fighter,
                     craft_arrivals: Rules::ENHANCED.craft_arrivals,
+                    engine_loss: Rules::ENHANCED.engine_loss,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11662,6 +11711,11 @@ mod tests {
                 1,
                 vec![field!(craft_arrivals: CraftArrivals; columns CraftArrivals::Awaited, CraftArrivals::Granted; stores CraftArrivals::Awaited, CraftArrivals::Granted; replays CraftArrivals::Awaited)],
             ),
+            Rule::since(
+                153,
+                1,
+                vec![field!(engine_loss: EngineLoss; columns EngineLoss::Hovers, EngineLoss::Crashes; stores EngineLoss::Hovers, EngineLoss::Crashes; replays EngineLoss::Hovers)],
+            ),
         ]
     }
 
@@ -11911,6 +11965,7 @@ mod tests {
         expected.rules.masc = Masc::Absent;
         expected.rules.hired_fighter = HiredFighter::Absent;
         expected.rules.craft_arrivals = CraftArrivals::Awaited;
+        expected.rules.engine_loss = EngineLoss::Hovers;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11936,6 +11991,7 @@ mod tests {
         file.ruleset.rules.masc = Rules::ENHANCED.masc;
         file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
         file.ruleset.rules.craft_arrivals = Rules::ENHANCED.craft_arrivals;
+        file.ruleset.rules.engine_loss = Rules::ENHANCED.engine_loss;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12728,6 +12784,7 @@ mod tests {
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
             craft_arrivals: CraftArrivals::Awaited,
+            engine_loss: EngineLoss::Hovers,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12829,6 +12886,7 @@ mod tests {
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
             craft_arrivals: CraftArrivals::Awaited,
+            engine_loss: EngineLoss::Hovers,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

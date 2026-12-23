@@ -217,6 +217,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         masc,
         hired_fighter,
         craft_arrivals,
+        engine_loss,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
     } = ruleset.rules;
@@ -343,6 +344,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         masc,
         hired_fighter,
         craft_arrivals,
+        engine_loss,
     );
     if ground_relief == GroundRelief::Detailed {
         rules!(ground_relief_strength);
@@ -571,6 +573,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             masc: pick!(rules.masc),
             hired_fighter: pick!(rules.hired_fighter),
             craft_arrivals: pick!(rules.craft_arrivals),
+            engine_loss: pick!(rules.engine_loss),
         },
         presentation: Presentation {
             texture_filter: pick!(presentation.texture_filter),
@@ -1141,6 +1144,8 @@ mod tests {
         ("MERCS_HIRED_FIGHTER", "classic"),
         // RULE 152: a lost arrival is waited for under Classic.
         ("MERCS_CRAFT_ARRIVALS", "classic"),
+        // RULE 153: a fighter without its engines hovers under Classic.
+        ("MERCS_ENGINE_LOSS", "classic"),
         // No MERCS_OBJECTIVE_REPAIRS (`RULE` 144): gra5's protect is closed
         // in Classic's column too.
         ("MERCS_ARMOUR_FACING", "classic"),

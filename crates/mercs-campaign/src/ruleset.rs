@@ -2252,6 +2252,22 @@ pub enum CraftArrivals {
     Granted,
 }
 
+/// **What an aerotech fighter does once its engines are shot out** (`RULE`
+/// version 153, Enhanced's column, ADR 0325): in an atmosphere it falls
+/// along its path and is destroyed where it meets the ground. Classic's
+/// hangs where it lost them, as both original builds', and so does every
+/// recording's made before 153. **Classic's value is one line,
+/// [`Rules::CLASSIC`]'s.** `MERCS_ENGINE_LOSS=hovers` (or `off`, `before`),
+/// `crashes` (or `on`). See `mercs_sim::engine_loss`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineLoss {
+    /// It hovers: Classic's column and every recording made before `RULE`
+    /// version 153.
+    Hovers,
+    /// It comes down and is destroyed: Enhanced's column.
+    Crashes,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2760,6 +2776,9 @@ pub struct Rules {
     /// Whether an order that waits for a lost DropShip goes on (`RULE`
     /// version 152): not in Classic, it does in Enhanced.
     pub craft_arrivals: CraftArrivals,
+    /// What an aerotech fighter without its engines does (`RULE` version
+    /// 153): hovers in Classic, crashes in Enhanced.
+    pub engine_loss: EngineLoss,
 }
 
 impl Rules {
@@ -3055,6 +3074,9 @@ impl Rules {
         hired_fighter: HiredFighter::Absent,
         // A lost arrival is waited for (RULE 152, ADR 0324), as in both builds.
         craft_arrivals: CraftArrivals::Awaited,
+        // A fighter without its engines hovers (RULE 153, ADR 0325), as in
+        // both builds: `Crashes` here gives Classic the crash.
+        engine_loss: EngineLoss::Hovers,
     };
 
     /// The project's departures, every one: the default.
@@ -3318,6 +3340,8 @@ impl Rules {
         hired_fighter: HiredFighter::Flown,
         // A lost arrival is granted (RULE 152, ADR 0324).
         craft_arrivals: CraftArrivals::Granted,
+        // A fighter without its engines crashes (RULE 153, ADR 0325).
+        engine_loss: EngineLoss::Crashes,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4345,6 +4369,10 @@ mod tests {
         row!("the_craft_arrivals_part_the_columns";
             craft_arrivals: CraftArrivals::Awaited, CraftArrivals::Granted
             => {craft_arrivals: CraftArrivals::Awaited}, {craft_arrivals: CraftArrivals::Granted});
+        // RULE 153's engine loss: Enhanced's alone.
+        row!("the_engine_loss_parts_the_columns";
+            engine_loss: EngineLoss::Hovers, EngineLoss::Crashes
+            => {engine_loss: EngineLoss::Hovers}, {engine_loss: EngineLoss::Crashes});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

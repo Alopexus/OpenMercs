@@ -922,6 +922,8 @@ mod tests {
                     hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
                     // Nor a lost arrival granted (152).
                     craft_arrivals: mercs_campaign::ruleset::CraftArrivals::Awaited,
+                    // Nor a fighter's crash without its engines (153).
+                    engine_loss: mercs_campaign::ruleset::EngineLoss::Hovers,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
                     // column then (as the flat floor's recordings).
@@ -1223,6 +1225,8 @@ mod tests {
                 hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
                 // Nor a lost arrival granted (152).
                 craft_arrivals: mercs_campaign::ruleset::CraftArrivals::Awaited,
+                // Nor a fighter's crash without its engines (153).
+                engine_loss: mercs_campaign::ruleset::EngineLoss::Hovers,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the
                 // farthest corner from the origin.

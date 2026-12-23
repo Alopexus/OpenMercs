@@ -45,6 +45,7 @@ pub mod difficulty;
 pub mod disable_on_leg;
 pub mod effects;
 pub mod empty_sections;
+pub mod engine_loss;
 pub mod entry_flags;
 pub mod fighter_start;
 pub mod flamer_heat_cap;

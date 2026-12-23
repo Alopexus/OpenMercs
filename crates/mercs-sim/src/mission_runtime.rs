@@ -45,6 +45,7 @@ use crate::steering::{
 use crate::targets::BoundTargets;
 use crate::world::World;
 
+mod coming_down;
 pub mod lock_sight;
 pub mod pilots;
 pub mod presented;
@@ -2973,6 +2974,9 @@ pub struct MissionRuntime {
     /// ADR 0324): waits for good, as both builds, by default. See
     /// [`crate::craft_arrivals`].
     pub craft_arrivals: crate::craft_arrivals::CraftArrivals,
+    /// **What a fighter without its engines does** (`RULE` 153, ADR 0325):
+    /// hovers, as both builds, by default. See [`crate::engine_loss`].
+    pub engine_loss: crate::engine_loss::EngineLoss,
     /// The mission second each group of DropShips lost the last that could
     /// fly, by group; written under that rule alone.
     pub(crate) dropships_lost_at: BTreeMap<u8, i32>,
@@ -4098,6 +4102,7 @@ impl MissionRuntime {
             empty_sections: crate::empty_sections::EmptySections::Standing,
             disable_on_leg: crate::disable_on_leg::DisableOnLeg::Deadline,
             craft_arrivals: crate::craft_arrivals::CraftArrivals::Awaited,
+            engine_loss: crate::engine_loss::EngineLoss::Hovers,
             dropships_lost_at: BTreeMap::new(),
             relief_ai: relief_ai::ReliefAiState::default(),
             pair_frame: crate::actor_pair_frame::PairFrame::Origins,
@@ -7005,6 +7010,11 @@ impl MissionRuntime {
                     self.effects.hold_burn(u32::from(handle.0));
                 }
             }
+            return;
+        }
+        // **A fighter without its engines comes down** (`RULE` 153): nothing
+        // of its AI runs any more.
+        if self.step_coming_down(index, report) {
             return;
         }
         // Nothing runs in the spawn state — but the Mech still integrates, so an
@@ -18090,7 +18100,9 @@ impl MissionRuntime {
                 };
                 let actor = Self::collision_actor(*index, mech, None, flyers);
                 CollisionActor {
-                    wreck: self.is_wreck(struck),
+                    // Or a fighter on its way down (`RULE` 153), which
+                    // comes apart on what it meets as a wreck does.
+                    wreck: self.is_wreck(struck) || self.is_crashing(struck),
                     // **The third skip, `+0x14 & 0x4000`**: a silent pilot
                     // in a net game ([`Self::set_pilot_silent`]), which
                     // nothing in single player writes.
@@ -18148,7 +18160,10 @@ impl MissionRuntime {
                         !self.ai[slot].mech.is_emplacement()
                             && (state == movement::power::RUNNING
                                 || state == movement::power::DESTROYED
-                                || self.ai[slot].mech.destroyed)
+                                || self.ai[slot].mech.destroyed
+                                // A fighter shot down while it waited powered
+                                // down meets the hill it falls on (`RULE` 153).
+                                || self.is_crashing(struck))
                     }
                 };
             if !eligible {
@@ -18196,7 +18211,7 @@ impl MissionRuntime {
                     table[at].collidable = false;
                     table[at].wreck = false;
                     let struck = Struck::from(order[at].1);
-                    self.scatter_wreck(struck, report);
+                    self.comes_apart(struck, report);
                 }
             }
             // **A wreck still in the air comes apart on whatever it meets**:
@@ -18210,7 +18225,7 @@ impl MissionRuntime {
             if answered_wreck {
                 table[position].collidable = false;
                 table[position].wreck = false;
-                self.scatter_wreck(struck, report);
+                self.comes_apart(struck, report);
                 self.mech_of(struck).supported = true;
                 continue;
             }
@@ -18232,7 +18247,7 @@ impl MissionRuntime {
                 if mover.wreck && world_answered {
                     table[position].collidable = false;
                     table[position].wreck = false;
-                    self.scatter_wreck(struck, report);
+                    self.comes_apart(struck, report);
                     self.mech_of(struck).supported = true;
                     continue;
                 }
@@ -29803,6 +29818,73 @@ mod tests {
         }
         assert!(!runtime.ai[0].mech.wreck_falls);
         assert_eq!(runtime.ai[0].mech.position.y, 10_000.0, "left as it was");
+    }
+
+    /// **A fighter whose engine is shot out falls along its path and is
+    /// destroyed where it lands** (`RULE` 153, ADR 0325), the kill that of
+    /// whoever shot the engine out; under `Hovers`, both builds' rule, in
+    /// space, and for a craft as large as a DropShip it hangs there alive.
+    #[test]
+    fn a_fighter_without_its_engines_comes_down_and_is_destroyed() {
+        use crate::engine_loss::{EngineLoss, is_coming_down};
+        let shooter = 0x4242;
+        let fall = |rule, class: i32, radius: f32, gravity: f32| {
+            let mut runtime = engagement(&[(0.0, -20_000.0)]);
+            runtime.engine_loss = rule;
+            runtime.gravity = crate::movement::ClassicGravity::from_magnitude(gravity * 0.0296);
+            let mech = &mut runtime.ai[0].mech;
+            mech.spec.actor_class = class;
+            mech.spec.collision_radius = radius;
+            mech.spec.vertical_extent = 10_104.0;
+            mech.spec.rest_height = 10_000.0;
+            (mech.spec.model_floor, mech.spec.wreck_floor) = (0.0, 0.0);
+            mech.position.y = 10_000.0;
+            mech.motion_y.position = 10_000.0;
+            mech.motion_x.velocity = 20.0;
+            mech.sections[LEFT_LEG].internal = 0.0;
+            mech.last_damaged_by = Some(shooter);
+            let mut report = StepReport::default();
+            runtime.destroy_section(Struck::Ai(0), LEFT_LEG, Some(shooter), &mut report, false);
+            assert_eq!(runtime.ai[0].mech.impairment, 0.0, "the drive is gone");
+            let (mut landed, mut ignited, mut nose) = (None, 0, 0.0f32);
+            for tick in 0..2_000 {
+                ignited += runtime.step(&MechInput::default()).wrecks_ignited;
+                let mech = &runtime.ai[0].mech;
+                nose = nose.max(mech.pitch_degrees);
+                if landed.is_none() && mech.destroyed {
+                    landed = Some(tick);
+                }
+                if tick == 0 && rule == EngineLoss::Crashes && class == 2 && radius < 2_000.0 {
+                    // Another's shot on the way down takes nothing from him.
+                    runtime.ai[0].mech.last_damaged_by = Some(7);
+                }
+            }
+            (runtime, landed, ignited, nose)
+        };
+        for class in [2, 8] {
+            let (runtime, landed, ignited, nose) = fall(EngineLoss::Crashes, class, 750.0, 1.0);
+            let landed = landed.expect("it comes down");
+            // 10,000 units at 0.0296 a tick each tick: 822.
+            assert!((780..=830).contains(&landed), "class {class}: {landed}");
+            let actor = &runtime.ai[0];
+            assert!(actor.mech.scattered && !is_coming_down(&actor.mech));
+            assert_eq!(ignited, 1, "one death");
+            assert!(nose > 30.0, "its nose drops: {nose}");
+            assert!(actor.mech.position.x > 10_000.0, "it keeps its speed");
+            if class == 2 {
+                let handle = runtime.handle_of(Struck::Ai(0)).expect("in the world");
+                assert_eq!(runtime.killed_by.get(&handle.0), Some(&Some(shooter)));
+            }
+        }
+        for (rule, radius, gravity) in [
+            (EngineLoss::Hovers, 750.0, 1.0),
+            (EngineLoss::Crashes, 750.0, 0.3),
+            (EngineLoss::Crashes, 4_000.0, 1.0),
+        ] {
+            let (runtime, landed, ..) = fall(rule, 2, radius, gravity);
+            assert_eq!(landed, None, "{rule:?} {radius} {gravity}");
+            assert!(!runtime.ai[0].mech.wreck_falls);
+        }
     }
 
     /// **A splash measures from the object's origin** (V11,

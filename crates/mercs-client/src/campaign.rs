@@ -1342,6 +1342,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `hovers` (or `off`, `before`) the rule before `RULE` 153, `crashes`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        engine_loss: if is(ENGINE_LOSS_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.engine_loss)
+        } else if is(ENGINE_LOSS_LEVER, &["hovers", "off", "before"]) {
+            Some(mercs_campaign::ruleset::EngineLoss::Hovers)
+        } else if is(ENGINE_LOSS_LEVER, &["crashes", "on"]) {
+            Some(mercs_campaign::ruleset::EngineLoss::Crashes)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2085,6 +2096,13 @@ pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
 /// Enhanced's column, `awaited` Classic's and every flight's before the
 /// version. The other one in either makes a flight Custom.
 pub const CRAFT_ARRIVALS_LEVER: &str = "MERCS_CRAFT_ARRIVALS";
+
+/// **`MERCS_ENGINE_LOSS=crashes|on`, `hovers|off|before` or `classic`**:
+/// what an aerotech fighter without its engines does (`RULE` 153, ADR 0325,
+/// `mercs_sim::engine_loss`). `crashes` is Enhanced's column, `hovers`
+/// Classic's and every flight's before the version. The other one in either
+/// makes a flight Custom.
+pub const ENGINE_LOSS_LEVER: &str = "MERCS_ENGINE_LOSS";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4059,6 +4077,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_fighter_without_its_engines_crashes_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.engine_loss),
+                columns: ["Hovers", "Crashes"],
+                lever: ENGINE_LOSS_LEVER,
+                words: &[
+                    ("hovers off before classic OFF", "Hovers"),
+                    ("crashes on ON", "Crashes"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5115,6 +5145,16 @@ mod presentation_tests {
                 at: 145,
                 stored: &[],
                 replays: "Windows",
+                words: &[],
+            },
+            // RULE 153: a recording at 152 replays a fighter without its engines hovers.
+            RecordingRow {
+                test: "a_fighter_without_its_engines_crashes_in_enhanced_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.engine_loss),
+                careers: both(),
+                at: 152,
+                stored: &[],
+                replays: "Hovers",
                 words: &[],
             },
             // RULE 152: a recording at 149 replays no lost arrival granted.

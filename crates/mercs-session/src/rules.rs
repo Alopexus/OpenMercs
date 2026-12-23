@@ -605,6 +605,11 @@ pub struct FlightRules {
     /// 0324): it does under Enhanced, not under Classic nor in an older
     /// recording. `MERCS_CRAFT_ARRIVALS=awaited` for never.
     pub craft_arrivals: mercs_sim::craft_arrivals::CraftArrivals,
+    /// What an aerotech fighter without its engines does
+    /// (`mercs_sim::engine_loss::EngineLoss`, `RULE` version 153, ADR 0325):
+    /// it crashes under Enhanced and hovers under Classic and in an older
+    /// recording. `MERCS_ENGINE_LOSS=hovers` for the hover.
+    pub engine_loss: mercs_sim::engine_loss::EngineLoss,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1403,6 +1408,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::CraftArrivals::Granted => {
                     mercs_sim::craft_arrivals::CraftArrivals::Granted
+                }
+            },
+            engine_loss: match resolved.rules.engine_loss {
+                mercs_campaign::ruleset::EngineLoss::Hovers => {
+                    mercs_sim::engine_loss::EngineLoss::Hovers
+                }
+                mercs_campaign::ruleset::EngineLoss::Crashes => {
+                    mercs_sim::engine_loss::EngineLoss::Crashes
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

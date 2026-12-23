@@ -8,6 +8,14 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A fighter without its engines comes down, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0325](decisions/0325-a-fighter-without-its-engines-comes-down.md), `RULE` version 153, Enhanced's column. **In
+the original** an aerotech fighter whose engine is shot off stops and hangs in the air, alive, until it is shot again.
+**Here**, Enhanced's keeps its speed, falls, and is destroyed where it meets the ground, the kill that of whoever shot
+the engine off. In space it hangs as before, and so do DropShips and helicopters everywhere. **Classic's hangs**, as
+the original's. **To put it back**: `MERCS_ENGINE_LOSS=hovers`. **To have it in Classic**: `MERCS_ENGINE_LOSS=crashes`.
+
 ## A mission goes on when the DropShip it waits for is lost, Enhanced, 2026-12-23 — built, unflown
 
 [ADR 0324](decisions/0324-a-mission-goes-on-when-its-dropship-is-lost.md), `RULE` version 152, Enhanced's column.
