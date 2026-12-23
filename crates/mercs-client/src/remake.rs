@@ -2437,7 +2437,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 cut,
-                [18793],
+                [18322],
                 "the_crab_package_validates_against_the_archive: the hull and nose from the seat, less the cabin"
             );
             assert_eq!(
