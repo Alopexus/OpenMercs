@@ -614,6 +614,104 @@ fn the_novas_hips_are_fastened_to_its_torso() {
     }
 }
 
+/// **Quick changes between full forward and full reverse keep their feet**
+/// ([`Tuning::turnabout`]; the owner, 2026-12-23: "the legs seem to sometimes
+/// get a bit confused and hop around a bit unnaturally and the torso sometimes
+/// dips for a moment as it recovers"): the throttle thrown over every second
+/// and every half, the speed following as a drive's ramp has it. No foot leaps
+/// over the body in a frame and the body sinks no more than a stride moves it.
+/// Without it, the control, both do on at least one of these; and a walk that
+/// keeps its way is the same to the last bit.
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn quick_changes_of_way_keep_their_feet() {
+    let bytes = archive();
+    let flat = |_x: f32, _z: f32| 0.0_f32;
+    let (mut leapt, mut sank) = (0.0_f32, 0.0_f32);
+    for name in ["summoner", "timbrwlf", "catapult", "hnchback", "nova"] {
+        let model = chassis_model::geometry(&bytes, name, chassis_model::NEAREST_DETAIL_LEVEL);
+        let animation = chassis_animation::animation(&bytes, name).expect("its walk");
+        let rig = GaitRig::new(&model, &animation).expect("its legs");
+        let soles = soles(&model, &rig.legs);
+        let chain = rig.legs[0].chain_length();
+        let hips = &rig.legs[0].joints[0];
+        let drive = |every: f32, turnabout: f32| {
+            let tuning = Tuning {
+                turnabout,
+                ..Tuning::default()
+            };
+            let mut gait = Gait::new();
+            let (mut z, mut speed) = (0.0_f32, 0.0_f32);
+            let mut was: Option<[f32; 2]> = None;
+            let (mut leap, mut heights, mut poses) = (0.0_f32, Vec::new(), Vec::new());
+            for frame in 0..780 {
+                let t = frame as f32 * DT;
+                let forward = every == 0.0 || t < 3.0 || ((t - 3.0) / every) as i32 % 2 == 1;
+                let commanded = if forward { 1500.0 } else { -750.0 };
+                speed += (commanded - speed) * (1.0 - (-DT / 0.45_f32).exp());
+                z += speed * DT;
+                let input = GaitInput {
+                    dt: DT,
+                    position: [0.0, 0.0, z],
+                    heading_degrees: 0.0,
+                    speed,
+                    drift: 0.0,
+                    turn_rate: 0.0,
+                    run_share: if speed > 0.0 { speed / 1500.0 } else { 0.0 },
+                    commanded,
+                    jets: false,
+                    supported: true,
+                    climb: 0.0,
+                    torso: &[],
+                };
+                let (pose, _) = gait.step(&rig, &model, &animation, &input, &flat, &tuning);
+                poses.extend(pose.transforms.iter().map(|t| t.rows));
+                if t < 2.5 {
+                    continue;
+                }
+                let feet = [0, 1].map(|k| sole_at(&pose, &soles[k]).0[2]);
+                if let Some(was) = was {
+                    for k in [0, 1] {
+                        leap = leap.max((feet[k] - was[k]).abs() / chain);
+                    }
+                }
+                was = Some(feet);
+                #[allow(clippy::cast_possible_truncation)]
+                let hip = pose.transforms[hips.part].transform_point(hips.rest.map(f64::from))[1];
+                heights.push(hip as f32);
+            }
+            heights.sort_by(f32::total_cmp);
+            let sink = (heights[heights.len() / 2] - heights[0]) / chain;
+            (leap, sink, poses)
+        };
+        for every in [1.0_f32, 0.5] {
+            let (before, now) = (drive(every, 0.0), drive(every, 1.0));
+            println!(
+                "{name} every {every}: a foot in a frame {:.2} from {:.2} legs, the body sinks {:.2} from {:.2}",
+                now.0, before.0, now.1, before.1
+            );
+            assert!(
+                now.0 < 0.35,
+                "{name} every {every}: a foot leapt {} legs",
+                now.0
+            );
+            assert!(
+                now.1 < 0.25,
+                "{name} every {every}: the body sank {} legs",
+                now.1
+            );
+            leapt = leapt.max(before.0);
+            sank = sank.max(before.1);
+        }
+        assert_eq!(
+            drive(0.0, 0.0).2,
+            drive(0.0, 1.0).2,
+            "{name} keeping its way"
+        );
+    }
+    assert!(leapt > 0.35 && sank > 0.25, "the control: {leapt}, {sank}");
+}
+
 /// **The reverse's settings move nothing going forward**: the Summoner walked
 /// and run with every one of them set, against none, to the last bit.
 #[test]

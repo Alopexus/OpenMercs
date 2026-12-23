@@ -247,6 +247,16 @@ pub struct Tuning {
     pub reverse_duty: f32,
     /// The share of [`Self::bob`] kept in reverse.
     pub reverse_bob: f32,
+    /// **How far a change between forward and reverse is stepped through**
+    /// (the owner, 2026-12-23, of rapid switches at full speed: "the legs seem
+    /// to sometimes get a bit confused and hop around a bit unnaturally and the
+    /// torso sometimes dips for a moment as it recovers"). While the throttle
+    /// asks for the other way, and until the walk has turned over: a swinging
+    /// foot is kept within its leg's reach and to a swing's own pace, one foot
+    /// stays down at low speed, and the body sinks no further than
+    /// [`TURNABOUT_DROP`] for a foot left behind, which steps instead. Zero
+    /// turns about as before; a walk that keeps its way is the same to the bit.
+    pub turnabout: f32,
 
     // Turning, slopes and stops.
     /// The radius a turn in place steps through, a share of the walk's
@@ -593,6 +603,7 @@ impl Default for Tuning {
             reverse_centre: 1.0,
             reverse_duty: 1.0,
             reverse_bob: 1.0,
+            turnabout: 1.0,
             turn_radius: 0.5,
             hip_yaw_limit: 0.0,
             turn_carry: 1.0,
@@ -1443,6 +1454,23 @@ struct FootState {
 /// its duty of a stride (0.78 at the most). [`Tuning::rush_strides`]'s
 /// default.
 const RUSH_STRIDES: f32 = 1.0;
+/// How long a change of way takes to come on, seconds ([`Tuning::turnabout`]).
+const TURNABOUT_IN: f32 = 0.2;
+/// How long it takes to go, once the walk has turned over and each foot has
+/// stepped, seconds.
+const TURNABOUT_OUT: f32 = 0.4;
+/// Less of the walk's motion shown than this, with both feet home, is standing.
+const TURNABOUT_STANDS: f32 = 0.05;
+/// The furthest from its hip a foot is sent through one, a share of the leg.
+const TURNABOUT_REACH: f32 = 0.95;
+/// The fastest a swinging foot goes over the body through one, legs a second,
+/// besides the body's own speed.
+const TURNABOUT_PACE: f32 = 4.5;
+/// The least stance share through one while the body is slow: one foot down.
+const TURNABOUT_DUTY: f32 = 0.6;
+/// The furthest the body sinks through one for a planted foot it backs away
+/// from, a share of the leg.
+const TURNABOUT_DROP: f32 = 0.05;
 /// How long that quick step takes, seconds: [`Tuning::rush_seconds`]'s
 /// default.
 const RUSH_SECONDS: f32 = 0.25;
@@ -1509,6 +1537,13 @@ pub struct Gait {
     run: f32,
     /// One going forward, zero in reverse.
     forward: f32,
+    /// The way it last went: 1 forward, -1 in reverse, zero from standing.
+    way: f32,
+    /// How far it is in a change of way ([`Tuning::turnabout`]): one through
+    /// it, let go over [`TURNABOUT_OUT`] once the walk has turned over.
+    turnabout: f32,
+    /// Each foot not yet stepped by the clock since it.
+    unstepped: [bool; 2],
     /// How much of the seed's swing is shown: zero standing.
     motion: f32,
     feet: [FootState; 2],
@@ -2372,6 +2407,52 @@ impl Gait {
         } else if speed > creep * 0.05 {
             self.forward += (1.0 - self.forward) * ease(dt, tuning.ease_direction);
         }
+        // A change of way: the throttle asks against the way it goes, or it
+        // came to go the other way without having stood.
+        let going_way = if speed.abs() > creep * 0.05 {
+            speed.signum()
+        } else {
+            0.0
+        };
+        let flipped = going_way != 0.0 && self.way != 0.0 && going_way != self.way;
+        let against = input.commanded.is_finite()
+            && input.commanded.abs() > creep * 0.05
+            && going_way != 0.0
+            && input.commanded.signum() != going_way;
+        // Both feet home as it passes through a stop is no standing.
+        let standing = self.settled && self.motion < TURNABOUT_STANDS;
+        if standing || holding {
+            self.way = 0.0;
+            self.turnabout = 0.0;
+            self.unstepped = [false; 2];
+        }
+        if going_way != 0.0 {
+            self.way = going_way;
+        }
+        let over = if self.way < 0.0 {
+            self.forward
+        } else {
+            1.0 - self.forward
+        };
+        if tuning.turnabout > 0.0 && !holding && self.started {
+            let turning = flipped || (against && !standing);
+            if turning {
+                self.unstepped = [true; 2];
+            }
+            // Eased in as the throttle turns, all of it by the time the body
+            // goes the other way, and kept until each foot has stepped in its
+            // turn that way: one that came down on the way through stands at
+            // the wrong end of its stance, and the body ran on off it.
+            let through = over > 0.05 || self.unstepped.contains(&true);
+            if flipped {
+                self.turnabout = 1.0;
+            } else if turning || (self.turnabout > 0.0 && through) {
+                self.turnabout = (self.turnabout + dt / TURNABOUT_IN).min(1.0);
+            } else {
+                self.turnabout = (self.turnabout - dt / TURNABOUT_OUT).max(0.0);
+            }
+        }
+        let turnabout = smoother(self.turnabout) * tuning.turnabout.min(1.0);
         let run_target = if speed > 0.0 {
             input.run_share.clamp(0.0, 1.0)
         } else {
@@ -2575,10 +2656,18 @@ impl Gait {
             && moving
             && !air
             && !skating
-            && !holding;
+            && !holding
+            && turnabout == 0.0;
         if set_off {
             self.first_step = true;
         } else if !moving || self.feet.iter().all(|f| f.planted) {
+            self.first_step = false;
+        }
+        // A first step turned about is a step like any other: on the body's
+        // own pace it leads by a whole stride's stance however slow the body,
+        // and the foot leapt from one side of the hip to the other as the
+        // speed passed through zero (the Summoner's, 1.5 legs in a frame).
+        if turnabout > 0.0 {
             self.first_step = false;
         }
         let mut hz = if self.first_step {
@@ -2749,6 +2838,18 @@ impl Gait {
         );
         let gait_duty = lerp(gait_duty, gait_duty.min(tuning.reverse_duty), backing);
         let unstretched = lerp(tuning.duty_floor.max(gait_duty), gait_duty, low);
+        // Turned about, a run's short stance is a walk's while the body is
+        // slow: both feet hung in the air over a body all but standing.
+        let unstretched = if turnabout > 0.0 {
+            let slow = 1.0 - smoother(loco / paced.max(1e-3));
+            lerp(
+                unstretched,
+                unstretched.max(TURNABOUT_DUTY),
+                turnabout * slow,
+            )
+        } else {
+            unstretched
+        };
         // A stretched stride's stance shortened, so its sweep past the hip
         // (the stance's share of the stride) stays as long as at the run the
         // lab was tuned at.
@@ -2901,6 +3002,11 @@ impl Gait {
         let topple = self.topple;
         let first_step = self.first_step;
         let mut first_skip = 0.0_f32;
+        // Turned about and slow, a foot waits for the other to come down
+        // before it lifts: stepped on their own (one by the clock, one caught
+        // up), both hung in the air.
+        let waits = turnabout > 0.0 && loco < paced;
+        let mut on_ground = self.feet.map(|f| f.planted);
         for (i, foot) in self.feet.iter_mut().enumerate() {
             let home = posed(&home_pose, rig.legs[i].foot[0].part, rig.sole[i]);
             // In the air: each foot carried with the body from where it was
@@ -3082,6 +3188,19 @@ impl Gait {
                 foot.first_short = local[1] - capped;
                 local[1] = capped;
             }
+            // Turned about, no foothold is further from its hip than the leg
+            // reaches as the body stands.
+            let within = (turnabout > 0.0).then(|| {
+                let rest = rig.legs[i].joints[0].rest;
+                let [along, up] = rig.foot_offset[i];
+                let h = rest[1] + placed_height.min(self.knee_base) - up;
+                let r = rig.legs[i].chain_length() * TURNABOUT_REACH;
+                let out = (r * r - h * h).max(0.0).sqrt();
+                [rest[2] - along - out, rest[2] - along + out]
+            });
+            if let Some([back, ahead]) = within {
+                local[1] = lerp(local[1], local[1].clamp(back, ahead), turnabout);
+            }
             let mut n = place.to_world([local[0], 0.0, local[1]]);
             let span = rig.foot_span[i];
             let under = |x: f32, z: f32| sole_ground(&place, x, z, span, widths[i], &ground);
@@ -3253,9 +3372,14 @@ impl Gait {
                 && foot.rush.is_none()
                 && !stance
                 && (foot.armed || behind || slid)
+                && (!waits || on_ground[1 - i])
             {
+                on_ground[i] = false;
                 if !holding {
                     self.recovering[i] = false;
+                }
+                if over <= 0.05 {
+                    self.unstepped[i] = false;
                 }
                 foot.swing_from = foot.lock;
                 let at = place.to_model(foot.lock);
@@ -3309,6 +3433,18 @@ impl Gait {
                 let s = foot.swing;
                 if s >= 1.0 {
                     foot.lock = n;
+                    // Turned about, it comes down as near its foothold as its
+                    // pace has brought it.
+                    if let Some(was) = foot.model_at.filter(|_| turnabout > 0.0) {
+                        let to = place.to_model(n);
+                        let most = (chain * TURNABOUT_PACE + speed.abs()) * dt;
+                        let (dx, dz) = (to[0] - was[0], to[2] - was[2]);
+                        let far = dx.hypot(dz);
+                        if far > most {
+                            let at = [was[0] + dx * most / far, 0.0, was[2] + dz * most / far];
+                            foot.lock = place.to_world(at);
+                        }
+                    }
                     foot.planted = true;
                     foot.armed = stance;
                     frame.plants[i] = true;
@@ -3388,8 +3524,44 @@ impl Gait {
                     } else {
                         foot.swing_from
                     };
+                    // Turned about, the place it swings from is held in reach
+                    // too: the run's own hold ([`Tuning::run_carry`]) goes
+                    // with the run, and the foot was swept back to where it
+                    // had lifted, long behind.
+                    let from = match within {
+                        Some([back, ahead]) => {
+                            let m = place.to_model(from);
+                            let held = place.to_world([m[0], 0.0, m[2].clamp(back, ahead)]);
+                            [
+                                lerp(from[0], held[0], turnabout),
+                                from[1],
+                                lerp(from[2], held[2], turnabout),
+                            ]
+                        }
+                        None => from,
+                    };
                     let x = lerp(from[0], n[0], k);
                     let z = lerp(from[2], n[2], k);
+                    // No faster over the body than a swing goes.
+                    let (x, z) = match foot.model_at.filter(|_| turnabout > 0.0) {
+                        Some(was) => {
+                            let to = place.to_model([x, 0.0, z]);
+                            let most = (chain * TURNABOUT_PACE + speed.abs()) * dt;
+                            let (dx, dz) = (to[0] - was[0], to[2] - was[2]);
+                            let far = dx.hypot(dz);
+                            if far > most {
+                                let w = place.to_world([
+                                    was[0] + dx * most / far,
+                                    0.0,
+                                    was[2] + dz * most / far,
+                                ]);
+                                (w[0], w[2])
+                            } else {
+                                (x, z)
+                            }
+                        }
+                        None => (x, z),
+                    };
                     // To the foothold's height where it is now. (Read ahead
                     // where it would be at touch-down, a run up a hill climbed
                     // the swing early, high behind the hip, and folded the
@@ -4206,10 +4378,22 @@ impl Gait {
             // (the corpus's every chassis, 44 cases, the Kodiak's 54 up a
             // hill).
             let turn_share = (self.turning.abs() / HOLD_TURN - 1.0).clamp(0.0, 1.0);
-            let capped = tuning.reach_drop > 0.0 && turn_share > 0.0 && !air && short > swing_short;
+            let turned = tuning.reach_drop > 0.0 && turn_share > 0.0;
+            let capped = (turned || turnabout > 0.0) && !air && short > swing_short;
             let correction = if short > 0.01 {
                 let most = if capped {
-                    let floor = height_target - tuning.reach_drop * chain / turn_share;
+                    let floor = if turned {
+                        height_target - tuning.reach_drop * chain / turn_share
+                    } else {
+                        f32::MIN
+                    };
+                    // Turned about, a foot the body backs away from is left
+                    // and steps, the body hardly sinking for it.
+                    let floor = if turnabout > 0.0 {
+                        floor.max(height_target - TURNABOUT_DROP * chain / turnabout)
+                    } else {
+                        floor
+                    };
                     (self.height - floor).max(0.0).max(swing_short)
                 } else {
                     short

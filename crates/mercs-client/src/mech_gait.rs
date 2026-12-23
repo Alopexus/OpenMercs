@@ -706,7 +706,7 @@ pub type TuningLever = (&'static str, fn(&mut Tuning) -> &mut f32);
 /// (`tools/ik-lab`, whose export writes these) flies before it is
 /// committed. `tuning_levers_cover_every_field` holds the list to the
 /// struct.
-pub const TUNING_LEVERS: [TuningLever; 101] = [
+pub const TUNING_LEVERS: [TuningLever; 102] = [
     ("MERCS_MECH_GAIT_STRIDE", |t| &mut t.stride),
     ("MERCS_MECH_GAIT_EASE_RUN", |t| &mut t.ease_run),
     ("MERCS_MECH_GAIT_EASE_DIRECTION", |t| &mut t.ease_direction),
@@ -753,6 +753,7 @@ pub const TUNING_LEVERS: [TuningLever; 101] = [
     ("MERCS_MECH_GAIT_REVERSE_CENTRE", |t| &mut t.reverse_centre),
     ("MERCS_MECH_GAIT_REVERSE_DUTY", |t| &mut t.reverse_duty),
     ("MERCS_MECH_GAIT_REVERSE_BOB", |t| &mut t.reverse_bob),
+    ("MERCS_MECH_GAIT_TURNABOUT", |t| &mut t.turnabout),
     ("MERCS_MECH_GAIT_TURN_RADIUS", |t| &mut t.turn_radius),
     ("MERCS_MECH_GAIT_HIP_YAW_LIMIT", |t| &mut t.hip_yaw_limit),
     ("MERCS_MECH_GAIT_TURN_CARRY", |t| &mut t.turn_carry),
@@ -1326,6 +1327,7 @@ mod tests {
             reverse_centre,
             reverse_duty,
             reverse_bob,
+            turnabout,
             turn_radius,
             hip_yaw_limit,
             turn_carry,
@@ -1429,6 +1431,7 @@ mod tests {
             reverse_centre,
             reverse_duty,
             reverse_bob,
+            turnabout,
             turn_radius,
             hip_yaw_limit,
             turn_carry,

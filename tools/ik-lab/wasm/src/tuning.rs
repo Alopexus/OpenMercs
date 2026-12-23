@@ -396,6 +396,14 @@ pub fn fields() -> Vec<Field> {
             0.01,
             "the share of the bob kept in reverse"
         ),
+        field!(
+            turnabout,
+            FEET,
+            0.0,
+            1.0,
+            0.01,
+            "how far a change between forward and reverse is stepped through (0: as before 2026-12-23)"
+        ),
         // Turning, slopes and stops.
         field!(
             turn_radius,

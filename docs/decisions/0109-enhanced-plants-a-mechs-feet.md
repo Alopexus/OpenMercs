@@ -117,6 +117,17 @@ answer changes, so up a steep one each frame undid the last: the Stalker's foot 
 at 22 degrees and its thigh 18 degrees, the Nova's shin 33. The place on the slope at the leg's reach is now found
 directly (`carry_back`): 0.6 and 0.3 degrees. The level is unchanged to the bit.
 
+**Quick changes between forward and reverse** (`Tuning::turnabout`, 1; every Mech). "The legs seem to sometimes get a
+bit confused and hop around a bit unnaturally and the torso sometimes dips for a moment as it recovers." Three causes,
+all in the frames where the body passes through a stop. A first step leads by a whole stride's stance whichever way the
+body goes, and leapt 1.5 legs in a frame as the way flipped. The run's hold on the place a foot swings from went with the
+run, and the foot was swept back to where it had lifted. And the body sank after a planted foot it was leaving, up to 77
+percent of a leg. While the throttle asks for the other way, and until each foot has stepped that way, a foot is now kept
+within its leg's reach and to a swing's pace, one waits for the other to come down, and the body sinks 5 percent for a
+foot left behind, which steps. Over twelve remade Mechs thrown over every 2, 1 and half seconds and irregularly, the most
+the body sinks is 7 to 15 percent of a leg, from 16 to 77. A walk that keeps its way, straight or turning, is the same to
+the bit.
+
 Left as it is: going down a hill steeper than about 25 degrees the body is raised in one frame for a leg folded too
 tight, which moves a thigh by about 3 degrees on every Mech, those flown and passed among them.
 
