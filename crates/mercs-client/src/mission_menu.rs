@@ -8,8 +8,8 @@
 //! keeps of the original is the one thing the simulation reads: while it is
 //! open the damaged satellite map draws undamaged (`0x1003D2DB(4)`).
 //!
-//! Four rows — **Resume**, **Options**, **Abort mission** and **Quit
-//! game** — over a paused mission, and a fifth, **Restart as Classic** or
+//! Five rows — **Resume**, **Options**, **Controls**, **Abort mission** and
+//! **Quit game** — over a paused mission, and a sixth, **Restart as Classic** or
 //! **Restart as Enhanced** (X1, `preset_restart`), where the flight's caller
 //! can build the mission again. The rows that end something ask once, on a
 //! page of their own that says what will happen and starts on *Cancel*; a
@@ -28,6 +28,9 @@
 //! row of this machine's settings is the Graphics page's own
 //! (`settings_rows`), so the two cannot disagree about a value.
 //!
+//! **Controls** ([`controls`]) shows what each button and key does now, on
+//! tabs of its own, and changes nothing.
+//!
 //! [`MissionMenu`] is the model and has no toolkit in it; [`draw`] paints it
 //! with the shell's token sheet and reports the pointer.
 
@@ -39,6 +42,10 @@ use mercs_shell::theme::{self, palette, type_ramp};
 /// The menu on the touch frame (touch-1): the same model, laid out to fit.
 #[path = "mission_menu_touch.rs"]
 mod touch;
+
+/// The CONTROLS page: what each button and key does now.
+#[path = "mission_menu_controls.rs"]
+pub mod controls;
 
 /// Who the player is in a co-op mission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +99,8 @@ pub struct Situation {
     /// and keeps the original's textures and shadows, so the rows that
     /// change those are greyed.
     pub classic_look: bool,
+    /// What the CONTROLS page has to show, and what was used last.
+    pub controls: controls::Offered,
 }
 
 /// A row of the menu's first page.
@@ -99,6 +108,8 @@ pub struct Situation {
 pub enum Row {
     Resume,
     Options,
+    /// What each button and key does now.
+    Controls,
     /// Restart the mission from its start under the other preset (X1).
     Restart,
     Abort,
@@ -262,6 +273,8 @@ pub fn settings(tab: Tab, situation: Situation) -> Vec<Setting> {
 pub enum Page {
     Rows,
     Options,
+    /// The bindings, to read ([`controls`]).
+    Controls,
     Confirm(Row),
     /// **"Please wait, switching..."**: a restart under this preset was
     /// taken and the flight is ending for it. No items; every key waits.
@@ -341,12 +354,12 @@ pub enum Click {
     /// An item of the page that is up: a row, a question's button, or on
     /// the options page a setting's line (which chooses it).
     Item(usize),
-    /// A tab of the options page, by its place on the strip.
+    /// A tab of the options or the controls page, by its place on the strip.
     Tab(usize),
     /// A value taken on an options item: a choice clicked, a track's
     /// number, an arrow's step.
     Value(usize, Change),
-    /// The options page's BACK.
+    /// The options or the controls page's BACK.
     Back,
 }
 
@@ -421,13 +434,26 @@ impl MissionMenu {
         };
     }
 
+    /// **Up on the controls page at a tab**, for the stills and the tests.
+    pub fn show_controls(&mut self, tab: controls::ControlsTab, situation: Situation) {
+        *self = Self {
+            open: true,
+            page: Page::Controls,
+            chosen: STRIP,
+            tab: controls::tabs(situation)
+                .iter()
+                .position(|t| *t == tab)
+                .unwrap_or(0),
+        };
+    }
+
     /// The first page's rows. *Abort mission* needs somewhere to go, so a
-    /// mission with no shell behind it offers only *Resume*, *Options* and
-    /// *Quit*; *Restart as ...* stands after *Options* where the situation
-    /// offers it (X1).
+    /// mission with no shell behind it offers only *Resume*, *Options*,
+    /// *Controls* and *Quit*; *Restart as ...* stands after *Controls* where
+    /// the situation offers it (X1).
     #[must_use]
     pub fn rows(situation: Situation) -> Vec<Row> {
-        let mut rows = vec![Row::Resume, Row::Options];
+        let mut rows = vec![Row::Resume, Row::Options, Row::Controls];
         if situation.restart_as.is_some() {
             rows.push(Row::Restart);
         }
@@ -442,15 +468,25 @@ impl MissionMenu {
         match self.page {
             Page::Rows => Self::rows(situation).len(),
             Page::Options => 1 + settings(self.tab(situation), situation).len(),
+            // The tab strip alone: there is nothing to choose under it.
+            Page::Controls => 1,
             Page::Confirm(_) => CONFIRM_ITEMS,
             Page::Switching(_) => 0,
+        }
+    }
+
+    /// How many tabs the page that is up has.
+    fn tab_count(self, situation: Situation) -> usize {
+        match self.page {
+            Page::Controls => controls::tabs(situation).len(),
+            _ => tabs(situation).len(),
         }
     }
 
     /// The tab `by` places along the strip, going round, with the choice
     /// kept on the strip or on a row the new tab has.
     fn turn_tab(&mut self, by: i32, situation: Situation) {
-        let count = tabs(situation).len() as i32;
+        let count = self.tab_count(situation) as i32;
         self.tab = (self.tab.min(count as usize - 1) as i32 + by).rem_euclid(count) as usize;
         self.chosen = self.chosen.min(self.items(situation) - 1);
     }
@@ -468,7 +504,9 @@ impl MissionMenu {
             MenuKey::Up => self.chosen = (self.chosen + items - 1) % items,
             MenuKey::Down => self.chosen = (self.chosen + 1) % items,
             MenuKey::Take => return self.take(self.chosen, situation),
-            MenuKey::Left | MenuKey::Right if self.page == Page::Options => {
+            MenuKey::Left | MenuKey::Right
+                if matches!(self.page, Page::Options | Page::Controls) =>
+            {
                 let by: i8 = if key == MenuKey::Left { -1 } else { 1 };
                 return match self.chosen_setting(situation) {
                     Some(setting) => self.change(setting, Change::Step(by), situation),
@@ -478,7 +516,9 @@ impl MissionMenu {
                     }
                 };
             }
-            MenuKey::TabLeft | MenuKey::TabRight if self.page == Page::Options => {
+            MenuKey::TabLeft | MenuKey::TabRight
+                if matches!(self.page, Page::Options | Page::Controls) =>
+            {
                 self.turn_tab(if key == MenuKey::TabLeft { -1 } else { 1 }, situation);
             }
             MenuKey::Left | MenuKey::Right | MenuKey::TabLeft | MenuKey::TabRight => {}
@@ -488,6 +528,7 @@ impl MissionMenu {
                     return Outcome::Resume;
                 }
                 Page::Options => self.back_to(Row::Options, situation),
+                Page::Controls => self.back_to(Row::Controls, situation),
                 Page::Confirm(row) => self.back_to(row, situation),
                 Page::Switching(_) => {}
             },
@@ -530,6 +571,13 @@ impl MissionMenu {
                     self.tab = 0;
                     Outcome::Stay
                 }
+                // It opens on what was used last.
+                Row::Controls => {
+                    self.page = Page::Controls;
+                    self.chosen = STRIP;
+                    self.tab = controls::opens_on(situation);
+                    Outcome::Stay
+                }
                 // **Leaving a mission that is over costs nothing**, so it is
                 // not asked about.
                 Row::Abort if situation.over => {
@@ -544,7 +592,7 @@ impl MissionMenu {
             },
             // **Enter on the strip is the next tab; on a setting, its next
             // value**, the last going round to the first.
-            Page::Options if item == STRIP => {
+            Page::Options | Page::Controls if item == STRIP => {
                 self.turn_tab(1, situation);
                 Outcome::Stay
             }
@@ -570,7 +618,7 @@ impl MissionMenu {
                     Outcome::Stay
                 }
             },
-            Page::Switching(_) => Outcome::Stay,
+            Page::Switching(_) | Page::Controls => Outcome::Stay,
             Page::Confirm(row) => {
                 self.close();
                 match row {
@@ -589,12 +637,14 @@ impl MissionMenu {
             return Outcome::Stay;
         }
         match (click, self.page) {
-            (Click::Item(item), Page::Options) => {
+            (Click::Item(item), Page::Options | Page::Controls) => {
                 self.hover(item, situation);
                 Outcome::Stay
             }
             (Click::Item(item), _) => self.take(item, situation),
-            (Click::Tab(tab), Page::Options) if tab < tabs(situation).len() => {
+            (Click::Tab(tab), Page::Options | Page::Controls)
+                if tab < self.tab_count(situation) =>
+            {
                 self.tab = tab;
                 self.chosen = STRIP;
                 Outcome::Stay
@@ -608,6 +658,10 @@ impl MissionMenu {
             }
             (Click::Back, Page::Options) => {
                 self.back_to(Row::Options, situation);
+                Outcome::Stay
+            }
+            (Click::Back, Page::Controls) => {
+                self.back_to(Row::Controls, situation);
                 Outcome::Stay
             }
             _ => Outcome::Stay,
@@ -630,6 +684,7 @@ pub fn row_label(row: Row, situation: Situation) -> &'static str {
     match row {
         Row::Resume => "Resume",
         Row::Options => "Options",
+        Row::Controls => "Controls",
         Row::Restart => match situation.restart_as {
             Some(Side::Enhanced) => "Restart as Enhanced",
             _ => "Restart as Classic",
@@ -646,6 +701,7 @@ pub fn row_note(row: Row, situation: Situation) -> &'static str {
     match row {
         Row::Resume => "Back to the cockpit",
         Row::Options => "Graphics, the cockpit, sound",
+        Row::Controls => "What each button and key does",
         Row::Restart if situation.campaign => "From the start; this attempt is not recorded",
         Row::Restart => "The mission again from its start",
         Row::Abort if situation.over && situation.campaign => "On to the debrief",
@@ -943,6 +999,8 @@ fn colour(c: theme::Colour) -> egui::Color32 {
 const PANEL_WIDTH: f32 = 460.0;
 /// A row's height: the primary button's, which is the sheet's largest hit.
 const ROW_HEIGHT: f32 = theme::controls::PRIMARY_HEIGHT + 12.0;
+/// The least a row is lowered to: its two lines and a little round them.
+const ROW_LEAST: f32 = 48.0;
 /// The accent bar along the panel's top.
 const ACCENT: f32 = 4.0;
 
@@ -1071,10 +1129,10 @@ fn draw_list(ui: &egui::Ui, menu: MissionMenu, situation: Situation, subtitle: &
                 ("CANCEL".to_owned(), None, false),
             ]
         }
-        Page::Options | Page::Switching(_) => Vec::new(),
+        Page::Options | Page::Controls | Page::Switching(_) => Vec::new(),
     };
     let (title, body) = match menu.page() {
-        Page::Rows | Page::Options => ("PAUSED".to_owned(), subtitle.to_owned()),
+        Page::Rows | Page::Options | Page::Controls => ("PAUSED".to_owned(), subtitle.to_owned()),
         Page::Confirm(row) => {
             let (title, body, _) = question(row, situation);
             (title.to_uppercase(), body.to_owned())
@@ -1106,7 +1164,9 @@ fn draw_list(ui: &egui::Ui, menu: MissionMenu, situation: Situation, subtitle: &
     );
     let hint_galley = painter.layout_no_wrap(
         match menu.page() {
-            Page::Rows | Page::Options => "ARROWS CHOOSE   ENTER SELECT   ESC RESUME".to_owned(),
+            Page::Rows | Page::Options | Page::Controls => {
+                "ARROWS CHOOSE   ENTER SELECT   ESC RESUME".to_owned()
+            }
             Page::Confirm(_) => "ARROWS CHOOSE   ENTER SELECT   ESC BACK".to_owned(),
             Page::Switching(side) => {
                 format!("LOADING THE MISSION UNDER {}", side.word().to_uppercase())
@@ -1116,16 +1176,20 @@ fn draw_list(ui: &egui::Ui, menu: MissionMenu, situation: Situation, subtitle: &
         colour(palette::TEXT_MUTED),
     );
     let gap = theme::frame::GUTTER;
-    let height = ACCENT
+    let rest = ACCENT
         + pad
         + title_galley.size().y
         + gap
         + body_galley.size().y
         + pad
-        + items.len() as f32 * (ROW_HEIGHT + gap)
         + pad * 0.5
         + hint_galley.size().y
         + pad;
+    // A window under 720 lines (960 by 600) holds six rows a little lower.
+    let count = items.len().max(1) as f32;
+    let row_height = ((screen.height() - 2.0 * measure::MARGIN - rest) / count - gap)
+        .clamp(ROW_LEAST, ROW_HEIGHT);
+    let height = rest + items.len() as f32 * (row_height + gap);
     let panel = egui::Rect::from_center_size(screen.center(), egui::vec2(PANEL_WIDTH, height));
     painter.rect_filled(panel, 0.0, colour(palette::PANEL_READ));
     painter.rect_stroke(
@@ -1161,7 +1225,7 @@ fn draw_list(ui: &egui::Ui, menu: MissionMenu, situation: Situation, subtitle: &
     y += body_galley.size().y + pad;
 
     for (index, (label, note, danger)) in items.iter().enumerate() {
-        let rect = egui::Rect::from_min_size(egui::pos2(left, y), egui::vec2(inner, ROW_HEIGHT));
+        let rect = egui::Rect::from_min_size(egui::pos2(left, y), egui::vec2(inner, row_height));
         let response = ui.interact(
             rect,
             ui.id().with(("mission-menu", index)),
@@ -1210,7 +1274,7 @@ fn draw_list(ui: &egui::Ui, menu: MissionMenu, situation: Situation, subtitle: &
         // The chosen row's marker, so the choice reads without colour.
         if chosen {
             painter.rect_filled(
-                egui::Rect::from_min_size(rect.min, egui::vec2(ACCENT, ROW_HEIGHT)),
+                egui::Rect::from_min_size(rect.min, egui::vec2(ACCENT, row_height)),
                 0.0,
                 colour(palette::TEXT_TITLE),
             );
@@ -1249,7 +1313,7 @@ fn draw_list(ui: &egui::Ui, menu: MissionMenu, situation: Situation, subtitle: &
                 );
             }
         }
-        y += ROW_HEIGHT + gap;
+        y += row_height + gap;
     }
     y += pad * 0.5 - gap;
     painter.galley(
@@ -1281,18 +1345,20 @@ const CELL_GAP: f32 = 3.0;
 /// A track's width, and the least it shrinks to.
 const TRACK: f32 = 150.0;
 
-/// **The options page** (layout A): the title and BACK, the tab strip, the
-/// tab's entries as one-line rows, the chosen item's explanation, and the
-/// keys.
-#[allow(clippy::too_many_lines)]
-fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Pointer {
-    use measure::{GAP, HEADING, HINT, LINE, LINE_GAP, PAD, STRIP as STRIP_HEIGHT, TABS, TITLE};
-    let mut pointer = Pointer::default();
-    let screen = ui.max_rect();
+/// **The top of a page with tabs**: the panel, its title with BACK at its
+/// right, and the tab strip over a rule. Answers where the page's own words
+/// start.
+fn head(
+    ui: &egui::Ui,
+    panel: egui::Rect,
+    title: &str,
+    names: &[&str],
+    open: usize,
+    on_strip: bool,
+    pointer: &mut Pointer,
+) -> f32 {
+    use measure::{GAP, PAD, TABS, TITLE};
     let painter = ui.painter().clone();
-    let width = measure::WIDTH.min(screen.width() - 2.0 * measure::MARGIN);
-    let (height, rows_height) = options_height(screen.height(), situation);
-    let panel = egui::Rect::from_center_size(screen.center(), egui::vec2(width, height));
     painter.rect_filled(panel, 0.0, colour(palette::PANEL_READ));
     painter.rect_stroke(
         panel,
@@ -1301,7 +1367,7 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
         egui::StrokeKind::Inside,
     );
     painter.rect_filled(
-        egui::Rect::from_min_size(panel.min, egui::vec2(width, ACCENT)),
+        egui::Rect::from_min_size(panel.min, egui::vec2(panel.width(), ACCENT)),
         0.0,
         colour(palette::AMBER),
     );
@@ -1313,7 +1379,7 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
     // The title, and BACK at its right for the mouse.
     let title = line(
         &painter,
-        "OPTIONS",
+        title,
         &type_ramp::PANEL_TITLE,
         palette::TEXT_TITLE,
     );
@@ -1362,15 +1428,24 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
 
     // The tab strip: the open tab bright over an amber rule, boxed while
     // the choice is on the strip.
-    let open = menu.tab(situation);
-    let on_strip = menu.chosen() == STRIP;
     {
         let mut x = left;
-        for (index, tab) in tabs(situation).into_iter().enumerate() {
-            let selected = tab == open;
+        // A page of many tabs on a narrow panel closes them up.
+        let words: f32 = names
+            .iter()
+            .map(|name| {
+                line(&painter, name, &type_ramp::TAB, palette::TEXT)
+                    .size()
+                    .x
+            })
+            .sum();
+        let count = names.len() as f32;
+        let pad = ((inner - words - 6.0 * (count - 1.0)) / count).clamp(4.0, 24.0);
+        for (index, name) in names.iter().enumerate() {
+            let selected = index == open;
             let name = line(
                 &painter,
-                tab.name(),
+                name,
                 &type_ramp::TAB,
                 if selected {
                     palette::TEXT_TITLE
@@ -1379,7 +1454,7 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
                 },
             );
             let cell =
-                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(name.size().x + 24.0, TABS));
+                egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(name.size().x + pad, TABS));
             let response = ui.interact(
                 cell,
                 ui.id().with(("mission-menu-tab", index)),
@@ -1406,7 +1481,7 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
             }
             painter.galley(
                 egui::pos2(
-                    cell.min.x + 12.0,
+                    cell.min.x + pad * 0.5,
                     cell.center().y - name.size().y * 0.5 - 1.0,
                 ),
                 name,
@@ -1438,6 +1513,35 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
         colour(palette::DIVIDER),
     );
     y += 1.0 + GAP;
+    y
+}
+
+/// **The options page** (layout A): the title and BACK, the tab strip, the
+/// tab's entries as one-line rows, the chosen item's explanation, and the
+/// keys.
+#[allow(clippy::too_many_lines)]
+fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Pointer {
+    use measure::{GAP, HEADING, HINT, LINE, LINE_GAP, PAD, STRIP as STRIP_HEIGHT};
+    let mut pointer = Pointer::default();
+    let screen = ui.max_rect();
+    let painter = ui.painter().clone();
+    let width = measure::WIDTH.min(screen.width() - 2.0 * measure::MARGIN);
+    let (height, rows_height) = options_height(screen.height(), situation);
+    let panel = egui::Rect::from_center_size(screen.center(), egui::vec2(width, height));
+    let names: Vec<&str> = tabs(situation).into_iter().map(Tab::name).collect();
+    let open = menu.tab(situation);
+    let mut y = head(
+        ui,
+        panel,
+        "OPTIONS",
+        &names,
+        menu.tab.min(names.len() - 1),
+        menu.chosen() == STRIP,
+        &mut pointer,
+    );
+    let left = panel.min.x + PAD;
+    let right = panel.max.x - PAD;
+    let inner = right - left;
 
     // The tab's entries, clipped to their share of the panel and scrolled
     // only as far as keeps the chosen row in view.
@@ -1808,6 +1912,11 @@ fn draw_options(ui: &egui::Ui, menu: MissionMenu, situation: Situation) -> Point
 mod tests {
     use super::*;
 
+    const OFFERED: controls::Offered = controls::Offered {
+        devices: false,
+        touch: false,
+        last: controls::Source::KeyboardMouse,
+    };
     const CAMPAIGN: Situation = Situation {
         shell_behind: true,
         campaign: true,
@@ -1820,6 +1929,7 @@ mod tests {
         restart_as: None,
         remade_cockpit: true,
         classic_look: false,
+        controls: OFFERED,
     };
     const STANDALONE: Situation = Situation {
         shell_behind: false,
@@ -1833,6 +1943,7 @@ mod tests {
         restart_as: None,
         remade_cockpit: true,
         classic_look: false,
+        controls: OFFERED,
     };
     /// A campaign contract's Enhanced flight, its caller able to restart it.
     const RESTARTABLE: Situation = Situation {
@@ -1915,16 +2026,17 @@ mod tests {
         ..CAMPAIGN
     };
 
-    /// **The restart's row stands after *Options*** in every place it is
+    /// **The restart's row stands after *Controls*** in every place it is
     /// offered: a contract's, instant action's (abort below it) and the
     /// command line's (quit below it); named for the other preset.
     #[test]
-    fn the_restart_row_follows_options_and_names_the_other_preset() {
+    fn the_restart_row_follows_controls_and_names_the_other_preset() {
         assert_eq!(
             MissionMenu::rows(RESTARTABLE),
             vec![
                 Row::Resume,
                 Row::Options,
+                Row::Controls,
                 Row::Restart,
                 Row::Abort,
                 Row::Quit
@@ -1936,7 +2048,13 @@ mod tests {
         };
         assert_eq!(
             MissionMenu::rows(command_line),
-            vec![Row::Resume, Row::Options, Row::Restart, Row::Quit]
+            vec![
+                Row::Resume,
+                Row::Options,
+                Row::Controls,
+                Row::Restart,
+                Row::Quit
+            ]
         );
         assert_eq!(row_label(Row::Restart, RESTARTABLE), "Restart as Classic");
         assert_eq!(row_label(Row::Restart, command_line), "Restart as Enhanced");
@@ -1953,12 +2071,13 @@ mod tests {
         let mut menu = opened();
         menu.key(MenuKey::Down, RESTARTABLE);
         menu.key(MenuKey::Down, RESTARTABLE);
+        menu.key(MenuKey::Down, RESTARTABLE);
         assert_eq!(menu.key(MenuKey::Take, RESTARTABLE), Outcome::Stay);
         assert_eq!(menu.page(), Page::Confirm(Row::Restart));
         assert_eq!(menu.chosen(), CANCEL);
         assert_eq!(menu.key(MenuKey::Take, RESTARTABLE), Outcome::Stay);
         assert_eq!(menu.page(), Page::Rows);
-        assert_eq!(menu.chosen(), 2, "back on the row that asked");
+        assert_eq!(menu.chosen(), 3, "back on the row that asked");
         let (title, body, button) = question(Row::Restart, RESTARTABLE);
         assert_eq!(
             (title, button),
@@ -1999,7 +2118,7 @@ mod tests {
     #[test]
     fn with_no_side_offered_a_restart_cannot_be_taken() {
         let mut menu = opened();
-        menu.take(2, RESTARTABLE);
+        menu.take(3, RESTARTABLE);
         assert_eq!(menu.page(), Page::Confirm(Row::Restart));
         assert_eq!(menu.take(0, CAMPAIGN), Outcome::Stay);
         assert_eq!(menu.page(), Page::Rows);
@@ -2007,6 +2126,29 @@ mod tests {
         menu.show_switching(Side::Enhanced);
         assert!(menu.is_open());
         assert_eq!(menu.page(), Page::Switching(Side::Enhanced));
+    }
+
+    /// **Six rows stand whole in every window**, a 960 by 600 one too.
+    #[test]
+    fn six_rows_fit_every_window() {
+        for size in [(960, 600), (1280, 720), (1920, 1080), crate::vr_hud::CANVAS] {
+            let mut host = crate::ui::UiHost::new();
+            let mut screen = egui::Rect::NOTHING;
+            for _ in 0..2 {
+                host.run(size, |context| {
+                    screen = context.screen_rect();
+                    draw(context, opened(), RESTARTABLE, "Mission clock 00:00");
+                });
+            }
+            let rows = crate::ui::touch::kit::pressables(host.context());
+            assert_eq!(rows.len(), 6);
+            for (_, rect) in rows {
+                // The title is over the first row and the hint under the last.
+                assert!(rect.top() > screen.top() + 60.0, "{size:?}: {rect:?}");
+                assert!(rect.bottom() < screen.bottom() - 30.0, "{size:?}: {rect:?}");
+                assert!(rect.height() >= ROW_LEAST, "{size:?}: {rect:?}");
+            }
+        }
     }
 
     fn opened() -> MissionMenu {
@@ -2066,6 +2208,7 @@ mod tests {
             let mut menu = opened();
             menu.key(MenuKey::Down, CAMPAIGN);
             menu.key(MenuKey::Down, CAMPAIGN);
+            menu.key(MenuKey::Down, CAMPAIGN);
             assert_eq!(
                 menu.key(MenuKey::Take, CAMPAIGN),
                 Outcome::Stay,
@@ -2093,7 +2236,7 @@ mod tests {
             );
             assert_eq!(
                 menu.chosen(),
-                2,
+                3,
                 "abort_asks_first_and_the_question_opens_on_cancel: back on the row that asked"
             );
 
@@ -2112,7 +2255,7 @@ mod tests {
         // esc_on_a_question_steps_back_not_out
         {
             let mut menu = opened();
-            menu.take(3, CAMPAIGN);
+            menu.take(4, CAMPAIGN);
             assert_eq!(
                 menu.page(),
                 Page::Confirm(Row::Quit),
@@ -2129,12 +2272,12 @@ mod tests {
                 Page::Rows,
                 "esc_on_a_question_steps_back_not_out"
             );
-            assert_eq!(menu.chosen(), 3, "esc_on_a_question_steps_back_not_out");
+            assert_eq!(menu.chosen(), 4, "esc_on_a_question_steps_back_not_out");
         }
         // quit_confirmed_quits
         {
             let mut menu = opened();
-            menu.take(3, CAMPAIGN);
+            menu.take(4, CAMPAIGN);
             assert_eq!(
                 menu.take(0, CAMPAIGN),
                 Outcome::Quit,
@@ -2166,7 +2309,7 @@ mod tests {
     fn the_choice_wraps_both_ways() {
         let mut menu = opened();
         menu.key(MenuKey::Up, CAMPAIGN);
-        assert_eq!(menu.chosen(), 3, "up from the top is quit");
+        assert_eq!(menu.chosen(), 4, "up from the top is quit");
         menu.key(MenuKey::Down, CAMPAIGN);
         assert_eq!(menu.chosen(), 0);
         // Left and right are the options page's; the rows take neither.
@@ -2183,14 +2326,14 @@ mod tests {
         };
         let mut menu = opened();
         assert_eq!(row_label(Row::Abort, over), "Leave mission");
-        assert_eq!(menu.take(2, over), Outcome::Abort);
+        assert_eq!(menu.take(3, over), Outcome::Abort);
     }
 
     #[test]
     fn with_no_shell_behind_there_is_nowhere_to_abort_to() {
         assert_eq!(
             MissionMenu::rows(STANDALONE),
-            vec![Row::Resume, Row::Options, Row::Quit]
+            vec![Row::Resume, Row::Options, Row::Controls, Row::Quit]
         );
         let mut menu = opened();
         menu.key(MenuKey::Up, STANDALONE);

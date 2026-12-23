@@ -497,8 +497,8 @@ impl Candidate {
     }
 }
 impl Candidate {
-    /// The parts on it that are damaged: TAKE brings them so, and so does
-    /// storing the wreck as a Mech.
+    /// The parts on it that are damaged: TAKE brings them so, and a Mech
+    /// stored from the wreck keeps them so.
     pub fn damaged_parts(&self) -> impl Iterator<Item = &RecoveredPart> {
         self.parts.iter().filter(|part| part.item.damaged)
     }
@@ -526,6 +526,7 @@ impl Candidate {
             rebuild(config);
         }
         self.parts.retain(|p| p.code != part.code);
+        self.mech.forget_lost_damage();
     }
 }
 fn rebuild(config: &mut mercs_formats::mek::MekConfig) {
@@ -680,18 +681,26 @@ impl SalvageSession {
             personnel::unassign(&mut self.working, id);
         }
         mech.assigned_crew = None;
+        // Its damaged parts are damaged on the pile too (ADR 0336).
+        for part in &mut candidate.parts {
+            if mech
+                .fitted_damaged()
+                .any(|code| i32::from(code) == part.code)
+            {
+                part.state = 1;
+                part.item.damaged = true;
+                part.item.value = lab::damaged_part_value(part.item.class, part.item.catalog_index);
+            }
+        }
         candidate.mech = mech;
         self.candidates.push(candidate);
         Ok(())
     }
-    /// **The wreck at `index` joins the hangar as a Mech**, and its damaged
-    /// parts go to the stores, damaged, as [`Self::take`] takes them (ADR
-    /// 0336). A fitted part has no condition, so one left on the Mech is
-    /// repaired for nothing: the original stores the wreck without reading
-    /// its parts' states (`+0x4E8`, which only the take at `0x100645A0`
-    /// reads), and its lab then takes each off intact. The parts need room
-    /// in the hold, and do not count towards [`TAKE_LIMIT`]. Returns how
-    /// many there were.
+    /// **The wreck at `index` joins the hangar as a Mech**, its damaged
+    /// parts still fitted and still damaged ([`Mech::damaged_parts`], ADR
+    /// 0336). The original stores the wreck without reading its parts'
+    /// states (`+0x4E8`, which only the take at `0x100645A0` reads), so its
+    /// lab takes each off intact. Returns how many there are.
     pub fn store(&mut self, index: usize) -> Result<usize, &'static str> {
         let c = self
             .candidates
@@ -703,19 +712,14 @@ impl SalvageSession {
         if self.working.hangar.len() >= 12 {
             return Err("Cannot store any more Mechs.");
         }
-        let damaged: Vec<RecoveredPart> = c.damaged_parts().cloned().collect();
-        let room: i32 = damaged.iter().filter_map(|p| hold_slots(&p.item)).sum();
-        if room > 0 && used_capacity(&self.working) + room > HOLD_CAPACITY {
-            return Err("The DropShip has no room for this Mech's damaged parts.");
-        }
-        for part in &damaged {
-            self.candidates[index].lift(part);
-        }
-        let count = damaged.len();
-        self.working
-            .inventory
-            .extend(damaged.into_iter().map(|part| part.item));
+        let marks: Vec<u16> = c
+            .damaged_parts()
+            .filter_map(|part| u16::try_from(part.code).ok())
+            .collect();
         let Candidate { mut mech, name, .. } = self.candidates.remove(index);
+        mech.damaged_parts.extend(marks);
+        mech.forget_lost_damage();
+        let count = mech.damaged_parts.len();
         let serial = (0..)
             .find(|n| {
                 !self.working.hangar.iter().any(|m| {

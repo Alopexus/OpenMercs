@@ -166,43 +166,222 @@ fn battered() -> Recovery {
     }
 }
 
-/// **A wreck stored as a Mech brings its damaged parts as damaged parts.**
-/// They used to stay on it as if whole: the lab then took each off intact,
-/// at the catalogue's value, for nothing. They go to the stores as TAKE
-/// takes them, their slots are free, and the salvage screen says so.
+/// The company with [`battered`] stored as its last Mech, still at the
+/// salvage's end; the Mech's place in the hangar.
+fn with_battered(preset: Preset) -> (Shell, usize) {
+    let mut shell = returned(vec![battered()]);
+    shell.set_rules_preset(preset);
+    let mechs = shell.career.as_ref().unwrap().hangar.len();
+    shell.open_salvage(&Wrecks);
+    let View::Salvage(view) = shell.view(&Wrecks) else {
+        panic!("not salvage")
+    };
+    assert_eq!((view.wrecks[0].parts, view.wrecks[0].damaged), (4, 3));
+    shell.store_salvage();
+    let told = shell.notice.clone().unwrap_or_default();
+    assert_eq!(
+        told, "Mech stored. 3 parts are damaged: repair them in the bay.",
+        "{preset:?}"
+    );
+    shell.accept_salvage_leaving_the_rest();
+    let career = shell.career.as_ref().unwrap();
+    assert_eq!(career.hangar.len(), mechs + 1, "{:?}", shell.notice);
+    (shell, mechs)
+}
+
+fn owned(shell: &Shell, index: usize) -> &Mech {
+    &shell.career.as_ref().unwrap().hangar[index]
+}
+
+/// The laser, the sink and the jet of [`battered`], as the store prices them.
+fn battered_parts() -> [Item; 3] {
+    let value = |index| mercs_campaign::catalog::market_equipment_value(index).unwrap();
+    let laser = mercs_campaign::catalog::SHELL_WEAPONS[21].purchase_value;
+    [
+        item(ItemClass::Weapon, 21, laser, true),
+        item(ItemClass::Equipment, 1, value(1), true),
+        item(ItemClass::Equipment, 6, value(6), true),
+    ]
+}
+
+/// Every part of the Mech at `index` that comes off, taken off.
+fn strip(shell: &mut Shell, index: usize) {
+    open_lab(shell, index);
+    for slot in 0..12 {
+        shell.lab_remove(4, slot);
+    }
+    shell.accept_mechlab();
+}
+
+/// **A wreck stored as a Mech keeps its damaged parts, fitted and damaged**:
+/// nothing goes to the stores, the lab, the bay and the loadout mark them,
+/// and in flight they do nothing. A save and a load keep them so.
 #[test]
-fn a_wreck_stored_whole_leaves_its_damaged_parts_damaged() {
+fn a_wreck_stored_whole_keeps_its_damaged_parts_damaged() {
     in_both(|preset| {
-        let mut shell = returned(vec![battered()]);
-        shell.set_rules_preset(preset);
-        let mechs = shell.career.as_ref().unwrap().hangar.len();
-        shell.open_salvage(&Wrecks);
-        let View::Salvage(view) = shell.view(&Wrecks) else {
-            panic!("not salvage")
-        };
-        assert_eq!((view.wrecks[0].parts, view.wrecks[0].damaged), (4, 3));
-        shell.store_salvage();
-        let told = shell.notice.clone().unwrap_or_default();
-        assert!(told.contains("3 damaged parts"), "{preset:?}: {told:?}");
-        shell.accept_salvage_leaving_the_rest();
-        let career = shell.career.as_ref().unwrap();
-        assert_eq!(career.hangar.len(), mechs + 1, "{:?}", shell.notice);
-        assert_eq!(
-            damaged_and_intact(&career.inventory),
-            (3, 0),
-            "{preset:?}: the parts it called damaged"
-        );
-        let mech = &career.hangar[mechs].config;
-        assert!(mech.weapons.is_empty() && mech.jump == 0);
-        assert_eq!(mech.base_cooling, 10);
-        assert_eq!(mech.ammunition.len(), 1, "a whole bin stays on it");
-        // Everything that still comes off the Mech was whole on the wreck.
-        open_lab(&mut shell, mechs);
-        for slot in 0..12 {
-            shell.lab_remove(4, slot);
+        let (mut shell, at) = with_battered(preset);
+        for round in ["stored", "saved and loaded"] {
+            assert!(stores(&shell).is_empty(), "{preset:?} {round}");
+            let mech = owned(&shell, at);
+            assert_eq!(
+                mech.fitted_damaged().collect::<Vec<_>>(),
+                [2101, 8001, 8501],
+                "{preset:?} {round}"
+            );
+            assert_eq!(mech.config.weapons.len(), 1);
+            assert_eq!(mech.config.ammunition.len(), 1, "a whole bin stays whole");
+            let flown = mech.flown_config();
+            assert_eq!(flown.jump, mech.config.jump - 1);
+            assert_eq!(flown.base_cooling, mech.config.base_cooling - 1);
+            assert_eq!(flown.weapons.len(), 1, "it keeps its place in the list");
+            let view = shell.repair_view(&Wrecks);
+            assert_eq!(mech.damaged_weapons(), 1);
+            assert!(view.mechs[at].damaged);
+            open_lab(&mut shell, at);
+            let lab = shell.mechlab_view(&Wrecks);
+            let marked: Vec<usize> = lab.sections[4]
+                .criticals
+                .iter()
+                .filter(|c| c.damaged)
+                .map(|c| c.slot)
+                .collect();
+            assert_eq!(marked, [0, 1, 3, 4], "{preset:?} {round}");
+            assert!(lab.weapons[0].damaged && lab.sections[4].damaged);
+            let file = SaveFile::new(
+                shell.career.clone().unwrap(),
+                shell.ruleset,
+                shell.contract.clone(),
+            );
+            let bytes = mercs_campaign::save::encode(&file);
+            shell.install(mercs_campaign::save::decode(&bytes).unwrap());
+            shell.screen = Screen::Bridge;
         }
+    });
+}
+
+/// **The bay mends them where they are**, for the store's price of the same
+/// repairs and nothing for the lab: each listed with its price, by its
+/// section or with everything else; after it they come off intact.
+#[test]
+fn the_bay_repairs_a_damaged_part_on_the_mech() {
+    in_both(|preset| {
+        for all in [false, true] {
+            let (mut shell, at) = with_battered(preset);
+            shell.career.as_mut().unwrap().balance = 10_000_000;
+            shell.screen = Screen::Bridge;
+            shell.select_mech(at);
+            shell.select_tab(Tab::Repair);
+            let view = shell.repair_view(&Wrecks);
+            let price: i32 = battered_parts().iter().map(|i| i.value * 15 / 100).sum();
+            assert_eq!(view.this_mech.charge, price, "{preset:?}");
+            assert_eq!(view.mechs[at].repair_cost, price);
+            let listed = view.parts.iter().filter(|p| p.label.contains("Damaged"));
+            assert_eq!(listed.map(|p| p.charge).sum::<i32>(), price);
+            assert!(view.sections[4].damaged && view.sections[4].charge == price);
+            let balance = shell.career.as_ref().unwrap().balance;
+            if all {
+                shell.repair_scope(RepairScope::All, &Wrecks);
+            } else {
+                shell.queue_repair_section(4, true);
+                shell.commit_repairs(&Wrecks);
+            }
+            let paid = balance - shell.career.as_ref().unwrap().balance;
+            assert_eq!(paid, price, "{preset:?}: {:?}", shell.notice);
+            let mech = owned(&shell, at);
+            assert!(mech.damaged_parts.is_empty());
+            assert_eq!(mech.flown_config(), mech.config);
+            assert!(!shell.repair_view(&Wrecks).this_mech.available());
+            strip(&mut shell, at);
+            assert_eq!(damaged_and_intact(stores(&shell)), (0, 4), "{preset:?}");
+        }
+    });
+}
+
+/// **Taken off, a damaged part is a damaged item**, with a store's repair
+/// ahead of it: by the lab a part at a time, by a swap for an intact one,
+/// and by a wreck pile it is left on and taken back or stripped from.
+#[test]
+fn a_damaged_part_comes_off_damaged_by_every_way() {
+    in_both(|preset| {
+        let (mut shell, at) = with_battered(preset);
+        shell.career.as_mut().unwrap().balance = 10_000_000;
+        strip(&mut shell, at);
+        let off: Vec<Item> = stores(&shell)
+            .iter()
+            .filter(|i| i.damaged)
+            .cloned()
+            .collect();
+        assert_eq!(off, battered_parts(), "{preset:?}: {:?}", shell.notice);
+        assert!(owned(&shell, at).damaged_parts.is_empty());
+        // And none goes back on.
+        open_lab(&mut shell, at);
+        let laser = stores(&shell).iter().position(|i| i.damaged).unwrap();
+        shell.lab_place(laser, 4);
+        assert!(shell.lab_edits().is_empty());
+
+        // An intact one in its place, under the same code: that one is whole.
+        let (mut shell, at) = with_battered(preset);
+        let career = shell.career.as_mut().unwrap();
+        career.balance = 10_000_000;
+        career.inventory = vec![Item {
+            damaged: false,
+            ..battered_parts()[0].clone()
+        }];
+        open_lab(&mut shell, at);
+        shell.lab_remove(4, 0);
+        shell.lab_place(0, 4);
         shell.accept_mechlab();
-        assert_eq!(damaged_and_intact(stores(&shell)), (3, 1), "{preset:?}");
+        assert_eq!(stores(&shell), [battered_parts()[0].clone()], "{preset:?}");
+        assert_eq!(owned(&shell, at).damaged_weapons(), 0);
+
+        // Back on the pile: its parts are damaged there, and still are on
+        // the Mech stored from it again.
+        let (shell, at) = with_battered(preset);
+        let mut session = mercs_campaign::salvage::SalvageSession::new(
+            shell.career.as_ref().unwrap(),
+            &[],
+            &Wrecks,
+        );
+        session.leave_mech(at).unwrap();
+        assert_eq!(session.candidates[0].damaged_parts().count(), 3);
+        let mut taken = session.clone();
+        taken.take(0, 2101).unwrap();
+        assert_eq!(taken.working.inventory, [battered_parts()[0].clone()]);
+        assert_eq!(taken.store(0), Ok(2), "the sink and the jet are left");
+        assert_eq!(session.store(0), Ok(3), "{preset:?}");
+        assert_eq!(session.working.hangar[at].damaged_parts.len(), 3);
+    });
+}
+
+/// **Selling the Mech whole is no way round**: a damaged part counts for 15 %
+/// of an intact one, and the Mech bought back has it damaged still, before a
+/// save of the market and after.
+#[test]
+fn a_mech_sold_whole_is_paid_for_its_damaged_parts_as_damaged() {
+    in_both(|preset| {
+        let (mut shell, at) = with_battered(preset);
+        let hurt = owned(&shell, at).clone();
+        let whole = Mech {
+            damaged_parts: Default::default(),
+            ..hurt.clone()
+        };
+        let laser = battered_parts()[0].value;
+        let less = lab::valuation(&whole, 3050) - lab::valuation(&hurt, 3050);
+        assert!(less >= laser - laser * 15 / 100, "{preset:?}: {less}");
+        shell.career.as_mut().unwrap().balance = 100_000_000;
+        shell.sell_mech(hurt.identity.unwrap());
+        let file = SaveFile::new(
+            shell.career.clone().unwrap(),
+            shell.ruleset,
+            shell.contract.clone(),
+        );
+        let bytes = mercs_campaign::save::encode(&file);
+        shell.install(mercs_campaign::save::decode(&bytes).unwrap());
+        shell.screen = Screen::Bridge;
+        let market = &shell.contract.as_ref().unwrap().offered.mechs;
+        shell.buy_mech(market.len() - 1);
+        let back = shell.career.as_ref().unwrap().hangar.last().unwrap();
+        assert_eq!(back.damaged_parts, hurt.damaged_parts, "{preset:?}");
     });
 }
 
@@ -297,25 +476,76 @@ fn an_intact_part_loses_no_value_by_being_fitted_and_taken_off() {
     });
 }
 
-/// **A wreck whose damaged parts the hold has no room for is not stored**,
-/// and nothing changes; an undamaged one still is.
+/// **A wreck is stored whatever its damaged parts**: they stay on it, so a
+/// full hold is no reason to leave it.
 #[test]
-fn a_wrecks_damaged_parts_need_room_in_the_hold() {
-    let mut shell = returned(vec![battered(), wreck("Sound")]);
-    const FULL: usize = mercs_campaign::career::DROPSHIP_CAPACITY_SLOTS as usize;
+fn a_wrecks_damaged_parts_need_no_room_in_the_hold() {
+    let mut shell = returned(vec![battered()]);
     let bin = item(ItemClass::Ammunition, 40, 100, false);
-    shell.career.as_mut().unwrap().inventory = vec![bin; FULL];
+    let full = mercs_campaign::salvage::HOLD_CAPACITY as usize;
+    shell.career.as_mut().unwrap().inventory = vec![bin; full];
     let mechs = shell.career.as_ref().unwrap().hangar.len();
     shell.open_salvage(&Wrecks);
-    shell.store_salvage();
-    let why = shell.notice.clone().unwrap_or_default();
-    assert!(why.contains("damaged parts"), "{why:?}");
-    shell.select_salvage(1);
     shell.store_salvage();
     shell.accept_salvage_leaving_the_rest();
     let career = shell.career.as_ref().unwrap();
     assert_eq!(
         (career.hangar.len(), career.inventory.len()),
-        (mechs + 1, FULL)
+        (mechs + 1, full)
     );
+}
+
+/// **The launch page warns of damaged weapons and launches all the same**:
+/// the player's own Mech without its name, a lance mate's with it.
+#[test]
+fn the_launch_page_warns_of_damaged_weapons() {
+    let mut shell = fixture();
+    let career = shell.career.as_mut().unwrap();
+    let mech = &mut career.hangar[0];
+    mech.config = Wrecks.mek("").unwrap();
+    mech.config.pieces[1].critical_slots[..2].copy_from_slice(&[5601, 5602]);
+    let hurt = |shell: &mut Shell, codes: &[u16]| {
+        let career = shell.career.as_mut().unwrap();
+        career.hangar[0].damaged_parts = codes.iter().copied().collect();
+        damaged_weapons_told(career)
+    };
+    assert!(hurt(&mut shell, &[]).is_empty());
+    assert_eq!(
+        hurt(&mut shell, &[5601]),
+        ["1 weapon is damaged and will not fire."]
+    );
+    assert_eq!(
+        hurt(&mut shell, &[5601, 5602, 8001]),
+        ["2 weapons are damaged and will not fire."],
+        "and no mark of a part that is not fitted"
+    );
+}
+
+/// **A co-op player's record carries them**: his lab marks them, and what he
+/// takes off is damaged in the company's stores.
+#[test]
+fn a_co_op_players_damaged_part_comes_off_damaged() {
+    use mercs_campaign::coop as rules;
+    in_both(|preset| {
+        let (mut shell, at) = with_battered(preset);
+        let career = shell.career.as_mut().unwrap();
+        career.balance = 10_000_000;
+        rules::admit(career, [1; 32], "Natasha").unwrap();
+        let mech = career.hangar[at].identity.unwrap();
+        rules::assign(career, &[1; 32], mech).unwrap();
+        rules::set_allowance(career, &[1; 32], rules::Allowance::Unlimited).unwrap();
+        let (m, i) = mercs_campaign::save::encode_coop_mech(&career.hangar[at], &[]);
+        let (his, _) = mercs_campaign::save::decode_coop_mech(&m, &i).unwrap();
+        assert_eq!(his, career.hangar[at], "{preset:?}");
+        let store = SaveStore::new(std::env::temp_dir().join("mercs-coop-lab-damaged-test"));
+        let mut lab_shell = Shell::coop_lab(store, "Company", 0, his, Vec::new(), None);
+        lab_shell.career.as_mut().unwrap().balance = 10_000_000;
+        assert!(lab_shell.mechlab_view(&Wrecks).weapons[0].damaged);
+        lab_shell.lab_remove(4, 0);
+        lab_shell.accept_mechlab();
+        let sent = lab_shell.take_coop_refit().expect("sent");
+        rules::judge_refit(shell.career.as_mut().unwrap(), &[1; 32], &sent).unwrap();
+        assert_eq!(stores(&shell), [battered_parts()[0].clone()]);
+        assert_eq!(owned(&shell, at).damaged_parts.len(), 2);
+    });
 }

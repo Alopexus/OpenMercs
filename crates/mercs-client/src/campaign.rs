@@ -6212,8 +6212,8 @@ fn returned_from(
         .filter(|_| flight.career_flies);
     if let Some(identity) = player_mech {
         damage.push(MechDamage {
-            configuration: Some(mercs_campaign::combat::returned_config(
-                &flight.launch.player.mech.config,
+            configuration: Some(mercs_campaign::combat::returned_mech(
+                &flight.launch.player.mech,
                 &runtime.pilots[0].mech,
             )),
             identity,
@@ -6237,8 +6237,8 @@ fn returned_from(
             .and_then(|l| l.mech.identity)
         {
             damage.push(MechDamage {
-                configuration: Some(mercs_campaign::combat::returned_config(
-                    &flight.launch.lance[slot - 1].mech.config,
+                configuration: Some(mercs_campaign::combat::returned_mech(
+                    &flight.launch.lance[slot - 1].mech,
                     &actor.mech,
                 )),
                 identity,
@@ -8385,6 +8385,7 @@ pub fn selftest_coop_join(bytes: Vec<u8>, path: String) {
         &path,
         &arguments,
         sound,
+        crate::net_play::own_music(&player),
     );
     drop(window);
     say(format!(
@@ -11499,8 +11500,16 @@ fn fly_coop(
     let sound = crate::audio::SoundHost::open(archive.bytes());
     let arguments = flight.arguments(extra);
     println!("coop: the commander flies at {}", flight.at);
-    let outcome =
-        crate::net_play::play(event_loop, window, archive.bytes(), path, &arguments, sound);
+    let music = crate::net_play::own_music(shell);
+    let outcome = crate::net_play::play(
+        event_loop,
+        window,
+        archive.bytes(),
+        path,
+        &arguments,
+        sound,
+        music,
+    );
     let quit = matches!(outcome, Ok(true));
     let refused = outcome.err().map(|n| n.console());
     if let Err(why) = crate::coop_host::with(|h| h.finish(shell)) {
@@ -11589,6 +11598,7 @@ pub fn run(bytes: Vec<u8>, path: String) {
                 &path,
                 &arguments,
                 sound,
+                crate::net_play::own_music(&shell),
             );
             let quit = matches!(outcome, Ok(true));
             crate::net_shell::with(|page| page.returned(outcome.err()));
@@ -16801,6 +16811,9 @@ mod screens {
                             }
                             if let Some(words) = &briefing.aerotech {
                                 muted(ui, words);
+                            }
+                            for words in &briefing.damaged {
+                                label(ui, &type_ramp::BODY_SMALL, palette::MONEY_NEG, words);
                             }
                             ui.add_space(12.0);
                             for line in term_lines(&briefing.detail.terms, 9, "allowed on success")

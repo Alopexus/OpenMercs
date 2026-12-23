@@ -169,6 +169,9 @@ struct NetArgs {
     /// place of the flight's own selections (a self-test of the lead
     /// marker, which reads an unguided weapon's).
     weapon: Option<usize>,
+    /// The soundtrack and the loop the player's shell chooses; none from the
+    /// command line, for the launcher's settings.
+    music: Option<OwnMusic>,
 }
 
 /// **What `MERCS_NET_BURNS`'s trace last said** ([`NetPlay::trace_burns`]).
@@ -256,6 +259,7 @@ fn net_args(arguments: &[String]) -> Result<NetArgs, String> {
         stand_off: value(arguments, "--net-stand-off").and_then(|s| s.parse().ok()),
         face_scenery: value(arguments, "--net-face-scenery").and_then(|s| s.parse().ok()),
         weapon: value(arguments, "--net-weapon").and_then(|s| s.parse().ok()),
+        music: None,
     })
 }
 
@@ -548,6 +552,21 @@ struct PendingBuild {
     map: bool,
     /// Every slot's design the welcome named (protocol 30).
     designs: Vec<mercs_net::msg::SlotDesign>,
+    /// The player's own soundtrack and loop.
+    music: OwnMusic,
+}
+
+/// **The soundtrack and the loop a player chose for himself**: what a net
+/// game plays him, whatever its host's career plays.
+pub(crate) type OwnMusic = (
+    mercs_campaign::ruleset::Soundtrack,
+    mercs_campaign::ruleset::MusicLoop,
+);
+
+/// A shell's: its Options page's, a loaded career's or the title's.
+pub(crate) fn own_music(shell: &mercs_shell::Shell) -> OwnMusic {
+    let p = &shell.ruleset.presentation;
+    (p.soundtrack, p.music_loop)
 }
 
 thread_local! {
@@ -564,6 +583,13 @@ pub(crate) fn rules(launch: Option<&mercs_campaign::career::Launch>) -> FlightRu
         Some(build) => {
             let mut rules = build.settings.rules();
             rules.presentation = own.presentation;
+            // **The music is the player's own choice**, not the host's
+            // career's: the launch these come from is the host's. The levers
+            // still win.
+            let levers = crate::campaign::overrides_from_env();
+            let (soundtrack, music_loop) = build.music;
+            rules.presentation.soundtrack = levers.soundtrack.unwrap_or(soundtrack);
+            rules.presentation.music_loop = levers.music_loop.unwrap_or(music_loop);
             rules
         }
         None => own,
@@ -736,16 +762,21 @@ pub(crate) fn play(
     path: &str,
     arguments: &[String],
     sound: crate::audio::SoundHost,
+    music: OwnMusic,
 ) -> Result<bool, Notice> {
     let outcome = if arguments == ["--confirm-seat"] {
-        let offer = crate::net_shell::with(|page| page.offer.take()).ok_or_else(|| {
+        let mut offer = crate::net_shell::with(|page| page.offer.take()).ok_or_else(|| {
             Notice::from("The seat offer expired.").because(Phase::Review, Reason::SeatUnavailable)
         })?;
+        offer.args.music = Some(music);
         enter_match(event_loop, window, true, bytes, path, offer, sound)
     } else {
         net_args(arguments)
             .map_err(Notice::from)
-            .and_then(|args| run_inner(event_loop, window, true, bytes, path, args, sound))
+            .and_then(|mut args| {
+                args.music = Some(music);
+                run_inner(event_loop, window, true, bytes, path, args, sound)
+            })
     };
     if let Err(notice) = &outcome {
         eprintln!("net: {}", notice.console());
@@ -1103,6 +1134,61 @@ fn enter_match(
     {
         return Err(why);
     }
+    // The window's loop turns while the match is assembled (Linux, ADR
+    // 0315), so the desktop finds the game answering; nothing of the
+    // connection to the server is read or sent by it.
+    let breathing = crate::flight_loading::Breathing::new(event_loop);
+    let client = build_match(bytes, path, offer, sound)?;
+    let mut app = crate::App::new(client, window.take(), None);
+    // From the title's page, *Abort mission* leaves for it (ADR 0141).
+    app.shell_behind = shell;
+    println!("net: Space asks to be seated again when the server offers it; Esc then quit leaves");
+    #[cfg(target_os = "linux")]
+    app.fill_ahead();
+    breathing.end();
+    event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+    {
+        use crate::RunOnScreen;
+        if let Err(error) = event_loop.run_app_on_screen(&mut app) {
+            eprintln!("the event loop stopped: {error}");
+        }
+    }
+    let lost = app.client.net.as_ref().and_then(|net| net.lost());
+    if let Some(net) = app.client.net.as_mut() {
+        net.leave();
+    }
+    // The host's figures, as a flight's close prints them: what the
+    // requests became (opened, out of range, refused, never found), and
+    // with `MERCS_AUDIO_CENSUS` each resource's.
+    println!("audio: {}", app.client.sound.summary());
+    if crate::audio_census_wanted() {
+        print!("{}", app.client.sound.census_report());
+    }
+    if let Some(device) = app.hardware.take() {
+        crate::hardware::gpu_wait::release(device, "tearing the net game's device down");
+    }
+    let quit = app.quit_requested;
+    // The window goes back to the shell; from the command line it closes
+    // before a notice opens.
+    *window = crate::campaign::reusable(app.window.take()).filter(|_| shell);
+    drop(app);
+    match lost {
+        Some(reason) => Err(
+            lost_notice("The connection to the server was lost", &reason)
+                .because(Phase::Match, Reason::Lost(Lost::of(&reason))),
+        ),
+        None => Ok(quit),
+    }
+}
+
+/// **The seat taken**: the match built from the welcome twice, the ready
+/// sent, and the client that flies it, with no window yet.
+fn build_match(
+    bytes: &[u8],
+    path: &str,
+    offer: SeatOffer,
+    sound: crate::audio::SoundHost,
+) -> Result<crate::Client, Notice> {
     let SeatOffer {
         client,
         welcome,
@@ -1114,10 +1200,6 @@ fn enter_match(
     let settings =
         MatchSettings::decode(&welcome.launch).map_err(|e| format!("the welcome's match: {e}"))?;
     let slot = usize::from(welcome.slot);
-    // The window's loop turns while the match is assembled (Linux, ADR
-    // 0315), so the desktop finds the game answering; nothing of the
-    // connection to the server is read or sent by it.
-    let breathing = crate::flight_loading::Breathing::new(event_loop);
     // The prediction's sandbox, as the bot builds it.
     let started = Instant::now();
     let map = if welcome.seats.is_empty() {
@@ -1218,6 +1300,7 @@ fn enter_match(
             settings: settings.clone(),
             map: map.is_some(),
             designs: welcome.designs.clone(),
+            music: args.music.unwrap_or_else(crate::launcher_api::own_music),
         });
     });
     // **The presentation collides with and draws the welcome's sheets
@@ -1313,46 +1396,7 @@ fn enter_match(
         println!("net: {note}");
         net.notes.push(note);
     }
-    let mut app = crate::App::new(built.client, window.take(), None);
-    // From the title's page, *Abort mission* leaves for it (ADR 0141).
-    app.shell_behind = shell;
-    println!("net: Space asks to be seated again when the server offers it; Esc then quit leaves");
-    #[cfg(target_os = "linux")]
-    app.fill_ahead();
-    breathing.end();
-    event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
-    {
-        use crate::RunOnScreen;
-        if let Err(error) = event_loop.run_app_on_screen(&mut app) {
-            eprintln!("the event loop stopped: {error}");
-        }
-    }
-    let lost = app.client.net.as_ref().and_then(|net| net.lost());
-    if let Some(net) = app.client.net.as_mut() {
-        net.leave();
-    }
-    // The host's figures, as a flight's close prints them: what the
-    // requests became (opened, out of range, refused, never found), and
-    // with `MERCS_AUDIO_CENSUS` each resource's.
-    println!("audio: {}", app.client.sound.summary());
-    if crate::audio_census_wanted() {
-        print!("{}", app.client.sound.census_report());
-    }
-    if let Some(device) = app.hardware.take() {
-        crate::hardware::gpu_wait::release(device, "tearing the net game's device down");
-    }
-    let quit = app.quit_requested;
-    // The window goes back to the shell; from the command line it closes
-    // before a notice opens.
-    *window = crate::campaign::reusable(app.window.take()).filter(|_| shell);
-    drop(app);
-    match lost {
-        Some(reason) => Err(
-            lost_notice("The connection to the server was lost", &reason)
-                .because(Phase::Match, Reason::Lost(Lost::of(&reason))),
-        ),
-        None => Ok(quit),
-    }
+    Ok(built.client)
 }
 
 fn seat_changed(asked: &str, actual: &str) -> bool {
@@ -3776,6 +3820,13 @@ impl NetPlay {
         }
     }
 
+    /// **Whether the mission is live for this player**: his first tick has
+    /// been stamped, at the match's start, in a match under way or back in
+    /// one he left.
+    pub(crate) fn live(&self) -> bool {
+        self.first_stamped_at.is_some()
+    }
+
     /// **Why the connection was lost**, when it was lost before the
     /// match's end (after it, the server closing it is the end's own).
     fn lost(&self) -> Option<String> {
@@ -5591,3 +5642,7 @@ mod tests {
         loopback_only(&used);
     }
 }
+
+#[cfg(test)]
+#[path = "net_music_tests.rs"]
+mod music_tests;

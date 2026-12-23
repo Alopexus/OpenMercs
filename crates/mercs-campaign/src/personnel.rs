@@ -274,6 +274,7 @@ mod tests {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: Some(identity),
             chassis_key: "tbr".into(),
             designation: "tbr00std".into(),

@@ -32,10 +32,10 @@ use crate::catalog::{self, CodeClass};
 mod edit;
 mod repair;
 pub use edit::{
-    ArmourSide, DistributedRefit, EditRefusal, WorkingCopy, armour_ceiling, finish_partial_refits,
-    restore_fixed_components,
+    ArmourSide, DistributedRefit, EditRefusal, WorkingCopy, armour_ceiling, damaged_part_value,
+    finish_partial_refits, restore_fixed_components,
 };
-pub use repair::{RepairNeed, RepairPlan, repair_commit, repair_levels, repair_plan};
+pub use repair::{RepairNeed, RepairPlan, part_of, repair_commit, repair_levels, repair_plan};
 
 pub const ARMOUR_POINT_VALUE: i32 = 625;
 pub const INTERNAL_POINT_VALUE: i32 = 200;
@@ -645,18 +645,32 @@ pub fn valuation(mech: &Mech, career_year: i32) -> i32 {
         }
     }
     let table = record_criticals(&mech.config);
-    for location in &table {
-        for &code in location {
+    // A damaged part counts for what the store pays for one (ADR 0336).
+    let worth = |section: usize, slot: usize, intact: i32| {
+        let raw = mech
+            .config
+            .pieces
+            .get(section)
+            .map(|p| p.critical_slots[slot]);
+        if raw.is_some_and(|raw| mech.damaged_parts.contains(&raw)) {
+            damaged_price(intact)
+        } else {
+            intact
+        }
+    };
+    for (section, location) in table.iter().enumerate() {
+        for (slot, &code) in location.iter().enumerate() {
             if catalog::classify(code) == CodeClass::Equipment
                 && let Some(index) = catalog::resolve(code)
             {
-                value = value.wrapping_add(catalog::CRITICAL_EQUIPMENT[index].value_per_critical);
+                let intact = catalog::CRITICAL_EQUIPMENT[index].value_per_critical;
+                value = value.wrapping_add(worth(section, slot, intact));
             }
         }
     }
     let mut counted: Vec<i32> = Vec::new();
-    for location in &table {
-        for &code in location {
+    for (section, location) in table.iter().enumerate() {
+        for (slot, &code) in location.iter().enumerate() {
             if code < 0 || counted.contains(&code) {
                 continue;
             }
@@ -672,7 +686,7 @@ pub fn valuation(mech: &Mech, career_year: i32) -> i32 {
                 continue;
             };
             value = value.wrapping_add(match class {
-                CodeClass::Weapon => row.purchase_value,
+                CodeClass::Weapon => worth(section, slot, row.purchase_value),
                 _ => row.ammunition_value,
             });
         }
@@ -811,6 +825,8 @@ pub fn commit(mech: &mut Mech, working: &Mech, balance: &mut i32, mode: Mode) ->
         mech.group_fire = working.group_fire;
         // And its weapons' groups, several or none (item 29).
         mech.weapon_sets.clone_from(&working.weapon_sets);
+        // And which of its parts are damaged (ADR 0336).
+        mech.damaged_parts.clone_from(&working.damaged_parts);
         mech.pending_change = false;
         mech.lab_committed = true;
         *balance = balance.wrapping_sub(cost);
@@ -1019,8 +1035,15 @@ pub fn store_repair_picked(career: &mut Career, index: usize) -> Result<Receipt,
     repair_record(career, index)
 }
 
+/// 15% of a part's value: what the store asks to repair a damaged one, and
+/// what it pays for it.
+#[must_use]
+pub fn damaged_price(value: i32) -> i32 {
+    (value as f32 * DAMAGED_FACTOR).trunc() as i32
+}
+
 fn repair_record(career: &mut Career, which: usize) -> Result<Receipt, Refusal> {
-    let cost = (career.inventory[which].value as f32 * DAMAGED_FACTOR).trunc() as i32;
+    let cost = damaged_price(career.inventory[which].value);
     // 0x10005058 CMP balance,cost; 0x1000505B JGE commits (equality allowed).
     if !affordable(career.balance, cost) {
         return Err(Refusal::Unaffordable {
@@ -1221,6 +1244,7 @@ mod tests {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
             identity: Some(1),
             chassis_key: key.into(),
             designation: "cmd00std".into(),

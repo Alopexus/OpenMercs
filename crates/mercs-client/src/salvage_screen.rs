@@ -440,7 +440,7 @@ fn detail(ui: &mut Ui, shell: &mut Shell, view: &SalvageView) {
                 muted(
                     ui,
                     if wreck.damaged > 0 {
-                        "Its wreck can also be stored whole, without its damaged parts."
+                        "Its wreck can also be stored whole, its damaged parts still on it."
                     } else {
                         "Its wreck can also be stored whole."
                     },

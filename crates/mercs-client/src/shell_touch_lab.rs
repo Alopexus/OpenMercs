@@ -682,6 +682,10 @@ fn lab_loadout(
                 let (words, ink) = (
                     if critical.reserved {
                         format!("slot {:02} · moves", critical.slot + 1)
+                    } else if critical.damaged {
+                        // Its technology is in the inventory's row; a cell
+                        // has no room for both.
+                        "Damaged".to_owned()
                     } else if let Some(technology) = critical.technology {
                         format!(
                             "slot {:02} · {}",
@@ -691,7 +695,11 @@ fn lab_loadout(
                     } else {
                         format!("slot {:02}", critical.slot + 1)
                     },
-                    palette::TEXT_MUTED,
+                    if critical.damaged {
+                        palette::MONEY_NEG
+                    } else {
+                        palette::TEXT_MUTED
+                    },
                 );
                 line_mid(
                     &painter,
@@ -1817,11 +1825,21 @@ fn lab_groups(
                 || second.clone(),
                 |technology| format!("{technology} · {second}"),
             );
+            // A damaged one will not fire, in any group.
+            let second = if weapon.damaged {
+                format!("Damaged · {second}")
+            } else {
+                second
+            };
             row(
                 ui,
                 &weapon.label,
                 &second,
-                Some(stock_tint(weapon.category)),
+                Some(if weapon.damaged {
+                    palette::MONEY_NEG
+                } else {
+                    stock_tint(weapon.category)
+                }),
                 &mut |ui, group, at| {
                     let here = weapon.in_group(group);
                     let id = egui::Id::new(("touch-lab-group", weapon.index, group));

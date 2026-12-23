@@ -541,6 +541,33 @@ impl Flight {
             ..Self::default()
         }
     }
+    /// **Every action with the inputs that do it now**, in the page's order:
+    /// its category, its name and its inputs, for a page that only shows
+    /// them.
+    #[must_use]
+    pub fn bindings(&self) -> Vec<(&'static str, &'static str, String)> {
+        catalogue()
+            .iter()
+            .map(|row| {
+                let inputs: Vec<String> = self
+                    .profile
+                    .slots(row)
+                    .iter()
+                    .flatten()
+                    .map(|b| {
+                        let toggle = if b.toggle { " (toggle)" } else { "" };
+                        format!("{}{toggle}", label(&b.input))
+                    })
+                    .collect();
+                let inputs = if inputs.is_empty() {
+                    "\u{2014}".to_owned()
+                } else {
+                    inputs.join(" / ")
+                };
+                (row.category, row.name, inputs)
+            })
+            .collect()
+    }
     pub fn clear(&mut self) {
         self.held.clear();
         self.toggled.clear();

@@ -27,6 +27,32 @@ use crate::pad::{PadButton, PadKind, PadState};
 use crate::pad_art::Spot;
 use crate::pad_bindings::{Controls, KnownDevice, Layer, MODIFIER, PadAction};
 
+/// How a binding's control moves its action, where the action's name does
+/// not say it.
+#[must_use]
+pub fn mode_word(binding: &crate::devices::bindings::Binding) -> &'static str {
+    match (binding.control, binding.mode) {
+        (crate::devices::bindings::Control::Axis(_), crate::devices::bindings::Mode::Rate) => {
+            " (rate)"
+        }
+        (crate::devices::bindings::Control::Axis(_), crate::devices::bindings::Mode::Absolute)
+            if binding.is_lever() =>
+        {
+            if binding.shape.reverse_below.is_some() {
+                " (lever, reverse zone)"
+            } else {
+                " (lever)"
+            }
+        }
+        (crate::devices::bindings::Control::Axis(_), crate::devices::bindings::Mode::Absolute) => {
+            " (absolute)"
+        }
+        (_, crate::devices::bindings::Mode::Buttons) if binding.step.is_some() => " (steps)",
+        (_, crate::devices::bindings::Mode::Buttons) => " (held, moves it)",
+        _ => "",
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Page {
     pub open: bool,

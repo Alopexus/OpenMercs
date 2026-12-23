@@ -182,6 +182,40 @@ struct Button {
     label: &'static str,
     rect: Rect,
 }
+/// What a control of the deck does: a command by the pad action's own name
+/// and an order by the lance's menu's; `None` for a key that is no control
+/// of its own.
+fn does(key: Key) -> Option<&'static str> {
+    use crate::pad_bindings::PadAction;
+    Some(match key {
+        Key::Drive => "Drag: legs and throttle",
+        Key::Look => "Drag: aim the torso",
+        Key::Fire => "Fire the group shown",
+        Key::Chip => "Tap: next group. Hold: choose one",
+        Key::Jump => PadAction::Jump.label(),
+        Key::Command(Cmd::LightAmplification) => "Tap: thermal view. Hold: searchlight",
+        Key::Command(command) => PadAction::ALL
+            .into_iter()
+            .find(|action| Cmd::from_pad(*action) == Some(command))?
+            .label(),
+        Key::Tray => "More controls",
+        Key::Orders => "Orders to the lance",
+        Key::Back => "Back to the tray",
+        Key::Address(0) => "The order is for all of them",
+        Key::Address(LEADER_SLOT) => "The order is for the aerotech",
+        Key::Address(_) => "The order is for that wingman",
+        Key::Order(command) => *mercs_sim::command_computer::COMMANDS.get(command)?,
+        Key::Settings => "Size, side, look speed, haptics",
+        Key::Chat(_) => "Message the other players",
+        Key::Group(_)
+        | Key::Setting(..)
+        | Key::Defaults
+        | Key::Done
+        | Key::Letter(_)
+        | Key::Shift
+        | Key::Disabled => return None,
+    })
+}
 impl Button {
     fn contains(&self, p: Pos2) -> bool {
         if matches!(self.key, Key::Fire | Key::Jump) {
@@ -190,6 +224,47 @@ impl Button {
             self.rect.contains(p)
         }
     }
+}
+/// **The controls a flight's deck lays out and what each does**: on the
+/// screen, in the tray and in the orders, each once.
+fn glance(mode: Mode) -> Vec<crate::mission_menu::controls::Group> {
+    let mode = Mode {
+        typing: false,
+        over: false,
+        hot: true,
+        address: 0,
+        ..mode
+    };
+    let mut seen: Vec<Key> = Vec::new();
+    let mut groups = Vec::new();
+    for (panel, heading) in [
+        (Panel::Closed, "On the screen"),
+        (Panel::Tray, "In the tray"),
+        (Panel::Orders, "The lance's orders"),
+    ] {
+        let deck = Deck {
+            panel,
+            ..Deck::default()
+        };
+        let mut rows = Vec::new();
+        deck.layout((960, 440), mode, |button| {
+            if let Some(does) = does(button.key)
+                && !seen.contains(&button.key)
+            {
+                seen.push(button.key);
+                let label = match button.key {
+                    Key::Chip => "G1 to G5",
+                    _ => button.label,
+                };
+                rows.push([does.to_owned(), label.to_owned()]);
+            }
+        });
+        groups.push(crate::mission_menu::controls::Group {
+            heading: heading.to_owned(),
+            rows,
+        });
+    }
+    groups
 }
 impl Deck {
     pub fn new(groups: impl Iterator<Item = u8>) -> Self {
@@ -1096,6 +1171,11 @@ impl crate::Client {
             groups,
         }
     }
+    /// **The deck's controls and what each does**, for the pause menu's
+    /// CONTROLS page ([`glance`]).
+    pub fn touch_glance(&self) -> Vec<crate::mission_menu::controls::Group> {
+        glance(self.touch_mode())
+    }
     pub fn paint_touch(&self, c: &mut Canvas<'_>) {
         self.deck.paint(c, self.touch_mode());
     }
@@ -1358,6 +1438,37 @@ mod tests {
             }
         });
         p.unwrap()
+    }
+
+    /// **The CONTROLS page names every control the deck lays out**, each
+    /// once, with what it does; MASC and the aerotech's only on a flight
+    /// that has them.
+    #[test]
+    fn flight_touch_the_controls_page_names_every_control() {
+        let labels = |mode| -> Vec<String> {
+            super::glance(mode)
+                .into_iter()
+                .flat_map(|group| group.rows)
+                .map(|[does, label]| {
+                    assert!(!does.is_empty() && !label.is_empty(), "{does:?} {label:?}");
+                    label
+                })
+                .collect()
+        };
+        let plain = labels(Mode::default());
+        for label in ["DRIVE", "FIRE", "G1 to G5", "PAUSE", "OPTICS", "ATTACK"] {
+            assert_eq!(plain.iter().filter(|l| *l == label).count(), 1, "{label}");
+        }
+        assert!(!plain.iter().any(|l| l == "MASC" || l == "AERO"));
+        let full = labels(Mode {
+            masc: Some(Masc::default()),
+            aerotech: true,
+            chat: true,
+            ..Mode::default()
+        });
+        for label in ["MASC", "AERO", "CHAT"] {
+            assert!(full.iter().any(|l| l == label), "{label}");
+        }
     }
 
     #[test]

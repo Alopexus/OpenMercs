@@ -51,6 +51,7 @@ fn slot(bytes: &[u8], person: i32) -> LanceSlot {
             repair_config: None,
             group_fire: Default::default(),
             weapon_sets: Default::default(),
+            damaged_parts: Default::default(),
         },
         person: Some(person),
         person_name: format!("Pilot {person}"),

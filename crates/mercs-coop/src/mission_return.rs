@@ -120,7 +120,7 @@ pub fn coop_return(
     let mut damage = Vec::new();
     let mut pilots = Vec::new();
     let mut people = Vec::new();
-    use mercs_campaign::combat::returned_config as returned;
+    use mercs_campaign::combat::returned_mech as returned;
     // A pilot's Mech as it fell, else as the mission left it.
     let state = |p: usize| {
         fallen
@@ -140,7 +140,7 @@ pub fn coop_return(
         let mech = state(0).unwrap_or(&runtime.pilots[0].mech);
         damage.push(MechDamage {
             grouping: grouping(0, &launch.player.mech, mech),
-            configuration: Some(returned(&launch.player.mech.config, mech)),
+            configuration: Some(returned(&launch.player.mech, mech)),
             identity,
             sections: sections_of(mech),
         });
@@ -157,7 +157,7 @@ pub fn coop_return(
             let mech = state(p).unwrap_or(&pilot.mech);
             damage.push(MechDamage {
                 grouping: grouping(p, &seat.mech, mech),
-                configuration: Some(returned(&seat.mech.config, mech)),
+                configuration: Some(returned(&seat.mech, mech)),
                 identity,
                 sections: sections_of(mech),
             });
@@ -188,7 +188,7 @@ pub fn coop_return(
             if let Some(identity) = seat.mech.identity {
                 damage.push(MechDamage {
                     grouping: None,
-                    configuration: Some(returned(&seat.mech.config, &actor.mech)),
+                    configuration: Some(returned(&seat.mech, &actor.mech)),
                     identity,
                     sections: sections_of(&actor.mech),
                 });

@@ -429,7 +429,17 @@ Your lancemates take orders from the Command Computer (`B`). You can address all
 
 ### 6.7 The mission menu
 
-`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Restart as the other preset, Abort mission (it counts as a failed mission in a campaign, except under Enhanced on a contract whose loss would end the career: there you go back to before the mission and can fly it again), and Quit game. In co-op the commander's abort ends the mission for everyone; a guest who leaves ends it for himself alone. After a mission is over, Abort reads "Leave mission".
+`Esc` pauses the mission. The menu offers Resume, Options (the same rows, in a flight), Controls, Restart as the other preset, Abort mission (it counts as a failed mission in a campaign, except under Enhanced on a contract whose loss would end the career: there you go back to before the mission and can fly it again), and Quit game. In co-op the commander's abort ends the mission for everyone; a guest who leaves ends it for himself alone. After a mission is over, Abort reads "Leave mission".
+
+**Controls** shows what each button and key does, with your own bindings, and opens on whatever you used last:
+
+- **CONTROLLER**: a drawing of your pad, Xbox or PlayStation, with what each button does. Under each action, in amber, is what it does with View (Create) held.
+- **KEYS: MOVEMENT**, **KEYS: WEAPONS** and **KEYS: DISPLAYS**: every keyboard and mouse action with its keys, the lance's orders among the displays.
+- **FLIGHT DEVICES**: a stick's, a throttle's or pedals' bindings, when one is connected or bound.
+- **VR CONTROLLERS**, in a headset: what to press for each of a pad's buttons, and what that does.
+- **TOUCH**, on a touch screen: the buttons on the screen, in the tray and in the orders.
+
+Left and right (or `Q` and `E`) change the tab, and `Esc`, B or **BACK** goes back. The page only shows the bindings; change them in the main menu's Options, **CONTROLS**.
 
 ---
 
@@ -452,7 +462,7 @@ A career's screens are tabs along the top: **BRIDGE**, **MERCNET**, **CONTRACTS*
 - **STORE**: buy, sell and repair equipment. Under Enhanced, **SELL** and **REPAIR** act on the row you pick; under Classic, **SELL** takes a damaged copy first, as the original did.
 - **REPAIR**: repair your Mechs, a section at a time or all in one press, for a price (free in Mercenary mode).
 - **PERSONNEL**: the people you can hire, and the ones you have. **SUPPORT** is the aerotech pilot (section 6.6).
-- **After a won mission**: the debrief, then salvage where there is some. A damaged part cannot be fitted until you repair it in the **STORE**, for 15% of its value. **STORE MECH** keeps a wreck as a Mech; its damaged parts come off and go to your stores.
+- **After a won mission**: the debrief, then salvage where there is some. A damaged part cannot be fitted until you repair it in the **STORE**, for 15% of its value. **STORE MECH** keeps a wreck as a Mech, its damaged parts still on it. A damaged weapon does not fire, a damaged heat sink does not cool and a damaged jump jet does not lift until **REPAIR** mends it on the Mech, also for 15%. Taken off in the **MECHLAB**, it goes to your stores damaged.
 - **Saves**: the Save and Load screen.
 
 Mission payment, salary, repairs and parts follow the original's rules; the project's specifications are in `docs/behavior/campaign-*.md`.

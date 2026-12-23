@@ -1965,6 +1965,13 @@ rulesets** ([ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-i
 (`WorkingCopy::fit_kit`) or, where none is named, an intact one (`intact_kit`). A part that comes off is worth no less
 than the markets ask for it (`returned_value`, `catalog::market_equipment_value`).
 
+**A fitted part's condition** (both rulesets, 2026-12-24, ADR 0336 item 3). `Mech::damaged_parts` holds the critical
+codes of the damaged parts a stored wreck brought. `WorkingCopy` takes such a part off as a damaged record at the
+market's value and lets the mark go with it (`Mech::forget_lost_damage`); `repair_plan` lists it as a need of its section
+that is mended, at 15%, and `repair_commit` clears it. `valuation` counts it at 15%. Saved in the `MECH` chunk's version
+5, sent in the co-op Mech record's version 4 and flown from the launch codec's version 5, each written only where there is
+one.
+
 **One for one within a visit** (both rulesets, 2026-12-24, ADR 0336 item 6). The charge compares the slots before and
 after, so a part fitted and taken off again, or put where one of its kind stood, costs nothing. In the original each
 removal still makes a new record at the table's value, 50,000 for a single sink the markets sell at 2,000. Here a part

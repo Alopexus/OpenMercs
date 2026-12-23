@@ -580,6 +580,8 @@ pub struct MissionMusic {
     plan: Plan,
     queue: Arc<Mutex<MusicQueue>>,
     _stream: Option<cpal::Stream>,
+    /// There is a device to play to.
+    output: bool,
     failed: Arc<AtomicBool>,
     decoder: Option<Box<dyn Decode>>,
     transport: Transport,
@@ -652,6 +654,7 @@ impl MissionMusic {
             tail,
             plan,
             queue,
+            output: stream.is_some(),
             _stream: stream,
             failed,
             decoder: None,
@@ -676,8 +679,35 @@ impl MissionMusic {
         self
     }
 
+    /// The player with no output device, playing all the same: its queue
+    /// fills and nothing empties it.
+    #[cfg(test)]
+    #[must_use]
+    pub fn deviceless(plan: Plan) -> Self {
+        let mut music = Self::new(Plan {
+            source: Source::Silent("no device".to_string()),
+            ..plan.clone()
+        });
+        music.plan = plan;
+        music.output = true;
+        music
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub fn state(&self) -> State {
+        self.transport.state()
+    }
+
+    /// Frames decoded and waiting for the device.
+    #[cfg(test)]
+    #[must_use]
+    pub fn queued(&self) -> usize {
+        self.queue.lock().map_or(0, |q| q.queued())
+    }
+
     fn available(&self) -> bool {
-        self._stream.is_some() && !self.failed.load(Ordering::Relaxed) && self.refused.is_none()
+        self.output && !self.failed.load(Ordering::Relaxed) && self.refused.is_none()
     }
 
     /// **Once a frame**: whether the mission is live, whether it is held,
@@ -1258,6 +1288,7 @@ pub(crate) mod tests {
             plan,
             queue,
             _stream: None,
+            output: false,
             failed: Arc::new(AtomicBool::new(false)),
             decoder: Some(tone(8)),
             decoded_out: false,

@@ -3,6 +3,36 @@ use crate::career::{GroupedWeapon, Mech, WEAPON_GROUPS, WeaponGrouping, one_grou
 use mercs_formats::mek::MekConfig;
 use mercs_sim::mech::MechState;
 
+/// **What a flight brings home of `mech`**: [`returned_config`] of what flew
+/// ([`Mech::flown_config`]), and with it the damaged parts that did not: the
+/// sinks, jets and CASE whose sections came home, in their cells.
+#[must_use]
+pub fn returned_mech(mech: &Mech, state: &MechState) -> MekConfig {
+    let flown = mech.flown_config();
+    let mut config = returned_config(&flown, state);
+    let mut jets = std::collections::BTreeSet::new();
+    let cells = config.pieces.iter_mut().zip(&mech.config.pieces);
+    for ((piece, before), flown) in cells.zip(&flown.pieces) {
+        piece.location_metadata = before.location_metadata;
+        if piece.internal <= 0 {
+            continue;
+        }
+        let active = before.active_critical_slots().len();
+        for slot in 0..active {
+            let code = before.critical_slots[slot];
+            if code != 0 && flown.critical_slots[slot] == 0 {
+                piece.critical_slots[slot] = code;
+                if code / 50 * 50 == 8500 {
+                    jets.insert(code);
+                }
+            }
+        }
+    }
+    config.jump += jets.len() as i32;
+    config.base_cooling = mech.config.base_cooling;
+    config
+}
+
 pub fn returned_config(before: &MekConfig, state: &MechState) -> MekConfig {
     let mut config = before.clone();
     // **Armour divided by the difficulty's multiplier** as the original's
