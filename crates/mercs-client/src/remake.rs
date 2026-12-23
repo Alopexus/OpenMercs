@@ -2347,7 +2347,7 @@ mod tests {
             let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
             assert_eq!(
                 (package.parts.len(), triangles),
-                (11, 41999),
+                (11, 44467),
                 "the_jenner_package_validates_against_the_archive"
             );
             assert_eq!(
@@ -2359,6 +2359,11 @@ mod tests {
                 package.moved.len(),
                 6,
                 "the_jenner_package_validates_against_the_archive"
+            );
+            assert_eq!(
+                package.muzzles.values().map(Vec::len).collect::<Vec<_>>(),
+                [4, 2, 2],
+                "the_jenner_package_validates_against_the_archive: the launcher's four lids and two lasers to each arm"
             );
             let spelled = super::package("IsJenner", &model).unwrap();
             assert!(
