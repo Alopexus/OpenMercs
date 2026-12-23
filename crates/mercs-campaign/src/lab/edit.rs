@@ -2,6 +2,7 @@
 use super::*;
 use mercs_formats::mek::{MekAmmunition, MekWeapon};
 
+mod armour;
 mod refit;
 pub use refit::{DistributedRefit, finish_partial_refits};
 
@@ -127,6 +128,12 @@ pub enum EditRefusal {
     AlreadyInstalled,
     MovementLimit,
     ArmourLimit,
+    /// ALLOCATE REMAINING: every front location is at its maximum.
+    ArmourFull,
+    /// ALLOCATE REMAINING: no half ton is free for more armour.
+    NoArmourTonnage,
+    /// ALLOCATE REMAINING: one point is left, and only a pair could take it.
+    OddArmourPoint,
     IncompleteRefit,
     NotARefit,
     /// No fitted weapon at that place in the configuration's list.
@@ -187,7 +194,7 @@ impl EditRefusal {
             Self::FixedCritical => "This structural critical cannot be removed.",
             Self::EngineSpace { .. } => "Cannot fit XL engine. Free slots in both side torsos.",
             Self::NoSpace => "Insufficient critical slots for this item.",
-            Self::DamagedStock => "Repair this item before fitting it.",
+            Self::DamagedStock => "This part is damaged. Repair it in the Store first.",
             Self::Capacity => "Removing this item would exceed dropship capacity.",
             Self::WeaponLimit => "Only fourteen weapons may be fitted.",
             Self::AmmoLimit => "No more ammunition bins may be fitted.",
@@ -233,12 +240,36 @@ impl EditRefusal {
             Self::AlreadyInstalled => "This equipment is already installed.",
             Self::MovementLimit => "The engine rating must remain within 10 to 400.",
             Self::ArmourLimit => "This armour allocation is at its limit.",
+            Self::ArmourFull => "Every front location is at its maximum.",
+            Self::NoArmourTonnage => "No tonnage is free for more armour.",
+            Self::OddArmourPoint => "One point is left, too few for both sides.",
             Self::IncompleteRefit => "Finish assigning this refit, or discard the lab work.",
             Self::NotARefit => "Use the whole-Mech controls for this action.",
             Self::NoSuchWeapon => "This weapon is no longer fitted.",
             Self::NoSuchGroup => "Choose a group between 1 and 5.",
         }
     }
+}
+
+/// **The value of a piece of equipment that comes off a Mech.** The
+/// original's (`0x1002694A`) is 10,000, or for indices 1, 2, 5 and 6 the
+/// critical table's value at the inventory index itself, not the
+/// refit-action table's and not the fitted family's: a single sink 50,000,
+/// the rest 10,000. So a ferro-fibrous kit bought for 500,000 came back
+/// worth 10,000. It is worth no less than the markets ask for it (ADR 0336,
+/// both rulesets); the original's figure stands where it is the higher.
+fn returned_value(index: i32) -> i32 {
+    let original = if matches!(index, 1 | 2 | 5 | 6) {
+        catalog::CRITICAL_EQUIPMENT[index as usize].value_per_critical
+    } else {
+        10_000
+    };
+    original.max(catalog::market_equipment_value(index).unwrap_or(0))
+}
+
+/// One item of the catalogue, whatever a record of it is worth.
+fn same_kind(a: &Item, b: &Item) -> bool {
+    (a.class, a.catalog_index) == (b.class, b.catalog_index)
 }
 
 /// Both halves of the working copy roll back together. No mutation here reaches
@@ -270,6 +301,10 @@ pub struct WorkingCopy {
     /// ADR 0295, for doing a crew member's recorded edits again. See
     /// [`Self::refits_assigned_by_hand`].
     assigns_refits_by_hand: bool,
+    /// **What this sitting put on the Mech and what it took off**, kind by
+    /// kind ([`Self::take_off`], [`Self::use_up`]).
+    put_on: Vec<Item>,
+    taken_off: Vec<Item>,
 }
 
 impl WorkingCopy {
@@ -295,6 +330,48 @@ impl WorkingCopy {
             first_sink_decides: false,
             clears_kind_by_hand: false,
             assigns_refits_by_hand: false,
+            put_on: Vec::new(),
+            taken_off: Vec::new(),
+        }
+    }
+
+    /// **A part off the Mech, into the stock.** A fitted part has no value
+    /// of its own, and one taken off gets [`returned_value`]; so a part put
+    /// on in this sitting comes off as the record it was. A single heat sink
+    /// bought for 2,000, fitted and taken off again, was worth 50,000, and no
+    /// slot had changed for the lab to charge (ADR 0336).
+    fn take_off(&mut self, part: Item) {
+        let part = match self.put_on.iter().rposition(|i| same_kind(i, &part)) {
+            Some(at) => self.put_on.remove(at),
+            None => {
+                self.taken_off.push(part.clone());
+                part
+            }
+        };
+        self.inventory.push(part);
+    }
+
+    /// **The stock's record at `index` goes on the Mech.** In place of a part
+    /// of its kind taken off in this sitting it is that part put back, so
+    /// the record that goes is the one that part became, and the picked one
+    /// stays (ADR 0336). The free modes use nothing up.
+    fn use_up(&mut self, index: usize) {
+        if self.mode != Mode::MercenaryCommander {
+            return;
+        }
+        let mut part = self.inventory.remove(index);
+        let Some(at) = self.taken_off.iter().rposition(|i| same_kind(i, &part)) else {
+            self.put_on.push(part);
+            return;
+        };
+        let back = self.taken_off.remove(at);
+        if back.value > part.value
+            && let Some(kept) = self
+                .inventory
+                .iter_mut()
+                .rfind(|i| same_kind(i, &back) && !i.damaged && i.value == back.value)
+        {
+            std::mem::swap(kept, &mut part);
         }
     }
 
@@ -531,6 +608,11 @@ impl WorkingCopy {
     }
 
     fn allowance_from_mass(&self) -> i32 {
+        self.points_in(self.armour_allowance)
+    }
+
+    /// The points `mass` of this Mech's kind of armour gives.
+    fn points_in(&self, mass: i32) -> i32 {
         let alternate = self
             .mech
             .config
@@ -547,7 +629,7 @@ impl WorkingCopy {
         } else {
             16.0
         };
-        (f64::from(self.armour_allowance) * points / 100.0) as i32
+        (f64::from(mass) * points / 100.0) as i32
     }
 
     #[must_use]
@@ -747,17 +829,7 @@ impl WorkingCopy {
                 7000 => 10,
                 _ => return Err(EditRefusal::NoSuchItem),
             };
-            (
-                ItemClass::Equipment,
-                index,
-                // 0x1002694A uses the inventory index directly in the critical
-                // table, not the refit-action table and not the fitted family.
-                if matches!(index, 1 | 2 | 5 | 6) {
-                    catalog::CRITICAL_EQUIPMENT[index as usize].value_per_critical
-                } else {
-                    10_000
-                },
-            )
+            (ItemClass::Equipment, index, returned_value(index))
         };
         let item = Item {
             class,
@@ -809,7 +881,7 @@ impl WorkingCopy {
                 _ => {}
             },
         }
-        self.inventory.push(item);
+        self.take_off(item);
         if class == ItemClass::Equipment && matches!(index, 1 | 2) {
             self.refresh_cooling();
         }
@@ -846,7 +918,7 @@ impl WorkingCopy {
                 7 | 8 if self.design || self.assigns_refits_by_hand => {
                     return self.start_distributed(item.catalog_index);
                 }
-                7 | 8 => return self.fit_kit(item.catalog_index),
+                7 | 8 => return self.fit_kit(inventory_index),
                 _ => {}
             }
         }
@@ -1048,9 +1120,7 @@ impl WorkingCopy {
                 _ => {}
             },
         }
-        if self.mode == Mode::MercenaryCommander {
-            self.inventory.remove(inventory_index);
-        }
+        self.use_up(inventory_index);
         if item.class == ItemClass::Equipment && matches!(item.catalog_index, 1 | 2) {
             self.refresh_cooling();
         }
@@ -1912,7 +1982,7 @@ mod tests {
         Item {
             class: ItemClass::Equipment,
             catalog_index,
-            value: 10_000,
+            value: returned_value(catalog_index),
             installed: None,
             damaged: false,
         }
@@ -2123,6 +2193,67 @@ mod tests {
             draft.trim_cursor, 0,
             "the cursor must not be reset per edit"
         );
+    }
+
+    /// **A part is worth no more for a visit to the lab that changed no
+    /// slot** (ADR 0336). A single sink bought for 2,000 comes off worth
+    /// 50,000: fitted and taken off again, or put in the place of one taken
+    /// off, it did so for nothing, as often as wished. The two ways round,
+    /// the conversion kit's and an old save's kit of 10,000.
+    #[test]
+    fn a_visit_that_changes_no_slot_changes_no_value() {
+        let worth = |draft: &WorkingCopy| {
+            let mut values: Vec<_> = draft.inventory.iter().map(|i| i.value).collect();
+            values.sort_unstable();
+            values
+        };
+        let cheap = |index, value| Item {
+            value,
+            ..sink(index)
+        };
+        let mut bare = mech("cmd", 3039);
+        for piece in &mut bare.config.pieces {
+            piece.critical_slot_count = 12;
+        }
+        let slot = |draft: &WorkingCopy, code: u16| {
+            draft.mech.config.pieces[1]
+                .critical_slots
+                .iter()
+                .position(|c| *c == code)
+                .unwrap()
+        };
+        // On and off again.
+        for (part, code) in [(cheap(1, 2_000), 8001), (cheap(5, 30_000), 9551)] {
+            let stock = [part.clone(), part.clone()];
+            let mut draft = WorkingCopy::new(&bare, &stock, Mode::MercenaryCommander);
+            draft.place_critical(0, 1).unwrap();
+            let at = slot(&draft, code);
+            draft.remove_critical(1, at).unwrap();
+            assert_eq!(draft.mech.config, bare.config);
+            assert_eq!(draft.inventory, stock);
+        }
+        let mut draft = WorkingCopy::new(&bare, &[cheap(7, 10_000)], Mode::MercenaryCommander);
+        draft.place_critical(0, 1).unwrap();
+        draft.set_ferro_fibrous(false).unwrap();
+        assert_eq!(worth(&draft), [10_000]);
+        // Off and on again, by the copy picked and by the one that came off.
+        let mut fitted = bare.clone();
+        fitted.config.pieces[1].critical_slots[4] = 8001;
+        for pick in [0, 2] {
+            let stock = [cheap(1, 2_000), cheap(1, 2_000)];
+            let mut draft = WorkingCopy::new(&fitted, &stock, Mode::MercenaryCommander);
+            let at = slot(&draft, 8001);
+            draft.remove_critical(1, at).unwrap();
+            assert_eq!(worth(&draft), [2_000, 2_000, 50_000]);
+            draft.place_critical(pick, 1).unwrap();
+            assert_eq!(worth(&draft), [2_000, 2_000], "copy {pick}");
+        }
+        // A sink the kit takes off is the one put on.
+        let stock = [cheap(1, 2_000), cheap(3, 50_000)];
+        let mut draft = WorkingCopy::new(&bare, &stock, Mode::MercenaryCommander);
+        draft.place_critical(0, 1).unwrap();
+        draft.place_critical(0, 1).unwrap();
+        assert_eq!(worth(&draft), [2_000, 50_000]);
     }
 
     #[test]

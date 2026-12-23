@@ -601,6 +601,12 @@ Corrections to the earlier prose:
   is unreachable; the safe compiled-result choice and bounds on an out-of-range
   candidate roll are explicit in ADR 0028, not claimed as defined legacy output.
 
+**A stored wreck's damaged parts (OpenMercs, both rulesets, [ADR 0336](../decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md)).**
+The original stores a wreck without reading `+0x4E8`, and its Mech has no place for a part's condition, so every part
+the screen called damaged came off in the lab intact. `SalvageSession::store` now takes them off first, as TAKE does:
+damaged, into the stores, their slots free. They need room in the hold (the store is refused without it) and do not count
+towards the 18 of a category. The wreck's line counts them.
+
 The +0x4E8 table's scalar consumers are the salvage loader, display and item
 transfer. Yield damage tags extracted inventory; destroyed critical codes are
 removed from stored configurations. This is not evidence that individual combat

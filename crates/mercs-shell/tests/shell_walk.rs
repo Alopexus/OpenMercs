@@ -988,3 +988,24 @@ fn the_instant_action_setup_page_builds_launches_and_goes_back() {
             .launch
     );
 }
+
+/// **Every market asks one price for an item of equipment**, the one
+/// `catalog::market_equipment_value` holds (ADR 0336).
+#[test]
+#[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
+fn every_market_asks_one_price_for_an_item_of_equipment() {
+    use mercs_campaign::progression::ResourceSource;
+    let source = archive();
+    let names = mercs_formats::prj_directory::parse_group(source.bytes(), "BWD")
+        .unwrap()
+        .symbols;
+    let mut sold = 0;
+    for definition in names.iter().filter_map(|s| source.definition(&s.name)) {
+        for item in definition.equipment_for_sale {
+            let wanted = mercs_campaign::catalog::market_equipment_value(item.refit_action);
+            assert_eq!(wanted, Some(item.value), "{item:?}");
+            sold += 1;
+        }
+    }
+    assert!(sold > 1_000, "{sold}");
+}

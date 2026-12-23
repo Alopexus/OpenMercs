@@ -10,7 +10,7 @@ use mercs_formats::mek::{MekAmmunition, MekPiece, MekWeapon};
 
 /// Every wreck is the same Mech: a laser in two cells, its ammunition, a
 /// heat sink and a jump jet, all in one arm.
-struct Wrecks;
+pub(super) struct Wrecks;
 impl ResourceSource for Wrecks {
     fn definition(&self, _: &str) -> Option<mercs_formats::campaign::Definition> {
         None
@@ -56,7 +56,7 @@ impl ResourceSource for Wrecks {
     }
 }
 
-fn wreck(label: &str) -> Recovery {
+pub(super) fn wreck(label: &str) -> Recovery {
     Recovery {
         chassis: "tbr00".into(),
         label: label.into(),
@@ -76,7 +76,7 @@ fn hulk(label: &str) -> Recovery {
 }
 
 /// A company back from a mission with `pile` to recover, on a known day.
-fn returned(pile: Vec<Recovery>) -> Shell {
+pub(super) fn returned(pile: Vec<Recovery>) -> Shell {
     let mut shell = fixture();
     let career = shell.career.as_mut().unwrap();
     career.pending_salvage = pile;
@@ -312,6 +312,64 @@ fn a_full_hold_and_company_property_left_are_both_named() {
     let career = shell.career.as_ref().unwrap();
     assert_eq!(career.hangar.len(), 1);
     assert_eq!(career.inventory.len(), 199);
+}
+
+/// **The company's stores list copies as one line with their count.** Two
+/// lasers and a damaged one are two lines: LEAVE on the intact line leaves
+/// the damaged one first, as the original does, then one intact at a time,
+/// the line in its place throughout; the discards count them too, and TAKE
+/// BACK returns them all.
+#[test]
+fn the_stores_copies_are_one_line() {
+    let mut shell = returned(vec![hulk("Hulk")]);
+    let laser = |value, damaged| Item {
+        class: ItemClass::Weapon,
+        catalog_index: 56,
+        value,
+        installed: None,
+        damaged,
+    };
+    let bin = Item {
+        class: ItemClass::Ammunition,
+        catalog_index: 40,
+        ..laser(100, false)
+    };
+    shell.career.as_mut().unwrap().inventory = vec![
+        laser(40_000, false),
+        bin.clone(),
+        laser(40_000, true),
+        bin,
+        laser(9_000, false),
+    ];
+    open(&mut shell);
+    let titles = |shell: &Shell| -> (Vec<String>, Vec<String>) {
+        let view = view(shell);
+        let of = |lines: &[SalvageStoreLine]| lines.iter().map(SalvageStoreLine::title).collect();
+        (of(&view.inventory), of(&view.discarded))
+    };
+    let (all, _) = titles(&shell);
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert_eq!(all[0], "Medium laser / INTACT  × 2");
+    assert_eq!(all[1], "Medium laser / DAMAGED");
+    assert!(all[2].ends_with("ammo / INTACT  × 2"), "{all:?}");
+    for kept in ["Medium laser / INTACT  × 2", "Medium laser / INTACT"] {
+        let first = view(&shell).inventory[0].index;
+        assert_eq!(shell.leave_salvage_item(first), Effect::None);
+        assert_eq!(titles(&shell).0[0], kept);
+    }
+    let first = view(&shell).inventory[0].index;
+    shell.leave_salvage_item(first);
+    let (left, gone) = titles(&shell);
+    assert_eq!(left, all[2..]);
+    assert_eq!(
+        gone,
+        ["Medium laser / DAMAGED", "Medium laser / INTACT  × 2"]
+    );
+    for _ in 0..3 {
+        let first = view(&shell).discarded[0].index;
+        assert_eq!(shell.return_salvage_item(first), Effect::None);
+    }
+    assert_eq!(titles(&shell), (all, vec![]));
 }
 
 /// A write that fails leaves the draft, the pending recovery and the live

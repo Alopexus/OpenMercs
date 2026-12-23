@@ -60,6 +60,8 @@ pub use debrief_text::DebriefText;
 #[cfg(test)]
 mod aerotech_tests;
 #[cfg(test)]
+mod damaged_parts_tests;
+#[cfg(test)]
 mod deployment_tests;
 pub use deployment::{DepartureView, Service};
 mod hangar_loadout;
@@ -99,7 +101,8 @@ pub fn critical_name(code: u16, config: &mercs_formats::mek::MekConfig) -> Strin
     mechlab::critical_label(code, config)
 }
 pub use recovery::{
-    SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageView, SalvageWreckLine,
+    SALVAGE_PART_CATEGORIES, SalvageCategoryLine, SalvagePartLine, SalvageStoreLine, SalvageView,
+    SalvageWreckLine,
 };
 pub use repair::{BulkRepair, RepairPart, RepairScope, RepairSection, RepairView};
 pub use roster::PersonnelFamily;
@@ -2659,7 +2662,8 @@ fn bay_refusal(refusal: lab::Refusal) -> String {
         }
         lab::Refusal::OverCapacity { .. }
         | lab::Refusal::NotRepairable
-        | lab::Refusal::NothingToRepair => "The bay refused the transaction.".to_owned(),
+        | lab::Refusal::NothingToRepair
+        | lab::Refusal::AlreadyIntact => "The bay refused the transaction.".to_owned(),
     }
 }
 

@@ -17461,6 +17461,15 @@ mod screens {
                 mechlab_screen::ring_kept(context);
                 mechlab_screen::remove_part(shell, section, slot)
             }
+            Some(Act::LabTakeOff(section, slot)) => {
+                let view = shell.mechlab_view(archive);
+                view.sections
+                    .get(section)
+                    .and_then(|s| s.criticals.get(slot))
+                    .map_or(Effect::None, |part| {
+                        mechlab_screen::take_off(shell, section, part)
+                    })
+            }
             Some(Act::LabArmour(section, rear, by)) => shell.lab_armour(
                 section,
                 if rear {
@@ -17476,6 +17485,7 @@ mod screens {
             Some(Act::LabFerroFibrous(on)) => shell.lab_ferro_fibrous(on),
             Some(Act::LabEndoSteel(on)) => shell.lab_endo_steel(on),
             Some(Act::LabAllowance(by)) => shell.lab_armour_allowance(by),
+            Some(Act::LabFillArmour) => shell.lab_fill_armour(),
             Some(Act::LabPaint(row, by)) => mechlab_screen::step_paint(shell, archive, row, by),
             Some(Act::LabAssignRefit(section)) => shell.lab_assign_refit(section),
             Some(Act::LabWeaponGroup(weapon, group)) => shell.lab_weapon_group(weapon, group),
@@ -18500,6 +18510,9 @@ mod store_screen_tests {
     include!("store_five_tests.rs");
     include!("controller_traps_tests.rs");
     include!("pad_badges_tests.rs");
+    include!("stacked_rows_tests.rs");
+    include!("lab_card_tests.rs");
+    include!("damaged_rows_tests.rs");
     include!("starport_columns_tests.rs");
 }
 

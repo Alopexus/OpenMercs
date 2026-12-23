@@ -910,13 +910,7 @@ mod tests {
             &mut shell,
             &format!("salvage-take-{}-{}", part.candidate, part.code),
         );
-        let View::Salvage(parts) = shell.view(&archive) else {
-            panic!("salvage view");
-        };
-        click(
-            &mut shell,
-            &format!("salvage-leave-item-{}", parts.inventory[0].0),
-        );
+        click(&mut shell, "salvage-leave-item-0");
         click(&mut shell, "salvage-return-0");
         assert_eq!(
             shell.career, baseline,

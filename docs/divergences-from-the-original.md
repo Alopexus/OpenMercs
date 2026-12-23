@@ -92,6 +92,34 @@ it runs (charging at full throttle he is 92 m off at the fire, at half throttle 
 
 ## SIG1CAM1 is flown at sunrise, Enhanced, 2026-12-20 — built, unflown
 
+## SELL and REPAIR act on the row that is picked, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), item 5, no `RULE`: the store asks
+whether the career's rules are Classic's.
+
+**What a player would have seen.** SELL on an intact laser, with a damaged one in the stores, sells the damaged one, at
+15% of its value instead of 60%.
+
+**What ours does.** Under Enhanced each acts on the copy picked, at the price shown. Classic keeps the original's.
+
+**Back to the original:** choose Classic; for every ruleset, `Shell::sells_the_picked_copy` answers no.
+
+## A damaged part is repaired only where the repair is paid for, both presets, 2026-12-23 — built, unflown
+
+[ADR 0336](decisions/0336-a-damaged-part-is-repaired-only-where-it-is-paid-for.md), no `RULE`. Specifications:
+[the lab](behavior/campaign-lab-transactions.md), [salvage](behavior/campaign-salvage.md).
+
+**What a player would have seen.** Fit an intact heat sink with a damaged one in the stores, take it off, and both are
+intact. Store a wreck as a Mech and every part the salvage screen called damaged comes off it intact. A ferro-fibrous kit
+bought for 500,000 comes back worth 10,000.
+
+**What ours does.** A damaged part cannot be fitted, a fitting uses up the copy picked, and a stored wreck's damaged
+parts go to the stores damaged. A part that comes off is worth no less than a market asks for it. And a single heat
+sink bought for 2,000 no longer becomes one of 50,000 by going on a Mech and off again, which cost nothing.
+
+**Back to the original:** `intact_kit` without its test, `SalvageSession::store` without the parts it takes off, and
+`returned_value` without its `max`; `take_off` and `use_up` as a plain push and remove.
+
 ## A player salvages only Mechs, both presets, 2026-12-20 — built, unflown
 
 No `RULE`: [ADR 0308](decisions/0308-a-player-salvages-only-mechs.md). The owner, 20 December: Elementals and
