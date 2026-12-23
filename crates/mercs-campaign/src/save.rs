@@ -46,23 +46,23 @@ use crate::career::{
 use crate::ruleset::{
     ActorGravity, ActorGround, ActorRest, AiAim, AiBackoff, AiGroupFire, AiHold, AiLead,
     AiLineOfFire, AiProbe, AiReach, AiStandoff, AiSteering, AntiMissile, ArmourFacing, BotReact,
-    Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftClimb, CraftCourse, CraftDefence,
-    CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard, DebrisGravity,
-    DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards, EffectDepth,
-    EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks,
-    FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredFighter, HoverStrafe,
-    HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise, LegLoss, LightLaw,
-    MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin, MissileAgility,
-    MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight, MissingMuzzles, MusicLoop,
-    NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes, OpenFloor, OpenProbe,
-    PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs, PlayerAttack, Presentation,
-    ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset, SealedBoxes, SealedFloor, SheetFloats,
-    ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan, Soundtrack, Spa2Repairs, Spa3Pace,
-    SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre, SplashCrowd, SplashHeat, SplashSphere,
-    StateEntry, StrippedWreck, StructureFooting, TankArmour, TankDrive, TargetAim, TextureFilter,
-    Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers, TurnedBoxes, UnboundTargets, ViewPitch,
-    WalkOff, WalkOffPush, WeaponFire, WeaponPace, WorldCollision, WorldFan, WreckBurn,
-    WreckClearance, WreckParts,
+    Buz1Mesa, ChassisRoots, CornerMarks, CosmeticDraws, CraftArrivals, CraftClimb, CraftCourse,
+    CraftDefence, CraftPatrol, CraftRoutes, CraftSpacing, CraftTrail, DamageShade, DeathCard,
+    DebrisGravity, DebrisRoof, DependencyRepairs, Difficulty, DisableOnLeg, EffectCards,
+    EffectDepth, EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact,
+    FlyerWrecks, FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredFighter,
+    HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise,
+    LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin,
+    MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
+    MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes,
+    OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs,
+    PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
+    SealedBoxes, SealedFloor, SheetFloats, ShotGround, SkyStyle, SlenderBoxes, SlopePull, SoundPan,
+    Soundtrack, Spa2Repairs, Spa3Pace, SpawnClear, SpawnDrop, SpawnPlacement, SplashCentre,
+    SplashCrowd, SplashHeat, SplashSphere, StateEntry, StrippedWreck, StructureFooting, TankArmour,
+    TankDrive, TargetAim, TextureFilter, Thermal, ThrownMuzzles, TorsoDraw, TrapMarkers,
+    TurnedBoxes, UnboundTargets, ViewPitch, WalkOff, WalkOffPush, WeaponFire, WeaponPace,
+    WorldCollision, WorldFan, WreckBurn, WreckClearance, WreckParts,
 };
 
 /// The container's format version, in the `HEAD` chunk. Bumped when the
@@ -1138,7 +1138,12 @@ const HEAD_VERSION: u16 = 1;
 /// flies**, 0 not at all, 1 he does (Classic 0, Enhanced 1; ADR 0321). A save
 /// that predates it takes its column's. **A recording that predates it
 /// replays as flown**: without him.
-const RULESET_VERSION: u16 = 149;
+/// 152 (a player destroyed `sig1scn1`'s DropShips and nothing could end the
+/// mission) appends one byte: **whether an order that waits for a lost
+/// DropShip goes on**, 0 never, 1 when it would have arrived (Classic 0,
+/// Enhanced 1; ADR 0324). A save that predates it takes its column's. **A
+/// recording that predates it replays as flown**: it waits.
+const RULESET_VERSION: u16 = 152;
 /// The version from which Classic's column has the original's MASC and
 /// Enhanced's MechWarrior Online's (`RULE` 148).
 const MASC_COLUMNS_VERSION: u16 = 148;
@@ -2534,6 +2539,12 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         HiredFighter::Absent => 0,
         HiredFighter::Flown => 1,
     });
+    // Version 152: one byte. 0 an order that waits for a lost DropShip
+    // waits for good, 1 it goes on (`mercs_sim::craft_arrivals`).
+    body.u8(match rules.craft_arrivals {
+        CraftArrivals::Awaited => 0,
+        CraftArrivals::Granted => 1,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3123,6 +3134,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 149: no hired fighter.
     if version < 149 {
         ruleset.rules.hired_fighter = HiredFighter::Absent;
+    }
+    // Flown before version 152: no lost arrival granted.
+    if version < 152 {
+        ruleset.rules.craft_arrivals = CraftArrivals::Awaited;
     }
     Ok(ruleset)
 }
@@ -4480,6 +4495,12 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         } else {
             ruleset.rules.hired_fighter
         },
+        // Nor, from before 152, the grant of a lost arrival.
+        craft_arrivals: if version < 152 {
+            Rules::CLASSIC.craft_arrivals
+        } else {
+            ruleset.rules.craft_arrivals
+        },
         ..ruleset.rules
     };
     if as_classic_now.preset() == crate::ruleset::Preset::Classic {
@@ -4491,6 +4512,7 @@ fn take_corrections(mut ruleset: Ruleset, version: u16) -> Ruleset {
         ruleset.rules.craft_spacing = as_classic_now.craft_spacing;
         ruleset.rules.masc = as_classic_now.masc;
         ruleset.rules.hired_fighter = as_classic_now.hired_fighter;
+        ruleset.rules.craft_arrivals = as_classic_now.craft_arrivals;
     }
     // Enhanced's column walked with one toggle for the whole Mech to 134
     // (`RULE` 135 gave it a mode a group, ADR 0267).
@@ -4919,6 +4941,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         trap_markers: Rules::ENHANCED.trap_markers,
         masc: Rules::ENHANCED.masc,
         hired_fighter: Rules::ENHANCED.hired_fighter,
+        craft_arrivals: Rules::ENHANCED.craft_arrivals,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6343,6 +6366,16 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 152: whether a lost arrival is granted.
+    let craft_arrivals = if version >= 152 {
+        Some(cursor.code("craft arrivals", |c| match c {
+            0 => Some(CraftArrivals::Awaited),
+            1 => Some(CraftArrivals::Granted),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6497,6 +6530,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         trap_markers: trap_markers.unwrap_or(Rules::CLASSIC.trap_markers),
         masc: masc.unwrap_or(Rules::CLASSIC.masc),
         hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
+        craft_arrivals: craft_arrivals.unwrap_or(Rules::CLASSIC.craft_arrivals),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6612,6 +6646,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         trap_markers: trap_markers.unwrap_or(column.trap_markers),
         masc: masc.unwrap_or(column.masc),
         hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
+        craft_arrivals: craft_arrivals.unwrap_or(column.craft_arrivals),
         ..rules
     };
     let as_classic = Presentation {
@@ -7570,7 +7605,8 @@ mod tests {
     /// From `0x7ed1_9979_f551_617c` by version 147's byte, the MASC.
     /// From `0xc35f_0744_6d3f_778d` by version 148, its value.
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
-    const FIXTURE_FINGERPRINT: u64 = 0xdb0d_fce4_1e5b_fbbc;
+    /// From `0xdb0d_fce4_1e5b_fbbc` by version 152's byte, the craft arrivals.
+    const FIXTURE_FINGERPRINT: u64 = 0x6c11_2367_98b7_9189;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7590,6 +7626,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 152's craft arrivals, granted");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
                 assert_eq!(body.pop(), Some(1), "version 146's trap markers, the bait");
@@ -8266,6 +8303,10 @@ mod tests {
                 144 => 0,
                 // MechWarrior Online's MASC, a value in 147's byte (148).
                 148 => 0,
+                // 150's and 151's placeholders append nothing here.
+                150 | 151 => 0,
+                // Whether a lost DropShip's arrival is granted (152).
+                152 => 1,
                 _ => 1,
             })
             .sum()
@@ -9350,6 +9391,7 @@ mod tests {
                     trap_markers: preset.rules.trap_markers,
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
+                    craft_arrivals: preset.rules.craft_arrivals,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9512,6 +9554,7 @@ mod tests {
                         trap_markers: flat_flown.rules.trap_markers,
                         masc: flat_flown.rules.masc,
                         hired_fighter: flat_flown.rules.hired_fighter,
+                        craft_arrivals: flat_flown.rules.craft_arrivals,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9794,6 +9837,7 @@ mod tests {
                     trap_markers: preset.rules.trap_markers,
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
+                    craft_arrivals: preset.rules.craft_arrivals,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9843,7 +9887,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                149.. => 92,
+                152.. => 93,
+                149..=151 => 92,
                 147..=148 => 91,
                 146 => 90,
                 145 => 89,
@@ -10053,6 +10098,7 @@ mod tests {
                         trap_markers: preset.rules.trap_markers,
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
+                        craft_arrivals: preset.rules.craft_arrivals,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10212,6 +10258,7 @@ mod tests {
                         trap_markers: preset.rules.trap_markers,
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
+                        craft_arrivals: preset.rules.craft_arrivals,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10423,6 +10470,7 @@ mod tests {
                 trap_markers: old_enhanced.rules.trap_markers,
                 masc: old_enhanced.rules.masc,
                 hired_fighter: old_enhanced.rules.hired_fighter,
+                craft_arrivals: old_enhanced.rules.craft_arrivals,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10757,6 +10805,7 @@ mod tests {
                 craft_spacing: Rules::ENHANCED.craft_spacing,
                 masc: Rules::ENHANCED.masc,
                 hired_fighter: Rules::ENHANCED.hired_fighter,
+                craft_arrivals: Rules::ENHANCED.craft_arrivals,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10787,6 +10836,7 @@ mod tests {
                     trap_markers: TrapMarkers::Windows,
                     masc: Masc::Absent,
                     hired_fighter: HiredFighter::Absent,
+                    craft_arrivals: CraftArrivals::Awaited,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10841,6 +10891,7 @@ mod tests {
                     craft_spacing: Rules::ENHANCED.craft_spacing,
                     masc: Rules::ENHANCED.masc,
                     hired_fighter: Rules::ENHANCED.hired_fighter,
+                    craft_arrivals: Rules::ENHANCED.craft_arrivals,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11606,6 +11657,11 @@ mod tests {
                 1,
                 vec![field!(hired_fighter: HiredFighter; columns HiredFighter::Absent, HiredFighter::Flown; stores HiredFighter::Absent, HiredFighter::Flown; replays HiredFighter::Absent)],
             ),
+            Rule::since(
+                152,
+                1,
+                vec![field!(craft_arrivals: CraftArrivals; columns CraftArrivals::Awaited, CraftArrivals::Granted; stores CraftArrivals::Awaited, CraftArrivals::Granted; replays CraftArrivals::Awaited)],
+            ),
         ]
     }
 
@@ -11854,6 +11910,7 @@ mod tests {
         // And one made before 147 no MASC.
         expected.rules.masc = Masc::Absent;
         expected.rules.hired_fighter = HiredFighter::Absent;
+        expected.rules.craft_arrivals = CraftArrivals::Awaited;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11878,6 +11935,7 @@ mod tests {
         file.ruleset.rules.trap_markers = Rules::ENHANCED.trap_markers;
         file.ruleset.rules.masc = Rules::ENHANCED.masc;
         file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
+        file.ruleset.rules.craft_arrivals = Rules::ENHANCED.craft_arrivals;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12669,6 +12727,7 @@ mod tests {
             trap_markers: TrapMarkers::Windows,
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
+            craft_arrivals: CraftArrivals::Awaited,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12769,6 +12828,7 @@ mod tests {
             trap_markers: TrapMarkers::Windows,
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
+            craft_arrivals: CraftArrivals::Awaited,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

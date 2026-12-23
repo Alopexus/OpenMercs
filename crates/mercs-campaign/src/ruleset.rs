@@ -2237,6 +2237,21 @@ pub enum HiredFighter {
     Flown,
 }
 
+/// **Whether an order that waits for a lost DropShip goes on** (`RULE`
+/// version 152, Enhanced's column, ADR 0324): a mission whose table waits
+/// for a DropShip to arrive goes on when it would have, though it was shot
+/// down first. Classic waits for good, as both original builds do, and so
+/// does every recording made before 152. `MERCS_CRAFT_ARRIVALS=awaited` (or
+/// `off`, `before`), `granted` (or `on`). See `mercs_sim::craft_arrivals`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CraftArrivals {
+    /// It waits for good: Classic's column and every recording made before
+    /// `RULE` version 152.
+    Awaited,
+    /// It goes on when the DropShip would have arrived: Enhanced's column.
+    Granted,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2742,6 +2757,9 @@ pub struct Rules {
     /// Whether a hired aerotech pilot flies (`RULE` version 149): not in
     /// Classic, he does in Enhanced.
     pub hired_fighter: HiredFighter,
+    /// Whether an order that waits for a lost DropShip goes on (`RULE`
+    /// version 152): not in Classic, it does in Enhanced.
+    pub craft_arrivals: CraftArrivals,
 }
 
 impl Rules {
@@ -3035,6 +3053,8 @@ impl Rules {
         masc: Masc::Original,
         // No hired fighter (RULE 149, ADR 0321): as Classic has flown.
         hired_fighter: HiredFighter::Absent,
+        // A lost arrival is waited for (RULE 152, ADR 0324), as in both builds.
+        craft_arrivals: CraftArrivals::Awaited,
     };
 
     /// The project's departures, every one: the default.
@@ -3296,6 +3316,8 @@ impl Rules {
         masc: Masc::Online,
         // The hired aerotech pilot flies (RULE 149, ADR 0321).
         hired_fighter: HiredFighter::Flown,
+        // A lost arrival is granted (RULE 152, ADR 0324).
+        craft_arrivals: CraftArrivals::Granted,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4319,6 +4341,10 @@ mod tests {
         row!("the_hired_fighter_parts_the_columns";
             hired_fighter: HiredFighter::Absent, HiredFighter::Flown
             => {hired_fighter: HiredFighter::Absent}, {hired_fighter: HiredFighter::Flown});
+        // RULE 152's craft arrivals: Enhanced's alone.
+        row!("the_craft_arrivals_part_the_columns";
+            craft_arrivals: CraftArrivals::Awaited, CraftArrivals::Granted
+            => {craft_arrivals: CraftArrivals::Awaited}, {craft_arrivals: CraftArrivals::Granted});
     }
 
     /// **The missiles' aim is the original's in Classic and the sphere's

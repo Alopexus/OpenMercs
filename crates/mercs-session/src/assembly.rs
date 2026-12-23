@@ -1572,6 +1572,13 @@ pub fn configure(
         "MASC: {:?} (Online: MechWarrior Online's, a steady boost and a gauge that costs the legs, Enhanced's from RULE 148; Original: the original's, Classic's from RULE 148; Absent: the equipment does nothing, before RULE 147; MERCS_MASC=online|original|off)",
         rules.masc
     );
+    // **An order that waits for a lost DropShip** (`RULE` 152, ADR 0324,
+    // Enhanced's column; Classic and an older recording wait).
+    runtime.craft_arrivals = rules.craft_arrivals;
+    println!(
+        "craft arrivals: {:?} (Granted: an order that waits for a DropShip to arrive goes on when a lost one would have, RULE 152; Awaited: it waits for good, Classic's and before RULE 152; MERCS_CRAFT_ARRIVALS=awaited|granted)",
+        rules.craft_arrivals
+    );
     // **Craft of one flight keep their distance** (`RULE` 145, ADR 0288,
     // Enhanced's column; Classic and an older recording none), at the
     // session's distance (the stand-in, or the lever's).

@@ -8,6 +8,14 @@ anything else is written down. This document is the other half of that promise:
 one place listing everything a pilot would notice, why it is that way, and how
 to put the original's behaviour back.
 
+## A mission goes on when the DropShip it waits for is lost, Enhanced, 2026-12-23 — built, unflown
+
+[ADR 0324](decisions/0324-a-mission-goes-on-when-its-dropship-is-lost.md), `RULE` version 152, Enhanced's column.
+**In the original** `SIG1CAM1`'s two Clan stars are sent when their DropShips arrive, and the mission ends when one star
+is destroyed; with both DropShips shot down first, or their engines shot off, nothing can end it. **Here**, Enhanced
+sends each star when its DropShip would have arrived. No other mission is touched. **Classic waits**, as the original.
+**To put it back**: `MERCS_CRAFT_ARRIVALS=awaited`.
+
 ## A hired aerotech flies with the lance, Enhanced; Classic still flies without him, 2026-12-23 — built, unflown
 
 [ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md), `RULE` version 149, Enhanced's column, single

@@ -2969,6 +2969,13 @@ pub struct MissionRuntime {
     /// default, so every harness flies it; Enhanced's also the moment its
     /// target loses a leg. See [`crate::disable_on_leg`].
     pub disable_on_leg: crate::disable_on_leg::DisableOnLeg,
+    /// **What an order that waits for a lost DropShip does** (`RULE` 152,
+    /// ADR 0324): waits for good, as both builds, by default. See
+    /// [`crate::craft_arrivals`].
+    pub craft_arrivals: crate::craft_arrivals::CraftArrivals,
+    /// The mission second each group of DropShips lost the last that could
+    /// fly, by group; written under that rule alone.
+    pub(crate) dropships_lost_at: BTreeMap<u8, i32>,
     /// **What the AI does about the ground relief** (wave 5, R8), and its
     /// counts: the recovered rules by default, so every harness flies them;
     /// Enhanced's close on a crest that holds their fire. See
@@ -4090,6 +4097,8 @@ impl MissionRuntime {
             missile_aim: crate::projectiles::MissileAim::Original,
             empty_sections: crate::empty_sections::EmptySections::Standing,
             disable_on_leg: crate::disable_on_leg::DisableOnLeg::Deadline,
+            craft_arrivals: crate::craft_arrivals::CraftArrivals::Awaited,
+            dropships_lost_at: BTreeMap::new(),
             relief_ai: relief_ai::ReliefAiState::default(),
             pair_frame: crate::actor_pair_frame::PairFrame::Origins,
             flyer_class: crate::mech::FlyerClass::Drawn,
@@ -19668,7 +19677,9 @@ impl MissionRuntime {
         // against the world and combines the answers by that kind's quantifier.
         // **Enhanced's disable on a lost leg** (A8), before the pass, so the
         // pass sees it as a control's grant; announced with the pass's own.
-        let granted = self.grant_disables_on_leg();
+        let mut granted = self.grant_disables_on_leg();
+        // **And a lost DropShip's arrival** (`RULE` 152), the same way.
+        granted.extend(self.grant_lost_arrivals());
         let world = &self.world;
         let bound = &self.bound;
         let kinds = &self.kinds;

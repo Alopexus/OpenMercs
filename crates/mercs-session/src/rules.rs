@@ -600,6 +600,11 @@ pub struct FlightRules {
     /// 0321): he does under Enhanced, not under Classic nor in an older
     /// recording. `MERCS_HIRED_FIGHTER=off` for none.
     pub hired_fighter: mercs_sim::hired_fighter::HiredFighter,
+    /// Whether an order that waits for a lost DropShip goes on
+    /// (`mercs_sim::craft_arrivals::CraftArrivals`, `RULE` version 152, ADR
+    /// 0324): it does under Enhanced, not under Classic nor in an older
+    /// recording. `MERCS_CRAFT_ARRIVALS=awaited` for never.
+    pub craft_arrivals: mercs_sim::craft_arrivals::CraftArrivals,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1390,6 +1395,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredFighter::Flown => {
                     mercs_sim::hired_fighter::HiredFighter::Flown
+                }
+            },
+            craft_arrivals: match resolved.rules.craft_arrivals {
+                mercs_campaign::ruleset::CraftArrivals::Awaited => {
+                    mercs_sim::craft_arrivals::CraftArrivals::Awaited
+                }
+                mercs_campaign::ruleset::CraftArrivals::Granted => {
+                    mercs_sim::craft_arrivals::CraftArrivals::Granted
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

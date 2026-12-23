@@ -1743,6 +1743,12 @@ predates it takes its column's; a recording that predates it replays as flown (w
 `MERCS_HIRED_FIGHTER=off` gives 0, `flown` or `on` 1. See
 [0321](0321-a-hired-aerotech-flies-with-the-lance.md).
 
+Version 152 (a player's report of `SIG1CAM1`, 23 December 2026) appends one byte: **whether an order that waits for a
+lost DropShip goes on**, `Rules::craft_arrivals`, 0 it waits for good (`Awaited`, **Classic's column**, both builds'),
+1 it goes on when the DropShip would have arrived (`Granted`, **Enhanced's column**). A save that predates it takes its
+column's; a recording that predates it replays as flown (it waits). `MERCS_CRAFT_ARRIVALS=awaited` gives 0, `granted` 1.
+See [0324](0324-a-mission-goes-on-when-its-dropship-is-lost.md).
+
 Version 40 (wave 5, stage 8's D7; a placeholder) stores **how far a splash
 reaches**, `Rules::splash_sphere`: **the effect model's stored sphere** in
 both columns, the farthest vertex from the middle of the box round its

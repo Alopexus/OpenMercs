@@ -1331,6 +1331,17 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `awaited` (or `off`, `before`) the rule before `RULE` 152, `granted`
+        // (or `on`) Enhanced's; `classic` Classic's column.
+        craft_arrivals: if is(CRAFT_ARRIVALS_LEVER, &["classic"]) {
+            Some(mercs_campaign::ruleset::Rules::CLASSIC.craft_arrivals)
+        } else if is(CRAFT_ARRIVALS_LEVER, &["awaited", "off", "before"]) {
+            Some(mercs_campaign::ruleset::CraftArrivals::Awaited)
+        } else if is(CRAFT_ARRIVALS_LEVER, &["granted", "on"]) {
+            Some(mercs_campaign::ruleset::CraftArrivals::Granted)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2067,6 +2078,13 @@ pub const MASC_LEVER: &str = "MERCS_MASC";
 /// and every flight's before the version. The other one in either makes a
 /// flight Custom.
 pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
+
+/// **`MERCS_CRAFT_ARRIVALS=granted|on`, `awaited|off|before` or
+/// `classic`**: whether an order that waits for a lost DropShip goes on
+/// (`RULE` 152, ADR 0324, `mercs_sim::craft_arrivals`). `granted` is
+/// Enhanced's column, `awaited` Classic's and every flight's before the
+/// version. The other one in either makes a flight Custom.
+pub const CRAFT_ARRIVALS_LEVER: &str = "MERCS_CRAFT_ARRIVALS";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4029,6 +4047,18 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_lost_dropship_is_waited_for_in_classic_alone_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.craft_arrivals),
+                columns: ["Awaited", "Granted"],
+                lever: CRAFT_ARRIVALS_LEVER,
+                words: &[
+                    ("awaited off before classic OFF", "Awaited"),
+                    ("granted on ON", "Granted"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "craft_of_one_flight_keep_their_distance_in_enhanced_unless_the_lever_says",
                 read: |f| d(f.craft_spacing),
                 columns: ["Off", "Kept"],
@@ -5085,6 +5115,16 @@ mod presentation_tests {
                 at: 145,
                 stored: &[],
                 replays: "Windows",
+                words: &[],
+            },
+            // RULE 152: a recording at 149 replays no lost arrival granted.
+            RecordingRow {
+                test: "a_lost_dropship_is_waited_for_in_classic_alone_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.craft_arrivals),
+                careers: both(),
+                at: 149,
+                stored: &[],
+                replays: "Awaited",
                 words: &[],
             },
             // RULE 149: a recording at 147 replays without a hired fighter.

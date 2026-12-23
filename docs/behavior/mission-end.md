@@ -306,7 +306,7 @@ record still holding the end, its targets and their distance; since wave 5's
 G13 it also names every computer line spoken and every AI actor whose
 dormant bit clears.
 
-Three causes have been found in shipped missions:
+Four causes have been found in shipped missions:
 
 - **A mandatory record shown only through an optional one** (mcc1scn1's
   "Rendezvous with Rebel Mech at Nav Beta"): both builds hold the end on it
@@ -324,6 +324,12 @@ Three causes have been found in shipped missions:
   until `RULE` version 61 (ADR 0084), and spa3 ran on until its timer
   (group 5, 240 s) fired its scripted nuke and a control of the player's
   group failed the mission.
+- **An order that waits for a DropShip that never arrives** (sig1scn1): the
+  mission ends when one of two Clan stars is destroyed, each star is sent by
+  its DropShip's reach of a drop zone, and a DropShip destroyed or left
+  without engines reaches nothing. Both builds wait for good; under Enhanced
+  the reach succeeds when the DropShip would have arrived (`RULE` 152, ADR
+  0324, `mercs_sim::craft_arrivals`).
 - **A self-dependent mandatory record granted by a control** (dow2scn1's two
   primaries, mou1scn1's "Defend HPG"): it never activates and needs no
   binding; the control grants it, as authored.

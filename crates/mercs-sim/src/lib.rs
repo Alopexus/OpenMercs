@@ -30,6 +30,7 @@ pub mod collision;
 pub mod command_computer;
 pub mod convergence;
 pub mod cosmetic_draws;
+pub mod craft_arrivals;
 pub mod craft_climb;
 pub mod craft_course;
 pub mod craft_defence;
