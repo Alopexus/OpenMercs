@@ -921,6 +921,7 @@ mod tests {
                     // Nor a hired fighter (149).
                     hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
                     hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
+                    hired_model: mercs_campaign::ruleset::HiredModel::Stuka,
                     leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                     // And before the original's difficulty (39, D6): no
                     // multiplier, at Enhanced's doubled durability, its
@@ -1222,6 +1223,7 @@ mod tests {
                 // Nor a hired fighter (149).
                 hired_fighter: mercs_campaign::ruleset::HiredFighter::Absent,
                 hired_conduct: mercs_campaign::ruleset::HiredConduct::Escort,
+                hired_model: mercs_campaign::ruleset::HiredModel::Stuka,
                 leader_selector: mercs_campaign::ruleset::LeaderSelector::WorldSlot,
                 // **And before the original's difficulty (39)**, so with no
                 // multiplier; **and before the stored sphere (40)**, so the

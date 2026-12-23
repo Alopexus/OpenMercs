@@ -97,7 +97,6 @@ mod hangar;
 mod hardware;
 mod head_look;
 mod held_craft;
-mod hired_fighter_look;
 mod hit_jolt;
 mod hud_static;
 mod incline;
@@ -21194,7 +21193,6 @@ fn build_mission(
         &rules,
         &effects,
     );
-    hired_fighter_look::dress(bytes, launch, &runtime, &mut report, &mut models);
     // The walk cycle for each chassis that binds one. Loaded here rather than
     // lazily because it reads the archive, and the archive is open exactly once.
     let animations: HashMap<String, mercs_assets::chassis_animation::ChassisAnimation> = models

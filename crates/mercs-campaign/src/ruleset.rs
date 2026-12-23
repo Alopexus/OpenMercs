@@ -2284,6 +2284,22 @@ pub enum HiredConduct {
     Evades,
 }
 
+/// **The fighter a hired aerotech pilot flies** (`RULE` version 150, ADR
+/// 0322). The owner, 23 December 2026, shown the eight and asked "Each
+/// pilot's own fighter: yes or no?": "Yes. With hit areas and flames to
+/// match." Both columns fly the one his record names; every recording made
+/// before 150 the Stuka, which the original's launch gives all ten by a
+/// fault. `MERCS_HIRED_FIGHTER_MODEL=own` (or `on`) or `stuka` (or `off`,
+/// `before`). See `mercs_sim::hired_fighter::HiredModel`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HiredModel {
+    /// The Stuka, whoever flies, his hits spread over his sections: every
+    /// recording made before `RULE` version 150.
+    Stuka,
+    /// The one his record names, struck where it is hit: both columns.
+    Own,
+}
+
 /// **The original's difficulty** (wave 5, D6; `RULE` version 39 and ADR
 /// 0059, placeholders; the owner's option 1 after the stage 7 research:
 /// "medium as the default, old Enhanced careers' 2.0 becoming 1.0, and the
@@ -2792,6 +2808,9 @@ pub struct Rules {
     /// What he does while he has no order (`RULE` version 150, its byte after
     /// 149's): he answers a craft after him in Enhanced, nobody in Classic.
     pub hired_conduct: HiredConduct,
+    /// The fighter he flies (`RULE` version 150, in the conduct's byte): his
+    /// own in both.
+    pub hired_model: HiredModel,
     /// Whose rules send an actor to its group's leader where they name him
     /// (`RULE` version 151, its byte after 150's): the player's group's in
     /// both.
@@ -3091,6 +3110,7 @@ impl Rules {
         // 2026-12-23), and answers nobody, as the original's.
         hired_fighter: HiredFighter::Flown,
         hired_conduct: HiredConduct::Escort,
+        hired_model: HiredModel::Own,
         // A wingman is sent back to the player (RULE 151, ADR 0323).
         leader_selector: LeaderSelector::PlayersGroup,
     };
@@ -3357,6 +3377,7 @@ impl Rules {
         // shoots at him (RULE 150, ADR 0322).
         hired_fighter: HiredFighter::Flown,
         hired_conduct: HiredConduct::Evades,
+        hired_model: HiredModel::Own,
         // A wingman is sent back to the player (RULE 151, ADR 0323).
         leader_selector: LeaderSelector::PlayersGroup,
     };
@@ -4387,6 +4408,10 @@ mod tests {
             leader_selector: LeaderSelector::PlayersGroup, LeaderSelector::PlayersGroup
             => {leader_selector: LeaderSelector::WorldSlot},
                {leader_selector: LeaderSelector::EveryGroup});
+        // RULE 150's fighter: his own in both.
+        row!("the_hired_pilot_flies_his_own_fighter_in_both_columns";
+            hired_model: HiredModel::Own, HiredModel::Own
+            => {hired_model: HiredModel::Stuka});
         // RULE 150's conduct: he answers a craft and evades in Enhanced alone.
         row!("the_hired_conduct_parts_the_columns";
             hired_conduct: HiredConduct::Escort, HiredConduct::Evades

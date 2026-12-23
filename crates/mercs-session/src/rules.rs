@@ -606,6 +606,10 @@ pub struct FlightRules {
     /// away from anything else that shoots at him.
     /// `MERCS_HIRED_CONDUCT=escort` for neither.
     pub hired_conduct: mercs_sim::hired_fighter::HiredConduct,
+    /// The fighter he flies (`mercs_sim::hired_fighter::HiredModel`, `RULE`
+    /// version 150, ADR 0322): the one his record names in both presets, the
+    /// Stuka in an older recording. `MERCS_HIRED_FIGHTER_MODEL=stuka` for that.
+    pub hired_model: mercs_sim::hired_fighter::HiredModel,
     /// Whose rules send an actor to its group's leader where they name him
     /// (`mercs_sim::leader_selector::LeaderSelector`, `RULE` version 151, ADR
     /// 0323): the player's group's in both columns, so that a wingman comes
@@ -1427,6 +1431,14 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredConduct::Evades => {
                     mercs_sim::hired_fighter::HiredConduct::Evades
+                }
+            },
+            hired_model: match resolved.rules.hired_model {
+                mercs_campaign::ruleset::HiredModel::Stuka => {
+                    mercs_sim::hired_fighter::HiredModel::Stuka
+                }
+                mercs_campaign::ruleset::HiredModel::Own => {
+                    mercs_sim::hired_fighter::HiredModel::Own
                 }
             },
             trap_markers: match resolved.rules.trap_markers {

@@ -110,7 +110,7 @@ fn he_flies_where_the_mission_allows_him() {
             assert_eq!(seat.person_name, "John Gutierrez");
             assert_eq!(seat.attributes, [3, 2000, 500, 500, 1, 0, 5, 0]);
             assert_eq!(seat.mech.chassis_key, "aro");
-            assert_eq!(seat.mech.config.display_name, "Stuka");
+            assert_eq!(seat.mech.config.display_name, "Stingray", "his own");
             assert_eq!(seat.mech.identity, None, "no Mech of the company's");
         }
     }

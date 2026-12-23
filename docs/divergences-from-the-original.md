@@ -12,16 +12,17 @@ to put the original's behaviour back.
 
 [ADR 0321](decisions/0321-a-hired-aerotech-flies-with-the-lance.md) and
 [ADR 0322](decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md), `RULE` versions 149 (Enhanced) and
-150 (Classic), single player. **In the original** the support pilot assigned to a mission flies a Stuka from 2 km behind the player, sent
+150 (Classic), single player. **In the original** the support pilot assigned to a mission flies a Stuka, whatever fighter his record names, from 2 km behind the player, sent
 with `ALT+X` and recalled with `ALT+C`, but only beside a lance of at most one wingman, on another pilot's attributes,
 and 45 m over the map's zero, which on eight maps is inside the ground. **Here**, he flies beside any lance,
+in the fighter his record names, with its own hit areas and muzzles and, under Enhanced, its engine flames,
 on his own attributes, 45 m over the ground under him, and he circles the player 250 m out where the original's turns
 about over his head and into Mechs and craft there. Where a mission bars him, the roster says so and his salary is not
 charged for it; the original charges it. He does not come to co-op. **Under Enhanced** he also answers an aircraft or a
 DropShip that comes after him before he is sent, and gets away from anything else that shoots at him: he climbs to
 395 m, goes up to 800 m from the player, and comes back when it stops. The original's does neither, nor does Classic's.
 **To put it back**: `MERCS_HIRED_CONDUCT=escort` for one who does neither, `defends` for the answer alone, `direct` for the original's way beside the player,
-`MERCS_HIRED_FIGHTER=off` for none.
+`MERCS_HIRED_FIGHTER_MODEL=stuka` for the Stuka whoever flies, `MERCS_HIRED_FIGHTER=off` for none.
 
 ## An enemy sent back to its group's leader may walk to another actor, 2026-12-23 — a known gap, both presets
 

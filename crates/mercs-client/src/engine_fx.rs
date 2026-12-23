@@ -188,7 +188,7 @@ pub const MODELS: &[Model] = &[
         nozzles: &[n([0.0, 2.78, -11.72], BACK, 1.1)],
     },
     Model {
-        names: &["STINGRAB"],
+        names: &["STINGRAB", "STINGRAY"],
         frame: Frame::Chassis,
         build: Build::Jet,
         nozzles: &[
@@ -206,7 +206,7 @@ pub const MODELS: &[Model] = &[
         ],
     },
     Model {
-        names: &["SHILONEA"],
+        names: &["SHILONEA", "SHILONE"],
         frame: Frame::Chassis,
         build: Build::Jet,
         nozzles: &[
@@ -215,12 +215,42 @@ pub const MODELS: &[Model] = &[
         ],
     },
     Model {
-        names: &["CHIPPEWB"],
+        names: &["CHIPPEWB", "CHIPPEWA", "REIVER"],
         frame: Frame::Chassis,
         build: Build::Jet,
         nozzles: &[
             n([-2.2, 1.2, -7.36], BACK, 1.1),
             n([2.2, 1.2, -7.36], BACK, 1.1),
+        ],
+    },
+    // The other three a hired aerotech pilot may fly (ADR 0322): the grilles
+    // in the back of the Slayer's wings; the two small ones have none, so the
+    // back plate between their fins.
+    Model {
+        names: &["SLAYER"],
+        frame: Frame::Chassis,
+        build: Build::Jet,
+        nozzles: &[
+            n([-5.6, 1.13, -12.02], BACK, 0.65),
+            n([5.6, 1.13, -12.02], BACK, 0.65),
+        ],
+    },
+    Model {
+        names: &["THRUSH"],
+        frame: Frame::Chassis,
+        build: Build::Jet,
+        nozzles: &[
+            n([-0.6, 0.27, -3.73], BACK, 0.3),
+            n([0.6, 0.27, -3.73], BACK, 0.3),
+        ],
+    },
+    Model {
+        names: &["SHOLAGAR"],
+        frame: Frame::Chassis,
+        build: Build::Jet,
+        nozzles: &[
+            n([-0.5, 0.36, -3.91], BACK, 0.35),
+            n([0.5, 0.36, -3.91], BACK, 0.35),
         ],
     },
     // The fighters flown by path tasks (buz1's six Stingrays on the mesa).
@@ -1397,6 +1427,59 @@ mod tests {
             }
             for name in model.names {
                 assert!(names.insert(*name), "{name} twice");
+            }
+        }
+    }
+
+    /// **Each of the eight fighters a hired aerotech pilot flies has
+    /// engines** (ADR 0322), under the chassis the session seats him on.
+    #[test]
+    fn every_hired_fighter_has_nozzles() {
+        for (name, stem) in mercs_campaign::hired_aerotech::FIGHTERS {
+            let model = model_named(stem, Frame::Chassis);
+            assert!(model.is_some_and(|m| m.build == Build::Jet), "{name}");
+        }
+    }
+
+    /// **And each nozzle stands on the back of him**: looked at from behind,
+    /// what is drawn at that place faces back and is no more than a metre
+    /// from it, and the two are as far out on either side.
+    #[test]
+    #[ignore = "needs original MW2.PRJ (MERCS_PRJ)"]
+    fn every_hired_fighters_nozzles_stand_on_his_back() {
+        use mercs_assets::chassis_model::{NEAREST_DETAIL_LEVEL, geometry};
+        let bytes = std::fs::read(std::env::var("MERCS_PRJ").unwrap()).unwrap();
+        for (name, stem) in mercs_campaign::hired_aerotech::FIGHTERS {
+            let drawn = geometry(&bytes, stem, NEAREST_DETAIL_LEVEL);
+            let nozzles = model_named(stem, Frame::Chassis).unwrap().nozzles;
+            assert!((nozzles[0].at[0] + nozzles[1].at[0]).abs() < 0.01, "{name}");
+            for nozzle in nozzles {
+                let [x, y, z] = nozzle.at.map(|c| c * 100.0);
+                // The triangle met first, going forward at the nozzle's place.
+                let met = drawn
+                    .triangles
+                    .iter()
+                    .filter_map(|[a, b, c]| {
+                        let u = [b.x - a.x, b.y - a.y, b.z - a.z];
+                        let v = [c.x - a.x, c.y - a.y, c.z - a.z];
+                        let across = u[0] * v[1] - u[1] * v[0];
+                        let (px, py) = (x - a.x, y - a.y);
+                        let s = (px * v[1] - py * v[0]) / across;
+                        let t = (u[0] * py - u[1] * px) / across;
+                        (across.abs() > 1.0 && s >= 0.0 && t >= 0.0 && s + t <= 1.0)
+                            .then(|| (a.z + s * u[2] + t * v[2], across))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((face, across)) = met else {
+                    panic!("{name}: nothing is drawn at {:?}", nozzle.at);
+                };
+                println!(
+                    "{name}: {:?}, the plate at {:.2} m",
+                    nozzle.at,
+                    face / 100.0
+                );
+                assert!((face - z).abs() < 100.0, "{name}: {face} for {z}");
+                assert!(across < 0.0, "{name}: the plate faces back");
             }
         }
     }

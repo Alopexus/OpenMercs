@@ -130,6 +130,7 @@ pub struct Overrides {
     pub masc: Option<mercs_campaign::ruleset::Masc>,
     pub hired_fighter: Option<mercs_campaign::ruleset::HiredFighter>,
     pub hired_conduct: Option<mercs_campaign::ruleset::HiredConduct>,
+    pub hired_model: Option<mercs_campaign::ruleset::HiredModel>,
     pub leader_selector: Option<mercs_campaign::ruleset::LeaderSelector>,
     pub texture_filter: Option<TextureFilter>,
     pub fades: Option<Fades>,
@@ -294,6 +295,7 @@ impl Overrides {
             || self.masc.is_some()
             || self.hired_fighter.is_some()
             || self.hired_conduct.is_some()
+            || self.hired_model.is_some()
             || self.leader_selector.is_some()
             || self.texture_filter.is_some()
             || self.fades.is_some()
@@ -657,6 +659,9 @@ pub fn resolve(base: Ruleset, overrides: &Overrides) -> Ruleset {
     }
     if let Some(v) = overrides.hired_conduct {
         rules.hired_conduct = v;
+    }
+    if let Some(v) = overrides.hired_model {
+        rules.hired_model = v;
     }
     if let Some(v) = overrides.leader_selector {
         rules.leader_selector = v;

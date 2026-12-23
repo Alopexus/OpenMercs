@@ -217,6 +217,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         masc,
         hired_fighter,
         hired_conduct,
+        hired_model,
         leader_selector,
         // Not part of a preset (RULE 84): only a net game sets it.
         cosmetic_draws: _,
@@ -344,6 +345,7 @@ fn votes(ruleset: &Ruleset) -> (u32, u32) {
         masc,
         hired_fighter,
         hired_conduct,
+        hired_model,
         leader_selector,
     );
     if ground_relief == GroundRelief::Detailed {
@@ -573,6 +575,7 @@ pub fn restart_ruleset(launched: Ruleset, launched_side: Side, target: Side) -> 
             masc: pick!(rules.masc),
             hired_fighter: pick!(rules.hired_fighter),
             hired_conduct: pick!(rules.hired_conduct),
+            hired_model: pick!(rules.hired_model),
             leader_selector: pick!(rules.leader_selector),
         },
         presentation: Presentation {

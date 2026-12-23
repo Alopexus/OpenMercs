@@ -10,7 +10,7 @@
 
 use mercs_app::input::ActionState;
 use mercs_campaign::career::{LanceSlot, Launch, Mech};
-use mercs_campaign::ruleset::{HiredConduct, HiredFighter, Ruleset};
+use mercs_campaign::ruleset::{HiredConduct, HiredFighter, HiredModel, Ruleset};
 use mercs_campaign::{hired_aerotech, save};
 use mercs_maths::Maths;
 use mercs_session::Session;
@@ -65,8 +65,19 @@ fn slot(bytes: &[u8], designation: &str, person: i32, attributes: [i16; 8]) -> L
     }
 }
 
+/// A launch with a hired pilot in a Stuka, or in the fighter
+/// `MERCS_AERO_FIGHTER` names.
 fn launch(bytes: &[u8], scene: &str, wingmen: usize, ruleset: Ruleset) -> Launch {
+    let his = std::env::var("MERCS_AERO_FIGHTER").unwrap_or_else(|_| "Stuka".into());
+    launch_in(bytes, scene, wingmen, ruleset, &his)
+}
+
+/// The same with a pilot whose record names `his`, as `hired_aerotech::seat`
+/// names it.
+fn launch_in(bytes: &[u8], scene: &str, wingmen: usize, ruleset: Ruleset, his: &str) -> Launch {
     const CREW: [i16; 8] = [1, 500, 300, 400, 1, 0, 0, 0];
+    let mut aerotech = slot(bytes, "aro00std", 9, GUTIERREZ);
+    aerotech.mech.config.display_name = his.to_owned();
     Launch {
         generated: None,
         crest: None,
@@ -75,7 +86,7 @@ fn launch(bytes: &[u8], scene: &str, wingmen: usize, ruleset: Ruleset) -> Launch
         lance: (0..wingmen)
             .map(|n| slot(bytes, "cmd00std", n as i32 + 1, CREW))
             .collect(),
-        aerotech: Some(slot(bytes, "aro00std", 9, GUTIERREZ)),
+        aerotech: Some(aerotech),
         star_index: 0,
         ruleset,
     }
@@ -145,9 +156,7 @@ fn a_launch_for_the_self_test() {
     };
     let scene = std::env::var("MERCS_AEROTECH_SCENE").unwrap_or_else(|_| "bet1scn1".into());
     let mut launch = launch(&archive(), &scene, 2, Ruleset::ENHANCED);
-    // As `hired_aerotech::seat` names him.
     let him = launch.aerotech.as_mut().expect("he flies");
-    him.mech.config.display_name = "Stuka".into();
     him.person_name = "Gutierrez".into();
     std::fs::write(file, save::encode_launch(&launch)).expect("the launch is written");
 }
@@ -812,6 +821,8 @@ fn the_missions_records_do_not_count_him() {
 struct Life {
     /// The second he was shot down.
     lost: Option<i32>,
+    /// The second he lost his engines, before that.
+    engines: Option<i32>,
     /// Seconds he spent in `target` or `attack`.
     answering: i32,
     shots: usize,
@@ -826,6 +837,8 @@ struct Life {
     /// Seconds of it farther than 320 m from the player, and the longest run.
     away: i32,
     longest_away: i32,
+    /// Seconds in which he touched something, getting away and coming back.
+    touched: i32,
     /// How far from the player he was last, and what of his armour is left.
     apart: f32,
     left: f32,
@@ -834,12 +847,18 @@ struct Life {
 /// Fly `scene` for four minutes, everybody armed: the player walks for two
 /// and stands for two, kept whole where `MERCS_AERO_PLAYER` is `whole`: shot
 /// down, he ends the flight, as he does on six of these maps. With
-/// `MERCS_AERO_SENT` he is sent at the nearest hostile whenever he is back.
+/// `MERCS_AERO_SENT` he is sent at the nearest hostile whenever he is back;
+/// `MERCS_AERO_FLIGHT=<n>` is another flight of the same map: a lance of
+/// another size, the player off in another direction and half a second later.
 fn live(bytes: &[u8], scene: &str, ruleset: Ruleset) -> Life {
-    let mut session = start(bytes, &launch(bytes, scene, 1, ruleset));
+    let flight = std::env::var("MERCS_AERO_FLIGHT").map_or(0, |n| n.parse().expect("a number"));
+    let wingmen = [1, 0, 2, 3][flight % 4];
+    let bend = [0.0, 0.3, -0.3][flight % 3];
+    let mut session = start(bytes, &launch(bytes, scene, wingmen, ruleset));
     let slot = session.runtime.hired_fighter.expect("he flies").slot;
     let mut life = Life {
         lost: None,
+        engines: None,
         answering: 0,
         shots: 0,
         farthest: 0.0,
@@ -848,16 +867,21 @@ fn live(bytes: &[u8], scene: &str, ruleset: Ruleset) -> Life {
         highest: 0.0,
         away: 0,
         longest_away: 0,
+        touched: 0,
         apart: 0.0,
         left: 0.0,
     };
     let (mut came_up, mut run) = (false, 0);
     let whole = std::env::var("MERCS_AERO_PLAYER").is_ok_and(|v| v == "whole");
     let sent = std::env::var_os("MERCS_AERO_SENT").is_some();
+    for _ in 0..flight * 90 {
+        session.step(&ActionState::default());
+    }
     let sections = session.runtime.pilots[0].mech.sections;
     for second in 0..240 {
         let drive = ActionState {
             throttle: if second < 120 { 1.0 } else { 0.0 },
+            turn: if second < 15 { bend } else { 0.0 },
             ..ActionState::default()
         };
         if sent && session.runtime.ai[slot].rules.state == FOLLOW {
@@ -866,18 +890,24 @@ fn live(bytes: &[u8], scene: &str, ruleset: Ruleset) -> Life {
             session.runtime.pilots[0].lock = session.runtime.actor_handles[hostile];
             order(&mut session, ATTACK);
         }
+        let mut touched = false;
         for _ in 0..SECOND {
             session.step(&drive);
+            touched |= session.runtime.ai[slot].collision.collided();
             life.shots += session.runtime.ai[slot].mech.last_shots.len();
             if whole {
                 let mech = &mut session.runtime.pilots[0].mech;
                 mech.sections = sections;
             }
         }
+        life.touched += i32::from(touched);
         let him = &session.runtime.ai[slot];
         if him.mech.destroyed {
             life.lost = Some(second + 1);
             break;
+        }
+        if him.mech.impairment <= 0.0 {
+            life.engines.get_or_insert(second + 1);
         }
         let state = him.rules.state;
         let (apart, over) = standing(&session);
@@ -898,7 +928,7 @@ fn live(bytes: &[u8], scene: &str, ruleset: Ruleset) -> Life {
         if std::env::var_os("MERCS_AERO_TRACE").is_some() {
             let after: Vec<_> = after_him(&session);
             println!(
-                "{scene}\t{}\tstate {state}\tapart {apart:.0}\tover {over:.0}\tshots {}\tleft {:.0}\tafter him {after:?}\tat {:.0} {:.0} {:.0}\tgoing {:.0} {:.0}\tplayer down {}",
+                "{scene}\t{}\tstate {state}\tapart {apart:.0}\tover {over:.0}\tshots {}\tleft {:.0}\tafter him {after:?}\tat {:.0} {:.0} {:.0}\tgoing {:.0} {:.0}\tplayer at {:.0} {:.0} heading {:.0} down {}",
                 second + 1,
                 life.shots,
                 standing_armour(him),
@@ -907,6 +937,9 @@ fn live(bytes: &[u8], scene: &str, ruleset: Ruleset) -> Life {
                 him.mech.position.z / 100.0,
                 him.mech.motion_x.velocity * SECOND as f32 / 100.0,
                 him.mech.motion_z.velocity * SECOND as f32 / 100.0,
+                session.runtime.pilots[0].mech.position.x / 100.0,
+                session.runtime.pilots[0].mech.position.z / 100.0,
+                session.runtime.pilots[0].mech.heading_degrees,
                 session.runtime.pilots[0].mech.destroyed,
             );
         }
@@ -938,7 +971,9 @@ const LOST_AT_149: [&str; 8] = [
 ];
 
 /// The preset `MERCS_AERO_PRESET` names (`classic`, else Enhanced's), with the
-/// conduct `MERCS_AERO_CONDUCT` names, else its own.
+/// conduct `MERCS_AERO_CONDUCT` names, else its own, and with
+/// `MERCS_AERO_MODEL=stuka` the Stuka as every flight before `RULE` 150 had
+/// it.
 fn asked_ruleset() -> Ruleset {
     let mut ruleset = match std::env::var("MERCS_AERO_PRESET").as_deref() {
         Ok("classic") => Ruleset::CLASSIC,
@@ -950,6 +985,9 @@ fn asked_ruleset() -> Ruleset {
         Ok("evades") => ruleset.rules.hired_conduct = HiredConduct::Evades,
         Ok("direct") => ruleset.rules.hired_conduct = HiredConduct::Direct,
         _ => {}
+    }
+    if std::env::var("MERCS_AERO_MODEL").is_ok_and(|model| model == "stuka") {
+        ruleset.rules.hired_model = HiredModel::Stuka;
     }
     ruleset
 }
@@ -1083,7 +1121,7 @@ fn he_answers_a_dropship_and_comes_back() {
                     section.rear_armor = left;
                 }
             };
-            sections(&mut session.runtime.ai[slot].mech, 20.0);
+            sections(&mut session.runtime.ai[slot].mech, 60.0);
             if second == 180 {
                 let ship: usize = hunter.expect("the DropShip came after him");
                 sections(&mut session.runtime.ai[ship].mech, 0.0);
@@ -1184,6 +1222,264 @@ fn once_nothing_shoots_at_him_he_comes_back() {
 fn under_the_rule_before_he_answers_nobody() {
     let mut before = Ruleset::ENHANCED;
     before.rules.hired_conduct = HiredConduct::Escort;
+    before.rules.hired_model = HiredModel::Stuka;
     let life = live(&archive(), "gra2scn1", before);
     assert_eq!((life.lost, life.answering, life.shots), (Some(48), 0, 0));
+}
+
+/// `bet1scn1` begun with a pilot of `his` fighter, as `model` has him fly.
+fn flown_in(bytes: &[u8], his: &str, model: HiredModel, preset: Ruleset) -> assembly::Assembled {
+    let mut ruleset = preset;
+    ruleset.rules.hired_model = model;
+    let launch = launch_in(bytes, "bet1scn1", 1, ruleset, his);
+    let rules = FlightRules::of(launch.ruleset);
+    let repairs = mercs_session::world_repair::options(&rules);
+    assembly::assemble(bytes, &[], None, Some(&launch), &rules, repairs)
+        .expect("the mission assembles")
+}
+
+/// The fighter called `stem`, as the archive draws him.
+fn drawn(bytes: &[u8], stem: &str) -> mercs_assets::chassis_model::ChassisModel {
+    use mercs_assets::chassis_model::{NEAREST_DETAIL_LEVEL, geometry};
+    geometry(bytes, stem, NEAREST_DETAIL_LEVEL)
+}
+
+/// **Each pilot flies the fighter his record names** (`RULE` 150), in both
+/// presets: its chassis, its name on the HUD, its own box, height and muzzles
+/// and its own parts. His weapons, armour, speed and turn are the Stuka's, for
+/// every pilot's configuration is the same, and so is the distance he keeps
+/// from what he may touch. Under the rule before, all of it is the Stuka's and
+/// he has no parts.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn each_pilot_flies_his_own_fighter() {
+    let bytes = archive();
+    for preset in [Ruleset::ENHANCED, Ruleset::CLASSIC] {
+        let read = |his: &str, model| {
+            let flown = flown_in(&bytes, his, model, preset);
+            let runtime = &flown.session.runtime;
+            let slot = runtime.hired_fighter.expect("he flies").slot;
+            let (mech, index) = (&runtime.ai[slot].mech, runtime.ai[slot].actor_index);
+            let parts = runtime.section_throws[index].iter().map(Vec::len).sum();
+            (
+                flown.report.actor_chassis[index].clone(),
+                flown.report.actor_labels[index].clone(),
+                runtime.actor_volumes[index].expect("a box"),
+                runtime.actor_muzzles[index].expect("his muzzles"),
+                mech.clone(),
+                parts,
+            )
+        };
+        let (_, _, box_before, muzzles_before, stuka, _) = read("Stuka", HiredModel::Own);
+        for (name, stem) in hired_aerotech::FIGHTERS {
+            let model = drawn(&bytes, stem);
+            let (chassis, label, volume, muzzles, mech, parts): (_, _, _, _, _, usize) =
+                read(name, HiredModel::Own);
+            assert_eq!((chassis.as_str(), label.as_str()), (stem, name));
+            assert_eq!(Some(volume), mercs_app::geometry::actor_volume(&model));
+            assert_eq!(Some(muzzles), mercs_app::geometry::fire_origins(&model));
+            assert!(parts > 0, "{name}: his parts");
+            println!(
+                "{name}: {:.1} x {:.1} x {:.1} m, {parts} parts, rest {:.0} of {:.0}, muzzles {:?}",
+                volume.half_extents.x / 50.0,
+                volume.half_extents.y / 50.0,
+                volume.half_extents.z / 50.0,
+                mech.spec.rest_height,
+                mech.spec.vertical_extent,
+                muzzles.locations,
+            );
+            let same = |mech: &mercs_sim::mech::MechState| {
+                let spec = &mech.spec;
+                (
+                    (spec.tonnage, spec.movement, spec.jump, spec.base_cooling),
+                    (spec.actor_class, spec.torso_pan_limit_degrees),
+                    (spec.collision_radius, spec.vertical_extent),
+                    (spec.sections, spec.weapons.clone(), spec.ammunition.clone()),
+                )
+            };
+            assert_eq!(same(&mech), same(&stuka), "{name}");
+            assert_eq!(
+                mech.spec.collision_radius,
+                mercs_sim::hired_fighter::COLLISION_RADIUS
+            );
+
+            let (chassis, label, volume, muzzles, mech, parts) = read(name, HiredModel::Stuka);
+            assert_eq!((chassis.as_str(), label.as_str()), ("stuka", "Stuka"));
+            assert_eq!((volume, muzzles), (box_before, muzzles_before));
+            assert_eq!((same(&mech), parts), (same(&stuka), 0), "{name}");
+        }
+    }
+}
+
+/// One laser bolt straight down through a point of `his` fighter, given in
+/// his own axes, his nose to the map's north: what each section lost.
+fn shot_down_through(bytes: &[u8], his: &str, model: HiredModel, x: f32, z: f32) -> [f32; 8] {
+    use mercs_sim::movement::Vector3;
+    let mut session = flown_in(bytes, his, model, Ruleset::ENHANCED).session;
+    disarm(&mut session);
+    // Nothing takes damage before a Mech is running.
+    for _ in 0..15 * SECOND {
+        session.step(&ActionState::default());
+    }
+    let runtime = &mut session.runtime;
+    let slot = runtime.hired_fighter.expect("he flies").slot;
+    let mech = &mut runtime.ai[slot].mech;
+    (mech.heading_degrees, mech.previous_heading_degrees) = (0.0, 0.0);
+    (mech.motion_x.velocity, mech.motion_z.velocity) = (0.0, 0.0);
+    session.step(&ActionState::default());
+    let runtime = &mut session.runtime;
+    let mech = &runtime.ai[slot].mech;
+    let left = |mech: &mercs_sim::mech::MechState| {
+        let left = mech.sections;
+        left.map(|s| s.front_armor + s.rear_armor + s.internal)
+    };
+    let before = left(mech);
+    let at = mech.body_point(Vector3 { x, y: 0.0, z });
+    let class = mercs_sim::weapon_catalog::index_of("MLAS")
+        .and_then(mercs_sim::weapon_catalog::class)
+        .expect("the laser");
+    let source = runtime.player_shot_source();
+    let spawned = runtime.projectiles.spawn(mercs_sim::projectiles::Spawn {
+        position: Vector3 {
+            y: at.y + 1_500.0,
+            ..at
+        },
+        velocity: Vector3 {
+            x: 0.0,
+            y: -500.0,
+            z: 0.0,
+        },
+        acceleration: Vector3::default(),
+        damage: class.damage_per_projectile,
+        heat_payload: 0.0,
+        source,
+        impact_effect: class.impact_effect,
+        lifetime_ticks: 200,
+        cadence_remainder: 0,
+        weapon_type: class.weapon_type,
+        streak: false,
+        carries_light: false,
+        target: None,
+    });
+    assert!(matches!(
+        spawned,
+        mercs_sim::projectiles::SpawnOutcome::Created(_)
+    ));
+    for _ in 0..12 {
+        session.step(&ActionState::default());
+    }
+    let after = left(&session.runtime.ai[slot].mech);
+    std::array::from_fn(|n| before[n] - after[n])
+}
+
+/// **A shot meets the wing it is aimed at, and not the air beside a small
+/// one** (`RULE` 150). The outermost piece of a Reiver's, a Chippewa's and a
+/// Shilone's wing, 8 m past the Stuka's, takes the damage in its own section;
+/// 9 m beside a Thrush's middle, inside a Stuka's wing, nothing does. The
+/// rule before has both the other way.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn a_shot_meets_his_own_wings_and_nothing_beside_them() {
+    let bytes = archive();
+    for (name, stem) in hired_aerotech::FIGHTERS {
+        let wide = drawn(&bytes, stem).bounds.half_extents()[0];
+        if !["Reiver", "Chippewa", "Shilone"].contains(&name) {
+            continue;
+        }
+        let model = drawn(&bytes, stem);
+        for side in [-1.0f32, 1.0] {
+            // The middle of the triangle farthest out, seen from above.
+            let (out, x, z, section) = model
+                .part_nodes
+                .iter()
+                .enumerate()
+                .flat_map(|(part, node)| {
+                    model.triangles[node.triangles.clone()]
+                        .iter()
+                        .map(move |t| (part, t))
+                })
+                .filter_map(|(part, t)| {
+                    let flat = (t[1].x - t[0].x) * (t[2].z - t[0].z)
+                        - (t[2].x - t[0].x) * (t[1].z - t[0].z);
+                    let x = (t[0].x + t[1].x + t[2].x) / 3.0;
+                    let z = (t[0].z + t[1].z + t[2].z) / 3.0;
+                    let section = usize::from(model.part_sections[part]?);
+                    (flat.abs() > 10_000.0).then_some((x * side, x, z, section))
+                })
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .expect("a wing");
+            assert!(out > 1_500.0, "{name}: {out} of {wide}");
+            let lost = shot_down_through(&bytes, name, HiredModel::Own, x, z);
+            let before = shot_down_through(&bytes, name, HiredModel::Stuka, x, z);
+            println!(
+                "{name}: {:.1} m out, section {section}: {lost:?}, before {before:?}",
+                x / 100.0
+            );
+            assert!(lost[section] > 0.0, "{name}: the wing is hit: {lost:?}");
+            assert_eq!(lost.iter().filter(|l| **l > 0.0).count(), 1, "{lost:?}");
+            assert_eq!(before, [0.0; 8], "{name}: past the Stuka's box");
+        }
+    }
+    let lost = shot_down_through(&bytes, "Thrush", HiredModel::Own, 900.0, 0.0);
+    let before = shot_down_through(&bytes, "Thrush", HiredModel::Stuka, 900.0, 0.0);
+    println!("Thrush: 9 m beside him {lost:?}, before {before:?}");
+    assert_eq!(lost, [0.0; 8], "nothing is drawn there");
+    assert!(before.iter().sum::<f32>() > 0.0);
+}
+
+/// **Each of the eight has engines to lose, and comes apart in his own
+/// pieces.** An aircraft's legs are its engines: the first one lost takes its
+/// drive (both builds, `0x1003674F`), the condition a fighter without engines
+/// is known by. None of the eight draws a part for them, so they come away
+/// with no piece, and a shot reaches them where it enters his box and meets
+/// no part of him, by the draw over his eight sections. A wing comes off, and
+/// his death throws the rest. In the Stuka of the rule before nothing is
+/// thrown.
+#[test]
+#[ignore = "needs the archive (MERCS_PRJ)"]
+fn each_fighter_loses_his_engines_and_comes_apart() {
+    use mercs_sim::damage::BodyLocation;
+    let bytes = archive();
+    for (name, stem) in hired_aerotech::FIGHTERS {
+        let model = drawn(&bytes, stem);
+        for engine in [BodyLocation::LeftLeg, BodyLocation::RightLeg] {
+            let section = engine.section_index();
+            let mut drawn = model.part_sections.iter().flatten();
+            assert!(!drawn.any(|s| usize::from(*s) == section), "{name}");
+            for rule in [HiredModel::Own, HiredModel::Stuka] {
+                let mut session = flown_in(&bytes, name, rule, Ruleset::ENHANCED).session;
+                disarm(&mut session);
+                let slot = session.runtime.hired_fighter.expect("he flies").slot;
+                let index = session.runtime.ai[slot].actor_index;
+                let handle = session.runtime.actor_handles[index].expect("in the world");
+                let mut lose = |section: usize| {
+                    let thrown = |session: &Session| {
+                        let parts = session.runtime.effects.parts().iter();
+                        let his = parts.filter(|p| p.owner == u32::from(handle.0));
+                        his.filter(|p| p.part.is_some()).count()
+                    };
+                    let before = thrown(&session);
+                    let spent = &mut session.runtime.ai[slot].mech.sections[section];
+                    (spent.front_armor, spent.rear_armor, spent.internal) = (0.0, 0.0, 0.0);
+                    session.step(&ActionState::default());
+                    let mech = &session.runtime.ai[slot].mech;
+                    (thrown(&session) - before, mech.impairment, mech.destroyed)
+                };
+                let (wing, whole, _) = lose(BodyLocation::LeftArm.section_index());
+                let (engines, drive, dead) = lose(section);
+                let (rest, _, destroyed) = lose(BodyLocation::CenterTorso.section_index());
+                println!(
+                    "{name} {rule:?} {engine:?}: {wing} pieces with the wing, {engines} with the engine, drive {whole} to {drive}, {rest} at his death"
+                );
+                assert!(
+                    whole > 0.0 && drive <= 0.0 && !dead,
+                    "{name}: his drive is gone, and he lives"
+                );
+                assert!(destroyed);
+                let own = rule == HiredModel::Own;
+                assert_eq!((wing > 0, engines), (own, 0), "{name} {rule:?}");
+                assert_eq!(rest > 1, own, "{name} {rule:?}");
+            }
+        }
+    }
 }

@@ -92,6 +92,27 @@ impl HiredConduct {
     }
 }
 
+/// **The fighter he flies** (`RULE` version 150, ADR 0322). Every pilot's
+/// configuration is the same `aro00std`, and the original's launch finds the
+/// chassis by its first three letters, which is the Stuka's row for all of
+/// them; the one each is said to fly is only in his record's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HiredModel {
+    /// The Stuka, whoever flies, and his hits spread over his eight sections
+    /// wherever they land: every recording made before version 150.
+    #[default]
+    Stuka,
+    /// The one his record names, with its own box, parts and muzzles: struck
+    /// where he is hit, he comes apart in his own pieces. Both columns.
+    Own,
+}
+
+/// **How far he keeps from what he may touch, whichever fighter he flies**,
+/// world units: 15.5 m, the radius the Stuka's chassis and five of the others
+/// author. The Thrush's and the Sholagar's author 40 m, the two smallest,
+/// which is more than his clearance over a roof.
+pub const COLLISION_RADIUS: f32 = 1_550.0;
+
 /// How near a craft after him must be for him to answer it, world units:
 /// 500 m. An AI actor opens fire inside 350 m.
 pub const ANSWER_WITHIN: f32 = 50_000.0;
@@ -245,6 +266,8 @@ pub struct Fighter {
     pub home: Option<f32>,
     /// What he does while he has no order.
     pub conduct: HiredConduct,
+    /// The fighter he flies.
+    pub model: HiredModel,
     /// The craft he answers by himself, where he [`HiredConduct::answers`].
     pub defence: Defence,
     /// His way out from what shoots at him, under [`HiredConduct::Evades`].
@@ -263,6 +286,7 @@ impl Fighter {
             look_in: 0,
             home: None,
             conduct: HiredConduct::default(),
+            model: HiredModel::default(),
             defence: Defence::default(),
             evasion: Evasion::default(),
         }

@@ -50,9 +50,35 @@ pub fn barred(rules: &Rules, contract: &Contract, source: &impl ResourceSource) 
     rules.hired_fighter == HiredFighter::Flown && !may_fly(contract, source)
 }
 
+/// The eight fighters: the name a pilot's record gives his, which a readout
+/// shows, and the archive's chassis. (The shell's own table spells the second
+/// `riever`, which names none.)
+pub const FIGHTERS: [(&str, &str); 8] = [
+    ("Stuka", "stuka"),
+    ("Reiver", "reiver"),
+    ("Slayer", "slayer"),
+    ("Thrush", "thrush"),
+    ("Chippewa", "chippewa"),
+    ("Stingray", "stingray"),
+    ("Shilone", "shilone"),
+    ("Sholagar", "sholagar"),
+];
+
+/// The fighter called `name`, compared without regard to case: its name and
+/// its chassis.
+#[must_use]
+pub fn fighter(name: &str) -> Option<(&'static str, &'static str)> {
+    let name = name.trim();
+    FIGHTERS
+        .into_iter()
+        .find(|(said, _)| said.eq_ignore_ascii_case(name))
+}
+
 /// **The seat of the pilot assigned to this mission**, where he comes: the
 /// configuration his record names, whole each time (the original deletes the
-/// file a mission damaged), and his own attribute block.
+/// file a mission damaged), and his own attribute block. The configuration's
+/// display name is the fighter his record's text names, which is the one he
+/// flies from `RULE` 150 (`HiredModel::Own`); the original loses it.
 #[must_use]
 pub fn seat(
     rules: &Rules,
@@ -67,7 +93,8 @@ pub fn seat(
     let config = source.mek(&pilot.chassis_key)?;
     let mut mech = mech_from_mek(&pilot.chassis_key, config, contract.campaign_year);
     // The archive calls all eight fighters "Aerospace Fighter".
-    if let Some(fighter) = fighter_name(&mech.chassis_key) {
+    let own = fighter(&pilot.text).map(|(name, _)| name.to_owned());
+    if let Some(fighter) = own.or_else(|| fighter_name(&mech.chassis_key)) {
         mech.config.display_name = fighter;
     }
     Some(LanceSlot {
@@ -80,8 +107,8 @@ pub fn seat(
 }
 
 /// The fighter a configuration's key stands for in the chassis table, as a
-/// readout shows it: the first `aro` row, the Stuka's, whichever fighter the
-/// pilot's text names.
+/// readout shows it: the first `aro` row, the Stuka's. For a pilot whose text
+/// names no fighter.
 fn fighter_name(key: &str) -> Option<String> {
     let stem = crate::catalog::chassis_by_key(key)?.stem;
     let mut letters = stem.chars();
