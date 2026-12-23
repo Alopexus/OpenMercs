@@ -72,6 +72,14 @@ arm's weapons take them. The housing is capped where they stood, so none of
 its inside shows as one slides back into it. `barrels` in `remake.json` says
 which is which; the client slides and heats them (`barrels.rs`).
 
+**Barrels on the torso** (`--barrels <part>=<z>:<reach>`, the Awesome's two
+chest guns, 2026-12-23): with a reach, only what stands ahead of `z` within
+`<reach>` of a drawn muzzle's own line is a barrel, so the nose between the
+guns stays, and the part may carry the drawn muzzles of several fire origins
+(each side torso's), a barrel each. Without a reach nothing is changed.
+From the cockpit the client hides the torso and its barrels alike and draws
+the cockpit's cut of it, which keeps them standing still.
+
 **A chassis's own walk** (`--gait <field>=<value>`, the Crab, 2026-12-02):
 the walk's tuning fields this chassis walks on over the game's defaults, by
 the names the IK lab and the client's `MERCS_MECH_GAIT_*` levers use, written
@@ -209,24 +217,42 @@ def hangs_on(key, part, report):
     return False
 
 
-def cut_barrels(mesh, origin, z, tips):
+def first_part(key, report):
+    """The part the node of authored key `key` rides: the first up its chain."""
+    nodes = {n["key"]: n for n in report["nodes"]}
+    at = next((k for k, n in nodes.items() if n["authored_key"] == key), None)
+    seen = set()
+    while at in nodes and at not in seen:
+        if nodes[at]["parts"]:
+            return nodes[at]["parts"][0]
+        seen.add(at)
+        at = nodes[at].get("parent")
+    return None
+
+
+def cut_barrels(mesh, origin, z, tips, reach=None):
     """`mesh` (a part in its own frame, `origin` its node's place, archive
     axes) cut across at the archive's `z`: returns the housing, capped, and a
     mesh for each of `tips` (archive points), the pieces ahead of the cut
-    nearest to it."""
+    nearest to it. With `reach`, only the faces within it of a tip's line."""
     # The archive's (x, y, z) is Blender's (x, -z, y): ahead is -y.
     plane = Vector((0.0, -(z - origin[2]), 0.0))
     axes = [Vector((t[0] - origin[0], t[1] - origin[1])) for t in tips]
     def nearest(f):
         c = f.calc_center_median()
         return min(range(len(axes)), key=lambda n: (Vector((c.x, c.z)) - axes[n]).length)
+    def held(f):
+        """Within `reach` of a barrel's line, every corner of it."""
+        return reach is None or any(all((Vector((v.co.x, v.co.z)) - a).length <= reach for v in f.verts) for a in axes)
     made = []
     for keep in [None, *range(len(tips))]:
         bm = bmesh.new()
         bm.from_mesh(mesh)
-        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=plane,
-                               plane_no=Vector((0.0, 1.0, 0.0)))
-        ahead = [f for f in bm.faces if f.calc_center_median().y < plane.y]
+        across = [f for f in bm.faces if held(f)]
+        geom = (list(bm.verts) + list(bm.edges) + list(bm.faces) if reach is None else
+                list({v for f in across for v in f.verts}) + list({e for f in across for e in f.edges}) + across)
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=plane, plane_no=Vector((0.0, 1.0, 0.0)))
+        ahead = [f for f in bm.faces if f.calc_center_median().y < plane.y and held(f)]
         if keep is None:
             bmesh.ops.delete(bm, geom=ahead, context="FACES")
             rim = [e for e in bm.edges if e.is_boundary and all(abs(v.co.y - plane.y) < 0.01 for v in e.verts)]
@@ -244,8 +270,8 @@ def cut_barrels(mesh, origin, z, tips):
             if not caps:
                 raise SystemExit("--barrels: the housing was not capped; nothing packaged")
         else:
-            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y >= plane.y or nearest(f) != keep],
-                             context="FACES")
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y >= plane.y or nearest(f) != keep
+                                       or not held(f)], context="FACES")
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
         if not bm.faces:
             raise SystemExit(f"--barrels: nothing stands ahead of {z} by muzzle {keep}; nothing packaged")
@@ -277,7 +303,8 @@ def main():
     while "--barrels" in args:
         at = args.index("--barrels")
         part, z = args[at + 1].split("=")
-        recoiling[part] = float(z)
+        z, _, reach = z.partition(":")
+        recoiling[part] = (float(z), float(reach) if reach else None)
         del args[at:at + 2]
     gait = {}
     while "--gait" in args:
@@ -414,10 +441,15 @@ def main():
             raise SystemExit(f"{name}: rebuilt from the package it lands {worst:.2f} from the fit")
         if name in recoiling:
             muzzles = [m for m in drawn_muzzles.values() if hangs_on(m["authored_key"], name, report)]
-            if len(muzzles) != 1:
+            root, reach = recoiling[name]
+            if reach:
+                # An arm's origin stands under the torso's node too.
+                muzzles = [m for m in muzzles if first_part(m["authored_key"], report) == name]
+            if len(muzzles) != 1 and not (muzzles and reach):
                 raise SystemExit(f"--barrels {name}: {len(muzzles)} drawn muzzles hang on it; nothing packaged")
-            tips = [muzzles[0]["position"], *muzzles[0].get("more", [])]
-            housing, made = cut_barrels(mesh, origin, recoiling[name], tips)
+            tips = [p for m in muzzles for p in (m["position"], *m.get("more", []))]
+            owners = [m["authored_key"] for m in muzzles for _ in (m["position"], *m.get("more", []))]
+            housing, made = cut_barrels(mesh, origin, root, tips, reach)
             copy.data = housing
             triangles -= count
             parts[name]["triangles"] = sum(len(p.vertices) - 2 for p in housing.polygons)
@@ -426,9 +458,9 @@ def main():
                 package.objects.link(bpy.data.objects.new(f"{name}@barrel{n}", barrel))
                 size = sum(len(p.vertices) - 2 for p in barrel.polygons)
                 triangles += size
-                barrels.append({"part": name, "mesh": f"{name}@barrel{n}", "muzzle": muzzles[0]["authored_key"],
-                                "tip": tip, "root": recoiling[name], "triangles": size})
-                print(f"export: {name}'s barrel {n}, {size} triangles from {recoiling[name]:.0f} to its tip at {tip[2]:.0f}")
+                barrels.append({"part": name, "mesh": f"{name}@barrel{n}", "muzzle": owners[n],
+                                "tip": tip, "root": root, "triangles": size})
+                print(f"export: {name}'s barrel {n}, {size} triangles from {root:.0f} to its tip at {tip[2]:.0f}")
     missing = sorted(set(part_node) - set(parts))
     if missing:
         raise SystemExit(f"parts missing from the model: {', '.join(missing)}")

@@ -311,7 +311,7 @@ def whole_pane(glass, side, middle):
 
 
 def outline_window(meets, eye, name, points=240, smoothing=6, rings=12, radius=30.0, mirror=False, flat=None,
-                   median=0):
+                   median=0, bridge=1.5):
     """**A window as one smooth outline about the eye**: a clean sheet whose
     edge is the outline, from the eye, of the directions `meets` says pass
     through the glass. The outline is found by rays: from the middle of
@@ -366,7 +366,8 @@ def outline_window(meets, eye, name, points=240, smoothing=6, rings=12, radius=3
         while lo < math.radians(170):
             # On to the last direction that passes: a miss with glass within
             # 1.5 degrees beyond it is a seam between faces, not the edge.
-            ahead = next((n for n in (1, 2, 3) if meets(toward(bearing, lo + n * step))), None)
+            # (`clean_window.bridge`, degrees, the Hunchback's: a post between two panes is not the edge either.)
+            ahead = next((n for n in range(1, int(round(bridge * 2)) + 1) if meets(toward(bearing, lo + n * step))), None)
             if ahead is None:
                 break
             lo += ahead * step
@@ -506,10 +507,37 @@ def clean_window(glass, shown, eye, spec):
     tree = BVHTree.FromBMesh(bm)
     bm.free()
     spec = spec if isinstance(spec, dict) else {}
-    return outline_window(lambda d: tree.ray_cast(eye, d, 5000.0)[0] is not None, eye, "the clean window",
+    # `right` (the Hunchback's, 2026-12-23): the window goes no further to the Mech's right than this, degrees from
+    # ahead: past it the pilot would look into the gun box beside the cab, cut open by the cabin.
+    right = math.radians(-spec.get("right", 180.0))
+    # `top_level` (the Hunchback's): [height, ahead, side]: no higher than this over the eye on walls that far ahead and
+    # to the side, so the top runs level round the corner between two panes of different heights.
+    level = spec.get("top_level")
+
+    def under(d):
+        if not level:
+            return True
+        reach = min(level[1] / max(-d.y, 1e-6), level[2] / max(abs(d.x), 1e-6))
+        return d.z * reach <= level[0]
+    # `sides` (the Flashman's, 2026-12-23): the window goes no further round than this, degrees from ahead, where
+    # the glass is flat and near the eye and its ends would be cut through the side walls, into the hull there.
+    most = math.radians(spec.get("sides", 180.0))
+
+    # `within` (the Assassin's, 2026-12-23): the window goes no further than this, degrees [round each side, under level,
+    # over level], the last two on a plane square ahead of the eye so that both edges are straight in view. Its glass is a
+    # strip that runs on over the pilot's head and down behind the dash: brought to a height after the outline was found
+    # (`flat_top`), the outline of all of it folded over its own middle.
+    def framed(d):
+        if "within" not in spec:
+            return True
+        side, below, over = (math.radians(v) for v in spec["within"])
+        return d.y < 0 and abs(math.atan2(d.x, -d.y)) <= side and -math.tan(below) <= d.z / -d.y <= math.tan(over)
+    return outline_window(lambda d: math.atan2(d.x, -d.y) >= right and abs(math.atan2(d.x, -d.y)) <= most and under(d)
+                          and framed(d) and tree.ray_cast(eye, d, 5000.0)[0] is not None,
+                          eye, "the clean window",
                           points=spec.get("points", 240), smoothing=spec.get("smoothing", 6), mirror=_mirror is not None,
                           flat=(spec["flat_front"], spec.get("flat_blend", 12.0), spec.get("flat_top")) if "flat_front" in spec else None,
-                          median=spec.get("median", 0))
+                          median=spec.get("median", 0), bridge=spec.get("bridge", 1.5))
 
 
 def sill_loop(glass, shown, samples=96, smoothing=3):

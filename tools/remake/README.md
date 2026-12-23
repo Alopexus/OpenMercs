@@ -601,6 +601,32 @@ without asking on the next chassis:
   run_stride=1.5 run_duty=0.36`. **Look at a new chassis's walk in the lab
   before its first flight**: add it to `lab.js`'s `REMADE` and step a cycle
   from the side and the front.
+- **A walk is judged by its stride's time as well as its reach** (the owner,
+  2026-12-23, of three Mechs tuned only to keep a leg under 97 percent:
+  "Lots of short small footsteps"). Short quick steps pass every reach check.
+  A full stride at half throttle takes about 1.2 to 2 s on a heavy or assault
+  Mech and 0.8 to 1 s on a light or medium one; the ones he passed measured
+  1.1 to 2.2. Where the leg has no room for it, lower the body (`crouch`,
+  0.03 to 0.1 so far) before shortening the step, and at a run keep both feet
+  off the ground for less of it the heavier the Mech. Measure uphill too.
+- **A Mech whose arms hang outside its legs on the hips' axle** (the Nova)
+  sets `--gait hips_lock=1`: its hips are drawn as one piece with its torso
+  and its thighs turn in their own hip joints. `axle_core.py` (with the Nova)
+  then runs a shaft through each thigh to the arm; `drift_hips=0.5` keeps the
+  knee out of the arm in a hard turn.
+- **Measure a walk backwards and in a hard turn too, under the simulation's
+  own drive** (the owner, 2026-12-23: "The summoner bobs up and down strangely
+  when reversing"): the lab's `setDrive({simulated: true})`, throttle -1 (half
+  the top speed) and the stick hard over. A stride lengthened for the walk
+  needs `reverse_stride`, `reverse_lead`, `reverse_centre`, `reverse_duty` and
+  `reverse_bob` of its own, and often `turn_stride` 0.2 to 0.4; neither moves
+  the walk straight ahead. The body should not move more than about 5 percent
+  of the leg in one frame, or 15 in a stride.
+- **A dash's top row stands together** (the owner, 2026-12-23, of the Awesome
+  and the Hunchback: "could be closer together"): displays about 1 to 2
+  degrees apart from the eye, both dials in view looking straight ahead. **A
+  wall's panels are read in a glance**: the lance display and the scanner
+  whole in the picture at 70 degrees to the side, 10 down.
 - **A cockpit's window is symmetric about the eye's own plane and smooth,
   its front's top and foot straight**, whatever the Mech's glass is (the
   Crab, 2026-12-02: "symmetrical smooth and flat along the top and bottom of

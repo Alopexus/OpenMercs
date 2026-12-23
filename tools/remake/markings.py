@@ -85,7 +85,9 @@ is not drawn. It is laid out on the armour under the card, not on the card
 (`card_depth`): the cards are where the fit left the original's, on the
 Catapult 24 to 70 units off its nose, where the card's own plane caught a
 quarter of the square. Where the original's place straddles a fold of the
-new model, `--insignia-forward` moves the cards toward the nose by hand: the
+new model, `--insignia-forward` moves the cards toward the nose by hand (and
+`--insignia-aside` toward the Mech's left, the Summoner's one card onto the
+flat of its chest plate, 2026-12-23): the
 Catapult's straddled a step between two nose panels, and the whole insignia
 lands on the forward one from 40 units on; it takes 60 (the owner's call,
 2026-09-27, to settle it on that panel).
@@ -93,6 +95,10 @@ lands on the forward one from 40 units on; it takes 60 (the owner's call,
 Every size is a share of the Mech's height, as in `material.py`. The markings
 are drawn at the atlas's resolution: a stencil at STENCIL of a 934-unit Mech
 is about eight texels high, legible close up and texture from afar.
+
+`--number-beyond X` (opt-in) keeps the unit number off side plates whose middle
+stands nearer the centre line than X units: the Flashman's largest was the hub
+on its hip block's side, inside the leg's pod, where nobody would read it.
 
 `--check-number-pairs` requires a paired number to be placed successfully on
 both sides before accepting it. A plate can pass the initial size check but
@@ -170,8 +176,9 @@ YELLOW = (226, 172, 22)
 
 def options():
     args = sys.argv[sys.argv.index("--") + 1:]
-    parsed = {"seed": 3, "insignia-forward": 0.0, "lens": [], "lens-at": [], "unpaired-plates": False,
-              "check-number-pairs": False, "mirror-exact": False, "number-under-insignia": False}
+    parsed = {"seed": 3, "insignia-forward": 0.0, "insignia-aside": 0.0, "lens": [], "lens-at": [], "unpaired-plates": False,
+              "check-number-pairs": False, "mirror-exact": False, "number-under-insignia": False,
+              "number-beyond": 0.0}
     positional = []
     it = iter(args)
     for arg in it:
@@ -183,10 +190,14 @@ def options():
             parsed["check-number-pairs"] = True
         elif arg == "--number-under-insignia":
             parsed["number-under-insignia"] = True
+        elif arg == "--number-beyond":
+            parsed["number-beyond"] = float(next(it))
         elif arg == "--seed":
             parsed["seed"] = int(next(it))
         elif arg == "--insignia-forward":
             parsed["insignia-forward"] = float(next(it))
+        elif arg == "--insignia-aside":
+            parsed["insignia-aside"] = float(next(it))
         elif arg == "--lens":
             parsed["lens"].append(tuple(float(v) for v in next(it).split(",")))
         elif arg == "--lens-at":
@@ -408,9 +419,10 @@ def main():
     # place straddles a fold of the new model (the Catapult's nose, 60 units:
     # the owner's call, 2026-09-27). Everything below reads the moved plates.
     for ob in low:
-        if ob.type == "MESH" and "DEC" in ob.name and o["insignia-forward"]:
+        if ob.type == "MESH" and "DEC" in ob.name and (o["insignia-forward"] or o["insignia-aside"]):
             moved = ob.matrix_world.copy()
             moved.translation.y -= o["insignia-forward"]
+            moved.translation.x += o["insignia-aside"]
             ob.matrix_world = moved
     bpy.context.view_layer.update()
     parts = [ob for ob in low if ob.type == "MESH" and ob.data.uv_layers
@@ -584,7 +596,8 @@ def main():
     # the largest facing forward.
     digits = next(x for x in kit if x["kind"] == "digits")
     sides = sorted((k for k in board if abs(board[k].normal[0]) >= 0.75
-                    and board[k].normal[0] * board[k].centre[0] > 0), key=lambda k: -count[k])
+                    and board[k].normal[0] * board[k].centre[0] > 0
+                    and abs(board[k].centre[0]) >= o["number-beyond"]), key=lambda k: -count[k])
     fronts = sorted((k for k in board if board[k].normal[1] <= -0.75), key=lambda k: -count[k])
     # Each side takes its own, the largest that fits there: arms and torsos
     # are not mirrored, so a mirror plate may not exist. The front takes one

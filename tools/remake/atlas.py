@@ -39,6 +39,12 @@ MIN_TEXELS = 4.0
 # (60, 120) 308, 60.1%, 35.4%. Past (45, 90) the stretch grows faster than
 # the texels.
 UNWRAP_ANGLES = (45, 90)
+# `resplit`: a face is squashed under this share of its island's texel density (area), and an island is cut again
+# when that share of its surface is squashed.
+RESPLIT_DENSITY = 0.1
+RESPLIT_SHARE = 0.03
+# and the most a thin island is then enlarged: a sliver of no width enlarged to MIN_TEXELS was as long as the atlas.
+RESPLIT_GROW = 4.0
 # Each island is turned square to the texel grid, and the pack turns islands
 # only by quarter turns: packed at any angle, a third of the Catapult's flat
 # upright plates lay more than 20 degrees off the grid and mirrored plates
@@ -169,7 +175,7 @@ def dense_faces(ob, region):
     return picked
 
 
-def unwrap(parts, size, gap=UNWRAP_GAP, min_texels=MIN_TEXELS, angles=None, dense=None):
+def unwrap(parts, size, gap=UNWRAP_GAP, min_texels=MIN_TEXELS, angles=None, dense=None, resplit=False):
     """**The atlas: one island a plate, none thinner than `min_texels`.**
 
     `dense` (opt-in: (part name, (x0, x1, z0, z1), factor)) gives one region
@@ -191,6 +197,13 @@ def unwrap(parts, size, gap=UNWRAP_GAP, min_texels=MIN_TEXELS, angles=None, dens
        about its centre to that thickness, and the atlas packed again: a small
        surface is given more texels than its share rather than fewer than it
        can hold.
+
+    `resplit` (opt-in, the Nova's arms, 2026-12-23): an island that wraps a
+    closed or branching shape (thin plates merged round a clevis) comes out of
+    the angle-based unwrap with most of its surface squashed into a point: a
+    tenth of each arm had no texels, and nothing said so. Such an island
+    (RESPLIT_SHARE of its area under RESPLIT_DENSITY of its own density) is cut
+    into its faces' six directions, and everything unwrapped again.
 
     Returns what the atlas came to."""
     import math
@@ -322,13 +335,97 @@ def unwrap(parts, size, gap=UNWRAP_GAP, min_texels=MIN_TEXELS, angles=None, dens
             bm.to_mesh(ob.data)
             bm.free()
 
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.unwrap(method="ANGLE_BASED", fill_holes=True, correct_aspect=True,
-                      margin_method="FRACTION", margin=gap)
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.average_islands_scale()
-    bpy.ops.object.mode_set(mode="OBJECT")
+    def flatten():
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.unwrap(method="ANGLE_BASED", fill_holes=True, correct_aspect=True,
+                          margin_method="FRACTION", margin=gap)
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.average_islands_scale()
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    flatten()
+    resplit_count = 0
+    for turn in range(4 if resplit else 0):
+        again = 0
+        for ob in parts:
+            label = labels[ob.name]
+            bm = bmesh.new()
+            bm.from_mesh(ob.data)
+            bm.faces.ensure_lookup_table()
+            uv = bm.loops.layers.uv.active
+            faces_of = {}
+            for f in bm.faces:
+                faces_of.setdefault(int(label[f.index]), []).append(f)
+            fresh = int(max(label)) + 1
+            for k, faces in faces_of.items():
+                rows = []
+                for f in faces:
+                    c = [l[uv].uv for l in f.loops]
+                    rows.append((sum(abs((c[i] - c[0]).cross(c[i + 1] - c[0])) / 2 for i in range(1, len(c) - 1)), f.calc_area()))
+                flat, solid = sum(r[0] for r in rows), sum(r[1] for r in rows)
+                # The island's own density, by its better half: a squashed majority drags the mean with it.
+                ratios = sorted(r[0] / max(r[1], 1e-9) for r in rows)
+                own = max(flat / max(solid, 1e-9), ratios[len(ratios) // 2])
+                bad = sum(a3 for a2, a3 in rows if a2 < RESPLIT_DENSITY * own * a3)
+                if len(faces) < 3 or bad < RESPLIT_SHARE * solid:
+                    continue
+                again += 1
+                way = {}
+                for f in faces:
+                    n = f.normal
+                    axis = max(range(3), key=lambda i: abs(n[i]))
+                    way[f] = (axis, n[axis] > 0)
+                left = set(faces)
+                while left:
+                    seed = left.pop()
+                    stack = [seed]
+                    while stack:
+                        f = stack.pop()
+                        label[f.index] = fresh
+                        for e in f.edges:
+                            for h in e.link_faces:
+                                if h in left and way[h] == way[seed]:
+                                    left.discard(h)
+                                    stack.append(h)
+                    fresh += 1
+                # The slivers go with the neighbour they share most with, but in the last turn, so that a merge
+                # that squashes again is not the end of it.
+                for _ in range(6 if turn < 3 else 0):
+                    inside = set(faces)
+                    sub = {}
+                    for f in faces:
+                        sub.setdefault(int(label[f.index]), []).append(f)
+                    changed = False
+                    for j, group in sorted(sub.items(), key=lambda kv: sum(f.calc_area() for f in kv[1])):
+                        group = [f for f in group if label[f.index] == j]
+                        rim, shared = 0.0, {}
+                        for f in group:
+                            for e in f.edges:
+                                others = [h for h in e.link_faces if h is not f]
+                                if all(label[h.index] == j for h in others) and others:
+                                    continue
+                                rim += e.calc_length()
+                                for h in others:
+                                    if h in inside:
+                                        shared[int(label[h.index])] = shared.get(int(label[h.index]), 0.0) + e.calc_length()
+                        thick = 2 * sum(f.calc_area() for f in group) / max(rim, 1e-9)
+                        if shared and thick * density < min_texels:
+                            into = max(shared, key=shared.get)
+                            for f in group:
+                                label[f.index] = into
+                            changed = True
+                    if not changed:
+                        break
+            for e in bm.edges:
+                faces = e.link_faces
+                e.seam = bool(len(faces) == 2 and label[faces[0].index] != label[faces[1].index])
+            bm.to_mesh(ob.data)
+            bm.free()
+        if not again:
+            break
+        resplit_count += again
+        flatten()
     dense_report = None
     if dense is not None:
         ob = bpy.data.objects[dense[0]]
@@ -387,7 +484,8 @@ def unwrap(parts, size, gap=UNWRAP_GAP, min_texels=MIN_TEXELS, angles=None, dens
             uv = bm.loops.layers.uv.active
             label = labels[ob.name]
             thick = island_thickness(bm, label, uv_measure(uv))
-            grow = {k: min_texels / (t * size) for k, t in thick.items() if t * size < min_texels}
+            grow = {k: min(min_texels / max(t * size, 1e-6), RESPLIT_GROW if resplit else math.inf)
+                    for k, t in thick.items() if t * size < min_texels}
             for k, factor in grow.items():
                 loops = [l for f in bm.faces if label[f.index] == k for l in f.loops]
                 centre = sum((l[uv].uv for l in loops), loops[0][uv].uv * 0) / len(loops)
@@ -403,6 +501,8 @@ def unwrap(parts, size, gap=UNWRAP_GAP, min_texels=MIN_TEXELS, angles=None, dens
               "thinnest_texels": round(smallest, 2), "atlas_used": round(used, 4)}
     if dense_report is not None:
         report["dense"] = dense_report
+    if resplit:
+        report["resplit"] = resplit_count
     return report
 
 

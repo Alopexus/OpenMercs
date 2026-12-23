@@ -12,6 +12,9 @@ triangle centres as well as its vertices (`reach`): for a static model from
 `prepare_static.py`, whose round hull sags between vertices that all lie on
 the detail.
 
+`--resplit 1` (opt-in, the Nova): an island the unwrap squashed into a point
+is cut again (`atlas.unwrap`'s `resplit`).
+
 The game mesh is about 20,000 triangles; the detail that makes the model read
 as modern (panel lines, rivets, seams) exists only in the full-detail parts,
 about 1.5 million. This moves it across once, as three maps sharing one UV
@@ -73,7 +76,7 @@ CURVATURE_RANGE = (0.44, 0.56)
 
 def options():
     args = sys.argv[sys.argv.index("--") + 1:]
-    parsed = {"size": 2048, "ao-samples": 64, "dense": None, "reach-at": "vertices"}
+    parsed = {"size": 2048, "ao-samples": 64, "dense": None, "reach-at": "vertices", "resplit": 0}
     positional = []
     it = iter(args)
     for arg in it:
@@ -210,7 +213,7 @@ def main():
 
     # One atlas for every baked part: one island a plate, none thinner than
     # atlas.MIN_TEXELS (`atlas.unwrap`).
-    layout = unwrap([l for l, _ in pairs], size, dense=opts["dense"])
+    layout = unwrap([l for l, _ in pairs], size, dense=opts["dense"], resplit=bool(opts["resplit"]))
     print("atlas: " + ", ".join(f"{k} {v}" for k, v in layout.items()))
 
     normal = image("normal", size)
