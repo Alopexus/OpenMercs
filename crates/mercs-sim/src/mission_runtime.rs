@@ -3100,6 +3100,9 @@ pub struct MissionRuntime {
     /// slot and expands the selector `0x2100` to the group's home. Read by
     /// the rule pass. See [`crate::state_entry`].
     pub state_entry: crate::state_entry::StateEntry,
+    /// **Whose rules have the leader's selector expanded** (`RULE` version
+    /// 151, ADR 0323). See [`crate::leader_selector`].
+    pub leader_selector: crate::leader_selector::LeaderSelector,
     /// **How a body hit picks its torso** (`RULE` version 95, ADR 0167):
     /// the salted roll this project used before by default, so every
     /// harness and recording flies it; the original's draw off the shared
@@ -4111,6 +4114,7 @@ impl MissionRuntime {
             follow_relief: true,
             chassis_roots: crate::chassis_roots::ChassisRoots::Authored,
             state_entry: crate::state_entry::StateEntry::Held,
+            leader_selector: crate::leader_selector::LeaderSelector::WorldSlot,
             torso_draw: crate::torso_draw::TorsoDraw::Salted,
             thrown_muzzles: crate::thrown_muzzles::ThrownMuzzles::FireOn,
             missing_muzzles: crate::missing_muzzles::MissingMuzzles::StandIn,
@@ -7974,6 +7978,17 @@ impl MissionRuntime {
             targets.working = home;
         }
 
+        // **The group's leader** (`RULE` 151, [`crate::leader_selector`]): an
+        // entry the rules took at the selector `0x2201`, likewise.
+        let ours = self.ai[index].group == self.pilots[0].group;
+        if self.leader_selector.expands(ours)
+            && decided.is_some_and(|taken| taken.applied)
+            && self.ai[index].rules.targets.persistent == ai::GROUP_LEADER_SELECTOR
+            && !self.bots.iter().any(|bot| bot.ai == index)
+        {
+            self.expand_the_leader(index, slot, ours);
+        }
+
         // A patrolling actor that has just been diverted stores the route target it
         // left, which is what the `0x2101` selector later resolves to.
         if was_patrolling
@@ -7992,6 +8007,40 @@ impl MissionRuntime {
             self.report_lancemate(index, crate::lance_voices::REPORT_TARGET_DESTROYED);
         }
         decided
+    }
+
+    /// **An actor sent to its group's leader is sent to whom that is**
+    /// (`RULE` 151): the player for the player's group (`ours`), else the
+    /// first member still standing, and no target at all where it cannot be
+    /// resolved. The leader itself goes idle, as [`Self::run_transition`]
+    /// sends it.
+    fn expand_the_leader(&mut self, index: usize, slot: u8, ours: bool) {
+        let leader = if ours {
+            self.player_world_slot()
+        } else {
+            let group = self.ai[index].group;
+            (0..self.ai.len())
+                .filter(|member| {
+                    self.ai[*member].group == group && !self.ai[*member].mech.destroyed
+                })
+                .filter_map(|member| self.ai_slot(member))
+                .min()
+        };
+        if leader == Some(slot) {
+            let rules = &mut self.ai[index].rules;
+            (rules.state, _) =
+                ai_rules::classic_follow_leader_entry(rules.state, ai::GROUP_LEADER_SELECTOR, true);
+            rules.targets.persistent = 0;
+            rules.targets.working = 0;
+            return;
+        }
+        let leader = leader
+            .map(|leader| TargetHandle::new(TargetFamily::Actor, leader))
+            .filter(|leader| self.pursuit_target_of(index, slot, *leader).is_some())
+            .map_or(0, |leader| leader.0);
+        let targets = &mut self.ai[index].rules.targets;
+        targets.persistent = leader;
+        targets.working = leader;
     }
 
     /// **Install `rule` and `scene`'s defended craft** (R16, `RULE` 67),
@@ -34916,6 +34965,73 @@ mod tests {
         assert_eq!(runtime.ai[0].rules.state, AiState::Idle as i16);
         assert_eq!(runtime.ai[0].rules.targets.working, 0);
         assert_eq!(runtime.ai[0].entered_state, AiState::Idle as i16);
+    }
+
+    /// **A rule that names the leader goes to the group's leader** (`RULE`
+    /// 151, [`crate::leader_selector`]): his target lost in `attack` with
+    /// nothing saved, each of the player's two wingmen follows the player.
+    /// Another group's follower keeps the raw word unless every group's rules
+    /// are expanded, and then it follows the first of its group still
+    /// standing, who goes idle himself.
+    #[test]
+    fn a_rule_that_names_the_leader_goes_to_him() {
+        use crate::leader_selector::LeaderSelector;
+        let follow = AiState::Follow as i16;
+        let raw = (follow, ai::GROUP_LEADER_SELECTOR);
+        let idle = (AiState::Idle as i16, 0);
+        for (rule, ours) in [
+            (LeaderSelector::WorldSlot, true),
+            (LeaderSelector::PlayersGroup, true),
+            (LeaderSelector::PlayersGroup, false),
+            (LeaderSelector::EveryGroup, true),
+            (LeaderSelector::EveryGroup, false),
+        ] {
+            let mut runtime = engagement(&[
+                (0.0, 4_000.0),
+                (2_000.0, 4_000.0),
+                (4_000.0, 4_000.0),
+                (0.0, 40_000.0),
+            ]);
+            runtime.leader_selector = rule;
+            let of = |runtime: &MissionRuntime, actor: usize| runtime.actor_handles[actor].unwrap();
+            let player = of(&runtime, 0).0;
+            let group = if ours { PLAYER_GROUP } else { 5 };
+            for index in 0..3 {
+                runtime.ai[index].group = group;
+                let slot = i32::from(of(&runtime, index + 1).slot());
+                runtime.world.actors.get_mut(slot).unwrap().group = u32::from(group);
+            }
+            // The first of them has fallen.
+            runtime.ai[0].mech.destroyed = true;
+            let gone = of(&runtime, 4);
+            let actor = runtime.world.actors.get_mut(i32::from(gone.slot()));
+            let actor = actor.unwrap();
+            actor.flags = actor.flags.union(ContactFlags::DESTRUCTION_B);
+            let mut after = Vec::new();
+            for index in [1, 2] {
+                let slot = runtime.ai_slot(index).unwrap();
+                let rules = &mut runtime.ai[index].rules;
+                rules.state = AiState::Attack as i16;
+                rules.targets.persistent = gone.0;
+                rules.targets.working = gone.0;
+                rules.saved.clear();
+                runtime.ai[index].entered_state = AiState::Attack as i16;
+                let decided = runtime.evaluate_actor(index, slot);
+                assert!(decided.is_some_and(|taken| taken.applied), "{rule:?}");
+                runtime.apply_state_transition(index);
+                let rules = &runtime.ai[index].rules;
+                assert_eq!(rules.targets.persistent, rules.targets.working);
+                after.push((rules.state, rules.targets.working));
+            }
+            let wanted = match (rule, ours) {
+                (LeaderSelector::WorldSlot, _) | (LeaderSelector::PlayersGroup, false) => {
+                    [raw, raw]
+                }
+                (_, true) => [(follow, player), (follow, player)],
+                (LeaderSelector::EveryGroup, false) => [idle, (follow, of(&runtime, 2).0)],
+            };
+            assert_eq!(after, wanted, "{rule:?}, ours {ours}");
+        }
     }
 
     /// **Arm 0 asks for the unstick once its target is inside 4,500 units**

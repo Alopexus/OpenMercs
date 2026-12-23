@@ -63,6 +63,7 @@ pub mod kill_credit;
 pub mod lance_voices;
 pub mod lead;
 pub mod lead_rise;
+pub mod leader_selector;
 pub mod machine_gun_rounds;
 pub mod manoeuvre;
 pub mod manoeuvre_gate;

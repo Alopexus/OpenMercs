@@ -2,8 +2,9 @@
 
 Status: **the original's chain is read from the hiring hall to the debrief, in
 both builds' shells and simulations where stated; the fighter is seated only
-beside a lance of at most one wingman; built with its faults mended for
-Enhanced, `RULE` 149** ([ADR 0321](../decisions/0321-a-hired-aerotech-flies-with-the-lance.md)).
+beside a lance of at most one wingman; built with its faults mended, `RULE`
+149 for Enhanced and 150 for Classic** ([ADR 0321](../decisions/0321-a-hired-aerotech-flies-with-the-lance.md),
+[ADR 0322](../decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md)).
 Static reading and an archive census: no flight of the original was watched.
 
 This is a specification of what the original does with the one support pilot a
@@ -34,8 +35,8 @@ the starmate limits and the fighter's configuration are the same in both.
   `ALT+C` calls him back.
 - **He flies at a fixed 45 m above the map's zero height**, not above the
   ground. Where the ground is higher, he is inside it or far under it.
-- **This project flies him under Enhanced's rules** beside any lance, over the
-  ground under him; Classic does not have him yet.
+- **This project flies him** beside any lance, over the ground under him, in
+  both presets. Under Enhanced he answers a craft that comes after him.
 
 ## Before the mission
 
@@ -220,9 +221,9 @@ This was read in the 16-bit build only.
 
 ## This project
 
-Under Enhanced (`RULE` 149, [ADR 0321](../decisions/0321-a-hired-aerotech-flies-with-the-lance.md)),
-single player. Classic, every recording from before 149 and co-op fly without
-him.
+Under Enhanced from `RULE` 149 ([ADR 0321](../decisions/0321-a-hired-aerotech-flies-with-the-lance.md)) and Classic
+from 150 ([ADR 0322](../decisions/0322-the-hired-fighter-answers-craft-and-flies-in-classic.md)), single player. A
+recording from before its preset had him, and co-op, fly without him.
 
 | Step | Where |
 | --- | --- |
@@ -234,6 +235,8 @@ him.
 | The seat | `seat_aerotech` (`mercs-session/src/launch.rs`), `JoiningFormation::seat_leader` |
 | His height and his circle | `mercs_sim::hired_fighter` |
 | Staying with the player until he is sent | `MissionRuntime::keep_hired_fighter_on_the_player` |
+| Answering an aircraft or a DropShip after him (Enhanced, `RULE` 150) | `hired_fighter::Defence`, `MissionRuntime::step_hired_defence` |
+| Each pilot drawn in his own fighter (a lever, off) | `hired_fighter_look.rs` (client) |
 | Orders | `command_computer::leader_takes`: attack and join, addressed alone |
 | The keys | `Alt+X`, `Alt+C`; *Aerotech strike* and *Aerotech recall* on the Controls page |
 | The menu, the radial and the touch screen | *Aerotech* where the original has *Command Point 5*; `ORDERS`, `AERO` |
@@ -261,17 +264,12 @@ the two scouts of group 1 turn on him and do not reach the marker that raises th
 number of wingmen, so the player's hidden record 1 stays open; on `wol4scn1` record 2, a destroy, comes 45 seconds
 later. Both are enemies fighting him as they do a lancemate. dom1 and out2 bar him, so their records do not meet him.
 
-**A rule that names the leader's selector is not expanded here.** `DEFLT`'s way back from a lost target is *follow*
-`0x2201`; the original expands it at the entry to the group's leader, and this project keeps the raw word, which
-reads as world slot 1. Measured on `bet1scn1` in both presets with two wingmen: the second, back from a kill, walks to
-whoever holds slot 1 and not to the player. The first wingman does not show it, for a group's first AI member takes
-the leader's rewrite and is sent back to the player. The hired fighter is kept from it; the lancemates are not, for
-that would change recorded flights and wants a rule of its own.
+**A rule that names the leader's selector** (`0x2201`) used to send the second of two wingmen, back from a kill, to
+whoever stood in world slot 1. `RULE` 151 sends him to the player
+([AI transition rules](ai-transition-rules.md#the-leaders-selector)). The hired fighter never took that way.
 
-What a later build could add: each pilot in the fighter his record names (all
-eight have a chassis and a model in the archive, though the shell's table spells
-`reiver` as `riever`, which names nothing), loadouts that differ, a time on
-station, repair costs, and co-op.
+What a later build could add: loadouts that differ, a time on station, repair
+costs, and co-op.
 
 ## What this corrected
 

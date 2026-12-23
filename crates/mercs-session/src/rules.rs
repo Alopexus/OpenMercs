@@ -605,6 +605,12 @@ pub struct FlightRules {
     /// 0322): under Enhanced he answers a craft that comes after him.
     /// `MERCS_HIRED_CONDUCT=escort` for nobody.
     pub hired_conduct: mercs_sim::hired_fighter::HiredConduct,
+    /// Whose rules send an actor to its group's leader where they name him
+    /// (`mercs_sim::leader_selector::LeaderSelector`, `RULE` version 151, ADR
+    /// 0323): the player's group's in both columns, so that a wingman comes
+    /// back to the player after a kill; nobody's in an older recording.
+    /// `MERCS_LEADER_SELECTOR=slot` for that.
+    pub leader_selector: mercs_sim::leader_selector::LeaderSelector,
     /// Whether and when an AI actor's drive reverses while its manoeuvre
     /// holds the reverse byte (`mercs_sim::ai_backoff::AiBackoff`, `RULE`
     /// versions 124 and 130, ADR 0246 and 0256): once the walk cycle reaches
@@ -1395,6 +1401,17 @@ impl FlightRules {
                 }
                 mercs_campaign::ruleset::HiredFighter::Flown => {
                     mercs_sim::hired_fighter::HiredFighter::Flown
+                }
+            },
+            leader_selector: match resolved.rules.leader_selector {
+                mercs_campaign::ruleset::LeaderSelector::WorldSlot => {
+                    mercs_sim::leader_selector::LeaderSelector::WorldSlot
+                }
+                mercs_campaign::ruleset::LeaderSelector::PlayersGroup => {
+                    mercs_sim::leader_selector::LeaderSelector::PlayersGroup
+                }
+                mercs_campaign::ruleset::LeaderSelector::EveryGroup => {
+                    mercs_sim::leader_selector::LeaderSelector::EveryGroup
                 }
             },
             hired_conduct: match resolved.rules.hired_conduct {

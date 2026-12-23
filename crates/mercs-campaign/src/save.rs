@@ -52,8 +52,8 @@ use crate::ruleset::{
     EmptySections, EntryFlags, Fades, Falls, FlamerHeatCap, FlyerClass, FlyerContact, FlyerWrecks,
     FormationFrame, GroundRelief, GroupKeys, HeadThrow, HeldWake, HiredConduct, HiredFighter,
     HoverStrafe, HudStyle, HullAlignment, JumpLanding, JumpLift, Landing, LbtFlee, LeadRise,
-    LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels, MekJoin,
-    MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
+    LeaderSelector, LegLoss, LightLaw, MachineGunRounds, ManoeuvreGate, Masc, MechGait, MechModels,
+    MekJoin, MissileAgility, MissileAim, MissileLead, MissileLetGo, MissileLock, MissileSight,
     MissingMuzzles, MusicLoop, NarcBeacon, NukeMarkers, ObjectiveRepairs, ObstacleSide, OpenBoxes,
     OpenFloor, OpenProbe, PairFrame, PathClearance, PathGround, PathKeepOff, PathRepairs,
     PlayerAttack, Presentation, ReliefAi, ReticleLock, RoofTiers, Rotor, Rules, Ruleset,
@@ -1147,7 +1147,13 @@ const HEAD_VERSION: u16 = 1;
 /// 149, which stored 0 as its column, takes 1 ([`take_corrections`]). A save
 /// that predates it takes its column's. **A recording that predates it
 /// replays as flown**: 0, and 149's byte as stored.
-const RULESET_VERSION: u16 = 150;
+/// 151 (the owner, asked whether the second wingman, who after a kill walked
+/// to the wrong place, should be mended: "yes to all") appends one byte:
+/// **whose rules have the leader's selector expanded**, 0 nobody's, 1 the
+/// player's group's, 2 every group's, the original's (both columns 1; ADR
+/// 0323). A save that predates it takes its column's. **A recording that
+/// predates it replays as flown**: nobody's.
+const RULESET_VERSION: u16 = 151;
 /// The version from which a hired aerotech pilot flies in Classic's column
 /// too (`RULE` 150).
 const CLASSIC_HIRED_FIGHTER_VERSION: u16 = 150;
@@ -2554,6 +2560,14 @@ fn write_ruleset(body: &mut Body, ruleset: &Ruleset) {
         HiredConduct::Defends => 1,
         HiredConduct::Direct => 2,
     });
+    // Version 151: one byte. Whose rules send an actor to its group's leader
+    // where they name him: 0 nobody's, 1 the player's group's, 2 every
+    // group's (`mercs_sim::leader_selector`).
+    body.u8(match rules.leader_selector {
+        LeaderSelector::WorldSlot => 0,
+        LeaderSelector::PlayersGroup => 1,
+        LeaderSelector::EveryGroup => 2,
+    });
 }
 
 fn write_career(body: &mut Body, career: &Career) {
@@ -3147,6 +3161,10 @@ pub fn decode_ruleset(bytes: &[u8]) -> Result<Ruleset, SaveError> {
     // Flown before version 150: he circles and answers nobody.
     if version < 150 {
         ruleset.rules.hired_conduct = HiredConduct::Escort;
+    }
+    // Flown before version 151: the leader's selector was world slot 1.
+    if version < 151 {
+        ruleset.rules.leader_selector = LeaderSelector::WorldSlot;
     }
     Ok(ruleset)
 }
@@ -4955,6 +4973,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: Rules::ENHANCED.masc,
         hired_fighter: Rules::ENHANCED.hired_fighter,
         hired_conduct: Rules::ENHANCED.hired_conduct,
+        leader_selector: Rules::ENHANCED.leader_selector,
     };
     let presentation = Presentation {
         texture_filter: cursor.code("texture filter", |c| match c {
@@ -6390,6 +6409,17 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
     } else {
         None
     };
+    // Version 151: whose rules have the leader's selector expanded.
+    let leader_selector = if version >= 151 {
+        Some(cursor.code("leader selector", |c| match c {
+            0 => Some(LeaderSelector::WorldSlot),
+            1 => Some(LeaderSelector::PlayersGroup),
+            2 => Some(LeaderSelector::EveryGroup),
+            _ => None,
+        })?)
+    } else {
+        None
+    };
     // A setting the version predates takes Classic's value when everything
     // the save does record is Classic's, and the default, Enhanced's,
     // otherwise. So no older save changes preset on loading. Each group
@@ -6545,6 +6575,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: masc.unwrap_or(Rules::CLASSIC.masc),
         hired_fighter: hired_fighter.unwrap_or(Rules::CLASSIC.hired_fighter),
         hired_conduct: hired_conduct.unwrap_or(Rules::CLASSIC.hired_conduct),
+        leader_selector: leader_selector.unwrap_or(Rules::CLASSIC.leader_selector),
         ..rules
     }) == Rules::CLASSIC;
     let column = if classic {
@@ -6661,6 +6692,7 @@ fn read_ruleset_as_stored(cursor: &mut Cursor<'_>, version: u16) -> Result<Rules
         masc: masc.unwrap_or(column.masc),
         hired_fighter: hired_fighter.unwrap_or(column.hired_fighter),
         hired_conduct: hired_conduct.unwrap_or(column.hired_conduct),
+        leader_selector: leader_selector.unwrap_or(column.leader_selector),
         ..rules
     };
     let as_classic = Presentation {
@@ -7620,7 +7652,8 @@ mod tests {
     /// From `0xc35f_0744_6d3f_778d` by version 148, its value.
     /// From `0x2e0a_b13b_ce9f_dc8d` by version 149's byte, the hired fighter.
     /// From `0xdb0d_fce4_1e5b_fbbc` by version 150's byte, his conduct.
-    const FIXTURE_FINGERPRINT: u64 = 0x8cc6_f016_8c82_ab53;
+    /// From `0x8cc6_f016_8c82_ab53` by version 151's byte, the leader.
+    const FIXTURE_FINGERPRINT: u64 = 0x67cb_a578_cd2d_313a;
 
     #[test]
     fn repair_targets_round_trip_and_version_one_mechs_still_load() {
@@ -7640,6 +7673,7 @@ mod tests {
                 body[2..6].copy_from_slice(&1u32.to_le_bytes());
             }
             if tag == TAG_RULESET {
+                assert_eq!(body.pop(), Some(1), "version 151's leader, our group's");
                 assert_eq!(body.pop(), Some(1), "version 150's conduct, defends");
                 assert_eq!(body.pop(), Some(1), "version 149's hired fighter, flown");
                 assert_eq!(body.pop(), Some(2), "version 147's MASC, MWO's (148)");
@@ -9402,6 +9436,7 @@ mod tests {
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
                     hired_conduct: preset.rules.hired_conduct,
+                    leader_selector: preset.rules.leader_selector,
                     difficulty: preset.rules.difficulty,
                     splash_sphere: preset.rules.splash_sphere,
                     ..loaded.rules
@@ -9565,6 +9600,7 @@ mod tests {
                         masc: flat_flown.rules.masc,
                         hired_fighter: flat_flown.rules.hired_fighter,
                         hired_conduct: flat_flown.rules.hired_conduct,
+                        leader_selector: flat_flown.rules.leader_selector,
                         difficulty: flat_flown.rules.difficulty,
                         splash_sphere: flat_flown.rules.splash_sphere,
                         ..replayed.rules
@@ -9848,6 +9884,7 @@ mod tests {
                     masc: preset.rules.masc,
                     hired_fighter: preset.rules.hired_fighter,
                     hired_conduct: preset.rules.hired_conduct,
+                    leader_selector: preset.rules.leader_selector,
                     ..replayed.rules
                 },
                 preset.rules,
@@ -9897,7 +9934,8 @@ mod tests {
             // The footing's byte stands before V10's two from version 32,
             // W12's one from version 34 and V11's three from version 36.
             let after = |version: u16| match version {
-                150.. => 93,
+                151.. => 94,
+                150 => 93,
                 149 => 92,
                 147..=148 => 91,
                 146 => 90,
@@ -10109,6 +10147,7 @@ mod tests {
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
                         hired_conduct: preset.rules.hired_conduct,
+                        leader_selector: preset.rules.leader_selector,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10269,6 +10308,7 @@ mod tests {
                         masc: preset.rules.masc,
                         hired_fighter: preset.rules.hired_fighter,
                         hired_conduct: preset.rules.hired_conduct,
+                        leader_selector: preset.rules.leader_selector,
                         difficulty: preset.rules.difficulty,
                         splash_sphere: preset.rules.splash_sphere,
                         ..replayed.rules
@@ -10481,6 +10521,7 @@ mod tests {
                 masc: old_enhanced.rules.masc,
                 hired_fighter: old_enhanced.rules.hired_fighter,
                 hired_conduct: old_enhanced.rules.hired_conduct,
+                leader_selector: old_enhanced.rules.leader_selector,
                 ..replayed.rules
             },
             old_enhanced.rules,
@@ -10816,6 +10857,7 @@ mod tests {
                 masc: Rules::ENHANCED.masc,
                 hired_fighter: Rules::ENHANCED.hired_fighter,
                 hired_conduct: Rules::ENHANCED.hired_conduct,
+                leader_selector: Rules::ENHANCED.leader_selector,
                 // Its repairs alone, both columns' at 126 (`RULE` 144).
                 objective_repairs: ObjectiveRepairs::Corrected,
                 ..unled
@@ -10847,6 +10889,7 @@ mod tests {
                     masc: Masc::Absent,
                     hired_fighter: HiredFighter::Absent,
                     hired_conduct: HiredConduct::Escort,
+                    leader_selector: LeaderSelector::WorldSlot,
                     ..flown
                 },
                 "a recording at {version}"
@@ -10902,6 +10945,7 @@ mod tests {
                     masc: Rules::ENHANCED.masc,
                     hired_fighter: Rules::ENHANCED.hired_fighter,
                     hired_conduct: Rules::ENHANCED.hired_conduct,
+                    leader_selector: Rules::ENHANCED.leader_selector,
                     // Its repairs alone, both columns' at 129 (`RULE` 144).
                     objective_repairs: ObjectiveRepairs::Corrected,
                     ..forward
@@ -11672,6 +11716,11 @@ mod tests {
                 1,
                 vec![field!(hired_conduct: HiredConduct; columns HiredConduct::Escort, HiredConduct::Defends; stores HiredConduct::Direct; replays HiredConduct::Escort)],
             ),
+            Rule::since(
+                151,
+                1,
+                vec![field!(leader_selector: LeaderSelector; columns LeaderSelector::PlayersGroup, LeaderSelector::PlayersGroup; stores LeaderSelector::WorldSlot, LeaderSelector::EveryGroup; replays LeaderSelector::WorldSlot)],
+            ),
         ]
     }
 
@@ -11921,6 +11970,7 @@ mod tests {
         expected.rules.masc = Masc::Absent;
         expected.rules.hired_fighter = HiredFighter::Absent;
         expected.rules.hired_conduct = HiredConduct::Escort;
+        expected.rules.leader_selector = LeaderSelector::WorldSlot;
         assert_eq!(old, expected);
         let loaded = decode(include_bytes!("../tests/fixtures/classic139.save")).unwrap();
         assert_eq!(loaded.ruleset, Ruleset::CLASSIC);
@@ -11946,6 +11996,7 @@ mod tests {
         file.ruleset.rules.masc = Rules::ENHANCED.masc;
         file.ruleset.rules.hired_fighter = Rules::ENHANCED.hired_fighter;
         file.ruleset.rules.hired_conduct = Rules::ENHANCED.hired_conduct;
+        file.ruleset.rules.leader_selector = Rules::ENHANCED.leader_selector;
         assert_eq!(load(&file), file.ruleset);
         file.ruleset = Ruleset::ENHANCED;
         assert_eq!(load(&file), file.ruleset);
@@ -12754,6 +12805,7 @@ mod tests {
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
             hired_conduct: HiredConduct::Escort,
+            leader_selector: LeaderSelector::WorldSlot,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules
@@ -12855,6 +12907,7 @@ mod tests {
             masc: Masc::Absent,
             hired_fighter: HiredFighter::Absent,
             hired_conduct: HiredConduct::Escort,
+            leader_selector: LeaderSelector::WorldSlot,
             difficulty: Difficulty::Unscaled,
             splash_sphere: SplashSphere::Origin,
             ..rules

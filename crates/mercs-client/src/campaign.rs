@@ -1345,6 +1345,18 @@ pub fn overrides_from(var: impl Fn(&str) -> Option<String>) -> Overrides {
         } else {
             None
         },
+        // `slot` (or `off`, `before`) the leader's selector read as world
+        // slot 1, the rule before `RULE` 151; `lance` (or `on`) expanded for
+        // the player's group; `every` (or `original`) for every group.
+        leader_selector: if is(LEADER_SELECTOR_LEVER, &["slot", "off", "before"]) {
+            Some(mercs_campaign::ruleset::LeaderSelector::WorldSlot)
+        } else if is(LEADER_SELECTOR_LEVER, &["lance", "on"]) {
+            Some(mercs_campaign::ruleset::LeaderSelector::PlayersGroup)
+        } else if is(LEADER_SELECTOR_LEVER, &["every", "original"]) {
+            Some(mercs_campaign::ruleset::LeaderSelector::EveryGroup)
+        } else {
+            None
+        },
         texture_filter: var("MERCS_TEXTURE_FILTER").map(|v| {
             if v.eq_ignore_ascii_case("nearest") {
                 TextureFilter::Nearest
@@ -2091,6 +2103,14 @@ pub const HIRED_FIGHTER_LEVER: &str = "MERCS_HIRED_FIGHTER";
 /// and turns about over his head, as the original's. Another than the
 /// column's makes a flight Custom.
 pub const HIRED_CONDUCT_LEVER: &str = "MERCS_HIRED_CONDUCT";
+
+/// **`MERCS_LEADER_SELECTOR=lance|on`, `slot|off|before` or
+/// `every|original`**: whose rules send an actor to its group's leader where
+/// they name him (`RULE` 151, ADR 0323, `mercs_sim::leader_selector`).
+/// `lance` is both columns', the player's group's: a wingman comes back to
+/// the player after a kill. `slot` is the rule before, `every` the
+/// original's, enemies' groups too. Either makes a flight Custom.
+pub const LEADER_SELECTOR_LEVER: &str = "MERCS_LEADER_SELECTOR";
 
 /// **`MERCS_LANDING=hover|authored|original|classic|off` or `ground|on`**:
 /// whether a scripted craft that lands comes to rest on the ground (`RULE`
@@ -4053,6 +4073,19 @@ mod presentation_tests {
                 ..ROW
             },
             LeverRow {
+                test: "a_wingman_comes_back_to_the_player_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.leader_selector),
+                columns: ["PlayersGroup", "PlayersGroup"],
+                lever: LEADER_SELECTOR_LEVER,
+                words: &[
+                    ("slot off before OFF", "WorldSlot"),
+                    ("lance on", "PlayersGroup"),
+                    ("every original", "EveryGroup"),
+                    ("nonsense", COLUMN),
+                ],
+                ..ROW
+            },
+            LeverRow {
                 test: "a_hired_aerotech_defends_himself_in_enhanced_unless_the_lever_or_the_recording_says",
                 read: |f| d(f.hired_conduct),
                 columns: ["Escort", "Defends"],
@@ -5122,6 +5155,16 @@ mod presentation_tests {
                 at: 145,
                 stored: &[],
                 replays: "Windows",
+                words: &[],
+            },
+            // RULE 151: a recording at 150 replays the raw selector.
+            RecordingRow {
+                test: "a_wingman_comes_back_to_the_player_unless_the_lever_or_the_recording_says",
+                read: |f| d(f.leader_selector),
+                careers: both(),
+                at: 150,
+                stored: &[],
+                replays: "WorldSlot",
                 words: &[],
             },
             // RULE 150: a recording at 149 replays him answering nobody.

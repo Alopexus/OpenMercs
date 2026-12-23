@@ -1,6 +1,7 @@
 //! **A hired aerotech pilot's fighter over the ground** (`RULE` version 149,
-//! ADR 0321, Enhanced's column; the owner, 23 December 2026: "Build the
-//! original's fighter with its faults fixed, single player first").
+//! ADR 0321; Enhanced's column, and Classic's from 150; the owner, 23
+//! December 2026: "Build the original's fighter with its faults fixed, single
+//! player first").
 //!
 //! **What both builds do.** The shell seats the support pilot assigned to a
 //! mission as a class 2 craft at formation slot 4 of the player's group
@@ -54,18 +55,19 @@ use mercs_maths::Maths;
 /// **Whether a hired aerotech pilot flies** (`RULE` version 149).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HiredFighter {
-    /// He stays behind: Classic's column and every recording made before
-    /// version 149.
+    /// He stays behind: every recording made before version 149, and Classic's
+    /// column at it.
     #[default]
     Absent,
-    /// He flies: Enhanced's column.
+    /// He flies: both columns.
     Flown,
 }
 
 /// **What he does while he has no order** (`RULE` version 150, ADR 0322).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HiredConduct {
-    /// He circles the player and answers nobody: `RULE` version 149's.
+    /// He circles the player and answers nobody: `RULE` version 149's, and
+    /// Classic's column.
     #[default]
     Escort,
     /// He circles the player and answers an aircraft or a DropShip that comes

@@ -2240,6 +2240,26 @@ pub enum HiredFighter {
     Flown,
 }
 
+/// **Whose rules send an actor to its group's leader where they name him**
+/// (`RULE` version 151, ADR 0323). The owner, 23 December 2026, asked about
+/// "an older wingman fault": "With two wingmen, the second one walks to the
+/// wrong place after a kill instead of back to you", answered "yes to all".
+/// **The player's group's in both columns.** The original expands every
+/// group's; that moves enemies, which he has not been asked. Every recording
+/// made before 151 and `MERCS_LEADER_SELECTOR=slot` (or `off`, `before`)
+/// keep the raw word; `lance` (or `on`) is the columns', `every` (or
+/// `original`) the original's. See `mercs_sim::leader_selector`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaderSelector {
+    /// Nobody's: an actor sent to its leader walks to whoever stands in world
+    /// slot 1. Every recording made before `RULE` version 151.
+    WorldSlot,
+    /// The player's group's: both columns.
+    PlayersGroup,
+    /// Every group's, as the original's.
+    EveryGroup,
+}
+
 /// **What a hired aerotech pilot does while he has no order** (`RULE` version
 /// 150, ADR 0322). The owner, 23 December 2026, asked whether he should
 /// defend himself before he is sent, answering "aircraft and DropShips only,
@@ -2768,6 +2788,10 @@ pub struct Rules {
     /// What he does while he has no order (`RULE` version 150, its byte after
     /// 149's): he answers a craft after him in Enhanced, nobody in Classic.
     pub hired_conduct: HiredConduct,
+    /// Whose rules send an actor to its group's leader where they name him
+    /// (`RULE` version 151, its byte after 150's): the player's group's in
+    /// both.
+    pub leader_selector: LeaderSelector,
 }
 
 impl Rules {
@@ -3063,6 +3087,8 @@ impl Rules {
         // 2026-12-23), and answers nobody, as the original's.
         hired_fighter: HiredFighter::Flown,
         hired_conduct: HiredConduct::Escort,
+        // A wingman is sent back to the player (RULE 151, ADR 0323).
+        leader_selector: LeaderSelector::PlayersGroup,
     };
 
     /// The project's departures, every one: the default.
@@ -3326,6 +3352,8 @@ impl Rules {
         // craft that comes after him (RULE 150, ADR 0322).
         hired_fighter: HiredFighter::Flown,
         hired_conduct: HiredConduct::Defends,
+        // A wingman is sent back to the player (RULE 151, ADR 0323).
+        leader_selector: LeaderSelector::PlayersGroup,
     };
 
     /// The column these settings match, or Custom. **The difficulty is not
@@ -4349,6 +4377,11 @@ mod tests {
         row!("the_hired_fighter_flies_in_both_columns";
             hired_fighter: HiredFighter::Flown, HiredFighter::Flown
             => {hired_fighter: HiredFighter::Absent});
+        // RULE 151's leader: the player's group's in both.
+        row!("the_leader_is_the_player_s_group_s_in_both_columns";
+            leader_selector: LeaderSelector::PlayersGroup, LeaderSelector::PlayersGroup
+            => {leader_selector: LeaderSelector::WorldSlot},
+               {leader_selector: LeaderSelector::EveryGroup});
         // RULE 150's conduct: he answers a craft in Enhanced alone.
         row!("the_hired_conduct_parts_the_columns";
             hired_conduct: HiredConduct::Escort, HiredConduct::Defends
