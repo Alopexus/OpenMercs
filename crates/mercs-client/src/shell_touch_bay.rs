@@ -1128,6 +1128,15 @@ fn personnel_page(
                             Face::Body,
                             palette::TEXT,
                         );
+                        if view.support_flies {
+                            para(
+                                ui,
+                                "In the mission: ORDERS, then AERO, STRIKE and RECALL.",
+                                kit::size::LABEL,
+                                Face::Body,
+                                palette::TEXT_MUTED,
+                            );
+                        }
                     }
                     if !hiring {
                         list_head(ui, "Company expenses");

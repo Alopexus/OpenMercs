@@ -232,7 +232,7 @@ impl Shell {
         }
         match pilot {
             Some(p) if p.selected => {
-                format!("{name} flies this mission. ALT+X sends him in, ALT+C calls him back.")
+                format!("{name} flies this mission and holds his fire until you send him.")
             }
             Some(_) => format!("{name} is not selected and stays behind."),
             None => "An aerotech may fly this mission.".into(),
@@ -266,6 +266,11 @@ impl Shell {
             can_release: self.service_refusal(Service::Release).is_none(),
             support_toggle_available: career.roster_size_limit >= 3,
             support_line: self.aerotech_line(source),
+            support_flies: self.deployed()
+                && career.support.first().is_some_and(|p| p.selected)
+                && contract.is_some_and(|contract| {
+                    hired_aerotech::seat(&self.ruleset.rules, career, contract, source).is_some()
+                }),
             family: self.roster.family,
             query: self.roster.query.clone(),
             selected_support: self

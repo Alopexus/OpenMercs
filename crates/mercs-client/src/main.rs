@@ -9842,7 +9842,9 @@ impl Client {
                     // himself standing at `0`.
                     available: cc::ADDRESSEES
                         .iter()
-                        .filter(|slot| **slot != cc::ALL_POINTS)
+                        // The aerotech at the leader's slot takes no order
+                        // given to all.
+                        .filter(|slot| !matches!(**slot, cc::ALL_POINTS | cc::LEADER_SLOT))
                         .any(|slot| self.runtime.lance_point(*slot).filled),
                 });
                 // **The row's number is the label and the slot is one less**:
@@ -9857,6 +9859,8 @@ impl Client {
                             2 => "Command Point 2",
                             3 => "Command Point 3",
                             4 => "Command Point 4",
+                            // The hired aerotech (`RULE` 149).
+                            _ if point.filled => "Aerotech",
                             _ => "Command Point 5",
                         },
                         detail: if point.filled {
@@ -9894,6 +9898,7 @@ impl Client {
                     2 => "COMMAND POINT 2",
                     3 => "COMMAND POINT 3",
                     4 => "COMMAND POINT 4",
+                    _ if self.runtime.lance_point(slot).filled => "AEROTECH",
                     _ => "COMMAND POINT 5",
                 };
                 let mut next = 0;

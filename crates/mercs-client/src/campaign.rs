@@ -6790,6 +6790,13 @@ pub fn selftest_screens(bytes: &[u8]) {
         println!("selftest-shell: terms ok");
         return;
     }
+    // `MERCS_SELFTEST_AEROTECH_PAGES`: the pages that say whether a hired
+    // aerotech flies (`RULE` 149), and nothing else.
+    if std::env::var_os("MERCS_SELFTEST_AEROTECH_PAGES").is_some() {
+        review_aerotech(&mut shell, &archive, &mut shoot);
+        println!("selftest-shell: aerotech ok");
+        return;
+    }
     if let Some(seed) = random_seed {
         let contract = shell.contract.as_mut().unwrap();
         let index = contract.offers.iter().position(|o| o.random).unwrap();
@@ -10185,6 +10192,39 @@ fn review_terms(
             "selftest-shell: terms {name}: screen {:?}, notice {:?}",
             shell.screen, shell.notice
         );
+    }
+}
+
+/// **A company with a hired aerotech on the way to a mission** that lets him
+/// come (`bet1scn1`) and to one that bars him (`buz1scn1`): the roster's
+/// SUPPORT page and the briefing.
+fn review_aerotech(shell: &mut Shell, archive: &Archive, shoot: &mut impl FnMut(&str, &mut Shell)) {
+    use mercs_campaign::progression::ResourceSource;
+    let pilot = archive.person("aerotec5").expect("the archive's pilot");
+    shell.select_tab(mercs_shell::Tab::Contracts);
+    shell.select_offer(0);
+    review_briefing(shell, archive);
+    let career = shell.career.as_mut().expect("a company");
+    let identity = career.allocate_identity();
+    career.support.push(mercs_campaign::career::Support {
+        resource: Some("aerotec5".into()),
+        name: pilot.name,
+        identity: Some(identity),
+        salary: pilot.salary,
+        selected: true,
+        attributes: pilot.attributes,
+        text: pilot.text_a,
+        chassis_key: pilot.text_b,
+        removal: false,
+        biography: pilot.biography,
+    });
+    for (scene, name) in [("bet1scn1", "flies"), ("buz1scn1", "barred")] {
+        shell.contract.as_mut().expect("a contract").scenario = scene.into();
+        shell.screen = mercs_shell::Screen::Briefing;
+        shoot(&format!("aerotech-{name}-briefing"), shell);
+        shell.select_tab(mercs_shell::Tab::Personnel);
+        shell.personnel_family(mercs_shell::shell::PersonnelFamily::Support);
+        shoot(&format!("aerotech-{name}"), shell);
     }
 }
 

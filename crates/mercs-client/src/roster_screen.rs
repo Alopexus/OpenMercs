@@ -318,6 +318,14 @@ pub(super) fn draw(
                         if !roster.support_line.is_empty() {
                             section_label(ui, "Next mission");
                             body(ui, &roster.support_line);
+                            if roster.support_flies {
+                                body(
+                                    ui,
+                                    "Aerotech strike (Alt+X) sends him at your target and \
+                                     Aerotech recall (Alt+C) brings him back. Both keys can be \
+                                     changed on the Controls page.",
+                                );
+                            }
                         }
                     }
                     section_label(ui, "Deploying lance");

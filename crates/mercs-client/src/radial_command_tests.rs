@@ -306,6 +306,30 @@ fn a_sector_that_cannot_be_taken_is_not_picked() {
     }
 }
 
+/// **The hired aerotech** (`RULE` 149) is named for what he is, takes attack
+/// and join and nothing else, and is no part of *Command All*.
+#[test]
+fn the_aerotech_takes_his_two_orders_and_nothing_given_to_all() {
+    let mut s = lance();
+    assert_eq!(s.point_name(1), "POINT 2");
+    assert_eq!(s.point_name(cc::LEADER_SLOT), "AEROTECH");
+    let taken = |s: &Situation| -> Vec<usize> {
+        (1..=6)
+            .filter(|i| s.pickable(Level::Orders(cc::LEADER_SLOT), *i))
+            .collect()
+    };
+    assert_eq!(taken(&s), [2, 3]);
+    s.has_target = false;
+    assert_eq!(taken(&s), [3], "no target, no strike");
+    for mate in &mut s.mates[..3] {
+        mate.filled = false;
+    }
+    assert!(s.pickable(Level::Lance, 4), "alone, he can be addressed");
+    assert!(!s.pickable(Level::Lance, 0), "and there is nobody else");
+    s.mates[3].filled = false;
+    assert_eq!(s.point_name(cc::LEADER_SLOT), "POINT 5");
+}
+
 #[test]
 fn the_mouse_and_the_stick_point() {
     let mut r = Radial::default();

@@ -2,6 +2,7 @@
 //! Contacts capture on down. No motion event is allowed to acquire a button.
 use crate::{FlightCommand as Cmd, instrument::Canvas, pad_bindings::PadFrame};
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use mercs_sim::command_computer::LEADER_SLOT;
 use std::time::{Duration, Instant};
 use winit::{event::TouchPhase, keyboard::KeyCode};
 
@@ -156,6 +157,9 @@ struct Mode {
     /// The Mech's MASC (`RULE` 147): `None` without one that works, and then
     /// no control for it.
     masc: Option<Masc>,
+    /// Whether a hired aerotech flies (`RULE` 149): the orders' panel has a
+    /// button for him then, and his two orders.
+    aerotech: bool,
     groups: [bool; 5],
 }
 /// What the MASC's button shows: whether it is engaged, its gauge (`0..=1`,
@@ -481,16 +485,26 @@ impl Deck {
                 );
             }
             Panel::Orders => {
-                for (i, (key, label)) in [
+                let mut row = vec![
                     (Back, "BACK"),
                     (Address(0), "ALL"),
                     (Address(1), "PT 2"),
                     (Address(2), "PT 3"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    button(key, label, x + i as f32 * 88., z + 18., 80., 48.);
+                ];
+                if mode.aerotech {
+                    row.push((Address(LEADER_SLOT), "AERO"));
+                }
+                // Four of 80, or five of 62 in the same width.
+                let dx = 352. / row.len() as f32;
+                for (i, (key, label)) in row.into_iter().enumerate() {
+                    button(key, label, x + i as f32 * dx, z + 18., dx - 8., 48.);
+                }
+                // The aerotech takes his two orders and no other.
+                if mode.aerotech && mode.address == LEADER_SLOT {
+                    for (i, label) in [(1, "STRIKE"), (2, "RECALL")] {
+                        button(Order(i + 1), label, x + i as f32 * 117., z + 74., 109., 48.);
+                    }
+                    return;
                 }
                 for (i, label) in ["AT WILL", "ATTACK", "JOIN", "DEFEND", "BREAK", "SHUT DOWN"]
                     .into_iter()
@@ -1066,6 +1080,7 @@ impl crate::Client {
                 charge: masc.charge_share(),
                 over: masc.over_threshold(),
             }),
+            aerotech: self.runtime.hired_fighter.is_some(),
             groups,
         }
     }
@@ -1082,8 +1097,9 @@ impl crate::Client {
     /// **`MERCS_SELFTEST_TOUCH=<press>,...`**: a self-test's presses on the
     /// overlay before its frames, through the deck's own input path, for
     /// stills: `tray` taps the tray's button, `optics` taps OPTICS and
-    /// `optics-hold` holds it. The two commands they can send are carried
-    /// out as `App::command` carries them out.
+    /// `optics-hold` holds it, `orders` opens the orders from the tray and
+    /// `aero` addresses the aerotech there. The two commands they can send
+    /// are carried out as `App::command` carries them out.
     pub fn selftest_touch(&mut self, size: (u32, u32)) {
         let Ok(words) = std::env::var("MERCS_SELFTEST_TOUCH") else {
             return;
@@ -1094,8 +1110,12 @@ impl crate::Client {
                 "tray" => (Key::Tray, false),
                 "optics" => (optics, false),
                 "optics-hold" => (optics, true),
+                "orders" => (Key::Orders, false),
+                "aero" => (Key::Address(LEADER_SLOT), false),
                 _ => {
-                    println!("selftest: touch: {word:?} is not tray, optics or optics-hold");
+                    println!(
+                        "selftest: touch: {word:?} is not tray, optics, optics-hold, orders or aero"
+                    );
                     continue;
                 }
             };
@@ -1118,6 +1138,10 @@ impl crate::Client {
             };
             let tapped = match self.deck.event(size, mode, id, TouchPhase::Ended, at) {
                 Some(Key::Command(cmd)) => Some(cmd),
+                Some(Key::Address(slot)) => {
+                    self.addressed = crate::AddressedPoint(slot);
+                    None
+                }
                 _ => None,
             };
             for cmd in held.into_iter().chain(tapped) {
@@ -1438,6 +1462,48 @@ mod tests {
         assert_eq!(d.holds(Instant::now() + HOLD), Some(Cmd::TargetAtReticle));
         assert_eq!(d.event(SIZE, m, 1, Ended, next), None);
     }
+    /// **The orders' panel has the hired aerotech's button only where he
+    /// flies**, and his two orders once he is addressed (`RULE` 149).
+    #[test]
+    fn the_orders_have_the_aerotech_only_when_he_flies() {
+        let deck = Deck {
+            panel: Panel::Orders,
+            ..Default::default()
+        };
+        let keys = |aerotech: bool, address: i32| {
+            let mode = Mode {
+                aerotech,
+                address,
+                ..Default::default()
+            };
+            let mut keys = Vec::new();
+            deck.layout(SIZE, mode, |b| keys.push(b.key));
+            keys
+        };
+        let orders = |keys: &[Key]| -> Vec<usize> {
+            let orders = keys.iter().filter_map(|key| match key {
+                Key::Order(order) => Some(*order),
+                _ => None,
+            });
+            orders.collect()
+        };
+        let aero = Key::Address(LEADER_SLOT);
+        assert!(!keys(false, 0).contains(&aero));
+        assert_eq!(orders(&keys(false, LEADER_SLOT)), [1, 2, 3, 4, 5, 6]);
+        assert!(keys(true, 0).contains(&aero));
+        assert_eq!(orders(&keys(true, 0)), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(orders(&keys(true, LEADER_SLOT)), [2, 3]);
+        let taken = [2, 3].map(|n| {
+            mercs_sim::command_computer::order_for_command(n)
+                .unwrap()
+                .state
+        });
+        assert!(
+            taken
+                .into_iter()
+                .all(mercs_sim::command_computer::leader_takes)
+        );
+    }
     #[test]
     fn flight_touch_buttons_need_the_same_press_and_release() {
         let mut d = Deck::default();
@@ -1476,6 +1542,7 @@ mod tests {
                                 team: true,
                                 hot: true,
                                 masc: Some(Masc::default()),
+                                aerotech: true,
                                 over: true,
                                 ..Default::default()
                             };

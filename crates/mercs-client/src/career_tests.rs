@@ -1945,7 +1945,6 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
             over_since: None,
-            grouping: None,
         };
         (client, flight)
     };
@@ -1955,7 +1954,7 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
             a.group == runtime.pilots[0].group && a.formation_slot == FORMATION_SLOT
         })
     };
-    for down in [false, true] {
+    for (down, aborted) in [(false, false), (false, true), (true, false)] {
         next_briefing(&mut shell, &source);
         let Effect::Launch(launch) = shell.launch_from(&source) else {
             panic!("a launch: {:?}", shell.take_notice());
@@ -1970,7 +1969,17 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
         assert_eq!(fighter(&classic), None);
         assert_eq!(aerotech_lost(&classic.runtime, &flight), None);
 
-        let (mut client, flight) = build(&launch);
+        // The attempt before a restart settles nothing: shot down in it, he
+        // flies the one that counts.
+        let (mut first, _) = build(&launch);
+        let slot = fighter(&first).expect("he flies");
+        first.runtime.ai[slot].mech.sections[0].internal = 0.0;
+        first.runtime.step(&mercs_sim::mech::MechInput::default());
+        assert!(first.runtime.ai[slot].mech.destroyed);
+
+        let (mut client, mut flight) = build(&launch);
+        flight.abandoned = aborted;
+        assert_eq!(aerotech_lost(&client.runtime, &flight), None);
         let slot = fighter(&client).expect("he flies");
         let index = client.runtime.ai[slot].actor_index;
         assert_eq!(client.actor_chassis[index], "stuka");
@@ -1984,14 +1993,15 @@ fn a_hired_aerotech_flies_comes_home_and_is_lost() {
             (head.internal, head.front_armor, head.rear_armor) = (0.0, 0.0, 0.0);
             client.runtime.step(&mercs_sim::mech::MechInput::default());
         }
-        let result = scene_result(&resources, &flight.launch.scene, true);
+        let result = scene_result(&resources, &flight.launch.scene, !aborted);
         let returned = returned_from(&client, &flight, result, flight.launch.ruleset);
         assert_eq!(returned.aerotech_lost, down.then_some(identity));
         assert!(returned.damage.iter().all(|d| d.identity != identity));
         assert!(matches!(shell.mission_returned(returned), Effect::Saved(_)));
         let record = shell.debrief.as_ref().unwrap();
         assert_eq!(record.aerotech_lost, down.then(|| pilot.name.clone()));
-        assert!(record.expense_breakdown.support > 0, "his salary is paid");
+        let periods = shell.contract.as_ref().unwrap().expense_period_multiplier;
+        assert_eq!(record.expense_breakdown.support, pilot.salary * periods);
         shell = reload(&store, AUTOSAVE);
         let support = &shell.career.as_ref().unwrap().support;
         assert_eq!(support.len(), usize::from(!down));

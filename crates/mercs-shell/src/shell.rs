@@ -3274,6 +3274,8 @@ pub struct PersonnelView {
     pub support_toggle_available: bool,
     /// Whether a hired aerotech pilot flies the next mission, in words.
     pub support_line: String,
+    /// Whether he does, so that a page can say how he is ordered there.
+    pub support_flies: bool,
     pub family: PersonnelFamily,
     pub query: String,
     pub selected_support: usize,

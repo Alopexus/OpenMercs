@@ -147,12 +147,14 @@ fn he_stays_behind_unselected_and_under_classic() {
 fn the_roster_says_whether_he_flies() {
     let said = |shell: &Shell, limit| {
         let source = Allows(limit);
-        let line = shell.personnel_view(&source).support_line;
+        let view = shell.personnel_view(&source);
+        let line = view.support_line;
+        assert_eq!(view.support_flies, line.contains(" flies this mission"));
         assert_eq!(shell.briefing_view(&source).aerotech.as_ref(), Some(&line));
         line
     };
     let mut shell = company();
-    assert!(said(&shell, Some(3)).starts_with("John Gutierrez flies this mission."));
+    assert!(said(&shell, Some(3)).starts_with("John Gutierrez flies this mission "));
     assert_eq!(
         said(&shell, Some(1)),
         "This mission allows one starmate: John Gutierrez stays behind, and no support salary is charged for it."

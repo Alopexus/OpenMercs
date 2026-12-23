@@ -323,13 +323,33 @@ impl Situation {
     }
 
     fn any_alive(&self) -> bool {
-        (0..4).any(|k| self.alive(k))
+        self.commanded_together().next().is_some()
     }
 
     /// No lancemate at all: NO STAR MATES, every sector unlit.
     #[must_use]
     pub fn no_mates(&self) -> bool {
         self.mates.iter().all(|m| !m.filled)
+    }
+
+    /// **The lancemates *Command All* reaches**: the aerotech at the leader's
+    /// slot is no part of it, as the walk has it (`cc::refusal`).
+    fn commanded_together(&self) -> impl Iterator<Item = &Mate> {
+        let reached = usize::try_from(cc::LEADER_SLOT - 1).unwrap_or(0);
+        let mates = self.mates.iter().take(reached);
+        mates.filter(|m| m.filled && !m.destroyed)
+    }
+
+    /// What `slot` is called: the hired aerotech by what he is (`RULE` 149),
+    /// a lancemate by his point's number.
+    fn point_name(&self, slot: i32) -> String {
+        let mate = usize::try_from(slot - 1).ok();
+        let mate = mate.and_then(|k| self.mates.get(k));
+        if slot == cc::LEADER_SLOT && mate.is_some_and(|mate| mate.filled) {
+            "AEROTECH".to_owned()
+        } else {
+            format!("POINT {}", cc::point_number(slot))
+        }
     }
 
     /// **Whether a sector can be picked.** Unpickable sectors draw unlit and
@@ -691,10 +711,7 @@ fn sectors(f: &Frame<'_>) -> Vec<Sector> {
         Level::Orders(slot) => {
             let all = slot == cc::ALL_POINTS;
             let mates: Vec<&Mate> = if all {
-                s.mates
-                    .iter()
-                    .filter(|m| m.filled && !m.destroyed)
-                    .collect()
+                s.commanded_together().collect()
             } else {
                 usize::try_from(slot - 1)
                     .ok()
@@ -717,7 +734,7 @@ fn sectors(f: &Frame<'_>) -> Vec<Sector> {
                                 if all {
                                     "ALL".to_owned()
                                 } else {
-                                    format!("POINT {}", cc::point_number(slot))
+                                    s.point_name(slot)
                                 },
                                 Size::S,
                             ),
@@ -818,7 +835,7 @@ fn lines(f: &Frame<'_>, hovered: Option<usize>) -> (Vec<Span>, Vec<Span>) {
                 ],
                 Some(i) => {
                     let mate = &s.mates[i - 1];
-                    let mut header = vec![word(format!("POINT {}", i + 1), Size::M, GREEN)];
+                    let mut header = vec![word(s.point_name(i as i32), Size::M, GREEN)];
                     if mate.filled {
                         header.push(word(
                             format!(
@@ -905,7 +922,7 @@ fn lines(f: &Frame<'_>, hovered: Option<usize>) -> (Vec<Span>, Vec<Span>) {
                         .cloned()
                         .unwrap_or_default();
                     vec![
-                        word(format!("POINT {}", cc::point_number(slot)), Size::M, GREEN),
+                        word(s.point_name(slot), Size::M, GREEN),
                         word(
                             format!(
                                 "{} · {}",
