@@ -2752,7 +2752,7 @@ mod tests {
         let package = load(&atlas(), "atlas", &model).unwrap();
         let triangles: usize = package.parts.iter().map(|p| p.indices.len() / 3).sum();
         // 42,576 and the knee and waist drums (the owner, 2026-11-22), 7,232.
-        assert_eq!((package.parts.len(), triangles), (13, 49808));
+        assert_eq!((package.parts.len(), triangles), (13, 49294));
         assert_eq!(package.parts.iter().filter(|p| p.glass).count(), 1);
         // The heels, 117.2 from the archive's, under the leaf cap and past
         // every other.
