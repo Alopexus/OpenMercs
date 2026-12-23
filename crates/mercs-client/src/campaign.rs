@@ -17769,12 +17769,9 @@ mod screens {
                 if !title_alone {
                     back(shell);
                 }
-                // Reproduce an Instant Action setup from a review command.
-                // This only seeds the first visit. ROLL still reads the clock.
-                let seed = std::env::var("MERCS_INSTANT_ACTION_SEED")
-                    .ok()
-                    .and_then(|v| v.trim().parse::<u32>().ok())
-                    .unwrap_or_else(ia_page::clock_seed);
+                let seed = ia_page::opening_seed(
+                    std::env::var("MERCS_INSTANT_ACTION_SEED").ok().as_deref(),
+                );
                 let fresh = shell.instant_action.is_none();
                 if fresh {
                     design_bay::reset_ia();

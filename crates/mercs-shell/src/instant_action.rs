@@ -12,9 +12,10 @@
 //! type, the difficulty and the planet. Here they are one page, and a seed
 //! the original never showed (ADR 0274's departure).
 //!
-//! The record is kept while the shell lives: BACK hides the page, a flown
-//! mission returns to it as it was, and only ROLL changes the seed (the
-//! original rolls a new mission on every return).
+//! The record is kept while the shell lives: BACK hides the page, and a flown
+//! mission returns to it as it was, its seed included, so it can be flown
+//! again. Opening the page from the main menu draws a new seed, as ROLL does
+//! (the original rolls a new mission on every return).
 
 use mercs_campaign::career::Launch;
 use mercs_campaign::catalog::CHASSIS;
@@ -474,6 +475,15 @@ impl SetupPage {
                     self.seed
                 ));
             }
+        }
+    }
+
+    /// **Opened from the main menu**: on `fresh` where the page was hidden,
+    /// and as it is where it is already showing.
+    pub fn show(&mut self, fresh: u32) {
+        if !self.open {
+            self.open = true;
+            self.roll(fresh);
         }
     }
 

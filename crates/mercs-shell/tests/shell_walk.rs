@@ -945,12 +945,20 @@ fn the_instant_action_setup_page_builds_launches_and_goes_back() {
     assert!(shell.instant_action.as_ref().unwrap().refusal.is_some());
     shell.instant_action.as_mut().unwrap().type_seed("32202");
 
-    // BACK returns to the title, the record kept; opened again, as it was.
+    // Flown, and back on the page: the seed just flown, to fly again. The
+    // button of a page already open changes nothing either.
+    assert!(shell.instant_action_open());
+    shell.open_instant_action_setup(&source, 98);
+    assert_eq!(shell.instant_action.as_ref().unwrap().setup(), setup);
+    // BACK returns to the title. Opened again: a fresh seed, and every
+    // other choice as it was.
     assert!(matches!(shell.back(), Effect::None));
     assert!(!shell.instant_action_open());
     assert_eq!(shell.screen, Screen::Title);
     shell.open_instant_action_setup(&source, 99);
-    assert_eq!(shell.instant_action.as_ref().unwrap().setup(), setup);
+    let page = shell.instant_action.as_ref().unwrap();
+    assert_eq!(page.setup(), Setup { seed: 99, ..setup });
+    assert_eq!(page.seed_text, "99");
     // ROLL alone changes the seed.
     shell.instant_action.as_mut().unwrap().roll(5);
     assert_eq!(shell.instant_action.as_ref().unwrap().setup().seed, 5);

@@ -464,7 +464,7 @@ The title's **INSTANT ACTION** sets up a single mission, outside any career.
 - **Your lance** and the **enemy lance** have three places each. The arrows step through a chassis's variants and then your saved designs, and **CHANGE MECH** opens the list to search. Any enemy can be random. Your lancemates' places and the second and third enemies' can be left empty.
 - **EDIT A COPY IN MECHLAB** opens the MechLab on a copy: the loadout, armour, engine, heat sinks, weapon groups and paint. **SAVE AS** keeps it as a design you can pick here and in multiplayer.
 - **The mission** is random, search and destroy, defend or recon, on a random or chosen planet, at EASY, MEDIUM or HARD, which sets the enemy pilots' skill.
-- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one.
+- **The seed.** The same seed and settings give the same mission. **ROLL** makes a new one, and so does opening the page from the main menu. Coming back from the mission keeps the seed, so you can fly it again.
 - **LAUNCH** flies it. You come back to this page when it ends.
 
 ---

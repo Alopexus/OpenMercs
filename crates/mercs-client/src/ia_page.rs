@@ -10,13 +10,24 @@ use mercs_shell::instant_action::{
     DIFFICULTIES, MISSIONS, Point, SEED_NOTE, SetupPage, difficulty_note,
 };
 
-/// A new seed for ROLL and a first visit: the clock's, in six digits (the
-/// seed is mixed before use, so a small one flies as well as any).
+/// A new seed for ROLL and for each opening from the main menu: the clock's,
+/// in six digits (the seed is mixed before use, so a small one flies as well
+/// as any).
 pub(crate) fn clock_seed() -> u32 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     (now.subsec_nanos() ^ (now.as_secs() as u32).wrapping_mul(2_654_435_761)) % 1_000_000
+}
+
+/// **The seed an opening from the main menu asks for**: the lever's
+/// (`MERCS_INSTANT_ACTION_SEED`, which makes a setup reproducible from a
+/// command) where it is a number, else the clock's. ROLL reads the clock
+/// whatever the lever says.
+pub(crate) fn opening_seed(lever: Option<&str>) -> u32 {
+    lever
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or_else(clock_seed)
 }
 
 pub(super) fn apply_scenario(page: &mut SetupPage, scenario: &mercs_addons::Scenario) {
@@ -1299,6 +1310,27 @@ fn empty_setup() -> SetupPage {
         refusal: None,
         built: None,
     }
+}
+
+/// **Each opening from the main menu is a new mission; a page still up keeps
+/// the one it has**, a typed seed included, and the other choices stay.
+#[cfg(test)]
+#[test]
+fn an_opening_from_the_menu_draws_a_seed_and_the_rest_stays() {
+    let mut page = empty_setup();
+    page.mission = 2;
+    page.type_seed("32202");
+    page.show(7);
+    assert_eq!((page.seed, page.seed_text.as_str()), (32202, "32202"));
+    page.open = false;
+    page.type_seed("12x");
+    page.show(7);
+    assert!(page.open && page.refusal.is_none());
+    assert_eq!((page.seed, page.seed_text.as_str()), (7, "7"));
+    assert_eq!((page.mission, page.enemy), (2, [Point::Random; 3]));
+    // The tests' lever decides it where it is a number.
+    assert_eq!(opening_seed(Some(" 32202 ")), 32202);
+    assert!(opening_seed(Some("a word")) < 1_000_000);
 }
 
 /// **The previous and next buttons step through every design a slot can
