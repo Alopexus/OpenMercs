@@ -207,6 +207,11 @@ pub mod water;
 /// The window as the headset's mirror, stream V's V3.
 #[path = "hardware/mirror.rs"]
 pub mod mirror;
+
+/// The window's surface lent to the thread that draws the loading picture
+/// (macOS).
+#[path = "hardware/lent_surface.rs"]
+pub(crate) mod lent_surface;
 #[path = "hardware/vr_panel.rs"]
 mod vr_panel;
 

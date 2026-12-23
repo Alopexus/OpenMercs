@@ -94,3 +94,25 @@ horizontal, keypad 4 and 6, the pad's right stick, a bound device's pan, the tou
 would have panned, at up to 90 degrees a second (`HullTurn`); `W`, `S`, the throttle keys and reverse drive as
 before. `SPACE` with `A` or `D` is still the side jets. Keypad 4 and 6 are the keys' way to turn. The controls
 page says so under *Movement and look*; the message bar says so in the cockpit's first seconds.
+
+## Its jet, and the other bodies without leg sections
+
+The archive's own spawns fit jets to three bodies with no part tagged as a leg: `PEGASUS`, `VEHICLEI` (the hover
+truck, on `mcc1scn1`, `iva2scn1`, `iva4scn1` and `sig2scn1`) and `BODYARMR` (the Elementals, on `lut1scn1`, `lut4scn1`,
+`wol3scn1` and `wol5scn1`).
+
+`PEG00STD` authors jump 1 and movement 8. One jump jet pushes at 0.1184 x 1 / 8 = 0.0148 units a tick a tick and
+`sig2scn1`'s gravity pulls at 0.0237, so the Pegasus **never leaves the ground**: held for 3.5 s straight up it stayed
+at 0; held forward it slid, to 9.2 units a tick.
+
+It authors its legs' fire origins all the same, at (-63, 71, -426) and (63, 71, -426): low under the stern, behind
+the skirt (whose foot is at 55; the hull runs from 55 to 363 and 530 either way). The original's jet card (effect
+`0x19`) stands there, and Classic draws it. Enhanced's two flames stood on `PS1_WHIP`, the whip aerial, 443 up beside
+the turret: a Mech's jets are put on the back of the highest part tagged centre torso, which on this hull is the
+aerial. It was `BA1WINSH`, the visor, on an Elemental and `VI1CARGO`, the cargo box, on the hover truck.
+
+Now (`atmospherics.rs`, `section_marks`) such a body's flames stand at its authored leg origins, carried by its
+largest part: under the Pegasus's stern, and on an Elemental's back at (-14, 144, -31) and (13, 144, -31).
+`VEHICLEI` authors none and has them low on its stern. A hovercraft's point straight back, since a flame pointed down
+from there would be in the ground, and its smoke leaves from between them; an Elemental's point down and back as a
+Mech's do.

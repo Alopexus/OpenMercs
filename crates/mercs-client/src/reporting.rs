@@ -304,10 +304,10 @@ fn note(line: String) {
     started.lines.push(line);
 }
 
-/// **A mission load's account** (`flight_loading::breathing`, Linux, ADR
-/// 0315), one `report:` line a load in the log, so a load that kept the
-/// desktop waiting can be read after the fact.
-#[cfg(target_os = "linux")]
+/// **A mission load's account** (ADR 0315: `flight_loading::breathing` on
+/// Linux, `flight_loading::moving` on macOS), one `report:` line a load in
+/// the log, so a load that kept the desktop waiting, or a picture that stood
+/// still, can be read after the fact.
 pub(crate) fn note_loading(account: &str) {
     if logging() {
         note(format!("report: {account}"));
