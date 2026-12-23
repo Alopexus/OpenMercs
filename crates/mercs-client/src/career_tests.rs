@@ -1210,7 +1210,6 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
             over_since: None,
-            grouping: None,
         };
         let others = shell
             .career
@@ -1467,8 +1466,8 @@ fn a_scripted_career_carries_its_damage_losses_and_salvage_to_the_end() {
 /// the grid's own inputs, one of them with a weapon destroyed; the career's
 /// Mech (by its identity, a twin of the same design beside it) holds them in
 /// the autosave, the next launch flies them, the Mechlab shows them, and the
-/// weapon a repair brings back is in its groups. Under Classic nothing is
-/// kept, as in the original.
+/// weapon a repair brings back is in its groups. Under Classic the one group
+/// a weapon is kept the same way, and what an Enhanced flight left stays.
 #[test]
 #[ignore = "needs original MW2.PRJ and sibling MW2SHELL.DLL"]
 fn the_groups_set_in_flight_come_home_with_the_mech() {
@@ -1519,7 +1518,6 @@ fn the_groups_set_in_flight_come_home_with_the_mech() {
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
             over_since: None,
-            grouping: None,
         };
         assert!(
             flight.career_flies,
@@ -1696,8 +1694,9 @@ fn the_groups_set_in_flight_come_home_with_the_mech() {
     );
     assert_eq!(view.group_fire, kept.1);
 
-    // Classic: the cockpit's groups are the flight's alone.
-    let (mut classic, _) = found("ungrouped", Ruleset::CLASSIC);
+    // Classic: the one group a weapon comes home too. The sets and the modes
+    // an Enhanced flight left on the Mech, which Classic never reads, stay.
+    let (mut classic, store) = found("classic", Ruleset::CLASSIC);
     let mine = classic
         .career
         .as_ref()
@@ -1706,20 +1705,60 @@ fn the_groups_set_in_flight_come_home_with_the_mech() {
         .unwrap()
         .assigned_mech
         .unwrap();
-    let before = of(&classic, mine);
-    let (mut client, flight) = launched(&mut classic);
-    client.runtime.pilots[0]
-        .mech
-        .assign_weapon_group(Some(0), 3);
-    let result = scene_result(&resources, &flight.launch.scene, true);
-    let returned = returned_from(&client, &flight, result, flight.launch.ruleset);
-    classic.mission_returned(returned);
-    let after = of(&classic, mine);
-    assert_eq!(after.config.weapons, before.config.weapons);
-    assert_eq!(
-        (after.weapon_sets, after.group_fire),
-        (before.weapon_sets, before.group_fire)
-    );
+    let mech = &mut classic.career.as_mut().unwrap().hangar[0];
+    assert_eq!(mech.identity, Some(mine));
+    let shared = mech.config.weapons[1].equipment_code;
+    mech.weapon_sets.insert(shared, 0b101);
+    mech.group_fire = [false, false, true, false, false];
+    let left = (mech.weapon_sets.clone(), mech.group_fire);
+    let groups = |mech: &mercs_sim::mech::MechState| -> Vec<u8> {
+        mech.slots.iter().map(|s| s.mount.group).collect()
+    };
+    let mut kept = vec![0; mech.config.weapons.len()];
+    for (hop, how) in ["won", "lost"].into_iter().enumerate() {
+        let (mut client, flight) = launched(&mut classic);
+        let runtime = &mut client.runtime;
+        assert!(!runtime.group_keys.per_group(), "Classic's column");
+        assert_eq!(
+            groups(&runtime.pilots[0].mech),
+            kept,
+            "{how}: the last flight's groups fly"
+        );
+        assert!(runtime.pilots[0].chain_fire, "the original's start");
+        // The key's own work (`Shift+4` on the selected weapon), which the
+        // Mech takes once it is powered up.
+        runtime.pilots[0].mech.assign_weapon_group(Some(hop), 3);
+        kept[hop] = 3;
+        assert_eq!(groups(&runtime.pilots[0].mech), kept, "{how}: the press");
+        let result = scene_result(&resources, &flight.launch.scene, how == "won");
+        let returned = returned_from(&client, &flight, result, flight.launch.ruleset);
+        drop(client);
+        assert!(matches!(
+            classic.mission_returned(returned),
+            Effect::Saved(_)
+        ));
+        classic = reload(&store, AUTOSAVE);
+        let mech = of(&classic, mine);
+        let home: Vec<u8> = mech
+            .config
+            .weapons
+            .iter()
+            .map(|w| w.constructor_selector() as u8)
+            .collect();
+        assert_eq!(home, kept, "{how}: kept with the Mech, and saved");
+        assert_eq!(
+            (&mech.weapon_sets, mech.group_fire),
+            (&left.0, left.1),
+            "{how}"
+        );
+        classic.continue_from_debrief(&source);
+        finish_cinematics(&mut classic);
+        while classic.screen == Screen::Salvage {
+            classic.accept_salvage_leaving_the_rest();
+            classic.continue_from_debrief(&source);
+            finish_cinematics(&mut classic);
+        }
+    }
 }
 
 /// **A wreck the flight ties to a company Mech carries that Mech's
@@ -1780,7 +1819,6 @@ fn a_company_wreck_carries_the_identity_of_the_mech_it_was() {
             career_flies: career_lance_reaches(&closure),
             abandoned: false,
             over_since: None,
-            grouping: None,
         };
         // The player's Mech, the first two of the player group's slots and
         // an opposing Mech the player killed, all destroyed.

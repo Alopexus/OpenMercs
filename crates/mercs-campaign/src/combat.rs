@@ -1,4 +1,5 @@
 //! Mission-end configuration export (mercsw 0x10058F90), kept separate from salvage.
+use crate::career::{GroupedWeapon, Mech, WEAPON_GROUPS, WeaponGrouping, one_group_set};
 use mercs_formats::mek::MekConfig;
 use mercs_sim::mech::MechState;
 
@@ -83,30 +84,48 @@ pub fn returned_config(before: &MekConfig, state: &MechState) -> MekConfig {
     config
 }
 
-/// **How a flight left its pilot's weapon groups**: each slot's one group
-/// and set and the pilot's mode a group, for the career's Mech to keep
-/// ([`crate::career::Mech::regroup`]). A weapon destroyed in flight keeps
-/// its slot, so its groups come home too. `None` under rules where a weapon
-/// takes one group and nothing is kept (Classic's, `RULE` 142's others): the
-/// original keeps none of it with a Mech.
+/// **How a flight left its pilot's weapon groups**, for the career's Mech to
+/// keep ([`Mech::regroup`]): `launched` the Mech as it took off, `state` its
+/// end, `group_fire` the pilot's mode a group. A weapon destroyed in flight
+/// keeps its slot, so its groups come home too.
+///
+/// **Only what the flight's rules read is the flight's to change.** Under
+/// Enhanced's (`RULE` 142) that is each weapon's set, its one group and the
+/// modes. Under Classic's it is the one group a weapon: a set or a mode an
+/// earlier Enhanced flight left is what the Mech launched with, unread, and
+/// goes home as it was.
 #[must_use]
 pub fn flown_grouping(
+    launched: &Mech,
     state: &MechState,
-    group_fire: [bool; crate::career::WEAPON_GROUPS],
+    group_fire: [bool; WEAPON_GROUPS],
     group_keys: mercs_sim::group_keys::GroupKeys,
-) -> Option<crate::career::WeaponGrouping> {
-    group_keys.shared().then(|| crate::career::WeaponGrouping {
-        group_fire,
+) -> WeaponGrouping {
+    WeaponGrouping {
+        group_fire: if group_keys.per_group() {
+            group_fire
+        } else {
+            launched.group_fire
+        },
         weapons: state
             .slots
             .iter()
-            .map(|slot| crate::career::GroupedWeapon {
-                code: u32::from(slot.mount.equipment_code),
-                group: slot.mount.group,
-                set: slot.groups,
+            .map(|slot| {
+                let code = u32::from(slot.mount.equipment_code);
+                let group = slot.mount.group;
+                let set = if group_keys.shared() {
+                    slot.groups
+                } else {
+                    launched
+                        .weapon_sets
+                        .get(&code)
+                        .copied()
+                        .unwrap_or_else(|| one_group_set(u32::from(group)))
+                };
+                GroupedWeapon { code, group, set }
             })
             .collect(),
-    })
+    }
 }
 
 pub fn section_missing(current: &MekConfig, reference: &MekConfig, section: usize) -> bool {

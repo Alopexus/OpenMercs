@@ -27,11 +27,11 @@ does.
 ### Aboard, between a contract's missions (2026-12-23)
 
 The original shuts a Commander's whole lab aboard the DropShip (`0x100229FA`), and the refit stays
-shut there: armour, parts, engine, kits. Under Enhanced's groups the two edits above are open,
-because they cost, weigh and take nothing. `Shell::groups_only` is the one rule, and
+shut there: armour, parts, engine, kits. The two edits above are open in every career, Classic's
+too (the owner, 23 December 2026), because they cost, weigh and take nothing. `Shell::groups_only` is the one rule, and
 `MechLabView::groups_only` and `groups_refusal` are what the screens read.
 
-- The lab says why the refit is shut and what is open (`deployment::LAB_GROUPS_ONLY`); its armour,
+- The lab says why the refit is shut and what is open (`deployment::LAB_PORT_ONLY`); its armour,
   parts and kits stay dark. Desktop: the WEAPON GROUPS window works. Touch: the GROUPS step works.
 - ACCEPT is open once groups are pending, on the button and the pad's Menu. It is
   `lab::commit_groups`, not a refit's `commit`: the groups, the sets and the modes, in the
@@ -42,7 +42,8 @@ because they cost, weigh and take nothing. `Shell::groups_only` is the one rule,
   that sets groups alone (`Shell::coop_lab_groups_only`). The commander's shell takes a list of groups'
   edits aboard (`coop::judge_groups`), refuses one that also holds a refit, whole, and answers with
   its reason in flight or while his own lab is open. No change to the wire.
-- **Classic** keeps the original's shut lab. A linear career's lab was never shut aboard.
+- **Classic** sets one group a weapon there, as at the Starport; the modes are kept and unread. A
+  linear career's lab was never shut aboard.
 
 ## Saved with the career
 
@@ -57,14 +58,19 @@ because they cost, weigh and take nothing. `Shell::groups_only` is the one rule,
 
 ## Home from a flight (2026-12-23)
 
-The original keeps nothing of the cockpit's groups with a Mech. **Under Enhanced the groups, the sets
-and the fire modes a flight ends with are kept with the career's own Mech**: the next mission flies
-them, the Mechlab shows them, and the settlement's autosave holds them.
+The original keeps nothing of the cockpit's groups with a Mech. **Here the weapon groups a flight
+ends with are kept with the career's own Mech**, under both presets: the next mission flies them, the
+Mechlab shows them, and the settlement's autosave holds them.
 
-- `combat::flown_grouping` reads them from the pilot's Mech and his modes when the mission's return is
-  made, only where the flight's rules give a weapon several groups (`GroupKeys::Shared`). They cross
-  in `MechDamage::grouping`, beside the Mech's identity, and `Mech::regroup` keeps them when the
-  mission settles. The simulation, the launch codec and the recordings are unchanged.
+- **A flight changes only what its rules read.** Under Enhanced that is each weapon's set, its one
+  group and the five modes. **Under Classic it is the one group a weapon** (the owner, 23 December
+  2026): a set or a mode an Enhanced flight left on the Mech, which Classic never reads, goes home as
+  it launched. A Classic lab shows a weapon's one group, not the set it keeps; putting a weapon in a
+  group there is one group again, and lets its set go.
+- `combat::flown_grouping` reads them from the pilot's Mech, his modes and the Mech as launched when
+  the mission's return is made. They cross in `MechDamage::grouping`, beside the Mech's identity, and
+  `Mech::regroup` keeps them when the mission settles. The simulation, the launch codec and the
+  recordings are unchanged.
 - **Won, lost or aborted** alike: each settles through the same return. A mission nothing settles
   keeps none: a Commander's death ends the career, and a Mech destroyed or ejected from is gone.
 - **The owned Mech is found by its identity**, never by its design: a twin of the same design keeps
@@ -72,14 +78,12 @@ them, the Mechlab shows them, and the settlement's autosave holds them.
 - **A weapon destroyed in flight** keeps its slot, so its groups come home. They go into the layout a
   repair restores (`Mech::repair_config`) and the Mech's sets, and `WGRP` writes a lost weapon's set
   while a repair can bring it back (`Mech::kept_weapon_sets`; the same record, version 2).
-- **Restarted as the other preset**: an Enhanced restart launches in the groups the last Enhanced
-  attempt left, and the mission's return keeps the last ones. A Classic restart flies the groups the
-  Mech launched with.
+- **Restarted as the other preset**: each attempt launches in the groups the one before it left, and
+  the mission's return keeps the last ones.
 - **Co-op**: the match host's session holds every pilot's groups, so the commander's settlement gives
   each player's to the Mech he flew. Nothing new crosses the wire. An AI mate sets none.
 - **A scene that authors its own player** flies the scene's Mech: nothing comes home, as its damage.
-- **Classic** keeps none, whatever a restart flew. Instant Action's designs are their own: what is set
-  in flight there is the flight's.
+- **Instant Action**'s designs are their own: what is set in flight there is the flight's.
 
 ## Flown
 

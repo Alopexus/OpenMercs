@@ -164,11 +164,10 @@ This section is step (a). Built in `crates/mercs-client/src/preset_restart.rs`.
   flight that was flying ends: its recording is written and a new one starts
   with the restart's ruleset in its header (a recording is one flight, one
   ruleset; a second in the same second takes the next free name).
-- **The weapon groups alone go on** (2026-12-23): a restart as Enhanced
-  launches the player's Mech in the groups and fire modes the last Enhanced
-  attempt left it in, because under Enhanced they are kept with the Mech
-  ([mechlab-weapon-groups.md](../behavior/mechlab-weapon-groups.md)). A
-  restart as Classic flies the launch's.
+- **The weapon groups alone go on** (2026-12-23): a restart launches the
+  player's Mech in the groups and fire modes the attempt before left it in,
+  because they are kept with the Mech
+  ([mechlab-weapon-groups.md](../behavior/mechlab-weapon-groups.md)).
 - **What the restart flies**: the other preset's column, with every setting
   of the launch that departs from the launch preset's own column kept.
   **Levers the launch set are the owner's review tool and are kept unless

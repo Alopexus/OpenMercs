@@ -3178,7 +3178,7 @@ mod tests {
         // The first armour step of the selected section: shut.
         press(&mut shell, "+", 0);
         assert!(!shell.mechlab_view(&archive).pending, "the refit is shut");
-        let shut = mercs_campaign::deployment::LAB_GROUPS_ONLY;
+        let shut = mercs_campaign::deployment::LAB_PORT_ONLY;
         assert!(
             seen.borrow().iter().any(|(said, _)| said == shut),
             "the lab says why, and what is open"

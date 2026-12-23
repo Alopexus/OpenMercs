@@ -3048,7 +3048,6 @@ fn a_restarted_contract_settles_as_the_same_result_from_a_fresh_launch() {
             career_flies: career_lance_reaches(&built.closure),
             abandoned: false,
             over_since: None,
-            grouping: None,
         };
         (App::new(built.client, None, Some(flight)), built.closure)
     };

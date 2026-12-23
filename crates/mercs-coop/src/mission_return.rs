@@ -7,7 +7,7 @@
 //! salvage records and the handoff; and each person's place and kills.
 
 use mercs_assets::mission_runtime::{self as assembly, AssemblyReport};
-use mercs_campaign::career::Launch;
+use mercs_campaign::career::{Launch, Mech};
 use mercs_campaign::ruleset::Ruleset;
 use mercs_campaign::salvage::Recovery;
 use mercs_session::coop::{CoopSeating, SeatCraft};
@@ -127,16 +127,19 @@ pub fn coop_return(
             .get(&p)
             .or_else(|| runtime.pilots.get(p).map(|x| &x.mech))
     };
-    // The weapon groups pilot `p` left his Mech with, his own.
-    let grouping = |p: usize, mech: &MechState| {
+    // The weapon groups pilot `p` left the Mech he launched in with.
+    let grouping = |p: usize, launched: &Mech, mech: &MechState| {
         let modes = runtime.pilots.get(p)?.group_fire_by_group;
-        mercs_campaign::combat::flown_grouping(mech, modes, runtime.group_keys)
+        let keys = runtime.group_keys;
+        Some(mercs_campaign::combat::flown_grouping(
+            launched, mech, modes, keys,
+        ))
     };
     // The commander, pilot 0.
     if flies && let Some(identity) = launch.player.mech.identity {
         let mech = state(0).unwrap_or(&runtime.pilots[0].mech);
         damage.push(MechDamage {
-            grouping: grouping(0, mech),
+            grouping: grouping(0, &launch.player.mech, mech),
             configuration: Some(returned(&launch.player.mech.config, mech)),
             identity,
             sections: sections_of(mech),
@@ -153,7 +156,7 @@ pub fn coop_return(
         {
             let mech = state(p).unwrap_or(&pilot.mech);
             damage.push(MechDamage {
-                grouping: grouping(p, mech),
+                grouping: grouping(p, &seat.mech, mech),
                 configuration: Some(returned(&seat.mech.config, mech)),
                 identity,
                 sections: sections_of(mech),

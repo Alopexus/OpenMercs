@@ -89,27 +89,24 @@ pub struct Flight {
     pub abandoned: bool,
     /// When the runtime reported the mission over.
     pub over_since: Option<Instant>,
-    /// **The weapon groups an earlier attempt left the Mech with** (a
-    /// restart as the other preset), where that attempt's rules keep them.
-    pub grouping: Option<mercs_campaign::career::WeaponGrouping>,
 }
 
-/// The weapon groups `flight` leaves the career's Mech with: its pilot's as
-/// they stand, else (rules that keep none) an earlier attempt's.
+/// The weapon groups `flight` leaves the career's Mech with
+/// ([`mercs_campaign::combat::flown_grouping`]); none where the scene's own
+/// Mech flew. After a restart the launch holds the attempt before's.
 pub(crate) fn flown_grouping(
     runtime: &mercs_sim::mission_runtime::MissionRuntime,
     flight: &Flight,
 ) -> Option<mercs_campaign::career::WeaponGrouping> {
-    if !flight.career_flies {
-        return None;
-    }
     let pilot = &runtime.pilots[0];
-    mercs_campaign::combat::flown_grouping(
-        &pilot.mech,
-        pilot.group_fire_by_group,
-        runtime.group_keys,
-    )
-    .or_else(|| flight.grouping.clone())
+    flight.career_flies.then(|| {
+        mercs_campaign::combat::flown_grouping(
+            &flight.launch.player.mech,
+            &pilot.mech,
+            pilot.group_fire_by_group,
+            runtime.group_keys,
+        )
+    })
 }
 
 /// The simulation switches a flight takes from the ruleset: moved into the
@@ -10917,7 +10914,6 @@ pub fn selftest_flight(bytes: Vec<u8>, path: String) {
         career_flies: career_lance_reaches(&closure),
         abandoned: false,
         over_since: (ending.trim() == "hold").then(Instant::now),
-        grouping: None,
     };
     let mut app = App::new(client, window.take(), Some(flight));
     #[cfg(target_os = "linux")]
@@ -11317,7 +11313,6 @@ pub fn run(bytes: Vec<u8>, path: String) {
                     career_flies: career_lance_reaches(&closure),
                     abandoned: false,
                     over_since: None,
-                    grouping: None,
                 };
                 let mut app = App::new(client, window.take(), Some(flight));
                 app.shell_behind = true;

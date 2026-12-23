@@ -36,9 +36,9 @@
 //!   the flight's presentation (so a replay takes today's); a restarted
 //!   flight's ruleset already holds every lever it keeps, so they read the
 //!   flight's.
-//! - **The weapon groups go on** (2026-12-23): an Enhanced restart launches
-//!   the player's Mech in the groups the last Enhanced attempt left it in,
-//!   and the mission's return keeps them ([`crate::campaign::Flight::grouping`]).
+//! - **The weapon groups go on** (2026-12-23): a restart launches the
+//!   player's Mech in the groups the attempt before left it in, and the
+//!   mission's return keeps them.
 //! - **Pay and score follow the launch** (the owner: "the preset that the
 //!   mission launched with should drive that ruling"): the launch's ruleset
 //!   rides through every restart into the mission's return
@@ -922,18 +922,13 @@ pub(crate) struct Restarted {
 }
 
 /// **The launch a restart flies**: the mission's own, the player's Mech in
-/// the weapon groups the attempt before left it in where the restarted
-/// flight's rules keep them (Enhanced's). A Classic restart flies the groups
-/// the Mech launched with, as it always has.
+/// the weapon groups the attempt before left it in.
 fn regrouped(
     launch: &mercs_campaign::career::Launch,
     grouping: Option<&mercs_campaign::career::WeaponGrouping>,
-    ruleset: &Ruleset,
 ) -> mercs_campaign::career::Launch {
     let mut launch = launch.clone();
-    if let Some(grouping) = grouping
-        && ruleset.rules.group_keys == mercs_campaign::ruleset::GroupKeys::Shared
-    {
+    if let Some(grouping) = grouping {
         launch.player.mech.regroup(grouping);
     }
     launch
@@ -968,7 +963,7 @@ pub(crate) fn restart(
     let ruleset = state.ruleset_for(target);
     let launch = relaunch
         .launch
-        .map(|launch| regrouped(launch, grouping.as_ref(), &ruleset));
+        .map(|launch| regrouped(launch, grouping.as_ref()));
     println!(
         "preset: building the mission again as {}: rules {:?}, presentation {:?} (the launch's {:?}, {:?}); the launch's levers kept where they depart from {}'s column",
         target.word(),
@@ -1004,7 +999,6 @@ pub(crate) fn restart(
         abandoned: false,
         over_since: None,
         launch: launch.unwrap_or(flight.launch),
-        grouping,
     });
     let mut app = crate::App::new(built.client, window, flight);
     app.shell_behind = shell_behind;
@@ -1024,10 +1018,10 @@ mod tests {
     use mercs_shell::ruleset::resolve;
     use std::collections::HashMap;
 
-    /// **An Enhanced restart launches the groups the attempt before left**,
-    /// on the player's Mech alone; a Classic one flies the launch as it is.
+    /// **A restart launches the groups the attempt before left**, on the
+    /// player's Mech alone.
     #[test]
-    fn an_enhanced_restart_launches_in_the_groups_the_last_attempt_left() {
+    fn a_restart_launches_in_the_groups_the_last_attempt_left() {
         use mercs_campaign::career::{GroupedWeapon, WeaponGrouping};
         let configuration = mercs_formats::mek::MekConfig {
             tonnage: 35,
@@ -1086,13 +1080,11 @@ mod tests {
                 set: 0b110,
             }],
         };
-        let again = regrouped(&launch, Some(&grouping), &Ruleset::ENHANCED);
+        let again = regrouped(&launch, Some(&grouping));
         assert_eq!(again.player.mech.weapon_set(0), 0b110);
         assert!(again.player.mech.group_fire[0]);
         assert_eq!(again.lance, launch.lance);
-        assert_eq!(regrouped(&launch, None, &Ruleset::ENHANCED), launch);
-        let classic = regrouped(&launch, Some(&grouping), &Ruleset::CLASSIC);
-        assert_eq!(classic, launch);
+        assert_eq!(regrouped(&launch, None), launch);
     }
 
     /// The environment's overrides from named levers, without touching the

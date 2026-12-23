@@ -2,6 +2,7 @@
 
 use super::mechlab_equipment::{critical_weapon, weapon_category, weapon_label};
 use super::*;
+use mercs_campaign::career::one_group_set;
 use mercs_campaign::coop::LabEdit;
 use mercs_formats::mek::{CriticalSlotCode, decode_critical_slot};
 
@@ -100,7 +101,7 @@ impl LabWeaponLine {
 
 /// What the lab says where a weapon takes one group (item 29): the rules
 /// without shared groups.
-pub const ONE_GROUP_NOTE: &str = "This career's rules put a weapon in one group, as the original. A weapon in several groups, or in none, needs Enhanced weapon groups.";
+pub const ONE_GROUP_NOTE: &str = "This career's rules put a weapon in one group, as the original. What you change in flight stays with the Mech. A weapon in several groups, or in none, needs Enhanced weapon groups.";
 
 /// **Whether the fire modes set here are flown** (item 23).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -598,6 +599,9 @@ impl Shell {
         let config = &working.config;
         let reference = super::repair::reference(baseline, source);
         view.focus = Some(self.mech_line(working, source));
+        let shared_groups = self.coop_lab.is_some()
+            || self.design_lab.is_some()
+            || self.ruleset.rules.group_keys == mercs_campaign::ruleset::GroupKeys::Shared;
         view.weapons = config
             .weapons
             .iter()
@@ -611,13 +615,17 @@ impl Shell {
                 ),
                 category: weapon_category(weapon.weapon_class as usize),
                 group: weapon.constructor_selector() as usize,
-                groups: working.weapon_set(index),
+                // Where the rules read one group a weapon, that one: a set
+                // an Enhanced flight left is kept, and not shown as flown.
+                groups: if shared_groups {
+                    working.weapon_set(index)
+                } else {
+                    one_group_set(weapon.constructor_selector())
+                },
             })
             .collect();
         view.group_fire = working.group_fire;
-        view.shared_groups = self.coop_lab.is_some()
-            || self.design_lab.is_some()
-            || self.ruleset.rules.group_keys == mercs_campaign::ruleset::GroupKeys::Shared;
+        view.shared_groups = shared_groups;
         view.fire_modes = if self.coop_lab.is_some() {
             LabFireModes::CoOp
         } else if matches!(
@@ -822,31 +830,16 @@ impl Shell {
         if self.coop_lab.as_ref().is_some_and(|lab| lab.groups_only) {
             return Some(super::coop::REFITS_SHUT);
         }
-        let reason = self.service_refusal(Service::Customise)?;
-        Some(if self.keeps_flown_groups() {
-            mercs_campaign::deployment::LAB_GROUPS_ONLY
-        } else {
-            reason
-        })
+        self.service_refusal(Service::Customise)
     }
 
     /// **The refit is shut and the weapon groups are not**: a Commander's
-    /// lab between the missions of a contract, under Enhanced's groups. The
-    /// two edits cost and weigh nothing. Classic keeps the original's shut
-    /// lab.
+    /// lab between the missions of a contract. The two edits cost and weigh
+    /// nothing. Classic's careers too (the owner, 23 December 2026): the
+    /// groups are OpenMercs's own panel, the shut refit the original's.
     #[must_use]
     pub fn groups_only(&self) -> bool {
-        self.customise_refusal().is_some() && (self.coop_lab.is_some() || self.keeps_flown_groups())
-    }
-
-    /// Whether the career's rules are Enhanced's for weapon groups: a mode
-    /// a group (`RULE` 135 on).
-    pub(super) fn keeps_flown_groups(&self) -> bool {
-        use mercs_campaign::ruleset::GroupKeys;
-        matches!(
-            self.ruleset.rules.group_keys,
-            GroupKeys::Groups | GroupKeys::Together | GroupKeys::Shared
-        )
+        self.customise_refusal().is_some()
     }
 
     /// **An edit on the working copy**, recorded when it is made (the
@@ -1861,7 +1854,7 @@ mod tests {
         assert_eq!(after, expected);
         assert!(!owned.lab_committed, "no refit was accepted");
 
-        // Classic keeps the original's shut lab.
+        // Classic's lab the same, one group a weapon.
         let mut classic = armed_lab();
         classic.discard_mechlab();
         classic.ruleset = Ruleset::CLASSIC;
@@ -1869,11 +1862,17 @@ mod tests {
         career.deployment.depart("ROOT".into()).unwrap();
         classic.select_tab(Tab::MechLab);
         classic.choose_lab_mech(0);
-        let view = classic.mechlab_view(&NoSource);
-        assert!(!view.groups_only && view.groups_refusal() == view.edit_refusal);
-        classic.lab_group_fire(1, true);
+        classic.lab_movement(3);
         assert!(classic.take_notice().unwrap().contains("Starport"));
-        assert!(!classic.mechlab_view(&NoSource).pending);
+        let view = classic.mechlab_view(&NoSource);
+        assert!(view.groups_only && view.groups_refusal().is_none() && !view.pending);
+        classic.lab_weapon_group(1, 2);
+        classic.lab_group_fire(1, true);
+        assert_eq!(classic.take_notice(), None);
+        classic.accept_mechlab();
+        let owned = &classic.career.as_ref().unwrap().hangar[0];
+        assert_eq!(owned.config.weapons[1].constructor_selector(), 2);
+        assert!(owned.group_fire[1] && !owned.lab_committed);
     }
 
     /// **What the lab set is saved with the career and flown** (item 23):
@@ -1962,7 +1961,8 @@ mod tests {
     /// identity beside a twin of the same design, in the autosave, in the
     /// lab, and in the next launch; a weapon lost in the flight keeps its
     /// groups through a save and comes back in them when repaired. Under
-    /// Classic's rules a flight leaves the Mech's groups alone.
+    /// either preset: what a Classic flight may change is
+    /// `combat::flown_grouping`'s, and its lab shows the one group a weapon.
     #[test]
     fn a_flights_weapon_groups_are_kept_with_the_mech_that_flew() {
         use crate::shell::{MechDamage, MissionReturn, PILOT_ALIVE};
@@ -1988,13 +1988,13 @@ mod tests {
                 },
             ],
         };
-        for (ruleset, kept) in [(Ruleset::ENHANCED, true), (Ruleset::CLASSIC, false)] {
+        for (ruleset, shared) in [(Ruleset::ENHANCED, true), (Ruleset::CLASSIC, false)] {
             for outcome_code in [0, 2] {
                 let mut shell = armed_lab();
                 shell.discard_mechlab();
                 shell.ruleset = ruleset;
                 let root = std::env::temp_dir().join(format!(
-                    "mercs-flown-groups-{}-{kept}-{outcome_code}",
+                    "mercs-flown-groups-{}-{shared}-{outcome_code}",
                     std::process::id()
                 ));
                 shell.store = SaveStore::new(root);
@@ -2062,11 +2062,6 @@ mod tests {
                     let count = mech.config.weapons.len();
                     (0..count).map(|w| mech.weapon_set(w)).collect::<Vec<_>>()
                 };
-                if !kept {
-                    assert_eq!(sets(&mech), [0b1, 0b1], "Classic keeps none");
-                    assert_eq!(mech.group_fire, before.group_fire);
-                    continue;
-                }
                 assert_eq!(sets(&mech), [0b1_0001, 0b100]);
                 assert_eq!(mech.group_fire, flown.group_fire);
                 // The lab, aboard, shows them.
@@ -2074,7 +2069,7 @@ mod tests {
                 let view = shell.mechlab_view(&NoSource);
                 assert_eq!(
                     view.weapons.iter().map(|w| w.groups).collect::<Vec<_>>(),
-                    [0b1_0001, 0b100]
+                    [if shared { 0b1_0001 } else { 0b1 }, 0b100]
                 );
                 // Repaired after the save: the lost weapon in its groups.
                 let reference = mech.repair_config.clone().unwrap();

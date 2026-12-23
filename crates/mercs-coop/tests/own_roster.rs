@@ -125,7 +125,7 @@ fn on_mcc4_the_guests_career_mechs_come_home_and_the_commanders_does_not() {
 
 /// **A person's weapon groups come home with his own career Mech**: set in
 /// flight by the second guest, they are on his Mech's record and nobody
-/// else's. (Under Classic's rules a record has none.)
+/// else's. Under Classic's rules the one group a weapon does.
 #[test]
 #[ignore = "needs an original MW2.PRJ; set MERCS_PRJ"]
 fn on_mcc4_a_guests_weapon_groups_come_home_with_his_mech() {
@@ -160,7 +160,9 @@ fn on_mcc4_a_guests_weapon_groups_come_home_with_his_mech() {
     mech.regroup(&groupings[1]);
     assert_eq!(mech.weapon_set(0), 0b1001, "the second's, on his Mech");
     assembled.session.runtime.group_keys = mercs_sim::group_keys::GroupKeys::Toggle;
-    assert!(home(&assembled).iter().all(|d| d.grouping.is_none()));
+    let classic = home(&assembled)[1].grouping.clone().unwrap();
+    assert_eq!(classic.group_fire, [false; 5], "Classic reads no mode");
+    assert!(classic.weapons.iter().all(|w| w.set == 0b1), "nor a set");
 }
 
 /// **A person's career Mech destroyed on `mcc4scn1` comes home as a wreck

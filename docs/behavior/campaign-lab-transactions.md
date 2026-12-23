@@ -1847,7 +1847,7 @@ the code. Ours matches, and was measured, not read:
   to the stock was taken.
 - Aboard the DropShip a Commander's lab is shut ("Customisation requires
   Starport in Commander mode"), adding as well as removing, on every Mech;
-  each part's "−" says so. (Under Enhanced its weapon groups are open there since
+  each part's "−" says so. (Its weapon groups are open there since
   2026-12-23: `mechlab-weapon-groups.md`.)
 
 The report's state was not reproduced. What changed: BACK in a design's

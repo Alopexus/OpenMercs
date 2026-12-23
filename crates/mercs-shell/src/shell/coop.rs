@@ -1160,8 +1160,8 @@ mod tests {
     /// **Between the missions of a contract a player's lab sets his weapon
     /// groups**: opened while the lobby takes no refits, it takes the groups
     /// and the modes and nothing else, and the commander's shell keeps them
-    /// with the player's own Mech at no charge. In flight, and under
-    /// Classic's rules, the commander refuses.
+    /// with the player's own Mech at no charge, under Classic's rules too.
+    /// In flight the commander refuses.
     #[test]
     fn aboard_a_players_groups_are_taken_and_his_refit_is_not() {
         let Company {
@@ -1209,10 +1209,9 @@ mod tests {
         shell.contract.as_mut().unwrap().mission_pending = false;
         let rules = shell.ruleset;
         shell.ruleset = mercs_campaign::ruleset::Ruleset::CLASSIC;
-        assert!(matches!(
-            shell.coop_refit(&key(1), &sent),
-            Err(CoopRefitRefusal::Service(_))
-        ));
+        let mut classic = before.clone();
+        assert_eq!(shell.coop_refit(&key(1), &sent), Ok(0), "Classic");
+        std::mem::swap(shell.career.as_mut().unwrap(), &mut classic);
         shell.ruleset = rules;
         assert_eq!(shell.coop_refit(&key(1), &sent), Ok(0));
         let mut expected = before.clone();

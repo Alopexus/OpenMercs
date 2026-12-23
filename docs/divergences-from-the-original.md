@@ -33,6 +33,17 @@ the Mech is shut down or destroyed. Only the pilot who switched it sees it: a ne
 and a save know nothing of it. It needs the sun's shadow map (every level but Low). Classic never has it. **To put
 the original's behaviour back**: `MERCS_SEARCHLIGHT=off` (no switch, and its term left out of the shaders).
 
+## Weapon groups are set aboard the DropShip, and a flight's stay with the Mech, both presets, 2026-12-23 — built, unflown
+
+No `RULE`; nothing of a flight itself changes. The owner, 23 December, for Enhanced and then for Classic too. **In
+the original** a Commander's whole MechLab is shut between the missions of a contract, and the groups a pilot sets
+in the cockpit are forgotten when the mission ends. **Here** the lab's weapon groups and fire modes, this project's
+own, stay open there (they cost, weigh and take nothing) while the refit stays shut, and the groups a flight ends
+with are kept with the career's own Mech: under Enhanced each weapon's groups and each group's mode, under Classic
+the one group a weapon, with whatever an Enhanced flight left beside it untouched. See
+`docs/behavior/mechlab-weapon-groups.md`. **To put the original's behaviour back**: `Shell::groups_only` answering
+no, and the settlement leaving `MechDamage::grouping` unread.
+
 ## lut1's trap goes off on its bait, its short blast only, both presets, 2026-12-20 — built, unflown
 
 [ADR 0309](decisions/0309-lut1s-trap-goes-off-on-its-bait.md), `RULE` version 146, both columns. The owner, 20

@@ -106,7 +106,6 @@ fn flown(source: &Archive, scene: &str) -> (crate::Client, Flight) {
         career_flies: career_lance_reaches(&closure),
         abandoned: false,
         over_since: None,
-        grouping: None,
     };
     (client, flight)
 }
@@ -384,7 +383,6 @@ fn an_elemental_killed_by_the_player_is_no_salvage() {
         career_flies: career_lance_reaches(&closure),
         abandoned: false,
         over_since: None,
-        grouping: None,
     };
     let wreck = wrecks(&client)
         .into_iter()

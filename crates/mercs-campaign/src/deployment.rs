@@ -65,9 +65,6 @@ pub enum Service {
 pub const PORT_ONLY: &str =
     "This service is available at Starport, after the contract is resolved.";
 pub const LAB_PORT_ONLY: &str =
-    "Customisation requires Starport in Commander mode. Repairs remain available.";
-/// [`LAB_PORT_ONLY`] where the lab still sets weapon groups and fire modes.
-pub const LAB_GROUPS_ONLY: &str =
     "Customisation requires Starport. Weapon groups and repairs remain available.";
 
 /// Phase restriction only. Existing mode, stock and affordability checks still
